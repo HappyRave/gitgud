@@ -58,6 +58,8 @@ pub struct Session {
     watchers: Mutex<HashMap<u32, RepoWatcher>>,
     /// The running network task of each repo, so it can be cancelled.
     tasks: Mutex<HashMap<u32, Task>>,
+    /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
+    lfs_plans: Mutex<HashMap<u32, Cancel>>,
     /// The graph of each repo with its history plan drawn in.
     previews: Mutex<HashMap<u32, Arc<Graph>>>,
     /// Last silent background refresh timestamp per repo id.
@@ -329,6 +331,9 @@ impl Session {
             .lock()
             .expect("bg refresh lock poisoned")
             .remove(&id);
+        if let Some(plan) = lock(&self.lfs_plans).remove(&id) {
+            plan.cancel();
+        }
         self.lfs_fetches
             .lock()
             .expect("lfs fetches lock poisoned")
@@ -2171,15 +2176,27 @@ impl Session {
     /// download in repo `id` (R10-B). Downloads the LFS-stored scenes and prefabs it has
     /// to read, into `.git/lfs` only.
     ///
+    /// A newer plan for the same repo cancels this one, killing a download it runs.
+    ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or git-lfs's error.
+    /// [`Error::UnknownRepo`], [`Error::Cancelled`] when a newer plan took over, or
+    /// git-lfs's error.
     pub fn lfs_partial_plan(&self, id: u32, state: Option<PartialState>) -> Result<LfsPlan, Error> {
         let repo = self.get(id)?.repo;
         let state = match state {
             Some(s) => s,
             None => partial_lfs::load_state(&repo)?.unwrap_or_else(PartialState::build),
         };
-        Ok(partial_lfs::plan(&*self.git()?, &repo, &state)?.0)
+        let cancel = Cancel::default();
+        if let Some(older) = lock(&self.lfs_plans).insert(id, cancel.clone()) {
+            older.cancel();
+        }
+        let planned = partial_lfs::plan(&*self.git()?, &repo, &state, &cancel);
+        let mut plans = lock(&self.lfs_plans);
+        if plans.get(&id).is_some_and(|c| c.same(&cancel)) {
+            plans.remove(&id);
+        }
+        Ok(planned?.0)
     }
 
     /// Makes repo `id` partial with `state`, or whole again with `None`: downloads what it

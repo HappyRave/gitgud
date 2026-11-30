@@ -308,12 +308,18 @@ fn readable(bytes: &[u8]) -> bool {
 }
 
 /// Downloads the LFS objects of `paths` into the local store, without touching the work tree.
-fn fetch_objects(git: &GitCli, repo: &Repo, paths: &[String]) -> Result<(), Error> {
+fn fetch_objects(
+    git: &GitCli,
+    repo: &Repo,
+    paths: &[String],
+    cancel: &Cancel,
+) -> Result<(), Error> {
     for chunk in pattern_chunks(paths.iter().map(|p| pattern(p))) {
-        git.run(
+        git.run_with_progress(
             repo.root(),
             &["lfs", "fetch", "--include", &chunk, "--exclude", ""],
-            None,
+            &mut |_| {},
+            cancel,
         )?;
     }
     Ok(())
@@ -357,6 +363,7 @@ struct Walk<'a> {
     git: &'a GitCli,
     repo: &'a Repo,
     lfs: &'a HashMap<&'a str, u64>,
+    cancel: &'a Cancel,
     reached: BTreeSet<String>,
     fetched: usize,
 }
@@ -386,6 +393,9 @@ impl Walk<'_> {
         while !todo.is_empty() {
             let mut waiting = Vec::new();
             while let Some(path) = todo.pop() {
+                if self.cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
                 if !self.reached.insert(path.clone()) {
                     continue;
                 }
@@ -414,7 +424,7 @@ impl Walk<'_> {
             if waiting.is_empty() {
                 break;
             }
-            fetch_objects(self.git, self.repo, &waiting)?;
+            fetch_objects(self.git, self.repo, &waiting, self.cancel)?;
             self.fetched += waiting.len();
             // Read again now that the objects are here; one that still isn't stays unread.
             for w in waiting {
@@ -434,11 +444,13 @@ impl Walk<'_> {
 /// references decide the rest.
 ///
 /// # Errors
-/// [`Error::Command`] when git-lfs fails, [`Error::Read`] on a read failure.
+/// [`Error::Command`] when git-lfs fails, [`Error::Read`] on a read failure,
+/// [`Error::Cancelled`] once `cancel` is set (a download under way is killed).
 pub fn plan(
     git: &GitCli,
     repo: &Repo,
     state: &PartialState,
+    cancel: &Cancel,
 ) -> Result<(LfsPlan, BTreeSet<String>), Error> {
     let files = lfs_files(git, repo)?;
     let lfs: HashMap<&str, u64> = files.iter().map(|f| (f.name.as_str(), f.size)).collect();
@@ -468,6 +480,7 @@ pub fn plan(
         git,
         repo,
         lfs: &lfs,
+        cancel,
         reached: BTreeSet::new(),
         fetched: 0,
     };
@@ -646,9 +659,9 @@ pub fn apply(
         set_fetchinclude(git, repo, None)?;
         save_state(repo, None)?;
         git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
-        return Ok(plan(git, repo, &PartialState::build())?.0);
+        return Ok(plan(git, repo, &PartialState::build(), cancel)?.0);
     };
-    let (planned, wanted) = plan(git, repo, state)?;
+    let (planned, wanted) = plan(git, repo, state, cancel)?;
     let files = lfs_files(git, repo)?;
     if files.is_empty() {
         // Nothing in LFS: nothing to choose, and no config to leave behind.
@@ -678,7 +691,7 @@ pub fn apply(
     set_fetchinclude(git, repo, Some(value))?;
     git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
     to_pointers(git, repo, &dehydrate)?;
-    Ok(plan(git, repo, state)?.0)
+    Ok(plan(git, repo, state, cancel)?.0)
 }
 
 /// Where `lfs.fetchinclude` lives, relative to the folder of `.git/config` that

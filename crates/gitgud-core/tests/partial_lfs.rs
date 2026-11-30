@@ -316,6 +316,23 @@ fn plans_a_real_project() {
 }
 
 #[test]
+fn a_cancelled_plan_stops_and_the_next_one_still_plans() {
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let repo = gitgud_core::repo::open(clone.path()).unwrap();
+    let cancel = gitgud_core::task::Cancel::default();
+    cancel.cancel();
+
+    let stopped = gitgud_core::partial_lfs::plan(&git, &repo, &PartialState::build(), &cancel);
+    assert!(matches!(stopped, Err(Error::Cancelled)), "{stopped:?}");
+    // Main.unity was never fetched to be read.
+    assert!(is_pointer(&clone, "Assets/Scenes/Main.unity"));
+
+    let plan = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(plan.used.files, 4);
+}
+
+#[test]
 fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
     let (_origin, _bare, clone, session, id) = partial_clone();
     let state = PartialState {

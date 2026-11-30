@@ -35,6 +35,8 @@ export type Shading = "textured" | "changes";
 
 /** How often pieces arriving into a loading model are drawn: at most every 500 ms, at least every second. */
 const TRICKLE_MS = 500;
+/** Canvas input that orbit controls turn into camera moves over the next frames. */
+const WAKING_INPUT = ["pointerdown", "pointermove", "wheel", "keydown"] as const;
 const TRICKLE_MAX_MS = 1000;
 
 interface Side {
@@ -72,7 +74,7 @@ export class ModelStage {
   shading: Shading = "textured";
   wire = false;
   split = 0.5;
-  playing = false;
+  private playingNow = false;
   time = 0;
   clip: string | null = null;
   /** Called every frame the clock moves, with the time and clip length. */
@@ -85,16 +87,18 @@ export class ModelStage {
   private readonly env;
   private width = 0;
   private height = 0;
-  private fly: Fly | null = null;
-  private dirty = true;
+  private flight: Fly | null = null;
+  private redrawWanted = true;
+  /** The next frame's request; 0 while the stage sleeps (nothing moves, nothing to draw). */
   private raf = 0;
   private last = 0;
   private active = true;
+  private disposed = false;
   private compiling: Promise<void> | null = null;
   /** The models finished loading (`refresh`), so their static meshes can be instanced. */
   private complete = false;
   /** Pieces of a loading model arrived since the last frame. */
-  private trickled = false;
+  private trickledIn = false;
   /** The models changed or moved since the shadow maps were drawn. */
   private shadowsStale = true;
   /** When the last frame was drawn (rAF time), and how long it took, in ms. */
@@ -125,8 +129,63 @@ export class ModelStage {
     this.controls.addEventListener("change", () => (this.dirty = true));
     this.controls.addEventListener("start", () => (this.cameraMoved = true));
     this.loop = this.loop.bind(this);
-    this.raf = requestAnimationFrame(this.loop);
+    // Orbit input only queues the move; the next frames apply it with damping.
+    for (const type of WAKING_INPUT) {
+      canvas.addEventListener(type, this.wake);
+    }
+    this.wake();
     textureEvents.addEventListener("load", this.redraw);
+  }
+
+  /** Something will change on screen: frames run again until it settles. */
+  private readonly wake = () => {
+    if (!this.raf && !this.disposed) {
+      this.raf = requestAnimationFrame(this.loop);
+    }
+  };
+
+  private get dirty() {
+    return this.redrawWanted;
+  }
+
+  private set dirty(v: boolean) {
+    this.redrawWanted = v;
+    if (v) {
+      this.wake();
+    }
+  }
+
+  private get trickled() {
+    return this.trickledIn;
+  }
+
+  private set trickled(v: boolean) {
+    this.trickledIn = v;
+    if (v) {
+      this.wake();
+    }
+  }
+
+  private get fly() {
+    return this.flight;
+  }
+
+  private set fly(f: Fly | null) {
+    this.flight = f;
+    if (f) {
+      this.wake();
+    }
+  }
+
+  get playing() {
+    return this.playingNow;
+  }
+
+  set playing(v: boolean) {
+    this.playingNow = v;
+    if (v) {
+      this.wake();
+    }
   }
 
   /** A texture arrived after the last frame: draw again so it shows. */
@@ -410,7 +469,11 @@ export class ModelStage {
 
   dispose() {
     textureEvents.removeEventListener("load", this.redraw);
+    this.disposed = true;
     cancelAnimationFrame(this.raf);
+    for (const type of WAKING_INPUT) {
+      this.renderer.domElement.removeEventListener(type, this.wake);
+    }
     for (const s of this.sides) {
       if (s) {
         this.release(s);
@@ -545,10 +608,11 @@ export class ModelStage {
   }
 
   private loop(now: number) {
-    this.raf = requestAnimationFrame(this.loop);
+    this.raf = 0;
     const dt = Math.min((now - (this.last || now)) / 1000, 0.1);
     this.last = now;
     if (!this.active) {
+      this.last = 0;
       return;
     }
     if (this.fly) {
@@ -562,7 +626,7 @@ export class ModelStage {
       }
       this.dirty = true;
     }
-    this.controls.update(dt);
+    const moved = this.controls.update(dt);
     const dur = this.duration();
     if (this.playing && dur > 0) {
       this.seek((this.time + dt) % dur);
@@ -580,6 +644,12 @@ export class ModelStage {
       const start = performance.now();
       this.render();
       this.drawCost = performance.now() - start;
+    }
+    if (moved || this.fly || (this.playing && dur > 0) || this.trickled || this.dirty) {
+      this.wake();
+    } else {
+      // Asleep: the next wake's first frame must not see the whole pause as elapsed time.
+      this.last = 0;
     }
   }
 

@@ -216,7 +216,8 @@ replaying at most 255 rows (spike 4.3).
   `buildPrefab` shows the hierarchy at once with a dot per mesh and `load()` streams the meshes in,
   nearest the default camera first (`view.ts`); the viewer shows a scene before its meshes and
   `stage.refresh()` compares, fits floor / light and draws unchanged static meshes instanced
-  (`instancing.ts`) once both sides are in. Shadow maps redraw only when models change or move. The frontend loads three.js lazily; `stage.ts` draws both versions in one WebGL context with a shared camera and clock;
+  (`instancing.ts`) once both sides are in. Shadow maps redraw only when models change or move, and the stage's frame loop sleeps
+  while nothing moves (canvas input, a change, playback or a camera flight wakes it). The frontend loads three.js lazily; `stage.ts` draws both versions in one WebGL context with a shared camera and clock;
   `compare.ts` matches objects by name path for the Changes tint and legend. FBX pivots are baked into
   prefab meshes as Unity's import does (`pivotOffset`).
 - **Viewers** (R7; `$lib/viewers/route.ts`, `FilePreview.svelte`, `ViewSwitch.svelte`, `preview.rs`):
@@ -356,7 +357,8 @@ replaying at most 255 rows (spike 4.3).
   off, more scenes, "kept by you" paths) lives in `.git/gitgud/lfs-partial.json`; `plan` lists HEAD's
   LFS files (`git lfs ls-files --json`) and follows GUIDs (`guid` / `m_GUID`, YAML and JSON, `memchr`)
   from the scenes through referencing assets and every reached file's `.meta`, fetching LFS-stored
-  scenes / prefabs into `.git/lfs` (`git lfs fetch --include`) to read them; Unity's always-loaded
+  scenes / prefabs into `.git/lfs` (`git lfs fetch --include`) to read them (a newer plan for the repo
+  cancels the one under way, killing its fetch: `Session::lfs_plans`); Unity's always-loaded
   files (outside `Assets/`, code / DLLs, `Resources`, `Editor`, `StreamingAssets`, `Gizmos`,
   `AddressableAssetsData`) and kept paths are walked too. `apply` writes the wanted files to
   `lfs.fetchinclude` (whole folders collapsed below the top level; wildcard-like characters become `?`)
