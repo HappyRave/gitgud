@@ -3,11 +3,9 @@
   import { SvelteMap } from "svelte/reactivity";
   import {
     backgroundRefresh,
-    cancelTask,
     checkout,
     checkoutRemote,
     cherryPick,
-    closeRepo,
     commit,
     commitDetail,
     createBranch,
@@ -31,7 +29,6 @@
     onRepoChanged,
     onTaskProgress,
     openExternalUrl,
-    openRepo,
     previewRows,
     prUrl,
     pull,
@@ -40,9 +37,7 @@
     rebase,
     rebaseStep,
     redo,
-    refreshRepo,
     renameBranch,
-    repoState,
     resetRepo,
     resolveSide,
     resolveWith,
@@ -81,22 +76,18 @@
     type OpLogStats,
     type PlanAction,
     type PlanPrediction,
-    type Progress,
     type ProposalSummary,
     type PullStrategy,
-    type RebaseState,
     type RepoState,
     type RebaseStep,
     type ReflogEntry,
     type ResetMode,
     type Row,
     type RowPick,
-    type SequencerState,
     type SequencerStep,
     type Side,
     type Status,
     type TagInfo,
-    type TaskOp,
     type UnityInfo,
     type WorktreeInfo,
   } from "$lib/api";
@@ -141,39 +132,28 @@
   import { launchItems } from "$lib/launch";
   import { listenWhileMounted } from "$lib/listen";
   import { rev as compareRev, WORKING_COPY } from "$lib/compare/tree";
-  import { advice, freshHeadsUps, headline, headsUpKey, stripLabel } from "$lib/overlap/radar";
-  import BranchDialog from "$lib/components/BranchDialog.svelte";
+  import { advice, freshHeadsUps, headline, headsUpKey } from "$lib/overlap/radar";
   import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
-  import CherryPickDialog from "$lib/components/CherryPickDialog.svelte";
   import CommitDetail from "$lib/components/CommitDetail.svelte";
   import ConflictView from "$lib/components/ConflictView.svelte";
   import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
-  import DeleteBranchDialog from "$lib/components/DeleteBranchDialog.svelte";
-  import Dialog from "$lib/components/Dialog.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import FileHistoryBlame from "$lib/components/FileHistoryBlame.svelte";
   import FindBar from "$lib/components/FindBar.svelte";
   import Graph from "$lib/components/Graph.svelte";
-  import LoadingBar from "$lib/components/LoadingBar.svelte";
-  import AppStatsBar from "$lib/components/AppStatsBar.svelte";
   import MergeBanner from "$lib/components/MergeBanner.svelte";
-  import MergeDialog from "$lib/components/MergeDialog.svelte";
   import OpLogPanel from "$lib/components/OpLogPanel.svelte";
   import PlanDone, { type PlanResult } from "$lib/components/PlanDone.svelte";
   import PlanEditor from "$lib/components/PlanEditor.svelte";
   import ProposalView from "$lib/components/ProposalView.svelte";
-  import PullStrategyDialog from "$lib/components/PullStrategyDialog.svelte";
-  import PushDialog from "$lib/components/PushDialog.svelte";
   import RebaseBanner from "$lib/components/RebaseBanner.svelte";
-  import RebaseDialog from "$lib/components/RebaseDialog.svelte";
-  import ResetDialog from "$lib/components/ResetDialog.svelte";
-  import TagDialog from "$lib/components/TagDialog.svelte";
-  import LfsDownloadsDialog from "$lib/components/LfsDownloadsDialog.svelte";
+  import RepoDialogs, { type Ask, type AskOf, type DialogActions, type PushOptions } from "$lib/components/RepoDialogs.svelte";
+  import RepoToolbar from "$lib/components/RepoToolbar.svelte";
   import SequencerBanner from "$lib/components/SequencerBanner.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
   import StashDetail from "$lib/components/StashDetail.svelte";
-  import StashDialog from "$lib/components/StashDialog.svelte";
+  import StatusStrip from "$lib/components/StatusStrip.svelte";
   import WorkingCopy from "$lib/components/WorkingCopy.svelte";
   import {
     inTextField,
@@ -190,7 +170,8 @@
   import type { FixId } from "$lib/errors";
   import { describe, steps, type PlanRow } from "$lib/plan/plan";
   import { prefs, setPaneSize, toggleSplit } from "$lib/prefs.svelte";
-  import { middleTruncate } from "$lib/text";
+  import { RepoSession } from "$lib/repo/session.svelte";
+  import { repoName } from "$lib/text";
   import { age } from "$lib/time";
 
   let {
@@ -239,12 +220,20 @@
     const maxW = Math.max(300, bodyW - measuredSidebarW() - 260);
     return Math.max(300, Math.min(maxW, Math.round(w)));
   }
-  let opened = $state.raw<Opened | null>(null);
+
+  const session = new RepoSession({ before: beforeShow, after: afterShow });
+  const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
-  const repoId = $derived(opened?.id ?? null);
-  let status = $state.raw<Status | null>(null);
-  let error = $state<string | null>(null);
-  let loading = $state(false);
+  const repoId = $derived(session.id);
+  const status = $derived(session.status);
+  const merging = $derived(session.merging);
+  const rebasing = $derived(session.rebasing);
+  const sequencer = $derived(session.sequencer);
+  /** Bumped on every status read, so the shown diff reloads with it. */
+  const revision = $derived(session.revision);
+  const busy = $derived(session.busy);
+  const fetching = $derived(session.fetching);
+
   /** The commit shown in the side pane; `null` shows the working copy. */
   let selectedCommit = $state<string | null>(null);
   let selectedStash = $state<number | null>(null);
@@ -261,8 +250,6 @@
 
   /** The working-copy file whose diff is shown. */
   let selectedFile = $state<{ path: string; side: Side } | null>(null);
-  /** Bumped on every status read, so the shown diff reloads with it. */
-  let revision = $state(0);
 
   /** Files also changed on the upstream as last fetched (R11-B overlap radar). */
   let radar = $state.raw<Overlap | null>(null);
@@ -293,16 +280,10 @@
   const currentPoint = (): ComparePoint => compareRev(currentBranch?.name ?? "HEAD");
 
   /** The merge in progress; while set, the conflict view replaces graph and inspector. */
-  let merging = $state.raw<MergeState | null>(null);
   const resolvedHow = new SvelteMap<string, string>();
   let messageEdit = $state<string | null>(null);
   const mergeDraft = $derived(merging ? (messageEdit ?? mergeMessage(merging.message, merging.conflicts, resolvedHow)) : "");
   const mergeLeft = $derived(merging?.conflicts.filter((c) => !c.resolved).length ?? 0);
-  /** What to merge: a branch name or a commit id, and how the dialog names it. */
-  let mergeAsk = $state<{ rev: string; label: string } | null>(null);
-  let rebasing = $state.raw<RebaseState | null>(null);
-  let rebaseAsk = $state<string | null>(null);
-  let sequencer = $state.raw<SequencerState | null>(null);
   const conflicted = $derived<MergeState | null>(
     merging ??
       (rebasing && !rebasing.editing
@@ -325,20 +306,8 @@
   let planDone = $state<PlanResult | null>(null);
   let renaming = $state<{ index: number; id: string } | null>(null);
   let rowMenu = $state<{ row: Row; x: number; y: number } | null>(null);
-  let pullAsk = $state<{ ahead: number; behind: number; upstream: string } | null>(null);
-  let pushAsk = $state<{ initialForce: boolean } | null>(null);
-  let branchAsk = $state<{
-    mode: "create" | "rename" | "checkoutRemote";
-    currentName?: string;
-    at?: string | null;
-    atLabel?: string | null;
-    remoteBranch?: string | null;
-  } | null>(null);
-  let deleteAsk = $state<{ kind: "remote" | "forceLocal"; branch: string; remote?: string | null } | null>(null);
-  let resetAsk = $state<{ id: string; shortId: string; subject: string } | null>(null);
-  let sequencerAsk = $state<{ kind: "cherryPick" | "revert"; id: string; shortId: string; subject: string } | null>(null);
-  let stashAsk = $state(false);
-  let openAssetsAsk = $state<{ label: string; run: () => void } | null>(null);
+  /** The dialog shown over the tab, if any. */
+  let ask = $state<Ask | null>(null);
   let unityState = $state.raw<UnityInfo | null>(null);
   let metaIssues = $state.raw<MetaIssue[]>([]);
   let lfs = $state.raw<LfsInfo | null>(null);
@@ -358,35 +327,16 @@
   const currentProposal = $derived(
     selectedProposal ? (proposalList.find((p) => p.id === selectedProposal) ?? null) : null,
   );
-  let tagAsk = $state<{ target: string | null; targetLabel: string | null } | null>(null);
-  let lfsAsk = $state(false);
   let fileInspect = $state<{ path: string; mode: "history" | "blame"; rev: string | null } | null>(null);
   let opStats = $state.raw<OpLogStats | null>(null);
   let reflogEntries = $state.raw<ReflogEntry[]>([]);
-  const dialogOpen = $derived(
-    lfsAsk ||
-      !!mergeAsk ||
-      !!rebaseAsk ||
-      !!rowMenu ||
-      !!pullAsk ||
-      !!pushAsk ||
-      !!branchAsk ||
-      !!deleteAsk ||
-      !!resetAsk ||
-      !!sequencerAsk ||
-      !!tagAsk ||
-      !!openAssetsAsk ||
-      stashAsk,
-  );
+  const dialogOpen = $derived(!!ask || !!rowMenu);
 
   const branchName = $derived(
     !status ? "" : status.head.kind === "detached" ? status.head.id.slice(0, 7) : status.head.name,
   );
   let branchData = $state.raw<Branches | null>(null);
   const currentBranch = $derived(branchData?.local.find((b) => b.current) ?? null);
-
-  let lastAction = $state<string | null>(null);
-  let nextRedo = $state<string | null>(null);
 
   /**
    * The revision the slower reads (Unity, LFS, tags, stacks, proposals, worktrees, branches, the
@@ -440,7 +390,7 @@
   function refreshLocks(id: number) {
     lfsLocks(id)
       .then((list) => {
-        if (opened?.id === id) {
+        if (session.current(id)) {
           locks = list;
         }
       })
@@ -456,7 +406,7 @@
       checkedCommitGraphRepo = id;
       hasCommitGraph(id)
         .then((built) => {
-          if (opened?.id === id && !built) {
+          if (session.current(id) && !built) {
             commitGraphPrompt = id;
           }
         })
@@ -474,7 +424,7 @@
     let stale = false;
     staleOriginCommits(id, pushed)
       .then((ids) => {
-        if (!stale && opened?.id === id && planDone?.pushed === pushed) {
+        if (!stale && session.current(id) && planDone?.pushed === pushed) {
           staleOriginIds = new Set(ids);
         }
       })
@@ -497,14 +447,14 @@
     let stale = false;
     opLogStats(id)
       .then((s) => {
-        if (!stale && opened?.id === id && revision === rev) {
+        if (!stale && session.current(id) && session.revision === rev) {
           opStats = s;
         }
       })
       .catch((err) => console.error("op log stats:", err));
     outsideReflog(id, 50)
       .then((r) => {
-        if (!stale && opened?.id === id && revision === rev) {
+        if (!stale && session.current(id) && session.revision === rev) {
           reflogEntries = r;
         }
       })
@@ -532,11 +482,11 @@
     }
     // Every 2 min for the active tab (R11 Q3, Max: "2 minutes"), so the overlap radar is fresh.
     const timer = setInterval(() => {
-      if (active && opened?.id === id && !fetching && !conflicted && !busy) {
+      if (active && session.current(id) && !session.fetching && !conflicted && !session.busy) {
         backgroundRefresh(id, 110)
           .then((ok) => {
-            if (ok && opened?.id === id) {
-              onOutsideChange(id);
+            if (ok && session.current(id)) {
+              session.outsideChange(id);
               if (locksSupported) {
                 refreshLocks(id);
               }
@@ -565,7 +515,7 @@
     const timer = setTimeout(() => {
       readOverlap(id).then(
         (next) => {
-          if (stale || !opened) {
+          if (stale || !session.opened) {
             return;
           }
           radar = next;
@@ -576,7 +526,7 @@
           }
           headsUp = [...fresh, ...headsUp.filter(still)];
           if (fresh.length && prefs.overlapNotify && !document.hasFocus()) {
-            notify(`gitgud · ${repoName(opened.root)}: ${headline(fresh[0])}`, advice(fresh[0])).catch((err) =>
+            notify(`gitgud · ${repoName(session.opened.root)}: ${headline(fresh[0])}`, advice(fresh[0])).catch((err) =>
               console.error("overlap notification:", err),
             );
           }
@@ -606,11 +556,11 @@
     const id = opened.id;
     try {
       const rows = await graphFind(id, file.newestCommit);
-      if (opened?.id === id && rows.length) {
+      if (session.current(id) && rows.length) {
         graph?.reveal(rows[0]);
       }
     } catch (err) {
-      error = String(err);
+      session.error = String(err);
     }
   }
 
@@ -632,63 +582,40 @@
     return `${where} · ${fetched ? `fetched ${age(fetched) === "now" ? "just now" : `${age(fetched)} ago`}` : "never fetched"}`;
   });
 
-  function repoName(root: string) {
-    const parts = root.split(/[\\/]/).filter(Boolean);
-    return parts[parts.length - 1] ?? root;
-  }
-
   let graph = $state<ReturnType<typeof Graph> | null>(null);
   let finding = $state(false);
   let findBar = $state<ReturnType<typeof FindBar> | null>(null);
   let findHits = $state<ReadonlySet<number> | null>(null);
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
 
-  /** Taken by each state read, so a slower, older read can't overwrite a newer one. */
-  let readSeq = 0;
-  let shownSeq = 0;
-
-  /** Reads the repo's state after `next` (an open, write or refresh) and shows it. */
-  async function present(next: Opened): Promise<void> {
-    const seq = ++readSeq;
-    const state = await repoState(next.id);
-    if (destroyed || seq < shownSeq) {
-      return;
-    }
-    shownSeq = seq;
-    show(next, state);
-  }
-
-  function show(next: Opened, { status: nextStatus, merge: nextMerge, rebase: nextRebase, sequencer: nextSequencer, undo, redo }: RepoState) {
-    if (next.id !== opened?.id) {
+  /** What a new state read does to this tab's selection and merge picks; the session still holds the old one. */
+  function beforeShow(next: Opened, { status: nextStatus, merge: nextMerge, rebase: nextRebase, sequencer: nextSequencer }: RepoState) {
+    const prev = session.opened;
+    if (next.id !== prev?.id) {
       closeDetail();
-    } else if (next.graphVersion !== opened.graphVersion) {
+    } else if (next.graphVersion !== prev.graphVersion) {
       keepDetail(next.id);
     }
-    if (next.id !== opened?.id || (selectedFile && !hasSide(nextStatus, selectedFile.path, selectedFile.side))) {
+    if (next.id !== prev?.id || (selectedFile && !hasSide(nextStatus, selectedFile.path, selectedFile.side))) {
       selectedFile = null;
     }
-    const sameRebaseStep = !!nextRebase && nextRebase.step === rebasing?.step;
-    const sameSequencer = !!nextSequencer && nextSequencer.commit === sequencer?.commit;
-    if ((!nextMerge && !sameRebaseStep && !sameSequencer) || next.id !== opened?.id) {
+    const sameRebaseStep = !!nextRebase && nextRebase.step === session.rebasing?.step;
+    const sameSequencer = !!nextSequencer && nextSequencer.commit === session.sequencer?.commit;
+    if ((!nextMerge && !sameRebaseStep && !sameSequencer) || next.id !== prev?.id) {
       resolvedHow.clear();
       messageEdit = null;
     }
     if (nextMerge?.conflicts.some((c) => !c.resolved)) {
       messageEdit = null;
     }
-    opened = next;
-    status = nextStatus;
-    merging = nextMerge;
-    rebasing = nextRebase;
-    sequencer = nextSequencer;
-    lastAction = undo;
-    nextRedo = redo;
-    revision++;
+  }
+
+  function afterShow(_next: Opened, state: RepoState) {
     if (extrasRevision === 0 && active) {
       // The visible tab's first read: the side panes load at once, not after the settle delay.
-      extrasRevision = revision;
+      extrasRevision = session.revision;
     }
-    onstatuschange?.(nextStatus.entries.length);
+    onstatuschange?.(state.status.entries.length);
   }
 
   /**
@@ -726,6 +653,10 @@
     return side === "staged" ? !!entry?.index : !!entry && (!!entry.worktree || entry.kind === "untracked");
   }
 
+  function write(run: (id: number) => Promise<Opened>, done: string | undefined, label: string): Promise<boolean> {
+    return session.write(run, done, label);
+  }
+
   async function guardAssets(label: string, range: string, run: () => void) {
     if (!opened || !unityState?.isUnity || !unityState.editorOpen) {
       run();
@@ -733,7 +664,7 @@
     }
     try {
       if (await unityCheckOpenAssets(opened.id, range)) {
-        openAssetsAsk = { label, run };
+        ask = { kind: "openAssets", label, run };
         return;
       }
     } catch {
@@ -748,46 +679,28 @@
     );
   }
 
-  async function onLockFile(filePath: string) {
-    if (!opened || busy) {
-      return;
-    }
-    error = null;
-    try {
-      await lfsLock(opened.id, filePath);
-      notice = `Locked ${filePath}`;
-      refreshLocks(opened.id);
-    } catch (err) {
-      error = String(err);
-    }
+  function onLockFile(filePath: string) {
+    return session.task(`Locking ${filePath}…`, async (id) => {
+      await lfsLock(id, filePath);
+      refreshLocks(id);
+      return `Locked ${filePath}`;
+    });
   }
 
-  async function onUnlockFile(filePath: string, force = false) {
-    if (!opened || busy) {
-      return;
-    }
-    error = null;
-    try {
-      await lfsUnlock(opened.id, filePath, force);
-      notice = `Unlocked ${filePath}`;
-      refreshLocks(opened.id);
-    } catch (err) {
-      error = String(err);
-    }
+  function onUnlockFile(filePath: string, force = false) {
+    return session.task(`Unlocking ${filePath}…`, async (id) => {
+      await lfsUnlock(id, filePath, force);
+      refreshLocks(id);
+      return `Unlocked ${filePath}`;
+    });
   }
 
-  async function setupAndRemergeUnity() {
-    if (!opened || busy) {
-      return;
-    }
-    const id = opened.id;
-    error = null;
-    try {
+  function setupAndRemergeUnity() {
+    return session.task("Re-merging Unity files…", async (id) => {
       unityState = await unityConfigureSmartMerge(id, null);
-      await write((rid) => unityRemergeConflicts(rid), "Configured Smart Merge and re-merged Unity files", "Re-merging Unity files…");
-    } catch (err) {
-      error = String(err);
-    }
+      await session.present(await unityRemergeConflicts(id));
+      return "Configured Smart Merge and re-merged Unity files";
+    });
   }
 
   function runRemergeUnity() {
@@ -819,6 +732,8 @@
     write((id) => run(id, filePath, select), undefined, `${partLabel[action]} lines…`);
   }
 
+  const abortMerge = () => write((id) => mergeAbort(id), "Merge aborted · Ctrl+Z brings it back", "Aborting merge…");
+
   function handleErrorFix(fix: FixId) {
     if (!opened) {
       return;
@@ -828,14 +743,33 @@
     } else if (fix === "pull") {
       startPull("auto", false);
     } else if (fix === "stash") {
-      stashAsk = true;
+      ask = { kind: "stash" };
     } else if (fix === "settings") {
       onopensettings?.();
     } else if (fix === "forcePush") {
-      pushAsk = { initialForce: true };
+      ask = { kind: "push", initialForce: true };
     } else if (fix === "abortMerge") {
-      write((id) => mergeAbort(id), "Merge aborted · Ctrl+Z brings it back", "Aborting merge…");
+      abortMerge();
     }
+  }
+
+  /** A new branch at the selected commit, else at HEAD. */
+  const newBranchHere = (): Ask => ({
+    kind: "branch",
+    mode: "create",
+    at: selectedCommit,
+    atLabel: selectedCommit ? selectedCommit.slice(0, 7) : null,
+  });
+
+  const newTagHere = (): Ask => ({
+    kind: "tag",
+    target: selectedCommit,
+    targetLabel: selectedCommit ? selectedCommit.slice(0, 7) : null,
+  });
+
+  function toggleOpLog() {
+    inspector = inspector === "oplog" ? "working" : "oplog";
+    closeDetail();
   }
 
   export function getPaletteContext(): { repoId: number; repoName: string; actions: PaletteRepoActions } | null {
@@ -852,235 +786,110 @@
         canPull: !conflicted && !!currentBranch?.upstream,
         canPush: !conflicted && status.head.kind === "branch",
         canStash: !conflicted && status.entries.length > 0,
-        canUndo: !!lastAction,
-        canRedo: !!nextRedo,
+        canUndo: !!session.lastAction,
+        canRedo: !!session.nextRedo,
         onfetch: () => startFetch(),
         onpull: () => startPull("auto", false),
-        onpush: () => (pushAsk = { initialForce: false }),
-        onstash: () => (stashAsk = true),
+        onpush: () => (ask = { kind: "push", initialForce: false }),
+        onstash: () => (ask = { kind: "stash" }),
         onundo: () => revert("undo"),
         onredo: () => revert("redo"),
-        onnewbranch: () =>
-          (branchAsk = {
-            mode: "create",
-            at: selectedCommit,
-            atLabel: selectedCommit ? selectedCommit.slice(0, 7) : null,
-          }),
+        onnewbranch: () => (ask = newBranchHere()),
         oncheckout: (b) => guardedCheckout(b),
-        onmerge: (b) => (mergeAsk = { rev: b, label: b }),
-        onrebase: (b) => (rebaseAsk = b),
+        onmerge: (b) => (ask = { kind: "merge", rev: b, label: b }),
+        onrebase: (b) => (ask = { kind: "rebase", onto: b }),
         ondeletebranch: (b) => onDeleteBranch(b),
         onfind: () => {
           finding = true;
           tick().then(() => findBar?.focus());
         },
-        onoplog: () => {
-          inspector = inspector === "oplog" ? "working" : "oplog";
-          closeDetail();
-        },
-        oncreatetag: () =>
-          (tagAsk = {
-            target: selectedCommit,
-            targetLabel: selectedCommit ? selectedCommit.slice(0, 7) : null,
-          }),
+        onoplog: toggleOpLog,
+        oncreatetag: () => (ask = newTagHere()),
         onoptimizegraph: optimizeCommitGraph,
-        onlfsdownloads: () => (lfsAsk = true),
-        launch: launchItems(opened.root, null, (message) => (error = message)),
+        onlfsdownloads: () => (ask = { kind: "lfs" }),
+        launch: launchItems(opened.root, null, (message) => (session.error = message)),
         oncompare: () =>
           openCompare(currentPoint(), currentBranch?.upstream ? compareRev(currentBranch.upstream) : WORKING_COPY),
       },
     };
   }
 
-  let queue: Promise<unknown> = Promise.resolve();
-  let pending = $state(0);
-  const busy = $derived(pending > 0);
-  let working = $state("Working…");
-
-  function enqueue<T>(job: () => Promise<T>, label: string): Promise<T> {
-    pending++;
-    const run = queue
-      .then(() => {
-        working = label;
-        return job();
-      })
-      .finally(() => pending--);
-    queue = run.catch(() => {});
-    return run;
-  }
-
-  function write(run: (id: number) => Promise<Opened>, done: string | undefined, label: string): Promise<boolean> {
-    return enqueue(async () => {
-      if (!opened) {
-        return false;
-      }
-      error = null;
-      try {
-        const next = await run(opened.id);
-        await present(next);
-        notice = done ?? null;
-        return true;
-      } catch (err) {
-        error = String(err);
-        return false;
-      }
-    }, label);
-  }
-
-  let notice = $state<string | null>(null);
-
   function revert(kind: "undo" | "redo") {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        const result = kind === "undo" ? await undo(opened.id) : await redo(opened.id);
-        planDone = null;
-        await present(result.opened);
-        notice = `${kind === "undo" ? "Undid" : "Redid"}: ${result.action}`;
-      } catch (err) {
-        error = String(err);
-      }
-    }, kind === "undo" ? "Undoing…" : "Redoing…");
+    return session.task(kind === "undo" ? "Undoing…" : "Redoing…", async (id) => {
+      const result = kind === "undo" ? await undo(id) : await redo(id);
+      planDone = null;
+      await session.present(result.opened);
+      return `${kind === "undo" ? "Undid" : "Redid"}: ${result.action}`;
+    });
   }
 
-  let fetching = $state<{ op: TaskOp; progress: Progress | null } | null>(null);
-
-  async function startFetch(prune = false) {
-    if (!opened || fetching) {
-      return;
-    }
-    const id = opened.id;
-    fetching = { op: "fetch", progress: null };
-    error = null;
-    try {
+  function startFetch(prune = false) {
+    return session.network("fetch", async (id) => {
       const next = await fetchRemotes(id, prune);
-      if (opened?.id === id) {
-        await present(next);
-        notice = "Fetched";
+      if (!session.current(id)) {
+        return null;
       }
-    } catch (err) {
-      if (String(err) === "cancelled") {
-        notice = "Fetch cancelled";
-      } else {
-        error = String(err);
-      }
-    } finally {
-      fetching = null;
-    }
+      await session.present(next);
+      return "Fetched";
+    });
   }
 
-  async function startPull(strategy: PullStrategy, remember: boolean) {
-    if (!opened || fetching) {
-      return;
-    }
-    pullAsk = null;
-    const id = opened.id;
-    fetching = { op: "pull", progress: null };
-    error = null;
-    try {
-      const res = await pull(id, strategy, remember);
-      if (opened?.id !== id) {
-        return;
+  const pulled = {
+    upToDate: "Already up to date",
+    fastForwarded: "Pulled (fast-forward) · Ctrl+Z undoes it",
+    merged: "Pulled (merged) · Ctrl+Z undoes it",
+    rebased: "Pulled (rebased) · Ctrl+Z undoes it",
+    conflicts: "Pull stopped on conflicts",
+  };
+
+  function startPull(strategy: PullStrategy, remember: boolean) {
+    return session.network("pull", async (id) => {
+      const { opened: next, outcome } = await pull(id, strategy, remember);
+      if (!session.current(id)) {
+        return null;
       }
-      await present(res.opened);
-      switch (res.outcome.kind) {
-        case "upToDate":
-          notice = "Already up to date";
-          break;
-        case "fastForwarded":
-          notice = "Pulled (fast-forward) · Ctrl+Z undoes it";
-          break;
-        case "merged":
-          notice = "Pulled (merged) · Ctrl+Z undoes it";
-          break;
-        case "rebased":
-          notice = "Pulled (rebased) · Ctrl+Z undoes it";
-          break;
-        case "conflicts":
-          notice = "Pull stopped on conflicts";
-          break;
-        case "diverged":
-          pullAsk = { ahead: res.outcome.ahead, behind: res.outcome.behind, upstream: res.outcome.upstream };
-          break;
+      await session.present(next);
+      if (outcome.kind === "diverged") {
+        ask = { kind: "pull", ahead: outcome.ahead, behind: outcome.behind, upstream: outcome.upstream };
+        return null;
       }
-    } catch (err) {
-      if (String(err) === "cancelled") {
-        notice = "Pull cancelled";
-      } else {
-        error = String(err);
-      }
-    } finally {
-      fetching = null;
-    }
+      return pulled[outcome.kind];
+    });
   }
 
-  async function startPush(opts: {
-    remote: string;
-    branch: string;
-    remoteBranch: string;
-    setUpstream: boolean;
-    forceWithLease: boolean;
-    unlockPaths?: string[];
-  }) {
-    if (!opened || fetching) {
-      return;
-    }
-    pushAsk = null;
-    const id = opened.id;
-    fetching = { op: "push", progress: null };
-    error = null;
-    try {
+  function startPush(opts: PushOptions) {
+    return session.network("push", async (id) => {
       const next = await push(id, opts.remote, opts.branch, opts.remoteBranch, opts.setUpstream, opts.forceWithLease);
-      for (const path of opts.unlockPaths ?? []) {
-        await lfsUnlock(id, path, false).catch(() => {});
+      for (const path of opts.unlockPaths) {
+        await lfsUnlock(id, path, false).catch((err) => console.error(`unlock ${path} after push:`, err));
       }
-      if (opened?.id === id) {
-        await present(next);
-        if ((opts.unlockPaths?.length ?? 0) > 0 && locksSupported) {
-          refreshLocks(id);
-        }
-        notice = opts.forceWithLease
-          ? `Force-pushed ${opts.branch} to ${opts.remote}/${opts.remoteBranch}`
-          : `Pushed ${opts.branch} to ${opts.remote}/${opts.remoteBranch}`;
+      if (!session.current(id)) {
+        return null;
       }
-    } catch (err) {
-      if (String(err) === "cancelled") {
-        notice = "Push cancelled";
-      } else {
-        error = String(err);
+      await session.present(next);
+      if (opts.unlockPaths.length > 0 && locksSupported) {
+        refreshLocks(id);
       }
-    } finally {
-      fetching = null;
-    }
+      const verb = opts.forceWithLease ? "Force-pushed" : "Pushed";
+      return `${verb} ${opts.branch} to ${opts.remote}/${opts.remoteBranch}`;
+    });
   }
 
   let inspector = $state<"working" | "oplog">("working");
 
   function restoreToEntry(entry: OpEntry) {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        const result = await restoreTo(opened.id, entry.id);
-        await present(result.opened);
-        notice = `Restored to before: ${result.action}`;
-      } catch (err) {
-        error = String(err);
-      }
-    }, "Restoring…");
+    return session.task("Restoring…", async (id) => {
+      const result = await restoreTo(id, entry.id);
+      await session.present(result.opened);
+      return `Restored to before: ${result.action}`;
+    });
   }
 
   async function startMerge(rev: string, label: string) {
-    mergeAsk = null;
     const into = branchName;
     guardAssets(`Merge ${label} into ${into}`, `HEAD...${rev}`, async () => {
-      if ((await write((id) => merge(id, rev), undefined, `Merging ${label} into ${into}…`)) && !merging) {
-        notice = `Merged ${label} into ${into}`;
+      if ((await write((id) => merge(id, rev), undefined, `Merging ${label} into ${into}…`)) && !session.merging) {
+        session.notice = `Merged ${label} into ${into}`;
       }
     });
   }
@@ -1100,14 +909,14 @@
         {
           label: `Merge commit ${row.shortId} into ${into}…`,
           disabled,
-          run: () => (mergeAsk = { rev: row.id, label: `commit ${row.shortId}` }),
+          run: () => (ask = { kind: "merge", rev: row.id, label: `commit ${row.shortId}` }),
         },
       ];
     }
     return names.map((name) => ({
       label: `Merge ${name} into ${into}…`,
       disabled,
-      run: () => (mergeAsk = { rev: name, label: name }),
+      run: () => (ask = { kind: "merge", rev: name, label: name }),
     }));
   }
 
@@ -1143,11 +952,10 @@
   }
 
   async function startRebase(onto: string) {
-    rebaseAsk = null;
     const branch = branchName;
     guardAssets(`Rebase ${branch} onto ${onto}`, `${onto}...HEAD`, async () => {
-      if ((await write((id) => rebase(id, onto), undefined, `Rebasing ${branch} onto ${onto}…`)) && !rebasing) {
-        notice = `Rebased ${branch} onto ${onto} · Ctrl+Z undoes it`;
+      if ((await write((id) => rebase(id, onto), undefined, `Rebasing ${branch} onto ${onto}…`)) && !session.rebasing) {
+        session.notice = `Rebased ${branch} onto ${onto} · Ctrl+Z undoes it`;
       }
     });
   }
@@ -1156,14 +964,14 @@
     if (!opened || busy) {
       return;
     }
-    error = null;
+    session.error = null;
     try {
       const plan = await historyPlan(opened.id, from);
       closeDetail();
       planDone = null;
       planning = { plan, preset };
     } catch (err) {
-      error = String(err);
+      session.error = String(err);
     }
   }
 
@@ -1184,7 +992,7 @@
     }
     planning = null;
     preview = null;
-    if (!rebasing) {
+    if (!session.rebasing) {
       planDone = {
         branch: plan.branch,
         time: Math.floor(Date.now() / 1000),
@@ -1194,7 +1002,7 @@
         summary: describe(run.rows),
         pushed: plan.pushed,
       };
-      notice = `Rebased ${plan.branch} · Ctrl+Z undoes it`;
+      session.notice = `Rebased ${plan.branch} · Ctrl+Z undoes it`;
     }
   }
 
@@ -1241,7 +1049,7 @@
       return;
     }
     if (!subject.trim()) {
-      error = "A commit needs a subject";
+      session.error = "A commit needs a subject";
       return;
     }
     try {
@@ -1264,7 +1072,7 @@
         };
       }
     } catch (err) {
-      error = String(err);
+      session.error = String(err);
     }
     graph?.focus();
   }
@@ -1278,28 +1086,28 @@
       label: "New branch here…",
       hint: "Ctrl+B",
       disabled: busy,
-      run: () => (branchAsk = { mode: "create", at: row.id, atLabel: `${row.shortId} "${row.subject}"` }),
+      run: () => (ask = { kind: "branch", mode: "create", at: row.id, atLabel: `${row.shortId} "${row.subject}"` }),
     },
     {
       label: "New tag here…",
       disabled: busy,
-      run: () => (tagAsk = { target: row.id, targetLabel: `${row.shortId} "${row.subject}"` }),
+      run: () => (ask = { kind: "tag", target: row.id, targetLabel: `${row.shortId} "${row.subject}"` }),
     },
     ...mergeItems(row),
     {
       label: "Cherry-pick…",
       disabled: busy || !!conflicted,
-      run: () => (sequencerAsk = { kind: "cherryPick", id: row.id, shortId: row.shortId, subject: row.subject }),
+      run: () => (ask = { kind: "sequencer", op: "cherryPick", id: row.id, shortId: row.shortId, subject: row.subject }),
     },
     {
       label: "Revert commit…",
       disabled: busy || !!conflicted,
-      run: () => (sequencerAsk = { kind: "revert", id: row.id, shortId: row.shortId, subject: row.subject }),
+      run: () => (ask = { kind: "sequencer", op: "revert", id: row.id, shortId: row.shortId, subject: row.subject }),
     },
     {
       label: `Reset ${branchName || "branch"} to here…`,
       disabled: busy || status?.head.kind !== "branch",
-      run: () => (resetAsk = { id: row.id, shortId: row.shortId, subject: row.subject }),
+      run: () => (ask = { kind: "reset", id: row.id, shortId: row.shortId, subject: row.subject }),
     },
     {
       label: `Compare with ${currentBranch?.name ?? "HEAD"}`,
@@ -1313,8 +1121,8 @@
   async function stepRebase(step: RebaseStep) {
     const done = { continue: "Rebase finished", skip: "Rebase finished", abort: "Rebase aborted · Ctrl+Z brings it back" }[step];
     const label = { continue: "Continuing rebase…", skip: "Skipping commit…", abort: "Aborting rebase…" }[step];
-    if ((await write((id) => rebaseStep(id, step), undefined, label)) && !rebasing) {
-      notice = done;
+    if ((await write((id) => rebaseStep(id, step), undefined, label)) && !session.rebasing) {
+      session.notice = done;
     }
   }
 
@@ -1322,45 +1130,21 @@
     const verb = sequencer?.kind === "revert" ? "Revert" : "Cherry-pick";
     const done = step === "continue" ? `${verb} finished · Ctrl+Z undoes it` : `${verb} aborted · Ctrl+Z brings it back`;
     const label = step === "continue" ? `Continuing ${verb.toLowerCase()}…` : `Aborting ${verb.toLowerCase()}…`;
-    if ((await write((id) => sequencerStep(id, step), undefined, label)) && !sequencer) {
-      notice = done;
+    if ((await write((id) => sequencerStep(id, step), undefined, label)) && !session.sequencer) {
+      session.notice = done;
     }
   }
 
-  async function submitBranch(name: string, checkoutNew: boolean) {
-    const ask = branchAsk;
-    branchAsk = null;
-    if (!ask) {
-      return;
+  function submitBranch(a: AskOf<"branch">, name: string, checkoutNew: boolean) {
+    if (a.mode === "create") {
+      write((id) => createBranch(id, name, a.at ?? null, checkoutNew), `Created ${name} · Ctrl+Z undoes it`, `Creating ${name}…`);
+    } else if (a.mode === "rename" && a.currentName) {
+      const from = a.currentName;
+      write((id) => renameBranch(id, from, name), `Renamed ${from} to ${name} · Ctrl+Z undoes it`, `Renaming ${from}…`);
+    } else if (a.mode === "checkoutRemote" && a.remoteBranch) {
+      const remoteBranch = a.remoteBranch;
+      write((id) => checkoutRemote(id, remoteBranch, name), `Checked out ${name} · Ctrl+Z undoes it`, `Checking out ${name}…`);
     }
-    if (ask.mode === "create") {
-      await write(
-        (id) => createBranch(id, name, ask.at ?? null, checkoutNew),
-        `Created ${name} · Ctrl+Z undoes it`,
-        `Creating ${name}…`,
-      );
-    } else if (ask.mode === "rename" && ask.currentName) {
-      await write(
-        (id) => renameBranch(id, ask.currentName!, name),
-        `Renamed ${ask.currentName} to ${name} · Ctrl+Z undoes it`,
-        `Renaming ${ask.currentName}…`,
-      );
-    } else if (ask.mode === "checkoutRemote" && ask.remoteBranch) {
-      await write(
-        (id) => checkoutRemote(id, ask.remoteBranch!, name),
-        `Checked out ${name} · Ctrl+Z undoes it`,
-        `Checking out ${name}…`,
-      );
-    }
-  }
-
-  async function submitTag(name: string, message: string | null) {
-    const ask = tagAsk;
-    tagAsk = null;
-    if (!ask) {
-      return;
-    }
-    await write((id) => createTag(id, name, ask.target, message), `Created tag ${name}`, `Creating tag ${name}…`);
   }
 
   function onDeleteTag(name: string) {
@@ -1368,64 +1152,32 @@
   }
 
   function onPushTag(remote: string, name: string) {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        await pushTag(opened.id, remote, name);
-        notice = `Pushed tag ${name} to ${remote}`;
-      } catch (err) {
-        error = String(err);
-      }
-    }, `Pushing tag ${name} to ${remote}…`);
+    return session.task(`Pushing tag ${name} to ${remote}…`, async (id) => {
+      await pushTag(id, remote, name);
+      return `Pushed tag ${name} to ${remote}`;
+    });
   }
 
   function onDeleteRemoteTag(remote: string, name: string) {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        await deleteRemoteTag(opened.id, remote, name);
-        notice = `Deleted tag ${name} on ${remote}`;
-      } catch (err) {
-        error = String(err);
-      }
-    }, `Deleting tag ${name} on ${remote}…`);
+    return session.task(`Deleting tag ${name} on ${remote}…`, async (id) => {
+      await deleteRemoteTag(id, remote, name);
+      return `Deleted tag ${name} on ${remote}`;
+    });
   }
 
   function pruneOpLog() {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        opStats = await opLogPrune(opened.id);
-        revision += 1;
-        notice = "Pruned old op-log entries";
-      } catch (err) {
-        error = String(err);
-      }
-    }, "Pruning op log…");
+    return session.task("Pruning op log…", async (id) => {
+      opStats = await opLogPrune(id);
+      session.revision++;
+      return "Pruned old op-log entries";
+    });
   }
 
   function optimizeCommitGraph() {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        await writeCommitGraph(opened.id);
-        notice = "Commit-graph cache updated";
-      } catch (err) {
-        error = String(err);
-      }
-    }, "Writing commit-graph cache…");
+    return session.task("Writing commit-graph cache…", async (id) => {
+      await writeCommitGraph(id);
+      return "Commit-graph cache updated";
+    });
   }
 
   function inspectCommit(commitId: string) {
@@ -1442,6 +1194,15 @@
     fileInspect = { path, mode, rev };
   }
 
+  function showProposal(id: string) {
+    fileInspect = null;
+    selectedCommit = null;
+    selectedStash = null;
+    planDone = null;
+    inspector = "working";
+    selectedProposal = id;
+  }
+
   async function approveProposal(proposalId: string, message: string, selectedPaths: string[]) {
     const ok = await write(
       (id) => proposalApprove(id, proposalId, selectedPaths, message),
@@ -1454,19 +1215,11 @@
   }
 
   function requestProposalChanges(proposalId: string, comment: string) {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        const updated = await proposalRequestChanges(opened.id, proposalId, comment);
-        proposalList = proposalList.map((p) => (p.id === updated.id ? updated : p));
-        notice = "Requested changes on proposal";
-      } catch (err) {
-        error = String(err);
-      }
-    }, "Requesting changes…");
+    return session.task("Requesting changes…", async (id) => {
+      const updated = await proposalRequestChanges(id, proposalId, comment);
+      proposalList = proposalList.map((p) => (p.id === updated.id ? updated : p));
+      return "Requested changes on proposal";
+    });
   }
 
   async function rejectProposal(proposalId: string) {
@@ -1485,111 +1238,86 @@
   }
 
   function openStackPr(url: string) {
-    openExternalUrl(url).catch((err) => (error = String(err)));
+    openExternalUrl(url).catch((err) => (session.error = String(err)));
   }
 
   async function draftCommitMessage(): Promise<string | null> {
     if (!opened) {
       return null;
     }
-    error = null;
+    session.error = null;
     try {
       return await aiDraftCommitMessage(opened.id);
     } catch (err) {
-      error = String(err);
+      session.error = String(err);
       return null;
     }
   }
 
   function proposeWorktree(wt: WorktreeInfo) {
-    return enqueue(async () => {
-      if (!opened) {
-        return;
-      }
-      error = null;
-      try {
-        const created = await proposeFromWorktree(
-          opened.id,
-          wt.path,
-          `Worktree changes from ${wt.branch ?? "detached"}`,
-          "Imported from linked agent worktree",
-          "worktree",
-        );
-        proposalList = [created, ...proposalList.filter((p) => p.id !== created.id)];
-        fileInspect = null;
-        selectedCommit = null;
-        selectedStash = null;
-        planDone = null;
-        inspector = "working";
-        selectedProposal = created.id;
-        revision += 1;
-        notice = `Proposed changes from ${wt.branch ?? wt.path}`;
-      } catch (err) {
-        error = String(err);
-      }
-    }, `Importing ${wt.branch ?? wt.path}…`);
+    return session.task(`Importing ${wt.branch ?? wt.path}…`, async (id) => {
+      const created = await proposeFromWorktree(
+        id,
+        wt.path,
+        `Worktree changes from ${wt.branch ?? "detached"}`,
+        "Imported from linked agent worktree",
+        "worktree",
+      );
+      proposalList = [created, ...proposalList.filter((p) => p.id !== created.id)];
+      showProposal(created.id);
+      session.revision++;
+      return `Proposed changes from ${wt.branch ?? wt.path}`;
+    });
   }
 
   async function onDeleteBranch(branch: string, remote?: string) {
     if (remote) {
-      deleteAsk = { kind: "remote", branch, remote };
+      ask = { kind: "deleteBranch", type: "remote", branch, remote };
       return;
     }
     const ok = await write((id) => deleteBranch(id, branch, false), `Deleted ${branch} · Ctrl+Z undoes it`, `Deleting ${branch}…`);
-    if (!ok && error?.includes("not fully merged")) {
-      error = null;
-      deleteAsk = { kind: "forceLocal", branch };
+    if (!ok && session.error?.includes("not fully merged")) {
+      session.error = null;
+      ask = { kind: "deleteBranch", type: "forceLocal", branch };
     }
   }
 
-  async function confirmDeleteBranch() {
-    const ask = deleteAsk;
-    deleteAsk = null;
-    if (!ask) {
-      return;
-    }
-    if (ask.kind === "remote" && ask.remote) {
-      await write(
-        (id) => deleteRemoteBranch(id, ask.remote!, ask.branch),
-        `Deleted ${ask.remote}/${ask.branch}`,
-        `Deleting ${ask.remote}/${ask.branch}…`,
-      );
+  function confirmDeleteBranch(a: AskOf<"deleteBranch">) {
+    if (a.type === "remote" && a.remote) {
+      const remote = a.remote;
+      write((id) => deleteRemoteBranch(id, remote, a.branch), `Deleted ${remote}/${a.branch}`, `Deleting ${remote}/${a.branch}…`);
     } else {
-      await write((id) => deleteBranch(id, ask.branch, true), `Deleted ${ask.branch} · Ctrl+Z undoes it`, `Deleting ${ask.branch}…`);
+      write((id) => deleteBranch(id, a.branch, true), `Deleted ${a.branch} · Ctrl+Z undoes it`, `Deleting ${a.branch}…`);
     }
   }
 
-  async function runReset(mode: ResetMode) {
-    const target = resetAsk;
-    resetAsk = null;
-    if (!target) {
-      return;
-    }
-    await write(
-      (id) => resetRepo(id, target.id, mode),
-      `Reset (${mode}) to ${target.shortId} · Ctrl+Z undoes it`,
-      `Resetting (${mode}) to ${target.shortId}…`,
+  async function runSequencer(a: AskOf<"sequencer">) {
+    const pick = a.op === "cherryPick";
+    const ok = await write(
+      (id) => (pick ? cherryPick(id, a.id) : revertCommit(id, a.id)),
+      undefined,
+      `${pick ? "Cherry-picking" : "Reverting"} ${a.shortId}…`,
     );
+    if (ok && !session.sequencer) {
+      session.notice = `${pick ? "Cherry-picked" : "Reverted"} ${a.shortId} · Ctrl+Z undoes it`;
+    }
   }
 
-  async function runSequencer() {
-    const ask = sequencerAsk;
-    sequencerAsk = null;
-    if (!ask) {
-      return;
-    }
-    if (ask.kind === "cherryPick") {
-      const ok = await write((id) => cherryPick(id, ask.id), undefined, `Cherry-picking ${ask.shortId}…`);
-      if (ok && !sequencer) {
-        notice = `Cherry-picked ${ask.shortId} · Ctrl+Z undoes it`;
-      }
-    } else {
-      const ok = await write((id) => revertCommit(id, ask.id), undefined, `Reverting ${ask.shortId}…`);
-      if (ok && !sequencer) {
-        notice = `Reverted ${ask.shortId} · Ctrl+Z undoes it`;
-      }
-    }
-  }
+  const dialogActions: DialogActions = {
+    merge: (a) => startMerge(a.rev, a.label),
+    rebase: (a) => startRebase(a.onto),
+    pull: (_, strategy, remember) => startPull(strategy, remember),
+    push: (_, opts) => startPush(opts),
+    branch: submitBranch,
+    deleteBranch: confirmDeleteBranch,
+    reset: (a, mode: ResetMode) =>
+      write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z undoes it`, `Resetting (${mode}) to ${a.shortId}…`),
+    sequencer: runSequencer,
+    stash: (_, message, includeUntracked) =>
+      write((id) => stashSave(id, message, includeUntracked), "Stashed changes · Ctrl+Z undoes it", "Stashing…"),
+    tag: (a, name, message) =>
+      write((id) => createTag(id, name, a.target, message), `Created tag ${name}`, `Creating tag ${name}…`),
+  };
 
   async function openPrForBranch(branch: string) {
     if (!opened) {
@@ -1600,10 +1328,10 @@
       if (url) {
         await openExternalUrl(url);
       } else {
-        notice = "No GitHub or Bitbucket remote found for this branch";
+        session.notice = "No GitHub or Bitbucket remote found for this branch";
       }
     } catch (err) {
-      error = String(err);
+      session.error = String(err);
     }
   }
 
@@ -1638,16 +1366,12 @@
     }
     if (isPushKey(event) && opened && status?.head.kind === "branch" && !conflicted) {
       event.preventDefault();
-      pushAsk = { initialForce: false };
+      ask = { kind: "push", initialForce: false };
       return;
     }
     if (isNewBranchKey(event) && opened && !conflicted) {
       event.preventDefault();
-      branchAsk = {
-        mode: "create",
-        at: selectedCommit,
-        atLabel: selectedCommit ? selectedCommit.slice(0, 7) : null,
-      };
+      ask = newBranchHere();
       return;
     }
     if (isSplitKey(event) && opened) {
@@ -1709,8 +1433,8 @@
 
   function copyHash(row: Row) {
     navigator.clipboard.writeText(row.id).then(
-      () => (notice = `Copied ${row.shortId}`),
-      (err) => (error = `Couldn't copy the hash: ${err}`),
+      () => (session.notice = `Copied ${row.shortId}`),
+      (err) => (session.error = `Couldn't copy the hash: ${err}`),
     );
   }
 
@@ -1724,153 +1448,42 @@
     }
   }
 
-  let refreshing = false;
-  let refreshAgain = false;
+  listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
+  listenWhileMounted(onFetchProgress((id, progress) => session.progress(id, null, progress)));
+  listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 
-  async function onOutsideChange(id: number) {
-    if (opened?.id !== id || busy) {
-      return;
-    }
-    if (refreshing) {
-      refreshAgain = true;
-      return;
-    }
-    refreshing = true;
-    try {
-      do {
-        refreshAgain = false;
-        await present(await refreshRepo(id));
-      } while (refreshAgain);
-    } catch (err) {
-      error = String(err);
-    } finally {
-      refreshing = false;
-    }
-  }
-
-  async function load(repoPath: string) {
-    loading = true;
-    error = null;
-    try {
-      const next = await openRepo(repoPath);
-      if (!destroyed) {
-        await present(next);
-      }
-      // Gone while opening: nothing shows it, so onDestroy didn't close it.
-      if (destroyed && !opened) {
-        closeRepo(next.id).catch((err) => console.error("close repo:", err));
-      }
-    } catch (err) {
-      const msg = String(err);
-      if (!opened && onopenfail) {
-        onopenfail(msg);
-      } else {
-        error = msg;
-      }
-    } finally {
-      loading = false;
-    }
-  }
-
-  listenWhileMounted(onRepoChanged(onOutsideChange));
-  listenWhileMounted(
-    onFetchProgress((id, progress) => {
-      if (fetching && opened?.id === id) {
-        fetching = { ...fetching, progress };
-      }
-    }),
-  );
-  listenWhileMounted(
-    onTaskProgress((id, op, progress) => {
-      if (fetching && opened?.id === id) {
-        fetching = { op, progress };
-      }
-    }),
-  );
-
-  onMount(() => load(path));
-
-  /** Set on unmount, so an open still in flight closes its session instead of showing it. */
-  let destroyed = false;
-
-  onDestroy(() => {
-    destroyed = true;
-    if (opened) {
-      closeRepo(opened.id).catch((err) => console.error("close repo:", err));
-    }
-  });
+  onMount(() => session.load(path, onopenfail));
+  onDestroy(() => session.destroy());
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
 <main class="app" bind:this={rootEl}>
-  <header class="tb">
-    <button class="pill repo" aria-label="Open repository…" title={opened ? `${opened.root} · open another…` : "Open a repository"} onclick={onopenother}>
-      <span aria-hidden="true">▣</span>
-      <span class="nm">{opened ? repoName(opened.root) : repoName(path)}</span>
-      <span class="ab" aria-hidden="true">▾</span>
-    </button>
-    {#if opened && status}
-      {#if rebasing}
-        <span class="pill br" title="Rebasing {rebasing.branch} onto {rebasing.onto}">
-          <span aria-hidden="true">⎇</span>
-          <span class="nm">{middleTruncate(rebasing.branch, 44)}</span>
-          <span class="ab">· rebasing</span>
-        </span>
-      {:else if status.head.kind === "detached"}
-        <span class="pill warn" title="Commits made here belong to no branch">
-          ⚠ Detached HEAD at {branchName}
-          <button
-            class="bare link"
-            disabled={busy}
-            onclick={() => (branchAsk = { mode: "create", at: null, atLabel: `detached HEAD (${branchName})` })}
-          >
-            Create branch…
-          </button>
-        </span>
-      {:else}
-        <span class="pill br" title="Current branch: {branchName}">
-          <span aria-hidden="true">⎇</span>
-          <span class="nm">{middleTruncate(branchName, 44)}</span>
-          {#if currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
-            <span class="ab" title="Ahead / behind {currentBranch.upstream}">↑{currentBranch.ahead} ↓{currentBranch.behind}</span>
-          {/if}
-          {#if merging}<span class="ab">· merging</span>{/if}
-        </span>
-      {/if}
-      <button disabled={!!fetching} title="Fetch all remotes (Ctrl+Shift+F)" onclick={() => startFetch()}><span aria-hidden="true">↓</span> Fetch</button>
-      <button
-        disabled={!!fetching || busy || !!conflicted || !currentBranch?.upstream}
-        title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
-        onclick={() => startPull("auto", false)}
-      >
-        <span aria-hidden="true">⇣</span> Pull{#if currentBranch?.behind}<span class="ab">↓{currentBranch.behind}</span>{/if}
-      </button>
-      <button
-        disabled={!!fetching || busy || !!conflicted || status.head.kind !== "branch"}
-        title="Push (Ctrl+Shift+P)"
-        onclick={() => (pushAsk = { initialForce: false })}
-      >
-        <span aria-hidden="true">⇡</span> Push{#if currentBranch?.ahead}<span class="ab">↑{currentBranch.ahead}</span>{/if}
-      </button>
-      <button
-        disabled={busy || !!conflicted || status.entries.length === 0}
-        title="Stash uncommitted changes"
-        onclick={() => (stashAsk = true)}
-      >
-        Stash…
-      </button>
-      <span class="sp"></span>
-      <button class="pill undo" disabled={busy} title="Undo the last action (Ctrl+Z)" onclick={() => revert("undo")}>
-        <span aria-hidden="true">↶</span> Undo{lastAction ? `: ${lastAction}` : ""}
-        <span class="k" aria-hidden="true">Ctrl+Z</span>
-      </button>
-      <button class="pill" disabled={busy} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={() => revert("redo")}>↷</button>
-    {/if}
-  </header>
+  <RepoToolbar
+    {path}
+    root={opened?.root ?? null}
+    {status}
+    {branchName}
+    {currentBranch}
+    {rebasing}
+    merging={!!merging}
+    fetching={!!fetching}
+    {busy}
+    conflicted={!!conflicted}
+    lastAction={session.lastAction}
+    nextRedo={session.nextRedo}
+    {onopenother}
+    onnewbranch={() => (ask = { kind: "branch", mode: "create", at: null, atLabel: `detached HEAD (${branchName})` })}
+    onfetch={() => startFetch()}
+    onpull={() => startPull("auto", false)}
+    onpush={() => (ask = { kind: "push", initialForce: false })}
+    onstash={() => (ask = { kind: "stash" })}
+    onundo={() => revert("undo")}
+    onredo={() => revert("redo")}
+  />
 
-  {#if error}
-    <ErrorBanner message={error} onfix={handleErrorFix} ondismiss={() => (error = null)} />
+  {#if session.error}
+    <ErrorBanner message={session.error} onfix={handleErrorFix} ondismiss={() => (session.error = null)} />
   {/if}
 
   {#if opened && status}
@@ -1883,7 +1496,7 @@
         unconfirmed={merging.unityVerify?.reduce((n, f) => n + f.verify.filter((v) => !v.confirmed).length, 0) ?? 0}
         {busy}
         oncommit={commitMerge}
-        onabort={() => write((id) => mergeAbort(id), "Merge aborted · Ctrl+Z brings it back", "Aborting merge…")}
+        onabort={abortMerge}
       />
     {:else if planning}
       <div class="banner plan" role="region" aria-label="Planning">
@@ -1932,22 +1545,18 @@
           lfsInfo={lfs}
           {locks}
           tags={tagList}
-          oncreatetag={() =>
-            (tagAsk = {
-              target: selectedCommit,
-              targetLabel: selectedCommit ? selectedCommit.slice(0, 7) : null,
-            })}
+          oncreatetag={() => (ask = newTagHere())}
           onpushtag={onPushTag}
           ondeletetag={onDeleteTag}
           ondeleteremotetag={onDeleteRemoteTag}
           onselecttag={inspectCommit}
           oncheckout={guardedCheckout}
-          onmerge={(branch) => (mergeAsk = { rev: branch, label: branch })}
-          onrebase={(branch) => (rebaseAsk = branch)}
+          onmerge={(branch) => (ask = { kind: "merge", rev: branch, label: branch })}
+          onrebase={(branch) => (ask = { kind: "rebase", onto: branch })}
           oncompare={(branch) => openCompare(currentPoint(), compareRev(branch))}
           oncomparetag={(tag) => openCompare(compareRev(tag), currentPoint())}
-          oncreatebranch={(at) => (branchAsk = { mode: "create", at: at ?? null, atLabel: at ?? null })}
-          onrenamebranch={(branch) => (branchAsk = { mode: "rename", currentName: branch })}
+          oncreatebranch={(at) => (ask = { kind: "branch", mode: "create", at: at ?? null, atLabel: at ?? null })}
+          onrenamebranch={(branch) => (ask = { kind: "branch", mode: "rename", currentName: branch })}
           ondeletebranch={onDeleteBranch}
           onsetupstream={(branch, upstream) =>
             write(
@@ -1955,16 +1564,9 @@
               upstream ? `Tracking ${upstream}` : `Cleared upstream for ${branch}`,
               "Setting upstream…",
             )}
-          oncheckoutremote={(remoteBranch) => (branchAsk = { mode: "checkoutRemote", remoteBranch })}
+          oncheckoutremote={(remoteBranch) => (ask = { kind: "branch", mode: "checkoutRemote", remoteBranch })}
           onopenpr={openPrForBranch}
-          onselectproposal={(id) => {
-            fileInspect = null;
-            selectedCommit = null;
-            selectedStash = null;
-            planDone = null;
-            inspector = "working";
-            selectedProposal = id;
-          }}
+          onselectproposal={showProposal}
           onrestack={runRestack}
           onopenstackpr={openStackPr}
           onproposeworktree={proposeWorktree}
@@ -1977,17 +1579,14 @@
           onstashapply={(idx) => stashWrite("apply", idx)}
           onstashpop={(idx) => stashWrite("pop", idx)}
           onstashdrop={(idx) => stashWrite("drop", idx)}
-          onrefreshlocks={() => opened && refreshLocks(opened.id)}
+          onrefreshlocks={() => refreshLocks(opened.id)}
           onunlock={onUnlockFile}
           onworking={() => {
             inspector = "working";
             planDone = null;
             closeDetail();
           }}
-          onoplog={() => {
-            inspector = inspector === "oplog" ? "working" : "oplog";
-            closeDetail();
-          }}
+          onoplog={toggleOpLog}
         />
       </div>
       <Splitter
@@ -2065,7 +1664,7 @@
             b={comparing.b}
             currentBranch={currentBranch?.name ?? null}
             root={opened.root}
-            onlaunchfail={(message) => (error = message)}
+            onlaunchfail={(message) => (session.error = message)}
             {busy}
             ontake={takeFromCompare}
             onclose={() => {
@@ -2193,11 +1792,15 @@
               onapply={() => stashWrite("apply", idx)}
               onpop={() =>
                 stashWrite("pop", idx).then((ok) => {
-                  if (ok) closeDetail();
+                  if (ok) {
+                    closeDetail();
+                  }
                 })}
               ondrop={() =>
                 stashWrite("drop", idx).then((ok) => {
-                  if (ok) closeDetail();
+                  if (ok) {
+                    closeDetail();
+                  }
                 })}
               onclose={closeDetail}
             />
@@ -2215,7 +1818,7 @@
               repoId={opened.id}
               commit={selectedCommit}
               root={opened.root}
-              onlaunchfail={(message) => (error = message)}
+              onlaunchfail={(message) => (session.error = message)}
               onhistory={(p) => openFileInspect(p, "history", null)}
               onblame={(p, rev) => openFileInspect(p, "blame", rev)}
               onclose={closeDetail}
@@ -2226,7 +1829,7 @@
               done={planDone}
               {busy}
               onundo={() => revert("undo")}
-              onforcepush={() => (pushAsk = { initialForce: true })}
+              onforcepush={() => (ask = { kind: "push", initialForce: true })}
               onopenpr={() => planDone && openPrForBranch(planDone.branch)}
             >
               {@render opLog(repoId)}
@@ -2242,7 +1845,7 @@
               branch={branchName}
               {busy}
               suspended={suspended || dialogOpen}
-              {lastAction}
+              lastAction={session.lastAction}
               {metaIssues}
               {locks}
               lfsPatterns={lfs?.trackedPatterns ?? []}
@@ -2251,8 +1854,8 @@
               {pullAfterCommit}
               onpull={() => startPull("auto", false)}
               oncommitpull={commitThenPull}
-              onmerge={(b) => (mergeAsk = { rev: b, label: b })}
-              onlaunchfail={(message) => (error = message)}
+              onmerge={(b) => (ask = { kind: "merge", rev: b, label: b })}
+              onlaunchfail={(message) => (session.error = message)}
               bind:selected={selectedFile}
               onstage={(paths) => write((id) => stage(id, paths), undefined, `Staging ${files(paths)}…`)}
               onunstage={(paths) => write((id) => unstage(id, paths), undefined, `Unstaging ${files(paths)}…`)}
@@ -2263,7 +1866,7 @@
               onunlock={onUnlockFile}
               oncommit={onCommit}
               ondraft={draftCommitMessage}
-              onstash={() => (stashAsk = true)}
+              onstash={() => (ask = { kind: "stash" })}
               onhistory={(p) => openFileInspect(p, "history", null)}
               onblame={(p) => openFileInspect(p, "blame", null)}
             />
@@ -2281,7 +1884,7 @@
           oncommitpull={commitThenPull}
           onmerge={(b) => {
             headsUp = [];
-            mergeAsk = { rev: b, label: b };
+            ask = { kind: "merge", rev: b, label: b };
           }}
           onsee={seeTheirChange}
           ondismiss={() => (headsUp = [])}
@@ -2291,139 +1894,19 @@
     {#if rowMenu}
       <ContextMenu x={rowMenu.x} y={rowMenu.y} items={menuItems(rowMenu.row)} onclose={() => (rowMenu = null)} />
     {/if}
-    {#if mergeAsk}
-      <MergeDialog
-        repoId={opened.id}
-        branch={mergeAsk.rev}
-        label={mergeAsk.label}
-        into={branchName}
-        dirty={status.entries.length > 0}
-        onmerge={() => mergeAsk && startMerge(mergeAsk.rev, mergeAsk.label)}
-        oncancel={() => (mergeAsk = null)}
-      />
-    {/if}
-    {#if rebaseAsk}
-      <RebaseDialog
-        repoId={opened.id}
-        onto={rebaseAsk}
-        branch={branchName}
-        dirty={status.entries.length > 0}
-        onrebase={() => rebaseAsk && startRebase(rebaseAsk)}
-        oncancel={() => (rebaseAsk = null)}
-      />
-    {/if}
-    {#if pullAsk}
-      <PullStrategyDialog
-        ahead={pullAsk.ahead}
-        behind={pullAsk.behind}
-        upstream={pullAsk.upstream}
-        {busy}
-        onpull={(strategy, remember) => startPull(strategy, remember)}
-        oncancel={() => (pullAsk = null)}
-      />
-    {/if}
-    {#if pushAsk}
-      <PushDialog
-        repoId={opened.id}
-        initialForce={pushAsk.initialForce}
-        locksSupported={lfs?.supportsLocks ?? false}
-        {busy}
-        onpush={startPush}
-        oncancel={() => (pushAsk = null)}
-      />
-    {/if}
-    {#if branchAsk}
-      <BranchDialog
-        mode={branchAsk.mode}
-        currentName={branchAsk.currentName}
-        atLabel={branchAsk.atLabel}
-        remoteBranch={branchAsk.remoteBranch}
-        {busy}
-        onsubmit={submitBranch}
-        oncancel={() => (branchAsk = null)}
-      />
-    {/if}
-    {#if deleteAsk}
-      <DeleteBranchDialog
-        kind={deleteAsk.kind}
-        branch={deleteAsk.branch}
-        remote={deleteAsk.remote}
-        {busy}
-        onconfirm={confirmDeleteBranch}
-        oncancel={() => (deleteAsk = null)}
-      />
-    {/if}
-    {#if resetAsk}
-      <ResetDialog
-        branch={branchName}
-        shortId={resetAsk.shortId}
-        subject={resetAsk.subject}
-        dirty={status.entries.length > 0}
-        {busy}
-        onreset={runReset}
-        oncancel={() => (resetAsk = null)}
-      />
-    {/if}
-    {#if sequencerAsk}
-      <CherryPickDialog
-        repoId={opened.id}
-        commit={sequencerAsk.id}
-        shortId={sequencerAsk.shortId}
-        subject={sequencerAsk.subject}
-        branch={branchName}
-        kind={sequencerAsk.kind}
-        {busy}
-        onconfirm={runSequencer}
-        oncancel={() => (sequencerAsk = null)}
-      />
-    {/if}
-    {#if stashAsk}
-      <StashDialog
-        branch={branchName}
-        hasUntracked={status.entries.some((e) => e.kind === "untracked")}
-        onlyUntracked={status.entries.length > 0 && status.entries.every((e) => e.kind === "untracked")}
-        {busy}
-        onsave={(message, includeUntracked) => {
-          stashAsk = false;
-          write((id) => stashSave(id, message, includeUntracked), "Stashed changes · Ctrl+Z undoes it", "Stashing…");
-        }}
-        oncancel={() => (stashAsk = false)}
-      />
-    {/if}
-    {#if lfsAsk && opened}
-      <LfsDownloadsDialog repoId={opened.id} repoName={repoName(opened.root)} oncancel={() => (lfsAsk = false)} />
-    {/if}
-    {#if tagAsk}
-      <TagDialog
-        targetLabel={tagAsk.targetLabel}
-        {busy}
-        onsubmit={submitTag}
-        oncancel={() => (tagAsk = null)}
-      />
-    {/if}
-    {#if openAssetsAsk}
-      <Dialog title="Unity Editor is open" oncancel={() => (openAssetsAsk = null)}>
-        <p class="ab">
-          <code>Temp/UnityLockfile</code> is present and <b>{openAssetsAsk.label}</b> updates files inside
-          <code>Assets/</code>. Modifying Assets while Unity is running can trigger broken asset reloads or lock errors.
-        </p>
-        {#snippet footer()}
-          <button type="button" onclick={() => (openAssetsAsk = null)}>Cancel</button>
-          <button
-            type="button"
-            class="pri"
-            onclick={() => {
-              const run = openAssetsAsk?.run;
-              openAssetsAsk = null;
-              run?.();
-            }}>Proceed anyway</button
-          >
-        {/snippet}
-      </Dialog>
-    {/if}
+    <RepoDialogs
+      bind:ask
+      repoId={opened.id}
+      repoName={repoName(opened.root)}
+      {branchName}
+      {status}
+      {busy}
+      {locksSupported}
+      on={dialogActions}
+    />
   {:else}
     <div class="start empty">
-      {#if loading}
+      {#if session.loading}
         <b>Opening…</b>
       {:else}
         <b>gitgud</b>
@@ -2432,46 +1915,19 @@
     </div>
   {/if}
 
-  <footer class="strip">
-    {#if fetching && opened}
-      {@const id = opened.id}
-      {@const pct = fetching.progress?.percent ?? 0}
-      {@const opLabel = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" }[fetching.op]}
-      {@const verb = { fetch: "Fetching", pull: "Pulling", push: "Pushing", lfs: "Downloading" }[fetching.op]}
-      <span class="task" aria-label="{opLabel} progress">
-        {fetching.op === "push" ? "↑" : "↓"} {verb}…
-        {#if fetching.progress}
-          {fetching.progress.phase} {fetching.progress.percent}%
-        {/if}
-        <span class="bar" aria-hidden="true"><i style:width="{pct}%"></i></span>
-        <button class="bare link" onclick={() => cancelTask(id)}>Cancel</button>
-      </span>
-    {:else if busy}
-      <LoadingBar label={working} />
-    {:else if notice}
-      <span role="status">{notice}</span>
-    {:else if upstreamLine}
-      <span class="muted">● {upstreamLine}</span>
-      {@const radarLabel = stripLabel(radar)}
-      {#if radarLabel}
-        <span class="radar {radarLabel.risk}" title="Overlap radar: files you changed that also changed on the remote">
-          {radarLabel.risk === "wontMerge" ? "!" : "~"}
-          {radarLabel.text}
-        </span>
-      {/if}
-    {:else if opened}
-      <span class="muted">{opened.root}</span>
-    {/if}
-    <span class="sp"></span>
-    {#if active}
-      {#await git catch err}
-        <span role="alert" class="bad">{err}</span>
-      {/await}
-      {#if opened}
-        <AppStatsBar repos={[{ root: opened.root, name: repoName(opened.root) }]} {onopensettings} />
-      {/if}
-    {/if}
-  </footer>
+  <StatusStrip
+    {repoId}
+    root={opened?.root ?? null}
+    {fetching}
+    {busy}
+    working={session.working}
+    notice={session.notice}
+    {upstreamLine}
+    {radar}
+    {active}
+    {git}
+    {onopensettings}
+  />
 </main>
 
 <style>
@@ -2482,62 +1938,6 @@
     display: flex;
     flex-direction: column;
     background: var(--bg);
-  }
-  .tb {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 40px;
-    padding: 0 10px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
-    flex: none;
-    min-width: 0;
-  }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 26px;
-    padding: 0 9px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
-    white-space: nowrap;
-    min-width: 0;
-  }
-  .pill .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .repo {
-    font-weight: 600;
-    max-width: 220px;
-  }
-  .br {
-    font-weight: 600;
-    max-width: 420px;
-    overflow: hidden;
-  }
-  .br .ab {
-    font-weight: 400;
-  }
-  .warn {
-    background: var(--warn);
-    color: var(--warn-ink);
-    border-color: transparent;
-  }
-  .undo {
-    max-width: 380px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .pill .k {
-    font: 10.5px var(--mono);
-    border: 1px solid var(--line);
-    border-radius: 3px;
-    padding: 0 4px;
-    background: var(--panel);
   }
   .sp {
     flex: 1;
@@ -2624,67 +2024,5 @@
   }
   .start {
     flex: 1;
-  }
-  .radar {
-    font: 600 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 9px;
-    background: var(--warn);
-    color: var(--warn-ink);
-  }
-  .radar.wontMerge {
-    background: var(--bad);
-    color: var(--bad-ink);
-  }
-  .strip {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    height: 24px;
-    padding: 0 10px;
-    flex: none;
-    background: var(--panel);
-    border-top: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 11.5px;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-  .strip [role="status"] {
-    color: var(--fg);
-  }
-  .strip .muted {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .task {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--fg);
-  }
-  .bar {
-    width: 120px;
-    height: 5px;
-    border-radius: 3px;
-    background: var(--line);
-    overflow: hidden;
-  }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--l0);
-    transition: width 0.2s;
-  }
-  .link {
-    all: unset;
-    color: var(--l0);
-    cursor: default;
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
-  .bad {
-    color: var(--bad-ink);
   }
 </style>

@@ -1,0 +1,54 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { overlapMainCheck, setOverlapMainCheck } from "$lib/api";
+  import { prefs, setOverlapNotify } from "$lib/prefs.svelte";
+
+  let {
+    activeRepoId,
+    activeRepoName,
+    onerror,
+  }: {
+    activeRepoId: number | null;
+    activeRepoName: string | null;
+    onerror: (message: string | null) => void;
+  } = $props();
+
+  /** The overlap radar's main-branch check in the active repo; null until read. */
+  let mainCheck = $state<boolean | null>(null);
+
+  async function setMainCheck(on: boolean) {
+    if (activeRepoId == null) {
+      return;
+    }
+    try {
+      await setOverlapMainCheck(activeRepoId, on);
+      mainCheck = on;
+    } catch (err) {
+      onerror(String(err));
+    }
+  }
+
+  onMount(() => {
+    if (activeRepoId != null) {
+      overlapMainCheck(activeRepoId).then(
+        (on) => (mainCheck = on),
+        (err) => onerror(String(err)),
+      );
+    }
+  });
+</script>
+
+<h3>Overlap radar</h3>
+<div class="prefs">
+  <label class="chk">
+    <input type="checkbox" checked={prefs.overlapNotify} onchange={(e) => setOverlapNotify(e.currentTarget.checked)} />
+    <span>Windows notification when a file you're changing won't merge with the remote, while gitgud is in the background</span>
+  </label>
+  {#if activeRepoId != null && mainCheck != null}
+    <label class="chk">
+      <input type="checkbox" checked={mainCheck} onchange={(e) => setMainCheck(e.currentTarget.checked)} />
+      <span>Also check the main branch's last week in {activeRepoName ?? "this repository"}</span>
+    </label>
+    <p class="hint">Your upstream is always checked. Saved in this repository's local git config.</p>
+  {/if}
+</div>

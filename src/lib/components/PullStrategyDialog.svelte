@@ -27,7 +27,7 @@
   });
 </script>
 
-<Dialog title="Branch diverged from {upstream}" width={480} {oncancel}>
+<Dialog title="Branch diverged from {upstream}" width={480} hint="Undoable with Ctrl+Z" {oncancel}>
   <p class="desc">
     You have <b>{ahead}</b> local {ahead === 1 ? "commit" : "commits"} and <b>{upstream}</b> has
     <b>{behind}</b> {behind === 1 ? "commit" : "commits"}. Choose how to combine them:
@@ -50,10 +50,7 @@
     <input type="checkbox" bind:checked={remember} />
     <span>Remember for this repository (<code>pull.rebase = {strategy === "rebase" ? "true" : "false"}</code>)</span>
   </label>
-  {#snippet footer()}
-    <span class="ab">Undoable with Ctrl+Z</span>
-    <span class="sp"></span>
-    <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+  {#snippet actions()}
     <button class="pri" bind:this={goButton} disabled={busy} onclick={() => onpull(strategy, remember)}>
       Pull ({strategy}) <span class="k">↵</span>
     </button>
@@ -86,8 +83,5 @@
     gap: 6px;
     align-items: center;
     font-size: 12px;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

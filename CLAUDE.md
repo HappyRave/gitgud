@@ -148,7 +148,7 @@ replaying at most 255 rows (spike 4.3).
   + inline unlock suggestion (`WorkingCopy.svelte`), quiet non-interactive 10-min `background_refresh`
   (`cli::GitCli::run_background`), pure-Rust multi-document Unity YAML structural diff (`UnityDiffView.svelte`)
   and GUID/`fileID` resolution (`GuidIndex`), post-merge duplicate-`fileID` / broken-reference check, and
-  one-click Unity `.gitignore`/`.gitattributes` + `Force Text` check (`SettingsModal.svelte`).
+  one-click Unity `.gitignore`/`.gitattributes` + `Force Text` check (`settings/UnitySetupSection.svelte`).
 - **Merge by property** (R9, `unity_merge/`, `UnityMergeTable.svelte`, `$lib/merge/property.ts`): the
   conflicted file's three stages (LFS objects read from the local store, never fetched implicitly) are
   parsed by `tree.rs` into a tree that keeps every line, and refused unless writing it back gives the
@@ -174,7 +174,8 @@ replaying at most 255 rows (spike 4.3).
 - **Refresh** rebuilds the graph only when refs / HEAD moved or the tree turned clean / dirty
   (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
-  After every open, write or outside change `RepoView.present` reads `repo_state` (`repo_state.rs`:
+  After every open, write or outside change `RepoSession.present` (`$lib/repo/session.svelte.ts`,
+  which also owns the write queue, `task()` and the one network run at a time) reads `repo_state` (`repo_state.rs`:
   status, stopped merge / rebase / cherry-pick, Undo / Redo labels) in one call; a read older than
   the one already shown is dropped. The slower reads (Unity, LFS, tags, stacks, proposals,
   worktrees, branches, overlap radar) follow `extrasRevision`: the visible tab's only, 250 ms after
@@ -429,7 +430,8 @@ replaying at most 255 rows (spike 4.3).
   original line text. The frontend adds syntax tokenizing (`highlight.ts`), word/token intra-line spans
   (`intraline.ts`), responsive auto-split at ≥ 1400 px, line selection, `Ctrl+K` command palette
   (`CommandPalette.svelte`), `?` shortcut sheet (`keymap.ts`, `ShortcutSheet.svelte`), `Ctrl+,`
-  settings (`SettingsModal.svelte` for identity/theme/density/diff/commit-graph cache), and
+  settings (`SettingsModal.svelte`: the rail and one `components/settings/*Section.svelte` per section,
+  their buttons' busy / error handling through `settings/action.svelte.ts`), and
   plain-English git error explanations (`errors.ts`, `ErrorBanner.svelte`). Every file diff shows
   through `FileDiffPane.svelte` (working copy, commit, stash, compare, proposal): one keyed load
   with a stale guard, structural Unity diff first, the visual viewers, image diffs, LFS fetch and

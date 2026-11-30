@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { predictCherryPick, predictRevert } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import PathList from "./PathList.svelte";
 
   let {
     repoId,
@@ -41,7 +42,7 @@
   });
 </script>
 
-<Dialog title="{verb} {shortId} onto {branch}" width={460} {oncancel}>
+<Dialog title="{verb} {shortId} onto {branch}" width={460} hint="Undoable with Ctrl+Z" {oncancel}>
   <p class="ab"><code>{shortId}</code> {subject}</p>
   {#if error}
     <p role="alert" class="flag bad">{error}</p>
@@ -53,15 +54,9 @@
     <p class="flag">
       {conflicts.length} {conflicts.length === 1 ? "file" : "files"} will conflict; you resolve them before finishing.
     </p>
-    <ul>
-      {#each conflicts.slice(0, 8) as path (path)}<li>{path}</li>{/each}
-      {#if conflicts.length > 8}<li class="ab">and {conflicts.length - 8} more</li>{/if}
-    </ul>
+    <PathList paths={conflicts} />
   {/if}
-  {#snippet footer()}
-    <span class="ab">Undoable with Ctrl+Z</span>
-    <span class="sp"></span>
-    <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+  {#snippet actions()}
     <button class="pri" bind:this={goButton} disabled={!!error || busy} onclick={onconfirm}>
       {verb} <span class="k">↵</span>
     </button>
@@ -71,13 +66,5 @@
 <style>
   p {
     margin: 0;
-  }
-  ul {
-    margin: 0;
-    padding-left: 18px;
-    font: 11.5px/1.6 var(--mono);
-  }
-  .sp {
-    flex: 1;
   }
 </style>

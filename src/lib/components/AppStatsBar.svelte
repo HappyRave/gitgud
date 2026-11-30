@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { clearRepoCaches, repoCaches, type RepoCache } from "$lib/api";
-  import { HISTORY, cpuLevel, formatBytes, statsFeed, tracePoints } from "$lib/appStats.svelte";
+  import { HISTORY, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
+  import { formatBytes } from "$lib/text";
   import { modelCache } from "$lib/model/cache";
 
   type Repo = { root: string; name: string };

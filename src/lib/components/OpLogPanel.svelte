@@ -1,5 +1,6 @@
 <script lang="ts">
   import { opLog, type OpEntry, type OpLogStats, type ReflogEntry } from "$lib/api";
+  import { formatBytes } from "$lib/text";
 
   let {
     repoId,
@@ -62,16 +63,6 @@
   function time(seconds: number) {
     const d = new Date(seconds * 1000);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  }
-
-  function formatBytes(bytes: number): string {
-    if (bytes < 1024) {
-      return `${bytes} B`;
-    }
-    if (bytes < 1024 * 1024) {
-      return `${(bytes / 1024).toFixed(1)} KB`;
-    }
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 </script>
 

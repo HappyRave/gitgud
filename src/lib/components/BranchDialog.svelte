@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { validRefName } from "$lib/refName";
   import Dialog from "./Dialog.svelte";
 
   let {
@@ -31,7 +32,7 @@
         ? `Check out ${remoteBranch ?? ""}`
         : "New branch",
   );
-  const valid = $derived(name.trim().length > 0 && !/\s/.test(name.trim()));
+  const valid = $derived(validRefName(name.trim()));
 
   onMount(() => {
     name = mode === "rename" ? currentName : mode === "checkoutRemote" ? (remoteBranch?.split("/").slice(1).join("/") ?? "") : "";
@@ -41,46 +42,35 @@
     });
   });
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!valid || busy) {
-      return;
+  function submit() {
+    if (valid && !busy) {
+      onsubmit(name.trim(), checkout);
     }
-    onsubmit(name.trim(), checkout);
   }
 </script>
 
-<Dialog {title} width={420} {oncancel}>
-  <form onsubmit={submit}>
-    {#if atLabel}
-      <p class="ab">Starts at {atLabel}</p>
-    {/if}
-    <label class="field">
-      <span class="ab">{mode === "rename" ? "New branch name" : "Branch name"}</span>
-      <input bind:this={input} type="text" bind:value={name} placeholder="feature/my-change" aria-label="Branch name" />
+<Dialog {title} width={420} hint="Undoable with Ctrl+Z" {oncancel} onsubmit={submit}>
+  {#if atLabel}
+    <p class="ab">Starts at {atLabel}</p>
+  {/if}
+  <label class="field">
+    <span class="ab">{mode === "rename" ? "New branch name" : "Branch name"}</span>
+    <input bind:this={input} type="text" bind:value={name} placeholder="feature/my-change" aria-label="Branch name" />
+  </label>
+  {#if mode === "create"}
+    <label class="chk">
+      <input type="checkbox" bind:checked={checkout} />
+      <span>Check out immediately</span>
     </label>
-    {#if mode === "create"}
-      <label class="chk">
-        <input type="checkbox" bind:checked={checkout} />
-        <span>Check out immediately</span>
-      </label>
-    {/if}
-    <div class="bt">
-      <span class="ab">Undoable with Ctrl+Z</span>
-      <span class="sp"></span>
-      <button type="button" onclick={oncancel}>Cancel <span class="k">Esc</span></button>
-      <button type="submit" class="pri" disabled={!valid || busy}>
-        {mode === "rename" ? "Rename" : mode === "checkoutRemote" ? "Check out" : "Create branch"} <span class="k">↵</span>
-      </button>
-    </div>
-  </form>
+  {/if}
+  {#snippet actions()}
+    <button type="submit" class="pri" disabled={!valid || busy}>
+      {mode === "rename" ? "Rename" : mode === "checkoutRemote" ? "Check out" : "Create branch"} <span class="k">↵</span>
+    </button>
+  {/snippet}
 </Dialog>
 
 <style>
-  form {
-    display: grid;
-    gap: 10px;
-  }
   p {
     margin: 0;
   }
@@ -92,13 +82,5 @@
     display: flex;
     gap: 6px;
     align-items: center;
-  }
-  .bt {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

@@ -1,18 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HISTORY, INTERVAL_MS, cpuLevel, formatBytes, statsFeed, tracePoints } from "$lib/appStats.svelte";
+import { HISTORY, INTERVAL_MS, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
 import { mockCommands } from "$lib/test/ipc";
-
-describe("formatBytes", () => {
-  it("keeps three significant digits at most", () => {
-    expect(formatBytes(0)).toBe("0 B");
-    expect(formatBytes(999)).toBe("999 B");
-    expect(formatBytes(640 * 1024)).toBe("640 KB");
-    expect(formatBytes(812 * 1024 * 1024)).toBe("812 MB");
-    expect(formatBytes(1.3 * 1024 ** 3)).toBe("1.3 GB");
-    expect(formatBytes(14.2 * 1024 * 1024)).toBe("14 MB");
-    expect(formatBytes(1000 * 1024)).toBe("1.0 MB");
-  });
-});
 
 describe("cpuLevel", () => {
   it("warms up above 50% and 85%", () => {

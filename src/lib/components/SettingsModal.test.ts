@@ -223,7 +223,7 @@ describe("SettingsModal", () => {
     expect(caches.getByText("C:/work/boat/.git/gitgud/guid-index")).toBeInTheDocument();
     expect(caches.getByText(/\(2\.0 MB\)/)).toBeInTheDocument();
     expect(caches.getByText("C:/work/boat/.git/objects/info/commit-graph")).toBeInTheDocument();
-    expect(caches.getByText(/1 models · 0 materials · ~12\.0 KB/)).toBeInTheDocument();
+    expect(caches.getByText(/1 models · 0 materials · ~12 KB/)).toBeInTheDocument();
 
     const [clearUnity, clear3d] = caches.getAllByRole("button", { name: "Clear" });
     await fireEvent.click(clearUnity);
@@ -248,7 +248,7 @@ describe("SettingsModal", () => {
     });
     render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
     const caches = within(await screen.findByRole("region", { name: "Caches" }));
-    expect(await caches.findByText(/2 scenes & prefabs · 112 textures · 48\.0 MB/)).toBeInTheDocument();
+    expect(await caches.findByText(/2 scenes & prefabs · 112 textures · 48 MB/)).toBeInTheDocument();
     expect(caches.getByText("C:/work/boat/.git/gitgud/cache")).toBeInTheDocument();
     const clear = caches.getAllByRole("button", { name: "Clear" })[2];
     await fireEvent.click(clear);

@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Opened, RepoState } from "$lib/api";
+import { RepoSession } from "$lib/repo/session.svelte";
+import { mockCommands } from "$lib/test/ipc";
+
+const opened = (graphVersion = 0): Opened => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion });
+
+const state = (branch: string, undo: string | null = null): RepoState => ({
+  status: { root: "C:/work/repo", head: { kind: "branch", name: branch }, entries: [] },
+  merge: null,
+  rebase: null,
+  sequencer: null,
+  undo,
+  redo: null,
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe("RepoSession", () => {
+  it("drops a state read that finishes after a newer one", async () => {
+    const reads = [deferred<RepoState>(), deferred<RepoState>()];
+    let n = 0;
+    mockCommands({ repo_state: () => reads[n++].promise });
+    const session = new RepoSession();
+
+    const older = session.present(opened());
+    const newer = session.present(opened());
+    reads[1].resolve(state("newer"));
+    await newer;
+    reads[0].resolve(state("older"));
+    await older;
+
+    expect(session.status?.head).toMatchObject({ name: "newer" });
+    expect(session.revision).toBe(1);
+  });
+
+  it("calls the hooks around each shown read, the old state still in place before", async () => {
+    mockCommands({ repo_state: () => state("main") });
+    const seen: string[] = [];
+    const session = new RepoSession({
+      before: () => seen.push(`before:${session.status?.head.kind ?? "none"}`),
+      after: () => seen.push(`after:${session.revision}`),
+    });
+    await session.present(opened());
+    expect(seen).toEqual(["before:none", "after:1"]);
+  });
+
+  it("runs queued tasks one after another, reporting the notice or the error", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    const order: string[] = [];
+    const gate = deferred<void>();
+    const first = session.task("First…", async () => {
+      await gate.promise;
+      order.push("first");
+      return "First done";
+    });
+    const second = session.task("Second…", async () => {
+      order.push("second");
+      throw new Error("nope");
+    });
+    expect(session.busy).toBe(true);
+    gate.resolve();
+
+    expect(await first).toBe(true);
+    expect(await second).toBe(false);
+    expect(order).toEqual(["first", "second"]);
+    expect(session.notice).toBe("First done");
+    expect(session.error).toBe("Error: nope");
+    expect(session.busy).toBe(false);
+  });
+
+  it("shows the repo after a write and clears the notice when the write names none", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main", "Stage a.txt") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    session.notice = "Fetched";
+
+    expect(await session.write(async () => opened(1), undefined, "Staging…")).toBe(true);
+    expect(session.opened?.graphVersion).toBe(1);
+    expect(session.lastAction).toBe("Stage a.txt");
+    expect(session.notice).toBeNull();
+  });
+
+  it("runs one network task at a time and says when it was cancelled", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    const gate = deferred<void>();
+    const second = vi.fn();
+    const pull = session.network("pull", async () => {
+      await gate.promise;
+      throw "cancelled";
+    });
+    await session.network("fetch", second);
+    expect(session.fetching?.op).toBe("pull");
+    session.progress(1, null, { phase: "Receiving objects", percent: 40, done: 4, total: 10 });
+    expect(session.fetching?.progress?.percent).toBe(40);
+
+    gate.resolve();
+    await pull;
+    expect(second).not.toHaveBeenCalled();
+    expect(session.fetching).toBeNull();
+    expect(session.notice).toBe("Pull cancelled");
+    expect(session.error).toBeNull();
+  });
+
+  it("reports a failed open to the tab when nothing is shown yet", async () => {
+    mockCommands({
+      open_repo: () => {
+        throw "not a git repository";
+      },
+    });
+    const session = new RepoSession();
+    const onfail = vi.fn();
+    await session.load("C:/nowhere", onfail);
+    expect(onfail).toHaveBeenCalledWith("not a git repository");
+    expect(session.loading).toBe(false);
+  });
+
+  it("closes a repo whose open finishes after the tab is gone", async () => {
+    const open = deferred<Opened>();
+    const calls = mockCommands({ open_repo: () => open.promise, close_repo: () => null });
+    const session = new RepoSession();
+    const loading = session.load("C:/work/repo");
+    session.destroy();
+    open.resolve(opened());
+    await loading;
+    await Promise.resolve();
+    expect(calls.map((c) => c.cmd)).toEqual(["open_repo", "close_repo"]);
+    expect(session.opened).toBeNull();
+  });
+});

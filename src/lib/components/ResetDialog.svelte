@@ -35,7 +35,7 @@
   ];
 </script>
 
-<Dialog title="Reset {branch} to {shortId}" width={480} {oncancel}>
+<Dialog title="Reset {branch} to {shortId}" width={480} hint="Undoable with Ctrl+Z" {oncancel}>
   <p class="ab">Target: <code>{shortId}</code> {subject}</p>
   {#each MODES as m (m.id)}
     <label class="opt" class:sel={mode === m.id} class:warn={m.id === "hard" && mode === "hard"}>
@@ -49,10 +49,7 @@
   {#if dirty && mode === "hard"}
     <p class="flag">You have uncommitted changes — Hard reset discards tracked edits (undoable with Ctrl+Z).</p>
   {/if}
-  {#snippet footer()}
-    <span class="ab">Undoable with Ctrl+Z</span>
-    <span class="sp"></span>
-    <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+  {#snippet actions()}
     <button class="pri" bind:this={goButton} disabled={busy} onclick={() => onreset(mode)}>
       Reset ({mode}) <span class="k">↵</span>
     </button>
@@ -83,8 +80,5 @@
   .opt div {
     display: grid;
     gap: 2px;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

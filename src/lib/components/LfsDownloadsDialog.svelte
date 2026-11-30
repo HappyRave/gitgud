@@ -10,7 +10,7 @@
     type PartialState,
     type Progress,
   } from "$lib/api";
-  import { formatBytes } from "$lib/appStats.svelte";
+  import { formatBytes } from "$lib/text";
   import { SvelteSet } from "svelte/reactivity";
   import {
     applyEffect,

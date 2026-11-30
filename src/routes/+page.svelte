@@ -32,6 +32,7 @@
   import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
+  import { repoName } from "$lib/text";
   import { checkForUpdates, dismissOffer, skipOffer, updates } from "$lib/updates.svelte";
   import { checkLatestGit } from "$lib/gitLatest.svelte";
   import {
@@ -87,11 +88,6 @@
     applyTheme(prefs.theme);
     applyDensity(prefs.density);
   });
-
-  function repoName(path: string) {
-    const parts = path.split(/[\\/]/).filter(Boolean);
-    return parts[parts.length - 1] ?? path;
-  }
 
   function applySummaries(summaries: LibrarySnapshot["repos"][number]["cached"][]) {
     const byKey = new Map(summaries.filter((s): s is NonNullable<typeof s> => !!s).map((s) => [pathKey(s.path), s]));
