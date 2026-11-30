@@ -104,7 +104,12 @@
         onselect(null);
       }}
     >
-      <span aria-hidden="true">⌂</span> Library
+      <svg class="ic" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+        <rect x="2" y="2.5" width="3" height="11" />
+        <rect x="6" y="4.5" width="3" height="9" />
+        <rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)" />
+      </svg>
+      Library
     </button>
 
     {#each visibleTabs as tab (pathKey(tab.path))}
@@ -262,6 +267,9 @@
   }
   .tab.on {
     color: var(--fg);
+  }
+  .ic {
+    flex: none;
   }
   .tab:hover:not(.on) {
     color: var(--fg);
