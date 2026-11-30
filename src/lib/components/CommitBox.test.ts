@@ -103,6 +103,20 @@ describe("CommitBox", () => {
     expect(button()).toHaveTextContent("Commit");
   });
 
+  it("leaves the box empty when Amend is unticked before the last message arrives", async () => {
+    let answer: (message: string) => void = () => {};
+    mockCommands({ head_commit_message: () => new Promise<string>((resolve) => (answer = resolve)) });
+    setup({ repoId: 4, staged: 1 });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
+    await fireEvent.click(screen.getByLabelText("Amend"));
+    await fireEvent.click(screen.getByLabelText("Amend"));
+    answer("previous subject");
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(box()).toHaveValue("");
+  });
+
   it("passes signoff and noVerify flags when toggled", async () => {
     const oncommit = setup({ staged: 1 });
     await fireEvent.input(box(), { target: { value: "signed msg" } });

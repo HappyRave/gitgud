@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import { cancelClone, cloneRepo, onCloneProgress, pickFolder, type CloneProgress } from "$lib/api";
+  import { listenWhileMounted } from "$lib/listen";
   import Dialog from "./Dialog.svelte";
 
   let {
@@ -24,7 +25,6 @@
   let progress = $state<CloneProgress | null>(null);
   let error = $state<string | null>(null);
   let urlInput = $state<HTMLInputElement | null>(null);
-  let stopProgress: (() => void) | undefined;
 
   function inferRepoName(raw: string): string {
     const clean = raw.trim().replace(/[\\/]+$/, "").replace(/\.git$/i, "");
@@ -32,14 +32,11 @@
     return tail.trim();
   }
 
-  onMount(async () => {
-    folderPath = initialFolderPath;
-    stopProgress = await onCloneProgress((p) => (progress = p));
-    requestAnimationFrame(() => urlInput?.focus());
-  });
+  listenWhileMounted(onCloneProgress((p) => (progress = p)));
 
-  onDestroy(() => {
-    stopProgress?.();
+  onMount(() => {
+    folderPath = initialFolderPath;
+    requestAnimationFrame(() => urlInput?.focus());
   });
 
   async function pickDestParent() {

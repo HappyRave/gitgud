@@ -1294,7 +1294,7 @@ export interface Commands {
   refresh_repo: { args: { id: number }; result: Opened };
   undo: { args: { id: number }; result: Reverted };
   redo: { args: { id: number }; result: Reverted };
-  fetch: { args: { id: number }; result: Opened };
+  fetch: { args: { id: number; prune?: boolean }; result: Opened };
   op_log: { args: { id: number }; result: OpEntry[] };
   branches: { args: { id: number }; result: Branches };
   checkout: { args: { id: number; branch: string }; result: Opened };
@@ -1536,7 +1536,7 @@ export const discardLines = (id: number, path: string, select: LineSelect) => ca
 export const refreshRepo = (id: number) => call("refresh_repo", { id });
 export const undo = (id: number) => call("undo", { id });
 export const redo = (id: number) => call("redo", { id });
-export const fetchRemotes = (id: number) => call("fetch", { id });
+export const fetchRemotes = (id: number, prune = false) => call("fetch", prune ? { id, prune } : { id });
 /** Newest first. */
 export const opLog = (id: number) => call("op_log", { id });
 export const branches = (id: number) => call("branches", { id });

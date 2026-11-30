@@ -38,34 +38,37 @@
       (d) => {
         if (index === idx) {
           detail = d;
-          if (d.files.length > 0) {
-            showFile(d.files[0].path);
-          }
+          file = d.files[0]?.path ?? null;
         }
       },
       (err) => (error = String(err)),
     );
   });
 
-  function showFile(path: string, ignoreWs = prefs.ignoreWhitespace) {
+  $effect(() => {
+    const ws = prefs.ignoreWhitespace;
     const idx = index;
-    file = path;
+    const path = file;
+    if (!detail || !path) {
+      return;
+    }
     diff = null;
-    stashFileDiff(repoId, idx, path, ignoreWs).then(
+    let stale = false;
+    stashFileDiff(repoId, idx, path, ws).then(
       (d) => {
-        if (index === idx && file === path && prefs.ignoreWhitespace === ignoreWs) {
+        if (!stale) {
           diff = d;
         }
       },
-      (err) => (error = String(err)),
+      (err) => {
+        if (!stale) {
+          error = String(err);
+        }
+      },
     );
-  }
-
-  $effect(() => {
-    const ws = prefs.ignoreWhitespace;
-    if (detail && file) {
-      showFile(file, ws);
-    }
+    return () => {
+      stale = true;
+    };
   });
 
   async function handleFetchLfs(_which: "before" | "after", meta: BinarySide) {
@@ -122,7 +125,7 @@
         {#each detail.files as f (f.path)}
           {@const cut = f.path.lastIndexOf("/") + 1}
           <li>
-            <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => showFile(f.path)}>
+            <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
               <span class="badge l-{LETTER[f.change]}">{LETTER[f.change]}</span><span class="fp"><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span>
             </button>
           </li>

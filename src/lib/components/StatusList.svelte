@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Change, Entry, Head, LfsLock, MetaIssue, Overlap, Side, Status } from "$lib/api";
   import { launchItems } from "$lib/launch";
+  import { lfsMatcher } from "$lib/unity";
   import { overlapFor } from "$lib/overlap/radar";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import { fileKey, fileOrder, selectedPathsForSide } from "$lib/working";
@@ -136,23 +137,7 @@
     return [path];
   }
 
-  function isLfsPath(path: string): boolean {
-    if (lfsPatterns.length === 0) {
-      return false;
-    }
-    const lower = path.toLowerCase();
-    for (const pat of lfsPatterns) {
-      const p = pat.toLowerCase();
-      if (p.startsWith("*.")) {
-        if (lower.endsWith(p.slice(1))) {
-          return true;
-        }
-      } else if (lower === p || lower.endsWith(`/${p}`)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  const isLfsPath = $derived(lfsMatcher(lfsPatterns));
 
   const groups = $derived(
     [

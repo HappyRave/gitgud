@@ -604,11 +604,16 @@ fn emit_task_progress<R: Runtime>(
 }
 
 #[tauri::command]
-async fn fetch<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<Opened, Error> {
+async fn fetch<R: Runtime>(
+    app: AppHandle<R>,
+    id: u32,
+    prune: Option<bool>,
+) -> Result<Opened, Error> {
     blocking(app, move |app| {
-        app.state::<Session>().fetch(id, |progress| {
-            emit_task_progress(app, id, "fetch", progress)
-        })
+        app.state::<Session>()
+            .fetch(id, prune.unwrap_or(false), |progress| {
+                emit_task_progress(app, id, "fetch", progress)
+            })
     })
     .await
 }
@@ -1495,12 +1500,15 @@ async fn app_stats(monitor: State<'_, Monitor>) -> Result<AppStats, Error> {
 }
 
 #[tauri::command]
-async fn repo_caches(
-    session: State<'_, Session>,
+async fn repo_caches<R: Runtime>(
+    app: AppHandle<R>,
     roots: Vec<String>,
 ) -> Result<Vec<RepoCache>, Error> {
     let roots: Vec<_> = roots.into_iter().map(std::path::PathBuf::from).collect();
-    Ok(session.repo_caches(&roots))
+    blocking(app, move |app| {
+        Ok(app.state::<Session>().repo_caches(&roots))
+    })
+    .await
 }
 
 #[tauri::command]

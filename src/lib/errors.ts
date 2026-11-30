@@ -1,4 +1,4 @@
-export type FixId = "pull" | "fetch" | "stash" | "settings" | "forcePush" | "abortMerge";
+export type FixId = "pull" | "fetch" | "fetchPrune" | "stash" | "settings" | "forcePush" | "abortMerge";
 
 export interface ExplainedError {
   title: string;
@@ -54,7 +54,7 @@ const RULES: Rule[] = [
     title: "Branch reference lock failed",
     explanation: "A local or remote branch name conflicts with another folder-prefixed branch or stale lock. Fetching with prune usually cleans it up.",
     concept: "Ref lock",
-    fix: { id: "fetch", label: "Fetch & prune" },
+    fix: { id: "fetchPrune", label: "Fetch & prune" },
   },
   {
     test: /Your local changes to the following files would be overwritten/i,

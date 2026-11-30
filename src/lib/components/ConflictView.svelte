@@ -351,7 +351,7 @@
               {theirsLabel}
               {busy}
               onsave={(content, label) => withText(selected.path, content, label)}
-              onunmergeable={() => sidePickOnly.add(selected.path)}
+              onunmergeable={(file) => sidePickOnly.add(file)}
             />
           {/if}
         {/key}

@@ -1,4 +1,5 @@
 import type { LfsPlan, PartialState, SkippedFile } from "$lib/api";
+import { pushTo } from "$lib/map";
 
 /** The listed folder a skipped file counts under: up to three levels, as the plan groups them. */
 export function folderOf(path: string): string {
@@ -11,13 +12,7 @@ export function folderOf(path: string): string {
 export function byFolder(files: SkippedFile[]): Map<string, SkippedFile[]> {
   const out = new Map<string, SkippedFile[]>();
   for (const f of files) {
-    const folder = folderOf(f.path);
-    const list = out.get(folder);
-    if (list) {
-      list.push(f);
-    } else {
-      out.set(folder, [f]);
-    }
+    pushTo(out, folderOf(f.path), f);
   }
   return out;
 }

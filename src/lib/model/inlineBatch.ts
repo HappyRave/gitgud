@@ -1,3 +1,4 @@
+import { pushTo } from "$lib/map";
 import { loadMeshBundle } from "./fbxPool";
 import { type LoadedModel, ModelLoadError } from "./load";
 import { unpackFbx } from "./packFbx";
@@ -42,7 +43,7 @@ export function inlineBatcher(urlFor: (path: string, ids: string[]) => string): 
     queue = [];
     const byPath = new Map<string, typeof queue>();
     for (const q of all) {
-      byPath.set(q.path, [...(byPath.get(q.path) ?? []), q]);
+      pushTo(byPath, q.path, q);
     }
     for (const [path, list] of byPath) {
       for (let i = 0; i < list.length; i += PER_BUNDLE) {

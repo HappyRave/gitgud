@@ -59,6 +59,13 @@ describe("resultText", () => {
     const text = resultText({ finalNewline: true, chunks: [conflict(["x"], [])] }, picks([[0, { kind: "theirs" }]]));
     expect(text).toBe("");
   });
+
+  it("handles a chunk too long to spread into push()", () => {
+    const lines = Array.from({ length: 300_000 }, (_, i) => `l${i}`);
+    const text = resultText({ finalNewline: false, chunks: [{ kind: "same", lines }, conflict(["y"], ["t"])] }, picks([[1, { kind: "yours" }]]));
+    expect(text?.length).toBe(lines.join("\n").length + 2);
+    expect(text?.endsWith("l299999\ny")).toBe(true);
+  });
 });
 
 describe("foldSame", () => {

@@ -25,7 +25,10 @@
   let freed = $state<number | null>(null);
   let wrap = $state<HTMLElement | null>(null);
 
-  const roots = $derived(repos.map((r) => r.root));
+  // Callers pass a fresh array on every render: keyed on the joined roots, the cache read and its
+  // timer only restart when the repos really change.
+  const rootsKey = $derived(repos.map((r) => r.root).join("\n"));
+  const roots = $derived(rootsKey ? rootsKey.split("\n") : []);
   const diskOf = (c: RepoCache) => c.previewBytes + c.unityBytes;
   const disk = $derived((caches ?? []).reduce((n, c) => n + diskOf(c), 0));
   const total = $derived(disk + memBytes);
@@ -42,13 +45,21 @@
   const points = $derived(tracePoints(statsFeed.history, TRACE_W, TRACE_H));
   const firstX = $derived(TRACE_W - (statsFeed.history.length - 1) * (TRACE_W / (HISTORY - 1)));
 
+  let cacheSeq = 0;
+
   async function loadCaches() {
+    const mine = ++cacheSeq;
     try {
-      caches = await repoCaches(roots);
-      memBytes = modelCache.stats().bytes;
-      cacheError = null;
+      const next = await repoCaches(roots);
+      if (mine === cacheSeq) {
+        caches = next;
+        memBytes = modelCache.stats().bytes;
+        cacheError = null;
+      }
     } catch (e) {
-      cacheError = String(e);
+      if (mine === cacheSeq) {
+        cacheError = String(e);
+      }
     }
   }
 
@@ -56,7 +67,10 @@
     void roots;
     void loadCaches();
     const timer = setInterval(() => void loadCaches(), all ? 60_000 : 10_000);
-    return () => clearInterval(timer);
+    return () => {
+      cacheSeq++;
+      clearInterval(timer);
+    };
   });
 
   onMount(() => statsFeed.subscribe());

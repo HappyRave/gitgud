@@ -99,6 +99,8 @@ describe("ImageDiff", () => {
     await fireEvent.click(screen.getByRole("radio", { name: "R" }));
     await fireEvent.click(screen.getAllByRole("radio", { name: /×/ }).at(-1)!);
     expect(reads).toBe(2);
+    // The heatmap is per channel already: the channel filter must not tint it a second time.
+    expect(screen.getByLabelText("Pixel difference heatmap").getAttribute("style") ?? "").not.toContain("filter");
     vi.restoreAllMocks();
   });
 

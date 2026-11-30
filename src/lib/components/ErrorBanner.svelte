@@ -4,14 +4,18 @@
   let {
     message,
     onfix,
+    fixes,
     ondismiss,
   }: {
     message: string;
     onfix?: (fix: FixId) => void;
+    /** The fixes `onfix` can do here; others are left out. All when not given. */
+    fixes?: readonly FixId[];
     ondismiss?: () => void;
   } = $props();
 
   const explained = $derived(explainError(message));
+  const fix = $derived(onfix && explained.fix && (!fixes || fixes.includes(explained.fix.id)) ? explained.fix : null);
 </script>
 
 <div class="errbar" role="alert">
@@ -22,8 +26,8 @@
         <span class="concept">{explained.concept}</span>
       {/if}
       <span class="exp">{explained.explanation}</span>
-      {#if explained.fix && onfix}
-        <button type="button" class="fix" onclick={() => onfix(explained.fix!.id)}>{explained.fix.label}</button>
+      {#if fix}
+        <button type="button" class="fix" onclick={() => onfix?.(fix.id)}>{fix.label}</button>
       {/if}
     </div>
     {#if explained.raw.trim() && explained.raw.trim() !== explained.explanation.trim()}

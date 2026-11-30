@@ -278,9 +278,28 @@ export function setModelPlaying(playing: boolean) {
   writeStorage(MODEL_PLAYING_KEY, playing ? "1" : "0");
 }
 
+let panesTimer: ReturnType<typeof setTimeout> | null = null;
+
+function savePanes() {
+  if (panesTimer === null) {
+    return;
+  }
+  clearTimeout(panesTimer);
+  panesTimer = null;
+  writeStorage(PANES_KEY, JSON.stringify(prefs.panes));
+}
+
+/** Sets a pane size at once; saving waits until a splitter drag (a pointermove per frame) settles. */
 export function setPaneSize<K extends keyof PaneSizes>(key: K, value: number | null) {
   prefs.panes[key] = value != null && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
-  writeStorage(PANES_KEY, JSON.stringify(prefs.panes));
+  if (panesTimer !== null) {
+    clearTimeout(panesTimer);
+  }
+  panesTimer = setTimeout(savePanes, 250);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", savePanes);
 }
 
 export function toggleSplit() {

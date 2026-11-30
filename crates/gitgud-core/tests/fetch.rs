@@ -50,7 +50,7 @@ fn fetch_brings_new_remote_commits() {
 
     repo::open(local.path())
         .unwrap()
-        .fetch(&cli(), &mut |_| {}, &Cancel::default())
+        .fetch(&cli(), false, &mut |_| {}, &Cancel::default())
         .unwrap();
 
     assert_eq!(
@@ -59,6 +59,24 @@ fn fetch_brings_new_remote_commits() {
             .trim(),
         "pushed elsewhere"
     );
+}
+
+#[test]
+fn a_pruning_fetch_drops_branches_deleted_on_the_remote() {
+    let (local, _origin, other) = with_origin(1);
+    other.git(&["push", "-q", "origin", "main:gone"]);
+    let repo = repo::open(local.path()).unwrap();
+    repo.fetch(&cli(), false, &mut |_| {}, &Cancel::default())
+        .unwrap();
+    other.git(&["push", "-q", "origin", "--delete", "gone"]);
+
+    repo.fetch(&cli(), false, &mut |_| {}, &Cancel::default())
+        .unwrap();
+    assert!(local.git(&["branch", "-r"]).contains("origin/gone"));
+
+    repo.fetch(&cli(), true, &mut |_| {}, &Cancel::default())
+        .unwrap();
+    assert!(!local.git(&["branch", "-r"]).contains("origin/gone"));
 }
 
 #[test]
@@ -76,7 +94,7 @@ fn fetch_reports_progress_lines() {
 
     repo::open(local.path())
         .unwrap()
-        .fetch(&cli(), &mut |p| seen.push(p), &Cancel::default())
+        .fetch(&cli(), false, &mut |p| seen.push(p), &Cancel::default())
         .unwrap();
 
     assert!(!seen.is_empty(), "git printed no progress");
@@ -95,7 +113,7 @@ fn a_failed_fetch_returns_gits_message() {
 
     let err = repo::open(local.path())
         .unwrap()
-        .fetch(&cli(), &mut |_| {}, &Cancel::default())
+        .fetch(&cli(), false, &mut |_| {}, &Cancel::default())
         .unwrap_err();
 
     match err {
@@ -161,7 +179,7 @@ fn cancel_kills_git_and_everything_it_started() {
     let cancel = Cancel::default();
 
     let result = std::thread::scope(|s| {
-        let running = s.spawn(|| r.fetch(&cli(), &mut |_| {}, &cancel));
+        let running = s.spawn(|| r.fetch(&cli(), false, &mut |_| {}, &cancel));
         let pids = wait_for(&pids_file, 2, || cancel.cancel());
         assert!(
             pids.iter().all(|p| alive(p)),
@@ -200,7 +218,7 @@ fn session_fetch_refreshes_and_one_runs_at_a_time() {
     let id = session.open(local.path()).unwrap().id;
     assert!(!session.cancel(id), "nothing to cancel yet");
 
-    let opened = session.fetch(id, |_| {}).unwrap();
+    let opened = session.fetch(id, false, |_| {}).unwrap();
 
     assert_eq!(
         opened.graph_version, 1,
@@ -253,7 +271,7 @@ fn a_fetch_you_start_stops_a_hanging_background_fetch() {
         assert!(!session.background_refresh(id, 0).unwrap());
 
         std::fs::remove_file(&pids_file).unwrap();
-        let yours = s.spawn(|| session.fetch(id, |_| {}));
+        let yours = s.spawn(|| session.fetch(id, false, |_| {}));
         assert!(!background.join().unwrap().unwrap(), "background gave way");
         wait_for(&pids_file, 2, || {
             session.cancel(id);
@@ -272,11 +290,11 @@ fn session_refuses_a_second_fetch_while_one_runs() {
     let id = session.open(local.path()).unwrap().id;
 
     std::thread::scope(|s| {
-        let running = s.spawn(|| session.fetch(id, |_| {}));
+        let running = s.spawn(|| session.fetch(id, false, |_| {}));
         wait_for(&pids_file, 2, || {
             session.cancel(id);
         });
-        let second = session.fetch(id, |_| {});
+        let second = session.fetch(id, false, |_| {});
         assert!(matches!(second, Err(Error::Refused(_))), "{second:?}");
         assert!(session.cancel(id));
         assert!(matches!(running.join().unwrap(), Err(Error::Cancelled)));

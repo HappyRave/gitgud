@@ -138,6 +138,18 @@ describe("LibraryView", () => {
     expect(onrescan).toHaveBeenCalledWith("f-vr");
   });
 
+  it("forgets a cancelled drag, so a later drop moves nothing", async () => {
+    const { calls } = setup();
+    const repoRow = screen.getByText("old-jam").closest("[draggable]")!;
+    const studio = screen.getAllByRole("button").find((b) => b.classList.contains("it") && b.textContent?.includes("Studio"))!;
+    await fireEvent.dragStart(repoRow);
+    await fireEvent.dragEnd(repoRow);
+    await fireEvent.dragOver(studio);
+    expect(studio).not.toHaveClass("drop");
+    await fireEvent.drop(studio);
+    expect(calls.some((c) => c.cmd === "library_move_repo")).toBe(false);
+  });
+
   it("marks Unity projects with the Unity logo", () => {
     setup();
     expect(screen.getByRole("img", { name: "Unity project" }).tagName).toBe("svg");

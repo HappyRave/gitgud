@@ -26,12 +26,12 @@
     busy?: boolean;
     onsave: (content: string, how: string) => void;
     /** The file can't be merged as text (binary, deleted on one side): pick a side instead. */
-    onunmergeable: () => void;
+    onunmergeable: (path: string) => void;
   } = $props();
 
   type ConflictChunk = Extract<Chunk, { kind: "conflict" }>;
 
-  let text = $state<ConflictText | null>(null);
+  let text = $state.raw<ConflictText | null>(null);
   let error = $state<string | null>(null);
   const picks = new SvelteMap<number, Pick>();
   /** Folded runs the user opened, by chunk index. */
@@ -42,8 +42,8 @@
   let body = $state<HTMLElement | null>(null);
 
   const conflicts = $derived(text ? conflictIndices(text.chunks) : []);
-  const result = $derived(text ? resultText(text, picks) : null);
   const picked = $derived(conflicts.filter((i) => picks.has(i)).length);
+  const complete = $derived(!!text && picked === conflicts.length);
 
   /** First result line number of each chunk (unpicked conflicts add none). */
   const starts = $derived.by(() => {
@@ -58,14 +58,15 @@
   });
 
   $effect(() => {
-    const key = `${repoId}:${path}`;
+    const file = path;
     void revision;
     untrack(() => {
       error = null;
     });
-    conflictText(repoId, path).then(
+    let stale = false;
+    conflictText(repoId, file).then(
       (t) => {
-        if (key !== `${repoId}:${path}`) {
+        if (stale) {
           return;
         }
         if (text?.chunks.length !== t.chunks.length) {
@@ -76,14 +77,20 @@
         text = t;
       },
       (err) => {
+        if (stale) {
+          return;
+        }
         const message = String(err);
         if (message.includes("pick a side")) {
-          onunmergeable();
+          onunmergeable(file);
         } else {
           error = message;
         }
       },
     );
+    return () => {
+      stale = true;
+    };
   });
 
   async function focusConflict(pos: number) {
@@ -141,7 +148,8 @@
   }
 
   function save() {
-    if (result === null || busy) {
+    const result = text && !busy ? resultText(text, picks) : null;
+    if (result === null) {
       return;
     }
     onsave(result, describePicks(conflicts.map((i) => picks.get(i)!)));
@@ -281,7 +289,7 @@
     <div class="sum">
       <span class="ab">{picked} of {conflicts.length} picked · saving stages the file · Ctrl+Z undoes it</span>
       <span class="sp"></span>
-      <button class="pri" disabled={result === null || busy} onclick={save}>Save and mark resolved <span class="k">Ctrl+↵</span></button>
+      <button class="pri" disabled={!complete || busy} onclick={save}>Save and mark resolved <span class="k">Ctrl+↵</span></button>
     </div>
   {:else}
     <p class="ab loading">Loading…</p>

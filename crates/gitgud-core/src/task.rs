@@ -162,8 +162,8 @@ fn run_progress(
 }
 
 impl Repo {
-    /// `git fetch --all`, with progress and cancel. A cancelled fetch's partial
-    /// pack files are removed.
+    /// `git fetch --all` (with `--prune` when `prune`), with progress and cancel.
+    /// A cancelled fetch's partial pack files are removed.
     ///
     /// # Errors
     /// [`Error::Cancelled`], or [`Error::Command`] with git's message (no
@@ -171,10 +171,11 @@ impl Repo {
     pub fn fetch(
         &self,
         git: &GitCli,
+        prune: bool,
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
-        self.fetch_remote(git, None, on_progress, cancel)
+        self.fetch_remote(git, None, prune, on_progress, cancel)
     }
 
     /// Fetches `remote` (or `--all` when `None`), with progress and cancel.
@@ -185,6 +186,7 @@ impl Repo {
         &self,
         git: &GitCli,
         remote: Option<&str>,
+        prune: bool,
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
@@ -194,6 +196,9 @@ impl Repo {
             args.push(r);
         } else {
             args.push("--all");
+        }
+        if prune {
+            args.push("--prune");
         }
         args.push("--progress");
         let result = git.run_with_progress(self.root(), &args, on_progress, cancel);

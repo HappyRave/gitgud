@@ -1,4 +1,5 @@
 import type { ClipCurves, CurveKey, CurveTrack } from "$lib/api";
+import { pushTo } from "$lib/map";
 
 /**
  * A curve's value at `t` as Unity evaluates it: cubic Hermite between keys from
@@ -78,7 +79,7 @@ export const trackId = (t: { path: string; label: string }) => `${t.path}|${t.la
 export function byObject<T extends { path: string }>(tracks: T[]): [string, T[]][] {
   const out = new Map<string, T[]>();
   for (const t of tracks) {
-    out.set(t.path, [...(out.get(t.path) ?? []), t]);
+    pushTo(out, t.path, t);
   }
   return [...out];
 }

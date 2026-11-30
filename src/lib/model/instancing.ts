@@ -1,4 +1,5 @@
 import { Group, InstancedMesh, type Material, type Mesh, type Object3D } from "three";
+import { pushTo } from "$lib/map";
 
 /** What `instance` did, so it can be undone when the shading or the models change. */
 export interface Instanced {
@@ -38,7 +39,7 @@ export function instance(root: Object3D, eligible: (mesh: Mesh) => boolean): Ins
     }
     const mats = [mesh.material].flat() as Material[];
     const key = `${mesh.geometry.uuid}|${mats.map((m) => m.uuid).join("+")}`;
-    kinds.set(key, [...(kinds.get(key) ?? []), mesh]);
+    pushTo(kinds, key, mesh);
   });
 
   const group = new Group();

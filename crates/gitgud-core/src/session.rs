@@ -979,10 +979,17 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] when a remote task is already running,
     /// [`Error::Cancelled`], or git's error.
-    pub fn fetch(&self, id: u32, mut on_progress: impl FnMut(Progress)) -> Result<Opened, Error> {
+    pub fn fetch(
+        &self,
+        id: u32,
+        prune: bool,
+        mut on_progress: impl FnMut(Progress),
+    ) -> Result<Opened, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
-        self.run_task(id, |cancel| open.repo.fetch(git, &mut on_progress, cancel))?;
+        self.run_task(id, |cancel| {
+            open.repo.fetch(git, prune, &mut on_progress, cancel)
+        })?;
         self.refresh(id)
     }
 
@@ -1004,8 +1011,13 @@ impl Session {
         open.repo.ensure_idle()?;
         let target = open.repo.pull_target()?;
         self.run_task(id, |cancel| {
-            open.repo
-                .fetch_remote(git, target.remote.as_deref(), &mut on_progress, cancel)
+            open.repo.fetch_remote(
+                git,
+                target.remote.as_deref(),
+                false,
+                &mut on_progress,
+                cancel,
+            )
         })?;
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
             open.repo

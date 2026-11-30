@@ -3176,10 +3176,14 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     const inspSep = screen.getByRole("separator", { name: "Resize inspector" });
     await fireEvent.keyDown(inspSep, { key: "ArrowLeft" });
     expect(body.style.getPropertyValue("--insp-w")).toBe("436px");
-    expect(JSON.parse(localStorage.getItem("gitgud.ui.panes") ?? "{}")).toMatchObject({
-      sidebarWidth: 226,
-      inspectorWidth: 436,
-    });
+    // Saved once the resizing settles, not on every step.
+    expect(localStorage.getItem("gitgud.ui.panes")).toBeNull();
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("gitgud.ui.panes") ?? "{}")).toMatchObject({
+        sidebarWidth: 226,
+        inspectorWidth: 436,
+      }),
+    );
 
     await fireEvent.dblClick(sideSep);
     expect(body.style.getPropertyValue("--side-w")).toBe("");

@@ -60,14 +60,18 @@ describe("CommitDetail", () => {
     expect(calls.find((c) => c.cmd === "commit_file_diff")?.args).toEqual({ id: 2, commit: ID, path: "src/frob.rs" });
   });
 
-  it("switches the diff to another file", async () => {
-    setup();
+  it("switches the diff to another file, asking for each diff once", async () => {
+    const { calls } = setup();
     await screen.findByText(diffLine("+in src/frob.rs"));
 
     await fireEvent.click(screen.getByRole("button", { name: /tests\/frob\.rs/ }));
 
     expect(await screen.findByText(diffLine("+in tests/frob.rs"))).toBeInTheDocument();
     expect(screen.queryByText(diffLine("+in src/frob.rs"))).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "commit_file_diff").map((c) => (c.args as { path: string }).path)).toEqual([
+      "src/frob.rs",
+      "tests/frob.rs",
+    ]);
   });
 
   it("names a root commit", async () => {

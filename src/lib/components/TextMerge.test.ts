@@ -146,6 +146,7 @@ describe("TextMerge", () => {
     });
 
     await vi.waitFor(() => expect(onunmergeable).toHaveBeenCalled());
+    expect(onunmergeable.mock.calls[0][0]).toMatch(/\S/);
   });
 
   it("shows other errors", async () => {

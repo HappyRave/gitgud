@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { listenWhileMounted } from "$lib/listen";
   import {
     lfsPartialApply,
     lfsPartialDownload,
@@ -87,17 +87,13 @@
     replan(next);
   }
 
-  let stop: (() => void) | null = null;
-  let destroyed = false;
-  onTaskProgress((id, op, p) => {
-    if (id === repoId && op === "lfs" && working) {
-      progress = p;
-    }
-  }).then((unlisten) => (destroyed ? unlisten() : (stop = unlisten)));
-  onDestroy(() => {
-    destroyed = true;
-    stop?.();
-  });
+  listenWhileMounted(
+    onTaskProgress((id, op, p) => {
+      if (id === repoId && op === "lfs" && working) {
+        progress = p;
+      }
+    }),
+  );
 
   async function run(label: string, job: () => Promise<LfsPlan>) {
     working = label;

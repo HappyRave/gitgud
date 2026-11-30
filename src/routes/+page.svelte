@@ -376,7 +376,8 @@
   {#if globalError}
     <ErrorBanner
       message={globalError}
-      onfix={(fix) => fix === "settings" && (settingsOpen = true)}
+      fixes={["settings"]}
+      onfix={() => (settingsOpen = true)}
       ondismiss={() => (globalError = null)}
     />
   {/if}

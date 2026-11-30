@@ -2,7 +2,7 @@
   import type { CommitOptions, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
   import { workingKey } from "$lib/keys";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
-  import { matchesLfsPattern } from "$lib/unity";
+  import { lfsMatcher } from "$lib/unity";
   import {
     applyFileClick,
     extendFileSelection,
@@ -89,6 +89,8 @@
     ondraft?: () => Promise<string | null>;
     onstash?: () => void;
   } = $props();
+
+  const isLfsPath = $derived(lfsMatcher(lfsPatterns));
 
   let pane = $state<HTMLElement | null>(null);
   let filesEl = $state<HTMLElement | null>(null);
@@ -275,7 +277,7 @@
       locksSupported &&
       file.side === "unstaged" &&
       !!onlock &&
-      lfsPatterns.some((pat) => matchesLfsPattern(file.path, pat)) &&
+      isLfsPath(file.path) &&
       !locks.some((l) => l.path === file.path)}
     <div class="diffbox">
       {#if suggestLock}

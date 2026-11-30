@@ -135,16 +135,8 @@
 
   const zoomLabel = $derived(zoom === "fit" ? "Fit" : `${Math.round(zoom * 100)}%`);
 
-  const imgStyle = $derived.by(() => {
-    const parts: string[] = [];
-    if (filterCss) {
-      parts.push(`filter: ${filterCss}`);
-    }
-    if (zoom !== "fit") {
-      parts.push(`transform: translate(${pan.x}px, ${pan.y}px) scale(${zoom})`);
-    }
-    return parts.join("; ");
-  });
+  const transformStyle = $derived(zoom === "fit" ? "" : `transform: translate(${pan.x}px, ${pan.y}px) scale(${zoom})`);
+  const imgStyle = $derived([filterCss ? `filter: ${filterCss}` : "", transformStyle].filter(Boolean).join("; "));
 
   function stepZoom(dir: -1 | 1) {
     const current = zoom === "fit" ? 1 : zoom;
@@ -540,7 +532,8 @@
       {#if diffError}
         <p class="ab errpad" role="status">{diffError}</p>
       {:else}
-        <canvas bind:this={diffCanvas} class:pixelated style={imgStyle} aria-label="Pixel difference heatmap"></canvas>
+        <!-- The heatmap is already per channel: the channel filter on top would whiten or grey it. -->
+        <canvas bind:this={diffCanvas} class:pixelated style={transformStyle} aria-label="Pixel difference heatmap"></canvas>
       {/if}
     </div>
   {:else}

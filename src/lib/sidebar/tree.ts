@@ -1,4 +1,5 @@
 import type { Branch } from "$lib/api";
+import { pushTo } from "$lib/map";
 
 export type Node =
   | { kind: "folder"; name: string; path: string; children: Node[] }
@@ -20,7 +21,7 @@ function level(items: { rest: string[]; branch: Branch }[], prefix: string): Nod
     if (tail.length === 0) {
       leaves.push({ kind: "branch", name: head, branch: item.branch });
     } else {
-      folders.set(head, [...(folders.get(head) ?? []), { rest: tail, branch: item.branch }]);
+      pushTo(folders, head, { rest: tail, branch: item.branch });
     }
   }
   leaves.sort((a, b) => a.name.localeCompare(b.name));
@@ -36,11 +37,19 @@ function level(items: { rest: string[]; branch: Branch }[], prefix: string): Nod
 }
 
 /** The rows to draw, depth-first, skipping the inside of collapsed folders. */
-export function visibleRows(nodes: Node[], collapsed: ReadonlySet<string>, depth = 0): { node: Node; depth: number }[] {
-  return nodes.flatMap((node) => [
-    { node, depth },
-    ...(node.kind === "folder" && !collapsed.has(node.path) ? visibleRows(node.children, collapsed, depth + 1) : []),
-  ]);
+export function visibleRows(
+  nodes: Node[],
+  collapsed: ReadonlySet<string>,
+  depth = 0,
+  out: { node: Node; depth: number }[] = [],
+): { node: Node; depth: number }[] {
+  for (const node of nodes) {
+    out.push({ node, depth });
+    if (node.kind === "folder" && !collapsed.has(node.path)) {
+      visibleRows(node.children, collapsed, depth + 1, out);
+    }
+  }
+  return out;
 }
 
 /** "↑2 ↓1", or "" when level with the upstream or there is none. */

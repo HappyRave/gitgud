@@ -89,8 +89,23 @@ function nearestFirst(scene: ModelScene, objects: Object3D[]): number[] {
   return withMesh.sort((a, b) => dist[a] - dist[b]);
 }
 
-/** Unity's built-in primitive meshes, sized as Unity makes them. */
+const builtins = new Map<string, BufferGeometry>();
+
+/**
+ * Unity's built-in primitive meshes, sized as Unity makes them: one shared geometry per kind, so
+ * a scene's thousand cubes instance into one draw call.
+ */
 export function builtinGeometry(name: string): BufferGeometry {
+  let geometry = builtins.get(name);
+  if (!geometry) {
+    geometry = makeBuiltin(name);
+    geometry.userData.shared = true;
+    builtins.set(name, geometry);
+  }
+  return geometry;
+}
+
+function makeBuiltin(name: string): BufferGeometry {
   switch (name) {
     case "Sphere":
       return new SphereGeometry(0.5, 32, 16);
@@ -107,8 +122,13 @@ export function builtinGeometry(name: string): BufferGeometry {
   }
 }
 
+const missingGeometry = new EdgesGeometry(new BoxGeometry(1, 1, 1));
+const missingMaterial = new LineBasicMaterial({ color: MISSING_COLOR });
+missingGeometry.userData.shared = true;
+missingMaterial.userData.shared = true;
+
 function missingMesh(): Object3D {
-  const box = new LineSegments(new EdgesGeometry(new BoxGeometry(1, 1, 1)), new LineBasicMaterial({ color: MISSING_COLOR }));
+  const box = new LineSegments(missingGeometry, missingMaterial);
   box.userData.missing = true;
   return box;
 }

@@ -24,22 +24,27 @@ export function pickLines(chunk: Extract<Chunk, { kind: "conflict" }>, pick: Pic
 
 /** The merged file (`\n` line ends), or `null` while a hunk has no pick. */
 export function resultText(text: ConflictText, picks: ReadonlyMap<number, Pick>): string | null {
-  const lines: string[] = [];
+  // Joined per chunk: spreading a 100k-line chunk into push() overflows the stack.
+  const parts: string[] = [];
   for (const [i, chunk] of text.chunks.entries()) {
+    let lines: string[];
     if (chunk.kind === "same") {
-      lines.push(...chunk.lines);
-      continue;
+      lines = chunk.lines;
+    } else {
+      const pick = picks.get(i);
+      if (!pick) {
+        return null;
+      }
+      lines = pickLines(chunk, pick);
     }
-    const pick = picks.get(i);
-    if (!pick) {
-      return null;
+    if (lines.length > 0) {
+      parts.push(lines.join("\n"));
     }
-    lines.push(...pickLines(chunk, pick));
   }
-  if (lines.length === 0) {
+  if (parts.length === 0) {
     return "";
   }
-  return lines.join("\n") + (text.finalNewline ? "\n" : "");
+  return parts.join("\n") + (text.finalNewline ? "\n" : "");
 }
 
 /** The op-log label for a file's picks, e.g. "use both" or "2 yours, 1 theirs". */

@@ -235,6 +235,12 @@
     }
   }
 
+  /** A drag dropped outside any folder, or cancelled with Esc, must not leave its item armed. */
+  function endDrag() {
+    dragItem = null;
+    dropTarget = null;
+  }
+
   function handleDrop(folderId: string | null) {
     dropTarget = null;
     const dragged = dragItem;
@@ -355,6 +361,7 @@
               style:padding-left="{10 + node.depth * 14}px"
               draggable="true"
               ondragstart={() => (dragItem = { kind: "folder", id: f.id })}
+              ondragend={endDrag}
               ondragover={(e) => {
                 if (dragItem) {
                   e.preventDefault();
@@ -534,6 +541,7 @@
                 tabindex="0"
                 draggable="true"
                 ondragstart={() => (dragItem = { kind: "repo", id: repo.id })}
+                ondragend={endDrag}
                 onclick={() => (selectedRepoId = repo.id)}
                 ondblclick={() => !missing && onopen(repo.path)}
                 onkeydown={(e) => {

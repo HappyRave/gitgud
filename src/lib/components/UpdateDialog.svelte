@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onMount } from "svelte";
   import { onUpdateProgress, openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
+  import { listenWhileMounted } from "$lib/listen";
   import Dialog from "./Dialog.svelte";
 
   let {
@@ -17,16 +18,13 @@
   let percent = $state<number | null>(null);
   let error = $state<string | null>(null);
   let goButton = $state<HTMLButtonElement | null>(null);
-  let stopProgress: (() => void) | undefined;
-
-  onMount(async () => {
-    goButton?.focus();
-    stopProgress = await onUpdateProgress((p) => {
+  listenWhileMounted(
+    onUpdateProgress((p) => {
       percent = p.total ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : null;
-    });
-  });
+    }),
+  );
 
-  onDestroy(() => stopProgress?.());
+  onMount(() => goButton?.focus());
 
   async function install() {
     error = null;

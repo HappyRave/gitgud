@@ -56,11 +56,13 @@
     if (checked && repoId !== undefined && message.trim() === "") {
       try {
         const last = await headCommitMessage(repoId);
-        if (last && message.trim() === "") {
+        // Unticked meanwhile: the old message would turn a new commit into a copy of the last.
+        if (last && amend && message.trim() === "") {
           message = last;
         }
-      } catch {
-        // Unborn or unreadable HEAD; let the user type a message.
+      } catch (err) {
+        // Unborn or unreadable HEAD: the user types a message.
+        console.error("last commit message:", err);
       }
     }
   }

@@ -142,6 +142,7 @@
   import OverlapHeadsUp from "$lib/components/OverlapHeadsUp.svelte";
   import CompareView from "$lib/components/CompareView.svelte";
   import { launchItems } from "$lib/launch";
+  import { listenWhileMounted } from "$lib/listen";
   import { rev as compareRev, WORKING_COPY } from "$lib/compare/tree";
   import { advice, freshHeadsUps, headline, headsUpKey, stripLabel } from "$lib/overlap/radar";
   import BranchDialog from "$lib/components/BranchDialog.svelte";
@@ -241,8 +242,10 @@
     const maxW = Math.max(300, bodyW - measuredSidebarW() - 260);
     return Math.max(300, Math.min(maxW, Math.round(w)));
   }
-  let opened = $state<Opened | null>(null);
-  let status = $state<Status | null>(null);
+  let opened = $state.raw<Opened | null>(null);
+  /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
+  const repoId = $derived(opened?.id ?? null);
+  let status = $state.raw<Status | null>(null);
   let error = $state<string | null>(null);
   let loading = $state(false);
   /** The commit shown in the side pane; `null` shows the working copy. */
@@ -265,9 +268,9 @@
   let revision = $state(0);
 
   /** Files also changed on the upstream as last fetched (R11-B overlap radar). */
-  let radar = $state<Overlap | null>(null);
+  let radar = $state.raw<Overlap | null>(null);
   /** Won't-merge overlaps announced and not dismissed, for the heads-up. */
-  let headsUp = $state<OverlapFile[]>([]);
+  let headsUp = $state.raw<OverlapFile[]>([]);
   /** Heads-ups already given (`path@commit`), so each is told once. */
   let toldHeadsUps = new Set<string>();
   let radarRepo: number | null = null;
@@ -293,16 +296,16 @@
   const currentPoint = (): ComparePoint => compareRev(currentBranch?.name ?? "HEAD");
 
   /** The merge in progress; while set, the conflict view replaces graph and inspector. */
-  let merging = $state<MergeState | null>(null);
+  let merging = $state.raw<MergeState | null>(null);
   const resolvedHow = new SvelteMap<string, string>();
   let messageEdit = $state<string | null>(null);
   const mergeDraft = $derived(merging ? (messageEdit ?? mergeMessage(merging.message, merging.conflicts, resolvedHow)) : "");
   const mergeLeft = $derived(merging?.conflicts.filter((c) => !c.resolved).length ?? 0);
   /** What to merge: a branch name or a commit id, and how the dialog names it. */
   let mergeAsk = $state<{ rev: string; label: string } | null>(null);
-  let rebasing = $state<RebaseState | null>(null);
+  let rebasing = $state.raw<RebaseState | null>(null);
   let rebaseAsk = $state<string | null>(null);
-  let sequencer = $state<SequencerState | null>(null);
+  let sequencer = $state.raw<SequencerState | null>(null);
   const conflicted = $derived<MergeState | null>(
     merging ??
       (rebasing && !rebasing.editing
@@ -339,18 +342,19 @@
   let sequencerAsk = $state<{ kind: "cherryPick" | "revert"; id: string; shortId: string; subject: string } | null>(null);
   let stashAsk = $state(false);
   let openAssetsAsk = $state<{ label: string; run: () => void } | null>(null);
-  let unityState = $state<UnityInfo | null>(null);
-  let metaIssues = $state<MetaIssue[]>([]);
-  let lfs = $state<LfsInfo | null>(null);
-  let locks = $state<LfsLock[]>([]);
-  let tagList = $state<TagInfo[]>([]);
-  let stackList = $state<BranchStack[]>([]);
-  let proposalList = $state<ProposalSummary[]>([]);
-  let worktreeList = $state<WorktreeInfo[]>([]);
+  let unityState = $state.raw<UnityInfo | null>(null);
+  let metaIssues = $state.raw<MetaIssue[]>([]);
+  let lfs = $state.raw<LfsInfo | null>(null);
+  const locksSupported = $derived(lfs?.supportsLocks ?? false);
+  let locks = $state.raw<LfsLock[]>([]);
+  let tagList = $state.raw<TagInfo[]>([]);
+  let stackList = $state.raw<BranchStack[]>([]);
+  let proposalList = $state.raw<ProposalSummary[]>([]);
+  let worktreeList = $state.raw<WorktreeInfo[]>([]);
   const linkedWorktrees = $derived(worktreeList.filter((w) => !w.isMain));
-  let staleOriginIds = $state<ReadonlySet<string>>(new Set());
+  let staleOriginIds = $state.raw<ReadonlySet<string>>(new Set());
   let commitGraphPrompt = $state<number | null>(null);
-  let checkedCommitGraphRepo = $state<number | null>(null);
+  let checkedCommitGraphRepo: number | null = null;
   const activeProposals = $derived(
     proposalList.filter((p) => p.status === "pending" || p.status === "changesRequested"),
   );
@@ -360,10 +364,11 @@
   let tagAsk = $state<{ target: string | null; targetLabel: string | null } | null>(null);
   let lfsAsk = $state(false);
   let fileInspect = $state<{ path: string; mode: "history" | "blame"; rev: string | null } | null>(null);
-  let opStats = $state<OpLogStats | null>(null);
-  let reflogEntries = $state<ReflogEntry[]>([]);
+  let opStats = $state.raw<OpLogStats | null>(null);
+  let reflogEntries = $state.raw<ReflogEntry[]>([]);
   const dialogOpen = $derived(
-    !!mergeAsk ||
+    lfsAsk ||
+      !!mergeAsk ||
       !!rebaseAsk ||
       !!rowMenu ||
       !!pullAsk ||
@@ -380,7 +385,7 @@
   const branchName = $derived(
     !status ? "" : status.head.kind === "detached" ? status.head.id.slice(0, 7) : status.head.name,
   );
-  let branchData = $state<Branches | null>(null);
+  let branchData = $state.raw<Branches | null>(null);
   const currentBranch = $derived(branchData?.local.find((b) => b.current) ?? null);
 
   let lastAction = $state<string | null>(null);
@@ -476,11 +481,11 @@
   });
 
   $effect(() => {
-    if (!opened) {
+    if (!opened || checkedCommitGraphRepo === opened.id) {
       return;
     }
     const id = opened.id;
-    if (opened.rows >= 500 && checkedCommitGraphRepo !== id) {
+    if (opened.rows >= 500) {
       checkedCommitGraphRepo = id;
       hasCommitGraph(id)
         .then((built) => {
@@ -493,9 +498,9 @@
   });
 
   $effect(() => {
-    const id = opened?.id;
+    const id = repoId;
     const pushed = planDone?.pushed;
-    if (!id || !pushed) {
+    if (id === null || !pushed) {
       staleOriginIds = new Set();
       return;
     }
@@ -543,32 +548,41 @@
   });
 
   $effect(() => {
-    if (!opened) {
+    const id = repoId;
+    void revision;
+    if (id === null) {
       lfs = null;
+      return;
+    }
+    let stale = false;
+    lfsInfo(id)
+      .then((info) => {
+        if (!stale) {
+          lfs = info;
+        }
+      })
+      .catch((err) => console.error("lfs info:", err));
+    return () => {
+      stale = true;
+    };
+  });
+
+  // Locks ask the server (`git lfs locks --verify`): once per repo, then after lock / unlock / push
+  // and the background fetch, never on every status read.
+  $effect(() => {
+    const id = repoId;
+    if (id === null || !locksSupported) {
       locks = [];
       return;
     }
-    const id = opened.id;
-    lfsInfo(id)
-      .then((info) => {
-        if (opened?.id !== id) {
-          return;
-        }
-        lfs = info;
-        if (info.supportsLocks) {
-          refreshLocks(id);
-        } else {
-          locks = [];
-        }
-      })
-      .catch(() => {});
+    refreshLocks(id);
   });
 
   $effect(() => {
-    if (!active || !opened) {
+    const id = repoId;
+    if (!active || id === null) {
       return;
     }
-    const id = opened.id;
     // Every 2 min for the active tab (R11 Q3, Max: "2 minutes"), so the overlap radar is fresh.
     const timer = setInterval(() => {
       if (active && opened?.id === id && !fetching && !conflicted && !busy) {
@@ -576,12 +590,12 @@
           .then((ok) => {
             if (ok && opened?.id === id) {
               onOutsideChange(id);
-              if (lfs?.supportsLocks) {
+              if (locksSupported) {
                 refreshLocks(id);
               }
             }
           })
-          .catch(() => {});
+          .catch((err) => console.error("background refresh:", err));
       }
     }, 120_000);
     return () => clearInterval(timer);
@@ -590,12 +604,12 @@
   // The overlap radar, read again after each status read (refresh, fetch, outside edit), debounced
   // so a Unity save storm costs one read.
   $effect(() => {
-    if (!opened) {
+    const id = repoId;
+    if (id === null) {
       radar = null;
       headsUp = [];
       return;
     }
-    const id = opened.id;
     void revision;
     if (radarRepo !== id) {
       radarRepo = id;
@@ -603,10 +617,11 @@
       headsUp = [];
       radar = null;
     }
+    let stale = false;
     const timer = setTimeout(() => {
       readOverlap(id).then(
         (next) => {
-          if (opened?.id !== id) {
+          if (stale || !opened) {
             return;
           }
           radar = next;
@@ -625,7 +640,10 @@
         (err) => console.error("overlap radar:", err),
       );
     }, 1500);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
 
   function commitThenPull() {
@@ -673,12 +691,12 @@
     );
   });
 
+  const windowTitle = $derived(opened ? `${repoName(opened.root)} · ${opened.root} — gitgud` : "gitgud");
+
   $effect(() => {
-    if (!active) {
-      return;
+    if (active) {
+      setWindowTitle(windowTitle).catch((err) => console.error("window title:", err));
     }
-    const title = opened ? `${repoName(opened.root)} · ${opened.root} — gitgud` : "gitgud";
-    setWindowTitle(title).catch((err) => console.error("window title:", err));
   });
 
   const upstreamLine = $derived.by(() => {
@@ -835,8 +853,8 @@
     if (!opened) {
       return;
     }
-    if (fix === "fetch") {
-      startFetch();
+    if (fix === "fetch" || fix === "fetchPrune") {
+      startFetch(fix === "fetchPrune");
     } else if (fix === "pull") {
       startPull("auto", false);
     } else if (fix === "stash") {
@@ -866,7 +884,7 @@
         canStash: !conflicted && status.entries.length > 0,
         canUndo: !!lastAction,
         canRedo: !!nextRedo,
-        onfetch: startFetch,
+        onfetch: () => startFetch(),
         onpull: () => startPull("auto", false),
         onpush: () => (pushAsk = { initialForce: false }),
         onstash: () => (stashAsk = true),
@@ -960,7 +978,7 @@
 
   let fetching = $state<{ op: TaskOp; progress: Progress | null } | null>(null);
 
-  async function startFetch() {
+  async function startFetch(prune = false) {
     if (!opened || fetching) {
       return;
     }
@@ -968,7 +986,7 @@
     fetching = { op: "fetch", progress: null };
     error = null;
     try {
-      const next = await fetchRemotes(id);
+      const next = await fetchRemotes(id, prune);
       if (opened?.id === id) {
         show(next, await read(id));
         notice = "Fetched";
@@ -1051,7 +1069,7 @@
       }
       if (opened?.id === id) {
         show(next, await read(id));
-        if ((opts.unlockPaths?.length ?? 0) > 0 && lfs?.supportsLocks) {
+        if ((opts.unlockPaths?.length ?? 0) > 0 && locksSupported) {
           refreshLocks(id);
         }
         notice = opts.forceWithLease
@@ -1699,7 +1717,10 @@
     const kind = opLogKey(event);
     if (kind && opened && !planning) {
       event.preventDefault();
-      revert(kind);
+      // A held Ctrl+Z would queue dozens of undos.
+      if (!event.repeat) {
+        revert(kind);
+      }
     }
   }
 
@@ -1766,9 +1787,14 @@
     error = null;
     try {
       const next = await openRepo(repoPath);
+      if (destroyed) {
+        closeRepo(next.id).catch((err) => console.error("close repo:", err));
+        return;
+      }
       const state = await read(next.id);
-      if (opened) {
-        await closeRepo(opened.id);
+      if (destroyed) {
+        closeRepo(next.id).catch((err) => console.error("close repo:", err));
+        return;
       }
       show(next, state);
     } catch (err) {
@@ -1783,33 +1809,29 @@
     }
   }
 
-  onMount(() => {
-    const stops: (() => void)[] = [];
-    let destroyed = false;
-    const subscriptions = [
-      onRepoChanged(onOutsideChange),
-      onFetchProgress((id, progress) => {
-        if (fetching && opened?.id === id) {
-          fetching = { ...fetching, progress };
-        }
-      }),
-      onTaskProgress((id, op, progress) => {
-        if (fetching && opened?.id === id) {
-          fetching = { op, progress };
-        }
-      }),
-    ];
-    for (const subscription of subscriptions) {
-      subscription.then((unlisten) => (destroyed ? unlisten() : stops.push(unlisten)));
-    }
-    load(path);
-    return () => {
-      destroyed = true;
-      stops.forEach((stop) => stop());
-    };
-  });
+  listenWhileMounted(onRepoChanged(onOutsideChange));
+  listenWhileMounted(
+    onFetchProgress((id, progress) => {
+      if (fetching && opened?.id === id) {
+        fetching = { ...fetching, progress };
+      }
+    }),
+  );
+  listenWhileMounted(
+    onTaskProgress((id, op, progress) => {
+      if (fetching && opened?.id === id) {
+        fetching = { op, progress };
+      }
+    }),
+  );
+
+  onMount(() => load(path));
+
+  /** Set on unmount, so an open still in flight closes its session instead of showing it. */
+  let destroyed = false;
 
   onDestroy(() => {
+    destroyed = true;
     if (opened) {
       const id = opened.id;
       opened = null;
@@ -1855,7 +1877,7 @@
           {#if merging}<span class="ab">· merging</span>{/if}
         </span>
       {/if}
-      <button disabled={!!fetching} title="Fetch all remotes (Ctrl+Shift+F)" onclick={startFetch}><span aria-hidden="true">↓</span> Fetch</button>
+      <button disabled={!!fetching} title="Fetch all remotes (Ctrl+Shift+F)" onclick={() => startFetch()}><span aria-hidden="true">↓</span> Fetch</button>
       <button
         disabled={!!fetching || busy || !!conflicted || !currentBranch?.upstream}
         title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}

@@ -90,7 +90,7 @@
         if (commit === id) {
           detail = d;
           if (d.files.length > 0) {
-            showFile(d.files[0].path);
+            selectFile(d.files[0].path);
           }
         }
       },
@@ -98,12 +98,16 @@
     );
   });
 
-  function showFile(path: string, ignoreWs = prefs.ignoreWhitespace) {
-    const id = commit;
+  /** Selecting only sets `file`: the effect below is the one place that loads its diff. */
+  function selectFile(path: string) {
     if (file !== path) {
       fetchRev = 0;
+      file = path;
     }
-    file = path;
+  }
+
+  function showFile(path: string, ignoreWs: boolean) {
+    const id = commit;
     diff = null;
     unityDiff = null;
     const structural = isUnityYaml(path) && viewModeFor(path) === "structure";
@@ -234,7 +238,7 @@
         {#each detail.files as f (f.path)}
           {@const cut = f.path.lastIndexOf("/") + 1}
           <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
-            <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => showFile(f.path)}>
+            <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => selectFile(f.path)}>
               <span class="badge l-{LETTER[f.change]}">{LETTER[f.change]}</span><span class="fp"><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span>
             </button>
           </li>
