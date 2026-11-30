@@ -424,7 +424,9 @@ replaying at most 255 rows (spike 4.3).
 - **Remotes & SSH** (`remotes.rs`, `ssh.rs`, `remote_url.rs`, `settings/RemotesSection.svelte`,
   `settings/SshSection.svelte`, `$lib/ssh.ts`): remotes are read with one `config --get-regexp` and
   written with `git remote …` (not in the op log); `swap_protocol` maps HTTPS ⇄ SSH (Azure's `v3/`
-  form, `ssh.bitbucket.org` / `ssh.github.com` back to the web host). `Ssh::for_git` runs the
+  form, `ssh.bitbucket.org` / `ssh.github.com` back to the web host); moving a remote HTTPS → SSH keeps
+  the old URL in `remote.<name>.gitgudHttpsUrl`, offered back while it maps to the SSH URL (so a
+  `user@` in it survives the round trip). `Ssh::for_git` runs the
   OpenSSH beside git (`usr/bin` of Git for Windows / MinGit, which is what git's
   `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` from `cli::non_interactive` resolves to), `.ssh` under
   `HOME` else the profile. Hosts are the open repo's SSH remotes plus `~/.ssh/config`'s plain `Host`

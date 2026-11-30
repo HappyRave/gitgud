@@ -6,6 +6,10 @@ use crate::cli::GitCli;
 use crate::remote_url::{Transport, swap_protocol, transport};
 use crate::repo::Error;
 
+/// Where `set_url` keeps the HTTPS URL a remote had before it moved to SSH, so switching back
+/// restores it exactly (a user name in it picks the credential manager's account).
+const SAVED_HTTPS: &str = "gitgudhttpsurl";
+
 /// A remote as the repository's config sets it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +34,7 @@ pub fn list(git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
             "config",
             "--null",
             "--get-regexp",
-            r"^remote\..*\.(url|pushurl)$",
+            r"^remote\..*\.(url|pushurl|gitgudhttpsurl)$",
         ],
         None,
     )?;
@@ -41,6 +45,7 @@ pub fn list(git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
         return Err(crate::cli::command_error(&["config", "--get-regexp"], err));
     }
     let mut remotes: Vec<RemoteInfo> = Vec::new();
+    let mut saved: Vec<(usize, String)> = Vec::new();
     for entry in out.split('\0').filter(|e| !e.is_empty()) {
         let Some((key, value)) = entry.split_once('\n') else {
             continue;
@@ -67,8 +72,18 @@ pub fn list(git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
             remote.url = value.to_owned();
             remote.transport = transport(value);
             remote.swapped = swap_protocol(value);
+        } else if field.eq_ignore_ascii_case(SAVED_HTTPS) {
+            saved.push((at, value.to_owned()));
         } else {
             remote.push_url = Some(value.to_owned());
+        }
+    }
+    for (at, https) in saved {
+        let remote = &mut remotes[at];
+        if remote.transport == Transport::Ssh
+            && swap_protocol(&https).as_deref() == Some(remote.url.as_str())
+        {
+            remote.swapped = Some(https);
         }
     }
     Ok(remotes)
@@ -99,6 +114,16 @@ pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> 
         let key = format!("remote.{name}.pushurl");
         git.run(root, &["config", &key, url], None).map(drop)
     } else {
+        let (_, old, _) = git.run_status(
+            root,
+            &["config", "--get", &format!("remote.{name}.url")],
+            None,
+        )?;
+        let old = old.trim();
+        if transport(old) == Transport::Https && transport(url) == Transport::Ssh {
+            let key = format!("remote.{name}.{SAVED_HTTPS}");
+            git.run(root, &["config", &key, old], None)?;
+        }
         git.run(root, &["remote", "set-url", "--", name, url], None)
             .map(drop)
     }
@@ -200,5 +225,43 @@ mod tests {
             .collect();
         assert_eq!(names, ["mirror"]);
         assert!(remove(&cli, root, "origin").is_err());
+    }
+
+    #[test]
+    fn switching_back_to_https_keeps_the_user_name() {
+        let repo = TestRepo::init();
+        let cli = GitCli::new(&git::locate().unwrap());
+        let root = repo.path();
+        let https = "https://max@bitbucket.org/studio/arcade.git";
+        add(&cli, root, "origin", https).unwrap();
+
+        let ssh = list(&cli, root).unwrap()[0].swapped.clone().unwrap();
+        assert_eq!(ssh, "git@bitbucket.org:studio/arcade.git");
+        set_url(&cli, root, "origin", &ssh, false).unwrap();
+        let back = list(&cli, root).unwrap()[0].swapped.clone().unwrap();
+        assert_eq!(back, https, "the saved HTTPS URL, user name and all");
+
+        set_url(&cli, root, "origin", &back, false).unwrap();
+        rename(&cli, root, "origin", "upstream").unwrap();
+        set_url(&cli, root, "upstream", &ssh, false).unwrap();
+        assert_eq!(
+            list(&cli, root).unwrap()[0].swapped.as_deref(),
+            Some(https),
+            "the saved URL follows a rename"
+        );
+
+        set_url(
+            &cli,
+            root,
+            "upstream",
+            "git@bitbucket.org:studio/other.git",
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            list(&cli, root).unwrap()[0].swapped.as_deref(),
+            Some("https://bitbucket.org/studio/other.git"),
+            "a saved URL for another repository is ignored"
+        );
     }
 }
