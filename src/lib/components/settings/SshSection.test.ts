@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import type { SshKey, SshOverview } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
@@ -97,11 +97,30 @@ describe("SshSection", () => {
     });
     render(SshSection, { activeRepoId: null, onerror: (m: string | null) => m && expect.fail(m) });
     const name = (await screen.findByLabelText("New key name")) as HTMLInputElement;
-    expect(name.value).toBe("id_ed25519");
-    await screen.findByDisplayValue("max@studio");
+    const comment = screen.getByLabelText("New key comment") as HTMLInputElement;
+    await waitFor(() => expect(name.placeholder).toBe("id_ed25519"));
+    await waitFor(() => expect(comment.placeholder).toBe("max@studio"));
+    expect(name.value).toBe("");
+    expect(comment.value).toBe("");
     await fireEvent.click(screen.getByRole("button", { name: "Generate ed25519 key" }));
     expect(await screen.findByText("Paste the public key in your host's settings:", { exact: false })).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "ssh_generate")?.args).toEqual({ name: "id_ed25519", comment: "max@studio" });
-    expect(name.value).toBe("id_ed25519_2");
+    await waitFor(() => expect(name.placeholder).toBe("id_ed25519_2"));
+  });
+
+  it("generates with typed name and comment over the defaults", async () => {
+    const calls = mockCommands({
+      ssh_overview: () => ({ ...overview([]), hosts: [], keys: [] }),
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@studio" }),
+      ssh_generate: ({ name }) => key(name),
+    });
+    render(SshSection, { activeRepoId: null, onerror: (m: string | null) => m && expect.fail(m) });
+    const name = (await screen.findByLabelText("New key name")) as HTMLInputElement;
+    await waitFor(() => expect(name.placeholder).toBe("id_ed25519"));
+    await fireEvent.input(name, { target: { value: "work" } });
+    await fireEvent.input(screen.getByLabelText("New key comment"), { target: { value: "me@work" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Generate ed25519 key" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "ssh_generate")?.args).toEqual({ name: "work", comment: "me@work" }));
+    await waitFor(() => expect(name.value).toBe(""));
   });
 });

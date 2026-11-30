@@ -33,13 +33,14 @@
   let copied = $state<string | null>(null);
   let genName = $state("");
   let genComment = $state("");
+  let email = $state("");
+  const defaultName = $derived(ssh ? freeKeyName(ssh.keys) : "");
   let generated = $state<string | null>(null);
   const report = (m: string | null) => onerror(m);
   const action = new Action(report);
 
   async function load() {
     ssh = await sshOverview(activeRepoId);
-    genName ||= freeKeyName(ssh.keys);
   }
 
   async function test(h: SshHost) {
@@ -97,17 +98,17 @@
   function generate(event: SubmitEvent) {
     event.preventDefault();
     action.run(async () => {
-      const key = await sshGenerate(genName.trim(), genComment);
+      const key = await sshGenerate(genName.trim() || defaultName, genComment || email);
       generated = key.name;
       await load();
-      genName = freeKeyName(ssh!.keys);
+      genName = "";
     });
   }
 
   onMount(() => {
     load().catch((err) => onerror(String(err)));
     configGetIdentity(null).then(
-      (id) => (genComment ||= id.userEmail ?? ""),
+      (id) => (email = id.userEmail ?? ""),
       () => {},
     );
   });
@@ -234,9 +235,9 @@
   </ul>
 
   <form class="line gen" onsubmit={generate}>
-    <input type="text" class="mono" aria-label="New key name" bind:value={genName} spellcheck="false" />
-    <input type="text" class="grow" aria-label="New key comment" placeholder="comment (your email)" bind:value={genComment} />
-    <button type="submit" disabled={action.running || !genName.trim()}>Generate ed25519 key</button>
+    <input type="text" class="mono" aria-label="New key name" placeholder={defaultName || "file name"} bind:value={genName} spellcheck="false" />
+    <input type="text" class="grow" aria-label="New key comment" placeholder={email || "comment (your email)"} bind:value={genComment} />
+    <button type="submit" disabled={action.running || !(genName.trim() || defaultName)}>Generate ed25519 key</button>
   </form>
   <p class="ab">New keys have no passphrase, so gitgud can use them without an agent.</p>
 {:else}
