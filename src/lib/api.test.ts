@@ -8,7 +8,7 @@ import {
   openRepo,
   pickFolder,
   refreshRepo,
-  repoStatus,
+  repoState,
   stage,
   unstage,
 } from "./api";
@@ -38,7 +38,14 @@ describe("repo commands", () => {
     const opened = { id: 3, root: "C:/r", rows: 10, graphVersion: 0 };
     const calls = mockCommands({
       open_repo: () => opened,
-      repo_status: () => ({ root: "C:/r", head: { kind: "branch", name: "main" }, entries: [] }),
+      repo_state: () => ({
+        status: { root: "C:/r", head: { kind: "branch", name: "main" }, entries: [] },
+        merge: null,
+        rebase: null,
+        sequencer: null,
+        undo: null,
+        redo: null,
+      }),
       graph_rows: () => [],
       refresh_repo: () => opened,
       stage: () => opened,
@@ -48,7 +55,7 @@ describe("repo commands", () => {
     });
 
     await expect(openRepo("C:/r")).resolves.toEqual(opened);
-    await repoStatus(3);
+    await repoState(3);
     await graphRows(3, 200, 100);
     await refreshRepo(3);
     await stage(3, ["a b.txt"]);
@@ -58,7 +65,7 @@ describe("repo commands", () => {
 
     expect(calls).toEqual([
       { cmd: "open_repo", args: { path: "C:/r" } },
-      { cmd: "repo_status", args: { id: 3 } },
+      { cmd: "repo_state", args: { id: 3 } },
       { cmd: "graph_rows", args: { id: 3, start: 200, count: 100 } },
       { cmd: "refresh_repo", args: { id: 3 } },
       { cmd: "stage", args: { id: 3, paths: ["a b.txt"] } },

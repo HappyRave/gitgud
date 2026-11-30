@@ -300,9 +300,18 @@ export function installMock(scenario: string) {
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),
-    repo_status: () => status,
-    merge_state: () => merge,
-    rebase_state: () => rebaseState,
+    repo_state: () => {
+      const done = log.findIndex((e) => !e.undone);
+      const undone = done < 0 ? log : log.slice(0, done);
+      return {
+        status,
+        merge,
+        rebase: rebaseState,
+        sequencer: null,
+        undo: done < 0 ? null : log[done].action,
+        redo: undone.at(-1)?.action ?? null,
+      };
+    },
     predict_rebase: () => ({
       commits: 3,
       behind: 1,
@@ -494,7 +503,6 @@ export function installMock(scenario: string) {
     predict_revert: () => [],
     cherry_pick: () => opened(),
     revert_commit: () => opened(),
-    sequencer_state: () => null,
     sequencer_step: () => opened(),
     stashes: () => [],
     stash_detail: () => ({

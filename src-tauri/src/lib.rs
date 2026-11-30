@@ -21,16 +21,17 @@ use gitgud_core::library::{
     AddRepoEntry, DEFAULT_SCAN_DEPTH, LibrarySnapshot, LibraryStore, OpenTabState, RepoSummary,
     ScanResult, display_path, scan_folder as core_scan_folder,
 };
-use gitgud_core::merge::{ConflictSides, ConflictText, MergeState, Side as MergeSide};
+use gitgud_core::merge::{ConflictSides, ConflictText, Side as MergeSide};
 use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
 use gitgud_core::ops::{CommitOptions, ResetMode};
 use gitgud_core::overlap::Overlap;
 use gitgud_core::partial_lfs::{self, LfsPlan, PartialState};
 use gitgud_core::proposals::{ProposalSummary, WorktreeInfo};
-use gitgud_core::rebase::{RebasePlan, RebaseState, RebaseStep};
+use gitgud_core::rebase::{RebasePlan, RebaseStep};
 use gitgud_core::remote::{PullStrategy, PushInfo};
-use gitgud_core::repo::{self, Error, Status};
-use gitgud_core::sequencer::{SequencerState, SequencerStep};
+use gitgud_core::repo::{self, Error};
+use gitgud_core::repo_state::RepoState;
+use gitgud_core::sequencer::SequencerStep;
 use gitgud_core::session::{Opened, PlanPreview, PullResult, Reverted, Session, TimingSample};
 use gitgud_core::stacks::BranchStack;
 use gitgud_core::stash::StashEntry;
@@ -110,8 +111,8 @@ async fn close_repo(session: State<'_, Session>, id: u32) -> Result<(), Error> {
 }
 
 #[tauri::command]
-async fn repo_status(session: State<'_, Session>, id: u32) -> Result<Status, Error> {
-    session.repo_status(id)
+async fn repo_state<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<RepoState, Error> {
+    blocking(app, move |app| app.state::<Session>().repo_state(id)).await
 }
 
 #[tauri::command]
@@ -386,11 +387,6 @@ async fn merge(session: State<'_, Session>, id: u32, branch: String) -> Result<O
 }
 
 #[tauri::command]
-async fn merge_state(session: State<'_, Session>, id: u32) -> Result<Option<MergeState>, Error> {
-    session.merge_state(id)
-}
-
-#[tauri::command]
 async fn conflict_text(
     session: State<'_, Session>,
     id: u32,
@@ -458,11 +454,6 @@ async fn predict_rebase(
 #[tauri::command]
 async fn rebase(session: State<'_, Session>, id: u32, onto: String) -> Result<Opened, Error> {
     session.rebase(id, &onto)
-}
-
-#[tauri::command]
-async fn rebase_state(session: State<'_, Session>, id: u32) -> Result<Option<RebaseState>, Error> {
-    session.rebase_state(id)
 }
 
 #[tauri::command]
@@ -731,14 +722,6 @@ async fn revert_commit(
     commit: String,
 ) -> Result<Opened, Error> {
     session.revert_commit(id, &commit)
-}
-
-#[tauri::command]
-async fn sequencer_state(
-    session: State<'_, Session>,
-    id: u32,
-) -> Result<Option<SequencerState>, Error> {
-    session.sequencer_state(id)
 }
 
 #[tauri::command]
@@ -2158,7 +2141,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             launch_path,
             open_repo,
             close_repo,
-            repo_status,
+            repo_state,
             graph_rows,
             graph_find,
             commit_detail,
@@ -2195,7 +2178,6 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             checkout_remote,
             predict_merge,
             merge,
-            merge_state,
             conflict_text,
             conflict_sides,
             resolve_with,
@@ -2204,13 +2186,11 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             merge_commit,
             predict_rebase,
             rebase,
-            rebase_state,
             rebase_step,
             predict_cherry_pick,
             predict_revert,
             cherry_pick,
             revert_commit,
-            sequencer_state,
             sequencer_step,
             stashes,
             stash_detail,
@@ -2837,7 +2817,8 @@ mod tests {
         let repo = history();
         repo.write("a.txt", "changed").write("new file.txt", "n");
         let id = open(&ipc, &repo)["id"].clone();
-        let status = || ipc.call("repo_status", json!({ "id": id })).unwrap()["entries"].clone();
+        let status =
+            || ipc.call("repo_state", json!({ "id": id })).unwrap()["status"]["entries"].clone();
 
         let staged = ipc
             .call(
@@ -3173,13 +3154,13 @@ mod tests {
             json!(["a.txt"])
         );
         assert_eq!(
-            ipc.call("merge_state", json!({ "id": id })).unwrap(),
+            ipc.call("repo_state", json!({ "id": id })).unwrap()["merge"],
             Value::Null
         );
         ipc.call("merge", json!({ "id": id, "branch": "other" }))
             .unwrap();
         assert_eq!(
-            ipc.call("merge_state", json!({ "id": id })).unwrap(),
+            ipc.call("repo_state", json!({ "id": id })).unwrap()["merge"],
             json!({
                 "theirs": "other",
                 "message": "Merge branch 'other'",
@@ -3210,7 +3191,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            ipc.call("merge_state", json!({ "id": id })).unwrap(),
+            ipc.call("repo_state", json!({ "id": id })).unwrap()["merge"],
             Value::Null
         );
 
@@ -3261,7 +3242,7 @@ mod tests {
 
         ipc.call("rebase", json!({ "id": id, "onto": "main" }))
             .unwrap();
-        let state = ipc.call("rebase_state", json!({ "id": id })).unwrap();
+        let state = ipc.call("repo_state", json!({ "id": id })).unwrap()["rebase"].take();
         assert_eq!(state["step"], 1);
         assert_eq!(state["total"], 1);
         assert_eq!(state["onto"], "main");
@@ -3270,7 +3251,7 @@ mod tests {
         ipc.call("rebase_step", json!({ "id": id, "step": "abort" }))
             .unwrap();
         assert_eq!(
-            ipc.call("rebase_state", json!({ "id": id })).unwrap(),
+            ipc.call("repo_state", json!({ "id": id })).unwrap()["rebase"],
             Value::Null
         );
     }
@@ -3420,13 +3401,39 @@ mod tests {
     }
 
     #[test]
+    fn repo_state_reads_status_conflicts_and_undo_labels_in_one_call() {
+        let ipc = Ipc::new();
+        let repo = history();
+        repo.write("a.txt", "dirty");
+        let id = open(&ipc, &repo)["id"].clone();
+
+        let state = ipc.call("repo_state", json!({ "id": id })).unwrap();
+        assert_eq!(state["status"]["entries"][0]["path"], "a.txt");
+        assert_eq!(state["merge"], json!(null));
+        assert_eq!(state["rebase"], json!(null));
+        assert_eq!(state["sequencer"], json!(null));
+        assert_eq!(state["undo"], json!(null));
+
+        ipc.call("stage", json!({ "id": id, "paths": ["a.txt"] }))
+            .unwrap();
+        let state = ipc.call("repo_state", json!({ "id": id })).unwrap();
+        assert_eq!(state["undo"], "Stage a.txt");
+        assert_eq!(state["redo"], json!(null));
+
+        ipc.call("undo", json!({ "id": id })).unwrap();
+        let state = ipc.call("repo_state", json!({ "id": id })).unwrap();
+        assert_eq!(state["undo"], json!(null));
+        assert_eq!(state["redo"], "Stage a.txt");
+    }
+
+    #[test]
     fn repo_status_by_id() {
         let ipc = Ipc::new();
         let repo = history();
         repo.write("a.txt", "dirty").write("new.txt", "n");
         let id = open(&ipc, &repo)["id"].clone();
 
-        let status = ipc.call("repo_status", json!({ "id": id })).unwrap();
+        let status = ipc.call("repo_state", json!({ "id": id })).unwrap()["status"].take();
         assert_eq!(status["head"], json!({ "kind": "branch", "name": "main" }));
         assert_eq!(
             status["entries"],
@@ -3484,7 +3491,7 @@ mod tests {
             .call("graph_rows", json!({ "id": id, "start": 0, "count": 1 }))
             .unwrap_err();
         assert_eq!(err, format!("repository {id} is not open"));
-        assert!(ipc.call("repo_status", json!({ "id": 4242 })).is_err());
+        assert!(ipc.call("repo_state", json!({ "id": 4242 })).is_err());
     }
 
     #[test]
@@ -3625,7 +3632,7 @@ mod tests {
         );
         ipc.call("cherry_pick", json!({ "id": id, "commit": target }))
             .unwrap();
-        let state = ipc.call("sequencer_state", json!({ "id": id })).unwrap();
+        let state = ipc.call("repo_state", json!({ "id": id })).unwrap()["sequencer"].take();
         assert_eq!(state["kind"], "cherryPick");
         ipc.call(
             "resolve_with",
@@ -3635,7 +3642,7 @@ mod tests {
         ipc.call("sequencer_step", json!({ "id": id, "step": "continue" }))
             .unwrap();
         assert_eq!(
-            ipc.call("sequencer_state", json!({ "id": id })).unwrap(),
+            ipc.call("repo_state", json!({ "id": id })).unwrap()["sequencer"],
             Value::Null
         );
     }
@@ -3986,7 +3993,7 @@ mod tests {
         // Staging Assets/Foo.cs via IPC auto-pairs Assets/Foo.cs.meta.
         ipc.call("stage", json!({ "id": id, "paths": ["Assets/Foo.cs"] }))
             .unwrap();
-        let status = ipc.call("repo_status", json!({ "id": id })).unwrap();
+        let status = ipc.call("repo_state", json!({ "id": id })).unwrap()["status"].take();
         assert!(
             status["entries"]
                 .as_array()
@@ -4629,7 +4636,7 @@ mod tests {
         std::fs::write(wt_dir.join("app.txt"), "v2\n").unwrap();
 
         let id = open(&ipc, &main)["id"].clone();
-        ipc.call("repo_status", json!({ "id": id })).unwrap();
+        ipc.call("repo_state", json!({ "id": id })).unwrap();
         ipc.call("refresh_index", json!({ "id": id })).unwrap();
 
         let timings = ipc.call("recent_timings", json!({})).unwrap();

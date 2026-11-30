@@ -27,25 +27,22 @@
     merge,
     mergeAbort,
     mergeCommit,
-    mergeState,
     onFetchProgress,
     onRepoChanged,
     onTaskProgress,
     openExternalUrl,
     openRepo,
-    opLog,
     previewRows,
     prUrl,
     pull,
     push,
     quickEdit,
     rebase,
-    rebaseState,
     rebaseStep,
     redo,
     refreshRepo,
     renameBranch,
-    repoStatus,
+    repoState,
     resetRepo,
     resolveSide,
     resolveWith,
@@ -54,7 +51,6 @@
     revertCommit,
     rewordHead,
     runPlan,
-    sequencerState,
     sequencerStep,
     setUpstream,
     setWindowTitle,
@@ -89,6 +85,7 @@
     type ProposalSummary,
     type PullStrategy,
     type RebaseState,
+    type RepoState,
     type RebaseStep,
     type ReflogEntry,
     type ResetMode,
@@ -391,33 +388,53 @@
   let lastAction = $state<string | null>(null);
   let nextRedo = $state<string | null>(null);
 
+  /**
+   * The revision the slower reads (Unity, LFS, tags, stacks, proposals, worktrees, branches, the
+   * overlap radar) follow: the visible tab's only, once status reads settle for 250 ms. A hidden
+   * tab catches up when it is shown.
+   */
+  let extrasRevision = $state(0);
+
   $effect(() => {
-    if (!opened) {
-      unityState = null;
-      metaIssues = [];
+    const rev = revision;
+    if (!active) {
       return;
     }
-    const id = opened.id;
-    const rev = revision;
-    unityInfo(id)
-      .then((u) => {
-        if (opened?.id !== id || revision !== rev) {
-          return;
-        }
-        unityState = u;
-        if (u.isUnity) {
-          unityMetaIssues(id)
-            .then((m) => {
-              if (opened?.id === id && revision === rev) {
-                metaIssues = m;
-              }
-            })
-            .catch(() => {});
-        } else {
-          metaIssues = [];
-        }
-      })
-      .catch(() => {});
+    const timer = setTimeout(() => (extrasRevision = rev), 250);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const id = repoId;
+    if (id === null || extrasRevision === 0) {
+      return;
+    }
+    let stale = false;
+    const take = <T,>(what: string, load: Promise<T>, apply: (value: T) => void) =>
+      load.then(
+        (value) => {
+          if (!stale) {
+            apply(value);
+          }
+        },
+        (err) => console.error(`${what}:`, err),
+      );
+    take("unity info", unityInfo(id), (u) => {
+      unityState = u;
+      if (!u.isUnity) {
+        metaIssues = [];
+        return;
+      }
+      take("unity meta issues", unityMetaIssues(id), (m) => (metaIssues = m));
+    });
+    take("lfs info", lfsInfo(id), (info) => (lfs = info));
+    take("tags", tags(id), (list) => (tagList = list));
+    take("branch stacks", branchStacks(id), (list) => (stackList = list));
+    take("proposals", proposalsList(id), (list) => (proposalList = list));
+    take("worktrees", worktreesList(id), (list) => (worktreeList = list));
+    return () => {
+      stale = true;
+    };
   });
 
   function refreshLocks(id: number) {
@@ -427,58 +444,8 @@
           locks = list;
         }
       })
-      .catch(() => {});
+      .catch((err) => console.error("lfs locks:", err));
   }
-
-  $effect(() => {
-    if (!opened) {
-      tagList = [];
-      stackList = [];
-      proposalList = [];
-      worktreeList = [];
-      selectedProposal = null;
-      staleOriginIds = new Set();
-      commitGraphPrompt = null;
-      fileInspect = null;
-      opStats = null;
-      reflogEntries = [];
-      return;
-    }
-    const id = opened.id;
-    const rev = revision;
-    let stale = false;
-    tags(id)
-      .then((list) => {
-        if (!stale && opened?.id === id && revision === rev) {
-          tagList = list;
-        }
-      })
-      .catch(() => {});
-    branchStacks(id)
-      .then((list) => {
-        if (!stale && opened?.id === id && revision === rev) {
-          stackList = list;
-        }
-      })
-      .catch(() => {});
-    proposalsList(id)
-      .then((list) => {
-        if (!stale && opened?.id === id && revision === rev) {
-          proposalList = list;
-        }
-      })
-      .catch(() => {});
-    worktreesList(id)
-      .then((list) => {
-        if (!stale && opened?.id === id && revision === rev) {
-          worktreeList = list;
-        }
-      })
-      .catch(() => {});
-    return () => {
-      stale = true;
-    };
-  });
 
   $effect(() => {
     if (!opened || checkedCommitGraphRepo === opened.id) {
@@ -534,34 +501,14 @@
           opStats = s;
         }
       })
-      .catch(() => {});
+      .catch((err) => console.error("op log stats:", err));
     outsideReflog(id, 50)
       .then((r) => {
         if (!stale && opened?.id === id && revision === rev) {
           reflogEntries = r;
         }
       })
-      .catch(() => {});
-    return () => {
-      stale = true;
-    };
-  });
-
-  $effect(() => {
-    const id = repoId;
-    void revision;
-    if (id === null) {
-      lfs = null;
-      return;
-    }
-    let stale = false;
-    lfsInfo(id)
-      .then((info) => {
-        if (!stale) {
-          lfs = info;
-        }
-      })
-      .catch((err) => console.error("lfs info:", err));
+      .catch((err) => console.error("outside reflog:", err));
     return () => {
       stale = true;
     };
@@ -601,16 +548,13 @@
     return () => clearInterval(timer);
   });
 
-  // The overlap radar, read again after each status read (refresh, fetch, outside edit), debounced
-  // so a Unity save storm costs one read.
+  // The overlap radar, read again after the visible tab's status reads (refresh, fetch, outside
+  // edit), debounced so a Unity save storm costs one read.
   $effect(() => {
     const id = repoId;
-    if (id === null) {
-      radar = null;
-      headsUp = [];
+    if (id === null || extrasRevision === 0) {
       return;
     }
-    void revision;
     if (radarRepo !== id) {
       radarRepo = id;
       toldHeadsUps = new Set();
@@ -670,27 +614,6 @@
     }
   }
 
-  $effect(() => {
-    if (!opened) {
-      return;
-    }
-    const key = `${opened.id}:${revision}`;
-    opLog(opened.id).then(
-      (list) => {
-        if (key === `${opened?.id}:${revision}`) {
-          lastAction = list.find((e) => !e.undone)?.action ?? null;
-          const firstDone = list.findIndex((e) => !e.undone);
-          const undone = firstDone < 0 ? list : list.slice(0, firstDone);
-          nextRedo = undone.at(-1)?.action ?? null;
-        }
-      },
-      (err) => {
-        console.error("op log for the Undo label:", err);
-        lastAction = null;
-      },
-    );
-  });
-
   const windowTitle = $derived(opened ? `${repoName(opened.root)} · ${opened.root} — gitgud` : "gitgud");
 
   $effect(() => {
@@ -720,15 +643,26 @@
   let findHits = $state<ReadonlySet<number> | null>(null);
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
 
-  type RepoState = [Status, MergeState | null, RebaseState | null, SequencerState | null];
+  /** Taken by each state read, so a slower, older read can't overwrite a newer one. */
+  let readSeq = 0;
+  let shownSeq = 0;
 
-  function read(id: number): Promise<RepoState> {
-    return Promise.all([repoStatus(id), mergeState(id), rebaseState(id), sequencerState(id)]);
+  /** Reads the repo's state after `next` (an open, write or refresh) and shows it. */
+  async function present(next: Opened): Promise<void> {
+    const seq = ++readSeq;
+    const state = await repoState(next.id);
+    if (destroyed || seq < shownSeq) {
+      return;
+    }
+    shownSeq = seq;
+    show(next, state);
   }
 
-  function show(next: Opened, [nextStatus, nextMerge, nextRebase, nextSequencer]: RepoState) {
-    if (next.id !== opened?.id || next.graphVersion !== opened.graphVersion) {
+  function show(next: Opened, { status: nextStatus, merge: nextMerge, rebase: nextRebase, sequencer: nextSequencer, undo, redo }: RepoState) {
+    if (next.id !== opened?.id) {
       closeDetail();
+    } else if (next.graphVersion !== opened.graphVersion) {
+      keepDetail(next.id);
     }
     if (next.id !== opened?.id || (selectedFile && !hasSide(nextStatus, selectedFile.path, selectedFile.side))) {
       selectedFile = null;
@@ -747,8 +681,44 @@
     merging = nextMerge;
     rebasing = nextRebase;
     sequencer = nextSequencer;
+    lastAction = undo;
+    nextRedo = redo;
     revision++;
+    if (extrasRevision === 0 && active) {
+      // The visible tab's first read: the side panes load at once, not after the settle delay.
+      extrasRevision = revision;
+    }
     onstatuschange?.(nextStatus.entries.length);
+  }
+
+  /**
+   * The graph was rebuilt (a fetch, a write, an outside change): the open commit stays open
+   * and selected in the new graph, unless it is gone. Stash and proposal rows may have moved.
+   */
+  function keepDetail(id: number) {
+    selectedRow = null;
+    selectedStash = null;
+    selectedProposal = null;
+    const commitId = selectedCommit;
+    if (!commitId) {
+      return;
+    }
+    graphFind(id, commitId).then(
+      (rows) => {
+        if (selectedCommit !== commitId) {
+          return;
+        }
+        if (rows.length) {
+          selectedRow = rows[0];
+        } else {
+          closeDetail();
+        }
+      },
+      (err) => {
+        console.error("find the open commit:", err);
+        closeDetail();
+      },
+    );
   }
 
   function hasSide(s: Status, filePath: string, side: Side) {
@@ -947,7 +917,7 @@
       error = null;
       try {
         const next = await run(opened.id);
-        show(next, await read(next.id));
+        await present(next);
         notice = done ?? null;
         return true;
       } catch (err) {
@@ -968,7 +938,7 @@
       try {
         const result = kind === "undo" ? await undo(opened.id) : await redo(opened.id);
         planDone = null;
-        show(result.opened, await read(result.opened.id));
+        await present(result.opened);
         notice = `${kind === "undo" ? "Undid" : "Redid"}: ${result.action}`;
       } catch (err) {
         error = String(err);
@@ -988,7 +958,7 @@
     try {
       const next = await fetchRemotes(id, prune);
       if (opened?.id === id) {
-        show(next, await read(id));
+        await present(next);
         notice = "Fetched";
       }
     } catch (err) {
@@ -1015,7 +985,7 @@
       if (opened?.id !== id) {
         return;
       }
-      show(res.opened, await read(id));
+      await present(res.opened);
       switch (res.outcome.kind) {
         case "upToDate":
           notice = "Already up to date";
@@ -1068,7 +1038,7 @@
         await lfsUnlock(id, path, false).catch(() => {});
       }
       if (opened?.id === id) {
-        show(next, await read(id));
+        await present(next);
         if ((opts.unlockPaths?.length ?? 0) > 0 && locksSupported) {
           refreshLocks(id);
         }
@@ -1097,7 +1067,7 @@
       error = null;
       try {
         const result = await restoreTo(opened.id, entry.id);
-        show(result.opened, await read(result.opened.id));
+        await present(result.opened);
         notice = `Restored to before: ${result.action}`;
       } catch (err) {
         error = String(err);
@@ -1769,11 +1739,7 @@
     try {
       do {
         refreshAgain = false;
-        const next = await refreshRepo(id);
-        const state = await read(id);
-        if (opened?.id === id) {
-          show(next, state);
-        }
+        await present(await refreshRepo(id));
       } while (refreshAgain);
     } catch (err) {
       error = String(err);
@@ -1787,16 +1753,13 @@
     error = null;
     try {
       const next = await openRepo(repoPath);
-      if (destroyed) {
-        closeRepo(next.id).catch((err) => console.error("close repo:", err));
-        return;
+      if (!destroyed) {
+        await present(next);
       }
-      const state = await read(next.id);
-      if (destroyed) {
+      // Gone while opening: nothing shows it, so onDestroy didn't close it.
+      if (destroyed && !opened) {
         closeRepo(next.id).catch((err) => console.error("close repo:", err));
-        return;
       }
-      show(next, state);
     } catch (err) {
       const msg = String(err);
       if (!opened && onopenfail) {
@@ -1833,9 +1796,7 @@
   onDestroy(() => {
     destroyed = true;
     if (opened) {
-      const id = opened.id;
-      opened = null;
-      closeRepo(id).catch((err) => console.error("close repo:", err));
+      closeRepo(opened.id).catch((err) => console.error("close repo:", err));
     }
   });
 </script>
@@ -1956,7 +1917,7 @@
       <div class="contents" data-pane="sidebar">
         <Sidebar
           repoId={opened.id}
-          {revision}
+          revision={extrasRevision}
           {busy}
           bind:data={branchData}
           merging={!!conflicted}

@@ -172,7 +172,14 @@ replaying at most 255 rows (spike 4.3).
   Windows Job Object (git starts suspended, joins the job, resumes), which also ends grandchildren
   `taskkill /T` misses. A cancelled fetch deletes its `tmp_pack_*` files.
 - **Refresh** rebuilds the graph only when refs / HEAD moved or the tree turned clean / dirty
-  (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version.
+  (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
+  and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
+  After every open, write or outside change `RepoView.present` reads `repo_state` (`repo_state.rs`:
+  status, stopped merge / rebase / cherry-pick, Undo / Redo labels) in one call; a read older than
+  the one already shown is dropped. The slower reads (Unity, LFS, tags, stacks, proposals,
+  worktrees, branches, overlap radar) follow `extrasRevision`: the visible tab's only, 250 ms after
+  status reads settle; a hidden tab catches up when shown. LFS locks (a server round-trip) are read
+  once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs, debounced 150 ms (max 1 s in a storm), and the app emits
   `repo-changed` with the repo id (spike 4.4).

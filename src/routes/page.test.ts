@@ -27,6 +27,16 @@ const ROW: Row = {
 
 type Handlers = Parameters<typeof mockCommands>[0];
 
+type Answer<T> = () => T | Promise<T>;
+
+/** The parts `repo_state` answers with, overridable one by one. */
+interface StateParts {
+  repo_status?: Answer<Status>;
+  merge_state?: Answer<MergeState | null>;
+  rebase_state?: Answer<RebaseState | null>;
+  sequencer_state?: Answer<SequencerState | null>;
+}
+
 function mergeRow(over: Partial<MergeRow> & Pick<MergeRow, "id" | "source">): MergeRow {
   return {
     kind: "value",
@@ -47,7 +57,7 @@ function mergeRow(over: Partial<MergeRow> & Pick<MergeRow, "id" | "source">): Me
 }
 
 /** A working app: git found, repos open with ids counting up from 1. */
-function app(extra: Handlers = {}) {
+function app(extra: Handlers & StateParts = {}) {
   let next = 1;
   const EMPTY_LIB = {
     version: 1,
@@ -65,10 +75,6 @@ function app(extra: Handlers = {}) {
     update_check: () => null,
     git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false, embeddedBehind: false }),
     open_repo: ({ path }: Commands["open_repo"]["args"]) => ({ id: next++, root: path, rows: 1, graphVersion: 0 }),
-    repo_status: () => STATUS,
-    merge_state: () => null,
-    rebase_state: () => null,
-    sequencer_state: () => null,
     op_log: () => [],
     graph_rows: () => [ROW],
     close_repo: () => null,
@@ -226,7 +232,29 @@ function app(extra: Handlers = {}) {
       comments: [],
       headMoved: false,
     }),
-    ...extra,
+  };
+  const parts: Required<StateParts> = {
+    repo_status: () => STATUS,
+    merge_state: () => null,
+    rebase_state: () => null,
+    sequencer_state: () => null,
+  };
+  const { repo_status, merge_state, rebase_state, sequencer_state, ...rest } = extra;
+  Object.assign(handlers, rest);
+  Object.assign(parts, Object.fromEntries(Object.entries({ repo_status, merge_state, rebase_state, sequencer_state }).filter(([, h]) => h)));
+  // repo_state is built from its parts, so a test overrides just the status or the merge.
+  handlers.repo_state ??= async (args) => {
+    const log = await handlers.op_log!(args);
+    const done = log.findIndex((e) => !e.undone);
+    const undone = done < 0 ? log : log.slice(0, done);
+    return {
+      status: await parts.repo_status(),
+      merge: await parts.merge_state(),
+      rebase: await parts.rebase_state(),
+      sequencer: await parts.sequencer_state(),
+      undo: done < 0 ? null : log[done].action,
+      redo: undone.at(-1)?.action ?? null,
+    };
   };
   return mockCommands(handlers);
 }
@@ -344,7 +372,7 @@ describe("start page: opening a repo", () => {
     expect(await screen.findByText("first commit")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Changes" })).toHaveTextContent("a.txt");
     expect(calls.find((c) => c.cmd === "open_repo")?.args).toEqual({ path: "C:/work/repo" });
-    expect(calls.find((c) => c.cmd === "repo_status")?.args).toEqual({ id: 1 });
+    expect(calls.find((c) => c.cmd === "repo_state")?.args).toEqual({ id: 1 });
   });
 
   it("opens the folder picked in the dialog", async () => {
@@ -434,7 +462,7 @@ describe("start page: undo and redo", () => {
       ["undo", { id: 1 }],
       ["redo", { id: 1 }],
     ]);
-    expect(calls.filter((c) => c.cmd === "repo_status")).toHaveLength(3);
+    expect(calls.filter((c) => c.cmd === "repo_state")).toHaveLength(3);
   });
 
   it("quick repeated presses each count, in order", async () => {
@@ -775,11 +803,13 @@ describe("start page: op log panel", () => {
     const panel = await screen.findByRole("region", { name: "Op log" });
     await fireEvent.click(await within(panel).findByRole("button", { name: /Discard a\.txt/ }));
     const before = calls.filter((c) => c.cmd === "op_log").length;
+    const states = calls.filter((c) => c.cmd === "repo_state").length;
     await fireEvent.click(screen.getByRole("button", { name: "Restore these files" }));
 
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "restore_files")?.args).toEqual({ id: 1, entry: 7 }));
-    // The panel and the toolbar's Undo label both reload.
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "op_log").length).toBe(before + 2));
+    // The panel reloads; the toolbar's Undo label comes with the repo state.
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "op_log").length).toBe(before + 1));
+    expect(calls.filter((c) => c.cmd === "repo_state").length).toBe(states + 1);
   });
 
   it("the toolbar's Undo names the action it would undo", async () => {
@@ -1102,6 +1132,63 @@ describe("start page: outside changes", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(2));
   });
 
+  it("drops a slow refresh that a newer read overtook", async () => {
+    let answerOld!: () => void;
+    let reads = 0;
+    const state = (entries: Status["entries"]) => ({ status: { ...STATUS, entries }, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
+    app({
+      launch_path: () => "C:/work/repo",
+      refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      redo: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage new.txt" }),
+      repo_state: () => {
+        reads++;
+        if (reads === 2) {
+          // The outside change's read: answers last, with what the repo looked like before.
+          return new Promise((resolve) => (answerOld = () => resolve(state([{ path: "old.txt", kind: "untracked", index: null, worktree: null }]))));
+        }
+        return state(reads === 1 ? STATUS.entries : [{ path: "new.txt", kind: "untracked", index: null, worktree: null }]);
+      },
+    });
+    render(Page);
+    await screen.findByText("first commit");
+
+    await emit("repo-changed", 1);
+    await vi.waitFor(() => expect(reads).toBe(2));
+    await fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    expect(await screen.findByText("new.txt")).toBeInTheDocument();
+
+    answerOld();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.getByText("new.txt")).toBeInTheDocument();
+    expect(screen.queryByText("old.txt")).not.toBeInTheDocument();
+  });
+
+  it("keeps the open commit open when a fetch rebuilds the graph", async () => {
+    app({
+      launch_path: () => "C:/work/repo",
+      fetch: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      graph_find: () => [0],
+      commit_detail: () => ({
+        id: ROW.id,
+        shortId: ROW.shortId,
+        subject: "first commit",
+        body: "",
+        author: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
+        committer: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
+        parents: [],
+        files: [],
+      }),
+    });
+    render(Page);
+    await fireEvent.click(await screen.findByText("first commit"));
+    expect(await screen.findByRole("region", { name: "Commit" })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Fetch/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Fetched");
+    expect(screen.getByRole("region", { name: "Commit" })).toBeInTheDocument();
+  });
+
   it("keeps the graph when only files changed", async () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
@@ -1112,7 +1199,7 @@ describe("start page: outside changes", () => {
 
     await emit("repo-changed", 1);
 
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_status")).toHaveLength(2));
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state")).toHaveLength(2));
     expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(1);
   });
 
@@ -1201,7 +1288,7 @@ describe("start page: staging and committing", () => {
     expect(calls.find((c) => c.cmd === "commit")?.args).toEqual({ id: 1, message: "second" });
     expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(2);
     expect(screen.getByText("Nothing to commit, working tree clean.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveValue("");
+    await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveValue(""));
   });
 
   it("shows git's message when a commit is rejected, and keeps the message", async () => {
@@ -1411,7 +1498,7 @@ describe("start page: merge", () => {
 
     expect(await screen.findByRole("region", { name: "Merge a.txt" })).toBeInTheDocument();
     expect(banner).toHaveTextContent("1 of 1 file left");
-    expect(calls.filter((c) => c.cmd === "merge_state").length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.cmd === "repo_state").length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -1555,7 +1642,7 @@ describe("start page: history edits", () => {
     pushed: null,
   };
 
-  function history(extra: Handlers = {}) {
+  function history(extra: Handlers & StateParts = {}) {
     return app({
       launch_path: () => "C:/work/repo",
       open_repo: () => OPENED,
@@ -1729,7 +1816,7 @@ describe("start page: Milestone 1 workflows", () => {
     fetched: null,
   };
 
-  function repo(extra: Handlers = {}) {
+  function repo(extra: Handlers & StateParts = {}) {
     return app({
       launch_path: () => "C:/work/repo",
       open_repo: () => OPENED,
@@ -2167,6 +2254,43 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
       { path: "C:/work/alpha" },
       { path: "C:/work/beta" },
     ]);
+  });
+
+  it("a hidden tab keeps its status current but reads its side panes only once shown", async () => {
+    const repo = (id: string, name: string, order: number) => ({
+      id,
+      name,
+      path: `C:/work/${name}`,
+      folderId: null,
+      pinned: false,
+      order,
+      lastOpened: 100,
+      cached: null,
+    });
+    const calls = app({
+      library_load: () => ({
+        version: 1,
+        folders: [],
+        repos: [repo("r-1", "alpha", 0), repo("r-2", "beta", 1)],
+        tabs: { openPaths: ["C:/work/alpha", "C:/work/beta"], activePath: "C:/work/beta" },
+        undoAction: null,
+        redoAction: null,
+      }),
+      refresh_repo: ({ id }) => ({ id, root: id === 1 ? "C:/work/alpha" : "C:/work/beta", rows: 1, graphVersion: 0 }),
+      graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
+    });
+    const tagsFor = (id: number) => calls.filter((c) => c.cmd === "tags" && (c.args as { id: number }).id === id).length;
+    render(Page);
+    await screen.findByText("beta commit");
+    await vi.waitFor(() => expect(tagsFor(2)).toBe(1));
+
+    await emit("repo-changed", 1);
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state" && (c.args as { id: number }).id === 1)).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(tagsFor(1)).toBe(0);
+
+    await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
+    await vi.waitFor(() => expect(tagsFor(1)).toBe(1));
   });
 
   it("supports Ctrl+P quick switch, Ctrl+Tab cycling, Ctrl+W close without closing Library, and Scan a folder", async () => {

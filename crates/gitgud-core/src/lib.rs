@@ -36,6 +36,7 @@ pub mod rebase;
 pub mod remote;
 pub mod remote_url;
 pub mod repo;
+pub mod repo_state;
 pub mod sequencer;
 pub mod session;
 pub mod snapshot;

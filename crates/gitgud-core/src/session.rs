@@ -26,6 +26,7 @@ use crate::proposals::{self, ProposalSummary, WorktreeInfo};
 use crate::rebase::{RebaseOutcome, RebaseState, RebaseStep};
 use crate::remote::{PullOutcome, PullStrategy};
 use crate::repo::{self, Error, Repo};
+use crate::repo_state::{self, RepoState};
 use crate::sequencer::{SequencerKind, SequencerState, SequencerStep};
 use crate::stacks::BranchStack;
 use crate::tags::TagInfo;
@@ -219,6 +220,23 @@ impl Session {
         let status = self.get(id)?.repo.status()?;
         self.record_timing("status", started);
         Ok(status)
+    }
+
+    /// Status, any stopped merge / rebase / cherry-pick, and the Undo / Redo labels of repo
+    /// `id`: what the repo view reads after every write or outside change, in one call.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Read`].
+    pub fn repo_state(&self, id: u32) -> Result<RepoState, Error> {
+        let (undo, redo) = repo_state::undo_redo(&self.op_log(id)?);
+        Ok(RepoState {
+            status: self.repo_status(id)?,
+            merge: self.merge_state(id)?,
+            rebase: self.rebase_state(id)?,
+            sequencer: self.sequencer_state(id)?,
+            undo,
+            redo,
+        })
     }
 
     /// Reads a slice of commit graph rows for repo `id` and records a local latency sample.

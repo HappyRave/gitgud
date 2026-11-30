@@ -91,6 +91,18 @@ export interface Status {
   entries: Entry[];
 }
 
+/** What the repo view reads after every write or outside change, in one call. */
+export interface RepoState {
+  status: Status;
+  merge: MergeState | null;
+  rebase: RebaseState | null;
+  sequencer: SequencerState | null;
+  /** The action Ctrl+Z undoes. */
+  undo: string | null;
+  /** The action Ctrl+Y redoes. */
+  redo: string | null;
+}
+
 export interface Opened {
   id: number;
   root: string;
@@ -1278,7 +1290,7 @@ export interface Commands {
   launch_path: { args: Record<string, never>; result: string | null };
   open_repo: { args: { path: string }; result: Opened };
   close_repo: { args: { id: number }; result: null };
-  repo_status: { args: { id: number }; result: Status };
+  repo_state: { args: { id: number }; result: RepoState };
   graph_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   graph_find: { args: { id: number; query: string }; result: number[] };
   commit_detail: { args: { id: number; commit: string }; result: CommitDetail };
@@ -1330,7 +1342,6 @@ export interface Commands {
   predict_revert: { args: { id: number; commit: string }; result: string[] };
   cherry_pick: { args: { id: number; commit: string }; result: Opened };
   revert_commit: { args: { id: number; commit: string }; result: Opened };
-  sequencer_state: { args: { id: number }; result: SequencerState | null };
   sequencer_step: { args: { id: number; step: SequencerStep }; result: Opened };
   stashes: { args: { id: number }; result: StashEntry[] };
   stash_detail: { args: { id: number; index: number }; result: CommitDetail };
@@ -1458,7 +1469,6 @@ export interface Commands {
   open_external_url: { args: { url: string }; result: null };
   predict_merge: { args: { id: number; branch: string }; result: string[] };
   merge: { args: { id: number; branch: string }; result: Opened };
-  merge_state: { args: { id: number }; result: MergeState | null };
   conflict_text: { args: { id: number; path: string }; result: ConflictText };
   conflict_sides: { args: { id: number; path: string }; result: ConflictSides };
   resolve_with: { args: { id: number; path: string; content: string; how: string }; result: Opened };
@@ -1467,7 +1477,6 @@ export interface Commands {
   merge_commit: { args: { id: number; message: string }; result: Opened };
   predict_rebase: { args: { id: number; onto: string }; result: RebasePlan };
   rebase: { args: { id: number; onto: string }; result: Opened };
-  rebase_state: { args: { id: number }; result: RebaseState | null };
   rebase_step: { args: { id: number; step: RebaseStep }; result: Opened };
   history_plan: { args: { id: number; from: string }; result: HistoryPlan };
   plan_preview: { args: { id: number; onto: string; base: string; steps: PlanStep[] }; result: PlanPreview };
@@ -1516,7 +1525,7 @@ export const gitInfo = () => call("git_info");
 export const launchPath = () => call("launch_path");
 export const openRepo = (path: string) => call("open_repo", { path });
 export const closeRepo = (id: number) => call("close_repo", { id });
-export const repoStatus = (id: number) => call("repo_status", { id });
+export const repoState = (id: number) => call("repo_state", { id });
 export const graphRows = (id: number, start: number, count: number) => call("graph_rows", { id, start, count });
 /** Rows matching `query` (subject, author, hash prefix, ref name), in graph order. */
 export const graphFind = (id: number, query: string) => call("graph_find", { id, query });
@@ -1573,7 +1582,6 @@ export const predictCherryPick = (id: number, commit: string) => call("predict_c
 export const predictRevert = (id: number, commit: string) => call("predict_revert", { id, commit });
 export const cherryPick = (id: number, commit: string) => call("cherry_pick", { id, commit });
 export const revertCommit = (id: number, commit: string) => call("revert_commit", { id, commit });
-export const sequencerState = (id: number) => call("sequencer_state", { id });
 export const sequencerStep = (id: number, step: SequencerStep) => call("sequencer_step", { id, step });
 export const stashes = (id: number) => call("stashes", { id });
 export const stashDetail = (id: number, index: number) => call("stash_detail", { id, index });
@@ -1623,7 +1631,6 @@ export const onUpdateProgress = (handler: (p: UpdateProgress) => void) =>
 export const predictMerge = (id: number, branch: string) => call("predict_merge", { id, branch });
 /** Clean merges commit at once; undoable with Ctrl+Z either way. */
 export const merge = (id: number, branch: string) => call("merge", { id, branch });
-export const mergeState = (id: number) => call("merge_state", { id });
 export const conflictText = (id: number, path: string) => call("conflict_text", { id, path });
 export const conflictSides = (id: number, path: string) => call("conflict_sides", { id, path });
 /** `how` names the pick in the op log, e.g. "use both". */
@@ -1663,7 +1670,6 @@ export const onRepoChanged = (handler: (id: number) => void) => listen<number>("
 export const predictRebase = (id: number, onto: string) => call("predict_rebase", { id, onto });
 /** Stops on conflicts; undoable with Ctrl+Z at every step. */
 export const rebase = (id: number, onto: string) => call("rebase", { id, onto });
-export const rebaseState = (id: number) => call("rebase_state", { id });
 export const rebaseStep = (id: number, step: RebaseStep) => call("rebase_step", { id, step });
 
 /** The plan for editing the current branch from commit `from` up to HEAD. */
