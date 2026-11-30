@@ -535,7 +535,7 @@ export function installMock(scenario: string) {
       gitChoice = choice;
       return gitInv();
     },
-    git_latest: () => ({ version: "2.56.1.windows.1", systemBehind: true, embeddedBehind: false }),
+    git_latest: () => ({ version: "2.56.1.windows.1", systemBehind: true }),
     git_update_system: () => ({ kind: "installerStarted", message: "" }),
     git_install_system: () => null,
     git_config_compare: () => [

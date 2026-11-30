@@ -36,7 +36,6 @@ export interface GitInventory {
 export interface LatestGit {
   version: string;
   systemBehind: boolean;
-  embeddedBehind: boolean;
 }
 
 export type SystemUpdate = { kind: "upToDate"; message: string } | { kind: "installerStarted"; message: string };

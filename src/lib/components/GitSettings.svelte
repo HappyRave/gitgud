@@ -225,7 +225,7 @@
 
   <div class="cards">
     {@render card("System", inv.system, latest?.systemBehind ?? false, "No git on PATH.")}
-    {@render card("Embedded", inv.embedded, latest?.embeddedBehind ?? false, "Not shipped with this build.")}
+    {@render card("Embedded", inv.embedded, false, "Not shipped with this build.")}
     {#if inv.choice.mode === "custom"}
       {@render card("Custom", inv.custom, false, "")}
     {/if}

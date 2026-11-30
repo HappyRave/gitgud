@@ -73,7 +73,7 @@ function app(extra: Handlers & StateParts = {}) {
     repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, unityBytes: 0, metaFiles: 0 })),
     launch_path: () => null,
     update_check: () => null,
-    git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false, embeddedBehind: false }),
+    git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false }),
     open_repo: ({ path }: Commands["open_repo"]["args"]) => ({ id: next++, root: path, rows: 1, graphVersion: 0 }),
     op_log: () => [],
     graph_rows: () => [ROW],

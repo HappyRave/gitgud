@@ -169,13 +169,13 @@ fn release_key(release: &str) -> Option<(u32, u32, u32, u32)> {
     Some((major, minor, patch, build))
 }
 
-/// The newest Git for Windows release, and whether the system / embedded gits are behind it.
+/// The newest Git for Windows release, and whether the system git is behind it. The embedded git
+/// updates with the app, so it isn't compared.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LatestGit {
     pub version: String,
     pub system_behind: bool,
-    pub embedded_behind: bool,
 }
 
 /// Asks GitHub for Git for Windows' release tags (through `git ls-remote`, so the user's proxy
@@ -196,15 +196,13 @@ pub fn latest_git(git: &GitCli) -> Result<LatestGit, Error> {
     )?;
     let version = newest_release(&out)
         .ok_or_else(|| Error::Refused("Git for Windows lists no release tags".into()))?;
-    let behind = |path: Option<PathBuf>| {
-        path.and_then(|p| version_text(&p).ok())
-            .and_then(|t| release_key(release_of(&t)))
-            .zip(release_key(&version))
-            .is_some_and(|(have, latest)| have < latest)
-    };
+    let system_behind = git::system_git()
+        .and_then(|p| version_text(&p).ok())
+        .and_then(|t| release_key(release_of(&t)))
+        .zip(release_key(&version))
+        .is_some_and(|(have, latest)| have < latest);
     Ok(LatestGit {
-        system_behind: behind(git::system_git()),
-        embedded_behind: behind(git::embedded_git()),
+        system_behind,
         version,
     })
 }

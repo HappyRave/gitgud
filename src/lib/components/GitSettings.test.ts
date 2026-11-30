@@ -110,7 +110,7 @@ describe("GitSettings", () => {
   it("checks for updates and updates the system git after a confirm", async () => {
     const calls = mockCommands({
       git_inventory: () => inventory({ mode: "auto" }),
-      git_latest: () => ({ version: "2.56.1.windows.1", systemBehind: true, embeddedBehind: false }),
+      git_latest: () => ({ version: "2.56.1.windows.1", systemBehind: true }),
       git_update_system: () => ({ kind: "installerStarted", message: "" }),
     });
     render(GitSettings, {});
@@ -131,7 +131,7 @@ describe("GitSettings", () => {
   it("offers no system update until a check finds one", async () => {
     mockCommands({
       git_inventory: () => inventory({ mode: "auto" }),
-      git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false, embeddedBehind: false }),
+      git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false }),
     });
     render(GitSettings, {});
     await screen.findByText("2.55.0.windows.2");

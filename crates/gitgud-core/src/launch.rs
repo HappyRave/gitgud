@@ -345,10 +345,10 @@ fn find_visual_studio() -> Option<PathBuf> {
                 .join("vswhere.exe")
         })
         .find(|p| p.is_file())?;
-    let out = Command::new(installer)
-        .args(["-latest", "-property", "productPath"])
-        .output()
-        .ok()?;
+    let mut cmd = Command::new(installer);
+    cmd.args(["-latest", "-property", "productPath"]);
+    crate::cli::no_console_window(&mut cmd);
+    let out = cmd.output().ok()?;
     let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
     path.is_file().then_some(path)
 }
