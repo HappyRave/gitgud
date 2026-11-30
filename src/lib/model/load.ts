@@ -1,4 +1,5 @@
 import { type AnimationClip, Group, LoadingManager, type Material, type Mesh, type Object3D } from "three";
+import type { SceneFormat } from "./readScene";
 import { BitmapTextureLoader } from "./bitmapTexture";
 import type { ModelInfo, ModelKind } from "$lib/api";
 import { type LoadTexture, materialFrom } from "./materials";
@@ -146,6 +147,8 @@ export function remapMaterials(root: Object3D, remaps: Record<string, number>, m
   });
 }
 
+const SCENE_FORMATS: Partial<Record<ModelKind, SceneFormat>> = { fbx: "fbx", obj: "obj", gltf: "gltf", glb: "glb", asset: "glb" };
+
 /** Loads a standalone model file (FBX, OBJ, glTF, GLB) the way Unity imports it. */
 export async function loadModel(src: LoadSource): Promise<LoadedModel> {
   const report = src.onProgress ?? (() => {});
@@ -159,43 +162,25 @@ export async function loadModel(src: LoadSource): Promise<LoadedModel> {
     report({ phase: "done" });
     return model;
   }
+  const format = SCENE_FORMATS[src.kind];
+  if (!format) {
+    throw new ModelLoadError(`${src.kind} files aren't loaded by loadModel`);
+  }
   const bytes = await fetchBytes(src.url, src.name ?? "model", report);
   const files = new TrackedFiles(src.refUrl, report);
-  const manager = files.manager;
-  const text = () => new TextDecoder().decode(bytes);
   report({ phase: "parse" });
-  let root: Object3D;
-  let clips: AnimationClip[] = [];
-  switch (src.kind) {
-    case "fbx": {
-      const { FBXLoader } = await import("./vendor/FBXLoader.js");
-      const group = new FBXLoader(manager).parse(bytes.buffer as ArrayBuffer, "");
-      const fileUnits = (group.userData.unitScaleFactor as number | undefined) ?? 1;
-      group.scale.multiplyScalar((fileUnits / 100) * (src.info?.scale ?? 1));
-      root = group;
-      clips = group.animations;
-      break;
-    }
-    case "obj": {
-      const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
-      root = new OBJLoader(manager).parse(text());
-      break;
-    }
-    case "gltf":
-    case "glb":
-    case "asset": {
-      const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
-      const data = src.kind === "gltf" ? text() : (bytes.buffer as ArrayBuffer);
-      const gltf = await new GLTFLoader(manager).parseAsync(data, "");
-      root = gltf.scene;
-      clips = gltf.animations;
-      break;
-    }
-    default:
-      throw new ModelLoadError(`${src.kind} files aren't loaded by loadModel`);
+  // Parsed whole in a worker: a big FBX would otherwise freeze the window for seconds.
+  const [{ parseScene }, { unpackScene }, { REF_MARK }] = await Promise.all([import("./fbxPool"), import("./packScene"), import("./readScene")]);
+  const packed = await parseScene(src.url, bytes.buffer as ArrayBuffer, format, src.refUrl(REF_MARK));
+  const { root, clips, blobs } = unpackScene(packed, (url, flip) => new BitmapTextureLoader(files.manager, flip).load(url));
+  if (format === "fbx") {
+    root.scale.multiplyScalar(src.info?.scale ?? 1);
   }
   remap(root, src, approximated, src.loadTexture ?? files.loadTexture);
   await files.idle();
+  for (const url of blobs) {
+    URL.revokeObjectURL(url);
+  }
   report({ phase: "done" });
   const wrapper = new Group();
   wrapper.name = "(model)";

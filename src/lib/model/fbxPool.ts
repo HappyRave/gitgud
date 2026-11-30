@@ -2,10 +2,19 @@ import { ModelLoadError } from "./load";
 import { type BundledMesh, readMeshBundle } from "./meshBundle";
 import { fetchGeometry } from "./geometryCache";
 import type { PackedModel } from "./packFbx";
+import type { PackedScene } from "./packScene";
 import type { GeometryKind } from "./readGeometry";
+import type { SceneFormat } from "./readScene";
 
-type Kind = GeometryKind | "bundle";
-type Answer = { packed?: PackedModel; meshes?: BundledMesh[] };
+type Kind = GeometryKind | "bundle" | "scene";
+type Answer = { packed?: PackedModel; meshes?: BundledMesh[]; scene?: PackedScene };
+
+/** A whole model file already downloaded, to parse: its bytes move to the worker. */
+interface SceneJob {
+  bytes: ArrayBuffer;
+  format: SceneFormat;
+  refs: string;
+}
 
 interface Job {
   id: number;
@@ -14,6 +23,7 @@ interface Job {
   url: string;
   kind: Kind;
   cache?: string;
+  scene?: SceneJob;
   resolve: (a: Answer) => void;
   reject: (e: Error) => void;
 }
@@ -128,15 +138,22 @@ function dispatch() {
       const job = take();
       slot.busy++;
       running.set(job.id, { job, slot });
-      slot.worker.postMessage({ id: job.id, url: job.url, kind: job.kind, cache: job.cache });
+      slot.worker.postMessage(
+        { id: job.id, url: job.url, kind: job.kind, cache: job.cache, scene: job.scene },
+        job.scene ? [job.scene.bytes] : [],
+      );
     }
   }
 }
 
 /** Runs a job in the workers, in the order asked; without workers (tests), in place. */
-async function run(url: string, kind: Kind, cache?: string): Promise<Answer> {
+async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob): Promise<Answer> {
   if (typeof Worker === "undefined") {
-    if (kind !== "bundle") {
+    if (scene) {
+      const { readScene } = await import("./readScene");
+      return { scene: (await readScene(scene.bytes, scene.format, scene.refs)).packed };
+    }
+    if (kind !== "bundle" && kind !== "scene") {
       try {
         return { packed: (await fetchGeometry(url, kind, cache)).packed };
       } catch (e) {
@@ -150,9 +167,21 @@ async function run(url: string, kind: Kind, cache?: string): Promise<Answer> {
     return { meshes: (await readMeshBundle(await res.arrayBuffer())).meshes };
   }
   return new Promise((resolve, reject) => {
-    waiting.push({ id: next++, epoch, url, kind, cache, resolve, reject });
+    waiting.push({ id: next++, epoch, url, kind, cache, scene, resolve, reject });
     dispatch();
   });
+}
+
+/**
+ * Parses a whole model file (materials, skinning, clips) off the main thread. `bytes` move
+ * to the worker; `refs` is the model's `refUrl(REF_MARK)`.
+ */
+export async function parseScene(url: string, bytes: ArrayBuffer, format: SceneFormat, refs: string): Promise<PackedScene> {
+  const { scene } = await run(url, "scene", undefined, { bytes, format, refs });
+  if (!scene) {
+    throw new ModelLoadError(`nothing came back for ${url}`);
+  }
+  return scene;
 }
 
 /**

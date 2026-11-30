@@ -26,11 +26,14 @@ function useDds(texture: Texture, dds: ArrayBuffer) {
  * off the main thread: a scene's hundred textures otherwise decode inside `texSubImage2D`
  * and freeze the window for seconds. The bitmap is flipped while decoding (WebGL ignores
  * `flipY` for bitmaps), so UVs match `TextureLoader`'s. A GPU-compressed answer (DDS)
- * is uploaded as is.
+ * is uploaded as is. `flip: false` keeps the image as stored, for glTF's UVs.
  */
 export class BitmapTextureLoader extends Loader<Texture> {
-  constructor(manager?: LoadingManager) {
+  private readonly flip: boolean;
+
+  constructor(manager?: LoadingManager, flip = true) {
     super(manager);
+    this.flip = flip;
   }
 
   override load(url: string, onLoad?: (t: Texture) => void, _onProgress?: unknown, onError?: (e: unknown) => void): Texture {
@@ -47,7 +50,7 @@ export class BitmapTextureLoader extends Loader<Texture> {
         useDds(texture, await res.arrayBuffer());
       } else {
         const bitmap = await createImageBitmap(await res.blob(), {
-          imageOrientation: "flipY",
+          imageOrientation: this.flip ? "flipY" : "from-image",
           premultiplyAlpha: "none",
           colorSpaceConversion: "none",
         });

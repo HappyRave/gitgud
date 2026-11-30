@@ -1,6 +1,7 @@
 import { fetchGeometry, keepGeometry } from "./geometryCache";
 import { readMeshBundle } from "./meshBundle";
 import type { GeometryKind } from "./readGeometry";
+import { readScene, type SceneFormat } from "./readScene";
 
 /** Parsed meshes waiting to be kept: sent once the pool is idle, so they don't slow a load. */
 const pending: [string, ArrayBuffer][] = [];
@@ -17,21 +18,33 @@ async function flush() {
   flushing = false;
 }
 
+type Job = {
+  id: number;
+  url: string;
+  kind: GeometryKind | "bundle" | "scene";
+  cache?: string;
+  scene?: { bytes: ArrayBuffer; format: SceneFormat; refs: string };
+};
+
 /**
- * Fetches and parses model files off the main thread for prefabs and scenes: geometry
- * and clips only. A scene has hundreds; each response and parse would cost the window.
- * A "bundle" is several of a scene's own meshes in one answer. `cache` is where parsed
- * meshes are kept by content (see `fetchGeometry`); `flush` sends the ones parsed so far.
+ * Parses model files off the main thread. For prefabs and scenes: geometry and clips only,
+ * fetched here (a scene has hundreds; each response and parse would cost the window). A
+ * "bundle" is several of a scene's own meshes in one answer. A "scene" is a whole model file
+ * the main thread downloaded, parsed with its materials, skinning and clips. `cache` is where
+ * parsed meshes are kept by content (see `fetchGeometry`); `flush` sends the ones parsed so far.
  */
-self.onmessage = async (
-  e: MessageEvent<{ id: number; url: string; kind: GeometryKind | "bundle"; cache?: string } | { flush: true }>,
-) => {
+self.onmessage = async (e: MessageEvent<Job | { flush: true }>) => {
   if ("flush" in e.data) {
     void flush();
     return;
   }
-  const { id, url, kind, cache } = e.data;
+  const { id, url, kind, cache, scene } = e.data;
   try {
+    if (scene) {
+      const { packed, transfer } = await readScene(scene.bytes, scene.format, scene.refs);
+      self.postMessage({ id, scene: packed }, { transfer });
+      return;
+    }
     if (kind === "bundle") {
       const res = await fetch(url);
       if (!res.ok) {
@@ -41,7 +54,7 @@ self.onmessage = async (
       self.postMessage({ id, meshes }, { transfer });
       return;
     }
-    const { packed, transfer } = await fetchGeometry(url, kind, cache, (c, b) => pending.push([c, b]));
+    const { packed, transfer } = await fetchGeometry(url, kind as GeometryKind, cache, (c, b) => pending.push([c, b]));
     self.postMessage({ id, packed }, { transfer });
   } catch (err) {
     self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });

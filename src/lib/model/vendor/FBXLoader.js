@@ -1,6 +1,7 @@
 // three.js r170 examples/jsm/loaders/FBXLoader.js (MIT, © three.js authors) with "gitgud:"
-// changes: two fixes for FBX files Unity reads (still unfixed in r187), and a geometryOnly mode
-// that runs in a worker. Re-copy and re-apply them on a three upgrade.
+// changes: two fixes for FBX files Unity reads (still unfixed in r187), a geometryOnly mode
+// that runs in a worker, and a `textureLoader` a worker can set for a full parse. Re-copy and
+// re-apply them on a three upgrade.
 import {
 	AmbientLight,
 	AnimationClip,
@@ -144,7 +145,8 @@ class FBXLoader extends Loader {
 
 		// console.log( fbxTree );
 
-		const textureLoader = new TextureLoader( this.manager ).setPath( this.resourcePath || path ).setCrossOrigin( this.crossOrigin );
+		// gitgud: a worker passes its own texture loader (it records what to load; images need a DOM).
+		const textureLoader = this.textureLoader || new TextureLoader( this.manager ).setPath( this.resourcePath || path ).setCrossOrigin( this.crossOrigin );
 
 		const parser = new FBXTreeParser( textureLoader, this.manager );
 		// gitgud: geometryOnly skips images and textures, so the parse can run in a worker.
@@ -339,7 +341,8 @@ class FBXTreeParser {
 		} else { // Binary Format
 
 			const array = new Uint8Array( content );
-			return window.URL.createObjectURL( new Blob( [ array ], { type: type } ) );
+			// gitgud: URL, not window.URL: workers have no window.
+			return URL.createObjectURL( new Blob( [ array ], { type: type } ) );
 
 		}
 

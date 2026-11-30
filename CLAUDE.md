@@ -207,8 +207,14 @@ replaying at most 255 rows (spike 4.3).
   read per document with `yaml-rust2` (`model/yaml.rs`), not the diff parser. FBX goes through
   `$lib/model/vendor/FBXLoader.js`, three r170's loader with "gitgud:" changes (fixes for an empty
   normals layer and a geometry no model uses, still missing upstream in r187; a `geometryOnly` mode
-  without images or textures; no `window` for camera aspect): re-copy and re-apply them when three is
-  upgraded. Prefabs and scenes load FBX and Unity meshes `geometryOnly`: fetched and parsed on a pool
+  without images or textures; no `window` for camera aspect or embedded images; a `textureLoader` a worker
+  sets): re-copy and re-apply them when three is
+  upgraded. A standalone model file (FBX / OBJ / glTF / GLB / Unity mesh) is downloaded on the main
+  thread (with progress), then parsed whole in the same worker pool (`parseScene` → `readScene.ts`:
+  textures recorded, not loaded — a file name, or an embedded image's bytes — and packed by
+  `packScene.ts` with the node tree, every attribute, skeletons, morphs, materials, lights and clips);
+  `unpackScene` rebuilds it and loads the textures (FBX flipped, glTF not). Prefabs and scenes load
+  FBX and Unity meshes `geometryOnly`: fetched and parsed on a pool
   of six workers (`fbxPool.ts` queues jobs in the order asked, the newest opened model's first (`preferNewest`), at most eight per worker, a dead worker's jobs failed and the worker replaced;
   `fbx.worker.ts`, `readGeometry.ts`) and handed back as transferable buffers (`packFbx.ts`, which
   keeps each mesh's material names so a whole model file placed in a scene still gets its import's
