@@ -72,6 +72,10 @@ jobs:
       - name: Rust clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Stage bundled Git
+        shell: pwsh
+        run: ./scripts/fetch-bundled-git.ps1
+
       - name: Rust tests
         run: cargo test --workspace
 
