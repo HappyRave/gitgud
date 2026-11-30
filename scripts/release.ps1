@@ -45,6 +45,9 @@ try {
     if ([version]$Version -le [version]$current) {
         throw "Version $Version is not newer than the current $current"
     }
+    if ($Notes -match "\r?\n\s*\r?\n") {
+        throw "Notes must be one paragraph; put the rest in -ChangesFile"
+    }
     if ($ChangesFile -and -not (Test-Path $ChangesFile)) {
         throw "No changes file at $ChangesFile"
     }
@@ -62,23 +65,18 @@ try {
     if (git tag --list "v$Version") {
         throw "Tag v$Version already exists"
     }
-    Invoke-Native "gh auth" { gh auth status --hostname github.com *> $null }
-    if (-not $env:TAURI_SIGNING_PRIVATE_KEY -and -not (Test-Path (Join-Path $env:USERPROFILE ".tauri\gitgud.key"))) {
-        throw "No updater signing key at %USERPROFILE%\.tauri\gitgud.key (or TAURI_SIGNING_PRIVATE_KEY)"
-    }
     foreach ($file in $versionFiles) {
         if ((Read-Text $file) -notmatch "(?m)^\s*`"?version`"?\s*[:=]\s*`"$([regex]::Escape($current))`"") {
             throw "$file doesn't hold version $current"
         }
     }
-    $previousTag = git describe --tags --abbrev=0 --match "v*" 2>$null
-    Write-Host "Releasing $current -> $Version (previous tag: $previousTag)"
+    Write-Host "Preparing release $current -> $Version (tag v$Version)"
     if ($DryRun) {
         Write-Host "Dry run: preflight passed, nothing changed."
         return
     }
 
-    # -- Checks
+    # -- Checks (the Release workflow runs them again before building)
     if (-not $SkipChecks) {
         Invoke-Native "cargo fmt" { cargo fmt --all --check }
         Invoke-Native "cargo clippy" { cargo clippy --workspace --all-targets -- -D warnings }
@@ -97,86 +95,22 @@ try {
     $bumped = $true
     Invoke-Native "cargo update (workspace versions)" { cargo update --workspace --quiet }
 
-    # -- Build
-    Invoke-Native "installer + latest.json" {
-        powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package.ps1") -Notes $Notes
-    }
-    Invoke-Native "portable" {
-        powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package-portable.ps1")
-    }
-    $nsis = Join-Path $repoRoot "target\release\bundle\nsis"
-    $portable = Join-Path $repoRoot "target\release\bundle\portable"
-    $setup = Join-Path $nsis "gitgud_${Version}_x64-setup.exe"
-    $assets = @(
-        @{ Path = $setup; About = "Per-user installer (``gitgud`` + ``gitgud-cli`` on user ``PATH`` + bundled MinGit & git-lfs fallback). **Updates itself.**" },
-        @{ Path = (Join-Path $portable "gitgud_${Version}_x64-portable.zip"); About = "Portable folder with bundled MinGit & git-lfs; extract and run. Tells you about updates and links here." },
-        @{ Path = (Join-Path $portable "gitgud_${Version}_x64.exe"); About = "Standalone executable (needs system Git ``>= 2.45.2`` on ``PATH``)" }
-    )
-    $extra = @("$setup.sig", (Join-Path $nsis "latest.json"))
-    foreach ($a in @($assets.Path) + $extra) {
-        if (-not (Test-Path $a)) {
-            throw "Missing release file $a"
-        }
-    }
-
-    # -- Release notes
-    $rows = foreach ($a in $assets) {
-        $item = Get-Item $a.Path
-        $hash = (Get-FileHash $a.Path -Algorithm SHA256).Hash.ToLowerInvariant()
-        "| ``$($item.Name)`` | $($item.Length.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)) B | $($a.About) | ``$hash`` |"
-    }
-    if ($ChangesFile) {
-        $changes = [IO.File]::ReadAllText((Resolve-Path $ChangesFile))
-    } elseif ($previousTag) {
-        $changes = (git log --reverse --format="- %s" "$previousTag..HEAD") -join "`n"
-    } else {
-        $changes = "- First release."
-    }
-    $checks = if ($SkipChecks) { "Checks were skipped for this release." } else {
-        "``cargo fmt`` / ``clippy -D warnings`` / ``cargo test --workspace``, ``svelte-check`` and ``vitest run`` passed."
-    }
-    $body = @"
-# gitgud v$Version
-
-$Notes
-
-## Downloads (Windows x64)
-
-| Package | Size | Contents & Notes | SHA-256 |
-| --- | ---: | --- | --- |
-$($rows -join "`n")
-
-``latest.json`` and ``gitgud_${Version}_x64-setup.exe.sig`` are the in-app updater's manifest and signature.
-
-## What's New Since $(if ($previousTag) { $previousTag } else { "the start" })
-
-$changes
-
-## Verification
-
-$checks
-
-The executables are not Authenticode-signed (Windows SmartScreen prompt expected on first launch).
-"@
-    $bodyPath = Join-Path $nsis "release-notes.md"
-    [IO.File]::WriteAllText($bodyPath, $body, $utf8)
-
-    # -- Commit, push, publish
+    # -- Commit, tag, push (.github/workflows/release.yml builds and publishes on v* tags)
     Invoke-Native "git commit" { git add -- $versionFiles Cargo.lock; git commit --quiet -m "Release v$Version" }
     $bumped = $false
-    Invoke-Native "git push" { git push --quiet origin main }
-    $sha = git rev-parse HEAD
-    Invoke-Native "gh release create" {
-        gh release create "v$Version" -R $repo --target $sha --title "gitgud v$Version" --latest `
-            --notes-file $bodyPath @(@($assets.Path) + $extra)
+    $message = $Notes.Trim()
+    if ($ChangesFile) {
+        $message += "`n`n" + [IO.File]::ReadAllText((Resolve-Path $ChangesFile)).Trim()
     }
-
-    # -- Verify what installed copies will see
-    $manifest = Invoke-RestMethod "https://github.com/$repo/releases/latest/download/latest.json"
-    if ($manifest.version -ne $Version) {
-        throw "The update endpoint serves $($manifest.version), not $Version"
+    $messagePath = Join-Path ([IO.Path]::GetTempPath()) "gitgud-tag-v$Version.txt"
+    [IO.File]::WriteAllText($messagePath, $message, $utf8)
+    try {
+        Invoke-Native "git tag" { git tag -a "v$Version" --cleanup=verbatim -F $messagePath }
+    } finally {
+        Remove-Item $messagePath
     }
-    Write-Host "Released v${Version}: https://github.com/$repo/releases/tag/v$Version"
+    Invoke-Native "git push" { git push --quiet --atomic origin main "v$Version" }
+    Write-Host "Pushed v$Version. Watch the Release workflow at https://github.com/$repo/actions/workflows/release.yml"
 } catch {
     if ($bumped) {
         Write-Host "Restoring the version files after the failure."
