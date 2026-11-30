@@ -56,7 +56,8 @@
   let errors = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
   let lfsMissing = $state(false);
   let single = $state(true);
-  let changes = $state<Change[]>([]);
+  // Raw: each change holds a three.js object, which must never be proxied.
+  let changes = $state.raw<Change[]>([]);
   let counts = $state<{ before: ModelStats | null; after: ModelStats | null }>({ before: null, after: null });
   let notes = $state<string[]>([]);
   /** Custom shaders shown as standard lit, with the textures a base map can come from. */
@@ -87,7 +88,10 @@
     return b > a ? `+${fmt(b - a)}` : `−${fmt(a - b)}`;
   }
 
-  async function load(token: number) {
+  /** The load under way: aborted by the next one, or the viewer's end, so it asks for nothing more. */
+  let run: AbortController | null = null;
+
+  async function load(token: number, signal: AbortSignal) {
     // Read now: props are live, and after an await they may already be the next file's.
     const at = { repoId, path, before, after, bust, opener };
     const [{ openSide, needsLfsFetch }, { LoadProgress }, { preferNewest }] = await Promise.all([
@@ -116,9 +120,9 @@
       at.before
         ? at.opener
           ? at.opener(at.before)
-          : openSide(at.repoId, at.path, at.before, at.bust, progress, piece)
+          : openSide(at.repoId, at.path, at.before, at.bust, progress, piece, signal)
         : Promise.resolve(null),
-      at.opener ? at.opener(at.after) : openSide(at.repoId, at.path, at.after, at.bust, progress, piece),
+      at.opener ? at.opener(at.after) : openSide(at.repoId, at.path, at.after, at.bust, progress, piece, signal),
     ]);
     const stageModule = await staged;
     if (token !== seq) {
@@ -212,7 +216,9 @@
     loading = true;
     filling = false;
     status = { label: "Loading model…", value: null };
-    void load(++seq);
+    run?.abort();
+    run = new AbortController();
+    void load(++seq, run.signal);
   }
 
   $effect(() => {
@@ -279,6 +285,7 @@
 
   onDestroy(() => {
     seq++;
+    run?.abort();
     stage?.dispose();
     stage = null;
   });

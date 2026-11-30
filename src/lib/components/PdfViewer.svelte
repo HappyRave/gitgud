@@ -6,6 +6,7 @@
   import { changedRuns, matchPages, type PageMatch, pageLabel, pdfCaption } from "$lib/viewers/pdf";
   import type { Box, PdfPageText } from "$lib/viewers/pdfdoc";
   import { fileUrl } from "$lib/viewers/route";
+  import { errorText, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { FLAT_MODES, type FlatMode, swipeDrag } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
@@ -33,9 +34,6 @@
   const SIDES = ["before", "after"] as const;
   type Loaded = { doc: PDFDocumentProxy; pages: PdfPageText[] };
 
-  let docs = $state.raw<{ before: Loaded | null; after: Loaded } | null>(null);
-  let error = $state<string | null>(null);
-  let beforeError = $state<string | null>(null);
   let progress = $state<{ done: number; total: number }>({ done: 0, total: 0 });
   let pages = $state<PageMatch[]>([]);
   let sel = $state(0);
@@ -47,77 +45,69 @@
   let canvases = $state<{ before?: HTMLCanvasElement; after?: HTMLCanvasElement }>({});
   let boxes = $state<{ before: Box[]; after: Box[] }>({ before: [], after: [] });
   let width = $state(0);
-  let seq = 0;
   let drawSeq = 0;
+  /** Pages read per side, for the progress bar. */
+  const read = { before: 0, after: 0 };
 
-  async function load(side: ModelSide, count: (n: number) => void, token: number): Promise<Loaded> {
+  async function load(side: ModelSide, key: "before" | "after", signal: AbortSignal): Promise<Loaded> {
     const { openPdf, readPages } = await import("$lib/viewers/pdfdoc");
-    const res = await fetch(fileUrl(repoId, path, side.at, bust));
+    const res = await fetch(fileUrl(repoId, path, side.at, bust), { signal });
     if (!res.ok) {
       throw new Error(await res.text());
     }
     const doc = await openPdf(await res.arrayBuffer());
-    if (token === seq) {
-      progress = { ...progress, total: progress.total + doc.numPages };
+    try {
+      if (!signal.aborted) {
+        progress = { ...progress, total: progress.total + doc.numPages };
+      }
+      const count = (n: number) => {
+        read[key] = n;
+        if (!signal.aborted) {
+          progress = { ...progress, done: read.before + read.after };
+        }
+      };
+      return { doc, pages: await readPages(doc, count, () => !signal.aborted) };
+    } catch (err) {
+      void doc.loadingTask.destroy();
+      throw err;
     }
-    return { doc, pages: await readPages(doc, count, () => token === seq) };
   }
 
-  function release(d: typeof docs) {
-    void d?.before?.doc.loadingTask.destroy();
-    void d?.after.doc.loadingTask.destroy();
-  }
+  const pair = new VersionPair<Loaded>(load, (d) => void d.doc.loadingTask.destroy());
+  const docs = $derived(pair.after ? { before: pair.before, after: pair.after } : null);
+  let drawError = $state<string | null>(null);
+  const error = $derived(pair.error ?? drawError);
+  const beforeError = $derived(pair.beforeError);
 
   $effect(() => {
-    const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
-    untrack(() => release(docs));
-    docs = null;
-    error = null;
-    progress = { done: 0, total: 0 };
-    const done = { before: 0, after: 0 };
-    const count = (k: "before" | "after") => (n: number) => {
-      done[k] = n;
-      if (token === seq) {
-        progress = { ...progress, done: done.before + done.after };
-      }
-    };
-    beforeError = null;
-    const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-    Promise.all([
-      before ? load(before, count("before"), token).catch((e) => msg(e)) : Promise.resolve(null),
-      load(after, count("after"), token).catch((e) => msg(e)),
-    ]).then(([bOrError, a]) => {
-      const b = typeof bOrError === "string" ? null : bOrError;
-      if (token !== seq) {
-        void b?.doc.loadingTask.destroy();
-        if (a && typeof a !== "string") {
-          void a.doc.loadingTask.destroy();
-        }
-        return;
-      }
-      if (typeof a === "string") {
-        void b?.doc.loadingTask.destroy();
-        error = a;
-        return;
-      }
-      beforeError = typeof bOrError === "string" ? bOrError : null;
-      docs = { before: b, after: a };
-      pages = b
-        ? matchPages(
-            b.pages.map((p) => p.text),
-            a.pages.map((p) => p.text),
-          )
-        : a.pages.map((_, i) => ({ before: null, after: i, state: "same", noText: false }));
-      const first = pages.findIndex((p) => p.state !== "same");
-      sel = Math.max(0, first);
+    void versionKey(repoId, path, bust, before, after);
+    untrack(() => {
+      progress = { done: 0, total: 0 };
+      read.before = 0;
+      read.after = 0;
+      drawError = null;
+      pages = [];
+      pair.load(before, after);
     });
   });
 
-  onDestroy(() => {
-    seq++;
-    release(docs);
+  // Pages paired up by their text once both versions are read.
+  $effect(() => {
+    const d = docs;
+    if (!d) {
+      return;
+    }
+    const matched: PageMatch[] = d.before
+      ? matchPages(
+          d.before.pages.map((p) => p.text),
+          d.after.pages.map((p) => p.text),
+        )
+      : d.after.pages.map((_, i) => ({ before: null, after: i, state: "same", noText: false }));
+    pages = matched;
+    sel = Math.max(0, matched.findIndex((p) => p.state !== "same"));
   });
+
+  onDestroy(() => pair.clear());
 
   const compare = $derived(!!docs?.before);
   const current = $derived(pages[sel] ?? null);
@@ -179,7 +169,7 @@
 
   $effect(() => {
     void [docs, current, width, mode];
-    draw().catch((e) => (error = e instanceof Error ? e.message : String(e)));
+    draw().catch((e) => (drawError = errorText(e)));
   });
 
   function onkey(e: KeyboardEvent) {

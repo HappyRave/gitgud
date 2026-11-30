@@ -1,9 +1,8 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
-  import { proposalFileDiff, type FileDiff, type ProposalStatus, type ProposalSummary } from "$lib/api";
+  import { proposalFileDiff, type ProposalStatus, type ProposalSummary } from "$lib/api";
   import { inTextField } from "$lib/keys";
-  import { prefs } from "$lib/prefs.svelte";
-  import DiffView from "./DiffView.svelte";
+  import FileDiffPane from "./FileDiffPane.svelte";
 
   let {
     repoId,
@@ -35,8 +34,6 @@
   let message = $state("");
   const checked = new SvelteSet<string>();
   let activeFile = $state<string | null>(null);
-  let diff = $state<FileDiff | null>(null);
-  let diffError = $state<string | null>(null);
   let feedback = $state("");
   let feedbackInput = $state<HTMLInputElement | null>(null);
 
@@ -55,34 +52,6 @@
       activeFile = p.files[0] ?? null;
       feedback = "";
     }
-  });
-
-  $effect(() => {
-    const pId = proposal.id;
-    const path = activeFile;
-    if (!path) {
-      diff = null;
-      diffError = null;
-      return;
-    }
-    diff = null;
-    diffError = null;
-    let stale = false;
-    proposalFileDiff(repoId, pId, path).then(
-      (d) => {
-        if (!stale && proposal.id === pId && activeFile === path) {
-          diff = d;
-        }
-      },
-      (err) => {
-        if (!stale && proposal.id === pId && activeFile === path) {
-          diffError = String(err);
-        }
-      },
-    );
-    return () => {
-      stale = true;
-    };
   });
 
   function toggleFile(path: string) {
@@ -233,12 +202,10 @@
   </div>
 
   <div class="diff-wrap">
-    {#if diffError}
-      <p role="alert" class="pad">{diffError}</p>
-    {:else if diff}
-      <DiffView {diff} split={prefs.split} />
-    {:else if activeFile}
-      <p class="note">Loading…</p>
+    {#if activeFile}
+      {@const path = activeFile}
+      {@const id = proposal.id}
+      <FileDiffPane {repoId} {path} version={id} load={() => proposalFileDiff(repoId, id, path)} />
     {:else}
       <p class="note">This proposal has no files.</p>
     {/if}
@@ -372,7 +339,6 @@
   .comment-author {
     font-weight: 600;
   }
-  .pad,
   .note {
     padding: 6px 10px;
     color: var(--muted);

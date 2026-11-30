@@ -54,6 +54,8 @@ export interface PrefabContext {
   progress?: (key: string) => (step: Step) => void;
   /** A node's mesh arrived and replaced its placeholder, while the rest still loads. */
   onPiece?: (obj: Object3D) => void;
+  /** Aborted when nobody will see this build: no more files, meshes or textures are asked for. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -241,9 +243,14 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
   // By content: the other side of a compare, and a later reopening, reuse the same mesh.
   const inline = (ref: { path: string; id: string; key: string }) => modelCache.model(`inline:${ref.key}`, () => bundled(ref.path, ref.id));
 
+  const stopped = () => ctx.signal?.aborted === true;
+
   const model = (path: string) => {
     let p = models.get(path);
     if (!p) {
+      if (stopped()) {
+        return Promise.reject(ctx.signal!.reason);
+      }
       const kind = meshFileKind(path);
       const report = ctx.progress?.(path);
       report?.({ phase: "request", name: path.slice(path.lastIndexOf("/") + 1) });
@@ -317,7 +324,14 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
 
   const fallback = new MeshStandardMaterial({ color: "#bbbbbb", name: "(no material)" });
   const drawn = async (ref: MeshRef, mats: number[]): Promise<Object3D | null> => {
+    if (stopped()) {
+      return null;
+    }
     const pick = (count: number) => {
+      // An abandoned build's meshes are never seen: their materials' textures aren't fetched.
+      if (stopped()) {
+        return fallback;
+      }
       const list = mats.map(material);
       return count > 1 && list.length > 1 ? list : (list[0] ?? fallback);
     };
@@ -403,6 +417,9 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
     const pieces = order.map(async (i) => {
       const n = scene.nodes[i];
       const body = await drawn(n.mesh!, n.materials);
+      if (stopped()) {
+        return;
+      }
       objects[i].remove(dots.get(i)!);
       if (body) {
         body.name = n.name;

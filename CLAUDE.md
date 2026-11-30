@@ -227,7 +227,11 @@ replaying at most 255 rows (spike 4.3).
   version; `CompareModes.svelte` is the Side by side / Swipe / Onion pill and `swipeDrag`
   (`$lib/viewers/compare.ts`) the swipe handle's drag; `SideError.svelte` shows a version that
   can't load in its own slot ("HEAD can't load: …", with Fetch for a missing LFS object), so a
-  failed older version never reads as a new file.
+  failed older version never reads as a new file. `VersionPair` (`$lib/viewers/sides.svelte.ts`)
+  opens a viewer's two versions (audio, video, PDF): a new version or the viewer's end aborts the
+  fetches under way and releases what was opened; `versionKey` names the versions for every
+  viewer's load effect. A 3D load passes an `AbortSignal` into `buildPrefab`, so an abandoned scene
+  asks for no more files or textures.
   Fonts (`font.rs`, `FontViewer.svelte`, `$lib/viewers/font.ts`): `font_info` reads TTF / OTF / TTC /
   WOFF / WOFF2 with `ttf-parser` (+ `woff2-patched`, WOFF1 unwrapped by hand) into names, metrics,
   axes and a hash per glyph outline; the webview draws both versions as `FontFace`s from `/file`,
@@ -421,7 +425,13 @@ replaying at most 255 rows (spike 4.3).
   (`intraline.ts`), responsive auto-split at ≥ 1400 px, line selection, `Ctrl+K` command palette
   (`CommandPalette.svelte`), `?` shortcut sheet (`keymap.ts`, `ShortcutSheet.svelte`), `Ctrl+,`
   settings (`SettingsModal.svelte` for identity/theme/density/diff/commit-graph cache), and
-  plain-English git error explanations (`errors.ts`, `ErrorBanner.svelte`).
+  plain-English git error explanations (`errors.ts`, `ErrorBanner.svelte`). Every file diff shows
+  through `FileDiffPane.svelte` (working copy, commit, stash, compare, proposal): one keyed load
+  with a stale guard, structural Unity diff first, the visual viewers, image diffs, LFS fetch and
+  the auto split. `CommitDetail` / `StashDetail` are a card each over `RevisionDetail.svelte`.
+  `DiffView` draws rows (`$lib/diff/rows.ts`) in blocks of 200, highlighted only once drawn: the
+  first two at once, the others as they near the view (`DrawnBlocks`, `$lib/drawnBlocks.svelte.ts`,
+  also the compare tree's rows).
 - **Stacks, LFS Cache, AI Drafting & Agent Setup** (`stacks.rs`, `lfs.rs`, `ai.rs`, `remote_url.rs`):
   detects stacked branch chains rooted on trunk (`depth >= 2`), builds per-level GitHub/Bitbucket
   compare PR URLs (`pr_url_with_base`), and restacks chains undoably via `git rebase --update-refs`;

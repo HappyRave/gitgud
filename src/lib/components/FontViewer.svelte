@@ -3,6 +3,7 @@
   import { type BinaryMeta, type BinarySide, type FontInfo, fontInfo } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import { versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { ALPHABET, diffGlyphs, fontPill, type Glyph, metricRows, SAMPLE } from "$lib/viewers/font";
   import { fileUrl } from "$lib/viewers/route";
@@ -67,7 +68,7 @@
 
   $effect(() => {
     const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
+    void versionKey(repoId, path, bust, before, after);
     untrack(release);
     sides = null;
     showAll = false;

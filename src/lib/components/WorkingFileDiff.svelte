@@ -1,24 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import {
-    lfsFetchObject,
-    worktreeFileDiff,
-    worktreeUnityDiff,
-    type BinarySide,
-    type FileDiff,
-    type Hunk,
-    type LineSelect,
-    type Side,
-    type UnityYamlDiff,
-  } from "$lib/api";
-  import { imageUrl, isImage } from "$lib/images";
-  import { prefs, setDiffLayout, toggleIgnoreWhitespace, viewModeFor } from "$lib/prefs.svelte";
-  import { isUnityYaml } from "$lib/unity";
-  import { viewerFor } from "$lib/viewers/route";
-  import DiffView, { type LineAction } from "./DiffView.svelte";
-  import FilePreview from "./FilePreview.svelte";
-  import LoadingBar from "./LoadingBar.svelte";
-  import UnityDiffView from "./UnityDiffView.svelte";
+  import { worktreeFileDiff, worktreeUnityDiff, type Hunk, type LineSelect, type Side } from "$lib/api";
+  import { prefs, setDiffLayout, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
+  import { type LineAction } from "./DiffView.svelte";
+  import FileDiffPane from "./FileDiffPane.svelte";
   import ViewSwitch from "./ViewSwitch.svelte";
 
   let {
@@ -47,11 +31,6 @@
     onblame?: (path: string) => void;
   } = $props();
 
-  let container = $state<HTMLElement | null>(null);
-  let width = $state(0);
-
-  const effectiveSplit = $derived(prefs.diffLayout === "auto" ? width >= 1400 : prefs.split);
-
   const actions = $derived(
     !perHunk
       ? []
@@ -76,130 +55,33 @@
           ],
   );
 
-  let fetchRev = $state(0);
-
-  const images = $derived(
-    !isImage(path)
-      ? null
-      : side === "staged"
-        ? {
-            before: { label: "HEAD", url: imageUrl(repoId, path, { at: "head" }, revision + fetchRev) },
-            after: { label: "Staged", url: imageUrl(repoId, path, { at: "index" }, revision + fetchRev) },
-          }
-        : {
-            before: { label: "Index", url: imageUrl(repoId, path, { at: "index" }, revision + fetchRev) },
-            after: { label: "On disk", url: imageUrl(repoId, path, { at: "worktree" }, revision + fetchRev) },
-          },
-  );
-
-  const mode = $derived(viewModeFor(path));
-  const showVisual = $derived(mode === "visual" && viewerFor(path) !== null);
   const sides = $derived(
     side === "staged"
       ? { before: { label: "HEAD", at: { at: "head" as const } }, after: { label: "Staged", at: { at: "index" as const } } }
       : { before: { label: "Index", at: { at: "index" as const } }, after: { label: "On disk", at: { at: "worktree" as const } } },
   );
 
-  async function handleFetchLfs(_which: "before" | "after", meta: BinarySide) {
-    if (!meta.oid) {
-      return;
-    }
-    const currentRepo = repoId;
-    const currentPath = path;
-    const currentSide = side;
-    const ws = prefs.ignoreWhitespace;
-    await lfsFetchObject(currentRepo, meta.oid, meta.size, currentPath);
-    if (repoId !== currentRepo || path !== currentPath || side !== currentSide) {
-      return;
-    }
-    fetchRev += 1;
-    diff = await worktreeFileDiff(currentRepo, currentPath, currentSide, ws);
-  }
-
-  let diff = $state<FileDiff | null>(null);
-  let unityDiff = $state<UnityYamlDiff | null>(null);
-  let error = $state<string | null>(null);
+  /** The text diff's hunks while it is what shows. */
+  let hunks = $state.raw<Hunk[]>([]);
   /** The hunk Alt+↑↓ moved to; S / U / ⌫ act on it. */
   let focused = $state(0);
-  const isUnityFile = $derived(isUnityYaml(path));
-  const preferStructural = $derived(mode === "structure");
-  // A refresh of the same view keeps the old diff up; a different view clears it so it shows loading.
-  let shownView = "";
-
-  onMount(() => {
-    if (!container || typeof ResizeObserver === "undefined") {
-      return;
-    }
-    width = container.clientWidth;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        width = entry.contentRect.width;
-      }
-    });
-    ro.observe(container);
-    return () => ro.disconnect();
-  });
-
-  $effect(() => {
-    const ws = prefs.ignoreWhitespace;
-    const structural = isUnityFile && preferStructural;
-    const key = `${repoId}:${path}:${side}:${revision}:${ws}:${structural}`;
-    const stale = () =>
-      key !== `${repoId}:${path}:${side}:${revision}:${prefs.ignoreWhitespace}:${isUnityYaml(path) && viewModeFor(path) === "structure"}`;
-    error = null;
-    const view = `${repoId}:${path}:${side}:${ws}:${structural}`;
-    if (view !== shownView) {
-      shownView = view;
-      diff = null;
-      unityDiff = null;
-    }
-    const loadRaw = () => {
-      unityDiff = null;
-      worktreeFileDiff(repoId, path, side, ws).then(
-        (d) => {
-          if (!stale()) {
-            diff = d;
-            focused = Math.min(focused, Math.max(0, d.hunks.length - 1));
-          }
-        },
-        (err) => {
-          if (!stale()) {
-            error = String(err);
-          }
-        },
-      );
-    };
-    if (structural) {
-      worktreeUnityDiff(repoId, path, side).then(
-        (u) => {
-          if (!stale()) {
-            unityDiff = u;
-            diff = null;
-          }
-        },
-        () => {
-          if (!stale()) {
-            loadRaw();
-          }
-        },
-      );
-    } else {
-      loadRaw();
-    }
-  });
+  /** Whether the diff shows side by side (Auto decides by the pane's width). */
+  let split = $state(false);
 
   $effect(() => {
     void repoId;
     void path;
     void side;
     focused = 0;
-    fetchRev = 0;
+  });
+
+  $effect(() => {
+    focused = Math.min(focused, Math.max(0, hunks.length - 1));
   });
 
   /** Runs a hunk key; false when it doesn't apply here (wrong side, no hunks). */
   export function hunkKey(action: "next" | "prev" | "stage" | "unstage" | "discard"): boolean {
-    const hunks = diff?.hunks ?? [];
-    if (!perHunk || showVisual || (isUnityFile && preferStructural && unityDiff) || hunks.length === 0) {
+    if (!perHunk || hunks.length === 0) {
       return false;
     }
     if (action === "next" || action === "prev") {
@@ -216,14 +98,13 @@
 </script>
 
 <section
-  bind:this={container}
   class="working-diff"
   aria-label="{side === 'staged' ? 'Staged' : 'Unstaged'} changes in {path}"
 >
   <h3 class="dh">
     <span class="name">{path}</span> <span class="side">{side === "staged" ? "staged" : "unstaged"}</span>
     <span class="keys">
-      {#if perHunk && !showVisual && (diff?.hunks.length ?? 0) > 1}Alt+↑↓ hunks ·{/if}
+      {#if perHunk && hunks.length > 1}Alt+↑↓ hunks ·{/if}
       <ViewSwitch {path} />
       {#if onhistory}
         <button type="button" class="bare mode" title="File history" onclick={() => onhistory(path)}>History</button> ·
@@ -240,46 +121,30 @@
         onclick={toggleIgnoreWhitespace}>±ws</button
       >
       ·
-      <button type="button" class="bare mode" title="Ctrl+D" onclick={() => setDiffLayout(effectiveSplit ? "unified" : "split")}
-        >{effectiveSplit ? "split" : "unified"} · Ctrl+D</button
+      <button type="button" class="bare mode" title="Ctrl+D" onclick={() => setDiffLayout(split ? "unified" : "split")}
+        >{split ? "split" : "unified"} · Ctrl+D</button
       >
     </span>
   </h3>
-  {#if showVisual}
-    <FilePreview
-      {repoId}
-      {path}
-      before={sides.before}
-      after={sides.after}
-      bust={revision + fetchRev}
-      meta={diff?.binaryMeta ?? null}
-      onfetch={handleFetchLfs}
-    />
-  {:else if error}
-    <p role="alert">{error}</p>
-  {:else if isUnityFile && preferStructural && unityDiff}
-    <UnityDiffView diff={unityDiff} />
-  {:else if diff}
-    <DiffView
-      {diff}
-      {busy}
-      hunkActions={actions}
-      {lineActions}
-      focused={perHunk ? focused : null}
-      {images}
-      split={effectiveSplit}
-      onfetchlfs={handleFetchLfs}
-    />
-  {:else}
-    <p class="loading-note"><LoadingBar label={isUnityFile && preferStructural ? "Loading structural diff…" : "Loading diff…"} /></p>
-  {/if}
+  <FileDiffPane
+    {repoId}
+    {path}
+    version={side}
+    bust={revision}
+    load={(ws) => worktreeFileDiff(repoId, path, side, ws)}
+    loadUnity={() => worktreeUnityDiff(repoId, path, side)}
+    before={sides.before}
+    after={sides.after}
+    {busy}
+    hunkActions={actions}
+    {lineActions}
+    focused={perHunk ? focused : null}
+    bind:hunks
+    bind:split
+  />
 </section>
 
 <style>
-  .loading-note {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
   .working-diff {
     display: flex;
     flex-direction: column;
@@ -322,8 +187,5 @@
   .mode.active {
     color: var(--l0);
     font-weight: 700;
-  }
-  p {
-    padding: 0 10px;
   }
 </style>

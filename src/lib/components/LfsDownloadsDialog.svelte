@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { listenWhileMounted } from "$lib/listen";
   import {
     lfsPartialApply,
@@ -36,7 +37,8 @@
     oncancel: () => void;
   } = $props();
 
-  let plan = $state<LfsPlan | null>(null);
+  // Raw: every skipped LFS file of the repo, replaced whole, never edited in place.
+  let plan = $state.raw<LfsPlan | null>(null);
   /** The state being edited; `null` until the first plan arrives. */
   let draft = $state<PartialState | null>(null);
   let planning = $state(true);
@@ -82,10 +84,17 @@
   }
   replan(null);
 
+  // A plan walks the scenes' references: ticking a few boxes in a row plans once, for the last.
+  let editTimer: ReturnType<typeof setTimeout> | undefined;
+
   function edit(next: PartialState) {
     draft = next;
-    replan(next);
+    planning = true;
+    clearTimeout(editTimer);
+    editTimer = setTimeout(() => replan(next), 250);
   }
+
+  onDestroy(() => clearTimeout(editTimer));
 
   listenWhileMounted(
     onTaskProgress((id, op, p) => {
@@ -96,6 +105,9 @@
   );
 
   async function run(label: string, job: () => Promise<LfsPlan>) {
+    // A plan still on its way predates this download: its numbers mustn't overwrite the result.
+    seq++;
+    clearTimeout(editTimer);
     working = label;
     progress = null;
     error = null;
@@ -107,6 +119,7 @@
       error = String(e);
     } finally {
       working = null;
+      planning = false;
     }
   }
 

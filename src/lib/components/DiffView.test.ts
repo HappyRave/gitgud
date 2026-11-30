@@ -137,6 +137,52 @@ describe("DiffView", () => {
     ]);
   });
 
+  it("draws a long diff's first blocks and leaves the rest as spacers until they near the view", async () => {
+    let near: IntersectionObserverCallback = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          near = callback;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const lines = Array.from({ length: 1000 }, (_, i) => ({ kind: "added" as const, old: null, new: i + 1, text: `line ${i}` }));
+    const view = render(DiffView, {
+      diff: { path: "big.txt", binary: false, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1000, lines }] },
+    });
+
+    expect(screen.getByText("line 398")).toBeInTheDocument();
+    expect(screen.queryByText("line 399")).not.toBeInTheDocument();
+    const spacers = view.container.querySelectorAll("tr.spacer");
+    // 1,001 rows (header + lines) in blocks of 200: two drawn, four spacers.
+    expect(spacers).toHaveLength(4);
+
+    near([{ target: spacers[0].parentElement!, isIntersecting: true } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
+    expect(await screen.findByText("line 399")).toBeInTheDocument();
+    expect(view.container.querySelectorAll("tr.spacer")).toHaveLength(3);
+    vi.unstubAllGlobals();
+  });
+
+  it("draws the block of a far hunk when the keys move to it", async () => {
+    const hunk = (start: number) => ({
+      oldStart: start,
+      oldLines: 0,
+      newStart: start,
+      newLines: 300,
+      lines: Array.from({ length: 300 }, (_, i) => ({ kind: "added" as const, old: null, new: start + i, text: `h${start} ${i}` })),
+    });
+    const view = render(DiffView, { diff: { path: "big.txt", binary: false, hunks: [hunk(1), hunk(1000)] }, focused: 0 });
+    expect(screen.queryByText("h1000 299")).not.toBeInTheDocument();
+
+    await view.rerender({ focused: 1 });
+
+    expect(await screen.findByText("h1000 0")).toBeInTheDocument();
+  });
+
   it("selects individual and Shift+click range of lines and dispatches lineActions", async () => {
     const multi: FileDiff = {
       path: "src/a.rs",

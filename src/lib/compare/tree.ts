@@ -46,9 +46,12 @@ function count(f: Folder): number {
   return f.count;
 }
 
+/** One collator for every sort: `localeCompare` builds one per call, slow over 80,000 paths. */
+const byName = new Intl.Collator().compare;
+
 function sortAndMerge(f: Folder) {
-  f.folders.sort((a, b) => a.name.localeCompare(b.name));
-  f.files.sort((a, b) => a.path.localeCompare(b.path));
+  f.folders.sort((a, b) => byName(a.name, b.name));
+  f.files.sort((a, b) => byName(a.path, b.path));
   for (let i = 0; i < f.folders.length; i++) {
     let sub = f.folders[i];
     while (sub.files.length === 0 && sub.folders.length === 1) {
@@ -118,7 +121,10 @@ export function samePoint(a: ComparePoint, b: ComparePoint): boolean {
   return a.kind === b.kind && (a.kind === "worktree" || a.rev === (b as { rev: string }).rev);
 }
 
-/** The two points file versions come from: A's side is the split point in "brings" mode. */
+/**
+ * The two points file versions come from: A's side is the split point in "brings" mode. `a` and
+ * `b` must be the points `c` compared, not ones picked since.
+ */
 export function fileSides(c: Comparison, a: ComparePoint, b: ComparePoint): { from: ComparePoint; to: ComparePoint } {
   return {
     from: a.kind === "worktree" ? WORKING_COPY : rev(c.from),

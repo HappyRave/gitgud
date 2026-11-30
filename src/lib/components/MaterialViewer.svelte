@@ -4,6 +4,7 @@
   import { imageUrl } from "$lib/images";
   import type { ModelSide, Opened } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import { versionKey } from "$lib/viewers/sides.svelte";
   import { previewTexture, setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
   import LoadingBar from "./LoadingBar.svelte";
@@ -28,7 +29,7 @@
     onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
-  let views = $state<{
+  let views = $state.raw<{
     before: MaterialView | null;
     after: MaterialView | null;
     error: string | null;
@@ -42,7 +43,7 @@
 
   $effect(() => {
     const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
+    void versionKey(repoId, path, bust, before, after);
     views = null;
     users = [];
     showAll = false;

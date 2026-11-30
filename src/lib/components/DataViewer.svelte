@@ -3,6 +3,7 @@
   import { type DataTables, dataTables } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import { versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { ROW_FILTERS, type RowFilter, tableCaption } from "$lib/viewers/table";
   import LoadingBar from "./LoadingBar.svelte";
@@ -35,7 +36,7 @@
 
   $effect(() => {
     const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
+    void versionKey(repoId, path, bust, before, after);
     data = null;
     error = null;
     shown = PAGE;

@@ -38,12 +38,15 @@
     if (!q.trim()) {
       matches = [];
       hits = null;
+      error = null;
       return;
     }
+    // A new query or a rebuilt graph (whose row numbers differ) makes an answer on its way stale.
+    let stale = false;
     const timer = setTimeout(() => {
       graphFind(repoId, q).then(
         (rows) => {
-          if (q !== query) {
+          if (stale) {
             return;
           }
           error = null;
@@ -54,10 +57,17 @@
             onreveal(rows[0]);
           }
         },
-        (err) => (error = String(err)),
+        (err) => {
+          if (!stale) {
+            error = String(err);
+          }
+        },
       );
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
 
   function step(delta: number) {

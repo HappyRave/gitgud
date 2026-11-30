@@ -7,6 +7,7 @@
   import { prefs, setViewerChoice, setVolume, viewerChoice } from "$lib/prefs.svelte";
   import { audioCaption, clock, drawWave, needsWav } from "$lib/viewers/audio";
   import { fileUrl } from "$lib/viewers/route";
+  import { errorText, fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
@@ -33,16 +34,17 @@
   type Side = { key: Key; side: ModelSide; info: AudioInfo; el: HTMLAudioElement; url: string };
   const AB = ["b", "a"] as const;
 
-  // Raw: waveform peaks per channel, never changed in place.
-  let sides = $state.raw<Side[] | null>(null);
-  let error = $state<string | null>(null);
-  let beforeError = $state<string | null>(null);
+  const pair = new VersionPair<Side>((side, key, signal) => open(key, side, signal), release);
+  /** The opened versions, earlier first; empty when the later one failed. */
+  const sides = $derived(pair.after ? (pair.before ? [pair.before, pair.after] : [pair.after]) : pair.error ? [] : null);
+  let playError = $state<string | null>(null);
+  const error = $derived(pair.error ?? playError);
+  const beforeError = $derived(pair.beforeError);
   let ab = $state<"a" | "b">(untrack(() => viewerChoice(path, "ab", AB)));
   let playing = $state(false);
   let time = $state(0);
   let expanded = $state(false);
   let lanes = $state<HTMLDivElement>();
-  let seq = 0;
   let frame = 0;
 
   function mediaUrl(side: ModelSide) {
@@ -52,13 +54,9 @@
     return protocolUrl("audio", versionQuery(repoId, path, side.at, bust));
   }
 
-  async function open(key: Key, side: ModelSide): Promise<Side> {
+  async function open(key: Key, side: ModelSide, signal: AbortSignal): Promise<Side> {
     const info = await audioInfo(repoId, path, toVersion(side.at));
-    const res = await fetch(mediaUrl(side));
-    if (!res.ok) {
-      throw new Error(await res.text());
-    }
-    const url = URL.createObjectURL(await res.blob());
+    const url = await fetchBlobUrl(mediaUrl(side), signal);
     const el = document.createElement("audio");
     el.preload = "auto";
     el.src = url;
@@ -71,50 +69,25 @@
     return { key, side, info, el, url };
   }
 
-  function release(list: Side[] | null) {
-    for (const s of list ?? []) {
-      s.el.pause();
-      s.el.removeAttribute("src");
-      URL.revokeObjectURL(s.url);
-    }
+  function release(s: Side) {
+    s.el.pause();
+    s.el.removeAttribute("src");
+    URL.revokeObjectURL(s.url);
   }
 
   $effect(() => {
-    const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
+    void versionKey(repoId, path, bust, before, after);
     untrack(() => {
       stop();
-      release(sides);
-    });
-    sides = null;
-    error = null;
-    beforeError = null;
-    time = 0;
-    const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-    const opened = (s: Side | string | null): s is Side => !!s && typeof s !== "string";
-    Promise.all([
-      before ? open("before", before).catch((e) => msg(e)) : Promise.resolve(null),
-      open("after", after).catch((e) => msg(e)),
-    ]).then(([b, a]) => {
-      if (token !== seq) {
-        release([b, a].filter(opened));
-        return;
-      }
-      if (typeof a === "string") {
-        release([b].filter(opened));
-        error = a;
-        sides = [];
-        return;
-      }
-      beforeError = typeof b === "string" ? b : null;
-      sides = opened(b) ? [b, a] : [a];
+      time = 0;
+      playError = null;
+      pair.load(before, after);
     });
   });
 
   onDestroy(() => {
-    seq++;
     stop();
-    release(sides);
+    pair.clear();
   });
 
   const span = $derived(Math.max(0, ...(sides ?? []).map((s) => s.info.duration)));
@@ -151,7 +124,7 @@
     playing = true;
     void s.el.play()?.catch?.((e: unknown) => {
       playing = false;
-      error = `Can't play this version: ${e instanceof Error ? e.message : String(e)}`;
+      playError = `Can't play this version: ${errorText(e)}`;
     });
     frame = requestAnimationFrame(tick);
   }

@@ -30,7 +30,7 @@
     onclose?: () => void;
   } = $props();
 
-  let entries = $state<OpEntry[] | null>(null);
+  let entries = $state.raw<OpEntry[] | null>(null);
   let error = $state<string | null>(null);
   let selectedId = $state<number | null>(null);
 
@@ -38,16 +38,25 @@
   const newest = $derived(entries?.find((e) => !e.undone) ?? null);
 
   $effect(() => {
-    const key = `${repoId}:${revision}`;
-    opLog(repoId).then(
+    const id = repoId;
+    void revision;
+    let stale = false;
+    opLog(id).then(
       (list) => {
-        if (key === `${repoId}:${revision}`) {
+        if (!stale) {
           entries = list;
           error = null;
         }
       },
-      (err) => (error = String(err)),
+      (err) => {
+        if (!stale) {
+          error = String(err);
+        }
+      },
     );
+    return () => {
+      stale = true;
+    };
   });
 
   function time(seconds: number) {

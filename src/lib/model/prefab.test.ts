@@ -154,6 +154,28 @@ describe("buildPrefab", () => {
     await other.load();
     expect(vi.mocked(loadMeshBundle).mock.calls.map(([url]) => url).slice(1)).toEqual(["m://Assets/Room.unity?meshes=30"]);
   });
+
+  it("an abandoned build asks for no files or textures and leaves its dots", async () => {
+    const scene: ModelScene = {
+      nodes: [
+        node("Hull", { mesh: { type: "asset", path: "Assets/hull.fbx", name: "Hull_Mesh", id: null, scale: 1 }, materials: [0] }),
+        node("Box", { mesh: { type: "builtin", name: "Cube" }, materials: [0] }),
+      ],
+      missing: [],
+      clips: [],
+    };
+    const run = new AbortController();
+    const loadTexture = vi.fn(() => new Texture());
+    const info = vi.fn(ctx.info);
+    const built = buildPrefab(scene, [mat("M_Paint", { baseMap: "Assets/paint.png" })], { ...ctx, info, loadTexture, signal: run.signal });
+    run.abort();
+
+    await built.load();
+
+    expect(info).not.toHaveBeenCalled();
+    expect(loadTexture).not.toHaveBeenCalled();
+    expect(built.root.getObjectByName("Box")!.children.every((c) => c.userData.placeholder)).toBe(true);
+  });
 });
 
 describe("assemblePrefab", () => {

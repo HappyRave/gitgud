@@ -39,10 +39,17 @@
   let cancelButton = $state<HTMLButtonElement | null>(null);
   let pushButton = $state<HTMLButtonElement | null>(null);
 
+  /** Taken per remote picked: a slower answer for an earlier pick is dropped. */
+  let loadSeq = 0;
+
   function load(targetRemote?: string) {
+    const mine = ++loadSeq;
     error = null;
     pushInfo(repoId, targetRemote).then(
       (res) => {
+        if (mine !== loadSeq) {
+          return;
+        }
         info = res;
         remote = res.remote ?? res.remotes[0] ?? "";
         remoteBranch = res.remoteBranch;
@@ -51,13 +58,21 @@
         if (locksSupported && remote) {
           lfsLocksInPush(repoId, remote, remoteBranch.trim() || res.branch, res.branch)
             .then((locks) => {
+              if (mine !== loadSeq) {
+                return;
+              }
               pushLocks = locks;
               unlockSelection.clear();
               for (const l of locks) {
                 unlockSelection.add(l.path);
               }
             })
-            .catch(() => (pushLocks = []));
+            .catch((err) => {
+              console.error("locks in push:", err);
+              if (mine === loadSeq) {
+                pushLocks = [];
+              }
+            });
         }
         if (forceWithLease) {
           cancelButton?.focus();
@@ -65,7 +80,11 @@
           pushButton?.focus();
         }
       },
-      (err) => (error = String(err)),
+      (err) => {
+        if (mine === loadSeq) {
+          error = String(err);
+        }
+      },
     );
   }
 

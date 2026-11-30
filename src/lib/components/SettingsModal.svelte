@@ -253,10 +253,15 @@
     error = null;
     try {
       const cfg = await configGetIdentity(nextScope === "local" ? activeRepoId : null);
-      userName = cfg.userName ?? "";
-      userEmail = cfg.userEmail ?? "";
+      // Toggled again meanwhile: these are the other scope's, and Save would write them there.
+      if (scope === nextScope) {
+        userName = cfg.userName ?? "";
+        userEmail = cfg.userEmail ?? "";
+      }
     } catch (err) {
-      error = String(err);
+      if (scope === nextScope) {
+        error = String(err);
+      }
     }
   }
 

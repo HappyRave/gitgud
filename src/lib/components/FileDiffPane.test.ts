@@ -1,0 +1,63 @@
+import { render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import type { FileDiff } from "$lib/api";
+import { prefs, setViewMode } from "$lib/prefs.svelte";
+import FileDiffPane from "./FileDiffPane.svelte";
+
+const diffOf = (text: string): FileDiff => ({
+  path: "src/a.rs",
+  binary: false,
+  hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [{ kind: "added", old: null, new: 1, text }] }],
+});
+
+describe("FileDiffPane", () => {
+  it("loads the text diff once, and again when whitespace is ignored", async () => {
+    const load = vi.fn(async (ws: boolean) => diffOf(ws ? "ignoring ws" : "every byte"));
+    render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "c1", load });
+
+    expect(await screen.findByText("every byte")).toBeInTheDocument();
+    prefs.ignoreWhitespace = true;
+    expect(await screen.findByText("ignoring ws")).toBeInTheDocument();
+    expect(load.mock.calls).toEqual([[false], [true]]);
+    prefs.ignoreWhitespace = false;
+  });
+
+  it("keeps the shown diff up while a refresh of the same file loads", async () => {
+    let answer!: (d: FileDiff) => void;
+    const load = vi.fn().mockResolvedValueOnce(diffOf("first")).mockReturnValueOnce(new Promise<FileDiff>((r) => (answer = r)));
+    const view = render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "unstaged", bust: 1, load });
+    await screen.findByText("first");
+
+    await view.rerender({ bust: 2 });
+    expect(screen.getByText("first")).toBeInTheDocument();
+    answer(diffOf("second"));
+    expect(await screen.findByText("second")).toBeInTheDocument();
+  });
+
+  it("drops a slow answer for a file no longer shown", async () => {
+    let answerOld!: (d: FileDiff) => void;
+    const load = vi.fn().mockReturnValueOnce(new Promise<FileDiff>((r) => (answerOld = r))).mockResolvedValueOnce(diffOf("b.rs now"));
+    const view = render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "c1", load });
+
+    await view.rerender({ path: "src/b.rs" });
+    expect(await screen.findByText("b.rs now")).toBeInTheDocument();
+    answerOld(diffOf("a.rs late"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("a.rs late")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the text diff when the structural one can't be read", async () => {
+    setViewMode("Assets/Hero.prefab", "structure");
+    const loadUnity = vi.fn().mockRejectedValue("not Unity YAML");
+    const load = vi.fn(async () => ({ ...diffOf("textual"), path: "Assets/Hero.prefab" }));
+    render(FileDiffPane, { repoId: 1, path: "Assets/Hero.prefab", version: "c1", load, loadUnity });
+
+    expect(await screen.findByText("textual")).toBeInTheDocument();
+    expect(loadUnity).toHaveBeenCalledOnce();
+  });
+
+  it("shows the reason a diff can't be read", async () => {
+    render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "c1", load: () => Promise.reject("bad object") });
+    expect(await screen.findByRole("alert")).toHaveTextContent("bad object");
+  });
+});

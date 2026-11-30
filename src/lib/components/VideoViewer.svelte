@@ -5,6 +5,7 @@
   import { toVersion } from "$lib/model/source";
   import { prefs, setVolume } from "$lib/prefs.svelte";
   import { fileUrl } from "$lib/viewers/route";
+  import { fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import {
     diffSpans,
     frameDifference,
@@ -44,9 +45,10 @@
   type Side = { key: Key; side: ModelSide; url: string; info: VideoInfo | null };
   const SIDES = ["before", "after"] as const;
 
-  let sides = $state<{ before: Side | null; after: Side } | null>(null);
-  let error = $state<string | null>(null);
-  let beforeError = $state<string | null>(null);
+  const pair = new VersionPair<Side>((side, key, signal) => open(key, side, signal), (s) => URL.revokeObjectURL(s.url));
+  const sides = $derived(pair.after ? { before: pair.before, after: pair.after } : null);
+  const error = $derived(pair.error);
+  const beforeError = $derived(pair.beforeError);
   let unplayable = $state<string | null>(null);
   let players = $state<{ before?: HTMLVideoElement; after?: HTMLVideoElement }>({});
   let metas = $state<{ before: PlayerMeta | null; after: PlayerMeta | null }>({ before: null, after: null });
@@ -59,66 +61,34 @@
   let expanded = $state(false);
   let scan = $state<{ done: number; total: number } | null>(null);
   let spans = $state<[number, number][] | null>(null);
-  let seq = 0;
+  /** Aborts a running frame scan: a new version, or the viewer's end. */
+  let scanRun: AbortController | null = null;
   let frame = 0;
 
-  async function open(key: Key, side: ModelSide): Promise<Side> {
+  async function open(key: Key, side: ModelSide, signal: AbortSignal): Promise<Side> {
     const info = hasBoxes(path) ? await videoInfo(repoId, path, toVersion(side.at)) : null;
-    const res = await fetch(fileUrl(repoId, path, side.at, bust));
-    if (!res.ok) {
-      throw new Error(await res.text());
-    }
-    return { key, side, info, url: URL.createObjectURL(await res.blob()) };
-  }
-
-  function release(s: typeof sides) {
-    for (const x of [s?.before, s?.after]) {
-      if (x) {
-        URL.revokeObjectURL(x.url);
-      }
-    }
+    return { key, side, info, url: await fetchBlobUrl(fileUrl(repoId, path, side.at, bust), signal) };
   }
 
   $effect(() => {
-    const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
+    void versionKey(repoId, path, bust, before, after);
     untrack(() => {
       stop();
-      release(sides);
-    });
-    sides = null;
-    error = null;
-    unplayable = null;
-    metas = { before: null, after: null };
-    spans = null;
-    scan = null;
-    time = 0;
-    muted = true;
-    beforeError = null;
-    const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-    Promise.all([
-      before ? open("before", before).catch((e) => msg(e)) : Promise.resolve(null),
-      open("after", after).catch((e) => msg(e)),
-    ]).then(([bOrError, a]) => {
-      const b = typeof bOrError === "string" ? null : bOrError;
-      if (token !== seq) {
-        release({ before: b, after: typeof a === "string" ? (null as never) : a });
-        return;
-      }
-      if (typeof a === "string") {
-        release({ before: b, after: null as never });
-        error = a;
-        return;
-      }
-      beforeError = typeof bOrError === "string" ? bOrError : null;
-      sides = { before: b, after: a };
+      scanRun?.abort();
+      unplayable = null;
+      metas = { before: null, after: null };
+      spans = null;
+      scan = null;
+      time = 0;
+      muted = true;
+      pair.load(before, after);
     });
   });
 
   onDestroy(() => {
-    seq++;
+    scanRun?.abort();
     stop();
-    release(sides);
+    pair.clear();
   });
 
   const both = $derived(!!sides?.before);
@@ -225,17 +195,31 @@
       return;
     }
     stop();
-    const token = seq;
+    scanRun?.abort();
+    const run = new AbortController();
+    scanRun = run;
+    const { signal } = run;
     const make = (url: string) => Object.assign(document.createElement("video"), { src: url, muted: true, preload: "auto" });
     const a = make(sides.before.url);
     const b = make(sides.after.url);
-    const ready = (v: HTMLVideoElement) =>
-      v.readyState >= 1 ? Promise.resolve() : new Promise<void>((r) => v.addEventListener("loadedmetadata", () => r(), { once: true }));
+    // Settles on `ok`, or rejects on the player's error or the scan's abort: a failed seek must not hang.
+    const once = (v: HTMLVideoElement, ok: string) =>
+      new Promise<void>((resolve, reject) => {
+        const done = (fn: () => void) => () => {
+          v.removeEventListener(ok, onOk);
+          v.removeEventListener("error", onError);
+          signal.removeEventListener("abort", onAbort);
+          fn();
+        };
+        const onOk = done(resolve);
+        const onError = done(() => reject(new Error(v.error?.message || "the video can't be read")));
+        const onAbort = done(() => reject(signal.reason));
+        v.addEventListener(ok, onOk);
+        v.addEventListener("error", onError);
+        signal.addEventListener("abort", onAbort);
+      });
     try {
-      await Promise.all([ready(a), ready(b)]);
-      if (token !== seq) {
-        return;
-      }
+      await Promise.all([a.readyState >= 1 ? null : once(a, "loadedmetadata"), b.readyState >= 1 ? null : once(b, "loadedmetadata")]);
       const times = sampleTimes(Math.min(a.duration, b.duration), fps);
       const w = 96;
       const h = Math.max(1, Math.round((w * (b.videoHeight || 9)) / (b.videoWidth || 16)));
@@ -245,30 +229,31 @@
         throw new Error("No 2D canvas to compare frames on");
       }
       const grab = async (v: HTMLVideoElement, t: number) => {
-        await new Promise<void>((r) => {
-          v.addEventListener("seeked", () => r(), { once: true });
-          v.currentTime = t;
-        });
+        const seeked = once(v, "seeked");
+        v.currentTime = t;
+        await seeked;
         g.drawImage(v, 0, 0, w, h);
         return g.getImageData(0, 0, w, h).data;
       };
       const scores: number[] = [];
       scan = { done: 0, total: times.length };
       for (const t of times) {
-        if (token !== seq) {
-          return;
-        }
         const fa = await grab(a, t);
         const fb = await grab(b, t);
         scores.push(frameDifference(fa, fb));
         scan = { done: scores.length, total: times.length };
       }
       spans = diffSpans(scores);
+    } catch (err) {
+      if (!signal.aborted) {
+        console.error("frame scan:", err);
+      }
     } finally {
       // The hidden players hold decoders until their source goes.
       a.removeAttribute("src");
       b.removeAttribute("src");
-      if (token === seq) {
+      if (scanRun === run) {
+        scanRun = null;
         scan = null;
       }
     }

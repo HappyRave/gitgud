@@ -92,7 +92,7 @@
   });
 
   /** The selected commit's files, or the predicted conflict once "Show the conflict" is pressed. */
-  let files = $state<FileDiff[]>([]);
+  let files = $state.raw<FileDiff[]>([]);
   let showing = $state<{ step: number; path: string; text: string } | null>(null);
   const selectedId = $derived(rows[selected]?.commit.id);
   $effect(() => {
@@ -101,15 +101,28 @@
     if (!id) {
       return;
     }
-    commitDetail(repoId, id).then(
-      async (detail) => {
-        const diffs = await Promise.all(detail.files.slice(0, 5).map((f) => commitFileDiff(repoId, id, f.path)));
-        if (rows[selected]?.commit.id === id) {
-          files = diffs;
-        }
-      },
-      (err) => (error = String(err)),
-    );
+    // Held Alt+↑↓ walks through many commits: only the one it settles on is read.
+    let stale = false;
+    const timer = setTimeout(() => {
+      commitDetail(repoId, id)
+        .then((detail) => Promise.all(detail.files.slice(0, 5).map((f) => commitFileDiff(repoId, id, f.path))))
+        .then(
+          (diffs) => {
+            if (!stale) {
+              files = diffs;
+            }
+          },
+          (err) => {
+            if (!stale) {
+              error = String(err);
+            }
+          },
+        );
+    }, 120);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   });
 
   async function showConflict() {

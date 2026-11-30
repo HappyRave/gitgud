@@ -41,6 +41,7 @@ export async function openSide(
   bust: number,
   progress: LoadProgress = new LoadProgress(),
   onPiece?: (obj: Object3D) => void,
+  signal?: AbortSignal,
 ): Promise<Opened> {
   const kind = meshFileKind(path);
   if (!kind) {
@@ -64,6 +65,7 @@ export async function openSide(
         terrainUrl: (p) => `${modelUrl(repoId, p, side.at, bust)}&terrain=1&max=${prefs.textureMax}`,
         progress: (p) => progress.reporter(key(p)),
         onPiece,
+        signal,
       });
       model.fromDisk = info.fromDisk;
       return { model, error: null, load: model.load };

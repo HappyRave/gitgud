@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     branches as readBranches,
     compare,
@@ -8,28 +9,23 @@
     stashes as readStashes,
     tags as readTags,
     type Branches,
-    type Change,
     type ComparePoint,
     type CompareMode,
     type Comparison,
-    type FileDiff,
     type StashEntry,
     type TagInfo,
-    type UnityYamlDiff,
   } from "$lib/api";
+  import { CHANGE_LETTER } from "$lib/changes";
   import { allFolders, buildTree, fileSides, imageAt, kinds, pointLabel, treeRows } from "$lib/compare/tree";
-  import { imageUrl, isImage } from "$lib/images";
-  import { prefs, viewModeFor } from "$lib/prefs.svelte";
+  import { blocks } from "$lib/diff/rows";
+  import { DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { age } from "$lib/time";
-  import { isUnityYaml } from "$lib/unity";
-  import { viewerFor } from "$lib/viewers/route";
   import { launchItems } from "$lib/launch";
+  import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
-  import DiffView from "./DiffView.svelte";
-  import FilePreview from "./FilePreview.svelte";
+  import FileDiffPane from "./FileDiffPane.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import RefPicker from "./RefPicker.svelte";
-  import UnityDiffView from "./UnityDiffView.svelte";
   import ViewSwitch from "./ViewSwitch.svelte";
 
   let {
@@ -60,7 +56,6 @@
     onclose: () => void;
   } = $props();
 
-  const LETTER: Record<Change, string> = { added: "A", modified: "M", deleted: "D", typeChange: "T" };
   /** Comparisons up to this many files open with every folder unfolded. */
   const OPEN_ALL = 300;
   /** Flat mode draws at most this many rows. */
@@ -73,18 +68,17 @@
   // svelte-ignore state_referenced_locally
   let mode = $state<CompareMode>(initialMode ?? "brings");
 
-  let result = $state<Comparison | null>(null);
+  /** The comparison, with the points it compared: `a` / `b` may have been picked anew since. */
+  let compared = $state.raw<{ c: Comparison; a: ComparePoint; b: ComparePoint } | null>(null);
+  const result = $derived(compared?.c ?? null);
   let error = $state<string | null>(null);
   let loading = $state(false);
   let conflicts = $state<string[] | null>(null);
 
-  let refs = $state<{ branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[] }>({ branches: null, tags: [], stashes: [] });
+  let refs = $state.raw<{ branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[] }>({ branches: null, tags: [], stashes: [] });
   let flat = $state(false);
-  let openFolders = $state<Set<string>>(new Set());
+  let openFolders = $state.raw<ReadonlySet<string>>(new Set());
   let file = $state<string | null>(null);
-  let diff = $state<FileDiff | null>(null);
-  let unityDiff = $state<UnityYamlDiff | null>(null);
-  let fileError = $state<string | null>(null);
 
   $effect(() => {
     const id = repoId;
@@ -95,31 +89,34 @@
   });
 
   $effect(() => {
-    const key = JSON.stringify([repoId, a, b, mode]);
     const [ra, rb, rm] = [$state.snapshot(a), $state.snapshot(b), mode];
     loading = true;
     error = null;
+    let stale = false;
     compare(repoId, ra, rb, rm).then(
       (c) => {
-        if (key !== JSON.stringify([repoId, a, b, mode])) {
+        if (stale) {
           return;
         }
         loading = false;
-        result = c;
-        const tree = buildTree(c.files);
-        openFolders = new Set(c.files.length <= OPEN_ALL ? allFolders(tree) : []);
-        if (!file || !c.files.some((f) => f.path === file)) {
+        compared = { c, a: ra, b: rb };
+        openFolders = new Set(c.files.length <= OPEN_ALL ? allFolders(untrack(() => tree)!) : []);
+        const shown = untrack(() => file);
+        if (!shown || !c.files.some((f) => f.path === shown)) {
           file = c.files.length <= OPEN_ALL ? (c.files[0]?.path ?? null) : null;
         }
       },
       (err) => {
-        if (key === JSON.stringify([repoId, a, b, mode])) {
+        if (!stale) {
           loading = false;
-          result = null;
+          compared = null;
           error = String(err);
         }
       },
     );
+    return () => {
+      stale = true;
+    };
   });
 
   // "Merging would conflict": only when B is a branch about to come into the current one.
@@ -142,42 +139,25 @@
 
   const tree = $derived(result ? buildTree(result.files) : null);
   const rows = $derived(tree ? treeRows(tree, openFolders) : []);
+  /** Tree rows drawn together; an open folder of thousands draws as it scrolls into view. */
+  const ROW_BLOCK = 200;
+  const rowBlocks = $derived(blocks(rows, ROW_BLOCK));
+  const rowsShown = new DrawnBlocks();
+  let treeEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (treeEl) {
+      return rowsShown.watch(treeEl);
+    }
+  });
+  $effect(() => {
+    void tree;
+    untrack(() => rowsShown.reset());
+  });
   const fileKinds = $derived(result ? kinds(result.files) : []);
-  const sides = $derived(result ? fileSides(result, a, b) : null);
+  const sides = $derived(compared ? fileSides(compared.c, compared.a, compared.b) : null);
   const merged = $derived(!!result && result.mode === "brings" && result.files.length === 0 && result.onlyB.count === 0);
   const noBase = $derived(!!result && mode === "brings" && result.base === null);
   const forcedSnapshot = $derived(!!result && mode === "brings" && result.mode === "snapshot" && a.kind === "worktree");
-
-  const viewMode = $derived(file ? viewModeFor(file) : "source");
-  const showVisual = $derived(!!file && viewMode === "visual" && viewerFor(file) !== null);
-  const structural = $derived(!!file && isUnityYaml(file) && viewMode === "structure");
-
-  $effect(() => {
-    const path = file;
-    const s = sides;
-    const ws = prefs.ignoreWhitespace;
-    const wantUnity = structural;
-    diff = null;
-    unityDiff = null;
-    fileError = null;
-    if (!path || !s) {
-      return;
-    }
-    const stale = () => file !== path || sides !== s || prefs.ignoreWhitespace !== ws;
-    const loadRaw = () =>
-      compareFileDiff(repoId, s.from, s.to, path, ws).then(
-        (d) => !stale() && (diff = d),
-        (err) => !stale() && (fileError = String(err)),
-      );
-    if (wantUnity) {
-      compareUnityDiff(repoId, s.from, s.to, path).then(
-        (u) => !stale() && (unityDiff = u),
-        () => !stale() && loadRaw(),
-      );
-    } else {
-      loadRaw();
-    }
-  });
 
   let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
@@ -315,15 +295,13 @@
             {/if}
           </div>
         {/if}
-        <ul class="tree" aria-label="Changed files">
+        <ul class="tree" aria-label="Changed files" bind:this={treeEl}>
           {#if flat}
             {#each result.files.slice(0, FLAT_MAX) as f (f.path)}
               {@const cut = f.path.lastIndexOf("/") + 1}
               <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
                 <button type="button" class="row" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
-                  <span class="badge l-{LETTER[f.change]}">{LETTER[f.change]}</span><span class="p"
-                    ><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span
-                  >
+                  <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="p"><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span>
                 </button>
               </li>
             {/each}
@@ -331,33 +309,42 @@
               <li class="more">Showing {n(FLAT_MAX)} of {n(result.files.length)}: use Folders for the rest.</li>
             {/if}
           {:else}
-            {#each rows as r (r.kind + r.path)}
-              <li oncontextmenu={(e) => openFileMenu(e, r.path)}>
-                {#if r.kind === "dir"}
-                  <button type="button" class="row" style:padding-left="{8 + r.depth * 14}px" aria-expanded={r.open} onclick={() => toggleFolder(r.path)}>
-                    <span class="tw">{r.open ? "▾" : "▸"}</span><span class="p dirname">{r.name}</span><span class="cnt">{n(r.count)}</span>
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    class="row"
-                    class:current={r.path === file}
-                    aria-pressed={r.path === file}
-                    style:padding-left="{8 + r.depth * 14}px"
-                    title={r.path}
-                    onclick={() => (file = r.path)}
-                  >
-                    <span class="badge l-{LETTER[r.change]}">{LETTER[r.change]}</span><span class="p">{r.name}</span>
-                  </button>
-                {/if}
-              </li>
+            {#each rowBlocks as block, b (b)}
+              {#if rowsShown.drawn.has(b)}
+                {#each block as r (r.kind + r.path)}
+                  <li oncontextmenu={(e) => openFileMenu(e, r.path)}>
+                    {#if r.kind === "dir"}
+                      <button type="button" class="row" style:padding-left="{8 + r.depth * 14}px" aria-expanded={r.open} onclick={() => toggleFolder(r.path)}>
+                        <span class="tw">{r.open ? "▾" : "▸"}</span><span class="p dirname">{r.name}</span><span class="cnt">{n(r.count)}</span>
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        class="row"
+                        class:current={r.path === file}
+                        aria-pressed={r.path === file}
+                        style:padding-left="{8 + r.depth * 14}px"
+                        title={r.path}
+                        onclick={() => (file = r.path)}
+                      >
+                        <ChangeBadge letter={CHANGE_LETTER[r.change]} /><span class="p">{r.name}</span>
+                      </button>
+                    {/if}
+                  </li>
+                {/each}
+              {:else}
+                <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:rowsShown.spacer={b}></li>
+              {/if}
             {/each}
           {/if}
         </ul>
       </div>
 
       <div class="col viewer" role="region" aria-label="File">
-        {#if file && sides}
+        {#if file && sides && compared}
+          {@const s = sides}
+          {@const path = file}
+          {@const points = compared}
           <h3 class="sub vh">
             <span class="fname" title={file}>{file.slice(file.lastIndexOf("/") + 1)}</span>
             <span class="r">
@@ -375,32 +362,15 @@
             </span>
           </h3>
           <div class="view">
-            {#if fileError}
-              <p class="note bad" role="alert">{fileError}</p>
-            {:else if showVisual}
-              <FilePreview
-                {repoId}
-                path={file}
-                before={{ label: `A · ${result.mode === "brings" ? "where they split" : sideName(a)}`, at: imageAt(sides.from) }}
-                after={{ label: `B · ${sideName(b)}`, at: imageAt(sides.to) }}
-                meta={diff?.binaryMeta ?? null}
-              />
-            {:else if unityDiff && structural}
-              <UnityDiffView diff={unityDiff} />
-            {:else if diff}
-              <DiffView
-                {diff}
-                split={prefs.split}
-                images={isImage(file)
-                  ? {
-                      before: { label: `A · ${sideName(a)}`, url: imageUrl(repoId, file, imageAt(sides.from), 0) },
-                      after: { label: `B · ${sideName(b)}`, url: imageUrl(repoId, file, imageAt(sides.to), 0) },
-                    }
-                  : null}
-              />
-            {:else}
-              <p class="note"><LoadingBar label="Loading diff…" /></p>
-            {/if}
+            <FileDiffPane
+              {repoId}
+              {path}
+              version={JSON.stringify(s)}
+              load={(ws) => compareFileDiff(repoId, s.from, s.to, path, ws)}
+              loadUnity={() => compareUnityDiff(repoId, s.from, s.to, path)}
+              before={{ label: `A · ${points.c.mode === "brings" ? "where they split" : sideName(points.a)}`, at: imageAt(s.from) }}
+              after={{ label: `B · ${sideName(points.b)}`, at: imageAt(s.to) }}
+            />
           </div>
         {:else}
           <p class="note">Pick a file to see it on both sides.</p>
@@ -629,20 +599,6 @@
   }
   .dir {
     color: var(--muted);
-  }
-  .badge {
-    all: unset;
-    font: 600 10.5px var(--mono);
-    width: 14px;
-    text-align: center;
-    flex: none;
-    color: var(--l4);
-  }
-  .l-A {
-    color: var(--l2);
-  }
-  .l-D {
-    color: var(--bad-ink);
   }
   .tw {
     width: 10px;

@@ -3,6 +3,7 @@
   import { type ClipCurves, clipCurves, clipUsers, type CurveTrack } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import { versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { byObject, CURVE_MODES, type CurveMode, curveCaption, curvePath, initialSelection, range, trackId } from "$lib/viewers/curves";
   import LoadingBar from "./LoadingBar.svelte";
@@ -41,7 +42,7 @@
 
   $effect(() => {
     const token = ++seq;
-    void [repoId, path, bust, JSON.stringify(before?.at), JSON.stringify(after.at)];
+    void versionKey(repoId, path, bust, before, after);
     clip = null;
     error = null;
     users = null;
