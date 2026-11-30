@@ -1,4 +1,4 @@
-import type { Material, Mesh, Object3D } from "three";
+import type { BufferGeometry, Material, Mesh, Object3D } from "three";
 
 export type ChangeKind = "added" | "removed" | "modified";
 /** Which side a property merge's change came from (R9's result pane). */
@@ -37,17 +37,25 @@ export function litMaterials(o: Object3D): Material[] {
   return m ? (Array.isArray(m) ? m : [m]) : [];
 }
 
+/** Per geometry, which never changes once loaded: shared meshes and every later compare reuse it. */
+const geometryKeys = new WeakMap<BufferGeometry, string>();
+
 function geometryKey(o: Object3D): string {
   const g = (o as Mesh).isMesh ? (o as Mesh).geometry : null;
   if (!g) {
     return "";
   }
-  if (!g.boundingBox) {
-    g.computeBoundingBox();
+  let key = geometryKeys.get(g);
+  if (key === undefined) {
+    if (!g.boundingBox) {
+      g.computeBoundingBox();
+    }
+    const b = g.boundingBox!;
+    const count = g.attributes.position?.count ?? 0;
+    key = [count, g.index?.count ?? 0, r3(b.min.x), r3(b.min.y), r3(b.min.z), r3(b.max.x), r3(b.max.y), r3(b.max.z)].join(",");
+    geometryKeys.set(g, key);
   }
-  const b = g.boundingBox!;
-  const count = g.attributes.position?.count ?? 0;
-  return [count, g.index?.count ?? 0, r3(b.min.x), r3(b.min.y), r3(b.min.z), r3(b.max.x), r3(b.max.y), r3(b.max.z)].join(",");
+  return key;
 }
 
 const materialKey = (o: Object3D) => litMaterials(o).map((m) => m.name).join("+");

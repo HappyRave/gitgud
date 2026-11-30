@@ -135,7 +135,8 @@ export class ModelStage {
   };
 
   /** Shows `after`, and `before` beside it when given; frames both. */
-  setModels(before: LoadedModel | null, after: LoadedModel) {
+  /** `growing`: the models still fill in (a scene's dots); they are compared once `refresh` says they're in. */
+  setModels(before: LoadedModel | null, after: LoadedModel, growing = false) {
     for (const s of this.sides) {
       if (s) {
         this.release(s);
@@ -148,7 +149,7 @@ export class ModelStage {
     this.sides = [before ? this.side(before, box) : null, this.side(after, box)];
     this.complete = false;
     this.version++;
-    this.comparison = this.compareSides(before?.root ?? null, after.root);
+    this.comparison = growing ? { status: new Map(), changes: [] } : this.compareSides(before?.root ?? null, after.root);
     this.applyShading();
     this.frameAll();
     this.setClip(this.clips()[0]?.name ?? null);

@@ -8,8 +8,10 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { LFS_AUTO_FETCH_MAX_BYTES, type BinarySide } from "$lib/api";
+  import type { Channel } from "$lib/viewers/heatmap";
+  import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatSize } from "$lib/merge/resolve";
 
@@ -32,7 +34,6 @@
   const filterUid = `imgch-${++nextFilterUid}`;
 
   type Mode = "side" | "swipe" | "onion" | "diff";
-  type Channel = "rgba" | "rgb" | "r" | "g" | "b" | "a";
   type Backdrop = "checker" | "dark" | "light";
 
   const ZOOM_STEPS = [0.25, 0.5, 1, 2, 4, 8, 16];
@@ -54,15 +55,8 @@
   let diffCanvas = $state<HTMLCanvasElement | null>(null);
   let diffStats = $state<{ changedPct: string; maxDelta: number; sizeDiff: string | null } | null>(null);
   let diffError = $state<string | null>(null);
-  /** Both images' pixels for the diff heatmap; plain, so reading them tracks nothing. */
-  let pixels: {
-    b: HTMLImageElement;
-    a: HTMLImageElement;
-    w: number;
-    h: number;
-    before: Uint8ClampedArray;
-    after: Uint8ClampedArray;
-  } | null = null;
+  /** The heatmap's worker while Diff shows, with the image pair it holds; plain, so it tracks nothing. */
+  let heat: { worker: HeatmapWorker; b: HTMLImageElement; a: HTMLImageElement; w: number; h: number } | null = null;
   let stopDrag: (() => void) | null = null;
 
   function endDrag() {
@@ -70,14 +64,22 @@
     stopDrag = null;
   }
 
-  onDestroy(() => endDrag());
+  function stopHeatmap() {
+    heat?.worker.stop();
+    heat = null;
+  }
+
+  onDestroy(() => {
+    endDrag();
+    stopHeatmap();
+  });
 
   $effect(() => {
     void before.url;
     void after.url;
     loaded = {};
     loadedImgs = {};
-    pixels = null;
+    untrack(stopHeatmap);
     diffStats = null;
     diffError = null;
     fetching = { before: false, after: false };
@@ -230,10 +232,18 @@
     }
   }
 
+  // Off Diff mode the worker and its pixels go.
+  $effect(() => {
+    if (mode !== "diff") {
+      untrack(stopHeatmap);
+    }
+  });
+
   $effect(() => {
     if (mode !== "diff" || !both || !diffCanvas) {
       return;
     }
+    const canvas = diffCanvas;
     const bImg = loadedImgs[before.url];
     const aImg = loadedImgs[after.url];
     const bInfo = loaded[before.url];
@@ -241,96 +251,42 @@
     if (!bImg || !aImg || !bInfo || !aInfo || "error" in bInfo || "error" in aInfo) {
       return;
     }
-
     const w = Math.max(bInfo.w, aInfo.w, 1);
     const h = Math.max(bInfo.h, aInfo.h, 1);
     const ch = channel;
     const gain = diffGain;
-
-    try {
-      const outCtx = diffCanvas.getContext("2d");
-      if (!outCtx) {
-        diffError = "Pixel diff unavailable in this environment.";
-        return;
-      }
-      // Channel and gain only redo the loop below; the pixels are read once per image pair.
-      if (!pixels || pixels.b !== bImg || pixels.a !== aImg || pixels.w !== w || pixels.h !== h) {
-        const read = (img: HTMLImageElement) => {
-          const c = document.createElement("canvas");
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext("2d");
-          if (!ctx) {
-            return null;
-          }
-          ctx.drawImage(img, 0, 0);
-          return ctx.getImageData(0, 0, w, h).data;
-        };
-        const before = read(bImg);
-        const after = read(aImg);
-        if (!before || !after) {
+    // Channel and gain only paint again; the pixels are read once per image pair.
+    if (!heat || heat.b !== bImg || heat.a !== aImg || heat.w !== w || heat.h !== h) {
+      heat ??= { worker: new HeatmapWorker(), b: bImg, a: aImg, w, h };
+      Object.assign(heat, { b: bImg, a: aImg, w, h });
+      heat.worker.setPair(bImg, aImg, w, h);
+    }
+    heat.worker.paint(ch, gain).then(
+      (map) => {
+        if (!map) {
+          return;
+        }
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("bitmaprenderer");
+        if (!ctx) {
+          map.bitmap.close();
           diffError = "Pixel diff unavailable in this environment.";
           return;
         }
-        pixels = { b: bImg, a: aImg, w, h, before, after };
-      }
-
-      diffCanvas.width = w;
-      diffCanvas.height = h;
-      const dataA = pixels.before;
-      const dataB = pixels.after;
-      const out = outCtx.createImageData(w, h);
-      const px = out.data;
-
-      let changed = 0;
-      let maxDelta = 0;
-      const total = w * h;
-      for (let i = 0; i < dataA.length; i += 4) {
-        const dr = Math.abs(dataA[i] - dataB[i]);
-        const dg = Math.abs(dataA[i + 1] - dataB[i + 1]);
-        const db = Math.abs(dataA[i + 2] - dataB[i + 2]);
-        const da = Math.abs(dataA[i + 3] - dataB[i + 3]);
-        const d =
-          ch === "r"
-            ? dr
-            : ch === "g"
-              ? dg
-              : ch === "b"
-                ? db
-                : ch === "a"
-                  ? da
-                  : ch === "rgb"
-                    ? Math.max(dr, dg, db)
-                    : Math.max(dr, dg, db, da);
-
-        if (d > maxDelta) maxDelta = d;
-        if (d > 0) {
-          changed++;
-          const amp = Math.min(255, d * gain);
-          px[i] = 255;
-          px[i + 1] = Math.round(amp * 0.55);
-          px[i + 2] = Math.max(48, 220 - Math.round(amp * 0.6));
-          px[i + 3] = 255;
-        } else {
-          const luma = Math.round((dataB[i] * 0.299 + dataB[i + 1] * 0.587 + dataB[i + 2] * 0.114) * 0.28);
-          px[i] = luma;
-          px[i + 1] = luma;
-          px[i + 2] = luma;
-          px[i + 3] = 255;
-        }
-      }
-
-      outCtx.putImageData(out, 0, 0);
-      diffError = null;
-      diffStats = {
-        changedPct: total > 0 ? ((changed / total) * 100).toFixed(2) : "0.00",
-        maxDelta,
-        sizeDiff: bInfo.w !== aInfo.w || bInfo.h !== aInfo.h ? `${bInfo.w}×${bInfo.h} → ${aInfo.w}×${aInfo.h}` : null,
-      };
-    } catch (err) {
-      diffError = err instanceof Error ? err.message : String(err);
-      diffStats = null;
-    }
+        ctx.transferFromImageBitmap(map.bitmap);
+        diffError = null;
+        diffStats = {
+          changedPct: ((map.changed / (w * h)) * 100).toFixed(2),
+          maxDelta: map.maxDelta,
+          sizeDiff: bInfo.w !== aInfo.w || bInfo.h !== aInfo.h ? `${bInfo.w}×${bInfo.h} → ${aInfo.w}×${aInfo.h}` : null,
+        };
+      },
+      (err) => {
+        diffError = err instanceof Error ? err.message : String(err);
+        diffStats = null;
+      },
+    );
   });
 </script>
 

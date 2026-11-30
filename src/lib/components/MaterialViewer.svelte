@@ -83,6 +83,8 @@
     return picked && baseSlots.includes(picked) ? picked : (views?.after?.material.baseProperty ?? baseSlots[0] ?? "");
   });
   const shown = $derived(shape === "mesh" && !user ? "sphere" : shape);
+  /** On a mesh that uses the material, rather than a primitive built for it. */
+  const onMesh = $derived(shown === "mesh" && !!user);
   const rows = $derived(diff ? (showAll || !views?.before ? diff.rows : diff.rows.filter((r) => r.changed)) : []);
   const hidden = $derived(diff && views?.before ? diff.rows.length - diff.changed : 0);
 
@@ -150,15 +152,19 @@
     <p class="state err" role="alert">{views.error}</p>
   {:else}
     <div class="stage">
-      {#if shown === "mesh" && user}
-        {#key `${user}|${baseChoice}`}
-          <ModelViewer {repoId} path={user} {before} {after} {bust} chrome={shapes} />
-        {/key}
-      {:else}
-        {#key `${shown}|${baseChoice}`}
-          <ModelViewer {repoId} {path} {before} {after} {bust} {meta} {onfetch} {opener} chrome={shapes} />
-        {/key}
-      {/if}
+      <!-- One stage for every shape: switching reloads the models, not the WebGL context. -->
+      <ModelViewer
+        {repoId}
+        path={onMesh && user ? user : path}
+        {before}
+        {after}
+        {bust}
+        meta={onMesh ? null : meta}
+        onfetch={onMesh ? undefined : onfetch}
+        opener={onMesh ? undefined : opener}
+        variant="{shown}|{baseChoice}"
+        chrome={shapes}
+      />
     </div>
     <div class="table">
       {#if before && views.beforeError}

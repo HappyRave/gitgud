@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import type { UnityYamlDiff } from "$lib/api";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
 
   let {
     diff,
@@ -8,31 +10,52 @@
   } = $props();
 
   let filter = $state("");
+  /** The filter applied: typing settles before a scene's thousands of objects are searched. */
+  let query = $state("");
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(typing));
+
+  function onFilter() {
+    clearTimeout(typing);
+    typing = setTimeout(() => (query = filter.trim().toLowerCase()), 120);
+  }
+
+  /** Each object's and property's searchable text, lowercased once per diff. */
+  const index = $derived(
+    diff.objects.map((obj) => ({
+      obj,
+      header: `${obj.objectPath}\0${obj.component}\0${obj.fileId}`.toLowerCase(),
+      props: obj.properties.map((p) => `${p.property}\0${p.beforeDisplay ?? p.before ?? ""}\0${p.afterDisplay ?? p.after ?? ""}`.toLowerCase()),
+    })),
+  );
 
   const filtered = $derived.by(() => {
-    const q = filter.trim().toLowerCase();
+    const q = query;
     if (!q) {
       return diff.objects;
     }
-    return diff.objects
-      .map((obj) => {
-        const headerMatch =
-          obj.objectPath.toLowerCase().includes(q) || obj.component.toLowerCase().includes(q) || obj.fileId.includes(q);
-        if (headerMatch) {
-          return obj;
-        }
-        const matchingProps = obj.properties.filter(
-          (p) =>
-            p.property.toLowerCase().includes(q) ||
-            (p.beforeDisplay ?? p.before ?? "").toLowerCase().includes(q) ||
-            (p.afterDisplay ?? p.after ?? "").toLowerCase().includes(q),
-        );
-        if (matchingProps.length === 0) {
-          return null;
-        }
-        return { ...obj, properties: matchingProps };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return index.flatMap(({ obj, header, props }) => {
+      if (header.includes(q)) {
+        return [obj];
+      }
+      const properties = obj.properties.filter((_, i) => props[i].includes(q));
+      return properties.length ? [{ ...obj, properties }] : [];
+    });
+  });
+
+  /** Cards drawn as they near the view: a big scene changes thousands of objects. */
+  const CARDS = 50;
+  const cardBlocks = $derived(blocks(filtered, CARDS));
+  const cardsShown = new DrawnBlocks();
+  let cardsEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void filtered;
+    untrack(() => cardsShown.reset());
+  });
+  $effect(() => {
+    if (cardsEl) {
+      return cardsShown.watch(cardsEl);
+    }
   });
 
   function kindLabel(kind: "added" | "removed" | "modified"): string {
@@ -57,6 +80,7 @@
       type="search"
       class="flt"
       bind:value={filter}
+      oninput={onFilter}
       placeholder="Filter objects or properties…"
       aria-label="Filter objects or properties"
     />
@@ -67,30 +91,41 @@
       {diff.objects.length === 0 ? "No Unity YAML property changes detected." : "No matching objects or properties."}
     </p>
   {:else}
-    <div class="cards">
-      {#each filtered as obj (`${obj.fileId}-${obj.kind}`)}
-        <section class="card">
-          <header class="ch">
-            <span class="badge k-{obj.kind}">{kindLabel(obj.kind)}</span>
-            <strong class="opath">{obj.objectPath}</strong>
-            <span class="comp">› {obj.component}</span>
-            <span class="fid mono">&amp;{obj.fileId}</span>
-          </header>
-          {#if obj.properties.length > 0}
-            <table class="ptbl">
-              <tbody>
-                {#each obj.properties as prop (prop.property)}
-                  <tr>
-                    <td class="pname mono">{prop.property}</td>
-                    <td class="pval old mono" title={prop.before ?? "∅"}>{prop.beforeDisplay ?? prop.before ?? "∅"}</td>
-                    <td class="arr">→</td>
-                    <td class="pval new mono" title={prop.after ?? "∅"}>{prop.afterDisplay ?? prop.after ?? "∅"}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
-        </section>
+    <div class="cards" bind:this={cardsEl}>
+      {#each cardBlocks as block, b (b)}
+        {#if !cardsShown.drawn.has(b)}
+          <div
+            class="spacer"
+            aria-hidden="true"
+            style:height="{block.reduce((n, o) => n + 34 + o.properties.length * 20, 0)}px"
+            use:cardsShown.spacer={b}
+          ></div>
+        {:else}
+          {#each block as obj (`${obj.fileId}-${obj.kind}`)}
+            <section class="card">
+              <header class="ch">
+                <span class="badge k-{obj.kind}">{kindLabel(obj.kind)}</span>
+                <strong class="opath">{obj.objectPath}</strong>
+                <span class="comp">› {obj.component}</span>
+                <span class="fid mono">&amp;{obj.fileId}</span>
+              </header>
+              {#if obj.properties.length > 0}
+                <table class="ptbl">
+                  <tbody>
+                    {#each obj.properties as prop (prop.property)}
+                      <tr>
+                        <td class="pname mono">{prop.property}</td>
+                        <td class="pval old mono" title={prop.before ?? "∅"}>{prop.beforeDisplay ?? prop.before ?? "∅"}</td>
+                        <td class="arr">→</td>
+                        <td class="pval new mono" title={prop.after ?? "∅"}>{prop.afterDisplay ?? prop.after ?? "∅"}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            </section>
+          {/each}
+        {/if}
       {/each}
     </div>
   {/if}

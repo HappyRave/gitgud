@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { UnityYamlDiff } from "$lib/api";
 import UnityDiffView from "./UnityDiffView.svelte";
 
@@ -51,7 +51,9 @@ describe("UnityDiffView", () => {
     expect(screen.getByText("{x: 2, y: 0, z: 0}")).toBeInTheDocument();
 
     await fireEvent.input(screen.getByLabelText("Filter objects or properties"), { target: { value: "thrust" } });
+    // Applied once typing settles.
+    expect(screen.getByText("Ship / Hull")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByText("Ship / Hull")).toBeNull());
     expect(screen.getByText("Ship / Engine")).toBeInTheDocument();
-    expect(screen.queryByText("Ship / Hull")).toBeNull();
   });
 });

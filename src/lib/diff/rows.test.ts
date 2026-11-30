@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Hunk } from "$lib/api";
-import { blockOfHunk, blocks, diffRows } from "./rows";
+import { blocks } from "$lib/drawnBlocks.svelte";
+import { blockOfHunk, diffRows } from "./rows";
 
 const HUNK: Hunk = {
   oldStart: 1,

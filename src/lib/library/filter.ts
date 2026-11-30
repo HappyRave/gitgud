@@ -1,4 +1,5 @@
 import type { LibraryFolder, LibraryRepo, RepoSummary } from "$lib/api";
+import { pushTo } from "$lib/map";
 
 export type SmartFilter = "all" | "recent" | "pinned" | "uncommitted" | "notPushed" | "locks" | "unity" | "missing";
 
@@ -27,22 +28,35 @@ export function pathKey(path: string): string {
 }
 
 export function folderPathLabel(folders: LibraryFolder[], folderId: string | null): string {
-  if (!folderId) {
-    return "Ungrouped";
-  }
+  return folderLabels(folders)(folderId);
+}
+
+/** `folderPathLabel` for many lookups: the folder index is built once and every label kept. */
+export function folderLabels(folders: LibraryFolder[]): (folderId: string | null) => string {
   const byId = new Map(folders.map((f) => [f.id, f]));
-  const parts: string[] = [];
-  let cur: string | null = folderId;
-  let guard = 0;
-  while (cur && guard++ <= folders.length) {
-    const f = byId.get(cur);
-    if (!f) {
-      break;
+  const labels = new Map<string, string>();
+  return (folderId) => {
+    if (!folderId) {
+      return "Ungrouped";
     }
-    parts.unshift(f.name);
-    cur = f.parentId;
-  }
-  return parts.join(" / ") || "Ungrouped";
+    let label = labels.get(folderId);
+    if (label === undefined) {
+      const parts: string[] = [];
+      let cur: string | null = folderId;
+      let guard = 0;
+      while (cur && guard++ <= folders.length) {
+        const f = byId.get(cur);
+        if (!f) {
+          break;
+        }
+        parts.unshift(f.name);
+        cur = f.parentId;
+      }
+      label = parts.join(" / ") || "Ungrouped";
+      labels.set(folderId, label);
+    }
+    return label;
+  };
 }
 
 /** Recursively lists visible folder tree nodes with direct and descendant repo counts. */
@@ -176,22 +190,13 @@ function matchesSmartFilter(r: LibraryRepo, filter: SmartFilter): boolean {
   }
 }
 
-export function matchesQuery(r: LibraryRepo, folders: LibraryFolder[], query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) {
+/** Whether `r` holds every one of `parts` (lowercase words) in its name, path, folder, branch or host. */
+function matchesQuery(r: LibraryRepo, folderLabel: string, parts: string[]): boolean {
+  if (parts.length === 0) {
     return true;
   }
-  const folder = folderPathLabel(folders, r.folderId).toLowerCase();
-  const haystack = [
-    r.name,
-    r.path,
-    folder,
-    r.cached?.branch ?? "",
-    r.cached?.host ?? "",
-  ]
-    .join("\0")
-    .toLowerCase();
-  return q.split(/\s+/).every((part) => haystack.includes(part));
+  const haystack = [r.name, r.path, folderLabel, r.cached?.branch ?? "", r.cached?.host ?? ""].join("\0").toLowerCase();
+  return parts.every((part) => haystack.includes(part));
 }
 
 export function filterAndGroupRepos(
@@ -204,6 +209,8 @@ export function filterAndGroupRepos(
 ): { flat: LibraryRepo[]; groups: LibraryGroup[] } {
   const folderSet = selection.kind === "folder" ? descendantFolderIds(folders, selection.folderId) : null;
   const smartFilter = selection.kind === "smart" ? selection.filter : null;
+  const labelOf = folderLabels(folders);
+  const parts = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
   const filtered = repos.filter((r) => {
     if (folderSet) {
@@ -213,7 +220,7 @@ export function filterAndGroupRepos(
     } else if (smartFilter && !matchesSmartFilter(r, smartFilter)) {
       return false;
     }
-    return matchesQuery(r, folders, query);
+    return matchesQuery(r, labelOf(r.folderId), parts);
   });
 
   if (selection.kind === "smart" && selection.filter === "recent") {
@@ -226,10 +233,7 @@ export function filterAndGroupRepos(
 
   const grouped = new Map<string, LibraryRepo[]>();
   for (const r of filtered) {
-    const key = r.folderId ?? "__root__";
-    const list = grouped.get(key) ?? [];
-    list.push(r);
-    grouped.set(key, list);
+    pushTo(grouped, r.folderId ?? "__root__", r);
   }
 
   const groups: LibraryGroup[] = [];
@@ -243,7 +247,7 @@ export function filterAndGroupRepos(
     const shown = expanded || sorted.length <= groupLimit ? sorted : sorted.slice(0, groupLimit);
     groups.push({
       id: key,
-      label: folderPathLabel(folders, folderId),
+      label: labelOf(folderId),
       folderId,
       repos: shown,
       hiddenCount: sorted.length - shown.length,

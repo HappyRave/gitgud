@@ -26,6 +26,7 @@
     startClip = null,
     merged = false,
     sources = null,
+    variant = "",
   }: {
     repoId: number;
     path: string;
@@ -44,6 +45,8 @@
     merged?: boolean;
     /** One model tinted by merge source in the Changes shading, by name path (R9's result). */
     sources?: Map<string, MergeSource> | null;
+    /** Anything else the models depend on (the material ball's shape): a change reloads them in the same stage. */
+    variant?: string;
   } = $props();
 
   let canvas = $state<HTMLCanvasElement>();
@@ -144,8 +147,9 @@
     if (!stage) {
       return;
     }
+    const growing = !!(b?.load || a.load);
     stage.setSources(untrack(() => sources));
-    stage.setModels(b?.model ?? null, a.model);
+    stage.setModels(b?.model ?? null, a.model, growing);
     single = stage.single;
     // A scene shows at once and fills in; what depends on all of it waits until then.
     changes = [];
@@ -156,7 +160,6 @@
     clips = [];
     clip = null;
     loading = false;
-    const growing = !!(b?.load || a.load);
     filling = growing;
     sync();
     try {
@@ -210,7 +213,7 @@
     loading = false;
   }
 
-  const inputs = $derived(JSON.stringify([repoId, path, before, after, bust]));
+  const inputs = $derived(JSON.stringify([repoId, path, before, after, bust, variant]));
 
   function reload() {
     loading = true;

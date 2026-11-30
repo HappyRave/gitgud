@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { LibraryFolder, LibraryRepo } from "$lib/api";
-  import { folderPathLabel, pathKey, scoreRepoMatch } from "$lib/library/filter";
+  import { folderLabels, pathKey, scoreRepoMatch } from "$lib/library/filter";
 
   let {
     repos,
@@ -28,10 +28,13 @@
   let input = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLUListElement | null>(null);
 
+  /** Labels per folder, built once per library rather than per repo on each keystroke. */
+  const labelOf = $derived(folderLabels(folders));
+
   const matches = $derived.by(() => {
     const scored: { repo: LibraryRepo; folder: string; isOpen: boolean; score: number }[] = [];
     for (const r of repos) {
-      const folder = folderPathLabel(folders, r.folderId);
+      const folder = labelOf(r.folderId);
       const isOpen = openPaths.has(pathKey(r.path));
       const score = scoreRepoMatch(r, folder, query, isOpen);
       if (score !== null) {

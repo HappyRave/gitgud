@@ -17,9 +17,8 @@
   } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import { allFolders, buildTree, fileSides, imageAt, kinds, pointLabel, treeRows } from "$lib/compare/tree";
-  import { blocks } from "$lib/diff/rows";
-  import { DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import { age } from "$lib/time";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
+  import { age, fullDate } from "$lib/time";
   import { launchItems } from "$lib/launch";
   import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -262,7 +261,7 @@
           {:else}
             <ul aria-label="Only in {side.tag}">
               {#each side.list.commits as c (c.id)}
-                <li title="{c.shortId} · {c.author} · {new Date(c.time * 1000).toLocaleString()}">
+                <li title="{c.shortId} · {c.author} · {fullDate(c.time)}">
                   <span class="ab {side.tag.toLowerCase()}">{side.tag}</span>
                   <span class="s">{c.subject}</span>
                   <span class="who">{age(c.time)}</span>

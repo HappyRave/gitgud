@@ -93,6 +93,10 @@
     }
   });
 
+  /** Bumped when the canvas is resized, which clears it and its transform: the draw follows it. */
+  let sized = $state(0);
+
+  // Only a new size reallocates the canvas, not every scroll event.
   $effect(() => {
     const ctx = canvas.getContext("2d");
     if (!ctx) {
@@ -102,6 +106,15 @@
     canvas.width = Math.round(graphWidth * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sized = untrack(() => sized) + 1;
+  });
+
+  $effect(() => {
+    void sized;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return;
+    }
     drawGraph(
       ctx,
       visible.map(({ index, row }) => ({

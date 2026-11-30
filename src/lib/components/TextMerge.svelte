@@ -42,6 +42,8 @@
   let body = $state<HTMLElement | null>(null);
 
   const conflicts = $derived(text ? conflictIndices(text.chunks) : []);
+  /** Each conflict chunk's place among the conflicts, by chunk index. */
+  const conflictPos = $derived(new Map(conflicts.map((chunk, pos) => [chunk, pos])));
   const picked = $derived(conflicts.filter((i) => picks.has(i)).length);
   const complete = $derived(!!text && picked === conflicts.length);
 
@@ -132,7 +134,7 @@
       return;
     }
     const lines = editing.value === "" ? [] : editing.value.split(/\r?\n/);
-    const pos = conflicts.indexOf(editing.chunk);
+    const pos = conflictPos.get(editing.chunk) ?? -1;
     editing = null;
     choose({ kind: "edited", lines }, pos);
   }
@@ -249,7 +251,7 @@
             </div>
           {/each}
         {:else}
-          {@const pos = conflicts.indexOf(i)}
+          {@const pos = conflictPos.get(i) ?? -1}
           {@const pick = picks.get(i)}
           <div class="cell side yours" class:cur={pos === current} class:dim={pick && pick.kind === "theirs"} data-conflict={pos}>
             <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onclick={() => choose({ kind: "yours" }, pos)}>→</button>
@@ -267,9 +269,10 @@
               ></textarea>
               <span class="ab">Ctrl+↵ done · Esc cancel</span>
             {:else if pick}
+              {@const result = pickLines(chunk, pick)}
               <div class="from {SOURCE[pick.kind]}">
-                {@render lines(pickLines(chunk, pick), starts[i])}
-                {#if pickLines(chunk, pick).length === 0}<div class="gone">no lines</div>{/if}
+                {@render lines(result, starts[i])}
+                {#if result.length === 0}<div class="gone">no lines</div>{/if}
               </div>
             {:else}
               <div class="pending">

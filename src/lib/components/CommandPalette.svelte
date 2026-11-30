@@ -75,6 +75,8 @@
     onclose: () => void;
   } = $props();
 
+  /** Branches listed at most: type to narrow the rest. */
+  const BRANCH_CAP = 50;
   let query = $state("");
   let branchOp = $state<{ op: BranchOp; title: string } | null>(null);
   let activeIdx = $state(0);
@@ -191,7 +193,8 @@
       branchOp.op === "delete" || branchOp.op === "merge"
         ? repo.branches.filter((b) => !b.current)
         : repo.branches;
-    return candidates.filter((b) => fuzzyMatch(b.name, query) !== null);
+    // Capped: a repo with thousands of branches would draw them all on each keystroke.
+    return candidates.filter((b) => fuzzyMatch(b.name, query) !== null).slice(0, BRANCH_CAP);
   });
 
   const itemCount = $derived(branchOp ? filteredBranches.length : filteredCommands.length);

@@ -227,7 +227,10 @@ replaying at most 255 rows (spike 4.3).
   version; `CompareModes.svelte` is the Side by side / Swipe / Onion pill and `swipeDrag`
   (`$lib/viewers/compare.ts`) the swipe handle's drag; `SideError.svelte` shows a version that
   can't load in its own slot ("HEAD can't load: …", with Fetch for a missing LFS object), so a
-  failed older version never reads as a new file. `VersionPair` (`$lib/viewers/sides.svelte.ts`)
+  failed older version never reads as a new file. The image diff's heatmap is read and painted
+  in a worker (`$lib/viewers/heatmap.worker.ts` via `HeatmapWorker`; `paintHeatmap` is the pure
+  loop), each pair read once, the result shown with a `bitmaprenderer` canvas; the worker ends
+  when Diff mode does. `VersionPair` (`$lib/viewers/sides.svelte.ts`)
   opens a viewer's two versions (audio, video, PDF): a new version or the viewer's end aborts the
   fetches under way and releases what was opened; `versionKey` names the versions for every
   viewer's load effect. A 3D load passes an `AbortSignal` into `buildPrefab`, so an abandoned scene
@@ -416,7 +419,9 @@ replaying at most 255 rows (spike 4.3).
   once (`InlineSource`) and keeps both sides of a compare. Every `model_info` carries a
   content `key` (blob id, or a work-tree file's size + time), and `$lib/model/cache.ts` / `shared.ts`
   share loaded model files and Unity materials by it across viewers (both compare sides, reopenings),
-  marked `userData.shared` so `ModelStage.release` leaves them; 768 MB budget, LRU. `cache_stats` /
+  marked `userData.shared` so `ModelStage.release` leaves them; 768 MB budget, LRU, trimmed 250 ms
+  after additions settle (`TRIM_DELAY`), not once per mesh. A growing scene is compared once
+  complete (`setModels(.., growing)`), geometry keys cached per geometry. `cache_stats` /
   `clear_unity_caches` feed the Caches section with the commit graph and LFS objects. Dev builds
   optimize dependencies (`[profile.dev.package."*"]`).
 - **Diffs** (`diff.rs`, `$lib/diff/*`) are gix histogram + slider heuristics, 3 lines of context, against

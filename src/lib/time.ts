@@ -17,6 +17,13 @@ export function age(seconds: number, now = Date.now() / 1000): string {
   return d.getFullYear() === new Date(now * 1000).getFullYear() ? day : `${day} ${d.getFullYear()}`;
 }
 
+const shortDates = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "2-digit" });
+
+/** A short local date ("Oct 23, 24"), "" for none; one formatter for every row. */
+export function shortDate(seconds: number): string {
+  return seconds ? shortDates.format(seconds * 1000) : "";
+}
+
 /** Local "HH:MM". */
 export function clock(seconds: number): string {
   const d = new Date(seconds * 1000);

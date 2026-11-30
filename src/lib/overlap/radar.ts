@@ -9,11 +9,13 @@ export const RISK_LABEL: Record<Risk, string> = {
 
 /** The overlap entry for a working-copy row: the file itself, or the asset a `.meta` belongs to. */
 export function overlapFor(overlap: Overlap | null, path: string): OverlapFile | null {
-  if (!overlap) {
-    return null;
-  }
-  const asset = path.endsWith(".meta") ? path.slice(0, -5) : path;
-  return overlap.files.find((f) => f.path === asset) ?? null;
+  return overlapLookup(overlap)(path);
+}
+
+/** `overlapFor` for every row of a list: the radar's files indexed once by path. */
+export function overlapLookup(overlap: Overlap | null): (path: string) => OverlapFile | null {
+  const byPath = new Map(overlap?.files.map((f) => [f.path, f]));
+  return (path) => byPath.get(path.endsWith(".meta") ? path.slice(0, -5) : path) ?? null;
 }
 
 /** "JG" for "Jean Guy", "MD" for "MD", "M" for "max". */

@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelInfo, ModelMaterial } from "$lib/api";
-import { ModelCache } from "./cache";
+import { ModelCache, TRIM_DELAY } from "./cache";
 import { loadShared, materialKey } from "./shared";
 import type { LoadedModel } from "./load";
 
@@ -59,10 +59,22 @@ describe("ModelCache", () => {
     await cache.model("kept", async () => model(100));
     const dispose = vi.spyOn(meshOf(old).geometry, "dispose");
     await cache.model("new", async () => model(100));
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
     expect(dispose).toHaveBeenCalled();
     expect(cache.stats().models).toBe(2);
     expect(await cache.model("kept", async () => model(1))).toBe(kept);
+  });
+
+  it("counts its memory once for a burst of additions, not once per addition", async () => {
+    const cache = new ModelCache();
+    const stats = vi.spyOn(cache, "stats");
+    await Promise.all(Array.from({ length: 50 }, (_, i) => cache.model(`k${i}`, async () => model(10))));
+    for (let i = 0; i < 50; i++) {
+      cache.material(`m${i}`, () => new MeshStandardMaterial());
+    }
+    expect(stats).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    expect(stats).toHaveBeenCalledTimes(1);
   });
 
   it("shares materials by key and frees everything on clear", async () => {

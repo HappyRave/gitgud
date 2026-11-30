@@ -14,6 +14,7 @@
     type WorktreeInfo,
   } from "$lib/api";
   import { aheadBehind, branchTree, visibleRows } from "$lib/sidebar/tree";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import LockIcon from "./LockIcon.svelte";
 
@@ -121,6 +122,21 @@
   let stashList = $state<StashEntry[]>([]);
   const collapsed = new SvelteSet<string>();
   const openRemotes = new SvelteSet<string>();
+  /** The remotes and their open branch lists as rows, drawn as they near the view: an open remote can hold thousands. */
+  const remoteRows = $derived(
+    (data?.remotes ?? []).flatMap((r) => [
+      { kind: "remote" as const, remote: r.name },
+      ...(openRemotes.has(r.name) ? r.branches.map((name) => ({ kind: "branch" as const, remote: r.name, name })) : []),
+    ]),
+  );
+  const remoteBlocks = $derived(blocks(remoteRows, 200));
+  const remotesShown = new DrawnBlocks();
+  let sideEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (sideEl) {
+      return remotesShown.watch(sideEl);
+    }
+  });
 
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const current = $derived(data?.local.find((b) => b.current)?.name ?? null);
@@ -306,7 +322,7 @@
   }
 </script>
 
-<nav class="side" aria-label="Sidebar">
+<nav class="side" aria-label="Sidebar" bind:this={sideEl}>
   {#if error}
     <p role="alert">{error}</p>
   {/if}
@@ -451,19 +467,24 @@
   <section aria-label="Remotes">
     <h3>Remotes</h3>
     <ul>
-      {#each data?.remotes ?? [] as remote (remote.name)}
-        <li>
-          <button class="it" aria-expanded={openRemotes.has(remote.name)} onclick={() => toggle(openRemotes, remote.name)}>
-            <span class="ic">{openRemotes.has(remote.name) ? "▾" : "▸"}</span>{remote.name}
-          </button>
-        </li>
-        {#if openRemotes.has(remote.name)}
-          {#each remote.branches as name (name)}
-            <li style:--depth={1}>
-              <button class="it leaf" title="Right-click for actions" oncontextmenu={(e) => openRemoteMenu(e, name, remote.name)}>
-                <span class="ic"></span>{name.slice(remote.name.length + 1)}
-              </button>
-            </li>
+      {#each remoteBlocks as block, b (b)}
+        {#if !remotesShown.drawn.has(b)}
+          <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:remotesShown.spacer={b}></li>
+        {:else}
+          {#each block as row (row.kind === "remote" ? `remote ${row.remote}` : row.name)}
+            {#if row.kind === "remote"}
+              <li>
+                <button class="it" aria-expanded={openRemotes.has(row.remote)} onclick={() => toggle(openRemotes, row.remote)}>
+                  <span class="ic">{openRemotes.has(row.remote) ? "▾" : "▸"}</span>{row.remote}
+                </button>
+              </li>
+            {:else}
+              <li style:--depth={1}>
+                <button class="it leaf" title="Right-click for actions" oncontextmenu={(e) => openRemoteMenu(e, row.name, row.remote)}>
+                  <span class="ic"></span>{row.name.slice(row.remote.length + 1)}
+                </button>
+              </li>
+            {/if}
           {/each}
         {/if}
       {/each}

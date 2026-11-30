@@ -17,21 +17,32 @@ const norm = (s: string) => s.replace(/\s+/g, " ").trim();
  * the rest are added or removed. Pages without text never anchor.
  */
 export function matchPages(before: string[], after: string[]): PageMatch[] {
-  const b = before.map(norm);
-  const a = after.map(norm);
+  // Texts as numbers (0: no text): the n × m comparisons below then cost nothing per page length.
+  const ids = new Map<string, number>([["", 0]]);
+  const intern = (s: string) => {
+    const t = norm(s);
+    let id = ids.get(t);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(t, id);
+    }
+    return id;
+  };
+  const b = before.map(intern);
+  const a = after.map(intern);
   const n = b.length;
   const m = a.length;
   const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      lcs[i][j] = b[i] !== "" && b[i] === a[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      lcs[i][j] = b[i] !== 0 && b[i] === a[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
     }
   }
   const out: PageMatch[] = [];
   const gap = (bs: number[], as: number[]) => {
     const k = Math.min(bs.length, as.length);
     for (let x = 0; x < k; x++) {
-      out.push({ before: bs[x], after: as[x], state: "changed", noText: b[bs[x]] === "" && a[as[x]] === "" });
+      out.push({ before: bs[x], after: as[x], state: "changed", noText: b[bs[x]] === 0 && a[as[x]] === 0 });
     }
     for (const i of bs.slice(k)) {
       out.push({ before: i, after: null, state: "removed", noText: false });
@@ -45,7 +56,7 @@ export function matchPages(before: string[], after: string[]): PageMatch[] {
   let bs: number[] = [];
   let as: number[] = [];
   while (i < n || j < m) {
-    if (i < n && j < m && b[i] !== "" && b[i] === a[j] && lcs[i][j] === lcs[i + 1][j + 1] + 1) {
+    if (i < n && j < m && b[i] !== 0 && b[i] === a[j] && lcs[i][j] === lcs[i + 1][j + 1] + 1) {
       gap(bs, as);
       bs = [];
       as = [];

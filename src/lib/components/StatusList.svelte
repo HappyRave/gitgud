@@ -2,7 +2,7 @@
   import type { Change, Entry, Head, LfsLock, MetaIssue, Overlap, Side, Status } from "$lib/api";
   import { launchItems } from "$lib/launch";
   import { lfsMatcher } from "$lib/unity";
-  import { overlapFor } from "$lib/overlap/radar";
+  import { overlapLookup } from "$lib/overlap/radar";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import { fileKey, fileOrder, selectedPathsForSide } from "$lib/working";
   import LockIcon from "./LockIcon.svelte";
@@ -114,11 +114,13 @@
     return selected?.path === path && selected.side === side;
   }
 
+  const overlapOf = $derived(overlapLookup(overlap));
+  const order = $derived(fileOrder(status));
+
   const multiSide = $derived.by<Side | null>(() => {
     if (!selectedKeys || selectedKeys.size < 2) {
       return null;
     }
-    const order = fileOrder(status);
     if (selectedPathsForSide(order, selectedKeys, "unstaged").length > 1) {
       return "unstaged";
     }
@@ -128,7 +130,7 @@
     return null;
   });
 
-  const multiPaths = $derived(multiSide && selectedKeys ? selectedPathsForSide(fileOrder(status), selectedKeys, multiSide) : []);
+  const multiPaths = $derived(multiSide && selectedKeys ? selectedPathsForSide(order, selectedKeys, multiSide) : []);
 
   function batchFor(path: string, side: Side | null): string[] {
     if (side && multiSide === side && multiPaths.length > 1 && selectedKeys?.has(fileKey(path, side))) {
@@ -263,7 +265,7 @@
         {@const lock = lockByPath.get(entry.path)}
         {@const lfs = isLfsPath(entry.path)}
         {@const rowSelected = isRowSelected(entry.path, group.side)}
-        {@const theirs = overlapFor(overlap, entry.path)}
+        {@const theirs = overlapOf(entry.path)}
         <li class:selected={rowSelected} class:overlap-bad={theirs?.risk === "wontMerge"} oncontextmenu={(e) => openFileMenu(e, entry)}>
           <span class="badge l-{letter === '?' ? 'q' : letter === '!' ? 'x' : letter}">{letter}</span>
           {#if group.side && onselectfile}

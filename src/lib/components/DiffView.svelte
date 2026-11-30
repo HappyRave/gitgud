@@ -3,8 +3,8 @@
   import { hunkHeader, type BinarySide, type DiffLine, type FileDiff, type Hunk, type LineSelect } from "$lib/api";
   import { detectLanguage, highlightLine, mergeInline, type StyledSegment } from "$lib/diff/highlight";
   import { pairHunkLines, type InlineSpan } from "$lib/diff/intraline";
-  import { blockOfHunk, blocks, diffRows } from "$lib/diff/rows";
-  import { DrawnBlocks } from "$lib/drawnBlocks.svelte";
+  import { blockOfHunk, diffRows } from "$lib/diff/rows";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import ImageDiff, { type ImageSide } from "./ImageDiff.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
 

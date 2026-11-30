@@ -23,15 +23,6 @@ export function diffRows(hunks: Hunk[], split: boolean): DiffRow[] {
   return rows;
 }
 
-/** `rows` cut into blocks of at most `size`, drawn (or left as a spacer) together. */
-export function blocks<T>(rows: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < rows.length; i += size) {
-    out.push(rows.slice(i, i + size));
-  }
-  return out;
-}
-
 /** The block holding hunk `h`'s header row. */
 export function blockOfHunk(rows: DiffRow[], h: number, size: number): number {
   const at = rows.findIndex((r) => r.kind === "hunk" && r.hunk === h);

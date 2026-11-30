@@ -3,6 +3,8 @@ import type { LoadedModel } from "./load";
 
 /** Roughly how much loaded model data the viewer keeps before dropping the least recently used. */
 export const MODEL_CACHE_BUDGET = 768 * 1024 * 1024;
+/** How long after the last addition the cache is trimmed to its budget, in ms. */
+export const TRIM_DELAY = 250;
 
 interface Entry<T> {
   value: T;
@@ -131,7 +133,7 @@ export class ModelCache {
         markShared(geometries, materials);
         const geometry = geometries.reduce((n, g) => n + geometryBytes(g), 0);
         this.loaded.set(key, { geometries, materials, textures: materials.flatMap(texturesOf), geometry });
-        this.trim();
+        this.scheduleTrim();
       },
       () => {
         if (this.models.get(key) === entry) {
@@ -154,8 +156,21 @@ export class ModelCache {
     const m = make();
     markShared([], [m]);
     this.materials.set(key, { value: m, used: ++this.clock, textures: texturesOf(m) });
-    this.trim();
+    this.scheduleTrim();
     return m;
+  }
+
+  private trimTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Trims once things settle: counting the memory walks every entry, and a scene adds
+   * thousands of meshes and materials one by one.
+   */
+  private scheduleTrim() {
+    this.trimTimer ??= setTimeout(() => {
+      this.trimTimer = null;
+      this.trim();
+    }, TRIM_DELAY);
   }
 
   stats(): ModelCacheStats {

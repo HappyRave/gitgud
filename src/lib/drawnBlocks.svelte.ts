@@ -1,3 +1,12 @@
+/** `rows` cut into blocks of at most `size`, drawn (or left as a spacer) together. */
+export function blocks<T>(rows: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) {
+    out.push(rows.slice(i, i + size));
+  }
+  return out;
+}
+
 /**
  * Which blocks of a long list are drawn: the first two at once, the others once their spacer
  * comes within a screen or so of the scrolled view, then kept. A list of tens of thousands of

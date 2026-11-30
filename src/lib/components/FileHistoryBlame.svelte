@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { blameFile, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
+  import { shortDate } from "$lib/time";
 
   let {
     repoId,
@@ -26,8 +29,22 @@
   };
 
   let mode = $state<"history" | "blame">("history");
-  let history = $state<FileCommit[] | null>(null);
-  let blame = $state<BlameLine[] | null>(null);
+  let history = $state.raw<FileCommit[] | null>(null);
+  let blame = $state.raw<BlameLine[] | null>(null);
+  /** Blame rows drawn as they near the view: a long file has tens of thousands. */
+  const BLOCK = 200;
+  const blameBlocks = $derived(blame ? blocks(blame, BLOCK) : []);
+  const linesShown = new DrawnBlocks();
+  let blameEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void blame;
+    untrack(() => linesShown.reset());
+  });
+  $effect(() => {
+    if (blameEl) {
+      return linesShown.watch(blameEl);
+    }
+  });
   let error = $state<string | null>(null);
 
   $effect(() => {
@@ -76,13 +93,6 @@
       stale = true;
     };
   });
-
-  function shortDate(secs: number): string {
-    if (!secs) {
-      return "";
-    }
-    return new Date(secs * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
-  }
 
   function laneVar(commit: string): string {
     let sum = 0;
@@ -143,31 +153,41 @@
   {:else if blame.length === 0}
     <p class="note">No blame annotations available.</p>
   {:else}
-    <div class="scroll">
+    {@const lines = blame}
+    <div class="scroll" bind:this={blameEl}>
       <table class="btbl" aria-label="Blame lines">
-        <tbody>
-          {#each blame as line, i (line.lineNo)}
-            {@const same = i > 0 && blame[i - 1].commit === line.commit}
-            <tr class:block={!same}>
-              <td class="gutter" style:--stripe={laneVar(line.commit)}>
-                {#if !same}
-                  <button
-                    type="button"
-                    class="bare cbtn"
-                    title="{line.shortCommit} · {line.author} · {line.summary}"
-                    onclick={() => onselectcommit?.(line.commit)}
-                  >
-                    <span class="sha mono">{line.shortCommit}</span>
-                    <span class="au">{line.author}</span>
-                    <span class="dt">{shortDate(line.time)}</span>
-                  </button>
-                {/if}
-              </td>
-              <td class="ln mono">{line.lineNo}</td>
-              <td class="code mono">{line.text}</td>
-            </tr>
-          {/each}
-        </tbody>
+        {#each blameBlocks as block, b (b)}
+          {#if linesShown.drawn.has(b)}
+            <tbody>
+              {#each block as line, j (line.lineNo)}
+                {@const i = b * BLOCK + j}
+                {@const same = i > 0 && lines[i - 1].commit === line.commit}
+                <tr class:block={!same}>
+                  <td class="gutter" style:--stripe={laneVar(line.commit)}>
+                    {#if !same}
+                      <button
+                        type="button"
+                        class="bare cbtn"
+                        title="{line.shortCommit} · {line.author} · {line.summary}"
+                        onclick={() => onselectcommit?.(line.commit)}
+                      >
+                        <span class="sha mono">{line.shortCommit}</span>
+                        <span class="au">{line.author}</span>
+                        <span class="dt">{shortDate(line.time)}</span>
+                      </button>
+                    {/if}
+                  </td>
+                  <td class="ln mono">{line.lineNo}</td>
+                  <td class="code mono">{line.text}</td>
+                </tr>
+              {/each}
+            </tbody>
+          {:else}
+            <tbody use:linesShown.spacer={b}>
+              <tr><td colspan="3" style:height="{block.length * 18}px"></td></tr>
+            </tbody>
+          {/if}
+        {/each}
       </table>
     </div>
   {/if}

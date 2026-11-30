@@ -2,6 +2,23 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ImageDiff from "./ImageDiff.svelte";
 
+// The heatmap's worker, as the image diff drives it.
+const heatmap = vi.hoisted(() => ({ pairs: 0, paints: [] as [string, number][], stopped: 0 }));
+vi.mock("$lib/viewers/heatmapWorker", () => ({
+  HeatmapWorker: class {
+    setPair() {
+      heatmap.pairs++;
+    }
+    async paint(channel: string, gain: number) {
+      heatmap.paints.push([channel, gain]);
+      return { bitmap: { close() {} }, changed: 2, maxDelta: 40 };
+    }
+    stop() {
+      heatmap.stopped++;
+    }
+  },
+}));
+
 const BEFORE = { label: "HEAD", url: "http://gitgud.localhost/image?at=head" };
 const AFTER = { label: "On disk", url: "http://gitgud.localhost/image?at=worktree" };
 
@@ -78,29 +95,34 @@ describe("ImageDiff", () => {
     expect(screen.getByRole("radiogroup", { name: "Diff gain" })).toBeInTheDocument();
   });
 
-  it("reads the pixels once per image pair, not on every channel or gain change", async () => {
-    let reads = 0;
-    const ctx = {
-      drawImage: () => {},
-      getImageData: (_x: number, _y: number, w: number, h: number) => {
-        reads++;
-        return { data: new Uint8ClampedArray(w * h * 4) };
-      },
-      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-      putImageData: () => {},
-    };
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as unknown as ReturnType<HTMLCanvasElement["getContext"]>);
+  it("hands the worker each image pair once, and paints again on each channel or gain change", async () => {
+    Object.assign(heatmap, { pairs: 0, paints: [], stopped: 0 });
+    const shown = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      transferFromImageBitmap: shown,
+    } as unknown as ReturnType<HTMLCanvasElement["getContext"]>);
     render(ImageDiff, { before: BEFORE, after: AFTER });
     await load(screen.getByAltText("HEAD"), 8, 8);
     await load(screen.getByAltText("On disk"), 8, 8);
 
     await fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
-    expect(reads).toBe(2);
     await fireEvent.click(screen.getByRole("radio", { name: "R" }));
     await fireEvent.click(screen.getAllByRole("radio", { name: /×/ }).at(-1)!);
-    expect(reads).toBe(2);
+    await vi.waitFor(() => expect(shown).toHaveBeenCalledTimes(3));
+    expect(heatmap.pairs).toBe(1);
+    expect(heatmap.paints).toEqual([
+      ["rgba", 4],
+      ["r", 4],
+      ["r", 16],
+    ]);
+    expect(screen.getByText(/3\.13%/)).toBeInTheDocument();
+
     // The heatmap is per channel already: the channel filter must not tint it a second time.
     expect(screen.getByLabelText("Pixel difference heatmap").getAttribute("style") ?? "").not.toContain("filter");
+
+    // Leaving Diff ends the worker and the pixels it holds.
+    await fireEvent.click(screen.getByRole("radio", { name: "Side by side" }));
+    expect(heatmap.stopped).toBe(1);
     vi.restoreAllMocks();
   });
 
