@@ -24,4 +24,27 @@ describe("blockBrowserMenu", () => {
       window.removeEventListener("contextmenu", blockBrowserMenu);
     }
   });
+
+  it("hands back the selected text unless another menu took the click", () => {
+    document.body.innerHTML = `<p id="msg">Fix the SSH key</p><input id="field" value="typed" />`;
+    const msg = document.getElementById("msg")!;
+    const at = (el: Element) => {
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "target", { value: el });
+      return event;
+    };
+    expect(blockBrowserMenu(at(msg))).toBeNull();
+
+    getSelection()!.selectAllChildren(msg);
+    const plain = at(msg);
+    expect(blockBrowserMenu(plain)).toBe("Fix the SSH key");
+    expect(plain.defaultPrevented).toBe(true);
+
+    const taken = at(msg);
+    taken.preventDefault();
+    expect(blockBrowserMenu(taken)).toBeNull();
+
+    expect(blockBrowserMenu(at(document.getElementById("field")!))).toBeNull();
+    getSelection()!.removeAllRanges();
+  });
 });

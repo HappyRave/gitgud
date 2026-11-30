@@ -551,6 +551,58 @@ export function installMock(scenario: string) {
       elapsedMs: 412,
       message: null,
     }),
+    remote_list: () => [
+      {
+        name: "origin",
+        url: "https://github.com/j2studio/boat.git",
+        pushUrl: null,
+        transport: "https",
+        swapped: "git@github.com:j2studio/boat.git",
+      },
+    ],
+    remote_set_url: ({ name, url }) => [{ name, url, pushUrl: null, transport: url.includes("://") ? "https" : "ssh", swapped: null }],
+    remote_add: ({ name, url }) => [{ name, url, pushUrl: null, transport: "ssh", swapped: null }],
+    remote_rename: ({ to }) => [{ name: to, url: "git@github.com:j2studio/boat.git", pushUrl: null, transport: "ssh", swapped: null }],
+    remote_remove: () => [],
+    ssh_overview: () => ({
+      client: "C:/Program Files/Git/usr/bin/ssh.exe",
+      version: "OpenSSH_10.6p1, OpenSSL 3.5.9",
+      dir: "C:/Users/max/.ssh",
+      agent: false,
+      keys: ["bitbucket_work", "github_2024"].map((name) => ({
+        name,
+        path: `C:/Users/max/.ssh/${name}`,
+        kind: "ED25519",
+        bits: 256,
+        fingerprint: `SHA256:${name}`,
+        comment: "max@example.invalid",
+        passphrase: false,
+        loaded: false,
+        publicKey: `ssh-ed25519 AAAAC3Nza ${name}`,
+      })),
+      hosts: [
+        { target: { user: "git", host: "ssh.bitbucket.org", port: null }, remotes: ["origin"], keys: [], configured: false, known: true },
+        { target: { user: null, host: "github.com", port: null }, remotes: [], keys: ["github_2024"], configured: true, known: true },
+      ],
+    }),
+    ssh_test: ({ key }) =>
+      key === "bitbucket_work"
+        ? { ok: true, unknownHost: false, message: "authenticated via ssh key." }
+        : { ok: false, unknownHost: false, message: "git@ssh.bitbucket.org: Permission denied (publickey)." },
+    ssh_scan_host: ({ host }) => [{ line: `${host} ssh-ed25519 AAAA`, kind: "ED25519", fingerprint: "SHA256:mockhost" }],
+    ssh_trust_host: () => null,
+    ssh_use_key: () => null,
+    ssh_generate: ({ name, comment }) => ({
+      name,
+      path: `C:/Users/max/.ssh/${name}`,
+      kind: "ED25519",
+      bits: 256,
+      fingerprint: `SHA256:${name}`,
+      comment,
+      passphrase: false,
+      loaded: false,
+      publicKey: `ssh-ed25519 AAAAC3Nza ${comment}`,
+    }),
     app_stats: () => {
       mockTick += 1;
       const spike = mockTick % 25 > 18 ? 55 + ((mockTick * 37) % 40) : 0;

@@ -1,0 +1,204 @@
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::cli::GitCli;
+use crate::remote_url::{Transport, swap_protocol, transport};
+use crate::repo::Error;
+
+/// A remote as the repository's config sets it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteInfo {
+    pub name: String,
+    pub url: String,
+    /// `remote.<name>.pushurl`, when one is set.
+    pub push_url: Option<String>,
+    pub transport: Transport,
+    /// The URL over the other protocol (HTTPS ⇄ SSH), when gitgud can tell it.
+    pub swapped: Option<String>,
+}
+
+/// The repository's remotes, in config order.
+///
+/// # Errors
+/// [`Error::Command`] if `git config` fails.
+pub fn list(git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
+    let (code, out, err) = git.run_status(
+        root,
+        &[
+            "config",
+            "--null",
+            "--get-regexp",
+            r"^remote\..*\.(url|pushurl)$",
+        ],
+        None,
+    )?;
+    if code == 1 {
+        return Ok(Vec::new());
+    }
+    if code != 0 {
+        return Err(crate::cli::command_error(&["config", "--get-regexp"], err));
+    }
+    let mut remotes: Vec<RemoteInfo> = Vec::new();
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        let Some((key, value)) = entry.split_once('\n') else {
+            continue;
+        };
+        let Some((name, field)) = key.strip_prefix("remote.").and_then(|k| k.rsplit_once('.'))
+        else {
+            continue;
+        };
+        let at = match remotes.iter().position(|r| r.name == name) {
+            Some(at) => at,
+            None => {
+                remotes.push(RemoteInfo {
+                    name: name.to_owned(),
+                    url: String::new(),
+                    push_url: None,
+                    transport: Transport::Other,
+                    swapped: None,
+                });
+                remotes.len() - 1
+            }
+        };
+        let remote = &mut remotes[at];
+        if field.eq_ignore_ascii_case("url") {
+            remote.url = value.to_owned();
+            remote.transport = transport(value);
+            remote.swapped = swap_protocol(value);
+        } else {
+            remote.push_url = Some(value.to_owned());
+        }
+    }
+    Ok(remotes)
+}
+
+/// Sets remote `name`'s fetch URL, or its push URL with `push` (an empty one removes it).
+///
+/// # Errors
+/// [`Error::Refused`] for an empty fetch URL, else git's error.
+pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> Result<(), Error> {
+    let url = url.trim();
+    if push && url.is_empty() {
+        let key = format!("remote.{name}.pushurl");
+        let (code, _, err) = git.run_status(root, &["config", "--unset-all", &key], None)?;
+        return if code == 0 || code == 5 {
+            Ok(())
+        } else {
+            Err(crate::cli::command_error(
+                &["config", "--unset-all", &key],
+                err,
+            ))
+        };
+    }
+    if url.is_empty() {
+        return Err(Error::Refused("A remote needs a URL.".into()));
+    }
+    if push {
+        let key = format!("remote.{name}.pushurl");
+        git.run(root, &["config", &key, url], None).map(drop)
+    } else {
+        git.run(root, &["remote", "set-url", "--", name, url], None)
+            .map(drop)
+    }
+}
+
+/// Adds remote `name` at `url`, without fetching it.
+///
+/// # Errors
+/// [`Error::Refused`] for an empty name or URL, else git's error (a name already taken).
+pub fn add(git: &GitCli, root: &Path, name: &str, url: &str) -> Result<(), Error> {
+    let (name, url) = (name.trim(), url.trim());
+    if name.is_empty() || url.is_empty() {
+        return Err(Error::Refused("A remote needs a name and a URL.".into()));
+    }
+    git.run(root, &["remote", "add", "--", name, url], None)
+        .map(drop)
+}
+
+/// Renames remote `from` to `to`, with its remote-tracking branches and upstreams.
+///
+/// # Errors
+/// [`Error::Refused`] for an empty name, else git's error.
+pub fn rename(git: &GitCli, root: &Path, from: &str, to: &str) -> Result<(), Error> {
+    let to = to.trim();
+    if to.is_empty() {
+        return Err(Error::Refused("A remote needs a name.".into()));
+    }
+    git.run(root, &["remote", "rename", "--", from, to], None)
+        .map(drop)
+}
+
+/// Removes remote `name`, its remote-tracking branches and the upstreams pointing at it.
+///
+/// # Errors
+/// git's error.
+pub fn remove(git: &GitCli, root: &Path, name: &str) -> Result<(), Error> {
+    git.run(root, &["remote", "remove", "--", name], None)
+        .map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git;
+    use crate::testing::TestRepo;
+
+    #[test]
+    fn edits_remotes_like_the_cli() {
+        let repo = TestRepo::init();
+        let cli = GitCli::new(&git::locate().unwrap());
+        let root = repo.path();
+        assert!(list(&cli, root).unwrap().is_empty());
+
+        add(&cli, root, "origin", "https://github.com/Max/boat.git").unwrap();
+        add(
+            &cli,
+            root,
+            "team.mirror",
+            "git@bitbucket.org:studio/boat.git",
+        )
+        .unwrap();
+        let remotes = list(&cli, root).unwrap();
+        assert_eq!(remotes.len(), 2);
+        assert_eq!(remotes[0].transport, Transport::Https);
+        assert_eq!(
+            remotes[0].swapped.as_deref(),
+            Some("git@github.com:Max/boat.git")
+        );
+        assert_eq!(remotes[1].name, "team.mirror", "a dot in the name survives");
+        assert_eq!(remotes[1].transport, Transport::Ssh);
+
+        set_url(&cli, root, "origin", "git@github.com:Max/boat.git", false).unwrap();
+        set_url(&cli, root, "origin", "git@github.com:Max/push.git", true).unwrap();
+        let origin = &list(&cli, root).unwrap()[0];
+        assert_eq!(origin.url, "git@github.com:Max/boat.git");
+        assert_eq!(
+            origin.push_url.as_deref(),
+            Some("git@github.com:Max/push.git")
+        );
+        assert_eq!(
+            repo.git(&["remote", "get-url", "--push", "origin"]).trim(),
+            "git@github.com:Max/push.git"
+        );
+        set_url(&cli, root, "origin", "", true).unwrap();
+        set_url(&cli, root, "origin", "", true).unwrap();
+        assert_eq!(list(&cli, root).unwrap()[0].push_url, None);
+        assert!(matches!(
+            set_url(&cli, root, "origin", " ", false),
+            Err(Error::Refused(_))
+        ));
+
+        rename(&cli, root, "team.mirror", "mirror").unwrap();
+        assert!(add(&cli, root, "mirror", "x").is_err(), "taken");
+        remove(&cli, root, "origin").unwrap();
+        let names: Vec<_> = list(&cli, root)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(names, ["mirror"]);
+        assert!(remove(&cli, root, "origin").is_err());
+    }
+}

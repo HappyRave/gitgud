@@ -74,6 +74,63 @@ export interface RemoteCheck {
   message: string | null;
 }
 
+export interface RemoteInfo {
+  name: string;
+  url: string;
+  pushUrl: string | null;
+  transport: "https" | "ssh" | "other";
+  /** The URL over the other protocol (HTTPS ⇄ SSH), when it can be told. */
+  swapped: string | null;
+}
+
+export interface SshTarget {
+  user: string | null;
+  host: string;
+  port: number | null;
+}
+
+export interface SshKey {
+  name: string;
+  path: string;
+  kind: string;
+  bits: number;
+  fingerprint: string;
+  comment: string;
+  passphrase: boolean;
+  loaded: boolean;
+  publicKey: string;
+}
+
+export interface SshHost {
+  target: SshTarget;
+  remotes: string[];
+  /** Names of the keys ssh offers this host, in order. */
+  keys: string[];
+  configured: boolean;
+  known: boolean;
+}
+
+export interface SshOverview {
+  client: string;
+  version: string;
+  dir: string;
+  agent: boolean;
+  keys: SshKey[];
+  hosts: SshHost[];
+}
+
+export interface SshTest {
+  ok: boolean;
+  unknownHost: boolean;
+  message: string;
+}
+
+export interface HostKey {
+  line: string;
+  kind: string;
+  fingerprint: string;
+}
+
 export type Head = { kind: "branch"; name: string } | { kind: "unborn"; name: string } | { kind: "detached"; id: string };
 
 export type Change = "added" | "modified" | "deleted" | "typeChange";
@@ -1360,6 +1417,17 @@ export interface Commands {
   git_install_system: { args: Record<string, never>; result: null };
   git_config_compare: { args: Record<string, never>; result: ConfigRow[] };
   git_check_remote: { args: { id: number }; result: RemoteCheck };
+  remote_list: { args: { id: number }; result: RemoteInfo[] };
+  remote_set_url: { args: { id: number; name: string; url: string; push: boolean }; result: RemoteInfo[] };
+  remote_add: { args: { id: number; name: string; url: string }; result: RemoteInfo[] };
+  remote_rename: { args: { id: number; from: string; to: string }; result: RemoteInfo[] };
+  remote_remove: { args: { id: number; name: string }; result: RemoteInfo[] };
+  ssh_overview: { args: { id: number | null }; result: SshOverview };
+  ssh_test: { args: { target: SshTarget; key: string | null }; result: SshTest };
+  ssh_scan_host: { args: { host: string; port: number | null }; result: HostKey[] };
+  ssh_trust_host: { args: { host: string; port: number | null; lines: string[] }; result: null };
+  ssh_use_key: { args: { host: string; key: string }; result: null };
+  ssh_generate: { args: { name: string; comment: string }; result: SshKey };
   app_stats: { args: Record<string, never>; result: AppStats };
   repo_caches: { args: { roots: string[] }; result: RepoCache[] };
   clear_repo_caches: { args: { root: string }; result: RepoCache };
@@ -1598,6 +1666,19 @@ export const gitUpdateSystem = () => call("git_update_system");
 export const gitInstallSystem = () => call("git_install_system");
 export const gitConfigCompare = () => call("git_config_compare");
 export const gitCheckRemote = (id: number) => call("git_check_remote", { id });
+export const remoteList = (id: number) => call("remote_list", { id });
+export const remoteSetUrl = (id: number, name: string, url: string, push = false) =>
+  call("remote_set_url", { id, name, url, push });
+export const remoteAdd = (id: number, name: string, url: string) => call("remote_add", { id, name, url });
+export const remoteRename = (id: number, from: string, to: string) => call("remote_rename", { id, from, to });
+export const remoteRemove = (id: number, name: string) => call("remote_remove", { id, name });
+export const sshOverview = (id: number | null) => call("ssh_overview", { id });
+export const sshTest = (target: SshTarget, key: string | null = null) => call("ssh_test", { target, key });
+export const sshScanHost = (host: string, port: number | null) => call("ssh_scan_host", { host, port });
+export const sshTrustHost = (host: string, port: number | null, lines: string[]) =>
+  call("ssh_trust_host", { host, port, lines });
+export const sshUseKey = (host: string, key: string) => call("ssh_use_key", { host, key });
+export const sshGenerate = (name: string, comment: string) => call("ssh_generate", { name, comment });
 export const appStats = () => call("app_stats");
 export const repoCaches = (roots: string[]) => call("repo_caches", { roots });
 export const clearRepoCaches = (root: string) => call("clear_repo_caches", { root });

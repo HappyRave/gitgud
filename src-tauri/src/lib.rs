@@ -29,10 +29,13 @@ use gitgud_core::partial_lfs::{self, LfsPlan, PartialState};
 use gitgud_core::proposals::{ProposalSummary, WorktreeInfo};
 use gitgud_core::rebase::{RebasePlan, RebaseStep};
 use gitgud_core::remote::{PullStrategy, PushInfo};
+use gitgud_core::remote_url::{SshTarget, ssh_target};
+use gitgud_core::remotes::{self, RemoteInfo};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::repo_state::RepoState;
 use gitgud_core::sequencer::SequencerStep;
 use gitgud_core::session::{Opened, PlanPreview, PullResult, Reverted, Session, TimingSample};
+use gitgud_core::ssh::{HostKey, Ssh, SshKey, SshOverview, SshTest};
 use gitgud_core::stacks::BranchStack;
 use gitgud_core::stash::StashEntry;
 use gitgud_core::tags::TagInfo;
@@ -832,6 +835,131 @@ async fn git_check_remote<R: Runtime>(
     id: u32,
 ) -> Result<git_tools::RemoteCheck, Error> {
     blocking(app, move |app| app.state::<Session>().check_remote(id)).await
+}
+
+#[tauri::command]
+async fn remote_list(session: State<'_, Session>, id: u32) -> Result<Vec<RemoteInfo>, Error> {
+    remotes::list(&*session.git()?, session.get(id)?.repo.root())
+}
+
+#[tauri::command]
+async fn remote_set_url(
+    session: State<'_, Session>,
+    id: u32,
+    name: String,
+    url: String,
+    push: bool,
+) -> Result<Vec<RemoteInfo>, Error> {
+    let (git, root) = (session.git()?, session.get(id)?.repo.root().to_path_buf());
+    remotes::set_url(&git, &root, &name, &url, push)?;
+    remotes::list(&git, &root)
+}
+
+#[tauri::command]
+async fn remote_add(
+    session: State<'_, Session>,
+    id: u32,
+    name: String,
+    url: String,
+) -> Result<Vec<RemoteInfo>, Error> {
+    let (git, root) = (session.git()?, session.get(id)?.repo.root().to_path_buf());
+    remotes::add(&git, &root, &name, &url)?;
+    remotes::list(&git, &root)
+}
+
+#[tauri::command]
+async fn remote_rename(
+    session: State<'_, Session>,
+    id: u32,
+    from: String,
+    to: String,
+) -> Result<Vec<RemoteInfo>, Error> {
+    let (git, root) = (session.git()?, session.get(id)?.repo.root().to_path_buf());
+    remotes::rename(&git, &root, &from, &to)?;
+    remotes::list(&git, &root)
+}
+
+#[tauri::command]
+async fn remote_remove(
+    session: State<'_, Session>,
+    id: u32,
+    name: String,
+) -> Result<Vec<RemoteInfo>, Error> {
+    let (git, root) = (session.git()?, session.get(id)?.repo.root().to_path_buf());
+    remotes::remove(&git, &root, &name)?;
+    remotes::list(&git, &root)
+}
+
+fn ssh_for<R: Runtime>(app: &AppHandle<R>) -> Result<Ssh, Error> {
+    Ssh::for_git(&*app.state::<Session>().git()?)
+}
+
+#[tauri::command]
+async fn ssh_overview<R: Runtime>(
+    app: AppHandle<R>,
+    id: Option<u32>,
+) -> Result<SshOverview, Error> {
+    blocking(app, move |app| {
+        let session = app.state::<Session>();
+        let mut targets = Vec::new();
+        if let Some(id) = id {
+            for remote in remotes::list(&*session.git()?, session.get(id)?.repo.root())? {
+                for url in std::iter::once(&remote.url).chain(remote.push_url.as_ref()) {
+                    if let Some(target) = ssh_target(url) {
+                        targets.push((target, remote.name.clone()));
+                    }
+                }
+            }
+        }
+        ssh_for(app)?.overview(&targets)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ssh_test<R: Runtime>(
+    app: AppHandle<R>,
+    target: SshTarget,
+    key: Option<String>,
+) -> Result<SshTest, Error> {
+    blocking(app, move |app| ssh_for(app)?.test(&target, key.as_deref())).await
+}
+
+#[tauri::command]
+async fn ssh_scan_host<R: Runtime>(
+    app: AppHandle<R>,
+    host: String,
+    port: Option<u16>,
+) -> Result<Vec<HostKey>, Error> {
+    blocking(app, move |app| ssh_for(app)?.scan(&host, port)).await
+}
+
+#[tauri::command]
+async fn ssh_trust_host<R: Runtime>(
+    app: AppHandle<R>,
+    host: String,
+    port: Option<u16>,
+    lines: Vec<String>,
+) -> Result<(), Error> {
+    blocking(app, move |app| ssh_for(app)?.trust(&host, port, &lines)).await
+}
+
+#[tauri::command]
+async fn ssh_use_key<R: Runtime>(
+    app: AppHandle<R>,
+    host: String,
+    key: String,
+) -> Result<(), Error> {
+    blocking(app, move |app| ssh_for(app)?.use_key(&host, &key)).await
+}
+
+#[tauri::command]
+async fn ssh_generate<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    comment: String,
+) -> Result<SshKey, Error> {
+    blocking(app, move |app| ssh_for(app)?.generate(&name, &comment)).await
 }
 
 #[tauri::command]
@@ -2241,6 +2369,17 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             git_install_system,
             git_config_compare,
             git_check_remote,
+            remote_list,
+            remote_set_url,
+            remote_add,
+            remote_rename,
+            remote_remove,
+            ssh_overview,
+            ssh_test,
+            ssh_scan_host,
+            ssh_trust_host,
+            ssh_use_key,
+            ssh_generate,
             unity_info,
             unity_configure_smart_merge,
             unity_meta_issues,
@@ -2769,6 +2908,67 @@ mod tests {
             .call("git_check_remote", json!({ "id": id }))
             .unwrap_err();
         assert!(err.to_string().contains("no remote"), "{err}");
+    }
+
+    #[test]
+    fn remotes_and_ssh_answer_over_ipc() {
+        let ipc = Ipc::new();
+        let repo = history();
+        let id = open(&ipc, &repo)["id"].clone();
+        let added = ipc
+            .call(
+                "remote_add",
+                json!({ "id": id, "name": "origin", "url": "https://github.com/Max/boat.git" }),
+            )
+            .unwrap();
+        assert_eq!(added[0]["transport"], "https");
+        assert_eq!(added[0]["swapped"], "git@github.com:Max/boat.git");
+        let set = ipc
+            .call(
+                "remote_set_url",
+                json!({ "id": id, "name": "origin", "url": "git@github.com:Max/boat.git", "push": false }),
+            )
+            .unwrap();
+        assert_eq!(set[0]["transport"], "ssh");
+        let renamed = ipc
+            .call(
+                "remote_rename",
+                json!({ "id": id, "from": "origin", "to": "hub" }),
+            )
+            .unwrap();
+        assert_eq!(renamed[0]["name"], "hub");
+
+        let overview = ipc.call("ssh_overview", json!({ "id": id })).unwrap();
+        let hosts = overview["hosts"].as_array().unwrap();
+        let hub = hosts
+            .iter()
+            .find(|h| h["target"]["host"] == "github.com")
+            .unwrap();
+        assert_eq!(hub["remotes"], json!(["hub"]));
+
+        let err = ipc
+            .call(
+                "ssh_use_key",
+                json!({ "host": "github.com", "key": "../evil" }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("isn't a key file name"), "{err}");
+        let err = ipc
+            .call(
+                "ssh_test",
+                json!({ "target": { "user": "git", "host": "github.com", "port": null }, "key": "a/b" }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("isn't a key file name"), "{err}");
+
+        let removed = ipc
+            .call("remote_remove", json!({ "id": id, "name": "hub" }))
+            .unwrap();
+        assert_eq!(removed, json!([]));
+        assert_eq!(
+            ipc.call("remote_list", json!({ "id": id })).unwrap(),
+            json!([])
+        );
     }
 
     #[test]

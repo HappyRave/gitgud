@@ -22,6 +22,7 @@
   } from "$lib/api";
   import CloneDialog from "$lib/components/CloneDialog.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
+  import ContextMenu from "$lib/components/ContextMenu.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import LibraryView from "$lib/components/LibraryView.svelte";
   import QuickSwitch from "$lib/components/QuickSwitch.svelte";
@@ -68,6 +69,7 @@
   let paletteOpen = $state(false);
   let shortcutsOpen = $state(false);
   let settingsOpen = $state(false);
+  let copyMenu = $state<{ x: number; y: number; text: string } | null>(null);
   let scanResult = $state<ScanResult | null>(null);
   /** The Library folder the open scan dialog rescans, if it is a rescan. */
   let rescanOf = $state<string | null>(null);
@@ -353,7 +355,13 @@
   });
 </script>
 
-<svelte:window onkeydown={onGlobalKeydown} oncontextmenu={blockBrowserMenu} />
+<svelte:window
+  onkeydown={onGlobalKeydown}
+  oncontextmenu={(e) => {
+    const text = blockBrowserMenu(e);
+    copyMenu = text ? { x: e.clientX, y: e.clientY, text } : null;
+  }}
+/>
 
 <div class="shell">
   <TabBar
@@ -483,6 +491,16 @@
 
 {#if shortcutsOpen}
   <ShortcutSheet onclose={() => (shortcutsOpen = false)} />
+{/if}
+
+{#if copyMenu}
+  {@const text = copyMenu.text}
+  <ContextMenu
+    x={copyMenu.x}
+    y={copyMenu.y}
+    items={[{ label: "Copy", hint: "Ctrl+C", run: () => navigator.clipboard.writeText(text).catch((e) => (globalError = String(e))) }]}
+    onclose={() => (copyMenu = null)}
+  />
 {/if}
 
 {#if settingsOpen}

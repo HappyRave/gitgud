@@ -1,0 +1,875 @@
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde::Serialize;
+
+use crate::cli::{GitCli, no_console_window};
+use crate::remote_url::SshTarget;
+use crate::repo::Error;
+
+/// The OpenSSH tools git runs for SSH remotes, and the `.ssh` folder they read.
+#[derive(Debug, Clone)]
+pub struct Ssh {
+    /// Folder of `ssh` / `ssh-keygen` / …; `None` runs them from PATH.
+    bin: Option<PathBuf>,
+    home: PathBuf,
+    dir: PathBuf,
+    /// `-F` for `ssh`: tests point it at their own config.
+    config: Option<PathBuf>,
+}
+
+/// A key pair in the `.ssh` folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKey {
+    /// File name of the private key.
+    pub name: String,
+    pub path: String,
+    pub kind: String,
+    pub bits: u32,
+    pub fingerprint: String,
+    pub comment: String,
+    /// The private key is encrypted: git's ssh can only use it through an agent.
+    pub passphrase: bool,
+    /// The agent holds it.
+    pub loaded: bool,
+    pub public_key: String,
+}
+
+/// A host git reaches over SSH: a remote's, or one `~/.ssh/config` names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshHost {
+    pub target: SshTarget,
+    /// Remotes of the open repository that use it.
+    pub remotes: Vec<String>,
+    /// Names of the `.ssh` keys ssh offers this host, in order.
+    pub keys: Vec<String>,
+    /// `~/.ssh/config` has a `Host` block for exactly this name.
+    pub configured: bool,
+    /// `known_hosts` has its host key.
+    pub known: bool,
+}
+
+/// What Settings › SSH shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshOverview {
+    pub client: String,
+    pub version: String,
+    pub dir: String,
+    pub agent: bool,
+    pub keys: Vec<SshKey>,
+    pub hosts: Vec<SshHost>,
+}
+
+/// How a test login went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshTest {
+    pub ok: bool,
+    /// Refused because `known_hosts` lacks the server's key.
+    pub unknown_host: bool,
+    pub message: String,
+}
+
+/// A server host key, as `ssh-keyscan` saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostKey {
+    pub line: String,
+    pub kind: String,
+    pub fingerprint: String,
+}
+
+const EXE: &str = std::env::consts::EXE_SUFFIX;
+
+impl Ssh {
+    /// The ssh that `git` runs: the one shipped beside it (`usr/bin` in Git for Windows and
+    /// MinGit), else PATH's. `.ssh` is under `HOME`, else the user profile, as for git's ssh.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] when no home folder is set.
+    pub fn for_git(git: &GitCli) -> Result<Self, Error> {
+        let beside = git
+            .path()
+            .ancestors()
+            .map(|a| a.join("usr").join("bin"))
+            .find(|b| b.join(format!("ssh{EXE}")).is_file());
+        let bin = beside.or_else(|| {
+            which::which("ssh")
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_path_buf))
+        });
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .ok_or_else(|| Error::Refused("No home folder is set, so there's no .ssh.".into()))?;
+        Ok(Self {
+            bin,
+            dir: home.join(".ssh"),
+            home,
+            config: None,
+        })
+    }
+
+    fn tool(&self, name: &str) -> Command {
+        let program = self
+            .bin
+            .as_ref()
+            .map_or_else(|| PathBuf::from(name), |b| b.join(format!("{name}{EXE}")));
+        let mut cmd = Command::new(program);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        no_console_window(&mut cmd);
+        cmd
+    }
+
+    fn ssh(&self) -> Command {
+        let mut cmd = self.tool("ssh");
+        if let Some(config) = &self.config {
+            cmd.arg("-F").arg(posix(config));
+        }
+        cmd
+    }
+
+    fn config_path(&self) -> PathBuf {
+        self.config
+            .clone()
+            .unwrap_or_else(|| self.dir.join("config"))
+    }
+
+    fn known_hosts(&self) -> PathBuf {
+        self.dir.join("known_hosts")
+    }
+
+    /// Key `name` in the `.ssh` folder; refuses anything that would leave it.
+    fn key_path(&self, name: &str) -> Result<PathBuf, Error> {
+        let valid = !name.is_empty()
+            && name != "."
+            && name != ".."
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if valid {
+            Ok(self.dir.join(name))
+        } else {
+            Err(Error::Refused(format!(
+                "\"{name}\" isn't a key file name: use letters, digits, '.', '_' and '-'."
+            )))
+        }
+    }
+
+    /// The client, agent, keys, and the hosts of `remotes` plus those `~/.ssh/config` names.
+    ///
+    /// # Errors
+    /// [`Error::Read`] if `ssh` can't run.
+    pub fn overview(&self, remotes: &[(SshTarget, String)]) -> Result<SshOverview, Error> {
+        let version = run(self.tool("ssh").arg("-V"))?;
+        let version = text(&version).lines().next().unwrap_or_default().to_owned();
+        let agent_out = run(self.tool("ssh-add").arg("-l"))?;
+        let agent = matches!(agent_out.status.code(), Some(0 | 1));
+        let loaded = if agent_out.status.success() {
+            text(&agent_out)
+        } else {
+            String::new()
+        };
+        let mut keys = self.keys()?;
+        for key in &mut keys {
+            key.loaded = loaded.contains(&key.fingerprint);
+        }
+        let mut targets: Vec<(SshTarget, Vec<String>)> = Vec::new();
+        for (target, remote) in remotes {
+            match targets.iter_mut().find(|(t, _)| same_host(t, target)) {
+                Some((_, names)) if !names.contains(remote) => names.push(remote.clone()),
+                Some(_) => {}
+                None => targets.push((target.clone(), vec![remote.clone()])),
+            }
+        }
+        let config = std::fs::read_to_string(self.config_path()).unwrap_or_default();
+        for host in config_hosts(&config) {
+            let target = SshTarget {
+                user: None,
+                host,
+                port: None,
+            };
+            if !targets.iter().any(|(t, _)| same_host(t, &target)) {
+                targets.push((target, Vec::new()));
+            }
+        }
+        let hosts = std::thread::scope(|s| {
+            let jobs: Vec<_> = targets
+                .into_iter()
+                .map(|(target, remotes)| {
+                    let configured =
+                        config_hosts(&config).any(|h| h.eq_ignore_ascii_case(&target.host));
+                    let keys = &keys;
+                    s.spawn(move || self.host(target, remotes, configured, keys))
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| {
+                    j.join()
+                        .unwrap_or_else(|_| Err(Error::Read("ssh -G panicked".into())))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        Ok(SshOverview {
+            client: self.bin.as_ref().map_or_else(
+                || "ssh".to_owned(),
+                |b| b.join(format!("ssh{EXE}")).display().to_string(),
+            ),
+            version,
+            dir: self.dir.display().to_string(),
+            agent,
+            keys,
+            hosts,
+        })
+    }
+
+    fn host(
+        &self,
+        target: SshTarget,
+        remotes: Vec<String>,
+        configured: bool,
+        keys: &[SshKey],
+    ) -> Result<SshHost, Error> {
+        let resolved = run(self.ssh().arg("-G").args(destination(&target)))?;
+        if !resolved.status.success() {
+            return Err(Error::Read(format!(
+                "ssh -G {}: {}",
+                target.host,
+                text(&resolved)
+            )));
+        }
+        let resolved = text(&resolved);
+        let mut hostname = target.host.clone();
+        let mut port = 22u16;
+        let mut offered = Vec::new();
+        for line in resolved.lines() {
+            let Some((key, value)) = line.split_once(' ') else {
+                continue;
+            };
+            match key {
+                "hostname" => value.clone_into(&mut hostname),
+                "port" => port = value.parse().unwrap_or(22),
+                "identityfile" => {
+                    let path = self.expand(value);
+                    if let Some(k) = keys.iter().find(|k| same_path(Path::new(&k.path), &path)) {
+                        offered.push(k.name.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let known = run(self
+            .tool("ssh-keygen")
+            .arg("-F")
+            .arg(host_token(&hostname, port))
+            .arg("-f")
+            .arg(posix(&self.known_hosts())))?
+        .status
+        .success();
+        Ok(SshHost {
+            target,
+            remotes,
+            keys: offered,
+            configured,
+            known,
+        })
+    }
+
+    fn expand(&self, path: &str) -> PathBuf {
+        match path.strip_prefix("~/") {
+            Some(rest) => self.home.join(rest),
+            None => PathBuf::from(path),
+        }
+    }
+
+    /// The key pairs in the `.ssh` folder (a private key with its `.pub` beside it).
+    ///
+    /// # Errors
+    /// [`Error::Read`] if the folder can't be listed or `ssh-keygen` can't run.
+    pub fn keys(&self) -> Result<Vec<SshKey>, Error> {
+        let entries = match std::fs::read_dir(&self.dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(Error::Read(format!("{}: {e}", self.dir.display()))),
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                e.file_name()
+                    .to_str()?
+                    .strip_suffix(".pub")
+                    .map(str::to_owned)
+            })
+            .filter(|n| self.dir.join(n).is_file())
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = names.iter().map(|n| s.spawn(move || self.key(n))).collect();
+            jobs.into_iter()
+                .map(|j| {
+                    j.join()
+                        .unwrap_or_else(|_| Err(Error::Read("ssh-keygen panicked".into())))
+                })
+                .collect()
+        })
+    }
+
+    fn key(&self, name: &str) -> Result<SshKey, Error> {
+        let path = self.dir.join(name);
+        let public = path.with_file_name(format!("{name}.pub"));
+        let public_key = std::fs::read_to_string(&public)
+            .map_err(|e| Error::Read(format!("{}: {e}", public.display())))?
+            .trim()
+            .to_owned();
+        let listed = run(self
+            .tool("ssh-keygen")
+            .arg("-l")
+            .arg("-f")
+            .arg(posix(&public)))?;
+        let (bits, fingerprint, comment, kind) = parse_fingerprint(&text(&listed))
+            .ok_or_else(|| Error::Read(format!("{name}.pub: {}", text(&listed))))?;
+        let open = run(self
+            .tool("ssh-keygen")
+            .args(["-y", "-P", ""])
+            .arg("-f")
+            .arg(posix(&path)))?;
+        Ok(SshKey {
+            name: name.to_owned(),
+            path: path.display().to_string(),
+            kind,
+            bits,
+            fingerprint,
+            comment,
+            passphrase: !open.status.success(),
+            loaded: false,
+            public_key,
+        })
+    }
+
+    /// Logs in to `target` without a shell, as git would, or with only key `key`.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] for a bad key name, [`Error::Read`] if `ssh` can't run.
+    pub fn test(&self, target: &SshTarget, key: Option<&str>) -> Result<SshTest, Error> {
+        let mut cmd = self.ssh();
+        cmd.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]);
+        if let Some(key) = key {
+            cmd.arg("-i")
+                .arg(posix(&self.key_path(key)?))
+                .args(["-o", "IdentitiesOnly=yes"]);
+        }
+        let out = run(cmd.args(destination(target)))?;
+        Ok(test_outcome(out.status.code(), &text(&out)))
+    }
+
+    /// The host keys `host` presents now.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the server can't be reached or shows no key.
+    pub fn scan(&self, host: &str, port: Option<u16>) -> Result<Vec<HostKey>, Error> {
+        let mut cmd = self.tool("ssh-keyscan");
+        cmd.args(["-T", "10"]);
+        if let Some(port) = port {
+            cmd.arg("-p").arg(port.to_string());
+        }
+        let out = run(cmd.arg(host))?;
+        let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(str::to_owned)
+            .collect();
+        if lines.is_empty() {
+            return Err(Error::Read(format!(
+                "{host} showed no host key: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        let mut keygen = self.tool("ssh-keygen");
+        keygen.args(["-l", "-f", "-"]).stdin(Stdio::piped());
+        let mut child = keygen
+            .spawn()
+            .map_err(|e| Error::Read(format!("ssh-keygen: {e}")))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(lines.join("\n").as_bytes())
+                .map_err(|e| Error::Read(format!("ssh-keygen: {e}")))?;
+        }
+        let listed = child
+            .wait_with_output()
+            .map_err(|e| Error::Read(format!("ssh-keygen: {e}")))?;
+        let prints: Vec<_> = text(&listed)
+            .lines()
+            .filter_map(parse_fingerprint)
+            .collect();
+        if prints.len() != lines.len() {
+            return Err(Error::Read(format!("ssh-keygen: {}", text(&listed))));
+        }
+        Ok(lines
+            .into_iter()
+            .zip(prints)
+            .map(|(line, (_, fingerprint, _, kind))| HostKey {
+                line,
+                kind,
+                fingerprint,
+            })
+            .collect())
+    }
+
+    /// Adds `lines` (from [`Ssh::scan`] of `host`) to `known_hosts`.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] for a line that isn't `host`'s key, [`Error::Read`] if the file
+    /// can't be written.
+    pub fn trust(&self, host: &str, port: Option<u16>, lines: &[String]) -> Result<(), Error> {
+        let token = host_token(host, port.unwrap_or(22));
+        if lines.is_empty()
+            || lines.iter().any(|l| {
+                l.contains(['\n', '\r'])
+                    || l.split_whitespace().count() < 3
+                    || l.split_whitespace().next() != Some(&token)
+            })
+        {
+            return Err(Error::Refused(format!(
+                "Those aren't host keys of {token}."
+            )));
+        }
+        let path = self.known_hosts();
+        let before = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut add = String::new();
+        if !before.is_empty() && !before.ends_with('\n') {
+            add.push('\n');
+        }
+        for line in lines {
+            add.push_str(line);
+            add.push('\n');
+        }
+        std::fs::create_dir_all(&self.dir)
+            .and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)
+            })
+            .and_then(|mut f| f.write_all(add.as_bytes()))
+            .map_err(|e| Error::Read(format!("{}: {e}", path.display())))
+    }
+
+    /// Makes ssh use only key `key` for `host`, in `~/.ssh/config`.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] for a key that isn't there, [`Error::Read`] if the config can't be
+    /// written.
+    pub fn use_key(&self, host: &str, key: &str) -> Result<(), Error> {
+        let path = self.key_path(key)?;
+        if !path.is_file() || host.trim().is_empty() || host.contains(char::is_whitespace) {
+            return Err(Error::Refused(format!("No key \"{key}\" for \"{host}\".")));
+        }
+        let identity = if self.config.is_none() {
+            format!("~/.ssh/{key}")
+        } else {
+            posix(&path)
+        };
+        let config = self.config_path();
+        let before = match std::fs::read_to_string(&config) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(Error::Read(format!("{}: {e}", config.display()))),
+        };
+        std::fs::create_dir_all(&self.dir)
+            .and_then(|()| std::fs::write(&config, with_identity(&before, host, &identity)))
+            .map_err(|e| Error::Read(format!("{}: {e}", config.display())))
+    }
+
+    /// Creates an ed25519 key pair `name` without a passphrase.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] for a bad or taken name, else `ssh-keygen`'s error.
+    pub fn generate(&self, name: &str, comment: &str) -> Result<SshKey, Error> {
+        let path = self.key_path(name)?;
+        if name.ends_with(".pub")
+            || path.exists()
+            || path.with_file_name(format!("{name}.pub")).exists()
+        {
+            return Err(Error::Refused(format!(
+                "{name} is already taken in {}.",
+                self.dir.display()
+            )));
+        }
+        std::fs::create_dir_all(&self.dir)
+            .map_err(|e| Error::Read(format!("{}: {e}", self.dir.display())))?;
+        let out = run(self
+            .tool("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", comment.trim()])
+            .arg("-f")
+            .arg(posix(&path)))?;
+        if !out.status.success() {
+            return Err(Error::Read(format!("ssh-keygen: {}", text(&out))));
+        }
+        self.key(name)
+    }
+}
+
+#[cfg(test)]
+impl Ssh {
+    fn in_dir(dir: &Path) -> Self {
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        std::fs::write(dir.join("config"), "").unwrap();
+        Self {
+            dir: dir.to_path_buf(),
+            home: dir.to_path_buf(),
+            config: Some(dir.join("config")),
+            ..Self::for_git(&git).unwrap()
+        }
+    }
+}
+
+fn run(cmd: &mut Command) -> Result<Output, Error> {
+    cmd.output()
+        .map_err(|e| Error::Read(format!("{}: {e}", cmd.get_program().to_string_lossy())))
+}
+
+/// stdout and stderr, trimmed.
+fn text(out: &Output) -> String {
+    let mut all = String::from_utf8_lossy(&out.stdout).into_owned();
+    all.push_str(&String::from_utf8_lossy(&out.stderr));
+    all.trim().to_owned()
+}
+
+/// A path as msys tools take it.
+fn posix(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
+}
+
+fn destination(target: &SshTarget) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(port) = target.port {
+        args.push("-p".to_owned());
+        args.push(port.to_string());
+    }
+    args.push(format!(
+        "{}@{}",
+        target.user.as_deref().unwrap_or("git"),
+        target.host
+    ));
+    args
+}
+
+fn same_host(a: &SshTarget, b: &SshTarget) -> bool {
+    a.host.eq_ignore_ascii_case(&b.host) && a.port.unwrap_or(22) == b.port.unwrap_or(22)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    posix(a).eq_ignore_ascii_case(&posix(b))
+}
+
+/// How `known_hosts` names a host.
+fn host_token(host: &str, port: u16) -> String {
+    if port == 22 {
+        host.to_owned()
+    } else {
+        format!("[{host}]:{port}")
+    }
+}
+
+/// `256 SHA256:abc comment words (ED25519)` → bits, fingerprint, comment, kind.
+fn parse_fingerprint(line: &str) -> Option<(u32, String, String, String)> {
+    let line = line.lines().next()?.trim();
+    let (bits, rest) = line.split_once(' ')?;
+    let (fingerprint, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+    let (comment, kind) = match rest.rsplit_once(" (") {
+        Some((c, k)) => (c, k.trim_end_matches(')')),
+        None => ("", rest.trim_start_matches('(').trim_end_matches(')')),
+    };
+    Some((
+        bits.parse().ok()?,
+        fingerprint.to_owned(),
+        comment.to_owned(),
+        kind.to_owned(),
+    ))
+}
+
+fn test_outcome(code: Option<i32>, message: &str) -> SshTest {
+    SshTest {
+        ok: code.is_some_and(|c| c != 255),
+        unknown_host: message.contains("Host key verification failed")
+            || message.contains("host key is known"),
+        message: message.to_owned(),
+    }
+}
+
+/// A config line's keyword (lowercased) and value.
+fn keyword(line: &str) -> Option<(String, &str)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let split = line.find(|c: char| c.is_whitespace() || c == '=')?;
+    let (key, rest) = line.split_at(split);
+    let value = rest.trim_start().strip_prefix('=').unwrap_or(rest).trim();
+    Some((key.to_ascii_lowercase(), value))
+}
+
+fn starts_block(line: &str) -> bool {
+    keyword(line).is_some_and(|(k, _)| k == "host" || k == "match")
+}
+
+/// Plain host names in `Host` lines (no wildcards or negations).
+fn config_hosts(config: &str) -> impl Iterator<Item = String> + '_ {
+    config
+        .lines()
+        .filter_map(keyword)
+        .filter(|(k, _)| k == "host")
+        .flat_map(|(_, v)| v.split_whitespace())
+        .filter(|h| !h.contains(['*', '?', '!']))
+        .map(str::to_owned)
+}
+
+/// `config` with `Host <host>` using only `identity`: its block's identity lines replaced, or
+/// a new block before the first `Host` / `Match`, so it comes ahead of catch-all blocks.
+fn with_identity(config: &str, host: &str, identity: &str) -> String {
+    let nl = if config.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let identity = if identity.contains(' ') {
+        format!("\"{identity}\"")
+    } else {
+        identity.to_owned()
+    };
+    let lines: Vec<&str> = config.lines().collect();
+    let own = lines.iter().position(|l| {
+        keyword(l)
+            .is_some_and(|(k, v)| k == "host" && v.split_whitespace().collect::<Vec<_>>() == [host])
+    });
+    let mut out: Vec<String> = Vec::with_capacity(lines.len() + 4);
+    if let Some(start) = own {
+        let end = lines[start + 1..]
+            .iter()
+            .position(|l| starts_block(l))
+            .map_or(lines.len(), |i| start + 1 + i);
+        let indent = lines[start + 1..end]
+            .iter()
+            .find(|l| keyword(l).is_some())
+            .map_or("  ", |l| &l[..l.len() - l.trim_start().len()]);
+        out.extend(lines[..=start].iter().map(|l| (*l).to_owned()));
+        out.push(format!("{indent}IdentityFile {identity}"));
+        out.push(format!("{indent}IdentitiesOnly yes"));
+        out.extend(
+            lines[start + 1..end]
+                .iter()
+                .filter(|l| {
+                    !keyword(l).is_some_and(|(k, _)| k == "identityfile" || k == "identitiesonly")
+                })
+                .map(|l| (*l).to_owned()),
+        );
+        out.extend(lines[end..].iter().map(|l| (*l).to_owned()));
+    } else {
+        let block = [
+            format!("Host {host}"),
+            format!("  IdentityFile {identity}"),
+            "  IdentitiesOnly yes".to_owned(),
+        ];
+        match lines.iter().position(|l| starts_block(l)) {
+            Some(at) => {
+                out.extend(lines[..at].iter().map(|l| (*l).to_owned()));
+                out.extend(block);
+                out.push(String::new());
+                out.extend(lines[at..].iter().map(|l| (*l).to_owned()));
+            }
+            None => {
+                out.extend(lines.iter().map(|l| (*l).to_owned()));
+                if out.last().is_some_and(|l| !l.trim().is_empty()) {
+                    out.push(String::new());
+                }
+                out.extend(block);
+            }
+        }
+    }
+    let mut text = out.join(nl);
+    text.push_str(nl);
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(host: &str) -> SshTarget {
+        SshTarget {
+            user: Some("git".into()),
+            host: host.into(),
+            port: None,
+        }
+    }
+
+    #[test]
+    fn points_a_host_at_one_key() {
+        assert_eq!(
+            with_identity("", "bitbucket.org", "~/.ssh/bb"),
+            "Host bitbucket.org\n  IdentityFile ~/.ssh/bb\n  IdentitiesOnly yes\n"
+        );
+        let max = "host github.com\n HostName github.com\n IdentityFile ~/.ssh/github_workstation2_2024\n \n";
+        assert_eq!(
+            with_identity(max, "bitbucket.org", "~/.ssh/bb"),
+            "Host bitbucket.org\n  IdentityFile ~/.ssh/bb\n  IdentitiesOnly yes\n\nhost github.com\n HostName github.com\n IdentityFile ~/.ssh/github_workstation2_2024\n \n",
+            "ahead of the other blocks"
+        );
+        assert_eq!(
+            with_identity(max, "github.com", "~/.ssh/new key"),
+            "host github.com\n IdentityFile \"~/.ssh/new key\"\n IdentitiesOnly yes\n HostName github.com\n \n",
+            "its own block's identities replaced, indent kept"
+        );
+        let global =
+            "ServerAliveInterval 60\r\nHost *\r\n  IdentitiesOnly=no\r\nHost a b\r\n  User x\r\n";
+        assert_eq!(
+            with_identity(global, "a", "~/.ssh/k"),
+            "ServerAliveInterval 60\r\nHost a\r\n  IdentityFile ~/.ssh/k\r\n  IdentitiesOnly yes\r\n\r\nHost *\r\n  IdentitiesOnly=no\r\nHost a b\r\n  User x\r\n",
+            "global lines stay global, CRLF kept, a shared block left alone"
+        );
+        assert_eq!(
+            with_identity("User me\n", "z", "k"),
+            "User me\n\nHost z\n  IdentityFile k\n  IdentitiesOnly yes\n"
+        );
+        assert_eq!(
+            config_hosts("Host github.com *.corp !x\nMatch all\nhost=bitbucket.org\n")
+                .collect::<Vec<_>>(),
+            ["github.com", "bitbucket.org"]
+        );
+    }
+
+    #[test]
+    fn reads_fingerprints_and_outcomes() {
+        assert_eq!(
+            parse_fingerprint("256 SHA256:abc max@pc work (ED25519)\n"),
+            Some((
+                256,
+                "SHA256:abc".into(),
+                "max@pc work".into(),
+                "ED25519".into()
+            ))
+        );
+        assert_eq!(
+            parse_fingerprint("3072 SHA256:xyz no comment (RSA)").map(|p| p.3),
+            Some("RSA".into())
+        );
+        assert_eq!(parse_fingerprint("not a key"), None);
+
+        let denied = test_outcome(
+            Some(255),
+            "git@bitbucket.org: Permission denied (publickey).",
+        );
+        assert!(!denied.ok && !denied.unknown_host);
+        assert!(test_outcome(Some(1), "Hi Max! You've successfully authenticated").ok);
+        assert!(test_outcome(Some(0), "authenticated via ssh key.").ok);
+        assert!(test_outcome(Some(255), "Host key verification failed.").unknown_host);
+        assert!(!test_outcome(None, "").ok);
+        assert_eq!(host_token("h", 22), "h");
+        assert_eq!(host_token("h", 2222), "[h]:2222");
+    }
+
+    #[test]
+    fn generates_lists_and_routes_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ssh = Ssh::in_dir(tmp.path());
+        assert!(ssh.keys().unwrap().is_empty());
+
+        let key = ssh.generate("work_key", "max@studio").unwrap();
+        assert_eq!(key.kind, "ED25519");
+        assert_eq!(key.comment, "max@studio");
+        assert!(key.fingerprint.starts_with("SHA256:"));
+        assert!(key.public_key.starts_with("ssh-ed25519 "));
+        assert!(!key.passphrase);
+        assert!(matches!(
+            ssh.generate("work_key", ""),
+            Err(Error::Refused(_))
+        ));
+        assert!(matches!(ssh.generate("../x", ""), Err(Error::Refused(_))));
+
+        let locked = tmp.path().join("locked");
+        let out = run(ssh
+            .tool("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "secret phrase", "-C", "", "-f"])
+            .arg(posix(&locked)))
+        .unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+        std::fs::write(tmp.path().join("orphan.pub"), "ssh-ed25519 AAAA x").unwrap();
+
+        let keys = ssh.keys().unwrap();
+        let names: Vec<_> = keys.iter().map(|k| k.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["locked", "work_key"],
+            "a .pub without its key isn't a pair"
+        );
+        assert!(keys[0].passphrase);
+
+        ssh.use_key("example.invalid", "work_key").unwrap();
+        assert!(matches!(
+            ssh.use_key("example.invalid", "nope"),
+            Err(Error::Refused(_))
+        ));
+        let overview = ssh
+            .overview(&[(target("example.invalid"), "origin".into())])
+            .unwrap();
+        assert!(overview.version.contains("OpenSSH"), "{}", overview.version);
+        let host = &overview.hosts[0];
+        assert_eq!(host.remotes, ["origin"]);
+        assert!(host.configured);
+        assert_eq!(host.keys, ["work_key"]);
+        assert!(!host.known);
+        assert_eq!(overview.hosts.len(), 1, "the config's host is the remote's");
+    }
+
+    /// Prints this machine's SSH setup; reads only.
+    #[test]
+    #[ignore = "reads the real ~/.ssh"]
+    fn overview_here() {
+        let ssh = Ssh::for_git(&GitCli::new(&crate::git::locate().unwrap())).unwrap();
+        let overview = ssh
+            .overview(&[(target("bitbucket.org"), "origin".into())])
+            .unwrap();
+        println!("{overview:#?}");
+    }
+
+    #[test]
+    fn trusts_only_the_scanned_host() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ssh = Ssh::in_dir(tmp.path());
+        let ed = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO";
+        let line = format!("example.invalid {ed}");
+        assert!(matches!(
+            ssh.trust("example.invalid", None, &[format!("evil.invalid {ed}")]),
+            Err(Error::Refused(_))
+        ));
+        assert!(matches!(
+            ssh.trust(
+                "example.invalid",
+                None,
+                &[format!("{line}\nevil.invalid {ed}")]
+            ),
+            Err(Error::Refused(_))
+        ));
+        ssh.trust("example.invalid", None, std::slice::from_ref(&line))
+            .unwrap();
+        ssh.trust(
+            "example.invalid",
+            Some(2222),
+            &[format!("[example.invalid]:2222 {ed}")],
+        )
+        .unwrap();
+        let known = std::fs::read_to_string(tmp.path().join("known_hosts")).unwrap();
+        assert_eq!(known.lines().count(), 2);
+        let host = ssh
+            .host(target("example.invalid"), Vec::new(), false, &[])
+            .unwrap();
+        assert!(host.known);
+    }
+}

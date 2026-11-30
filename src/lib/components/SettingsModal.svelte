@@ -9,6 +9,8 @@
   import LaunchSection from "./settings/LaunchSection.svelte";
   import PreviewsSection from "./settings/PreviewsSection.svelte";
   import RadarSection from "./settings/RadarSection.svelte";
+  import RemotesSection from "./settings/RemotesSection.svelte";
+  import SshSection from "./settings/SshSection.svelte";
   import ToolsSection from "./settings/ToolsSection.svelte";
   import UnitySetupSection from "./settings/UnitySetupSection.svelte";
 
@@ -32,6 +34,7 @@
   const appSections = [
     { id: "sec-identity", label: "Git Identity" },
     { id: "sec-git", label: "Git" },
+    { id: "sec-ssh", label: "SSH" },
     { id: "sec-appearance", label: "Appearance & Diff" },
     { id: "sec-previews", label: "Previews" },
     { id: "sec-radar", label: "Overlap radar" },
@@ -42,6 +45,7 @@
     activeRepoId == null
       ? []
       : [
+          { id: "sec-remotes", label: "Remotes" },
           { id: "sec-caches", label: "Caches" },
           ...(unitySetup?.isUnity ? [{ id: "sec-unity", label: "Unity Setup" }] : []),
           { id: "sec-agents", label: "Coding Agents" },
@@ -109,6 +113,9 @@
         <section id="sec-git" class="sec" aria-label="Git">
           <GitSettings {activeRepoId} />
         </section>
+        <section id="sec-ssh" class="sec kit" aria-label="SSH">
+          <SshSection {activeRepoId} onerror={report} />
+        </section>
         <section id="sec-appearance" class="sec kit">
           <AppearanceSection />
         </section>
@@ -129,6 +136,9 @@
           <p class="group-h">
             Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
           </p>
+          <section id="sec-remotes" class="sec kit" aria-label="Remotes">
+            <RemotesSection repoId={activeRepoId} onerror={report} />
+          </section>
           <section id="sec-caches" class="sec kit" aria-label="Caches">
             <CachesSection repoId={activeRepoId} lfsInstalled={!!diag?.lfsVersion} onerror={report} />
           </section>

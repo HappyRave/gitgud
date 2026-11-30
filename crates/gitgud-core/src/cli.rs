@@ -24,6 +24,12 @@ impl GitCli {
         }
     }
 
+    /// The git executable this runs.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Runs `git <args>` in `cwd`, feeding `stdin`, and returns stdout.
     ///
     /// # Errors
