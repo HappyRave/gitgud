@@ -1,0 +1,171 @@
+import {
+  commitDetail,
+  historyPlan,
+  quickEdit,
+  rewordHead,
+  runPlan,
+  type Branch,
+  type HistoryPlan,
+  type PlanAction,
+  type PlanPrediction,
+  type Row,
+} from "$lib/api";
+import type { PlanResult } from "$lib/components/PlanDone.svelte";
+import type { RepoSession } from "$lib/repo/session.svelte";
+import { describe, steps, type PlanRow } from "./plan";
+
+export interface EditHooks {
+  /** The checked-out branch, for the Done panel after a quick edit. */
+  currentBranch: () => Branch | null;
+  /** Closes whatever the inspector shows, for the plan to take its place. */
+  closeDetail: () => void;
+  focusGraph: () => void;
+}
+
+export type RowEdit = "reword" | "fixup" | "drop" | "plan";
+
+/** The row is the checked-out branch's tip. */
+export const isTip = (row: Row) => row.labels.some((l) => l.kind === "branch" && l.current);
+
+/**
+ * History edits of a repo tab (R2-A): the plan being edited and its graph preview, the Done panel
+ * after a rewrite, and the single-commit quick edits (inline reword of the tip, fixup, drop).
+ */
+export class HistoryEdits {
+  planning = $state<{ plan: HistoryPlan; preset?: { id: string; action: PlanAction } } | null>(null);
+  /** The plan's ghost rows in the graph; `version` bumps on every change. */
+  preview = $state<{ rows: number; version: number } | null>(null);
+  done = $state<PlanResult | null>(null);
+  /** The tip commit being reworded inline, by graph row. */
+  renaming = $state<{ index: number; id: string } | null>(null);
+  #session: RepoSession;
+  #hooks: EditHooks;
+
+  constructor(session: RepoSession, hooks: EditHooks) {
+    this.#session = session;
+    this.#hooks = hooks;
+  }
+
+  async open(from: string, preset?: { id: string; action: PlanAction }) {
+    const s = this.#session;
+    if (!s.opened || s.busy) {
+      return;
+    }
+    s.error = null;
+    try {
+      const plan = await historyPlan(s.opened.id, from);
+      this.#hooks.closeDetail();
+      this.done = null;
+      this.planning = { plan, preset };
+    } catch (err) {
+      s.error = String(err);
+    }
+  }
+
+  close() {
+    this.planning = null;
+    this.preview = null;
+    this.#hooks.focusGraph();
+  }
+
+  showPreview(rows: number) {
+    this.preview = { rows, version: (this.preview?.version ?? 0) + 1 };
+  }
+
+  async start(run: { onto: string; rows: PlanRow[]; updateRefs: boolean; prediction: PlanPrediction | null }) {
+    if (!this.planning) {
+      return;
+    }
+    const s = this.#session;
+    const plan = this.planning.plan;
+    const ok = await s.write((id) => runPlan(id, run.onto, plan.base, steps(run.rows), run.updateRefs), undefined, "Rewriting history…");
+    if (!ok) {
+      return;
+    }
+    this.planning = null;
+    this.preview = null;
+    if (!s.rebasing) {
+      this.done = {
+        branch: plan.branch,
+        time: Math.floor(Date.now() / 1000),
+        before: run.rows.length,
+        after: run.prediction?.after ?? run.rows.filter((r) => r.action !== "drop" && r.action !== "squash" && r.action !== "fixup").length,
+        changed: run.prediction?.changed ?? null,
+        summary: describe(run.rows),
+        pushed: plan.pushed,
+      };
+      s.notice = `Rebased ${plan.branch} · Ctrl+Z undoes it`;
+    }
+  }
+
+  /** A history edit on `row` from the graph (keys R / F / D / Shift+E, or its menu). */
+  async edit(row: Row, edit: RowEdit, selectedRow: number | null) {
+    if (this.#session.busy || this.planning) {
+      return;
+    }
+    if (edit === "plan") {
+      await this.open(row.id);
+    } else if (edit === "reword") {
+      if (isTip(row) && selectedRow !== null) {
+        this.renaming = { index: selectedRow, id: row.id };
+      } else {
+        await this.open(row.id, { id: row.id, action: "reword" });
+      }
+    } else {
+      const done = edit === "fixup" ? `Folded "${row.subject}" into its parent` : `Dropped "${row.subject}"`;
+      const branch = this.#hooks.currentBranch();
+      const ok = await this.#session.write(
+        (id) => quickEdit(id, row.id, edit),
+        `${done} · Ctrl+Z undoes it`,
+        edit === "fixup" ? `Folding "${row.subject}" into its parent…` : `Dropping "${row.subject}"…`,
+      );
+      if (ok) {
+        this.#quickDone(branch, edit === "drop" ? 0 : 1, 2, done);
+      }
+    }
+  }
+
+  /** The inline rename of the tip ended: `subject` is the new one, `null` cancelled. */
+  async rename(subject: string | null) {
+    const s = this.#session;
+    const target = this.renaming;
+    this.renaming = null;
+    if (!target || subject === null || !s.opened) {
+      return;
+    }
+    if (!subject.trim()) {
+      s.error = "A commit needs a subject";
+      return;
+    }
+    try {
+      const detail = await commitDetail(s.opened.id, target.id);
+      if (detail.subject === subject) {
+        return;
+      }
+      const message = detail.body ? `${subject}\n\n${detail.body}` : subject;
+      const branch = this.#hooks.currentBranch();
+      if (await s.write((id) => rewordHead(id, message), "Reworded · Ctrl+Z undoes it", "Rewording…")) {
+        this.#quickDone(branch, 1, 1, `Reworded "${detail.subject}" → "${subject}"`);
+      }
+    } catch (err) {
+      s.error = String(err);
+    }
+    this.#hooks.focusGraph();
+  }
+
+  /** A quick edit of a pushed branch: the Done panel, for its force-push. */
+  #quickDone(branch: Branch | null, after: number, before: number, summary: string) {
+    if (!branch?.upstream) {
+      return;
+    }
+    this.done = {
+      branch: branch.name,
+      time: Math.floor(Date.now() / 1000),
+      before,
+      after,
+      changed: null,
+      summary,
+      pushed: branch.upstream,
+    };
+  }
+}

@@ -1,13 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
   import {
     backgroundRefresh,
     checkout,
     checkoutRemote,
     cherryPick,
     commit,
-    commitDetail,
     createBranch,
     deleteBranch,
     deleteRemoteBranch,
@@ -16,15 +14,12 @@
     discardLines,
     fetchRemotes,
     gitInfo,
-    historyPlan,
     hunkHeader,
     lfsInfo,
     lfsLock,
     lfsLocks,
     lfsUnlock,
     merge,
-    mergeAbort,
-    mergeCommit,
     onFetchProgress,
     onRepoChanged,
     onTaskProgress,
@@ -33,20 +28,13 @@
     prUrl,
     pull,
     push,
-    quickEdit,
     rebase,
-    rebaseStep,
     redo,
     renameBranch,
     resetRepo,
-    resolveSide,
-    resolveWith,
     restoreFiles,
     restoreTo,
     revertCommit,
-    rewordHead,
-    runPlan,
-    sequencerStep,
     setUpstream,
     setWindowTitle,
     stage,
@@ -63,28 +51,20 @@
     type Branches,
     type BranchStack,
     type CommitOptions,
-    type HistoryPlan,
     type Hunk,
     type LfsInfo,
     type LfsLock,
     type LineSelect,
-    type MergeSide,
-    type MergeState,
     type MetaIssue,
     type Opened,
     type OpEntry,
     type OpLogStats,
-    type PlanAction,
-    type PlanPrediction,
     type ProposalSummary,
     type PullStrategy,
     type RepoState,
-    type RebaseStep,
     type ReflogEntry,
     type ResetMode,
     type Row,
-    type RowPick,
-    type SequencerStep,
     type Side,
     type Status,
     type TagInfo,
@@ -107,24 +87,19 @@
     proposalsList,
     proposeFromWorktree,
     pushTag,
-    resolvePropertyMerge,
     restack,
     staleOriginCommits,
     tags,
     unityCheckOpenAssets,
     unityConfigureSmartMerge,
-    unityConfirmVerify,
     unityInfo,
     unityMetaIssues,
     unityRemergeConflicts,
     worktreesList,
     writeCommitGraph,
-    overlap as readOverlap,
-    notify,
     graphFind,
     takeVersion,
     type ComparePoint,
-    type Overlap,
     type OverlapFile,
   } from "$lib/api";
   import OverlapHeadsUp from "$lib/components/OverlapHeadsUp.svelte";
@@ -132,27 +107,23 @@
   import { launchItems } from "$lib/launch";
   import { listenWhileMounted } from "$lib/listen";
   import { rev as compareRev, WORKING_COPY } from "$lib/compare/tree";
-  import { advice, freshHeadsUps, headline, headsUpKey } from "$lib/overlap/radar";
   import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
-  import CommitDetail from "$lib/components/CommitDetail.svelte";
   import ConflictView from "$lib/components/ConflictView.svelte";
   import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  import DetailPane, { detailCommit, type Detail } from "$lib/components/DetailPane.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-  import FileHistoryBlame from "$lib/components/FileHistoryBlame.svelte";
   import FindBar from "$lib/components/FindBar.svelte";
   import Graph from "$lib/components/Graph.svelte";
   import MergeBanner from "$lib/components/MergeBanner.svelte";
   import OpLogPanel from "$lib/components/OpLogPanel.svelte";
-  import PlanDone, { type PlanResult } from "$lib/components/PlanDone.svelte";
+  import PlanDone from "$lib/components/PlanDone.svelte";
   import PlanEditor from "$lib/components/PlanEditor.svelte";
-  import ProposalView from "$lib/components/ProposalView.svelte";
   import RebaseBanner from "$lib/components/RebaseBanner.svelte";
   import RepoDialogs, { type Ask, type AskOf, type DialogActions, type PushOptions } from "$lib/components/RepoDialogs.svelte";
   import RepoToolbar from "$lib/components/RepoToolbar.svelte";
   import SequencerBanner from "$lib/components/SequencerBanner.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
-  import StashDetail from "$lib/components/StashDetail.svelte";
   import StatusStrip from "$lib/components/StatusStrip.svelte";
   import WorkingCopy from "$lib/components/WorkingCopy.svelte";
   import {
@@ -166,9 +137,10 @@
     opLogKey,
     paneKey,
   } from "$lib/keys";
-  import { mergeMessage } from "$lib/merge/resolve";
+  import { Conflicts } from "$lib/merge/conflicts.svelte";
   import type { FixId } from "$lib/errors";
-  import { describe, steps, type PlanRow } from "$lib/plan/plan";
+  import { OverlapWatch } from "$lib/overlap/watch.svelte";
+  import { HistoryEdits, isTip } from "$lib/plan/edits.svelte";
   import { prefs, setPaneSize, toggleSplit } from "$lib/prefs.svelte";
   import { RepoSession } from "$lib/repo/session.svelte";
   import { repoName } from "$lib/text";
@@ -222,6 +194,14 @@
   }
 
   const session = new RepoSession({ before: beforeShow, after: afterShow });
+  const conflicts = new Conflicts(session);
+  const edits = new HistoryEdits(session, {
+    currentBranch: () => currentBranch,
+    closeDetail,
+    focusGraph: () => tick().then(() => graph?.focus()),
+  });
+  const watch = new OverlapWatch();
+
   const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
   const repoId = $derived(session.id);
@@ -233,31 +213,24 @@
   const revision = $derived(session.revision);
   const busy = $derived(session.busy);
   const fetching = $derived(session.fetching);
+  /** A stopped merge, rebase step or cherry-pick: the conflict view replaces graph and inspector. */
+  const conflicted = $derived(conflicts.view);
+  const planning = $derived(edits.planning);
 
-  /** The commit shown in the side pane; `null` shows the working copy. */
-  let selectedCommit = $state<string | null>(null);
-  let selectedStash = $state<number | null>(null);
-  let selectedProposal = $state<string | null>(null);
+  /** What the inspector shows instead of the working copy. */
+  let detail = $state<Detail | null>(null);
   let selectedRow = $state<number | null>(null);
+  /** The commit the inspector is about, also where "New branch / tag here" start. */
+  const selectedCommit = $derived(detailCommit(detail));
 
   function closeDetail() {
-    selectedCommit = null;
-    selectedStash = null;
-    selectedProposal = null;
+    detail = null;
     selectedRow = null;
-    fileInspect = null;
   }
 
   /** The working-copy file whose diff is shown. */
   let selectedFile = $state<{ path: string; side: Side } | null>(null);
 
-  /** Files also changed on the upstream as last fetched (R11-B overlap radar). */
-  let radar = $state.raw<Overlap | null>(null);
-  /** Won't-merge overlaps announced and not dismissed, for the heads-up. */
-  let headsUp = $state.raw<OverlapFile[]>([]);
-  /** Heads-ups already given (`path@commit`), so each is told once. */
-  let toldHeadsUps = new Set<string>();
-  let radarRepo: number | null = null;
   /** "Commit, then pull": the next commit pulls. */
   let pullAfterCommit = $state(false);
 
@@ -279,32 +252,6 @@
   /** The checked-out branch, else HEAD: the other side of every "Compare with current". */
   const currentPoint = (): ComparePoint => compareRev(currentBranch?.name ?? "HEAD");
 
-  /** The merge in progress; while set, the conflict view replaces graph and inspector. */
-  const resolvedHow = new SvelteMap<string, string>();
-  let messageEdit = $state<string | null>(null);
-  const mergeDraft = $derived(merging ? (messageEdit ?? mergeMessage(merging.message, merging.conflicts, resolvedHow)) : "");
-  const mergeLeft = $derived(merging?.conflicts.filter((c) => !c.resolved).length ?? 0);
-  const conflicted = $derived<MergeState | null>(
-    merging ??
-      (rebasing && !rebasing.editing
-        ? {
-            theirs: rebasing.subject ? `"${rebasing.subject}"` : "this commit",
-            message: "",
-            conflicts: rebasing.conflicts,
-          }
-        : sequencer
-          ? {
-              theirs: sequencer.shortId,
-              message: sequencer.message,
-              conflicts: sequencer.conflicts,
-            }
-          : null),
-  );
-
-  let planning = $state<{ plan: HistoryPlan; preset?: { id: string; action: PlanAction } } | null>(null);
-  let preview = $state<{ rows: number; version: number } | null>(null);
-  let planDone = $state<PlanResult | null>(null);
-  let renaming = $state<{ index: number; id: string } | null>(null);
   let rowMenu = $state<{ row: Row; x: number; y: number } | null>(null);
   /** The dialog shown over the tab, if any. */
   let ask = $state<Ask | null>(null);
@@ -324,10 +271,10 @@
   const activeProposals = $derived(
     proposalList.filter((p) => p.status === "pending" || p.status === "changesRequested"),
   );
-  const currentProposal = $derived(
-    selectedProposal ? (proposalList.find((p) => p.id === selectedProposal) ?? null) : null,
-  );
-  let fileInspect = $state<{ path: string; mode: "history" | "blame"; rev: string | null } | null>(null);
+  const currentProposal = $derived.by(() => {
+    const d = detail;
+    return d?.kind === "proposal" ? (proposalList.find((p) => p.id === d.id) ?? null) : null;
+  });
   let opStats = $state.raw<OpLogStats | null>(null);
   let reflogEntries = $state.raw<ReflogEntry[]>([]);
   const dialogOpen = $derived(!!ask || !!rowMenu);
@@ -337,6 +284,52 @@
   );
   let branchData = $state.raw<Branches | null>(null);
   const currentBranch = $derived(branchData?.local.find((b) => b.current) ?? null);
+
+  /**
+   * What the toolbar, the keys and the palette may run now: one rule per command, the strictest
+   * any of them had. Undo / redo are the exception (Max, 2026-11-30): they queue while busy, and
+   * with nothing to undo git's reason shows in the banner.
+   */
+  const can = $derived({
+    fetch: !!opened && !fetching,
+    pull: !!opened && !fetching && !busy && !conflicted && !!currentBranch?.upstream,
+    push: !!opened && !fetching && !busy && !conflicted && status?.head.kind === "branch",
+    stash: !!opened && !busy && !conflicted && !!status?.entries.length,
+    undo: !!opened && !planning,
+    redo: !!opened && !planning,
+    newBranch: !!opened && !conflicted,
+    find: !!opened && !conflicted,
+  });
+
+  type Command = keyof typeof can;
+
+  const commands: Record<Command, () => void> = {
+    fetch: () => startFetch(),
+    pull: () => startPull("auto", false),
+    push: () => (ask = { kind: "push", initialForce: false }),
+    stash: () => (ask = { kind: "stash" }),
+    undo: () => revert("undo"),
+    redo: () => revert("redo"),
+    newBranch: () => (ask = newBranchHere()),
+    find: () => {
+      finding = true;
+      tick().then(() => findBar?.focus());
+    },
+  };
+
+  function command(name: Command) {
+    if (can[name]) {
+      commands[name]();
+    }
+  }
+
+  const commandKeys: [(event: KeyboardEvent) => boolean, Command][] = [
+    [isFetchKey, "fetch"],
+    [isPullKey, "pull"],
+    [isPushKey, "push"],
+    [isNewBranchKey, "newBranch"],
+    [isFindKey, "find"],
+  ];
 
   /**
    * The revision the slower reads (Unity, LFS, tags, stacks, proposals, worktrees, branches, the
@@ -416,7 +409,7 @@
 
   $effect(() => {
     const id = repoId;
-    const pushed = planDone?.pushed;
+    const pushed = edits.done?.pushed;
     if (id === null || !pushed) {
       staleOriginIds = new Set();
       return;
@@ -424,7 +417,7 @@
     let stale = false;
     staleOriginCommits(id, pushed)
       .then((ids) => {
-        if (!stale && session.current(id) && planDone?.pushed === pushed) {
+        if (!stale && session.current(id) && edits.done?.pushed === pushed) {
           staleOriginIds = new Set(ids);
         }
       })
@@ -498,54 +491,21 @@
     return () => clearInterval(timer);
   });
 
-  // The overlap radar, read again after the visible tab's status reads (refresh, fetch, outside
-  // edit), debounced so a Unity save storm costs one read.
+  // The overlap radar, read again after the visible tab's status reads (refresh, fetch, outside edit).
   $effect(() => {
     const id = repoId;
     if (id === null || extrasRevision === 0) {
       return;
     }
-    if (radarRepo !== id) {
-      radarRepo = id;
-      toldHeadsUps = new Set();
-      headsUp = [];
-      radar = null;
-    }
-    let stale = false;
-    const timer = setTimeout(() => {
-      readOverlap(id).then(
-        (next) => {
-          if (stale || !session.opened) {
-            return;
-          }
-          radar = next;
-          const still = (f: OverlapFile) => next?.files.some((n) => headsUpKey(n) === headsUpKey(f)) ?? false;
-          const fresh = freshHeadsUps(next, toldHeadsUps);
-          for (const f of fresh) {
-            toldHeadsUps.add(headsUpKey(f));
-          }
-          headsUp = [...fresh, ...headsUp.filter(still)];
-          if (fresh.length && prefs.overlapNotify && !document.hasFocus()) {
-            notify(`gitgud · ${repoName(session.opened.root)}: ${headline(fresh[0])}`, advice(fresh[0])).catch((err) =>
-              console.error("overlap notification:", err),
-            );
-          }
-        },
-        (err) => console.error("overlap radar:", err),
-      );
-    }, 1500);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
+    return watch.schedule(id, () => session.opened?.root ?? null);
   });
 
   function commitThenPull() {
     pullAfterCommit = true;
-    headsUp = [];
+    watch.dismiss();
     inspector = "working";
     closeDetail();
-    planDone = null;
+    edits.done = null;
     tick().then(() => workingCopy?.focusCommit());
   }
 
@@ -589,25 +549,17 @@
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
 
   /** What a new state read does to this tab's selection and merge picks; the session still holds the old one. */
-  function beforeShow(next: Opened, { status: nextStatus, merge: nextMerge, rebase: nextRebase, sequencer: nextSequencer }: RepoState) {
+  function beforeShow(next: Opened, state: RepoState) {
     const prev = session.opened;
     if (next.id !== prev?.id) {
       closeDetail();
     } else if (next.graphVersion !== prev.graphVersion) {
       keepDetail(next.id);
     }
-    if (next.id !== prev?.id || (selectedFile && !hasSide(nextStatus, selectedFile.path, selectedFile.side))) {
+    if (next.id !== prev?.id || (selectedFile && !hasSide(state.status, selectedFile.path, selectedFile.side))) {
       selectedFile = null;
     }
-    const sameRebaseStep = !!nextRebase && nextRebase.step === session.rebasing?.step;
-    const sameSequencer = !!nextSequencer && nextSequencer.commit === session.sequencer?.commit;
-    if ((!nextMerge && !sameRebaseStep && !sameSequencer) || next.id !== prev?.id) {
-      resolvedHow.clear();
-      messageEdit = null;
-    }
-    if (nextMerge?.conflicts.some((c) => !c.resolved)) {
-      messageEdit = null;
-    }
+    conflicts.beforeShow(next, state);
   }
 
   function afterShow(_next: Opened, state: RepoState) {
@@ -624,8 +576,9 @@
    */
   function keepDetail(id: number) {
     selectedRow = null;
-    selectedStash = null;
-    selectedProposal = null;
+    if (detail?.kind === "stash" || detail?.kind === "proposal") {
+      detail = null;
+    }
     const commitId = selectedCommit;
     if (!commitId) {
       return;
@@ -703,14 +656,6 @@
     });
   }
 
-  function runRemergeUnity() {
-    write((id) => unityRemergeConflicts(id), "Re-merged Unity files with UnityYAMLMerge", "Re-merging Unity files…");
-  }
-
-  function onConfirmVerify(filePath: string, fileId: string | null, property: string | null, confirmed: boolean) {
-    write((id) => unityConfirmVerify(id, filePath, fileId, property, confirmed), undefined, "Saving check…");
-  }
-
   const partLabel = { stage: "Staging", unstage: "Unstaging", discard: "Discarding" };
 
   const files = (paths: string[]) => (paths.length === 1 ? paths[0] : `${paths.length} files`);
@@ -732,8 +677,6 @@
     write((id) => run(id, filePath, select), undefined, `${partLabel[action]} lines…`);
   }
 
-  const abortMerge = () => write((id) => mergeAbort(id), "Merge aborted · Ctrl+Z brings it back", "Aborting merge…");
-
   function handleErrorFix(fix: FixId) {
     if (!opened) {
       return;
@@ -749,7 +692,7 @@
     } else if (fix === "forcePush") {
       ask = { kind: "push", initialForce: true };
     } else if (fix === "abortMerge") {
-      abortMerge();
+      conflicts.abortMerge();
     }
   }
 
@@ -783,26 +726,26 @@
       actions: {
         repoName: name,
         branches: branchData?.local ?? [],
-        canPull: !conflicted && !!currentBranch?.upstream,
-        canPush: !conflicted && status.head.kind === "branch",
-        canStash: !conflicted && status.entries.length > 0,
-        canUndo: !!session.lastAction,
-        canRedo: !!session.nextRedo,
-        onfetch: () => startFetch(),
-        onpull: () => startPull("auto", false),
-        onpush: () => (ask = { kind: "push", initialForce: false }),
-        onstash: () => (ask = { kind: "stash" }),
-        onundo: () => revert("undo"),
-        onredo: () => revert("redo"),
-        onnewbranch: () => (ask = newBranchHere()),
+        canFetch: can.fetch,
+        canPull: can.pull,
+        canPush: can.push,
+        canStash: can.stash,
+        canUndo: can.undo,
+        canRedo: can.redo,
+        canNewBranch: can.newBranch,
+        canFind: can.find,
+        onfetch: () => command("fetch"),
+        onpull: () => command("pull"),
+        onpush: () => command("push"),
+        onstash: () => command("stash"),
+        onundo: () => command("undo"),
+        onredo: () => command("redo"),
+        onnewbranch: () => command("newBranch"),
+        onfind: () => command("find"),
         oncheckout: (b) => guardedCheckout(b),
         onmerge: (b) => (ask = { kind: "merge", rev: b, label: b }),
         onrebase: (b) => (ask = { kind: "rebase", onto: b }),
         ondeletebranch: (b) => onDeleteBranch(b),
-        onfind: () => {
-          finding = true;
-          tick().then(() => findBar?.focus());
-        },
         onoplog: toggleOpLog,
         oncreatetag: () => (ask = newTagHere()),
         onoptimizegraph: optimizeCommitGraph,
@@ -817,7 +760,7 @@
   function revert(kind: "undo" | "redo") {
     return session.task(kind === "undo" ? "Undoing…" : "Redoing…", async (id) => {
       const result = kind === "undo" ? await undo(id) : await redo(id);
-      planDone = null;
+      edits.done = null;
       await session.present(result.opened);
       return `${kind === "undo" ? "Undid" : "Redid"}: ${result.action}`;
     });
@@ -920,37 +863,6 @@
     }));
   }
 
-  async function resolveFile(filePath: string, how: string, run: (id: number) => Promise<Opened>) {
-    const before = resolvedHow.get(filePath);
-    resolvedHow.set(filePath, how);
-    const ok = await write(run, undefined, `Resolving ${filePath}…`);
-    if (!ok) {
-      if (before === undefined) {
-        resolvedHow.delete(filePath);
-      } else {
-        resolvedHow.set(filePath, before);
-      }
-    }
-    return ok;
-  }
-
-  const resolveText = (filePath: string, content: string, how: string) =>
-    resolveFile(filePath, how, (id) => resolveWith(id, filePath, content, how));
-
-  const resolvePick = (filePath: string, side: MergeSide) =>
-    resolveFile(filePath, side === "yours" ? "keep yours" : "take theirs", (id) => resolveSide(id, filePath, side));
-
-  const resolveUnity = (filePath: string, picks: RowPick[]) =>
-    resolveFile(filePath, "merged by property", (id) => resolvePropertyMerge(id, filePath, picks));
-
-  function commitMerge() {
-    const unconfirmed =
-      merging?.unityVerify?.some((f) => f.verify.some((v) => !v.confirmed)) ?? false;
-    if (mergeLeft === 0 && !unconfirmed && mergeDraft.trim()) {
-      write((id) => mergeCommit(id, mergeDraft), "Merge committed · Ctrl+Z undoes it", "Committing merge…");
-    }
-  }
-
   async function startRebase(onto: string) {
     const branch = branchName;
     guardAssets(`Rebase ${branch} onto ${onto}`, `${onto}...HEAD`, async () => {
@@ -960,122 +872,7 @@
     });
   }
 
-  async function openPlan(from: string, preset?: { id: string; action: PlanAction }) {
-    if (!opened || busy) {
-      return;
-    }
-    session.error = null;
-    try {
-      const plan = await historyPlan(opened.id, from);
-      closeDetail();
-      planDone = null;
-      planning = { plan, preset };
-    } catch (err) {
-      session.error = String(err);
-    }
-  }
-
-  function closePlan() {
-    planning = null;
-    preview = null;
-    tick().then(() => graph?.focus());
-  }
-
-  async function startPlan(run: { onto: string; rows: PlanRow[]; updateRefs: boolean; prediction: PlanPrediction | null }) {
-    if (!planning) {
-      return;
-    }
-    const plan = planning.plan;
-    const ok = await write((id) => runPlan(id, run.onto, plan.base, steps(run.rows), run.updateRefs), undefined, "Rewriting history…");
-    if (!ok) {
-      return;
-    }
-    planning = null;
-    preview = null;
-    if (!session.rebasing) {
-      planDone = {
-        branch: plan.branch,
-        time: Math.floor(Date.now() / 1000),
-        before: run.rows.length,
-        after: run.prediction?.after ?? run.rows.filter((r) => r.action !== "drop" && r.action !== "squash" && r.action !== "fixup").length,
-        changed: run.prediction?.changed ?? null,
-        summary: describe(run.rows),
-        pushed: plan.pushed,
-      };
-      session.notice = `Rebased ${plan.branch} · Ctrl+Z undoes it`;
-    }
-  }
-
-  const isTip = (row: Row) => row.labels.some((l) => l.kind === "branch" && l.current);
-
-  async function editRow(row: Row, edit: "reword" | "fixup" | "drop" | "plan") {
-    if (busy || planning) {
-      return;
-    }
-    if (edit === "plan") {
-      openPlan(row.id);
-    } else if (edit === "reword") {
-      if (isTip(row) && selectedRow !== null) {
-        renaming = { index: selectedRow, id: row.id };
-      } else {
-        openPlan(row.id, { id: row.id, action: "reword" });
-      }
-    } else {
-      const done = edit === "fixup" ? `Folded "${row.subject}" into its parent` : `Dropped "${row.subject}"`;
-      const branch = currentBranch;
-      const ok = await write(
-        (id) => quickEdit(id, row.id, edit),
-        `${done} · Ctrl+Z undoes it`,
-        edit === "fixup" ? `Folding "${row.subject}" into its parent…` : `Dropping "${row.subject}"…`,
-      );
-      if (ok && branch?.upstream) {
-        planDone = {
-          branch: branch.name,
-          time: Math.floor(Date.now() / 1000),
-          before: 2,
-          after: edit === "drop" ? 0 : 1,
-          changed: null,
-          summary: done,
-          pushed: branch.upstream,
-        };
-      }
-    }
-  }
-
-  async function renameTip(subject: string | null) {
-    const target = renaming;
-    renaming = null;
-    if (!target || subject === null || !opened) {
-      return;
-    }
-    if (!subject.trim()) {
-      session.error = "A commit needs a subject";
-      return;
-    }
-    try {
-      const detail = await commitDetail(opened.id, target.id);
-      if (detail.subject === subject) {
-        return;
-      }
-      const message = detail.body ? `${subject}\n\n${detail.body}` : subject;
-      const branch = currentBranch;
-      const ok = await write((id) => rewordHead(id, message), "Reworded · Ctrl+Z undoes it", "Rewording…");
-      if (ok && branch?.upstream) {
-        planDone = {
-          branch: branch.name,
-          time: Math.floor(Date.now() / 1000),
-          before: 1,
-          after: 1,
-          changed: null,
-          summary: `Reworded "${detail.subject}" → "${subject}"`,
-          pushed: branch.upstream,
-        };
-      }
-    } catch (err) {
-      session.error = String(err);
-    }
-    graph?.focus();
-  }
+  const editRow = (row: Row, edit: "reword" | "fixup" | "drop" | "plan") => edits.edit(row, edit, selectedRow);
 
   const menuItems = (row: Row): MenuItem[] => [
     { label: "Edit history from here…", hint: "Shift+E", disabled: busy, run: () => editRow(row, "plan") },
@@ -1117,23 +914,6 @@
     { label: "Compare with working copy", run: () => openCompare(compareRev(row.id), WORKING_COPY) },
     { label: "Copy hash", hint: "Ctrl+C", run: () => copyHash(row) },
   ];
-
-  async function stepRebase(step: RebaseStep) {
-    const done = { continue: "Rebase finished", skip: "Rebase finished", abort: "Rebase aborted · Ctrl+Z brings it back" }[step];
-    const label = { continue: "Continuing rebase…", skip: "Skipping commit…", abort: "Aborting rebase…" }[step];
-    if ((await write((id) => rebaseStep(id, step), undefined, label)) && !session.rebasing) {
-      session.notice = done;
-    }
-  }
-
-  async function stepSequencer(step: SequencerStep) {
-    const verb = sequencer?.kind === "revert" ? "Revert" : "Cherry-pick";
-    const done = step === "continue" ? `${verb} finished · Ctrl+Z undoes it` : `${verb} aborted · Ctrl+Z brings it back`;
-    const label = step === "continue" ? `Continuing ${verb.toLowerCase()}…` : `Aborting ${verb.toLowerCase()}…`;
-    if ((await write((id) => sequencerStep(id, step), undefined, label)) && !session.sequencer) {
-      session.notice = done;
-    }
-  }
 
   function submitBranch(a: AskOf<"branch">, name: string, checkoutNew: boolean) {
     if (a.mode === "create") {
@@ -1181,26 +961,18 @@
   }
 
   function inspectCommit(commitId: string) {
-    fileInspect = null;
-    selectedStash = null;
-    selectedProposal = null;
     inspector = "working";
-    selectedCommit = commitId;
+    detail = { kind: "commit", id: commitId };
   }
 
-  function openFileInspect(path: string, mode: "history" | "blame", rev: string | null = null) {
-    selectedStash = null;
-    selectedProposal = null;
-    fileInspect = { path, mode, rev };
+  function openFileInspect(path: string, mode: "history" | "blame") {
+    detail = { kind: "file", path, mode, rev: null, from: selectedCommit };
   }
 
   function showProposal(id: string) {
-    fileInspect = null;
-    selectedCommit = null;
-    selectedStash = null;
-    planDone = null;
+    edits.done = null;
     inspector = "working";
-    selectedProposal = id;
+    detail = { kind: "proposal", id };
   }
 
   async function approveProposal(proposalId: string, message: string, selectedPaths: string[]) {
@@ -1210,7 +982,7 @@
       "Committing proposal…",
     );
     if (ok) {
-      selectedProposal = null;
+      detail = null;
     }
   }
 
@@ -1223,9 +995,8 @@
   }
 
   async function rejectProposal(proposalId: string) {
-    const ok = await write((id) => proposalReject(id, proposalId), "Proposal rejected", "Rejecting proposal…");
-    if (ok) {
-      selectedProposal = null;
+    if (await write((id) => proposalReject(id, proposalId), "Proposal rejected", "Rejecting proposal…")) {
+      detail = null;
     }
   }
 
@@ -1336,11 +1107,11 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (!active || suspended || dialogOpen) {
+    if (!active || suspended || dialogOpen || !opened) {
       return;
     }
     const pane = paneKey(event);
-    if (pane && opened) {
+    if (pane) {
       event.preventDefault();
       if (pane === "graph") {
         graph?.focus();
@@ -1348,43 +1119,22 @@
       }
       inspector = pane;
       closeDetail();
-      planDone = null;
+      edits.done = null;
       if (pane === "working") {
         tick().then(() => workingCopy?.focus());
       }
       return;
     }
-    if (isFetchKey(event) && opened) {
-      event.preventDefault();
-      startFetch();
-      return;
+    for (const [matches, name] of commandKeys) {
+      if (matches(event)) {
+        event.preventDefault();
+        command(name);
+        return;
+      }
     }
-    if (isPullKey(event) && opened && !conflicted) {
-      event.preventDefault();
-      startPull("auto", false);
-      return;
-    }
-    if (isPushKey(event) && opened && status?.head.kind === "branch" && !conflicted) {
-      event.preventDefault();
-      ask = { kind: "push", initialForce: false };
-      return;
-    }
-    if (isNewBranchKey(event) && opened && !conflicted) {
-      event.preventDefault();
-      ask = newBranchHere();
-      return;
-    }
-    if (isSplitKey(event) && opened) {
+    if (isSplitKey(event)) {
       event.preventDefault();
       toggleSplit();
-      return;
-    }
-    if (isFindKey(event) && opened && !conflicted) {
-      event.preventDefault();
-      if (finding) {
-        findBar?.focus();
-      }
-      finding = true;
       return;
     }
     if (event.key === "F6" && !event.ctrlKey && !event.altKey) {
@@ -1392,28 +1142,22 @@
       cyclePanes(event.shiftKey ? -1 : 1);
       return;
     }
-    if (
-      event.key === "Escape" &&
-      (selectedCommit || selectedStash !== null || selectedProposal || fileInspect) &&
-      !inTextField(event.target)
-    ) {
-      closeDetail();
-      return;
-    }
-    if (event.key === "Escape" && planDone && !inTextField(event.target)) {
-      planDone = null;
-      return;
-    }
-    if (event.key === "Escape" && inspector === "oplog" && !inTextField(event.target)) {
-      inspector = "working";
+    if (event.key === "Escape" && !inTextField(event.target)) {
+      if (detail) {
+        closeDetail();
+      } else if (edits.done) {
+        edits.done = null;
+      } else if (inspector === "oplog") {
+        inspector = "working";
+      }
       return;
     }
     const kind = opLogKey(event);
-    if (kind && opened && !planning) {
+    if (kind) {
       event.preventDefault();
       // A held Ctrl+Z would queue dozens of undos.
       if (!event.repeat) {
-        revert(kind);
+        command(kind);
       }
     }
   }
@@ -1448,6 +1192,23 @@
     }
   }
 
+  function selectRow(row: Row | null) {
+    if (planning) {
+      return;
+    }
+    if (row?.proposal) {
+      detail = { kind: "proposal", id: row.proposal };
+    } else if (row?.stash != null) {
+      detail = { kind: "stash", index: row.stash };
+    } else {
+      detail = row && !row.wip ? { kind: "commit", id: row.id } : null;
+      if (row?.wip) {
+        inspector = "working";
+      }
+    }
+    edits.done = null;
+  }
+
   listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
   listenWhileMounted(onFetchProgress((id, progress) => session.progress(id, null, progress)));
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
@@ -1467,19 +1228,18 @@
     {currentBranch}
     {rebasing}
     merging={!!merging}
-    fetching={!!fetching}
+    {can}
     {busy}
-    conflicted={!!conflicted}
     lastAction={session.lastAction}
     nextRedo={session.nextRedo}
     {onopenother}
     onnewbranch={() => (ask = { kind: "branch", mode: "create", at: null, atLabel: `detached HEAD (${branchName})` })}
-    onfetch={() => startFetch()}
-    onpull={() => startPull("auto", false)}
-    onpush={() => (ask = { kind: "push", initialForce: false })}
-    onstash={() => (ask = { kind: "stash" })}
-    onundo={() => revert("undo")}
-    onredo={() => revert("redo")}
+    onfetch={() => command("fetch")}
+    onpull={() => command("pull")}
+    onpush={() => command("push")}
+    onstash={() => command("stash")}
+    onundo={() => command("undo")}
+    onredo={() => command("redo")}
   />
 
   {#if session.error}
@@ -1491,12 +1251,12 @@
       <MergeBanner
         theirs={merging.theirs}
         branch={branchName}
-        left={mergeLeft}
+        left={conflicts.left}
         total={merging.conflicts.length}
-        unconfirmed={merging.unityVerify?.reduce((n, f) => n + f.verify.filter((v) => !v.confirmed).length, 0) ?? 0}
+        unconfirmed={conflicts.unconfirmed}
         {busy}
-        oncommit={commitMerge}
-        onabort={abortMerge}
+        oncommit={conflicts.commit}
+        onabort={conflicts.abortMerge}
       />
     {:else if planning}
       <div class="banner plan" role="region" aria-label="Planning">
@@ -1508,16 +1268,16 @@
       <RebaseBanner
         rebase={rebasing}
         {busy}
-        oncontinue={() => stepRebase("continue")}
-        onskip={() => stepRebase("skip")}
-        onabort={() => stepRebase("abort")}
+        oncontinue={() => conflicts.stepRebase("continue")}
+        onskip={() => conflicts.stepRebase("skip")}
+        onabort={() => conflicts.stepRebase("abort")}
       />
     {:else if sequencer}
       <SequencerBanner
         {sequencer}
         {busy}
-        oncontinue={() => stepSequencer("continue")}
-        onabort={() => stepSequencer("abort")}
+        oncontinue={() => conflicts.stepSequencer("continue")}
+        onabort={() => conflicts.stepSequencer("abort")}
       />
     {/if}
     <div
@@ -1534,14 +1294,14 @@
           {busy}
           bind:data={branchData}
           merging={!!conflicted}
-          {selectedStash}
+          selectedStash={detail?.kind === "stash" ? detail.index : null}
           proposals={activeProposals}
           worktrees={linkedWorktrees}
           stacks={stackList}
-          {selectedProposal}
-          workingOpen={inspector === "working" && !selectedCommit && selectedStash === null && !selectedProposal && !fileInspect && !planning && !planDone}
+          selectedProposal={detail?.kind === "proposal" ? detail.id : null}
+          workingOpen={inspector === "working" && !detail && !planning && !edits.done}
           changesCount={status.entries.length}
-          oplogOpen={inspector === "oplog" && !selectedCommit && selectedStash === null && !selectedProposal && !fileInspect}
+          oplogOpen={inspector === "oplog" && !detail}
           lfsInfo={lfs}
           {locks}
           tags={tagList}
@@ -1570,11 +1330,9 @@
           onrestack={runRestack}
           onopenstackpr={openStackPr}
           onproposeworktree={proposeWorktree}
-          onstashselect={(idx) => {
-            selectedStash = idx;
-            selectedProposal = null;
-            selectedCommit = null;
-            planDone = null;
+          onstashselect={(index) => {
+            detail = { kind: "stash", index };
+            edits.done = null;
           }}
           onstashapply={(idx) => stashWrite("apply", idx)}
           onstashpop={(idx) => stashWrite("pop", idx)}
@@ -1583,7 +1341,7 @@
           onunlock={onUnlockFile}
           onworking={() => {
             inspector = "working";
-            planDone = null;
+            edits.done = null;
             closeDetail();
           }}
           onoplog={toggleOpLog}
@@ -1621,7 +1379,7 @@
               <div class="empty">
                 <b>Every file of "{rebasing.subject}" is resolved</b>
                 <span>Continue commits it and applies the next {rebasing.total - rebasing.step || "no"} commit{rebasing.total - rebasing.step === 1 ? "" : "s"}.</span>
-                <span><button class="pri" disabled={busy} onclick={() => stepRebase("continue")}>Continue rebase</button></span>
+                <span><button class="pri" disabled={busy} onclick={() => conflicts.stepRebase("continue")}>Continue rebase</button></span>
               </div>
             </section>
           {:else if sequencer}
@@ -1631,7 +1389,7 @@
               <div class="empty">
                 <b>Every file of "{sequencer.subject}" is resolved</b>
                 <span>Continue commits the {verb}.</span>
-                <span><button class="pri" disabled={busy} onclick={() => stepSequencer("continue")}>Continue {verb}</button></span>
+                <span><button class="pri" disabled={busy} onclick={() => conflicts.stepSequencer("continue")}>Continue {verb}</button></span>
               </div>
             </section>
           {/if}
@@ -1641,18 +1399,18 @@
           merge={conflicted}
           {revision}
           branch={rebasing && !merging ? `${rebasing.onto} (rebased so far)` : branchName}
-          how={resolvedHow}
-          bind:message={() => mergeDraft, (v) => (messageEdit = v)}
+          how={conflicts.how}
+          bind:message={() => conflicts.draft, (v) => (conflicts.messageEdit = v)}
           {busy}
           unityInfo={unityState}
           {locks}
-          onresolvewith={resolveText}
-          onresolveside={resolvePick}
-          onresolveunity={resolveUnity}
-          oncommit={commitMerge}
+          onresolvewith={conflicts.resolveText}
+          onresolveside={conflicts.resolvePick}
+          onresolveunity={conflicts.resolveUnity}
+          oncommit={conflicts.commit}
           onsetupSmartMerge={setupAndRemergeUnity}
-          onremergeUnity={runRemergeUnity}
-          onconfirmVerify={onConfirmVerify}
+          onremergeUnity={conflicts.remergeUnity}
+          onconfirmVerify={conflicts.confirmVerify}
           children={inspector === "oplog" ? () => opLog(repoId, () => (inspector = "working")) : undefined}
           whenResolved={merging ? undefined : continueOp}
         />
@@ -1690,7 +1448,7 @@
                 }}
               />
             {:else}
-              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => (finding = true)}>⌕ Find <span class="k">Ctrl+F</span></button>
+              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => command("find")}>⌕ Find <span class="k">Ctrl+F</span></button>
             {/if}
           </div>
           {#if commitGraphPrompt === opened.id}
@@ -1714,40 +1472,19 @@
             <Graph
               bind:this={graph}
               repoId={id}
-              rowCount={preview?.rows ?? opened.rows}
-              rows={preview ? (start, count) => previewRows(id, start, count) : undefined}
-              rowsVersion={preview?.version ?? 0}
+              rowCount={edits.preview?.rows ?? opened.rows}
+              rows={edits.preview ? (start, count) => previewRows(id, start, count) : undefined}
+              rowsVersion={edits.preview?.version ?? 0}
               bind:selected={selectedRow}
-              onselect={(row) => {
-                if (!planning) {
-                  fileInspect = null;
-                  if (row && row.proposal) {
-                    selectedProposal = row.proposal;
-                    selectedStash = null;
-                    selectedCommit = null;
-                  } else if (row && row.stash != null) {
-                    selectedStash = row.stash;
-                    selectedProposal = null;
-                    selectedCommit = null;
-                  } else {
-                    selectedStash = null;
-                    selectedProposal = null;
-                    selectedCommit = row && !row.wip ? row.id : null;
-                    if (row?.wip) {
-                      inspector = "working";
-                    }
-                  }
-                  planDone = null;
-                }
-              }}
+              onselect={selectRow}
               oncopy={copyHash}
               hits={finding ? findHits : null}
               fadedIds={staleOriginIds}
               onedit={planning ? undefined : editRow}
               onmenu={planning ? undefined : (row, x, y) => (rowMenu = { row, x, y })}
               oncompare={planning ? undefined : (ra, rb) => openCompare(rowPoint(ra), rowPoint(rb))}
-              renaming={renaming?.index ?? null}
-              onrename={renameTip}
+              renaming={edits.renaming?.index ?? null}
+              onrename={(subject) => edits.rename(subject)}
             />
           {/key}
         </section>
@@ -1768,69 +1505,35 @@
                 preset={planning.preset}
                 branches={branchData?.local.filter((b) => !b.current).map((b) => b.name) ?? []}
                 {busy}
-                onpreview={(rows) => (preview = { rows, version: (preview?.version ?? 0) + 1 })}
-                onstart={startPlan}
-                oncancel={closePlan}
+                onpreview={(rows) => edits.showPreview(rows)}
+                onstart={(run) => edits.start(run)}
+                oncancel={() => edits.close()}
               />
             {/key}
-          {:else if currentProposal}
-            <ProposalView
+          {:else if detail && (detail.kind !== "proposal" || currentProposal)}
+            <DetailPane
+              bind:detail
               repoId={opened.id}
+              root={opened.root}
               proposal={currentProposal}
               {busy}
-              onapprove={(message, paths) => approveProposal(currentProposal.id, message, paths)}
-              onrequestchanges={(comment) => requestProposalChanges(currentProposal.id, comment)}
-              onreject={() => rejectProposal(currentProposal.id)}
-              onclose={closeDetail}
-            />
-          {:else if selectedStash !== null}
-            {@const idx = selectedStash}
-            <StashDetail
-              repoId={opened.id}
-              index={idx}
-              {busy}
-              onapply={() => stashWrite("apply", idx)}
-              onpop={() =>
-                stashWrite("pop", idx).then((ok) => {
-                  if (ok) {
-                    closeDetail();
-                  }
-                })}
-              ondrop={() =>
-                stashWrite("drop", idx).then((ok) => {
-                  if (ok) {
-                    closeDetail();
-                  }
-                })}
-              onclose={closeDetail}
-            />
-          {:else if fileInspect}
-            <FileHistoryBlame
-              repoId={opened.id}
-              path={fileInspect.path}
-              initialMode={fileInspect.mode}
-              rev={fileInspect.rev}
-              onselectcommit={inspectCommit}
-              onclose={() => (fileInspect = null)}
-            />
-          {:else if selectedCommit}
-            <CommitDetail
-              repoId={opened.id}
-              commit={selectedCommit}
-              root={opened.root}
+              onstash={stashWrite}
+              onapprove={approveProposal}
+              onrequestchanges={requestProposalChanges}
+              onreject={rejectProposal}
               onlaunchfail={(message) => (session.error = message)}
-              onhistory={(p) => openFileInspect(p, "history", null)}
-              onblame={(p, rev) => openFileInspect(p, "blame", rev)}
+              onselectcommit={inspectCommit}
               onclose={closeDetail}
             />
-          {:else if planDone}
+          {:else if edits.done}
             {@const repoId = opened.id}
+            {@const done = edits.done}
             <PlanDone
-              done={planDone}
+              {done}
               {busy}
               onundo={() => revert("undo")}
               onforcepush={() => (ask = { kind: "push", initialForce: true })}
-              onopenpr={() => planDone && openPrForBranch(planDone.branch)}
+              onopenpr={() => openPrForBranch(done.branch)}
             >
               {@render opLog(repoId)}
             </PlanDone>
@@ -1850,7 +1553,7 @@
               {locks}
               lfsPatterns={lfs?.trackedPatterns ?? []}
               locksSupported={lfs?.supportsLocks ?? false}
-              overlap={radar}
+              overlap={watch.radar}
               {pullAfterCommit}
               onpull={() => startPull("auto", false)}
               oncommitpull={commitThenPull}
@@ -1867,27 +1570,27 @@
               oncommit={onCommit}
               ondraft={draftCommitMessage}
               onstash={() => (ask = { kind: "stash" })}
-              onhistory={(p) => openFileInspect(p, "history", null)}
-              onblame={(p) => openFileInspect(p, "blame", null)}
+              onhistory={(p) => openFileInspect(p, "history")}
+              onblame={(p) => openFileInspect(p, "blame")}
             />
           {/if}
         </aside>
       {/if}
-      {#if headsUp.length && !conflicted && !comparing}
+      {#if watch.headsUp.length && !conflicted && !comparing}
         <OverlapHeadsUp
-          files={headsUp}
+          files={watch.headsUp}
           busy={busy || !!fetching}
           onpull={() => {
-            headsUp = [];
+            watch.dismiss();
             startPull("auto", false);
           }}
           oncommitpull={commitThenPull}
           onmerge={(b) => {
-            headsUp = [];
+            watch.dismiss();
             ask = { kind: "merge", rev: b, label: b };
           }}
           onsee={seeTheirChange}
-          ondismiss={() => (headsUp = [])}
+          ondismiss={() => watch.dismiss()}
         />
       {/if}
     </div>
@@ -1923,7 +1626,7 @@
     working={session.working}
     notice={session.notice}
     {upstreamLine}
-    {radar}
+    radar={watch.radar}
     {active}
     {git}
     {onopensettings}

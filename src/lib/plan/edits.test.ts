@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Branch, HistoryPlan, Opened, RepoState, Row } from "$lib/api";
+import { HistoryEdits } from "$lib/plan/edits.svelte";
+import { RepoSession } from "$lib/repo/session.svelte";
+import { mockCommands } from "$lib/test/ipc";
+
+const opened: Opened = { id: 1, root: "C:/work/repo", rows: 3, graphVersion: 0 };
+
+const state: RepoState = {
+  status: { root: "C:/work/repo", head: { kind: "branch", name: "main" }, entries: [] },
+  merge: null,
+  rebase: null,
+  sequencer: null,
+  undo: null,
+  redo: null,
+};
+
+const plan: HistoryPlan = {
+  branch: "main",
+  base: "b".repeat(40),
+  baseShort: "bbbbbbb",
+  baseSubject: "base",
+  commits: [],
+  dependents: [],
+  pushed: "origin/main",
+};
+
+const row = (id: string, tip = false): Row => ({
+  id,
+  shortId: id.slice(0, 7),
+  subject: `subject ${id}`,
+  author: "Max",
+  time: 0,
+  labels: tip ? [{ kind: "branch", name: "main", current: true }] : [],
+  wip: false,
+  layout: { lane: 0, color: 0, edges: [] } as unknown as Row["layout"],
+});
+
+async function setup(handlers: Parameters<typeof mockCommands>[0], branch: Branch | null = null) {
+  const calls = mockCommands({ open_repo: () => opened, repo_state: () => state, ...handlers });
+  const session = new RepoSession();
+  const hooks = { currentBranch: () => branch, closeDetail: vi.fn(), focusGraph: vi.fn() };
+  const edits = new HistoryEdits(session, hooks);
+  await session.load("C:/work/repo");
+  return { session, edits, hooks, calls };
+}
+
+describe("HistoryEdits", () => {
+  it("opens a plan in place of the detail, previews it, and closes back to the graph", async () => {
+    const { edits, hooks } = await setup({ history_plan: () => plan });
+    await edits.open("c".repeat(40));
+    expect(edits.planning?.plan.branch).toBe("main");
+    expect(hooks.closeDetail).toHaveBeenCalled();
+
+    edits.showPreview(4);
+    edits.showPreview(5);
+    expect(edits.preview).toEqual({ rows: 5, version: 2 });
+
+    edits.close();
+    expect(edits.planning).toBeNull();
+    expect(edits.preview).toBeNull();
+    expect(hooks.focusGraph).toHaveBeenCalled();
+  });
+
+  it("rewords the tip inline, other commits through a plan", async () => {
+    const { edits } = await setup({ history_plan: () => plan });
+    await edits.edit(row("t".repeat(40), true), "reword", 0);
+    expect(edits.renaming).toEqual({ index: 0, id: "t".repeat(40) });
+
+    edits.renaming = null;
+    await edits.edit(row("o".repeat(40)), "reword", 2);
+    expect(edits.planning?.preset).toEqual({ id: "o".repeat(40), action: "reword" });
+  });
+
+  it("drops a commit of a pushed branch and offers the force-push", async () => {
+    const { edits, calls, session } = await setup(
+      { quick_edit: () => opened },
+      { name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0 },
+    );
+    await edits.edit(row("d".repeat(40)), "drop", 1);
+    expect(calls.find((c) => c.cmd === "quick_edit")?.args).toEqual({ id: 1, commit: "d".repeat(40), action: "drop" });
+    expect(edits.done).toMatchObject({ branch: "main", before: 2, after: 0, pushed: "origin/main" });
+    expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
+  });
+
+  it("keeps the body when renaming the tip, and refuses an empty subject", async () => {
+    const { edits, calls, session } = await setup({
+      commit_detail: () => ({ subject: "old", body: "why" }) as never,
+      reword_head: () => opened,
+    });
+    edits.renaming = { index: 0, id: "t".repeat(40) };
+    await edits.rename("  ");
+    expect(session.error).toBe("A commit needs a subject");
+
+    edits.renaming = { index: 0, id: "t".repeat(40) };
+    await edits.rename("new");
+    expect(calls.find((c) => c.cmd === "reword_head")?.args).toEqual({ id: 1, message: "new\n\nwhy" });
+    expect(edits.done).toBeNull();
+  });
+});

@@ -10,9 +10,8 @@
     currentBranch,
     rebasing,
     merging,
-    fetching,
+    can,
     busy,
-    conflicted,
     lastAction,
     nextRedo,
     onopenother,
@@ -32,9 +31,9 @@
     currentBranch: Branch | null;
     rebasing: RebaseState | null;
     merging: boolean;
-    fetching: boolean;
+    /** Which of the toolbar's commands can run now (the same rules as their keys and the palette). */
+    can: { fetch: boolean; pull: boolean; push: boolean; stash: boolean; undo: boolean; redo: boolean };
     busy: boolean;
-    conflicted: boolean;
     lastAction: string | null;
     nextRedo: string | null;
     onopenother: () => void;
@@ -77,24 +76,24 @@
         {#if merging}<span class="ab">· merging</span>{/if}
       </span>
     {/if}
-    <button disabled={fetching} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch}><span aria-hidden="true">↓</span> Fetch</button>
+    <button disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch}><span aria-hidden="true">↓</span> Fetch</button>
     <button
-      disabled={fetching || busy || conflicted || !currentBranch?.upstream}
+      disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={onpull}
     >
       <span aria-hidden="true">⇣</span> Pull{#if currentBranch?.behind}<span class="ab">↓{currentBranch.behind}</span>{/if}
     </button>
-    <button disabled={fetching || busy || conflicted || status.head.kind !== "branch"} title="Push (Ctrl+Shift+P)" onclick={onpush}>
+    <button disabled={!can.push} title="Push (Ctrl+Shift+P)" onclick={onpush}>
       <span aria-hidden="true">⇡</span> Push{#if currentBranch?.ahead}<span class="ab">↑{currentBranch.ahead}</span>{/if}
     </button>
-    <button disabled={busy || conflicted || status.entries.length === 0} title="Stash uncommitted changes" onclick={onstash}>Stash…</button>
+    <button disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash}>Stash…</button>
     <span class="sp"></span>
-    <button class="pill undo" disabled={busy} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
+    <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
       <span aria-hidden="true">↶</span> Undo{lastAction ? `: ${lastAction}` : ""}
       <span class="k" aria-hidden="true">Ctrl+Z</span>
     </button>
-    <button class="pill" disabled={busy} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}>↷</button>
+    <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}>↷</button>
   {/if}
 </header>
 

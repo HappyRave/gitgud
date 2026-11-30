@@ -21,6 +21,9 @@
     canStash: boolean;
     canUndo: boolean;
     canRedo: boolean;
+    canFetch?: boolean;
+    canNewBranch?: boolean;
+    canFind?: boolean;
     onfetch: () => void;
     onpull: () => void;
     onpush: () => void;
@@ -87,17 +90,17 @@
     const items: CommandItem[] = [];
     if (repo) {
       items.push(
-        { id: "fetch", label: "Fetch all remotes", group: repo.repoName, git: "git fetch --all", hint: "Ctrl+Shift+F", run: repo.onfetch },
+        { id: "fetch", label: "Fetch all remotes", group: repo.repoName, git: "git fetch --all", hint: "Ctrl+Shift+F", disabled: repo.canFetch === false, run: repo.onfetch },
         { id: "pull", label: "Pull current branch", group: repo.repoName, git: "git pull", hint: "Ctrl+Shift+L", disabled: !repo.canPull, run: repo.onpull },
         { id: "push", label: "Push current branch", group: repo.repoName, git: "git push", hint: "Ctrl+Shift+P", disabled: !repo.canPush, run: repo.onpush },
         { id: "stash", label: "Stash uncommitted changes…", group: repo.repoName, git: "git stash push", disabled: !repo.canStash, run: repo.onstash },
         { id: "checkout", label: "Checkout branch…", group: repo.repoName, git: "git switch <branch>", branchOp: "checkout" },
         { id: "merge", label: "Merge branch into HEAD…", group: repo.repoName, git: "git merge <branch>", branchOp: "merge" },
         { id: "rebase", label: "Rebase current branch onto…", group: repo.repoName, git: "git rebase <branch>", branchOp: "rebase" },
-        { id: "new-branch", label: "Create new branch…", group: repo.repoName, git: "git switch -c", hint: "Ctrl+B", run: repo.onnewbranch },
+        { id: "new-branch", label: "Create new branch…", group: repo.repoName, git: "git switch -c", hint: "Ctrl+B", disabled: repo.canNewBranch === false, run: repo.onnewbranch },
         ...(repo.oncreatetag ? [{ id: "new-tag", label: "Create tag…", group: repo.repoName, git: "git tag", run: repo.oncreatetag }] : []),
         { id: "delete-branch", label: "Delete branch…", group: repo.repoName, git: "git branch -d", branchOp: "delete" },
-        { id: "find", label: "Find in commit graph", group: repo.repoName, hint: "Ctrl+F", run: repo.onfind },
+        { id: "find", label: "Find in commit graph", group: repo.repoName, hint: "Ctrl+F", disabled: repo.canFind === false, run: repo.onfind },
         { id: "oplog", label: "Toggle operation history (Op log)", group: repo.repoName, hint: "Ctrl+3", run: repo.onoplog },
         ...(repo.onoptimizegraph
           ? [{ id: "optimize-graph", label: "Optimize commit-graph cache", group: repo.repoName, git: "git commit-graph write", run: repo.onoptimizegraph }]

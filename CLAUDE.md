@@ -174,6 +174,10 @@ replaying at most 255 rows (spike 4.3).
 - **Refresh** rebuilds the graph only when refs / HEAD moved or the tree turned clean / dirty
   (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
+  A repo tab (`RepoView`) wires plain state classes: `Conflicts` (`$lib/merge/conflicts.svelte.ts`),
+  `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch` (`$lib/overlap/watch.svelte.ts`); the
+  inspector shows one `Detail` (`DetailPane.svelte`); toolbar, keys and Ctrl+K share one `can` rule per
+  command (the strictest; undo / redo queue while busy, Max 2026-11-30).
   After every open, write or outside change `RepoSession.present` (`$lib/repo/session.svelte.ts`,
   which also owns the write queue, `task()` and the one network run at a time) reads `repo_state` (`repo_state.rs`:
   status, stopped merge / rebase / cherry-pick, Undo / Redo labels) in one call; a read older than

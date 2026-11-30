@@ -21,7 +21,7 @@
   import LibrarySidebar, { type DragItem, type FolderDraft } from "$lib/components/LibrarySidebar.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
-  import { inTextField, opLogKey } from "$lib/keys";
+  import { libraryKey } from "$lib/library/keys";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { filterAndGroupRepos, pathKey, type LibrarySelection } from "$lib/library/filter";
 
@@ -144,57 +144,39 @@
     menu = { x: event.clientX, y: event.clientY, items };
   }
 
+  const keyRows = $derived(grouped.flat.map((r) => ({ id: r.id, path: r.path, missing: r.cached?.missing ?? false })));
+
   function onKeydown(event: KeyboardEvent) {
     if (!active || suspended || draft) {
       return;
     }
-    const op = opLogKey(event);
-    if (op) {
-      event.preventDefault();
-      mutate(() => (op === "undo" ? libraryUndo() : libraryRedo()));
+    const action = libraryKey(event, { rows: keyRows, selectedId: selectedRepoId, filterInput, query });
+    if (!action) {
       return;
     }
-    const target = event.target;
-    const inFilter = target === filterInput;
-    if (inTextField(target) && !inFilter) {
-      return;
-    }
-    if (event.key === "ArrowDown" && grouped.flat.length > 0) {
-      event.preventDefault();
-      const idx = grouped.flat.findIndex((r) => r.id === selectedRepoId);
-      selectedRepoId = grouped.flat[Math.min(grouped.flat.length - 1, Math.max(0, idx) + 1)].id;
-    } else if (event.key === "ArrowUp" && grouped.flat.length > 0) {
-      event.preventDefault();
-      const idx = grouped.flat.findIndex((r) => r.id === selectedRepoId);
-      selectedRepoId = grouped.flat[Math.max(0, idx < 0 ? 0 : idx - 1)].id;
-    } else if (event.key === "Enter" && selectedRepoId && (inFilter || target === document.body)) {
-      const repo = grouped.flat.find((r) => r.id === selectedRepoId);
-      if (repo && !repo.cached?.missing) {
-        event.preventDefault();
-        onopen(repo.path);
-      }
-    } else if (event.key === "Delete" && !inFilter && selectedRepoId) {
-      event.preventDefault();
-      const id = selectedRepoId;
-      mutate(() => libraryRemoveRepo(id));
-    } else if (event.key === "Escape" && query) {
-      event.preventDefault();
-      query = "";
-      filterInput?.blur();
-    } else if (
-      !inFilter &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      !event.metaKey &&
-      event.key.length === 1 &&
-      /\S/.test(event.key)
-    ) {
+    if (action.kind === "focusFilter") {
+      // The typed character must still land in the filter box.
       filterInput?.focus();
       tick().then(() => {
         if (filterInput && document.activeElement !== filterInput) {
           filterInput.focus();
         }
       });
+      return;
+    }
+    event.preventDefault();
+    if (action.kind === "undo" || action.kind === "redo") {
+      mutate(action.kind === "undo" ? libraryUndo : libraryRedo);
+    } else if (action.kind === "select") {
+      selectedRepoId = action.id;
+    } else if (action.kind === "open") {
+      onopen(action.path);
+    } else if (action.kind === "remove") {
+      const id = action.id;
+      mutate(() => libraryRemoveRepo(id));
+    } else {
+      query = "";
+      filterInput?.blur();
     }
   }
 
