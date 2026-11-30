@@ -14,6 +14,7 @@
   import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatSize } from "$lib/merge/resolve";
+  import { SideFetches } from "$lib/lfsFetch.svelte";
 
   let {
     before,
@@ -50,8 +51,7 @@
   /** Per URL: its pixel size once loaded, or why it didn't load. */
   let loaded = $state<Record<string, { w: number; h: number } | { error: string }>>({});
   let loadedImgs = $state<Record<string, HTMLImageElement>>({});
-  let fetching = $state<{ before: boolean; after: boolean }>({ before: false, after: false });
-  let fetchError = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
+  const fetches = new SideFetches();
   let diffCanvas = $state<HTMLCanvasElement | null>(null);
   let diffStats = $state<{ changedPct: string; maxDelta: number; sizeDiff: string | null } | null>(null);
   let diffError = $state<string | null>(null);
@@ -82,8 +82,7 @@
     untrack(stopHeatmap);
     diffStats = null;
     diffError = null;
-    fetching = { before: false, after: false };
-    fetchError = { before: null, after: null };
+    untrack(() => fetches.reset());
   });
 
   function onLoad(url: string, event: Event) {
@@ -217,18 +216,10 @@
     };
   }
 
-  async function runFetch(which: "before" | "after", meta: BinarySide) {
-    if (!onfetch || fetching[which]) {
-      return;
-    }
-    fetching = { ...fetching, [which]: true };
-    fetchError = { ...fetchError, [which]: null };
-    try {
-      await onfetch(which, meta);
-    } catch (err) {
-      fetchError = { ...fetchError, [which]: String(err) };
-    } finally {
-      fetching = { ...fetching, [which]: false };
+  function runFetch(which: "before" | "after", meta: BinarySide) {
+    const fetch = onfetch;
+    if (fetch) {
+      fetches.run(which, () => fetch(which, meta));
     }
   }
 
@@ -407,14 +398,14 @@
                   <button
                     type="button"
                     class="fetchbtn"
-                    disabled={fetching[item.which]}
+                    disabled={fetches.running[item.which]}
                     onclick={() => item.meta && runFetch(item.which, item.meta)}
                   >
-                    {fetching[item.which] ? "Fetching…" : `Fetch LFS object (${formatSize(item.meta.size)})`}
+                    {fetches.running[item.which] ? "Fetching…" : `Fetch LFS object (${formatSize(item.meta.size)})`}
                   </button>
                 {/if}
-                {#if fetchError[item.which]}
-                  <span class="ferr" role="alert">{fetchError[item.which]}</span>
+                {#if fetches.error[item.which]}
+                  <span class="ferr" role="alert">{fetches.error[item.which]}</span>
                 {/if}
               </div>
             {:else if !(loadState && "error" in loadState)}
@@ -433,13 +424,13 @@
                 <button
                   type="button"
                   class="fetchbtn"
-                  disabled={fetching[item.which]}
+                  disabled={fetches.running[item.which]}
                   onclick={() => item.meta && runFetch(item.which, item.meta)}
                 >
-                  {fetching[item.which] ? "Fetching…" : "Fetch LFS object"}
+                  {fetches.running[item.which] ? "Fetching…" : "Fetch LFS object"}
                 </button>
-                {#if fetchError[item.which]}
-                  <span class="ferr" role="alert">{fetchError[item.which]}</span>
+                {#if fetches.error[item.which]}
+                  <span class="ferr" role="alert">{fetches.error[item.which]}</span>
                 {/if}
               </div>
             {/if}

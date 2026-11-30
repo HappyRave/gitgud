@@ -9,6 +9,7 @@
   import LoadingBar from "./LoadingBar.svelte";
   import ModelViewer from "./ModelViewer.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
     repoId,
@@ -119,13 +120,10 @@
   const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
 </script>
 
-<div class="curves" class:expanded>
-  <div class="bar">
+<ViewerFrame kind="curves" minHeight={360} bind:expanded>
+  {#snippet bar()}
     {#if clip}<span class="pill">Clip · {clip.duration.toFixed(2)} s{clip.looping ? " · loop" : ""}</span>{/if}
-    <button type="button" class="tbtn solo" onclick={() => (expanded = !expanded)} aria-pressed={expanded}
-      >{expanded ? "Close" : "Expand"}</button
-    >
-  </div>
+  {/snippet}
 
   {#if error}
     <p class="state err" role="alert">{error}</p>
@@ -238,31 +236,9 @@
       {#if clip.tracks.some((t) => t.approximated)}<span>· quaternion rotations shown as Euler angles</span>{/if}
     </div>
   {/if}
-</div>
+</ViewerFrame>
 
 <style>
-  .curves {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    min-height: 360px;
-    height: 100%;
-    background: var(--panel);
-  }
-  .curves.expanded {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .bar .solo {
-    margin-left: auto;
-  }
   .pill {
     font: 10.5px var(--mono);
     padding: 1px 7px;
@@ -428,43 +404,6 @@
     justify-content: space-between;
     font: 9.5px var(--mono);
     color: var(--muted);
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .tbtn {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 7px;
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
-    white-space: nowrap;
-  }
-  .tbtn:last-child {
-    border-right: 0;
-  }
-  .tbtn.solo {
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-  .tbtn:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .tbtn.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .tbtn:disabled {
-    opacity: 0.4;
-  }
-  .tbtn:focus-visible {
-    outline: 2px solid var(--l0);
   }
   .cap {
     display: flex;

@@ -11,6 +11,8 @@
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
+  import { MediaClock } from "$lib/viewers/mediaClock.svelte";
 
   let {
     repoId,
@@ -41,11 +43,17 @@
   const error = $derived(pair.error ?? playError);
   const beforeError = $derived(pair.beforeError);
   let ab = $state<"a" | "b">(untrack(() => viewerChoice(path, "ab", AB)));
-  let playing = $state(false);
-  let time = $state(0);
+  /** Only the version heard (A or B) plays. */
+  const media = new MediaClock({
+    players: () => {
+      const s = current();
+      return s ? [s.el] : [];
+    },
+    span: () => span,
+    onfail: (e) => (playError = `Can't play this version: ${errorText(e)}`),
+  });
   let expanded = $state(false);
   let lanes = $state<HTMLDivElement>();
-  let frame = 0;
 
   function mediaUrl(side: ModelSide) {
     if (!needsWav(path)) {
@@ -62,8 +70,8 @@
     el.src = url;
     el.onended = () => {
       if (current()?.el === el) {
-        stop();
-        time = info.duration;
+        media.stop();
+        media.time = info.duration;
       }
     };
     return { key, side, info, el, url };
@@ -78,15 +86,15 @@
   $effect(() => {
     void versionKey(repoId, path, bust, before, after);
     untrack(() => {
-      stop();
-      time = 0;
+      media.stop();
+      media.time = 0;
       playError = null;
       pair.load(before, after);
     });
   });
 
   onDestroy(() => {
-    stop();
+    media.stop();
     pair.clear();
   });
 
@@ -103,71 +111,24 @@
     }
   });
 
-  function tick() {
-    const s = current();
-    if (s && playing) {
-      time = s.el.currentTime;
-      frame = requestAnimationFrame(tick);
-    }
-  }
-
-  function start() {
-    const s = current();
-    if (!s) {
-      return;
-    }
-    if (time >= s.info.duration - 0.01) {
-      time = 0;
-    }
-    s.el.currentTime = time;
-    s.el.volume = prefs.volume;
-    playing = true;
-    void s.el.play()?.catch?.((e: unknown) => {
-      playing = false;
-      playError = `Can't play this version: ${errorText(e)}`;
-    });
-    frame = requestAnimationFrame(tick);
-  }
-
-  function stop() {
-    playing = false;
-    cancelAnimationFrame(frame);
-    for (const s of sides ?? []) {
-      s.el.pause();
-    }
-  }
-
-  function toggle() {
-    if (playing) {
-      stop();
-    } else {
-      start();
-    }
-  }
-
+  /** Switches the version heard at the same position, still playing if it was. */
   function hear(which: "a" | "b") {
     if (which === ab) {
       return;
     }
-    const was = playing;
+    const was = media.playing;
     if (was) {
-      time = current()?.el.currentTime ?? time;
-      stop();
+      media.time = current()?.el.currentTime ?? media.time;
+      media.stop();
     }
     ab = which;
     setViewerChoice(path, "ab", which);
     if (was) {
-      start();
+      media.start();
     }
   }
 
-  function seek(t: number) {
-    time = Math.min(span, Math.max(0, t));
-    const s = current();
-    if (s) {
-      s.el.currentTime = Math.min(time, s.info.duration);
-    }
-  }
+  const seek = (t: number) => media.seek(t);
 
   function clickLanes(e: MouseEvent) {
     if (!lanes || span === 0 || (e.target as HTMLElement).closest(".failed")) {
@@ -183,11 +144,9 @@
     }
     if (e.key === " ") {
       e.preventDefault();
-      toggle();
+      media.toggle();
     } else if ((e.key === "a" || e.key === "b") && compare) {
       hear(e.key);
-    } else if (e.key === "Escape" && expanded) {
-      expanded = false;
     }
   }
 
@@ -223,13 +182,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="audio" class:expanded role="application" aria-label="Sound preview of {path}" tabindex="0" onkeydown={onkey}>
-  <div class="bar">
+<ViewerFrame kind="audio" label="Sound preview of {path}" minHeight={260} rows="minmax(0, 1fr) auto auto auto" bind:expanded {onkey}>
+  {#snippet bar()}
     <span class="pill">{ext}{lfs ? " · LFS" : ""}</span>
-    <button type="button" class="tbtn solo" onclick={() => (expanded = !expanded)} aria-pressed={expanded}
-      >{expanded ? "Close" : "Expand"}</button
-    >
-  </div>
+  {/snippet}
 
   {#if !sides}
     <p class="state"><LoadingBar label="Decoding the sound…" /></p>
@@ -258,11 +214,11 @@
           {/each}
         </div>
       {/each}
-      <div class="playhead" style:left="{span ? (time / span) * 100 : 0}%"></div>
+      <div class="playhead" style:left="{span ? (media.time / span) * 100 : 0}%"></div>
     </div>
 
     <div class="transport">
-      <button type="button" class="play" aria-label={playing ? "Pause" : "Play"} onclick={toggle}>{playing ? "❚❚" : "▶"}</button>
+      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}>{media.playing ? "❚❚" : "▶"}</button>
       {#if compare}
         <div class="seg" role="radiogroup" aria-label="Version heard">
           <button type="button" class="tbtn" class:on={ab === "a"} role="radio" aria-checked={ab === "a"} title="Hear {sides[0].side.label} (A)" onclick={() => hear("a")}>A</button>
@@ -273,11 +229,11 @@
         type="range"
         min="0"
         max="1000"
-        value={span ? Math.round((time / span) * 1000) : 0}
+        value={span ? Math.round((media.time / span) * 1000) : 0}
         aria-label="Position"
         oninput={(e) => seek((+e.currentTarget.value / 1000) * span)}
       />
-      <span class="time">{clock(time, span)}</span>
+      <span class="time">{clock(media.time, span)}</span>
       <label class="vol"
         >Volume<input
           type="range"
@@ -303,32 +259,9 @@
       </div>
     {/if}
   {/if}
-</div>
+</ViewerFrame>
 
 <style>
-  .audio {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-    min-height: 260px;
-    height: 100%;
-    outline: none;
-    background: var(--panel);
-  }
-  .audio.expanded {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .bar .solo {
-    margin-left: auto;
-  }
   .pill {
     font: 10.5px var(--mono);
     padding: 1px 7px;
@@ -443,39 +376,6 @@
   }
   .vol input {
     width: 70px;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .tbtn {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 8px;
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
-  }
-  .tbtn:last-child {
-    border-right: 0;
-  }
-  .tbtn.solo {
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-  .tbtn:hover {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .tbtn.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .tbtn:focus-visible {
-    outline: 2px solid var(--l0);
   }
   .cap {
     display: flex;

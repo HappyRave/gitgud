@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Change, Entry, Head, LfsLock, MetaIssue, Overlap, Side, Status } from "$lib/api";
+  import type { Entry, Head, LfsLock, MetaIssue, Overlap, Side, Status } from "$lib/api";
+  import { CHANGE_LETTER } from "$lib/changes";
   import { launchItems } from "$lib/launch";
   import { lfsMatcher } from "$lib/unity";
   import { overlapLookup } from "$lib/overlap/radar";
@@ -54,7 +55,6 @@
     onunlock?: (path: string, force: boolean) => void;
   } = $props();
 
-  const LETTER: Record<Change, string> = { added: "A", modified: "M", deleted: "D", typeChange: "T" };
 
   const lockByPath = $derived(new Map(locks.map((l) => [l.path, l])));
 
@@ -155,7 +155,7 @@
       {
         title: "Staged",
         rows: status.entries.filter((e) => e.index),
-        change: (e: Entry) => LETTER[e.index!],
+        change: (e: Entry) => CHANGE_LETTER[e.index!],
         verb: "Unstage",
         all: "Unstage all",
         act: onunstage,
@@ -164,7 +164,7 @@
       {
         title: "Changes",
         rows: status.entries.filter((e) => e.worktree),
-        change: (e: Entry) => LETTER[e.worktree!],
+        change: (e: Entry) => CHANGE_LETTER[e.worktree!],
         verb: "Stage",
         all: "Stage all",
         act: onstage,

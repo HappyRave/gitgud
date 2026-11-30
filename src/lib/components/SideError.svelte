@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { BinarySide } from "$lib/api";
+  import { SideFetches } from "$lib/lfsFetch.svelte";
   import { formatSize } from "$lib/merge/resolve";
 
   let {
@@ -16,22 +17,14 @@
     onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
-  let fetching = $state(false);
-  let fetchError = $state<string | null>(null);
+  const fetches = new SideFetches();
   const missing = $derived(!!meta?.lfs && /isn't downloaded/.test(error));
 
-  async function run() {
-    if (!onfetch || !meta || fetching) {
-      return;
-    }
-    fetching = true;
-    fetchError = null;
-    try {
-      await onfetch(which, meta);
-    } catch (e) {
-      fetchError = e instanceof Error ? e.message : String(e);
-    } finally {
-      fetching = false;
+  function run() {
+    const fetch = onfetch;
+    const m = meta;
+    if (fetch && m) {
+      fetches.run(which, () => fetch(which, m));
     }
   }
 </script>
@@ -39,11 +32,11 @@
 <div class="gate" role="alert">
   <span><b>{label}</b> can't load: {error}</span>
   {#if missing && onfetch && meta}
-    <button type="button" class="fetchbtn" disabled={fetching} onclick={run}>
-      {fetching ? "Fetching…" : `Fetch LFS object (${formatSize(meta.size)})`}
+    <button type="button" class="fetchbtn" disabled={fetches.running[which]} onclick={run}>
+      {fetches.running[which] ? "Fetching…" : `Fetch LFS object (${formatSize(meta.size)})`}
     </button>
   {/if}
-  {#if fetchError}<span class="ferr">{fetchError}</span>{/if}
+  {#if fetches.error[which]}<span class="ferr">{fetches.error[which]}</span>{/if}
 </div>
 
 <style>

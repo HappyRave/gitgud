@@ -12,6 +12,7 @@
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
     repoId,
@@ -182,8 +183,6 @@
     } else if (e.key === "ArrowUp" || e.key === "PageUp") {
       e.preventDefault();
       sel = Math.max(0, sel - 1);
-    } else if (e.key === "Escape" && expanded) {
-      expanded = false;
     }
   }
 
@@ -195,14 +194,11 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="pdf" class:expanded role="application" aria-label="PDF preview of {path}" tabindex="0" onkeydown={onkey}>
-  <div class="bar">
+<ViewerFrame kind="pdf" label="PDF preview of {path}" minHeight={420} bind:expanded {onkey}>
+  {#snippet bar()}
     {#if docs}<span class="pill">PDF · {docs.after.pages.length} pages</span>{/if}
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
-    <button type="button" class="tbtn solo" onclick={() => (expanded = !expanded)} aria-pressed={expanded}
-      >{expanded ? "Close" : "Expand"}</button
-    >
-  </div>
+  {/snippet}
 
   {#if error}
     {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
@@ -264,32 +260,9 @@
       {/each}
     </div>
   {/if}
-</div>
+</ViewerFrame>
 
 <style>
-  .pdf {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    min-height: 420px;
-    height: 100%;
-    outline: none;
-    background: var(--panel);
-  }
-  .pdf.expanded {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .bar .solo {
-    margin-left: auto;
-  }
   .pill {
     font: 10.5px var(--mono);
     padding: 1px 7px;
@@ -441,41 +414,6 @@
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
     touch-action: none;
   }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .tbtn {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 7px;
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
-    white-space: nowrap;
-  }
-  .tbtn:last-child {
-    border-right: 0;
-  }
-  .tbtn.solo {
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-  .tbtn:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .tbtn.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .tbtn:disabled {
-    opacity: 0.4;
-  }
-  .tbtn:focus-visible,
   .page:focus-visible {
     outline: 2px solid var(--l0);
   }

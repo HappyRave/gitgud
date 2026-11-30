@@ -1,5 +1,6 @@
 import type { LfsPlan, PartialState, SkippedFile } from "$lib/api";
 import { pushTo } from "$lib/map";
+import { byName } from "$lib/tree";
 
 /** The listed folder a skipped file counts under: up to three levels, as the plan groups them. */
 export function folderOf(path: string): string {
@@ -51,7 +52,7 @@ export function childrenOf(files: SkippedFile[], base: string): TreeNode[] {
       folders.set(name, { path: prefix + name, name, folder: true, bytes: f.bytes, files: 1, onDiskBytes });
     }
   }
-  const big = (a: TreeNode, b: TreeNode) => b.bytes - a.bytes || a.name.localeCompare(b.name);
+  const big = (a: TreeNode, b: TreeNode) => b.bytes - a.bytes || byName(a.name, b.name);
   return [...[...folders.values()].sort(big), ...leaves.sort(big)];
 }
 

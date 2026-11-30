@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { BinaryMeta, BinarySide } from "$lib/api";
   import { formatSizeDelta } from "$lib/images";
+  import { untrack } from "svelte";
+  import { SideFetches } from "$lib/lfsFetch.svelte";
   import { formatSize } from "$lib/merge/resolve";
 
   let {
@@ -15,14 +17,12 @@
     onfetch?: (side: "before" | "after", sideMeta: BinarySide) => Promise<void>;
   } = $props();
 
-  let fetching = $state<{ before: boolean; after: boolean }>({ before: false, after: false });
-  let fetchError = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
+  const fetches = new SideFetches();
 
   $effect(() => {
     void path;
     void meta;
-    fetching = { before: false, after: false };
-    fetchError = { before: null, after: null };
+    untrack(() => fetches.reset());
   });
 
   const extLabel = $derived.by(() => {
@@ -39,16 +39,10 @@
     return formatSizeDelta(meta.before?.size, meta.after?.size);
   });
 
-  async function runFetch(which: "before" | "after", side: BinarySide) {
-    if (!onfetch || fetching[which] || busy) return;
-    fetching = { ...fetching, [which]: true };
-    fetchError = { ...fetchError, [which]: null };
-    try {
-      await onfetch(which, side);
-    } catch (err) {
-      fetchError = { ...fetchError, [which]: String(err) };
-    } finally {
-      fetching = { ...fetching, [which]: false };
+  function runFetch(which: "before" | "after", side: BinarySide) {
+    const fetch = onfetch;
+    if (fetch && !busy) {
+      fetches.run(which, () => fetch(which, side));
     }
   }
 </script>
@@ -91,14 +85,14 @@
               <button
                 type="button"
                 class="fetchbtn"
-                disabled={busy || fetching[col.key]}
+                disabled={busy || fetches.running[col.key]}
                 onclick={() => runFetch(col.key, s)}
               >
-                {fetching[col.key] ? "Fetching…" : `Fetch LFS object (${formatSize(s.size)})`}
+                {fetches.running[col.key] ? "Fetching…" : `Fetch LFS object (${formatSize(s.size)})`}
               </button>
             {/if}
-            {#if fetchError[col.key]}
-              <p class="ferr" role="alert">{fetchError[col.key]}</p>
+            {#if fetches.error[col.key]}
+              <p class="ferr" role="alert">{fetches.error[col.key]}</p>
             {/if}
           {:else}
             <div class="cempty">{col.empty}</div>

@@ -228,7 +228,11 @@ replaying at most 255 rows (spike 4.3).
   assets get a card (`PreviewCard.svelte`); "Open in default app" (`open_version`) writes a
   read-only copy under `%TEMP%/gitgud-open/<pid>/`, deleted on exit (stale folders after a day).
   Choices inside a viewer are remembered per format with `viewerChoice` / `prefs.viewer`.
-  Shared by the viewers: `versionQuery` (`$lib/images`) builds every protocol URL of a file
+  Shared by the viewers: `ViewerFrame.svelte` (toolbar with Expand / Close, Esc, the fixed overlay,
+  the `.seg` / `.tbtn` buttons) around font, data, PDF, audio, video, curve and sprite viewers;
+  `MediaClock` (`$lib/viewers/mediaClock.svelte.ts`) plays audio and video (lead player, followers
+  kept within 80 ms); `SideFetches` (`$lib/lfsFetch.svelte.ts`) is every per-side "Fetch LFS object"
+  button's state. `versionQuery` (`$lib/images`) builds every protocol URL of a file
   version; `CompareModes.svelte` is the Side by side / Swipe / Onion pill and `swipeDrag`
   (`$lib/viewers/compare.ts`) the swipe handle's drag; `SideError.svelte` shows a version that
   can't load in its own slot ("HEAD can't load: …", with Fetch for a missing LFS object), so a

@@ -1,5 +1,6 @@
 import type { LibraryFolder, LibraryRepo, RepoSummary } from "$lib/api";
 import { pushTo } from "$lib/map";
+import { byName, flattenTree } from "$lib/tree";
 
 export type SmartFilter = "all" | "recent" | "pinned" | "uncommitted" | "notPushed" | "locks" | "unity" | "missing";
 
@@ -72,7 +73,7 @@ export function buildFolderTree(
     childrenByParent.set(f.parentId, list);
   }
   for (const list of childrenByParent.values()) {
-    list.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    list.sort((a, b) => a.order - b.order || byName(a.name, b.name));
   }
 
   const direct = new Map<string, number>();
@@ -96,22 +97,11 @@ export function buildFolderTree(
     return sum;
   }
 
-  const nodes: FolderNode[] = [];
-  function walk(parentId: string | null, depth: number) {
-    for (const f of childrenByParent.get(parentId) ?? []) {
-      nodes.push({
-        folder: f,
-        depth,
-        directCount: direct.get(f.id) ?? 0,
-        totalCount: countTotal(f.id),
-      });
-      if (!collapsed.has(f.id)) {
-        walk(f.id, depth + 1);
-      }
-    }
-  }
-  walk(null, 0);
-  return nodes;
+  return flattenTree(
+    childrenByParent.get(null) ?? [],
+    (f) => childrenByParent.get(f.id),
+    (f) => !collapsed.has(f.id),
+  ).map(({ node: f, depth }) => ({ folder: f, depth, directCount: direct.get(f.id) ?? 0, totalCount: countTotal(f.id) }));
 }
 
 export function descendantFolderIds(folders: LibraryFolder[], rootId: string): Set<string> {
@@ -224,7 +214,7 @@ export function filterAndGroupRepos(
   });
 
   if (selection.kind === "smart" && selection.filter === "recent") {
-    const sorted = [...filtered].sort((a, b) => repoActivity(b) - repoActivity(a) || a.name.localeCompare(b.name));
+    const sorted = [...filtered].sort((a, b) => repoActivity(b) - repoActivity(a) || byName(a.name, b.name));
     return {
       flat: sorted,
       groups: sorted.length > 0 ? [{ id: "__recent__", label: "Recent", folderId: null, repos: sorted, hiddenCount: 0 }] : [],
@@ -241,7 +231,7 @@ export function filterAndGroupRepos(
   for (const [key, list] of grouped) {
     const folderId = key === "__root__" ? null : key;
     const sorted = [...list].sort(
-      (a, b) => repoActivity(b) - repoActivity(a) || a.order - b.order || a.name.localeCompare(b.name),
+      (a, b) => repoActivity(b) - repoActivity(a) || a.order - b.order || byName(a.name, b.name),
     );
     const expanded = hasQuery || expandedGroups.has(key) || grouped.size <= 1;
     const shown = expanded || sorted.length <= groupLimit ? sorted : sorted.slice(0, groupLimit);
@@ -257,7 +247,7 @@ export function filterAndGroupRepos(
   groups.sort((a, b) => {
     if (a.folderId === null && b.folderId !== null) return 1;
     if (b.folderId === null && a.folderId !== null) return -1;
-    return a.label.localeCompare(b.label);
+    return byName(a.label, b.label);
   });
 
   const flat = groups.flatMap((g) => g.repos);

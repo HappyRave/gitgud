@@ -22,6 +22,8 @@
   import LoadingBar from "./LoadingBar.svelte";
   import PreviewCard from "./PreviewCard.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
+  import { MediaClock } from "$lib/viewers/mediaClock.svelte";
 
   let {
     repoId,
@@ -55,15 +57,17 @@
   let mode = $state<FlatMode>("side");
   let split = $state(0.5);
   let onion = $state(0.5);
-  let playing = $state(false);
+  /** The working copy's player leads; the older one follows it. */
+  const media = new MediaClock({
+    players: () => [players.after, players.before].filter((v): v is HTMLVideoElement => !!v),
+    span: () => duration,
+  });
   let muted = $state(true);
-  let time = $state(0);
   let expanded = $state(false);
   let scan = $state<{ done: number; total: number } | null>(null);
   let spans = $state<[number, number][] | null>(null);
   /** Aborts a running frame scan: a new version, or the viewer's end. */
   let scanRun: AbortController | null = null;
-  let frame = 0;
 
   async function open(key: Key, side: ModelSide, signal: AbortSignal): Promise<Side> {
     const info = hasBoxes(path) ? await videoInfo(repoId, path, toVersion(side.at)) : null;
@@ -79,7 +83,7 @@
       metas = { before: null, after: null };
       spans = null;
       scan = null;
-      time = 0;
+      media.time = 0;
       muted = true;
       pair.load(before, after);
     });
@@ -119,55 +123,12 @@
     }
   }
 
-  function tick() {
-    const a = players.after;
-    if (!a || !playing) {
-      return;
-    }
-    time = a.currentTime;
-    const b = players.before;
-    if (b && Math.abs(b.currentTime - Math.min(time, b.duration || time)) > 0.08) {
-      b.currentTime = time;
-    }
-    if (a.ended) {
-      stop();
-      return;
-    }
-    frame = requestAnimationFrame(tick);
-  }
-
-  function start() {
-    const list = [players.after, players.before].filter((v): v is HTMLVideoElement => !!v);
-    if (time >= duration - 0.01) {
-      time = 0;
-    }
-    for (const v of list) {
-      v.currentTime = time;
-      void v.play()?.catch?.(() => {});
-    }
-    playing = true;
-    frame = requestAnimationFrame(tick);
-  }
-
-  function stop() {
-    playing = false;
-    cancelAnimationFrame(frame);
-    players.after?.pause();
-    players.before?.pause();
-  }
-
-  function seek(t: number) {
-    time = Math.min(duration, Math.max(0, t));
-    for (const v of [players.after, players.before]) {
-      if (v) {
-        v.currentTime = time;
-      }
-    }
-  }
+  const stop = () => media.stop();
+  const seek = (t: number) => media.seek(t);
 
   function step(dir: 1 | -1) {
     stop();
-    seek(time + dir / fps);
+    seek(media.time + dir / fps);
   }
 
   function onkey(e: KeyboardEvent) {
@@ -176,17 +137,11 @@
     }
     if (e.key === " ") {
       e.preventDefault();
-      if (playing) {
-        stop();
-      } else {
-        start();
-      }
+      media.toggle();
     } else if (e.key === ",") {
       step(-1);
     } else if (e.key === ".") {
       step(1);
-    } else if (e.key === "Escape" && expanded) {
-      expanded = false;
     }
   }
 
@@ -272,14 +227,11 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="video" class:expanded role="application" aria-label="Video preview of {path}" tabindex="0" onkeydown={onkey}>
-  <div class="bar">
+<ViewerFrame kind="video" label="Video preview of {path}" minHeight={360} rows="minmax(0, 1fr) auto auto" bind:expanded {onkey}>
+  {#snippet bar()}
     <span class="pill">{ext}{lfs ? " · LFS" : ""}{metas.after ? ` · ${quality(metas.after.height)}` : ""}</span>
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
-    <button type="button" class="tbtn solo" onclick={() => (expanded = !expanded)} aria-pressed={expanded}
-      >{expanded ? "Close" : "Expand"}</button
-    >
-  </div>
+  {/snippet}
 
   {#if error}
     {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
@@ -328,8 +280,8 @@
     </div>
 
     <div class="transport">
-      <button type="button" class="play" aria-label={playing ? "Pause" : "Play"} onclick={() => (playing ? stop() : start())}
-        >{playing ? "❚❚" : "▶"}</button
+      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}
+        >{media.playing ? "❚❚" : "▶"}</button
       >
       <button type="button" class="tbtn solo" aria-label="Previous frame" title="Previous frame (,)" onclick={() => step(-1)}>◀|</button>
       <button type="button" class="tbtn solo" aria-label="Next frame" title="Next frame (.)" onclick={() => step(1)}>|▶</button>
@@ -341,12 +293,12 @@
           type="range"
           min="0"
           max="1000"
-          value={duration ? Math.round((time / duration) * 1000) : 0}
+          value={duration ? Math.round((media.time / duration) * 1000) : 0}
           aria-label="Position"
           oninput={(e) => seek((+e.currentTarget.value / 1000) * duration)}
         />
       </div>
-      <span class="time">{timecode(time)} / {timecode(duration)}</span>
+      <span class="time">{timecode(media.time)} / {timecode(duration)}</span>
       <button type="button" class="tbtn solo" aria-pressed={!muted} aria-label={muted ? "Unmute" : "Mute"} onclick={() => (muted = !muted)}
         >{muted ? "🔇" : "🔊"}</button
       >
@@ -379,32 +331,9 @@
       {/if}
     </div>
   {/if}
-</div>
+</ViewerFrame>
 
 <style>
-  .video {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    min-height: 360px;
-    height: 100%;
-    outline: none;
-    background: var(--panel);
-  }
-  .video.expanded {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .bar .solo {
-    margin-left: auto;
-  }
   .pill {
     font: 10.5px var(--mono);
     padding: 1px 7px;
@@ -557,43 +486,6 @@
   }
   .vol {
     width: 70px;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .tbtn {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 7px;
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
-    white-space: nowrap;
-  }
-  .tbtn:last-child {
-    border-right: 0;
-  }
-  .tbtn.solo {
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-  .tbtn:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .tbtn.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .tbtn:disabled {
-    opacity: 0.4;
-  }
-  .tbtn:focus-visible {
-    outline: 2px solid var(--l0);
   }
   .cap {
     display: flex;

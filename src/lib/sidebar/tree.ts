@@ -1,5 +1,6 @@
 import type { Branch } from "$lib/api";
 import { pushTo } from "$lib/map";
+import { byName, flattenTree } from "$lib/tree";
 
 export type Node =
   | { kind: "folder"; name: string; path: string; children: Node[] }
@@ -24,9 +25,9 @@ function level(items: { rest: string[]; branch: Branch }[], prefix: string): Nod
       pushTo(folders, head, { rest: tail, branch: item.branch });
     }
   }
-  leaves.sort((a, b) => a.name.localeCompare(b.name));
+  leaves.sort((a, b) => byName(a.name, b.name));
   const folderNodes: Node[] = [...folders.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => byName(a, b))
     .map(([name, children]) => ({
       kind: "folder" as const,
       name,
@@ -37,19 +38,12 @@ function level(items: { rest: string[]; branch: Branch }[], prefix: string): Nod
 }
 
 /** The rows to draw, depth-first, skipping the inside of collapsed folders. */
-export function visibleRows(
-  nodes: Node[],
-  collapsed: ReadonlySet<string>,
-  depth = 0,
-  out: { node: Node; depth: number }[] = [],
-): { node: Node; depth: number }[] {
-  for (const node of nodes) {
-    out.push({ node, depth });
-    if (node.kind === "folder" && !collapsed.has(node.path)) {
-      visibleRows(node.children, collapsed, depth + 1, out);
-    }
-  }
-  return out;
+export function visibleRows(nodes: Node[], collapsed: ReadonlySet<string>): { node: Node; depth: number }[] {
+  return flattenTree(
+    nodes,
+    (n) => (n.kind === "folder" ? n.children : null),
+    (n) => n.kind === "folder" && !collapsed.has(n.path),
+  );
 }
 
 /** "↑2 ↓1", or "" when level with the upstream or there is none. */

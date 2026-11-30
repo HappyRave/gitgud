@@ -1,5 +1,6 @@
 import type { Change, ComparePoint, Comparison, FileChange } from "$lib/api";
 import type { ImageAt } from "$lib/images";
+import { byName } from "$lib/tree";
 
 /** A folder of the compared files, with how many changed files it holds. */
 export interface Folder {
@@ -45,9 +46,6 @@ function count(f: Folder): number {
   f.count = f.files.length + f.folders.reduce((n, sub) => n + count(sub), 0);
   return f.count;
 }
-
-/** One collator for every sort: `localeCompare` builds one per call, slow over 80,000 paths. */
-const byName = new Intl.Collator().compare;
 
 function sortAndMerge(f: Folder) {
   f.folders.sort((a, b) => byName(a.name, b.name));
@@ -107,7 +105,7 @@ export function kinds(files: readonly FileChange[]): { ext: string; count: numbe
     const ext = dot > 0 ? name.slice(dot).toLowerCase() : "(none)";
     counts.set(ext, (counts.get(ext) ?? 0) + 1);
   }
-  return [...counts].map(([ext, count]) => ({ ext, count })).sort((a, b) => b.count - a.count || a.ext.localeCompare(b.ext));
+  return [...counts].map(([ext, count]) => ({ ext, count })).sort((a, b) => b.count - a.count || byName(a.ext, b.ext));
 }
 
 export const WORKING_COPY: ComparePoint = { kind: "worktree" };
