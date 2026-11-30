@@ -457,8 +457,8 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
                 }
                 None => continue,
             }
-            for i in first..tree.nodes.len() {
-                if tree.nodes[i].out.parent.is_none()
+            for (i, node) in tree.nodes.iter().enumerate().skip(first) {
+                if node.out.parent.is_none()
                     && let Some(p) = parent
                 {
                     instance_roots.push((i, p));
