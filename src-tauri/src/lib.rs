@@ -2900,6 +2900,14 @@ mod tests {
         assert_eq!(info["version"].as_str().unwrap().split('.').count(), 3);
     }
 
+    /// On Windows, Tauri's own file-drop handler swallows every HTML5 drag in the
+    /// webview (Library rows onto folders, history plan steps) unless it's off.
+    #[test]
+    fn the_window_leaves_drag_and_drop_to_the_page() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["app"]["windows"][0]["dragDropEnabled"], false);
+    }
+
     #[test]
     fn git_management_commands_answer_over_ipc() {
         let ipc = Ipc::new();
