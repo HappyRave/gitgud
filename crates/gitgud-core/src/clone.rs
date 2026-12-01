@@ -1,18 +1,14 @@
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{GitCli, command_error, failure_message};
-use crate::job::ProcessTree;
+use crate::cli::GitCli;
 use crate::repo::Error;
-use crate::task::{Cancel, parse_progress};
+use crate::task::{Cancel, Progress, run_progress};
 
-const POLL: Duration = Duration::from_millis(25);
 static LFS_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Progress parsed from `GIT_LFS_PROGRESS` (`<dir> <files_done>/<files_total> <bytes_done>/<bytes_total> <file>`).
@@ -25,17 +21,6 @@ pub struct LfsProgress {
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub current_file: String,
-}
-
-/// Progress emitted during [`clone_repo`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CloneProgress {
-    pub phase: String,
-    pub percent: u8,
-    pub done: u64,
-    pub total: u64,
-    pub lfs: Option<LfsProgress>,
 }
 
 /// Parses one line written by git-lfs to `GIT_LFS_PROGRESS`.
@@ -58,13 +43,14 @@ pub fn parse_lfs_progress_line(line: &str) -> Option<LfsProgress> {
     })
 }
 
-/// Clones `url` into `dest` with progress (including `GIT_LFS_PROGRESS`) and process-tree
-/// cancellation. Removes partial `dest` if this clone created it and was cancelled or failed.
-/// With `skip_lfs`, LFS files are left as pointers.
+/// Clones `url` into `dest` with progress and process-tree cancellation. LFS files are left
+/// as pointers by the checkout, then (unless `skip_lfs`) downloaded together with one meter
+/// (files, bytes, speed) and written into the work tree, as a pull does. Removes `dest` if
+/// this clone created it and was cancelled or failed.
 ///
 /// # Errors
 /// [`Error::Refused`] for invalid arguments or non-empty `dest`, [`Error::Cancelled`] on cancel,
-/// [`Error::Command`] when `git clone` fails.
+/// [`Error::Command`] when git or git-lfs fails.
 pub fn clone_repo(
     git: &GitCli,
     url: &str,
@@ -72,7 +58,7 @@ pub fn clone_repo(
     long_paths: bool,
     skip_lfs: bool,
     cancel: &Cancel,
-    on_progress: &mut dyn FnMut(CloneProgress),
+    on_progress: &mut dyn FnMut(Progress),
 ) -> Result<PathBuf, Error> {
     let url = url.trim();
     if url.is_empty() {
@@ -100,112 +86,62 @@ pub fn clone_repo(
     std::fs::create_dir_all(parent)
         .map_err(|e| Error::Read(format!("cannot create {}: {e}", parent.display())))?;
 
-    let lfs_file = TempProgressFile::create()?;
+    let result = clone_into(
+        git,
+        url,
+        dest,
+        parent,
+        long_paths,
+        skip_lfs,
+        cancel,
+        on_progress,
+    );
+    if result.is_err() && !existed {
+        let _ = std::fs::remove_dir_all(dest);
+    }
+    result.map(|()| dest.to_path_buf())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clone_into(
+    git: &GitCli,
+    url: &str,
+    dest: &Path,
+    parent: &Path,
+    long_paths: bool,
+    skip_lfs: bool,
+    cancel: &Cancel,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<(), Error> {
     let dest_str = dest.to_string_lossy().into_owned();
     let mut args = vec!["clone", "--progress"];
     if long_paths {
         args.extend(["--config", "core.longpaths=true"]);
     }
     args.extend([url, &dest_str]);
-
     let mut cmd = git.command(parent, &args);
-    cmd.env("GIT_LFS_PROGRESS", &lfs_file.path);
+    // The smudge filter would fetch each LFS file in turn, unmetered.
+    cmd.env("GIT_LFS_SKIP_SMUDGE", "1");
+    run_progress(cmd, &args, on_progress, cancel)?;
     if skip_lfs {
-        // Pointers only: a partial download (R10) chooses what comes next.
-        cmd.env("GIT_LFS_SKIP_SMUDGE", "1");
+        return Ok(());
     }
 
-    let mut tree = ProcessTree::spawn(&mut cmd).map_err(|e| command_error(&args, e.to_string()))?;
-    let mut stdout = tree.child.stdout.take().expect("stdout is piped");
-    let mut stderr = tree.child.stderr.take().expect("stderr is piped");
-
-    let (tx, rx) = mpsc::channel::<String>();
-    let err_reader = std::thread::spawn(move || {
-        let mut buf = [0u8; 4096];
-        let mut line = Vec::new();
-        loop {
-            match stderr.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    for &b in &buf[..n] {
-                        if b == b'\r' || b == b'\n' {
-                            if !line.is_empty() {
-                                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
-                                line.clear();
-                            }
-                        } else {
-                            line.push(b);
-                        }
-                    }
-                }
-            }
-        }
-        if !line.is_empty() {
-            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
-        }
-    });
-    let out_reader = std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = stdout.read_to_end(&mut out);
-        out
-    });
-
-    let mut lfs_tail = LfsTail::open(&lfs_file.path);
-    let mut latest_lfs: Option<LfsProgress> = None;
-    let mut messages = Vec::new();
-
-    loop {
-        if let Some(lfs) = lfs_tail.poll() {
-            let pct = percent_of(lfs.bytes_done, lfs.bytes_total);
-            latest_lfs = Some(lfs.clone());
-            on_progress(CloneProgress {
-                phase: format!("LFS {}", lfs.state),
-                percent: pct,
-                done: lfs.bytes_done,
-                total: lfs.bytes_total,
-                lfs: Some(lfs),
-            });
-        }
-        if cancel.is_cancelled() {
-            tree.kill();
-            let _ = tree.child.wait();
-            if !existed {
-                let _ = std::fs::remove_dir_all(dest);
-            }
-            return Err(Error::Cancelled);
-        }
-        match rx.recv_timeout(POLL) {
-            Ok(line) => match parse_progress(&line) {
-                Some(p) => on_progress(CloneProgress {
-                    phase: p.phase,
-                    percent: p.percent,
-                    done: p.done,
-                    total: p.total,
-                    lfs: latest_lfs.clone(),
-                }),
-                None => messages.push(line),
-            },
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
+    let repo = crate::repo::open(dest)?;
+    if repo.gix().head_id().is_err() {
+        return Ok(());
     }
-
-    let status = tree
-        .child
-        .wait()
-        .map_err(|e| command_error(&args, e.to_string()))?;
-    let _ = err_reader.join();
-    let stdout = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
-    if status.success() {
-        return Ok(dest.to_path_buf());
-    }
-    if !existed {
-        let _ = std::fs::remove_dir_all(dest);
-    }
-    Err(command_error(
-        &args,
-        failure_message(&stdout, &messages.join("\n")),
-    ))
+    let remotes = git.run(dest, &["remote"], None)?;
+    let Some(remote) = remotes.lines().next() else {
+        return Err(Error::Read(format!(
+            "{} has no remote after cloning",
+            dest.display()
+        )));
+    };
+    repo.fetch_lfs(git, remote, "HEAD", false, on_progress, cancel)?;
+    on_progress(Progress::step("Updating files"));
+    git.run_with_progress(dest, &["lfs", "checkout"], on_progress, cancel)?;
+    Ok(())
 }
 
 pub(crate) struct TempProgressFile {
@@ -242,10 +178,6 @@ impl LfsTail {
         }
     }
 
-    fn poll(&mut self) -> Option<LfsProgress> {
-        self.poll_all().pop()
-    }
-
     /// Every line git-lfs added since the last poll.
     pub(crate) fn poll_all(&mut self) -> Vec<LfsProgress> {
         let mut lines = Vec::new();
@@ -262,14 +194,6 @@ impl LfsTail {
         }
         lines
     }
-}
-
-fn percent_of(done: u64, total: u64) -> u8 {
-    if total == 0 {
-        return 0;
-    }
-    let pct = done.saturating_mul(100) / total;
-    u8::try_from(pct.min(100)).unwrap_or(100)
 }
 
 #[cfg(test)]

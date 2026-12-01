@@ -1,32 +1,45 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { cancelClone, cloneRepo, onCloneProgress, pickFolder, type CloneProgress } from "$lib/api";
+  import { pickFolder } from "$lib/api";
+  import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { cloneUrlFrom } from "$lib/cloneUrl";
-  import { listenWhileMounted } from "$lib/listen";
+  import { taskFraction, taskText } from "$lib/taskProgress";
   import Dialog from "./Dialog.svelte";
+  import LoadingBar from "./LoadingBar.svelte";
   import RemoteRepoList from "./RemoteRepoList.svelte";
+  import SuggestInput from "./SuggestInput.svelte";
 
   let {
     initialFolderPath = "",
-    oncloned,
+    folders = [],
+    error = null,
+    onstart,
     oncancel,
   }: {
     initialFolderPath?: string;
-    oncloned: (path: string) => void;
+    /** Existing Library folder labels, offered as the field's suggestions. */
+    folders?: string[];
+    /** Why the last clone failed. */
+    error?: string | null;
+    onstart: (request: CloneRequest) => void;
+    /** Closes the dialog; a running clone carries on. */
     oncancel: () => void;
   } = $props();
 
-  let url = $state("");
-  let dest = $state("");
+  const running = cloneTask.running;
+  let url = $state(running?.url ?? "");
+  let dest = $state(running?.dest ?? "");
   let destEdited = $state(false);
-  let folderPath = $state("");
-  let longPaths = $state(true);
+  /** The folder Browse… picked, while the field still holds what it gave. */
+  let picked = $state<string | null>(null);
+  /** The picked folder is the repo's root, rather than the parent of a folder named after the repo. */
+  let intoPicked = $state(true);
+  let folderPath = $state(running?.folderPath ?? "");
+  let longPaths = $state(running?.longPaths ?? true);
   /** R10-B: pointers first, then what the build's scenes use. Repos without Unity scenes still get every file. */
-  let lfsPartial = $state(true);
-  let cloning = $state(false);
-  let progress = $state<CloneProgress | null>(null);
-  let error = $state<string | null>(null);
+  let lfsPartial = $state(running?.lfsPartial ?? true);
   let urlInput = $state<HTMLInputElement | null>(null);
+  const cloning = $derived(cloneTask.running !== null);
 
   function inferRepoName(raw: string): string {
     const clean = raw.trim().replace(/[\\/]+$/, "").replace(/\.git$/i, "");
@@ -34,29 +47,35 @@
     return tail.trim();
   }
 
-  listenWhileMounted(onCloneProgress((p) => (progress = p)));
-
   onMount(() => {
-    folderPath = initialFolderPath;
+    if (!running) {
+      folderPath = initialFolderPath;
+    }
     requestAnimationFrame(() => urlInput?.focus());
   });
 
+  function destIn(base: string): string {
+    const name = inferRepoName(url);
+    const sep = base.includes("\\") ? "\\" : "/";
+    return intoPicked || !name ? base : `${base}${sep}${name}`;
+  }
+
   async function pickDestParent() {
-    const parent = await pickFolder("Choose parent folder");
-    if (!parent) {
+    const folder = await pickFolder(intoPicked ? "Choose the folder to clone into" : "Choose parent folder");
+    if (!folder) {
       return;
     }
-    const name = inferRepoName(url);
-    const sep = parent.includes("\\") ? "\\" : "/";
-    const base = parent.replace(/[\\/]+$/, "");
-    dest = name ? `${base}${sep}${name}` : base;
+    picked = folder.replace(/[\\/]+$/, "");
+    dest = destIn(picked);
     destEdited = true;
   }
 
   function updateDestFromUrl(typed: string) {
     const nextUrl = cloneUrlFrom(typed);
     url = nextUrl;
-    if (!destEdited && dest) {
+    if (picked !== null) {
+      dest = destIn(picked);
+    } else if (!destEdited && dest) {
       const name = inferRepoName(nextUrl);
       const parent = dest.replace(/[\\/][^\\/]*$/, "");
       if (name && parent) {
@@ -68,37 +87,16 @@
 
   const valid = $derived(url.trim().length > 0 && dest.trim().length > 0);
 
-  async function submit(event: SubmitEvent) {
+  function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!valid || cloning) {
       return;
     }
-    cloning = true;
-    error = null;
-    progress = null;
-    try {
-      const cloned = await cloneRepo(url.trim(), dest.trim(), folderPath.trim() || null, longPaths, lfsPartial);
-      oncloned(cloned);
-    } catch (err) {
-      const msg = String(err);
-      if (msg !== "cancelled") {
-        error = msg;
-      }
-    } finally {
-      cloning = false;
-    }
-  }
-
-  async function abortClone() {
-    if (cloning) {
-      await cancelClone();
-    } else {
-      oncancel();
-    }
+    onstart({ url: url.trim(), dest: dest.trim(), folderPath: folderPath.trim() || null, longPaths, lfsPartial });
   }
 </script>
 
-<Dialog title="Clone a repository" width={500} oncancel={abortClone}>
+<Dialog title="Clone a repository" width={500} {oncancel}>
   <form onsubmit={submit}>
     {#if error}
       <p role="alert" class="flag bad">{error}</p>
@@ -135,18 +133,32 @@
           oninput={(e) => {
             dest = (e.currentTarget as HTMLInputElement).value;
             destEdited = true;
+            picked = null;
           }}
           placeholder="D:\Work\repo"
           aria-label="Destination folder"
         />
         <button type="button" disabled={cloning} onclick={pickDestParent}>Browse…</button>
       </div>
+      <label class="chk">
+        <input
+          type="checkbox"
+          bind:checked={intoPicked}
+          disabled={cloning}
+          onchange={() => {
+            if (picked !== null) {
+              dest = destIn(picked);
+            }
+          }}
+        />
+        <span>Clone into the chosen folder itself, not a subfolder named after the repo</span>
+      </label>
     </div>
 
-    <label class="field">
+    <div class="field">
       <span class="ab">Library folder (optional)</span>
-      <input type="text" bind:value={folderPath} disabled={cloning} placeholder="Studio / VR" aria-label="Library folder" />
-    </label>
+      <SuggestInput bind:value={folderPath} suggestions={folders} label="Library folder" placeholder="Studio / VR" disabled={cloning} />
+    </div>
 
     <label class="chk">
       <input type="checkbox" bind:checked={longPaths} disabled={cloning} />
@@ -160,26 +172,22 @@
 
     {#if cloning}
       <div class="prog" role="status" aria-label="Clone progress">
-        <div class="pline">
-          <span>{progress?.phase ?? "Starting clone…"}</span>
-          <span class="ab">
-            {#if progress?.lfs}
-              LFS {progress.lfs.filesDone}/{progress.lfs.filesTotal} ({Math.round(progress.lfs.bytesDone / 1048576)} / {Math.max(1, Math.round(progress.lfs.bytesTotal / 1048576))} MB) ·
-            {/if}
-            {progress?.percent ?? 0}%
-          </span>
-        </div>
-        <div class="bar"><i style:width="{progress?.percent ?? 0}%"></i></div>
+        <LoadingBar label={taskText("Cloning", cloneTask.progress)} value={taskFraction(cloneTask.progress)} stacked />
       </div>
     {/if}
 
     <div class="bt">
-      <span class="ab">Runs git clone --progress (with LFS)</span>
-      <span class="sp"></span>
-      <button type="button" onclick={abortClone}>Cancel</button>
-      <button type="submit" class="pri" disabled={!valid || cloning}>
-        {cloning ? "Cloning…" : "Clone"} <span class="k">↵</span>
-      </button>
+      {#if cloning}
+        <span class="ab">Closing this keeps it cloning</span>
+        <span class="sp"></span>
+        <button type="button" onclick={() => cloneTask.cancel()}>Cancel clone</button>
+        <button type="button" class="pri" onclick={oncancel}>Hide <span class="k">Esc</span></button>
+      {:else}
+        <span class="ab">Runs git clone --progress (with LFS)</span>
+        <span class="sp"></span>
+        <button type="button" onclick={oncancel}>Cancel</button>
+        <button type="submit" class="pri" disabled={!valid}>Clone <span class="k">↵</span></button>
+      {/if}
     </div>
   </form>
 </Dialog>
@@ -206,28 +214,11 @@
     align-items: center;
   }
   .prog {
-    display: grid;
-    gap: 5px;
+    display: flex;
     padding: 8px 10px;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--bg);
-  }
-  .pline {
-    display: flex;
-    justify-content: space-between;
-    font-size: 12px;
-  }
-  .bar {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--line);
-    overflow: hidden;
-  }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--l0);
   }
   .bt {
     display: flex;

@@ -34,6 +34,7 @@
   import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
+  import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { repoName } from "$lib/text";
   import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "$lib/updates.svelte";
   import { checkLatestGit } from "$lib/gitLatest.svelte";
@@ -45,7 +46,7 @@
     isShortcutSheetKey,
     tabCycleKey,
   } from "$lib/keys";
-  import { folderPathLabel, pathKey } from "$lib/library/filter";
+  import { folderChoices, folderPathLabel, pathKey } from "$lib/library/filter";
   import { applyDensity, applyTheme, prefs } from "$lib/prefs.svelte";
 
   const git = gitInfo();
@@ -76,6 +77,7 @@
   let rescanOf = $state<string | null>(null);
   let cloneOpen = $state(false);
   let cloneInitialFolder = $state("");
+  let cloneError = $state<string | null>(null);
   let fetchingMany = $state<FetchManyProgress | null>(null);
   let repoViews = $state<Record<string, ReturnType<typeof RepoView> | undefined>>({});
 
@@ -279,6 +281,25 @@
       globalError = String(err);
     } finally {
       fetchingMany = null;
+    }
+  }
+
+  async function startClone(request: CloneRequest) {
+    cloneError = null;
+    try {
+      const cloned = await cloneTask.run(request);
+      if (cloned === null) {
+        return;
+      }
+      cloneOpen = false;
+      library = await libraryLoad().catch(() => library);
+      openRepoTab(cloned);
+    } catch (err) {
+      if (cloneOpen) {
+        cloneError = String(err);
+      } else {
+        globalError = String(err);
+      }
     }
   }
 
@@ -488,12 +509,13 @@
 {#if cloneOpen}
   <CloneDialog
     initialFolderPath={cloneInitialFolder}
-    oncloned={async (clonedPath) => {
+    folders={folderChoices(library.folders)}
+    error={cloneError}
+    onstart={startClone}
+    oncancel={() => {
       cloneOpen = false;
-      library = await libraryLoad().catch(() => library);
-      openRepoTab(clonedPath);
+      cloneError = null;
     }}
-    oncancel={() => (cloneOpen = false)}
   />
 {/if}
 

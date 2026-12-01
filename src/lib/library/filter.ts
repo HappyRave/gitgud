@@ -32,6 +32,12 @@ export function folderPathLabel(folders: LibraryFolder[], folderId: string | nul
   return folderLabels(folders)(folderId);
 }
 
+/** Every folder's path label ("Studio / VR"), sorted, for picking a folder by typing. */
+export function folderChoices(folders: LibraryFolder[]): string[] {
+  const label = folderLabels(folders);
+  return folders.map((f) => label(f.id)).sort((a, b) => a.localeCompare(b));
+}
+
 /** `folderPathLabel` for many lookups: the folder index is built once and every label kept. */
 export function folderLabels(folders: LibraryFolder[]): (folderId: string | null) => string {
   const byId = new Map(folders.map((f) => [f.id, f]));

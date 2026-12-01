@@ -26,6 +26,7 @@
   } from "$lib/lfs/partial";
   import type { SkippedFile } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import SuggestInput from "./SuggestInput.svelte";
 
   let {
     repoId,
@@ -226,10 +227,9 @@
           </div>
         {/each}
         <form class="add" onsubmit={addScene}>
-          <input list="lfs-scenes" bind:value={adding} placeholder="Add a scene or prefab path…" aria-label="Add a scene or prefab" />
-          <datalist id="lfs-scenes">
-            {#each sceneChoices as s (s)}<option value={s}></option>{/each}
-          </datalist>
+          <span class="grow">
+            <SuggestInput bind:value={adding} suggestions={sceneChoices} label="Add a scene or prefab" placeholder="Add a scene or prefab path…" />
+          </span>
           <button type="submit" disabled={!adding.trim()}>Add</button>
         </form>
         {#if draft.kept.length}
@@ -480,7 +480,7 @@
     gap: 6px;
     padding: 4px 10px;
   }
-  .add input {
+  .add .grow {
     flex: 1;
     min-width: 0;
   }

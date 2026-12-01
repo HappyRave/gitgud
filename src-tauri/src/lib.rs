@@ -7,7 +7,7 @@ use gitgud_core::app_stats::{AppStats, ProcessMonitor};
 use gitgud_core::blame::{BlameLine, FileCommit};
 use gitgud_core::branches::Branches;
 use gitgud_core::caches::{CacheStats, RepoCache};
-use gitgud_core::clone::{CloneProgress, clone_repo as core_clone_repo};
+use gitgud_core::clone::clone_repo as core_clone_repo;
 use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
 use gitgud_core::config::{self, IdentityConfig, ToolDiagnostics};
 use gitgud_core::diff::{CommitDetail, FileDiff};
@@ -1280,7 +1280,7 @@ fn clone_into_library<R: Runtime>(
         long_paths,
         lfs_partial,
         &cancel,
-        &mut |p: CloneProgress| {
+        &mut |p: Progress| {
             if let Err(e) = app.emit(CLONE_PROGRESS, p) {
                 eprintln!("gitgud: cannot emit {CLONE_PROGRESS}: {e}");
             }
@@ -1306,12 +1306,9 @@ fn clone_into_library<R: Runtime>(
             &repo,
             Some(&PartialState::build()),
             &mut |p: Progress| {
-                let progress = CloneProgress {
+                let progress = Progress {
                     phase: format!("LFS: {}", p.phase),
-                    percent: p.percent,
-                    done: p.done,
-                    total: p.total,
-                    lfs: None,
+                    ..p
                 };
                 if let Err(e) = app.emit(CLONE_PROGRESS, progress) {
                     eprintln!("gitgud: cannot emit {CLONE_PROGRESS}: {e}");

@@ -921,23 +921,6 @@ export interface GoneRepo {
   path: string;
 }
 
-export interface LfsProgress {
-  state: string;
-  filesDone: number;
-  filesTotal: number;
-  bytesDone: number;
-  bytesTotal: number;
-  currentFile: string;
-}
-
-export interface CloneProgress {
-  phase: string;
-  percent: number;
-  done: number;
-  total: number;
-  lfs: LfsProgress | null;
-}
-
 export interface FetchManyProgress {
   done: number;
   total: number;
@@ -1990,8 +1973,8 @@ export const proposeFromWorktree = (
   agent: string | null = null,
 ) => call("propose_from_worktree", { id, worktreePath, message, why, agent });
 
-export const onCloneProgress = (handler: (progress: CloneProgress) => void) =>
-  listen<CloneProgress>("clone-progress", (e) => handler(e.payload));
+export const onCloneProgress = (handler: (progress: Progress) => void) =>
+  listen<Progress>("clone-progress", (e) => handler(e.payload));
 
 export const onFetchManyProgress = (handler: (progress: FetchManyProgress) => void) =>
   listen<FetchManyProgress>("fetch-many-progress", (e) => handler(e.payload));

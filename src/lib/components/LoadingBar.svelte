@@ -1,12 +1,21 @@
 <script lang="ts">
-  /** `wide`: a fixed width with the bar at its right end, for labels that change while it shows. */
-  let { label, value = null, wide = false }: { label: string; value?: number | null; wide?: boolean } = $props();
+  /**
+   * `wide`: a fixed width with the bar at its right end, for labels that change while it shows.
+   * `stacked`: the label on its own line over a full-width bar, for a panel rather than a strip.
+   */
+  let {
+    label,
+    value = null,
+    wide = false,
+    stacked = false,
+  }: { label: string; value?: number | null; wide?: boolean; stacked?: boolean } = $props();
   const pct = $derived(value === null ? null : Math.round(Math.min(1, Math.max(0, value)) * 100));
 </script>
 
 <span
   class="loading"
   class:wide
+  class:stacked
   role="progressbar"
   aria-label={label}
   aria-valuemin={pct === null ? undefined : 0}
@@ -39,6 +48,17 @@
   }
   .wide .label {
     flex: 1;
+  }
+  .stacked {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+  }
+  .stacked .label {
+    white-space: normal;
+  }
+  .stacked .bar {
+    width: 100%;
   }
   @keyframes show {
     from {

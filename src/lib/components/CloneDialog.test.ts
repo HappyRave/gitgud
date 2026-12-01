@@ -3,6 +3,7 @@ import { emit } from "@tauri-apps/api/event";
 import { describe, expect, it, vi } from "vitest";
 import { mockCommands } from "$lib/test/ipc";
 import type { HostRepos, RepoHost } from "$lib/api";
+import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
 import CloneDialog from "./CloneDialog.svelte";
 
 const signedOut = ({ host }: { host: RepoHost }): HostRepos => ({ host, access: "signedOut", account: null, repos: [] });
@@ -22,10 +23,17 @@ const listed = (host: RepoHost, names: string[]): HostRepos => ({
 });
 
 describe("CloneDialog", () => {
-  it("submits URL/dest/longpaths, streams git + LFS progress, and calls cancel_clone on Cancel", async () => {
+  it("offers the existing Library folders in the folder field", async () => {
+    mockCommands({ remote_repos: signedOut });
+    render(CloneDialog, { folders: ["Studio", "Studio / VR"], onstart: vi.fn(), oncancel: vi.fn() });
+    await fireEvent.focus(screen.getByLabelText("Library folder"));
+    expect(screen.getAllByRole("option").map((o) => o.textContent?.trim())).toEqual(["Studio", "Studio / VR"]);
+  });
+
+  it("starts the clone, shows the pull's progress line, and Esc hides it without cancelling", async () => {
     let rejectClone!: (err: string) => void;
     const calls = mockCommands({
-      "plugin:dialog|open": () => "D:/Work",
+      "plugin:dialog|open": () => "D:/Work/boat",
       clone_repo: () => new Promise((_, rej) => (rejectClone = rej)),
       cancel_clone: () => {
         rejectClone("cancelled");
@@ -33,8 +41,9 @@ describe("CloneDialog", () => {
       },
       remote_repos: signedOut,
     });
-    const oncloned = vi.fn();
-    render(CloneDialog, { oncloned, oncancel: vi.fn() });
+    const oncancel = vi.fn();
+    const onstart = vi.fn((request: CloneRequest) => cloneTask.run(request));
+    render(CloneDialog, { onstart, oncancel });
 
     await fireEvent.input(screen.getByLabelText("Repository URL"), {
       target: { value: "https://github.com/org/boat.git" },
@@ -54,32 +63,32 @@ describe("CloneDialog", () => {
     );
 
     await emit("clone-progress", {
-      phase: "LFS download",
+      phase: "Downloading LFS files",
       percent: 50,
-      done: 2_097_152,
-      total: 4_194_304,
-      lfs: {
-        state: "download",
-        filesDone: 1,
-        filesTotal: 2,
-        bytesDone: 2_097_152,
-        bytesTotal: 4_194_304,
-        currentFile: "tex.png",
-      },
+      done: 1,
+      total: 2,
+      bytes: { done: 2_097_152, total: 4_194_304, perSec: 0, etaSecs: null },
     });
-    expect(await screen.findByRole("status", { name: "Clone progress" })).toHaveTextContent("LFS 1/2");
+    expect(await screen.findByRole("status", { name: "Clone progress" })).toHaveTextContent(
+      "Cloning · Downloading LFS files · 2.0 MB / 4.0 MB · 1 / 2 files",
+    );
 
-    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "cancel_clone")).toBe(true));
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(oncancel).toHaveBeenCalled();
+    expect(calls.some((c) => c.cmd === "cancel_clone")).toBe(false);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel clone" }));
+    await vi.waitFor(() => expect(cloneTask.running).toBeNull());
+    expect(calls.some((c) => c.cmd === "cancel_clone")).toBe(true);
   });
 
   it("turns a pasted `git clone` command into its URL and clones that", async () => {
     const calls = mockCommands({
-      "plugin:dialog|open": () => "D:/VEX",
+      "plugin:dialog|open": () => "D:/VEX/3d-parts",
       clone_repo: () => "D:/VEX/3d-parts",
       remote_repos: signedOut,
     });
-    render(CloneDialog, { oncloned: vi.fn(), oncancel: vi.fn() });
+    render(CloneDialog, { onstart: (r: CloneRequest) => void cloneTask.run(r), oncancel: vi.fn() });
 
     const field = screen.getByLabelText("Repository URL");
     await fireEvent.input(field, { target: { value: "git clone https://me@bitbucket.org/team/3d-parts.git" } });
@@ -95,6 +104,29 @@ describe("CloneDialog", () => {
     );
   });
 
+  it("clones into the chosen folder itself unless told to make a subfolder named after the repo", async () => {
+    mockCommands({ "plugin:dialog|open": () => "D:\\VEX\\3d-parts\\", remote_repos: signedOut });
+    render(CloneDialog, { onstart: vi.fn(), oncancel: vi.fn() });
+    const dest = screen.getByLabelText("Destination folder");
+    const into = screen.getByRole("checkbox", { name: /chosen folder itself/ });
+    expect(into).toBeChecked();
+
+    await fireEvent.input(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://me@bitbucket.org/team/3d-parts.git" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    await vi.waitFor(() => expect(dest).toHaveValue("D:\\VEX\\3d-parts"));
+
+    await fireEvent.click(into);
+    expect(dest).toHaveValue("D:\\VEX\\3d-parts\\3d-parts");
+    await fireEvent.input(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://me@bitbucket.org/team/boat.git" },
+    });
+    expect(dest).toHaveValue("D:\\VEX\\3d-parts\\boat");
+    await fireEvent.click(into);
+    expect(dest).toHaveValue("D:\\VEX\\3d-parts");
+  });
+
   it("lists the saved logins' repos, searches them from the URL field, and signs in on request", async () => {
     const calls = mockCommands({
       remote_repos: ({ host, login }) =>
@@ -104,7 +136,7 @@ describe("CloneDialog", () => {
             ? signedOut({ host })
             : listed("github", ["me/boat"]),
     });
-    render(CloneDialog, { oncloned: vi.fn(), oncancel: vi.fn() });
+    render(CloneDialog, { onstart: (r: CloneRequest) => void cloneTask.run(r), oncancel: vi.fn() });
 
     const list = await screen.findByRole("list", { name: "Your repositories" });
     expect(list).toHaveTextContent("3d-parts");

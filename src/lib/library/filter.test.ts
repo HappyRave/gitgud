@@ -5,6 +5,7 @@ import {
   changesTitle,
   descendantFolderIds,
   filterAndGroupRepos,
+  folderChoices,
   folderLabels,
   folderPathLabel,
   scoreRepoMatch,
@@ -105,6 +106,10 @@ describe("library filter & tree helpers", () => {
     expect(folderPathLabel(FOLDERS, "f-vr")).toBe("Studio / VR");
     const labelOf = folderLabels(FOLDERS);
     expect([labelOf("f-vr"), labelOf("f-vr"), labelOf(null), labelOf("gone")]).toEqual(["Studio / VR", "Studio / VR", "Ungrouped", "Ungrouped"]);
+  });
+
+  it("lists every folder's path label, sorted", () => {
+    expect(folderChoices(FOLDERS)).toEqual(["Studio", "Studio / VR", "Tools"]);
   });
 
   it("computes smart filter counts accurately", () => {

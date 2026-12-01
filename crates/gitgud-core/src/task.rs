@@ -263,7 +263,7 @@ enum Meter {
     Stdout,
 }
 
-fn run_progress(
+pub(crate) fn run_progress(
     cmd: std::process::Command,
     args: &[&str],
     on_progress: &mut dyn FnMut(Progress),

@@ -21,6 +21,10 @@
   import LibrarySidebar, { type DragItem, type FolderDraft } from "$lib/components/LibrarySidebar.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
+  import LoadingBar from "$lib/components/LoadingBar.svelte";
+  import { cloneTask } from "$lib/clone.svelte";
+  import { taskFraction, taskText } from "$lib/taskProgress";
+  import { repoName } from "$lib/text";
   import { libraryKey } from "$lib/library/keys";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { filterAndGroupRepos, pathKey, type LibrarySelection } from "$lib/library/filter";
@@ -333,7 +337,17 @@
   </div>
 
   <footer class="strip">
-    {#if fetchingMany}
+    {#if cloneTask.running}
+      <span class="task" aria-label="Clone progress">
+        ↓
+        <LoadingBar
+          label={taskText(`Cloning ${repoName(cloneTask.running.dest)}`, cloneTask.progress)}
+          value={taskFraction(cloneTask.progress)}
+        />
+        <button class="bare link" onclick={() => onclone()}>Show</button>
+        <button class="bare link" onclick={() => cloneTask.cancel()}>Cancel</button>
+      </span>
+    {:else if fetchingMany}
       <span role="status">
         Fetching visible repositories… {fetchingMany.done} of {fetchingMany.total}
       </span>
@@ -462,6 +476,21 @@
     color: var(--muted);
     font-size: 11.5px;
     white-space: nowrap;
+  }
+  .task {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--fg);
+  }
+  .link {
+    all: unset;
+    color: var(--l0);
+    cursor: default;
+  }
+  .link:hover {
+    text-decoration: underline;
   }
   .sp {
     flex: 1;
