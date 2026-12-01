@@ -390,6 +390,24 @@
     <p role="alert">{error}</p>
   {/if}
 
+  <section aria-label="History">
+    <h3>Workspace</h3>
+    <ul>
+      {#if onworking}
+        <li>
+          <button class="it" class:sel={workingOpen} aria-label="Working copy" aria-pressed={workingOpen} onclick={onworking}>
+            <span class="ic">✎</span>Working copy{#if changesCount > 0}<span class="wcount">{changesCount}</span>{/if}<span class="r">Ctrl+1</span>
+          </button>
+        </li>
+      {/if}
+      <li>
+        <button class="it" class:sel={oplogOpen} aria-label="Op log" aria-pressed={oplogOpen} onclick={onoplog}>
+          <span class="ic">↶</span>Op log<span class="r">Ctrl+3</span>
+        </button>
+      </li>
+    </ul>
+  </section>
+
   {#if proposals.length > 0}
     <section aria-label="Inbox">
       <h3>
@@ -681,24 +699,6 @@
       {/if}
     </section>
   {/if}
-
-  <section aria-label="History">
-    <h3>Workspace</h3>
-    <ul>
-      {#if onworking}
-        <li>
-          <button class="it" class:sel={workingOpen} aria-label="Working copy" aria-pressed={workingOpen} onclick={onworking}>
-            <span class="ic">✎</span>Working copy{#if changesCount > 0}<span class="wcount">{changesCount}</span>{/if}<span class="r">Ctrl+1</span>
-          </button>
-        </li>
-      {/if}
-      <li>
-        <button class="it" class:sel={oplogOpen} aria-label="Op log" aria-pressed={oplogOpen} onclick={onoplog}>
-          <span class="ic">↶</span>Op log<span class="r">Ctrl+3</span>
-        </button>
-      </li>
-    </ul>
-  </section>
 </nav>
 
 {#if menu}
