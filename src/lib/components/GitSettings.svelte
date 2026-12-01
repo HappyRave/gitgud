@@ -38,6 +38,14 @@
   let config = $state<ConfigRow[] | null>(null);
   let configError = $state<string | null>(null);
   let showAllConfig = $state(false);
+  let copiedPath = $state<string | null>(null);
+
+  function copyPath(path: string) {
+    navigator.clipboard.writeText(path).then(
+      () => (copiedPath = path),
+      (err) => (error = String(err)),
+    );
+  }
 
   const diffs = $derived(config?.filter((r) => r.differs).length ?? 0);
   const shownConfig = $derived(showAllConfig ? (config ?? []) : (config ?? []).filter((r) => r.differs));
@@ -153,10 +161,16 @@
       {#if behind}<span class="badge warn">update available</span>{/if}
     </div>
     {#if install}
+      {@const cut = Math.max(install.path.lastIndexOf("\\"), install.path.lastIndexOf("/")) + 1}
       <p class="ver mono">{install.version ?? "—"}</p>
       <dl class="facts">
         <dt>Path</dt>
-        <dd class="mono wrap">{#each install.path.split(/(?<=[\\/])/) as part}{part}<wbr />{/each}</dd>
+        <dd class="path">
+          <button type="button" class="bare mono" title="{install.path} · click to copy" onclick={() => copyPath(install.path)}>
+            <span class="dir">{install.path.slice(0, cut)}</span><span class="file">{install.path.slice(cut)}</span>
+          </button>
+          {#if copiedPath === install.path}<span class="copied">copied</span>{/if}
+        </dd>
         <dt>LFS</dt>
         <dd>
           {install.lfsVersion ?? "missing"}
@@ -188,6 +202,21 @@
       </div>
     {:else if title === "Embedded"}
       <p class="note">Ships with gitgud; updates with the app.</p>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet tools()}
+  <div class="tools">
+    <button type="button" disabled={gitRelease.checking} onclick={() => checkLatestGit(true)}
+      >{gitRelease.checking ? "Checking…" : "Check for updates"}</button
+    >
+    {#if latest}<span class="muted">Latest Git for Windows: <b class="mono">{latest.version}</b></span>{/if}
+    <button type="button" disabled={!inv} onclick={load}>Re-check</button>
+    {#if activeRepoId != null}
+      <button type="button" disabled={!inv || checkingRemote} onclick={checkRemote}
+        >{checkingRemote ? "Reaching remote…" : "Check remote access"}</button
+      >
     {/if}
   </div>
 {/snippet}
@@ -233,18 +262,7 @@
 
   {#if updateMsg}<p class="ok">{updateMsg}</p>{/if}
 
-  <div class="tools">
-    <button type="button" disabled={gitRelease.checking} onclick={() => checkLatestGit(true)}
-      >{gitRelease.checking ? "Checking…" : "Check for updates"}</button
-    >
-    {#if latest}<span class="muted">Latest Git for Windows: <b class="mono">{latest.version}</b></span>{/if}
-    <button type="button" onclick={load}>Re-check</button>
-    {#if activeRepoId != null}
-      <button type="button" disabled={checkingRemote} onclick={checkRemote}
-        >{checkingRemote ? "Reaching remote…" : "Check remote access"}</button
-      >
-    {/if}
-  </div>
+  {@render tools()}
   {#if remote}
     <p class={remote.ok ? "ok" : "warn-line"}>
       {#if remote.ok}
@@ -294,7 +312,34 @@
     <p class="hint">Saved in <span class="mono">{inv.settingsPath}</span>; the gitgud CLI and MCP server use it too.</p>
   {/if}
 {:else if !error}
-  <p class="muted">Looking for git…</p>
+  <div aria-busy="true" aria-label="Looking for git">
+    <p class="running">
+      <b class="mono"><span class="skel" style:width="44px"></span></b>
+      <span class="muted"><span class="skel" style:width="260px"></span></span>
+    </p>
+    <div class="cards">
+      {#each ["System", "Embedded"] as title (title)}
+        <div class="card">
+          <div class="card-h"><span class="card-t">{title}</span></div>
+          <p class="ver mono"><span class="skel" style:width="110px"></span></p>
+          <dl class="facts">
+            <dt>Path</dt>
+            <dd><span class="skel" style:width="85%"></span></dd>
+            <dt>LFS</dt>
+            <dd><span class="skel" style:width="50px"></span></dd>
+            <dt>Credentials</dt>
+            <dd><span class="skel" style:width="90px"></span></dd>
+          </dl>
+          {#if title === "Embedded"}<p class="note"><span class="skel" style:width="70%"></span></p>{/if}
+        </div>
+      {/each}
+    </div>
+    {@render tools()}
+    <div class="config"><span class="skel" style:width="180px"></span></div>
+    <p class="hint">
+      <span class="mono"><span class="skel" style:width="90%"></span></span><br /><span class="skel" style:width="30%"></span>
+    </p>
+  </div>
 {/if}
 
 <style>
@@ -386,9 +431,32 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .facts dd.wrap {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .facts dd.path {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .path button {
+    display: flex;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+  }
+  .path button:hover {
+    color: var(--l0);
+  }
+  .path .dir {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .path .file,
+  .copied {
+    flex: none;
+  }
+  .copied {
+    color: var(--add-ink);
+    font-size: 11px;
   }
   .none,
   .note {

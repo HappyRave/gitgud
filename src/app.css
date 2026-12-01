@@ -359,8 +359,34 @@ button.on {
   color: var(--add-ink);
 }
 
+.skel {
+  display: inline-block;
+  max-width: 100%;
+  height: 0.9em;
+  border-radius: 4px;
+  background: var(--hover);
+  vertical-align: middle;
+  animation: skel-pulse 1.6s ease-in-out infinite;
+}
+.skel.btn,
+.skel.field {
+  height: 24px;
+  border-radius: 5px;
+}
+.skel.field {
+  height: 26px;
+}
+@keyframes skel-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+  .skel {
+    animation: none;
   }
 }

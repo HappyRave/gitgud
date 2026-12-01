@@ -30,6 +30,7 @@
   let models3d = $state<ModelCacheStats>(modelCache.stats());
   let commitGraph = $state<boolean | null>(null);
   let lfsStats = $state<LfsCacheStats | null>(null);
+  let lfsRead = $state(false);
   const report = (m: string | null) => onerror(m);
   const clearingUnity = new Action(report);
   const clearingPreviews = new Action(report);
@@ -48,10 +49,12 @@
       (built) => (commitGraph = built),
       () => (commitGraph = null),
     );
-    lfsCacheStats(repoId).then(
-      (s) => (lfsStats = s),
-      () => (lfsStats = null),
-    );
+    lfsCacheStats(repoId)
+      .then(
+        (s) => (lfsStats = s),
+        () => (lfsStats = null),
+      )
+      .finally(() => (lfsRead = true));
     cacheStats(repoId).then(
       (s) => (caches = s),
       (err) => onerror(String(err)),
@@ -61,7 +64,7 @@
 
 <h3>Caches</h3>
 <p class="ab">What gitgud keeps to go faster. Clearing is safe: each rebuilds when next needed.</p>
-{#if caches}
+{#if caches && lfsRead}
   <dl class="diag caches">
     <dt>Unity references</dt>
     <dd>
@@ -148,7 +151,24 @@
     {/if}
   </dl>
 {:else}
-  <p class="ab">Measuring caches…</p>
+  <dl class="diag caches" aria-busy="true" aria-label="Measuring caches">
+    {#each ["Unity references", "3D models", "3D previews", "Commit graph", ...(lfsInstalled ? ["LFS objects"] : [])] as name (name)}
+      <dt>{name}</dt>
+      <dd>
+        <div class="gcache">
+          <span class="skel" style:width="220px"></span>
+          <span class="skel btn" style:width="52px"></span>
+        </div>
+        <span class="where">
+          {#if name === "3D models"}
+            <span class="skel" style:width="70%"></span>
+          {:else}
+            <span class="mono"><span class="skel" style:width="70%"></span></span>
+          {/if}
+        </span>
+      </dd>
+    {/each}
+  </dl>
 {/if}
 
 <style>

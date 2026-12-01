@@ -50,5 +50,8 @@
       <span>Also check the main branch's last week in {activeRepoName ?? "this repository"}</span>
     </label>
     <p class="hint">Your upstream is always checked. Saved in this repository's local git config.</p>
+  {:else if activeRepoId != null}
+    <div class="chk" aria-busy="true"><input type="checkbox" disabled aria-hidden="true" /><span class="skel" style:width="320px"></span></div>
+    <p class="hint"><span class="skel" style:width="380px"></span></p>
   {/if}
 </div>

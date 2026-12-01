@@ -120,7 +120,26 @@
     <button type="submit" disabled={action.running || !newName.trim() || !newUrl.trim()}>Add remote</button>
   </form>
 {:else}
-  <p class="ab">Reading remotes…</p>
+  <div aria-busy="true" aria-label="Reading remotes">
+    <ul class="remotes">
+      <li>
+        <div class="row">
+          <span class="skel field name"></span>
+          <span class="skel field url"></span>
+          <span class="skel" style:width="30px"></span>
+        </div>
+        <div class="row acts">
+          <span class="grow"></span>
+          <span class="skel btn" style:width="70px"></span>
+        </div>
+      </li>
+    </ul>
+    <div class="row add">
+      <span class="skel field name"></span>
+      <span class="skel field url"></span>
+      <span class="skel btn" style:width="88px"></span>
+    </div>
+  </div>
 {/if}
 
 <style>

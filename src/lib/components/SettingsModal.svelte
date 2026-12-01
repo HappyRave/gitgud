@@ -28,7 +28,9 @@
   let activeSection = $state("sec-identity");
   let error = $state<string | null>(null);
   let diag = $state<ToolDiagnostics | null>(null);
-  let unitySetup = $state<UnityRepoSetupStatus | null>(null);
+  // undefined while the check runs, null when it failed.
+  let unitySetup = $state<UnityRepoSetupStatus | null | undefined>(undefined);
+  const unityShown = $derived(unitySetup === undefined || unitySetup?.isUnity);
 
   const report = (message: string | null) => (error = message);
 
@@ -49,7 +51,7 @@
       : [
           { id: "sec-remotes", label: "Remotes" },
           { id: "sec-caches", label: "Caches" },
-          ...(unitySetup?.isUnity ? [{ id: "sec-unity", label: "Unity Setup" }] : []),
+          ...(unityShown ? [{ id: "sec-unity", label: "Unity Setup" }] : []),
           { id: "sec-agents", label: "Coding Agents" },
         ],
   );
@@ -151,6 +153,16 @@
             <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup">
               <UnitySetupSection repoId={activeRepoId} bind:setup={unitySetup} onerror={report} />
             </section>
+          {:else if unitySetup === undefined}
+            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" aria-busy="true">
+              <h3>Unity Project Setup</h3>
+              <dl class="diag">
+                {#each ["Serialization", ".gitignore", ".gitattributes"] as name (name)}
+                  <dt>{name}</dt>
+                  <dd><span class="skel" style:width="220px"></span></dd>
+                {/each}
+              </dl>
+            </section>
           {/if}
           <section id="sec-agents" class="sec kit" aria-label="Coding Agents">
             <AgentsSection repoId={activeRepoId} onerror={report} />
@@ -173,7 +185,7 @@
   }
   .modal {
     width: min(740px, 94vw);
-    max-height: 86vh;
+    height: 86vh;
     display: flex;
     flex-direction: column;
     overflow: hidden;

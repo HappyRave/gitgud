@@ -41,8 +41,8 @@ describe("SettingsModal", () => {
       tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
       update_check: () => null,
     });
-    render(SettingsModal, { onclose: () => {} });
-    await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    const { container } = render(SettingsModal, { onclose: () => {} });
+    await fireEvent.click(within(container.querySelector<HTMLElement>("#sec-tools")!).getByRole("button", { name: "Check for updates" }));
     expect(await screen.findByText("gitgud is up to date.")).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: true });
   });
@@ -131,6 +131,56 @@ describe("SettingsModal", () => {
     await fireEvent.click(box);
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "set_overlap_main_check")?.args).toEqual({ id: 7, on: false }));
     expect(box.checked).toBe(false);
+  });
+
+  it("holds each loading section's place with a skeleton until its data arrives", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const later =
+      <T,>(value: T) =>
+      () =>
+        gate.then(() => value);
+    mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: null }),
+      git_inventory: later({
+        choice: { mode: "auto", path: null },
+        active: null,
+        activeError: "none",
+        system: null,
+        embedded: null,
+        custom: null,
+        minGit: "2.45.2",
+        settingsPath: null,
+      }),
+      ssh_overview: later({ client: "ssh", version: "OpenSSH_9.9", agent: true, dir: "C:/Users/max/.ssh", hosts: [], keys: [] }),
+      remote_list: later([]),
+      has_commit_graph: later(true),
+      lfs_cache_stats: later({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
+      cache_stats: later(stats()),
+      overlap_main_check: later(true),
+      unity_repo_setup_status: later({
+        isUnity: false,
+        hasGitignore: true,
+        gitignoreMissing: [],
+        hasGitattributes: true,
+        gitattributesMissing: [],
+        forceTextOk: true,
+        serializationMode: null,
+      }),
+    });
+    render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
+
+    for (const name of ["Looking for git", "Reading SSH setup", "Reading remotes", "Measuring caches"]) {
+      expect(await screen.findByLabelText(name)).toHaveAttribute("aria-busy", "true");
+    }
+    expect(screen.getByRole("region", { name: "Unity Project Setup" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Unity Setup" })).toBeInTheDocument();
+
+    release();
+    await vi.waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());
+    expect(screen.getByLabelText("Also check the main branch's last week in boat")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unity Setup" })).not.toBeInTheDocument();
   });
 
   it("hides the main-branch check without a repo", async () => {

@@ -241,7 +241,43 @@
   </form>
   <p class="ab">New keys have no passphrase, so gitgud can use them without an agent.</p>
 {:else}
-  <p class="ab">Reading SSH setup…</p>
+  <div aria-busy="true" aria-label="Reading SSH setup">
+    <dl class="diag">
+      <dt>Client</dt>
+      <dd><span class="mono"><span class="skel" style:width="180px"></span></span></dd>
+      <dt>Agent</dt>
+      <dd><span class="skel" style:width="60px"></span></dd>
+      <dt>Folder</dt>
+      <dd><span class="mono"><span class="skel" style:width="200px"></span></span></dd>
+    </dl>
+    {#each ["Hosts", "Keys"] as sub (sub)}
+      <p class="sub">{sub}</p>
+      <ul class="list">
+        {#each [0, 1] as i (i)}
+          <li>
+            <div class="line">
+              <span class="skel" style:width="140px"></span>
+              <span class="grow"></span>
+              <span class="skel btn" style:width={sub === "Hosts" ? "44px" : "112px"}></span>
+            </div>
+            <div class="note">
+              {#if sub === "Keys"}
+                <span class="mono"><span class="skel" style:width="60%"></span></span>
+              {:else}
+                <span class="skel" style:width="60%"></span>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/each}
+    <div class="line gen">
+      <span class="skel field" style:width="120px"></span>
+      <span class="skel field grow"></span>
+      <span class="skel btn" style:width="150px"></span>
+    </div>
+    <p class="ab"><span class="skel" style:width="320px"></span></p>
+  </div>
 {/if}
 
 <style>

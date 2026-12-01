@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitChoice, GitInstall, GitInventory } from "$lib/api";
 import { gitRelease } from "$lib/gitLatest.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -59,6 +59,22 @@ describe("GitSettings", () => {
     expect(screen.getByRole("button", { name: "Auto" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/Auto picks the system git when it's 2.45.2 or newer/)).toBeInTheDocument();
     expect(screen.getByText(/the gitgud CLI and MCP server use it too/)).toBeInTheDocument();
+  });
+
+  it("shows each path on one line, file name kept, and copies it on click", async () => {
+    mockCommands({ git_inventory: () => inventory({ mode: "auto" }) });
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(GitSettings, {});
+    await screen.findByText("2.55.0.windows.2");
+
+    const path = within(card("Embedded")).getByTitle(`${EMBEDDED.path} · click to copy`);
+    expect(path.querySelector(".dir")?.textContent).toBe("C:\\gitgud\\resources\\git\\cmd\\");
+    expect(path.querySelector(".file")?.textContent).toBe("git.exe");
+    await fireEvent.click(path);
+    expect(writeText).toHaveBeenCalledWith(EMBEDDED.path);
+    expect(await within(card("Embedded")).findByText("copied")).toBeInTheDocument();
+    expect(within(card("System")).queryByText("copied")).not.toBeInTheDocument();
   });
 
   it("switches to the embedded git and to a picked custom one", async () => {
