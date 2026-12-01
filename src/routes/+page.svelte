@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import {
     gitInfo,
     launchPath,
@@ -86,6 +86,21 @@
   const activeCtx = $derived(
     activePath !== null ? (repoViews[pathKey(activePath)]?.getPaletteContext() ?? null) : null,
   );
+
+  // Settings stays mounted once opened, so reopening reruns none of its reads; opened on another repo, it remounts.
+  let settingsRepo = $state<{ id: number | null; name: string | null } | null>(null);
+  $effect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    const id = activeCtx?.repoId ?? null;
+    const name = activeCtx?.repoName ?? null;
+    untrack(() => {
+      if (settingsRepo?.id !== id || settingsRepo.name !== name) {
+        settingsRepo = { id, name };
+      }
+    });
+  });
 
   $effect(() => {
     applyTheme(prefs.theme);
@@ -512,12 +527,15 @@
   />
 {/if}
 
-{#if settingsOpen}
-  <SettingsModal
-    activeRepoId={activeCtx?.repoId ?? null}
-    activeRepoName={activeCtx?.repoName ?? null}
-    onclose={() => (settingsOpen = false)}
-  />
+{#if settingsRepo}
+  {#key settingsRepo.id}
+    <SettingsModal
+      open={settingsOpen}
+      activeRepoId={settingsRepo.id}
+      activeRepoName={settingsRepo.name}
+      onclose={() => (settingsOpen = false)}
+    />
+  {/key}
 {/if}
 
 {#if updates.offer}

@@ -16,10 +16,13 @@
   import UnitySetupSection from "./settings/UnitySetupSection.svelte";
 
   let {
+    open = true,
     activeRepoId = null,
     activeRepoName = null,
     onclose,
   }: {
+    /** Closed, it stays mounted but hidden, so reopening reloads nothing. */
+    open?: boolean;
     activeRepoId?: number | null;
     activeRepoName?: string | null;
     onclose: () => void;
@@ -79,7 +82,7 @@
   <button type="button" class="bare rail-btn" class:on={activeSection === s.id} onclick={() => jumpTo(s.id)}>{s.label}</button>
 {/snippet}
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<div class="overlay" class:shut={!open} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div
     class="modal"
     role="dialog"
@@ -182,6 +185,9 @@
     justify-content: center;
     align-items: center;
     z-index: 40;
+  }
+  .overlay.shut {
+    display: none;
   }
   .modal {
     width: min(740px, 94vw);

@@ -1980,8 +1980,8 @@ async fn pr_url_with_base(
 }
 
 #[tauri::command]
-async fn lfs_cache_stats(session: State<'_, Session>, id: u32) -> Result<LfsCacheStats, Error> {
-    session.lfs_cache_stats(id)
+async fn lfs_cache_stats<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<LfsCacheStats, Error> {
+    blocking(app, move |app| app.state::<Session>().lfs_cache_stats(id)).await
 }
 
 #[tauri::command]

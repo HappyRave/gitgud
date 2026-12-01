@@ -2466,6 +2466,24 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "config_set_identity")).toBe(true));
   });
 
+  it("keeps Settings loaded between openings on the same repo", async () => {
+    const calls = app({ launch_path: () => "C:/work/repo" });
+    render(Page);
+    await screen.findByText("first commit");
+    const reads = () => calls.filter((c) => c.cmd === "tool_diagnostics").length;
+
+    await fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    await vi.waitFor(() => expect(reads()).toBe(1));
+    await fireEvent.keyDown(settings, { key: "Escape" });
+    expect(settings.parentElement).toHaveClass("shut");
+
+    await fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    expect(settings.parentElement).not.toHaveClass("shut");
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBe(settings);
+    expect(reads()).toBe(1);
+  });
+
   it("explains push rejections and runs 1-click Pull fix", async () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
