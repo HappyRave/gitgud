@@ -1525,7 +1525,7 @@ export interface Commands {
     args: { id: number; proposalId: string; comment: string; path?: string | null };
     result: ProposalSummary;
   };
-  proposal_reject: { args: { id: number; proposalId: string; reason?: string | null }; result: Opened };
+  proposal_reject: { args: { id: number; proposalIds: string[]; reason?: string | null }; result: Opened };
   branch_stacks: { args: { id: number }; result: BranchStack[] };
   restack: { args: { id: number; topBranch: string; onto: string }; result: Opened };
   pr_url_with_base: { args: { id: number; branch: string; base?: string | null }; result: string | null };
@@ -1933,8 +1933,8 @@ export const proposalRequestChanges = (
   comment: string,
   path: string | null = null,
 ) => call("proposal_request_changes", { id, proposalId, comment, path });
-export const proposalReject = (id: number, proposalId: string, reason: string | null = null) =>
-  call("proposal_reject", { id, proposalId, reason });
+export const proposalReject = (id: number, proposalIds: string[], reason: string | null = null) =>
+  call("proposal_reject", { id, proposalIds, reason });
 export const branchStacks = (id: number) => call("branch_stacks", { id });
 export const restack = (id: number, topBranch: string, onto: string) => call("restack", { id, topBranch, onto });
 export const prUrlWithBase = (id: number, branch: string, base: string | null = null) =>

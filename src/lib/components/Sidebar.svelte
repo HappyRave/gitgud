@@ -58,6 +58,7 @@
     proposals = [],
     selectedProposal = null,
     onselectproposal,
+    onrejectproposals,
     stacks = [],
     onrestack,
     onopenstackpr,
@@ -111,6 +112,7 @@
     proposals?: ProposalSummary[];
     selectedProposal?: string | null;
     onselectproposal?: (id: string) => void;
+    onrejectproposals?: (ids: string[]) => void;
     stacks?: BranchStack[];
     onrestack?: (topBranch: string, onto: string) => void;
     onopenstackpr?: (url: string) => void;
@@ -313,6 +315,67 @@
     };
   });
 
+  const picked = new SvelteSet<string>();
+  let pickAnchor: string | null = null;
+  const pickedIds = $derived(proposals.filter((p) => picked.has(p.id)).map((p) => p.id));
+  /** Which reject button waits for its second click. */
+  let armed = $state<"picked" | "all" | null>(null);
+  $effect(() => {
+    if (armed) {
+      const timer = setTimeout(() => (armed = null), 3000);
+      return () => clearTimeout(timer);
+    }
+  });
+
+  function pickProposal(event: MouseEvent, id: string) {
+    armed = null;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (!ctrl && !event.shiftKey) {
+      picked.clear();
+      pickAnchor = id;
+      onselectproposal?.(id);
+      return;
+    }
+    if (picked.size === 0 && selectedProposal) {
+      picked.add(selectedProposal);
+    }
+    const anchor = pickAnchor ?? selectedProposal;
+    const from = proposals.findIndex((p) => p.id === anchor);
+    const to = proposals.findIndex((p) => p.id === id);
+    if (event.shiftKey && from >= 0 && to >= 0) {
+      if (!ctrl) {
+        picked.clear();
+      }
+      for (const p of proposals.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+        picked.add(p.id);
+      }
+      return;
+    }
+    toggle(picked, id);
+    pickAnchor = id;
+  }
+
+  function rejectClick(kind: "picked" | "all") {
+    if (armed !== kind) {
+      armed = kind;
+      return;
+    }
+    armed = null;
+    const ids = kind === "all" ? proposals.map((p) => p.id) : pickedIds;
+    picked.clear();
+    onrejectproposals?.(ids);
+  }
+
+  function onProposalKey(event: KeyboardEvent, id: string) {
+    if (event.key === "Delete" && !busy && onrejectproposals) {
+      event.preventDefault();
+      if (pickedIds.length === 0) {
+        picked.add(id);
+      }
+      rejectClick("picked");
+    }
+  }
+
   function toggle(set: SvelteSet<string>, key: string) {
     if (set.has(key)) {
       set.delete(key);
@@ -329,17 +392,48 @@
 
   {#if proposals.length > 0}
     <section aria-label="Inbox">
-      <h3>Inbox <span class="ct">{proposals.length}</span></h3>
+      <h3>
+        Inbox <span class="ct">{proposals.length}</span>
+        {#if onrejectproposals}
+          {#if pickedIds.length > 0}
+            <button
+              type="button"
+              class="sact hact"
+              class:armed={armed === "picked"}
+              disabled={busy}
+              title="Reject the selected proposals"
+              onclick={() => rejectClick("picked")}>{armed === "picked" ? `Reject ${pickedIds.length}?` : `Reject ${pickedIds.length}`}</button
+            >
+          {:else}
+            <button
+              type="button"
+              class="sact hact"
+              class:armed={armed === "all"}
+              disabled={busy}
+              title={armed === "all" ? "Click again to reject every proposal in the Inbox" : "Reject every proposal in the Inbox"}
+              onclick={() => rejectClick("all")}>{armed === "all" ? `Reject ${proposals.length}?` : "Clear"}</button
+            >
+          {/if}
+        {/if}
+      </h3>
       <ul>
         {#each proposals as proposal (proposal.id)}
           {@const subject = proposal.message.split(/\r?\n/, 1)[0] ?? proposal.message}
+          {@const sel = picked.size > 0 ? picked.has(proposal.id) : proposal.id === selectedProposal}
           <li>
             <button
               class="it"
-              class:sel={proposal.id === selectedProposal}
+              class:sel
               aria-current={proposal.id === selectedProposal ? "true" : undefined}
-              title="{subject} · {proposal.agent}"
-              onclick={() => onselectproposal?.(proposal.id)}
+              aria-pressed={picked.size > 0 ? sel : undefined}
+              title="{subject} · {proposal.agent} · Ctrl/Shift-click to select several, Del to reject"
+              onmousedown={(e) => {
+                if (e.shiftKey) {
+                  e.preventDefault();
+                }
+              }}
+              onclick={(e) => pickProposal(e, proposal.id)}
+              onkeydown={(e) => onProposalKey(e, proposal.id)}
             >
               <span class="ic">✦</span>
               <span class="nm">{subject}</span>
@@ -731,6 +825,17 @@
   }
   .sact:disabled {
     opacity: 0.5;
+  }
+  .hact {
+    flex: none;
+    white-space: nowrap;
+    margin-left: 0;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .hact.armed {
+    border-color: var(--warn-ink);
+    color: var(--warn-ink);
   }
   .leaf {
     color: var(--muted);

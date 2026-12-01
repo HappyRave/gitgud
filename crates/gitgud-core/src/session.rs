@@ -2176,20 +2176,24 @@ impl Session {
         proposals::request_changes(&open.repo, proposal_id, comment, path)
     }
 
-    /// Rejects an agent proposal, removes its hidden ref, and refreshes the graph.
+    /// Rejects agent proposals in order, removes their hidden refs, and refreshes the graph.
+    /// Stops at the first failure; the ones before it stay rejected.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], or [`Error::Command`].
     pub fn proposal_reject(
         &self,
         id: u32,
-        proposal_id: &str,
+        proposal_ids: &[String],
         reason: Option<&str>,
     ) -> Result<Opened, Error> {
-        self.exclusive(id, |open, git| {
-            proposals::reject_proposal(&open.repo, git, proposal_id, reason).map(drop)
-        })?;
-        self.refresh(id)
+        let rejected = self.exclusive(id, |open, git| {
+            proposal_ids.iter().try_for_each(|proposal_id| {
+                proposals::reject_proposal(&open.repo, git, proposal_id, reason).map(drop)
+            })
+        });
+        let opened = self.refresh(id)?;
+        rejected.map(|()| opened)
     }
 
     /// Detects stacked branch chains (depth >= 2) rooted on trunk in repo `id`.

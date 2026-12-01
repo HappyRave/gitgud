@@ -1000,8 +1000,17 @@
     });
   }
 
-  async function rejectProposal(proposalId: string) {
-    if (await write((id) => proposalReject(id, proposalId), "Proposal rejected", "Rejecting proposal…")) {
+  async function rejectProposals(proposalIds: string[]) {
+    const n = proposalIds.length;
+    const ok = await write(
+      (id) => proposalReject(id, proposalIds),
+      n === 1 ? "Proposal rejected" : `${n} proposals rejected`,
+      n === 1 ? "Rejecting proposal…" : `Rejecting ${n} proposals…`,
+    );
+    if (!ok && opened) {
+      // The ones before a failure are rejected already.
+      proposalList = await proposalsList(opened.id);
+    } else if (ok && detail?.kind === "proposal" && proposalIds.includes(detail.id)) {
       detail = null;
     }
   }
@@ -1333,6 +1342,7 @@
           oncheckoutremote={(remoteBranch) => (ask = { kind: "branch", mode: "checkoutRemote", remoteBranch })}
           onopenpr={openPrForBranch}
           onselectproposal={showProposal}
+          onrejectproposals={rejectProposals}
           onrestack={runRestack}
           onopenstackpr={openStackPr}
           onproposeworktree={proposeWorktree}
@@ -1527,7 +1537,7 @@
               onstash={stashWrite}
               onapprove={approveProposal}
               onrequestchanges={requestProposalChanges}
-              onreject={rejectProposal}
+              onreject={(proposalId) => rejectProposals([proposalId])}
               onlaunchfail={(message) => (session.error = message)}
               onselectcommit={inspectCommit}
               onclose={closeDetail}

@@ -1948,10 +1948,10 @@ async fn proposal_request_changes(
 async fn proposal_reject(
     session: State<'_, Session>,
     id: u32,
-    proposal_id: String,
+    proposal_ids: Vec<String>,
     reason: Option<String>,
 ) -> Result<Opened, Error> {
-    session.proposal_reject(id, &proposal_id, reason.as_deref())
+    session.proposal_reject(id, &proposal_ids, reason.as_deref())
 }
 
 #[tauri::command]
@@ -4810,19 +4810,34 @@ mod tests {
             },
         )
         .unwrap();
+        repo.write("other.txt", "discard me too\n");
+        let p3 = gitgud_core::proposals::create_proposal(
+            &opened,
+            &git,
+            &gitgud_core::proposals::CreateProposalInput {
+                message: "feat: also rejectable".into(),
+                why: None,
+                agent: Some("codex".into()),
+                paths: vec!["other.txt".into()],
+                hunk_ids: vec![],
+            },
+        )
+        .unwrap();
         ipc.call(
             "proposal_reject",
-            json!({ "id": id, "proposalId": p2.id, "reason": "not needed" }),
+            json!({ "id": id, "proposalIds": [p2.id, p3.id], "reason": "not needed" }),
         )
         .unwrap();
         let after = ipc.call("proposals_list", json!({ "id": id })).unwrap();
-        assert!(
-            after
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|x| x["id"] == p2.id && x["status"] == "rejected")
-        );
+        for p in [&p2.id, &p3.id] {
+            assert!(
+                after
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|x| &x["id"] == p && x["status"] == "rejected")
+            );
+        }
     }
 
     #[test]

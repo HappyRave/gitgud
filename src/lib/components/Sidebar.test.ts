@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import type { Branches } from "$lib/api";
+import type { Branches, ProposalSummary } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import Sidebar from "./Sidebar.svelte";
 
@@ -280,5 +280,106 @@ describe("Sidebar", () => {
     await fireEvent.contextMenu(row);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Drop stash" }));
     expect(onstashdrop).toHaveBeenCalledWith(0);
+  });
+
+  describe("Inbox", () => {
+    const proposal = (id: string): ProposalSummary => ({
+      id,
+      commitId: "c".repeat(40),
+      shortCommit: "ccccccc",
+      baseId: "b".repeat(40),
+      message: `wip ${id}`,
+      why: "",
+      agent: "claude",
+      status: "pending",
+      createdAt: 0,
+      updatedAt: 0,
+      files: [],
+      riskFlags: [],
+      comments: [],
+      headMoved: false,
+    });
+
+    function inbox(selectedProposal: string | null = null) {
+      mockCommands({ branches: () => DATA, stashes: () => [] });
+      const onselectproposal = vi.fn();
+      const onrejectproposals = vi.fn();
+      render(Sidebar, {
+        repoId: 4,
+        revision: 0,
+        oncheckout: vi.fn(),
+        onmerge: vi.fn(),
+        onrebase: vi.fn(),
+        onoplog: vi.fn(),
+        proposals: ["p1", "p2", "p3", "p4"].map(proposal),
+        selectedProposal,
+        onselectproposal,
+        onrejectproposals,
+      });
+      const region = screen.getByRole("region", { name: "Inbox" });
+      const row = (id: string) => within(region).getByRole("button", { name: new RegExp(`wip ${id}`) });
+      return { region, row, onselectproposal, onrejectproposals };
+    }
+
+    it("Ctrl and Shift-click select several; Reject N needs a second click", async () => {
+      const { region, row, onselectproposal, onrejectproposals } = inbox();
+
+      await fireEvent.click(row("p1"));
+      expect(onselectproposal).toHaveBeenCalledWith("p1");
+      await fireEvent.click(row("p3"), { shiftKey: true });
+      await fireEvent.click(row("p2"), { ctrlKey: true });
+      expect(onselectproposal).toHaveBeenCalledTimes(1);
+      expect(row("p1")).toHaveAttribute("aria-pressed", "true");
+      expect(row("p2")).toHaveAttribute("aria-pressed", "false");
+      expect(row("p3")).toHaveAttribute("aria-pressed", "true");
+
+      await fireEvent.click(within(region).getByRole("button", { name: "Reject 2" }));
+      expect(onrejectproposals).not.toHaveBeenCalled();
+      await fireEvent.click(within(region).getByRole("button", { name: "Reject 2?" }));
+      expect(onrejectproposals).toHaveBeenCalledWith(["p1", "p3"]);
+      expect(within(region).queryByRole("button", { name: /^Reject \d/ })).toBeNull();
+    });
+
+    it("Ctrl-click adds to the proposal already open", async () => {
+      const { region, row } = inbox("p4");
+
+      await fireEvent.click(row("p2"), { ctrlKey: true });
+
+      expect(within(region).getByRole("button", { name: "Reject 2" })).toBeInTheDocument();
+      expect(row("p4")).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("Clear rejects every proposal on the second click, and disarms after 3 s", async () => {
+      vi.useFakeTimers();
+      try {
+        const { region, onrejectproposals } = inbox();
+
+        await fireEvent.click(within(region).getByRole("button", { name: "Clear" }));
+        expect(within(region).getByRole("button", { name: "Reject 4?" })).toBeInTheDocument();
+        await vi.advanceTimersByTimeAsync(3000);
+        await fireEvent.click(within(region).getByRole("button", { name: "Clear" }));
+        await fireEvent.click(within(region).getByRole("button", { name: "Reject 4?" }));
+
+        expect(onrejectproposals).toHaveBeenCalledTimes(1);
+        expect(onrejectproposals).toHaveBeenCalledWith(["p1", "p2", "p3", "p4"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("Del twice rejects the focused row, or the selection", async () => {
+      const { row, onrejectproposals } = inbox();
+
+      await fireEvent.keyDown(row("p2"), { key: "Delete" });
+      expect(onrejectproposals).not.toHaveBeenCalled();
+      await fireEvent.keyDown(row("p2"), { key: "Delete" });
+      expect(onrejectproposals).toHaveBeenCalledWith(["p2"]);
+
+      await fireEvent.click(row("p1"), { ctrlKey: true });
+      await fireEvent.click(row("p4"), { ctrlKey: true });
+      await fireEvent.keyDown(row("p4"), { key: "Delete" });
+      await fireEvent.keyDown(row("p4"), { key: "Delete" });
+      expect(onrejectproposals).toHaveBeenLastCalledWith(["p1", "p4"]);
+    });
   });
 });

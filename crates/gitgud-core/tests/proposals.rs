@@ -390,6 +390,49 @@ fn approve_keeps_non_utf8_bytes() {
 }
 
 #[test]
+fn session_rejects_several_and_stops_at_a_finalized_one() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n")
+        .write("b.txt", "b\n")
+        .write("c.txt", "c\n")
+        .commit_all("base");
+    repo.write("a.txt", "a agent\n")
+        .write("b.txt", "b agent\n")
+        .write("c.txt", "c agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let a = propose(&opened, &git, "a.txt");
+    let b = propose(&opened, &git, "b.txt");
+    let c = propose(&opened, &git, "c.txt");
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+
+    session
+        .proposal_reject(sid, &[a.clone(), b.clone()], None)
+        .unwrap();
+    for id in [&a, &b] {
+        assert_eq!(
+            get_proposal(&opened, id).unwrap().status,
+            ProposalStatus::Rejected
+        );
+        let ref_name = format!("refs/gitgud/proposals/{id}");
+        assert!(!repo.git_ok(&["rev-parse", "--verify", "--quiet", &ref_name]));
+    }
+
+    let err = session
+        .proposal_reject(sid, &[a.clone(), c.clone()], None)
+        .unwrap_err();
+    assert!(
+        matches!(&err, gitgud_core::repo::Error::Refused(m) if m.contains("finalized")),
+        "{err:?}"
+    );
+    assert_eq!(
+        get_proposal(&opened, &c).unwrap().status,
+        ProposalStatus::Pending
+    );
+}
+
+#[test]
 fn finalized_proposals_stay_final_and_ids_must_be_ours() {
     let repo = TestRepo::init();
     repo.write("a.txt", "a\n")

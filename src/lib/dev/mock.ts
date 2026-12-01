@@ -893,8 +893,8 @@ export function installMock(scenario: string) {
       }
       return updated;
     },
-    proposal_reject: ({ proposalId }) => {
-      mockProposals = mockProposals.map((p) => (p.id === proposalId ? { ...p, status: "rejected", updatedAt: now } : p));
+    proposal_reject: ({ proposalIds }) => {
+      mockProposals = mockProposals.map((p) => (proposalIds.includes(p.id) ? { ...p, status: "rejected", updatedAt: now } : p));
       graphVersion += 1;
       return opened();
     },
