@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { cancelClone, cloneRepo, onCloneProgress, pickFolder, type CloneProgress } from "$lib/api";
+  import { cloneUrlFrom } from "$lib/cloneUrl";
   import { listenWhileMounted } from "$lib/listen";
   import Dialog from "./Dialog.svelte";
+  import RemoteRepoList from "./RemoteRepoList.svelte";
 
   let {
     initialFolderPath = "",
@@ -51,7 +53,8 @@
     destEdited = true;
   }
 
-  function updateDestFromUrl(nextUrl: string) {
+  function updateDestFromUrl(typed: string) {
+    const nextUrl = cloneUrlFrom(typed);
     url = nextUrl;
     if (!destEdited && dest) {
       const name = inferRepoName(nextUrl);
@@ -108,11 +111,19 @@
         type="text"
         value={url}
         disabled={cloning}
-        oninput={(e) => updateDestFromUrl((e.currentTarget as HTMLInputElement).value)}
-        placeholder="https://github.com/org/repo.git or git@github.com:org/repo.git"
+        oninput={(e) => {
+          const input = e.currentTarget as HTMLInputElement;
+          updateDestFromUrl(input.value);
+          if (input.value !== url) {
+            input.value = url;
+          }
+        }}
+        placeholder="Paste a URL, or type to search your repositories"
         aria-label="Repository URL"
       />
     </label>
+
+    <RemoteRepoList query={url} disabled={cloning} onpick={updateDestFromUrl} />
 
     <div class="field">
       <span class="ab">Destination folder</span>

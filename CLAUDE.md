@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 gitgud is a desktop Git GUI. The repo was wiped on 2026-11-21 for a fresh start; the earlier
 prototype is still in git history (`5f1257d` and before). Built so far: locating the system git;
-multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), `git clone --progress` with `core.longpaths` and `GIT_LFS_PROGRESS` (`clone.rs`, `CloneDialog`), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
+multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), `git clone --progress` with `core.longpaths` and `GIT_LFS_PROGRESS` (`clone.rs`, `CloneDialog`; a pasted `git clone <url>` becomes its URL, and the dialog lists your GitHub / Bitbucket Cloud repos, searched from the URL field), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
 (topo order, lanes laid out in Rust, canvas lane column, rows fetched on scroll, WIP row on top);
 a side pane with the working copy (file and hunk stage / unstage, working-copy diffs, commit box with `⋯` options for amend / `--signoff` / `--no-verify`)
 or, when a commit row or stash is selected, its message, files and text diff (`CommitDetail` / `StashDetail`); live refresh on
@@ -437,6 +437,13 @@ replaying at most 255 rows (spike 4.3).
   name that host. Key names are plain file names inside `.ssh`. `overview_here` (ignored) prints
   this machine's setup. The text Copy menu is `blockBrowserMenu`'s return in `+page.svelte`: it
   shows only when no component menu took the right-click.
+- **Your repos on GitHub / Bitbucket** (`hosting.rs`, `RemoteRepoList.svelte`, `$lib/remoteRepos.ts`):
+  `list_repos(host, login)` takes the login git's credential helper (GCM) keeps for the host
+  (`git credential fill`; `saved` never prompts, `ask` may open GCM's sign-in, `replace` rejects a
+  refused one first) and calls the API with `ureq`: GitHub `/user/repos` (Link pages), Bitbucket
+  `/user/workspaces` then `/repositories/<slug>?role=member` per workspace (the cross-workspace
+  `?role=member` listing is gone), Bearer then Basic. A login that worked is `approve`d, as git
+  does. Picks fill the HTTPS URL. `lists_my_repos_here` (ignored) lists this machine's.
 - **Caches** (`caches.rs`, Settings › Caches): the GUID index is updated from changed `.meta` files
   (size + mtime), saved to `.git/gitgud/guid-index`, built in the background when a Unity repo opens,
   and marked stale (not dropped) on refresh; `.meta` GUIDs are kept per blob and per commit tree;

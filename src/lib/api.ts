@@ -38,7 +38,28 @@ export interface LatestGit {
   systemBehind: boolean;
 }
 
-export type SystemUpdate = { kind: "upToDate"; message: string } | { kind: "installerStarted"; message: string };
+export type RepoHost = "github" | "bitbucket";
+
+/** saved: only a login git's credential helper already has; ask: else its sign-in; replace: forget the refused one, then sign in. */
+export type HostLogin = "saved" | "ask" | "replace";
+
+export interface RemoteRepo {
+  fullName: string;
+  httpsUrl: string;
+  sshUrl: string;
+  description: string;
+  private: boolean;
+  updated: string;
+}
+
+export interface HostRepos {
+  host: RepoHost;
+  access: "listed" | "signedOut" | "refused";
+  account: string | null;
+  repos: RemoteRepo[];
+}
+
+export type SystemUpdate ={ kind: "upToDate"; message: string } | { kind: "installerStarted"; message: string };
 
 export interface ConfigRow {
   scope: "system" | "global";
@@ -1412,6 +1433,7 @@ export interface Commands {
   git_inventory: { args: Record<string, never>; result: GitInventory };
   git_set_choice: { args: { choice: GitChoice }; result: GitInventory };
   git_latest: { args: Record<string, never>; result: LatestGit };
+  remote_repos: { args: { host: RepoHost; login: HostLogin }; result: HostRepos };
   git_update_system: { args: Record<string, never>; result: SystemUpdate };
   git_install_system: { args: Record<string, never>; result: null };
   git_config_compare: { args: Record<string, never>; result: ConfigRow[] };
@@ -1661,6 +1683,7 @@ export const toolDiagnostics = () => call("tool_diagnostics");
 export const gitInventory = () => call("git_inventory");
 export const gitSetChoice = (choice: GitChoice) => call("git_set_choice", { choice });
 export const gitLatest = () => call("git_latest");
+export const remoteRepos = (host: RepoHost, login: HostLogin) => call("remote_repos", { host, login });
 export const gitUpdateSystem = () => call("git_update_system");
 export const gitInstallSystem = () => call("git_install_system");
 export const gitConfigCompare = () => call("git_config_compare");

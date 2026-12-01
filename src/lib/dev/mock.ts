@@ -1222,6 +1222,22 @@ export function installMock(scenario: string) {
     },
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
+    remote_repos: ({ host, login }) => {
+      if (host === "github" && login === "saved") {
+        return { host, access: "signedOut", account: null, repos: [] };
+      }
+      const owner = host === "github" ? "max" : "j2studio";
+      const names = host === "github" ? ["boat", "dotfiles", "gitgud"] : ["3d-parts", "playfield", "hyperdash", "mission-z-2", "tablet-the-vex"];
+      const repos = names.map((name, i) => ({
+        fullName: `${owner}/${name}`,
+        httpsUrl: host === "github" ? `https://github.com/${owner}/${name}.git` : `https://max-j2@bitbucket.org/${owner}/${name}.git`,
+        sshUrl: host === "github" ? `git@github.com:${owner}/${name}.git` : `git@bitbucket.org:${owner}/${name}.git`,
+        description: name === "playfield" ? "Arcade playfield" : "",
+        private: name !== "dotfiles",
+        updated: new Date(Date.now() - (i + 1) * 86_400_000 * (host === "github" ? 3 : 1)).toISOString(),
+      }));
+      return { host, access: "listed", account: host === "github" ? "max" : "max-j2", repos };
+    },
     fetch_many: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
     "plugin:window|set_title": () => null,
   };

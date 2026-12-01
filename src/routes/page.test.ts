@@ -102,6 +102,7 @@ function app(extra: Handlers & StateParts = {}) {
     scan_folder: ({ root }) => ({ root, totalFound: 0, elapsedMs: 1, groups: [] }),
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
+    remote_repos: ({ host }) => ({ host, access: "signedOut", account: null, repos: [] }),
     fetch_many: () => [],
     stage_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unstage_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),

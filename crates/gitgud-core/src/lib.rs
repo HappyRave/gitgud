@@ -18,6 +18,7 @@ pub mod git_tools;
 pub mod gpu_texture;
 pub mod graph;
 pub mod history;
+pub mod hosting;
 pub mod image;
 mod job;
 pub mod launch;

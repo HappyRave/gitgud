@@ -29,6 +29,8 @@ which = "8.0.6"
 xxhash-rust = { version = "0.8.21", features = ["xxh64"] }
 yaml-rust2 = "0.13.2"
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
+ureq = { version = "3.5", features = ["platform-verifier"] }
+base64 = "0.23"
 
 [dev-dependencies]
 gitgud-core = { path = ".", features = ["test-util"] }

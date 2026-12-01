@@ -15,6 +15,7 @@ use gitgud_core::git::{self, GitInfo};
 use gitgud_core::git_tools::{self, GitInventory};
 use gitgud_core::graph::Row;
 use gitgud_core::history::{Action, HistoryPlan, Step};
+use gitgud_core::hosting;
 use gitgud_core::launch::{self, Editor, LaunchTools, Terminal};
 use gitgud_core::lfs::{LfsCacheStats, LfsInfo, LfsLock};
 use gitgud_core::library::{
@@ -808,6 +809,18 @@ async fn git_set_choice(
 async fn git_latest<R: Runtime>(app: AppHandle<R>) -> Result<git_tools::LatestGit, Error> {
     blocking(app, |app| {
         git_tools::latest_git(&*app.state::<Session>().git()?)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn remote_repos<R: Runtime>(
+    app: AppHandle<R>,
+    host: hosting::Host,
+    login: hosting::Login,
+) -> Result<hosting::HostRepos, Error> {
+    blocking(app, move |app| {
+        hosting::list_repos(&*app.state::<Session>().git()?, host, login)
     })
     .await
 }
@@ -2365,6 +2378,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             git_inventory,
             git_set_choice,
             git_latest,
+            remote_repos,
             git_update_system,
             git_install_system,
             git_config_compare,
@@ -2908,6 +2922,14 @@ mod tests {
             .call("git_check_remote", json!({ "id": id }))
             .unwrap_err();
         assert!(err.to_string().contains("no remote"), "{err}");
+
+        let err = ipc
+            .call(
+                "remote_repos",
+                json!({ "host": "gitlab", "login": "saved" }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("unknown variant"), "{err}");
     }
 
     #[test]
