@@ -1049,6 +1049,10 @@ impl Session {
         open.repo.ensure_idle()?;
         let target = open.repo.pull_target()?;
         self.run_task(id, |cancel| {
+            on_progress(Progress::step(&match &target.remote {
+                Some(remote) => format!("Fetching {remote}"),
+                None => "Fetching".to_owned(),
+            }));
             open.repo.fetch_remote(
                 git,
                 target.remote.as_deref(),
@@ -1080,7 +1084,7 @@ impl Session {
             other => other,
         };
         // The fetch moved remote refs whatever happens next: the view follows either way.
-        match self.integrate(id, &open.repo, git, &target, effective) {
+        match self.integrate(id, &open.repo, git, &target, effective, &mut on_progress) {
             Ok(outcome) => Ok(PullResult {
                 opened: self.refresh(id)?,
                 outcome,
@@ -1101,12 +1105,15 @@ impl Session {
         git: &GitCli,
         target: &crate::remote::PullTarget,
         strategy: PullStrategy,
+        on_progress: &mut dyn FnMut(Progress),
     ) -> Result<PullOutcome, Error> {
         let upstream = target.upstream_short.as_str();
         let (ahead, behind) = repo.upstream_counts(&target.upstream_full)?;
         if behind == 0 {
             return Ok(PullOutcome::UpToDate);
         }
+        // The first snapshot of a big work tree hashes every file: minutes, silently.
+        on_progress(Progress::step("Saving undo snapshot"));
         if strategy == PullStrategy::FfOnly && ahead > 0 {
             return Ok(PullOutcome::Diverged {
                 ahead,
@@ -1117,7 +1124,10 @@ impl Session {
         if ahead == 0 || strategy == PullStrategy::FfOnly {
             let paths = repo.merge_paths(git, upstream)?;
             self.write_destructive(id, &format!("Pull {upstream}"), &paths, |r, g| {
-                r.fast_forward(g, upstream)
+                on_progress(Progress::step("Updating files"));
+                r.fast_forward(g, upstream, on_progress)?;
+                on_progress(Progress::step("Saving undo snapshot"));
+                Ok(())
             })?;
             return Ok(PullOutcome::FastForwarded);
         }
@@ -1137,11 +1147,13 @@ impl Session {
         };
         let mut stopped = false;
         self.write_destructive(id, &format!("Pull ({verb}) {upstream}"), &paths, |r, g| {
+            on_progress(Progress::step("Updating files"));
             stopped = if rebase {
                 r.rebase(g, upstream)? == RebaseOutcome::Stopped
             } else {
                 r.merge(g, upstream)? == MergeOutcome::Conflicts
             };
+            on_progress(Progress::step("Saving undo snapshot"));
             Ok(())
         })?;
         Ok(match (stopped, rebase) {

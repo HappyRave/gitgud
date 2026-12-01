@@ -208,12 +208,12 @@ pub fn clone_repo(
     ))
 }
 
-struct TempProgressFile {
-    path: PathBuf,
+pub(crate) struct TempProgressFile {
+    pub(crate) path: PathBuf,
 }
 
 impl TempProgressFile {
-    fn create() -> Result<Self, Error> {
+    pub(crate) fn create() -> Result<Self, Error> {
         let id = LFS_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "gitgud-lfs-progress-{}-{id}.log",
@@ -231,33 +231,36 @@ impl Drop for TempProgressFile {
     }
 }
 
-struct LfsTail {
+pub(crate) struct LfsTail {
     reader: Option<BufReader<File>>,
 }
 
 impl LfsTail {
-    fn open(path: &Path) -> Self {
+    pub(crate) fn open(path: &Path) -> Self {
         Self {
             reader: File::open(path).ok().map(BufReader::new),
         }
     }
 
     fn poll(&mut self) -> Option<LfsProgress> {
-        let r = self.reader.as_mut()?;
-        let mut latest = None;
+        self.poll_all().pop()
+    }
+
+    /// Every line git-lfs added since the last poll.
+    pub(crate) fn poll_all(&mut self) -> Vec<LfsProgress> {
+        let mut lines = Vec::new();
+        let Some(r) = self.reader.as_mut() else {
+            return lines;
+        };
         let mut line = String::new();
         loop {
             line.clear();
             match r.read_line(&mut line) {
                 Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    if let Some(p) = parse_lfs_progress_line(&line) {
-                        latest = Some(p);
-                    }
-                }
+                Ok(_) => lines.extend(parse_lfs_progress_line(&line)),
             }
         }
-        latest
+        lines
     }
 }
 

@@ -101,7 +101,7 @@ describe("RepoSession", () => {
     });
     await session.network("fetch", second);
     expect(session.fetching?.op).toBe("pull");
-    session.progress(1, null, { phase: "Receiving objects", percent: 40, done: 4, total: 10 });
+    session.progress(1, null, { phase: "Receiving objects", percent: 40, done: 4, total: 10, bytes: null });
     expect(session.fetching?.progress?.percent).toBe(40);
 
     gate.resolve();

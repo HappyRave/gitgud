@@ -178,11 +178,18 @@ impl Repo {
     }
 
     /// Fast-forwards the current branch to `upstream`.
-    pub fn fast_forward(&self, git: &GitCli, upstream: &str) -> Result<(), Error> {
-        git.run(
+    pub fn fast_forward(
+        &self,
+        git: &GitCli,
+        upstream: &str,
+        on_progress: &mut dyn FnMut(crate::task::Progress),
+    ) -> Result<(), Error> {
+        // Not cancellable: it is a write, and the op log records it.
+        git.run_with_progress(
             self.root(),
-            &["merge", "--ff-only", "--no-stat", upstream],
-            None,
+            &["merge", "--ff-only", "--no-stat", "--progress", upstream],
+            on_progress,
+            &crate::task::Cancel::default(),
         )
         .map(drop)
     }

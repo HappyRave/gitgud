@@ -3,6 +3,7 @@
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
   import LoadingBar from "$lib/components/LoadingBar.svelte";
   import { stripLabel } from "$lib/overlap/radar";
+  import { taskFraction, taskText } from "$lib/taskProgress";
   import { repoName } from "$lib/text";
 
   let {
@@ -38,15 +39,11 @@
 <footer class="strip">
   {#if fetching && repoId !== null}
     {@const id = repoId}
-    {@const pct = fetching.progress?.percent ?? 0}
     {@const opLabel = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" }[fetching.op]}
     {@const verb = { fetch: "Fetching", pull: "Pulling", push: "Pushing", lfs: "Downloading" }[fetching.op]}
     <span class="task" aria-label="{opLabel} progress">
-      {fetching.op === "push" ? "↑" : "↓"} {verb}…
-      {#if fetching.progress}
-        {fetching.progress.phase} {fetching.progress.percent}%
-      {/if}
-      <span class="bar" aria-hidden="true"><i style:width="{pct}%"></i></span>
+      {fetching.op === "push" ? "↑" : "↓"}
+      <LoadingBar label={taskText(verb, fetching.progress)} value={taskFraction(fetching.progress)} />
       <button class="bare link" onclick={() => cancelTask(id)}>Cancel</button>
     </span>
   {:else if busy}
@@ -115,20 +112,8 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     color: var(--fg);
-  }
-  .bar {
-    width: 120px;
-    height: 5px;
-    border-radius: 3px;
-    background: var(--line);
-    overflow: hidden;
-  }
-  .bar i {
-    display: block;
-    height: 100%;
-    background: var(--l0);
-    transition: width 0.2s;
   }
   .link {
     all: unset;

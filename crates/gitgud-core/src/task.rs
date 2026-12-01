@@ -1,9 +1,11 @@
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
@@ -33,13 +35,172 @@ impl Cancel {
     }
 }
 
-/// One progress line from git, e.g. `Receiving objects:  45% (450/1000)`.
+/// One progress line from git, e.g. `Receiving objects:  45% (450/1000)`, or a
+/// step with nothing to count yet (`total` 0).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Progress {
     pub phase: String,
     pub percent: u8,
     pub done: u64,
     pub total: u64,
+    /// Bytes moved so far, for downloads that know them.
+    pub bytes: Option<ByteProgress>,
+}
+
+impl Progress {
+    /// A step that has started but has nothing to count.
+    pub fn step(phase: &str) -> Self {
+        Self {
+            phase: phase.to_owned(),
+            percent: 0,
+            done: 0,
+            total: 0,
+            bytes: None,
+        }
+    }
+}
+
+/// Bytes downloaded out of `total` (0 when unknown), with the recent speed and
+/// the time left at that speed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ByteProgress {
+    pub done: u64,
+    pub total: u64,
+    pub per_sec: u64,
+    pub eta_secs: Option<u64>,
+}
+
+/// How long [`Rate`] looks back.
+const RATE_WINDOW: Duration = Duration::from_secs(5);
+
+/// Download speed over the last few seconds.
+#[derive(Debug, Default)]
+pub struct Rate {
+    samples: VecDeque<(Instant, u64)>,
+}
+
+impl Rate {
+    /// Records `done` bytes at `now`; returns bytes per second once a second of
+    /// samples exists.
+    pub fn sample(&mut self, now: Instant, done: u64) -> Option<u64> {
+        self.samples.push_back((now, done));
+        while self
+            .samples
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > RATE_WINDOW)
+        {
+            self.samples.pop_front();
+        }
+        let (first_at, first) = *self.samples.front()?;
+        let span = now.duration_since(first_at).as_secs_f64();
+        if span < 1.0 {
+            return None;
+        }
+        Some(((done.saturating_sub(first)) as f64 / span) as u64)
+    }
+
+    /// `done` of `total` at `now`, with speed and time left.
+    pub fn progress(&mut self, now: Instant, done: u64, total: u64) -> ByteProgress {
+        let per_sec = self.sample(now, done);
+        let eta_secs = match per_sec {
+            Some(rate) if rate > 0 && total >= done => Some((total - done).div_ceil(rate)),
+            _ => None,
+        };
+        ByteProgress {
+            done,
+            total,
+            per_sec: per_sec.unwrap_or(0),
+            eta_secs,
+        }
+    }
+}
+
+/// How often an LFS download reports its bytes.
+const BYTES_EVERY: Duration = Duration::from_millis(250);
+
+/// The state of a `git lfs fetch`: files from its meter, bytes from its
+/// `GIT_LFS_PROGRESS` lines (one per file, bytes of that file so far).
+#[derive(Debug)]
+pub struct LfsDownload {
+    files_done: u64,
+    files_total: u64,
+    bytes_total: u64,
+    per_file: HashMap<String, u64>,
+    rate: Rate,
+    last_report: Option<Instant>,
+}
+
+impl LfsDownload {
+    /// A download of `files` files and `bytes` bytes (0 when unknown).
+    pub fn new(files: u64, bytes: u64) -> Self {
+        Self {
+            files_done: 0,
+            files_total: files,
+            bytes_total: bytes,
+            per_file: HashMap::new(),
+            rate: Rate::default(),
+            last_report: None,
+        }
+    }
+
+    /// A meter line: `done` of `total` files.
+    pub fn meter(&mut self, done: u64, total: u64) {
+        self.files_done = done;
+        if self.files_total == 0 {
+            self.files_total = total;
+        }
+    }
+
+    /// A `GIT_LFS_PROGRESS` line.
+    pub fn file(&mut self, line: &crate::clone::LfsProgress) {
+        let seen = self.per_file.entry(line.current_file.clone()).or_default();
+        *seen = (*seen).max(line.bytes_done);
+    }
+
+    /// Whether a byte update is worth sending at `now`.
+    pub fn due(&self, now: Instant) -> bool {
+        self.last_report
+            .is_none_or(|at| now.duration_since(at) >= BYTES_EVERY)
+    }
+
+    /// The download as it stands at `now`.
+    pub fn progress(&mut self, now: Instant) -> Progress {
+        self.last_report = Some(now);
+        let done = self.per_file.values().sum::<u64>();
+        let bytes = self.rate.progress(now, done, self.bytes_total);
+        let percent = if self.bytes_total > 0 {
+            percent_of(done, self.bytes_total)
+        } else {
+            percent_of(self.files_done, self.files_total)
+        };
+        Progress {
+            phase: "Downloading LFS files".to_owned(),
+            percent,
+            done: self.files_done,
+            total: self.files_total,
+            bytes: Some(bytes),
+        }
+    }
+
+    /// The download once git-lfs succeeded: everything is in.
+    pub fn finished(&mut self, now: Instant) -> Progress {
+        self.files_done = self.files_total;
+        let mut done = self.progress(now);
+        done.percent = 100;
+        if let Some(bytes) = done.bytes.as_mut() {
+            bytes.done = bytes.done.max(bytes.total);
+            bytes.eta_secs = Some(0);
+        }
+        done
+    }
+}
+
+fn percent_of(done: u64, total: u64) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    u8::try_from((done.saturating_mul(100) / total).min(100)).unwrap_or(100)
 }
 
 /// Parses git's `--progress` lines, with or without the `remote: ` prefix.
@@ -57,6 +218,7 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
         percent,
         done: done.trim().parse().ok()?,
         total: total.trim().parse().ok()?,
+        bytes: None,
     })
 }
 
@@ -107,7 +269,7 @@ fn run_progress(
     on_progress: &mut dyn FnMut(Progress),
     cancel: &Cancel,
 ) -> Result<String, Error> {
-    run_meter(cmd, Meter::Stderr, args, on_progress, cancel)
+    run_meter(cmd, Meter::Stderr, args, on_progress, &mut || {}, cancel)
 }
 
 /// Sends `stream`'s lines to `tx`, split on `\r` too: a meter rewrites one line.
@@ -141,6 +303,7 @@ fn run_meter(
     meter: Meter,
     args: &[&str],
     on_progress: &mut dyn FnMut(Progress),
+    tick: &mut dyn FnMut(),
     cancel: &Cancel,
 ) -> Result<String, Error> {
     let mut tree = ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
@@ -174,6 +337,7 @@ fn run_meter(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
+        tick();
     }
     let status = tree
         .child
@@ -259,14 +423,84 @@ impl Repo {
         if !self.uses_lfs_at(rev)? {
             return Ok(());
         }
+        on_progress(Progress::step("Checking LFS files"));
+        let planned = self.lfs_to_fetch(git, remote, rev, quiet, cancel)?;
+        if planned.is_some_and(|(files, _)| files == 0) {
+            return Ok(());
+        }
+        let (files, bytes) = planned.unwrap_or((0, 0));
+        let download = RefCell::new(LfsDownload::new(files, bytes));
+        on_progress(download.borrow_mut().progress(Instant::now()));
+
+        let file = crate::clone::TempProgressFile::create()?;
         let args = ["lfs", "fetch", remote, rev];
         let mut cmd = git.command(self.root(), &args);
         // git-lfs draws its meter only on a terminal otherwise, and then on stdout.
         cmd.env("GIT_LFS_FORCE_PROGRESS", "1");
+        cmd.env("GIT_LFS_PROGRESS", &file.path);
         if quiet {
             crate::cli::non_interactive(&mut cmd);
         }
-        run_meter(cmd, Meter::Stdout, &args, on_progress, cancel).map(drop)
+        let mut tail = crate::clone::LfsTail::open(&file.path);
+        let report = RefCell::new(on_progress);
+        let mut on_meter = |p: Progress| {
+            let mut d = download.borrow_mut();
+            d.meter(p.done, p.total);
+            (report.borrow_mut())(d.progress(Instant::now()));
+        };
+        let mut tick = || {
+            let lines = tail.poll_all();
+            let mut d = download.borrow_mut();
+            for line in &lines {
+                d.file(line);
+            }
+            let now = Instant::now();
+            if !lines.is_empty() && d.due(now) {
+                (report.borrow_mut())(d.progress(now));
+            }
+        };
+        run_meter(cmd, Meter::Stdout, &args, &mut on_meter, &mut tick, cancel)?;
+        let done = download.borrow_mut().finished(Instant::now());
+        (report.borrow_mut())(done);
+        Ok(())
+    }
+
+    /// How many LFS files `git lfs fetch <remote> <rev>` would download, and their
+    /// bytes; `None` when git-lfs can't say (no `--json` before git-lfs 3.5).
+    fn lfs_to_fetch(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        rev: &str,
+        quiet: bool,
+        cancel: &Cancel,
+    ) -> Result<Option<(u64, u64)>, Error> {
+        #[derive(serde::Deserialize)]
+        struct DryRun {
+            transfers: Vec<Transfer>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Transfer {
+            size: u64,
+        }
+        let args = ["lfs", "fetch", "--dry-run", "--json", remote, rev];
+        let mut cmd = git.command(self.root(), &args);
+        if quiet {
+            crate::cli::non_interactive(&mut cmd);
+        }
+        let out = match run_meter(cmd, Meter::Stderr, &args, &mut |_| {}, &mut || {}, cancel) {
+            Ok(out) => out,
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            // The real fetch reports anything that isn't an old git-lfs.
+            Err(_) => return Ok(None),
+        };
+        let plan: DryRun = serde_json::from_str(&out).map_err(|e| {
+            Error::Read(format!(
+                "git lfs fetch --dry-run --json gave unreadable output: {e}"
+            ))
+        })?;
+        let bytes = plan.transfers.iter().map(|t| t.size).sum();
+        Ok(Some((plan.transfers.len() as u64, bytes)))
     }
 
     /// Whether the root `.gitattributes` at `rev` sends any path through LFS.
@@ -321,6 +555,7 @@ mod tests {
                 percent: 16,
                 done: 579_112,
                 total: 3_619_449,
+                bytes: None,
             })
         );
         assert_eq!(
@@ -330,8 +565,84 @@ mod tests {
                 percent: 100,
                 done: 20,
                 total: 20,
+                bytes: None,
             })
         );
+    }
+
+    fn lfs_line(file: &str, bytes_done: u64) -> crate::clone::LfsProgress {
+        crate::clone::LfsProgress {
+            state: "download".into(),
+            files_done: 1,
+            files_total: 2,
+            bytes_done,
+            bytes_total: 1_000,
+            current_file: file.into(),
+        }
+    }
+
+    #[test]
+    fn rate_needs_a_second_then_averages_the_last_five() {
+        let t0 = Instant::now();
+        let mut rate = Rate::default();
+        assert_eq!(rate.sample(t0, 0), None);
+        assert_eq!(rate.sample(t0 + Duration::from_millis(500), 50), None);
+        assert_eq!(rate.sample(t0 + Duration::from_secs(2), 200), Some(100));
+        // At 8 s the samples before 3 s have dropped out: (1600 - 600) / 2 s.
+        rate.sample(t0 + Duration::from_secs(6), 600);
+        assert_eq!(rate.sample(t0 + Duration::from_secs(8), 1_600), Some(500));
+    }
+
+    #[test]
+    fn eta_is_what_is_left_at_the_current_speed() {
+        let t0 = Instant::now();
+        let mut rate = Rate::default();
+        let first = rate.progress(t0, 0, 1_000);
+        assert_eq!((first.per_sec, first.eta_secs), (0, None));
+        let later = rate.progress(t0 + Duration::from_secs(2), 200, 1_000);
+        assert_eq!(later.per_sec, 100);
+        assert_eq!(later.eta_secs, Some(8));
+        let unknown = Rate::default().progress(t0, 5, 0);
+        assert_eq!(unknown.eta_secs, None);
+    }
+
+    #[test]
+    fn lfs_download_sums_bytes_across_files() {
+        let t0 = Instant::now();
+        let mut d = LfsDownload::new(2, 2_000);
+        d.file(&lfs_line("a.png", 400));
+        d.file(&lfs_line("b.png", 100));
+        d.file(&lfs_line("a.png", 1_000));
+        // A late, smaller line for a file never moves it back.
+        d.file(&lfs_line("a.png", 900));
+        d.meter(1, 2);
+        let p = d.progress(t0);
+        assert_eq!(p.phase, "Downloading LFS files");
+        assert_eq!((p.done, p.total, p.percent), (1, 2, 55));
+        assert_eq!(p.bytes.unwrap().done, 1_100);
+    }
+
+    #[test]
+    fn lfs_download_without_a_byte_total_counts_files() {
+        let mut d = LfsDownload::new(0, 0);
+        d.meter(3, 4);
+        let p = d.progress(Instant::now());
+        assert_eq!((p.done, p.total, p.percent), (3, 4, 75));
+        assert_eq!(p.bytes.unwrap().total, 0);
+    }
+
+    #[test]
+    fn lfs_download_finishes_full_and_reports_bytes_at_most_four_times_a_second() {
+        let t0 = Instant::now();
+        let mut d = LfsDownload::new(2, 2_000);
+        assert!(d.due(t0));
+        d.progress(t0);
+        assert!(!d.due(t0 + Duration::from_millis(100)));
+        assert!(d.due(t0 + Duration::from_millis(250)));
+        let done = d.finished(t0 + Duration::from_secs(1));
+        assert_eq!((done.done, done.total, done.percent), (2, 2, 100));
+        let bytes = done.bytes.unwrap();
+        assert_eq!((bytes.done, bytes.eta_secs), (2_000, Some(0)));
     }
 
     #[test]

@@ -851,7 +851,7 @@ describe("start page: fetch", () => {
     expect(screen.getByLabelText("Fetch progress")).toHaveTextContent("Fetching…");
     expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
 
-    await emit("fetch-progress", { id: 1, progress: { phase: "Receiving objects", percent: 42, done: 42, total: 100 } });
+    await emit("fetch-progress", { id: 1, progress: { phase: "Receiving objects", percent: 42, done: 42, total: 100, bytes: null } });
     await vi.waitFor(() => expect(screen.getByLabelText("Fetch progress")).toHaveTextContent("Receiving objects 42%"));
 
     finish();
@@ -934,7 +934,7 @@ describe("start page: fetch", () => {
     await screen.findByText("first commit");
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
 
-    await emit("fetch-progress", { id: 9, progress: { phase: "Receiving objects", percent: 99, done: 99, total: 100 } });
+    await emit("fetch-progress", { id: 9, progress: { phase: "Receiving objects", percent: 99, done: 99, total: 100, bytes: null } });
 
     expect(screen.getByLabelText("Fetch progress")).not.toHaveTextContent("99%");
   });

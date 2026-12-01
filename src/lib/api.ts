@@ -1755,8 +1755,18 @@ export const mergeCommit = (id: number, message: string) => call("merge_commit",
 export interface Progress {
   phase: string;
   percent: number;
+  /** Counted items; `total` 0 for a step with nothing to count yet. */
   done: number;
   total: number;
+  /** Bytes moved so far, for downloads that know them (`total` 0 when unknown). */
+  bytes: ByteProgress | null;
+}
+
+export interface ByteProgress {
+  done: number;
+  total: number;
+  perSec: number;
+  etaSecs: number | null;
 }
 
 export type TaskOp = "fetch" | "pull" | "push" | "lfs";

@@ -69,10 +69,39 @@ fn a_pull_downloads_the_lfs_files_before_it_checks_them_out() {
         .unwrap();
 
     assert_eq!(pulled.outcome, PullOutcome::FastForwarded);
-    assert!(
-        seen.iter()
-            .any(|p| p.phase == "Downloading LFS objects" && p.done == p.total && p.total >= 2),
-        "{seen:?}"
+    let last = seen
+        .iter()
+        .rfind(|p| p.phase == "Downloading LFS files")
+        .unwrap_or_else(|| panic!("{seen:?}"));
+    assert_eq!((last.done, last.total, last.percent), (2, 2, 100));
+    let bytes = last.bytes.as_ref().unwrap();
+    let size = ("first new bytes".len() + "second new bytes".len()) as u64;
+    assert_eq!((bytes.done, bytes.total), (size, size));
+    let mut steps: Vec<&str> = seen.iter().map(|p| p.phase.as_str()).collect();
+    steps.dedup();
+    let steps: Vec<&str> = steps
+        .into_iter()
+        .filter(|s| {
+            [
+                "Fetching origin",
+                "Checking LFS files",
+                "Downloading LFS files",
+                "Saving undo snapshot",
+                "Updating files",
+            ]
+            .contains(s)
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "Fetching origin",
+            "Checking LFS files",
+            "Downloading LFS files",
+            "Saving undo snapshot",
+            "Updating files",
+            "Saving undo snapshot",
+        ]
     );
     assert_eq!(
         std::fs::read_to_string(local.path().join("two.bin")).unwrap(),
@@ -120,4 +149,33 @@ fn a_repo_without_lfs_pulls_without_asking_git_lfs() {
 
     assert!(seen.iter().all(|p| !p.phase.contains("LFS")), "{seen:?}");
     assert!(local.path().join("plain.txt").exists());
+}
+
+#[test]
+fn a_pull_whose_lfs_files_are_already_here_skips_the_download() {
+    let (local, _origin, other) = with_lfs_remote();
+    other.write("new.bin", "upstream bytes").commit_all("art");
+    other.git(&["push", "-q", "origin", "main"]);
+    local.git(&["fetch", "-q", "origin"]);
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    assert!(session.prefetch_upstream_lfs(id).unwrap());
+    let mut seen: Vec<Progress> = Vec::new();
+
+    session
+        .pull(id, PullStrategy::Auto, false, |p| seen.push(p))
+        .unwrap();
+
+    assert!(
+        seen.iter().any(|p| p.phase == "Checking LFS files"),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter().all(|p| p.phase != "Downloading LFS files"),
+        "{seen:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(local.path().join("new.bin")).unwrap(),
+        "upstream bytes"
+    );
 }

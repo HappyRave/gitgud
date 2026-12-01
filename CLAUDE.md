@@ -176,7 +176,11 @@ replaying at most 255 rows (spike 4.3).
   names no `filter=lfs`; `lfs.fetchinclude` applies) before it merges, so the checkout copies from
   `.git/lfs` instead of the filter fetching each file in turn (Playfield, 2026-12-01: 9,200 files,
   2.7 GB, 4 min with no progress). `GIT_LFS_FORCE_PROGRESS` puts git-lfs's meter on stdout
-  (`Meter::Stdout`). After each background fetch that moved something, `prefetch_upstream_lfs`
+  (`Meter::Stdout`) for the file count; bytes come from `GIT_LFS_PROGRESS` lines summed per file
+  against `git lfs fetch --dry-run --json`'s total (nothing listed: no download), with speed and
+  time left (`task::LfsDownload`, `Rate`). A pull names every step on the strip, silent ones as a
+  sweeping bar (`Progress::step`: Fetching / Checking LFS files / Downloading LFS files / Saving
+  undo snapshot / Updating files); `$lib/taskProgress.ts` writes the line. After each background fetch that moved something, `prefetch_upstream_lfs`
   does the same quietly in the background task slot (a pull you start cancels it), unless
   Settings › Background fetch (`prefs.lfsPrefetch`) is off.
 - **Graph order** (`graph::GraphOrder`, Max 2026-12-01): `Date` (`--date-order`, the default) or
