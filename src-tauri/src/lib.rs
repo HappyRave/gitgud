@@ -2250,6 +2250,14 @@ async fn background_refresh<R: Runtime>(
     .await
 }
 
+#[tauri::command]
+async fn prefetch_upstream_lfs<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<bool, Error> {
+    blocking(app, move |app| {
+        app.state::<Session>().prefetch_upstream_lfs(id)
+    })
+    .await
+}
+
 fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStore>) -> Builder<R> {
     let builder = if let Some(store) = library {
         builder.manage(store)
@@ -2406,6 +2414,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             lfs_unlock,
             lfs_locks_in_push,
             background_refresh,
+            prefetch_upstream_lfs,
             tags,
             create_tag,
             delete_tag,
@@ -4243,6 +4252,11 @@ mod tests {
 
         let bg = ipc.call("background_refresh", json!({ "id": id })).unwrap();
         assert_eq!(bg, false);
+        // No upstream branch: nothing to download ahead of a pull.
+        let lfs = ipc
+            .call("prefetch_upstream_lfs", json!({ "id": id }))
+            .unwrap();
+        assert_eq!(lfs, false);
 
         // TGA image protocol decodes and serves as image/png.
         let r = images::respond(

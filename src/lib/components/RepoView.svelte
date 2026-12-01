@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from "svelte";
   import {
     backgroundRefresh,
+    prefetchUpstreamLfs,
     checkout,
     checkoutRemote,
     cherryPick,
@@ -483,6 +484,10 @@
               if (locksSupported) {
                 refreshLocks(id);
               }
+            }
+            // After the fetch has shown: downloading LFS files can take minutes.
+            if (ok && prefs.lfsPrefetch) {
+              prefetchUpstreamLfs(id).catch((err) => console.error("LFS prefetch:", err));
             }
           })
           .catch((err) => console.error("background refresh:", err));

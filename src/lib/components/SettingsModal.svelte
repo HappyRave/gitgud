@@ -5,6 +5,7 @@
   import AgentsSection from "./settings/AgentsSection.svelte";
   import AppearanceSection from "./settings/AppearanceSection.svelte";
   import CachesSection from "./settings/CachesSection.svelte";
+  import FetchSection from "./settings/FetchSection.svelte";
   import IdentitySection from "./settings/IdentitySection.svelte";
   import LaunchSection from "./settings/LaunchSection.svelte";
   import PreviewsSection from "./settings/PreviewsSection.svelte";
@@ -37,6 +38,7 @@
     { id: "sec-ssh", label: "SSH" },
     { id: "sec-appearance", label: "Appearance & Diff" },
     { id: "sec-previews", label: "Previews" },
+    { id: "sec-fetch", label: "Background fetch" },
     { id: "sec-radar", label: "Overlap radar" },
     { id: "sec-launch", label: "Terminal & editor" },
     { id: "sec-tools", label: "Tools & Diagnostics" },
@@ -121,6 +123,9 @@
         </section>
         <section id="sec-previews" class="sec kit">
           <PreviewsSection />
+        </section>
+        <section id="sec-fetch" class="sec kit">
+          <FetchSection />
         </section>
         <section id="sec-radar" class="sec kit">
           <RadarSection {activeRepoId} {activeRepoName} onerror={report} />

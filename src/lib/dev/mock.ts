@@ -656,6 +656,7 @@ export function installMock(scenario: string) {
       { id: "101", path: "Assets/Art/Terrain.psd", owner: "Max", lockedAt: "2026-11-22T12:00:00Z", ours: true },
     ],
     background_refresh: () => false,
+    prefetch_upstream_lfs: () => false,
     tags: () => [...mockTags],
     create_tag: ({ name, target, message }) => {
       const hex = (target ?? "c000000000000000000000000000000000000000").padEnd(40, "0");

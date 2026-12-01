@@ -93,45 +93,69 @@ impl GitCli {
     }
 }
 
+/// Where a command draws its progress meter: git uses stderr, a forced
+/// git-lfs meter stdout.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Meter {
+    Stderr,
+    Stdout,
+}
+
 fn run_progress(
+    cmd: std::process::Command,
+    args: &[&str],
+    on_progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<String, Error> {
+    run_meter(cmd, Meter::Stderr, args, on_progress, cancel)
+}
+
+/// Sends `stream`'s lines to `tx`, split on `\r` too: a meter rewrites one line.
+fn send_lines(mut stream: impl Read, tx: &mpsc::Sender<String>) {
+    let mut buf = [0u8; 4096];
+    let mut line = Vec::new();
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                for &b in &buf[..n] {
+                    if b == b'\r' || b == b'\n' {
+                        if !line.is_empty() {
+                            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+                            line.clear();
+                        }
+                    } else {
+                        line.push(b);
+                    }
+                }
+            }
+        }
+    }
+    if !line.is_empty() {
+        let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
+    }
+}
+
+fn run_meter(
     mut cmd: std::process::Command,
+    meter: Meter,
     args: &[&str],
     on_progress: &mut dyn FnMut(Progress),
     cancel: &Cancel,
 ) -> Result<String, Error> {
     let mut tree = ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
-    let mut stdout = tree.child.stdout.take().expect("stdout is piped");
-    let mut stderr = tree.child.stderr.take().expect("stderr is piped");
+    let stdout = tree.child.stdout.take().expect("stdout is piped");
+    let stderr = tree.child.stderr.take().expect("stderr is piped");
 
     let (tx, rx) = mpsc::channel::<String>();
-    let err_reader = std::thread::spawn(move || {
-        // Progress rewrites one line with \r; split on both line ends.
-        let mut buf = [0u8; 4096];
-        let mut line = Vec::new();
-        loop {
-            match stderr.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    for &b in &buf[..n] {
-                        if b == b'\r' || b == b'\n' {
-                            if !line.is_empty() {
-                                let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
-                                line.clear();
-                            }
-                        } else {
-                            line.push(b);
-                        }
-                    }
-                }
-            }
-        }
-        if !line.is_empty() {
-            let _ = tx.send(String::from_utf8_lossy(&line).into_owned());
-        }
-    });
+    let (lines, mut rest): (Box<dyn Read + Send>, Box<dyn Read + Send>) = match meter {
+        Meter::Stderr => (Box::new(stderr), Box::new(stdout)),
+        Meter::Stdout => (Box::new(stdout), Box::new(stderr)),
+    };
+    let err_reader = std::thread::spawn(move || send_lines(lines, &tx));
     let out_reader = std::thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = stdout.read_to_end(&mut out);
+        let _ = rest.read_to_end(&mut out);
         out
     });
 
@@ -156,14 +180,16 @@ fn run_progress(
         .wait()
         .map_err(|e| command_error(args, e.to_string()))?;
     let _ = err_reader.join();
-    let stdout = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
+    let rest = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
+    let lines = messages.join("\n");
+    let (stdout, stderr) = match meter {
+        Meter::Stderr => (rest, lines),
+        Meter::Stdout => (lines, rest),
+    };
     if status.success() {
         return Ok(stdout);
     }
-    Err(command_error(
-        args,
-        failure_message(&stdout, &messages.join("\n")),
-    ))
+    Err(command_error(args, failure_message(&stdout, &stderr)))
 }
 
 impl Repo {
@@ -211,6 +237,54 @@ impl Repo {
             self.remove_partial_packs(started)?;
         }
         result.map(drop)
+    }
+
+    /// Downloads from `remote` the LFS objects `rev`'s files need (git-lfs's
+    /// `lfs.fetchinclude` / `lfs.fetchexclude` apply), several at a time, so a
+    /// checkout of `rev` copies them from `.git/lfs` instead of fetching each one
+    /// as it writes the file. Does nothing when `rev`'s `.gitattributes` names no
+    /// LFS filter. `quiet` never asks for credentials.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`], or [`Error::Command`] with git-lfs's message.
+    pub fn fetch_lfs(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        rev: &str,
+        quiet: bool,
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<(), Error> {
+        if !self.uses_lfs_at(rev)? {
+            return Ok(());
+        }
+        let args = ["lfs", "fetch", remote, rev];
+        let mut cmd = git.command(self.root(), &args);
+        // git-lfs draws its meter only on a terminal otherwise, and then on stdout.
+        cmd.env("GIT_LFS_FORCE_PROGRESS", "1");
+        if quiet {
+            crate::cli::non_interactive(&mut cmd);
+        }
+        run_meter(cmd, Meter::Stdout, &args, on_progress, cancel).map(drop)
+    }
+
+    /// Whether the root `.gitattributes` at `rev` sends any path through LFS.
+    fn uses_lfs_at(&self, rev: &str) -> Result<bool, Error> {
+        let repo = self.gix();
+        let commit = repo
+            .rev_parse_single(rev)
+            .map_err(read_err)?
+            .object()
+            .map_err(read_err)?
+            .peel_to_commit()
+            .map_err(read_err)?;
+        let attributes =
+            crate::diff::blob_at(&repo, &commit, ".gitattributes")?.unwrap_or_default();
+        Ok(String::from_utf8_lossy(&attributes).lines().any(|line| {
+            let line = line.trim();
+            !line.starts_with('#') && line.split_whitespace().skip(1).any(|t| t == "filter=lfs")
+        }))
     }
 
     /// Deletes `tmp_pack_*` files a killed fetch left, if they are from this run.

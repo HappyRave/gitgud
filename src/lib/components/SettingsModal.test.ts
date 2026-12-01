@@ -84,6 +84,23 @@ describe("SettingsModal", () => {
     localStorage.removeItem("gitgud.overlap.notify");
   });
 
+  it("turns the background LFS download off and on, on by default", async () => {
+    mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
+    });
+    render(SettingsModal, { onclose: () => {} });
+    const box = (await screen.findByLabelText(/Also download the LFS files your branch's upstream brings/)) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    await fireEvent.click(box);
+    expect(prefs.lfsPrefetch).toBe(false);
+    expect(localStorage.getItem("gitgud.fetch.lfs")).toBe("0");
+    await fireEvent.click(box);
+    expect(prefs.lfsPrefetch).toBe(true);
+    expect(localStorage.getItem("gitgud.fetch.lfs")).toBe("1");
+    localStorage.removeItem("gitgud.fetch.lfs");
+  });
+
   it("turns the radar's main-branch check off and on for the active repo, on by default", async () => {
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),

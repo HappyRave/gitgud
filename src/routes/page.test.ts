@@ -144,6 +144,7 @@ function app(extra: Handlers & StateParts = {}) {
     lfs_unlock: () => null,
     lfs_locks_in_push: () => [],
     background_refresh: () => false,
+    prefetch_upstream_lfs: () => false,
     overlap: () => null,
     notify: () => null,
     tags: () => [],
@@ -846,6 +847,27 @@ describe("start page: fetch", () => {
     expect(screen.queryByLabelText("Fetch progress")).not.toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "fetch")?.args).toEqual({ id: 1 });
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(2));
+  });
+
+  it("the background fetch downloads the upstream's LFS files next, unless turned off", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const calls = app({ launch_path: () => "C:/work/repo", background_refresh: () => true });
+      render(Page);
+      await screen.findByText("first commit");
+      expect(calls.some((c) => c.cmd === "prefetch_upstream_lfs")).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      await vi.waitFor(() => expect(calls.find((c) => c.cmd === "prefetch_upstream_lfs")?.args).toEqual({ id: 1 }));
+
+      prefs.lfsPrefetch = false;
+      await vi.advanceTimersByTimeAsync(120_000);
+      await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "background_refresh")).toHaveLength(2));
+      expect(calls.filter((c) => c.cmd === "prefetch_upstream_lfs")).toHaveLength(1);
+    } finally {
+      prefs.lfsPrefetch = true;
+      vi.useRealTimers();
+    }
   });
 
   it("Ctrl+Shift+F starts a fetch", async () => {

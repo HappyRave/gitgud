@@ -1467,6 +1467,7 @@ export interface Commands {
   lfs_unlock: { args: { id: number; path: string; force?: boolean }; result: null };
   lfs_locks_in_push: { args: { id: number; remote: string; remoteBranch: string; branch: string }; result: LfsLock[] };
   background_refresh: { args: { id: number; minAgeSecs?: number }; result: boolean };
+  prefetch_upstream_lfs: { args: { id: number }; result: boolean };
   tags: { args: { id: number }; result: TagInfo[] };
   create_tag: { args: { id: number; name: string; target?: string | null; message?: string | null }; result: Opened };
   delete_tag: { args: { id: number; name: string }; result: Opened };
@@ -1845,6 +1846,7 @@ export const lfsUnlock = (id: number, path: string, force = false) => call("lfs_
 export const lfsLocksInPush = (id: number, remote: string, remoteBranch: string, branch: string) =>
   call("lfs_locks_in_push", { id, remote, remoteBranch, branch });
 export const backgroundRefresh = (id: number, minAgeSecs = 600) => call("background_refresh", { id, minAgeSecs });
+export const prefetchUpstreamLfs = (id: number) => call("prefetch_upstream_lfs", { id });
 export const tags = (id: number) => call("tags", { id });
 export const createTag = (id: number, name: string, target: string | null = null, message: string | null = null) =>
   call("create_tag", { id, name, target, message });

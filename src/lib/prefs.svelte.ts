@@ -17,6 +17,7 @@ const AUTO_3D_KEY = "gitgud.preview.auto3d";
 const TEXTURE_MAX_KEY = "gitgud.preview.textureMax";
 const SKIPPED_UPDATE_KEY = "gitgud.update.skipped";
 const OVERLAP_NOTIFY_KEY = "gitgud.overlap.notify";
+const LFS_PREFETCH_KEY = "gitgud.fetch.lfs";
 const TERMINAL_KEY = "gitgud.tools.terminal";
 const EDITOR_KEY = "gitgud.tools.editor";
 const EDITOR_PROGRAM_KEY = "gitgud.tools.editorProgram";
@@ -176,6 +177,8 @@ export const prefs = $state({
   skippedUpdate: readStorage(SKIPPED_UPDATE_KEY),
   /** The overlap radar's heads-up also shows as a Windows notification while gitgud is in the background (R11: on by default). */
   overlapNotify: readStorage(OVERLAP_NOTIFY_KEY) !== "0",
+  /** The background fetch also downloads the LFS files your upstream needs (Max, 2026-12-01: on, with a setting to turn it off). */
+  lfsPrefetch: readStorage(LFS_PREFETCH_KEY) !== "0",
   /** "Open terminal here" (Max, 2026-11-26: a setting, default Windows Terminal). */
   terminal: readChoice(TERMINAL_KEY, TERMINALS, "windowsTerminal"),
   /** "Open in editor" (Max, 2026-11-26: a setting, default VS Code). */
@@ -199,6 +202,11 @@ export function setEditor(e: EditorChoice, program = prefs.editorProgram) {
 export function setOverlapNotify(on: boolean) {
   prefs.overlapNotify = on;
   writeStorage(OVERLAP_NOTIFY_KEY, on ? "1" : "0");
+}
+
+export function setLfsPrefetch(on: boolean) {
+  prefs.lfsPrefetch = on;
+  writeStorage(LFS_PREFETCH_KEY, on ? "1" : "0");
 }
 
 export function setSkippedUpdate(version: string) {

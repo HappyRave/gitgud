@@ -170,7 +170,14 @@ replaying at most 255 rows (spike 4.3).
   (`resultSources` → `bySource`) tints the result by where each object's change came from.
 - **Network** (`task.rs`, `job.rs`): long git runs parse `--progress` and cancel by killing a
   Windows Job Object (git starts suspended, joins the job, resumes), which also ends grandchildren
-  `taskkill /T` misses. A cancelled fetch deletes its `tmp_pack_*` files.
+  `taskkill /T` misses. A cancelled fetch deletes its `tmp_pack_*` files. A pull runs `git lfs
+  fetch <remote> <upstream>` (`Repo::fetch_lfs`, skipped when the upstream's root `.gitattributes`
+  names no `filter=lfs`; `lfs.fetchinclude` applies) before it merges, so the checkout copies from
+  `.git/lfs` instead of the filter fetching each file in turn (Playfield, 2026-12-01: 9,200 files,
+  2.7 GB, 4 min with no progress). `GIT_LFS_FORCE_PROGRESS` puts git-lfs's meter on stdout
+  (`Meter::Stdout`). After each background fetch that moved something, `prefetch_upstream_lfs`
+  does the same quietly in the background task slot (a pull you start cancels it), unless
+  Settings › Background fetch (`prefs.lfsPrefetch`) is off.
 - **Refresh** rebuilds the graph only when refs / HEAD moved or the tree turned clean / dirty
   (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).

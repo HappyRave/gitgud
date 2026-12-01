@@ -1040,7 +1040,21 @@ impl Session {
                 false,
                 &mut on_progress,
                 cancel,
-            )
+            )?;
+            // Downloaded up front: the checkout's LFS filter would fetch each file in turn.
+            match &target.remote {
+                Some(remote) if open.repo.upstream_counts(&target.upstream_full)?.1 > 0 => {
+                    open.repo.fetch_lfs(
+                        git,
+                        remote,
+                        &target.upstream_full,
+                        false,
+                        &mut on_progress,
+                        cancel,
+                    )
+                }
+                _ => Ok(()),
+            }
         })?;
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
             open.repo
@@ -1482,6 +1496,42 @@ impl Session {
             self.refresh(id)?;
         }
         Ok(ok)
+    }
+
+    /// Quietly downloads the LFS objects the current branch's upstream needs when
+    /// the branch is behind it, so a pull later doesn't wait for them. Gives way to
+    /// a fetch, pull or push the user starts, like the background fetch.
+    /// Returns `Ok(true)` when it downloaded, `Ok(false)` when skipped.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] if closed; git-lfs's error (no network, a missing
+    /// object on the server...).
+    pub fn prefetch_upstream_lfs(&self, id: u32) -> Result<bool, Error> {
+        let open = self.get(id)?;
+        let git = &self.git()?;
+        let Ok(target) = open.repo.pull_target() else {
+            return Ok(false);
+        };
+        let Some(remote) = &target.remote else {
+            return Ok(false);
+        };
+        if open.repo.upstream_counts(&target.upstream_full)?.1 == 0 {
+            return Ok(false);
+        }
+        let Ok((_slot, cancel)) = self.start_task(id, true) else {
+            return Ok(false);
+        };
+        match open.repo.fetch_lfs(
+            git,
+            remote,
+            &target.upstream_full,
+            true,
+            &mut |_| {},
+            &cancel,
+        ) {
+            Err(Error::Cancelled) => Ok(false),
+            other => other.map(|()| true),
+        }
     }
 
     /// Compares two points of repo `id` (R12-B compare view).
