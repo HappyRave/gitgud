@@ -34,7 +34,7 @@
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
   import { repoName } from "$lib/text";
-  import { checkForUpdates, dismissOffer, skipOffer, updates } from "$lib/updates.svelte";
+  import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "$lib/updates.svelte";
   import { checkLatestGit } from "$lib/gitLatest.svelte";
   import {
     isCloseTabKey,
@@ -331,7 +331,9 @@
 
   onMount(async () => {
     stopFetchMany = await onFetchManyProgress((p) => (fetchingMany = p));
-    void checkForUpdates(false);
+    if (prefs.updateEvery !== "never") {
+      void checkForUpdates(false);
+    }
     const [launchRes, libRes] = await Promise.allSettled([launchPath(), libraryLoad()]);
     if (libRes.status === "fulfilled") {
       library = libRes.value;
@@ -348,6 +350,8 @@
     }
     gitCheckTimer = setTimeout(() => void checkLatestGit(false), GIT_CHECK_DELAY_MS);
   });
+
+  $effect(() => scheduleUpdateChecks(prefs.updateEvery));
 
   onDestroy(() => {
     stopFetchMany?.();

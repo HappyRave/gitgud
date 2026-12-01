@@ -2,8 +2,17 @@
   import { onMount } from "svelte";
   import { version } from "../../../../package.json";
   import { aiProviders, recentTimings, refreshIndex, type AiProviderStatus, type TimingSample } from "$lib/api";
+  import { prefs, setUpdateEvery, UPDATE_EVERIES, type UpdateEvery } from "$lib/prefs.svelte";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import { Action } from "./action.svelte";
+
+  const EVERY_LABELS: Record<UpdateEvery, string> = {
+    never: "Never",
+    startup: "At startup",
+    "6h": "At startup and every 6 hours",
+    "1h": "At startup and every hour",
+    "15m": "At startup and every 15 minutes",
+  };
 
   let {
     activeRepoId,
@@ -50,6 +59,18 @@
       {updates.checking ? "Checking…" : "Check for updates"}
     </button>
     {#if updates.result}<span class="ab">{updates.result}</span>{/if}
+  </dd>
+  <dt>Check for updates</dt>
+  <dd>
+    <select
+      value={prefs.updateEvery}
+      aria-label="Check for updates"
+      onchange={(e) => setUpdateEvery(e.currentTarget.value as UpdateEvery)}
+    >
+      {#each UPDATE_EVERIES as every (every)}
+        <option value={every}>{EVERY_LABELS[every]}</option>
+      {/each}
+    </select>
   </dd>
   <dt>AI CLIs</dt>
   <dd>

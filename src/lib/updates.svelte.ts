@@ -1,5 +1,24 @@
 import { type UpdateInfo, updateCheck } from "$lib/api";
-import { prefs, setSkippedUpdate } from "$lib/prefs.svelte";
+import { prefs, setSkippedUpdate, type UpdateEvery } from "$lib/prefs.svelte";
+
+const HOUR_MS = 3_600_000;
+const PERIOD_MS: Record<UpdateEvery, number | null> = {
+  never: null,
+  startup: null,
+  "6h": 6 * HOUR_MS,
+  "1h": HOUR_MS,
+  "15m": HOUR_MS / 4,
+};
+
+/** Quiet checks every `every` (none for "never" / "startup"); returns the stop. */
+export function scheduleUpdateChecks(every: UpdateEvery): () => void {
+  const period = PERIOD_MS[every];
+  if (period === null) {
+    return () => {};
+  }
+  const timer = setInterval(() => void checkForUpdates(false), period);
+  return () => clearInterval(timer);
+}
 
 /** The update being offered in the popup, and the state of the last check. */
 export const updates = $state({

@@ -344,6 +344,18 @@ describe("updates", () => {
     expect(prefs.skippedUpdate).toBe("0.2.0");
   });
 
+  it("doesn't check at startup when set to Never", async () => {
+    prefs.updateEvery = "never";
+    try {
+      const calls = app({ update_check: () => null });
+      render(Page);
+      await screen.findByRole("tab", { name: /Library/ });
+      expect(calls.some((c) => c.cmd === "update_check")).toBe(false);
+    } finally {
+      prefs.updateEvery = "6h";
+    }
+  });
+
   it("checks Git for Windows only once the app has shown", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

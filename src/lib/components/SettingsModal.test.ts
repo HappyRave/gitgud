@@ -10,6 +10,7 @@ import {
   setAuto3dLimit,
   setEditor,
   setTerminal,
+  setUpdateEvery,
   setTextureMax,
   TEXTURE_MAX_DEFAULT,
 } from "$lib/prefs.svelte";
@@ -44,6 +45,20 @@ describe("SettingsModal", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     expect(await screen.findByText("gitgud is up to date.")).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: true });
+  });
+
+  it("sets how often updates are checked, remembered", async () => {
+    mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
+    });
+    render(SettingsModal, { onclose: () => {} });
+    const select = screen.getByRole("combobox", { name: "Check for updates" });
+    expect(select).toHaveValue("6h");
+    await fireEvent.change(select, { target: { value: "15m" } });
+    expect(prefs.updateEvery).toBe("15m");
+    expect(localStorage.getItem("gitgud.update.every")).toBe("15m");
+    setUpdateEvery("6h");
   });
 
   it("sets the 3D object limit and texture size, remembered", async () => {

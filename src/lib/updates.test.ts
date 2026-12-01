@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateInfo } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
-import { checkForUpdates, dismissOffer, skipOffer, updates } from "./updates.svelte";
+import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "./updates.svelte";
 
 const OFFER: UpdateInfo = {
   version: "0.2.0",
@@ -70,6 +70,33 @@ describe("update checks", () => {
     await checkForUpdates(true);
     expect(updates.result).toBe("cannot check for updates: offline");
     expect(updates.checking).toBe(false);
+  });
+
+  it("checks again on the chosen interval, and not for never / startup", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = mockCommands({ update_check: () => null });
+      const stopNever = scheduleUpdateChecks("never");
+      const stopStartup = scheduleUpdateChecks("startup");
+      await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+      expect(calls).toHaveLength(0);
+      stopNever();
+      stopStartup();
+
+      const stop = scheduleUpdateChecks("15m");
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 1);
+      expect(calls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].args).toEqual({ manual: false });
+      await vi.advanceTimersByTimeAsync(45 * 60_000);
+      expect(calls).toHaveLength(4);
+      stop();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(calls).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a startup check only logs its error", async () => {

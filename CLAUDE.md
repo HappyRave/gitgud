@@ -346,8 +346,9 @@ replaying at most 255 rows (spike 4.3).
   until refresh), since a scene builds one per model.
 - **Updates** (`src-tauri/src/updater.rs`, `$lib/updates.svelte.ts`, `UpdateDialog.svelte`):
   `tauri-plugin-updater` reads `latest.json` from the latest GitHub release (so releases are no
-  longer marked pre-release, Max 2026-11-26). `update_check` runs at startup (not in debug builds)
-  and from Settings › Tools & Diagnostics; the popup offers Skip this version (`prefs.skippedUpdate`,
+  longer marked pre-release, Max 2026-11-26). `update_check` runs at startup, then every
+  `prefs.updateEvery` (Never / At startup / 6 h / 1 h / 15 min, default 6 h; `scheduleUpdateChecks`),
+  never by itself in debug builds, and from Settings › Tools & Diagnostics; the popup offers Skip this version (`prefs.skippedUpdate`,
   only the startup check honours it) / Later / Install and restart (passive NSIS, relaunches). A
   portable copy (no `uninstall.exe` beside the exe) gets Download → the release page instead.
   `pnpm package [-Notes "..."]` (`scripts/package.ps1`) signs with the minisign key at

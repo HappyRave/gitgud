@@ -16,6 +16,7 @@ const VOLUME_KEY = "gitgud.media.volume";
 const AUTO_3D_KEY = "gitgud.preview.auto3d";
 const TEXTURE_MAX_KEY = "gitgud.preview.textureMax";
 const SKIPPED_UPDATE_KEY = "gitgud.update.skipped";
+const UPDATE_EVERY_KEY = "gitgud.update.every";
 const OVERLAP_NOTIFY_KEY = "gitgud.overlap.notify";
 const LFS_PREFETCH_KEY = "gitgud.fetch.lfs";
 const TERMINAL_KEY = "gitgud.tools.terminal";
@@ -26,6 +27,10 @@ export type TerminalChoice = "windowsTerminal" | "powerShell" | "gitBash" | "cmd
 export const TERMINALS: readonly TerminalChoice[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
 export type EditorChoice = "vsCode" | "rider" | "visualStudio" | "custom";
 export const EDITORS: readonly EditorChoice[] = ["vsCode", "rider", "visualStudio", "custom"];
+
+/** How often gitgud looks for a new release by itself. */
+export type UpdateEvery = "never" | "startup" | "6h" | "1h" | "15m";
+export const UPDATE_EVERIES: readonly UpdateEvery[] = ["never", "startup", "6h", "1h", "15m"];
 
 function readChoice<T extends string>(key: string, options: readonly T[], fallback: T): T {
   const v = readStorage(key);
@@ -175,6 +180,8 @@ export const prefs = $state({
   textureMax: readTextureMax(),
   /** The release "Skip this version" was pressed for; the startup check stays quiet about it. */
   skippedUpdate: readStorage(SKIPPED_UPDATE_KEY),
+  /** Update checks: at startup, then on this interval (Max, 2026-12-01, default 6h). */
+  updateEvery: readChoice(UPDATE_EVERY_KEY, UPDATE_EVERIES, "6h"),
   /** The overlap radar's heads-up also shows as a Windows notification while gitgud is in the background (R11: on by default). */
   overlapNotify: readStorage(OVERLAP_NOTIFY_KEY) !== "0",
   /** The background fetch also downloads the LFS files your upstream needs (Max, 2026-12-01: on, with a setting to turn it off). */
@@ -207,6 +214,11 @@ export function setOverlapNotify(on: boolean) {
 export function setLfsPrefetch(on: boolean) {
   prefs.lfsPrefetch = on;
   writeStorage(LFS_PREFETCH_KEY, on ? "1" : "0");
+}
+
+export function setUpdateEvery(every: UpdateEvery) {
+  prefs.updateEvery = every;
+  writeStorage(UPDATE_EVERY_KEY, every);
 }
 
 export function setSkippedUpdate(version: string) {
