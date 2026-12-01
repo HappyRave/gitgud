@@ -115,6 +115,7 @@
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import FindBar from "$lib/components/FindBar.svelte";
   import Graph from "$lib/components/Graph.svelte";
+  import GraphOrderToggle from "$lib/components/GraphOrderToggle.svelte";
   import MergeBanner from "$lib/components/MergeBanner.svelte";
   import OpLogPanel from "$lib/components/OpLogPanel.svelte";
   import PlanDone from "$lib/components/PlanDone.svelte";
@@ -1440,6 +1441,7 @@
         <section class="pane center" aria-label="History" data-pane="graph">
           <div class="ph">
             History <span class="ct">· all branches</span>
+            <GraphOrderToggle onerror={(message) => (session.error = message)} />
             {#if finding}
               <FindBar
                 bind:this={findBar}

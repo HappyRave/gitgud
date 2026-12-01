@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gitgud_core::cli::GitCli;
 use gitgud_core::git::locate;
-use gitgud_core::graph::Graph;
+use gitgud_core::graph::{Graph, GraphOrder};
 use gitgud_core::proposals::{
     CreateProposalInput, ProposalStatus, agent_status, create_proposal, get_proposal,
     list_proposals, reject_proposal, request_changes, wait_for_proposal, withdraw_proposal,
@@ -60,7 +60,7 @@ fn proposals_lifecycle_untracked_hunks_replay_and_undo() {
     assert!(real_status.entries.iter().all(|e| e.index.is_none()));
 
     // Graph splices the active proposal as a dashed ghost row with a proposal label.
-    let g = Graph::build(&opened, true).unwrap();
+    let g = Graph::build(&opened, true, GraphOrder::Ancestor).unwrap();
     let rows = g.rows(&opened, 0, g.len()).unwrap();
     assert!(
         rows.iter()

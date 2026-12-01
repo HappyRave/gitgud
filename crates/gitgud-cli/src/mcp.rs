@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gitgud_core::cli::GitCli;
 use gitgud_core::git;
-use gitgud_core::graph::Graph;
+use gitgud_core::graph::{Graph, GraphOrder};
 use gitgud_core::lfs;
 use gitgud_core::proposals::{
     CreateProposalInput, agent_status, create_proposal, get_proposal, list_proposals,
@@ -170,11 +170,15 @@ pub(crate) fn execute_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value,
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let current = match graph.as_ref() {
-                Some(g) => g.is_current(opened, false).map_err(|e| e.to_string())?,
+                Some(g) => g
+                    .is_current(opened, false, GraphOrder::Ancestor)
+                    .map_err(|e| e.to_string())?,
                 None => false,
             };
             if !current {
-                *graph = Some(Graph::build(opened, false).map_err(|e| e.to_string())?);
+                *graph = Some(
+                    Graph::build(opened, false, GraphOrder::Ancestor).map_err(|e| e.to_string())?,
+                );
             }
             let g = graph.as_ref().ok_or("no graph")?;
             let rows = g

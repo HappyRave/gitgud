@@ -4,9 +4,20 @@ mod topology;
 pub use layout::{Layout, MAX_LANES, Part, RowLayout, Segment, Stroke};
 pub use topology::{Ghost, RefLabel, Topology};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::repo::{Error, Repo, read_err};
+
+/// How graph rows are ordered. Both show every child above its parents.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphOrder {
+    /// `git log --topo-order`: each line of history kept together.
+    Ancestor,
+    /// `git log --date-order`: commit time, lines of history interleaved.
+    #[default]
+    Date,
+}
 
 /// A repository's commit graph: topology and lane checkpoints, built once.
 pub struct Graph {
@@ -41,12 +52,12 @@ pub struct Row {
 }
 
 impl Graph {
-    /// Walks `repo` and lays out lanes. `wip` adds the working-copy row on top.
+    /// Walks `repo` in `order` and lays out lanes. `wip` adds the working-copy row on top.
     ///
     /// # Errors
     /// [`Error::Read`] when the history can't be read.
-    pub fn build(repo: &Repo, wip: bool) -> Result<Self, Error> {
-        let topology = Topology::walk(repo, wip)?;
+    pub fn build(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
+        let topology = Topology::walk(repo, wip, order)?;
         let layout = Layout::build(&topology);
         Ok(Self { topology, layout })
     }
@@ -78,12 +89,12 @@ impl Graph {
         Ok(Self { topology, layout })
     }
 
-    /// Whether [`Graph::build`] with `wip` would give this same graph now.
+    /// Whether [`Graph::build`] with `wip` and `order` would give this same graph now.
     ///
     /// # Errors
     /// [`Error::Read`] when refs can't be read.
-    pub fn is_current(&self, repo: &Repo, wip: bool) -> Result<bool, Error> {
-        self.topology.is_current(repo, wip)
+    pub fn is_current(&self, repo: &Repo, wip: bool, order: GraphOrder) -> Result<bool, Error> {
+        self.topology.is_current(repo, wip, order)
     }
 
     /// Number of rows, the working-copy row included.

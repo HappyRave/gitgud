@@ -4,7 +4,7 @@ use gix::ObjectId;
 use gix::traverse::commit::topo;
 use serde::Serialize;
 
-use super::Stroke;
+use super::{GraphOrder, Stroke};
 use crate::repo::{Error, Repo, read_err};
 
 /// A ref pointing at a commit, as drawn on its graph row.
@@ -32,7 +32,7 @@ pub enum RefLabel {
 }
 
 /// Every commit reachable from branches, remote branches, tags and HEAD, in
-/// `git rev-list --topo-order` order, with parents as row numbers. Optionally
+/// `git rev-list --topo-order` or `--date-order` order, with parents as row numbers. Optionally
 /// starts with a virtual "uncommitted changes" row whose parent is HEAD.
 pub struct Topology {
     ids: Vec<ObjectId>,
@@ -41,6 +41,7 @@ pub struct Topology {
     labels: HashMap<u32, Vec<RefLabel>>,
     wip: bool,
     asked_wip: bool,
+    order: GraphOrder,
     refs: RefSnapshot,
     /// Rows drawn other than solid: a history plan's preview or stash links.
     strokes: HashMap<u32, Stroke>,
@@ -78,12 +79,13 @@ fn snapshot(labels_by_id: &HashMap<ObjectId, Vec<RefLabel>>) -> RefSnapshot {
 
 impl Topology {
     /// Whether walking `repo` with `wip` now would give this same topology: no
-    /// ref, tag, stash or HEAD has moved, and the WIP row is still wanted (or not).
+    /// ref, tag, stash or HEAD has moved, the WIP row is still wanted (or not)
+    /// and the order is the same.
     ///
     /// # Errors
     /// [`Error::Read`] when refs can't be read.
-    pub fn is_current(&self, repo: &Repo, wip: bool) -> Result<bool, Error> {
-        if wip != self.asked_wip {
+    pub fn is_current(&self, repo: &Repo, wip: bool, order: GraphOrder) -> Result<bool, Error> {
+        if wip != self.asked_wip || order != self.order {
             return Ok(false);
         }
         let stash_refs = current_stash_ids(repo)?;
@@ -104,7 +106,7 @@ impl Topology {
     ///
     /// # Errors
     /// [`Error::Read`] when refs or commits can't be read.
-    pub fn walk(repo: &Repo, wip: bool) -> Result<Self, Error> {
+    pub fn walk(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
         let stash_list = repo.stashes()?;
         let active_proposals = crate::proposals::active_proposal_refs(repo.root())?;
         let repo = repo.gix();
@@ -116,7 +118,10 @@ impl Topology {
         };
 
         let walk = topo::Builder::from_iters(&repo.objects, tips, None::<Vec<ObjectId>>)
-            .sorting(topo::Sorting::TopoOrder)
+            .sorting(match order {
+                GraphOrder::Ancestor => topo::Sorting::TopoOrder,
+                GraphOrder::Date => topo::Sorting::DateOrder,
+            })
             .with_commit_graph(repo.commit_graph_if_enabled().map_err(read_err)?)
             .build()
             .map_err(read_err)?;
@@ -219,6 +224,7 @@ impl Topology {
             labels: HashMap::new(),
             wip: wip_parent.is_some(),
             asked_wip: wip,
+            order,
             refs: snapshot(&labels_by_id),
             strokes: HashMap::new(),
             ghosts: HashMap::new(),
@@ -389,6 +395,7 @@ impl Topology {
                 .collect(),
             wip: self.wip,
             asked_wip: self.asked_wip,
+            order: self.order,
             refs: self.refs.clone(),
             strokes,
             ghosts: HashMap::new(),
@@ -439,6 +446,7 @@ impl Topology {
             labels: HashMap::new(),
             wip: false,
             asked_wip: false,
+            order: GraphOrder::Ancestor,
             refs: Vec::new(),
             strokes: HashMap::new(),
             ghosts: HashMap::new(),

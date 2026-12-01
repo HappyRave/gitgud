@@ -1,3 +1,4 @@
+import type { GraphOrder } from "$lib/api";
 import { supportsBc } from "$lib/model/gpuFormats";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 
@@ -22,6 +23,7 @@ const LFS_PREFETCH_KEY = "gitgud.fetch.lfs";
 const TERMINAL_KEY = "gitgud.tools.terminal";
 const EDITOR_KEY = "gitgud.tools.editor";
 const EDITOR_PROGRAM_KEY = "gitgud.tools.editorProgram";
+const GRAPH_ORDER_KEY = "gitgud.graph.order";
 
 export type TerminalChoice = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
 export const TERMINALS: readonly TerminalChoice[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
@@ -31,6 +33,8 @@ export const EDITORS: readonly EditorChoice[] = ["vsCode", "rider", "visualStudi
 /** How often gitgud looks for a new release by itself. */
 export type UpdateEvery = "never" | "startup" | "6h" | "1h" | "15m";
 export const UPDATE_EVERIES: readonly UpdateEvery[] = ["never", "startup", "6h", "1h", "15m"];
+
+export const GRAPH_ORDERS: readonly GraphOrder[] = ["date", "ancestor"];
 
 function readChoice<T extends string>(key: string, options: readonly T[], fallback: T): T {
   const v = readStorage(key);
@@ -192,7 +196,14 @@ export const prefs = $state({
   editor: readChoice(EDITOR_KEY, EDITORS, "vsCode"),
   /** The program for the "custom" editor. */
   editorProgram: readStorage(EDITOR_PROGRAM_KEY) ?? "",
+  /** Commit graph row order, for every repo (Max, 2026-12-01: date by default, switched from the graph). */
+  graphOrder: readChoice(GRAPH_ORDER_KEY, GRAPH_ORDERS, "date"),
 });
+
+export function setGraphOrderPref(order: GraphOrder) {
+  prefs.graphOrder = order;
+  writeStorage(GRAPH_ORDER_KEY, order);
+}
 
 export function setTerminal(t: TerminalChoice) {
   prefs.terminal = t;

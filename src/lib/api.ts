@@ -180,6 +180,9 @@ export interface RepoState {
   redo: string | null;
 }
 
+/** Graph rows: `git log --date-order` or `--topo-order` ("ancestor"). */
+export type GraphOrder = "date" | "ancestor";
+
 export interface Opened {
   id: number;
   root: string;
@@ -1381,6 +1384,7 @@ export interface Commands {
   discard_hunk: { args: { id: number; path: string; hunk: HunkHeader }; result: Opened };
   discard_lines: { args: { id: number; path: string; select: LineSelect }; result: Opened };
   refresh_repo: { args: { id: number }; result: Opened };
+  set_graph_order: { args: { order: GraphOrder }; result: null };
   undo: { args: { id: number }; result: Reverted };
   redo: { args: { id: number }; result: Reverted };
   fetch: { args: { id: number; prune?: boolean }; result: Opened };
@@ -1633,6 +1637,8 @@ export const discard = (id: number, paths: string[]) => call("discard", { id, pa
 export const discardHunk = (id: number, path: string, hunk: HunkHeader) => call("discard_hunk", { id, path, hunk });
 export const discardLines = (id: number, path: string, select: LineSelect) => call("discard_lines", { id, path, select });
 export const refreshRepo = (id: number) => call("refresh_repo", { id });
+/** Every open repo gets `repo-changed` and refreshes into the new order. */
+export const setGraphOrder = (order: GraphOrder) => call("set_graph_order", { order });
 export const undo = (id: number) => call("undo", { id });
 export const redo = (id: number) => call("redo", { id });
 export const fetchRemotes = (id: number, prune = false) => call("fetch", prune ? { id, prune } : { id });

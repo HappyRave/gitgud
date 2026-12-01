@@ -112,9 +112,21 @@ impl TestRepo {
     /// # Panics
     /// When git fails.
     pub fn cli_topo(&self) -> Vec<(String, Vec<String>)> {
+        self.cli_log("--topo-order")
+    }
+
+    /// As [`TestRepo::cli_topo`], in `git log --date-order` order.
+    ///
+    /// # Panics
+    /// When git fails.
+    pub fn cli_date(&self) -> Vec<(String, Vec<String>)> {
+        self.cli_log("--date-order")
+    }
+
+    fn cli_log(&self, order: &str) -> Vec<(String, Vec<String>)> {
         self.git(&[
             "log",
-            "--topo-order",
+            order,
             "--branches",
             "--remotes",
             "--tags",

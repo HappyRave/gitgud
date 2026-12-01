@@ -1,10 +1,15 @@
-use gitgud_core::graph::{RefLabel, Topology};
+use gitgud_core::graph::{GraphOrder, RefLabel, Topology};
 use gitgud_core::repo;
 use gitgud_core::testing::TestRepo;
 
 /// Walks with gix and checks order and parents against `git log --topo-order`.
 fn topology(repo: &TestRepo) -> Topology {
-    let t = Topology::walk(&repo::open(repo.path()).unwrap(), false).unwrap();
+    let t = Topology::walk(
+        &repo::open(repo.path()).unwrap(),
+        false,
+        GraphOrder::Ancestor,
+    )
+    .unwrap();
     let ours: Vec<(String, Vec<String>)> = (0..t.len())
         .map(|row| {
             let parents = t.parents(row).iter().map(|&p| t.id(p as usize).to_string());
@@ -189,7 +194,12 @@ fn includes_stashes_and_ignores_non_commit_tags() {
     let tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
     repo.git(&["tag", "tree-tag", tree.trim()]);
 
-    let t = Topology::walk(&repo::open(repo.path()).unwrap(), false).unwrap();
+    let t = Topology::walk(
+        &repo::open(repo.path()).unwrap(),
+        false,
+        GraphOrder::Ancestor,
+    )
+    .unwrap();
     assert_eq!(t.len(), 2);
     assert_eq!(
         t.labels(0),
@@ -203,10 +213,64 @@ fn includes_stashes_and_ignores_non_commit_tags() {
     assert_eq!(non_stash, repo.cli_topo());
 }
 
+fn ids(t: &Topology) -> Vec<(String, Vec<String>)> {
+    (0..t.len())
+        .map(|row| {
+            let parents = t.parents(row).iter().map(|&p| t.id(p as usize).to_string());
+            (t.id(row).to_string(), parents.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn date_order_interleaves_lines_like_git() {
+    let repo = TestRepo::init();
+    commit(&repo, "a.txt", "base");
+    repo.git(&["branch", "side"]);
+    for i in 0..3 {
+        repo.git(&["checkout", "-q", "main"]);
+        commit(&repo, "m.txt", &format!("m{i}"));
+        repo.git(&["checkout", "-q", "side"]);
+        commit(&repo, "s.txt", &format!("s{i}"));
+        repo.git(&["checkout", "-q", "main"]);
+        repo.git(&["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+    }
+    // Side goes on after the merges, as when a branch is merged in again and again.
+    repo.git(&["checkout", "-q", "side"]);
+    commit(&repo, "s.txt", "s-last");
+    repo.git(&["checkout", "-q", "main"]);
+    commit(&repo, "m.txt", "m-last");
+    let r = repo::open(repo.path()).unwrap();
+    let date = Topology::walk(&r, false, GraphOrder::Date).unwrap();
+    let ancestor = Topology::walk(&r, false, GraphOrder::Ancestor).unwrap();
+    assert_eq!(ids(&date), repo.cli_date());
+    assert_eq!(ids(&ancestor), repo.cli_topo());
+    assert_ne!(
+        repo.cli_date(),
+        repo.cli_topo(),
+        "history doesn't tell the orders apart"
+    );
+}
+
+#[test]
+fn a_new_order_makes_the_topology_stale() {
+    let repo = TestRepo::init();
+    commit(&repo, "a.txt", "base");
+    let r = repo::open(repo.path()).unwrap();
+    let t = Topology::walk(&r, false, GraphOrder::Date).unwrap();
+    assert!(t.is_current(&r, false, GraphOrder::Date).unwrap());
+    assert!(!t.is_current(&r, false, GraphOrder::Ancestor).unwrap());
+}
+
 #[test]
 fn unborn_repo_is_empty() {
     let repo = TestRepo::init();
-    let t = Topology::walk(&repo::open(repo.path()).unwrap(), false).unwrap();
+    let t = Topology::walk(
+        &repo::open(repo.path()).unwrap(),
+        false,
+        GraphOrder::Ancestor,
+    )
+    .unwrap();
     assert!(t.is_empty());
 }
 

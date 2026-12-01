@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 gitgud is a desktop Git GUI. The repo was wiped on 2026-11-21 for a fresh start; the earlier
 prototype is still in git history (`5f1257d` and before). Built so far: locating the system git;
 multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), `git clone --progress` with `core.longpaths` and `GIT_LFS_PROGRESS` (`clone.rs`, `CloneDialog`; a pasted `git clone <url>` becomes its URL, and the dialog lists your GitHub / Bitbucket Cloud repos, searched from the URL field), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
-(topo order, lanes laid out in Rust, canvas lane column, rows fetched on scroll, WIP row on top);
+(date order by default, ancestor (topo) order from the History header's Date | Ancestor toggle, one
+global choice; lanes laid out in Rust, canvas lane column, rows fetched on scroll, WIP row on top);
 a side pane with the working copy (file and hunk stage / unstage, working-copy diffs, commit box with `⋯` options for amend / `--signoff` / `--no-verify`)
 or, when a commit row or stash is selected, its message, files and text diff (`CommitDetail` / `StashDetail`); live refresh on
 outside changes; the op log with Ctrl+Z / Ctrl+Y for every local write; discard of files and hunks,
@@ -178,8 +179,13 @@ replaying at most 255 rows (spike 4.3).
   (`Meter::Stdout`). After each background fetch that moved something, `prefetch_upstream_lfs`
   does the same quietly in the background task slot (a pull you start cancels it), unless
   Settings › Background fetch (`prefs.lfsPrefetch`) is off.
-- **Refresh** rebuilds the graph only when refs / HEAD moved or the tree turned clean / dirty
-  (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
+- **Graph order** (`graph::GraphOrder`, Max 2026-12-01): `Date` (`--date-order`, the default) or
+  `Ancestor` (`--topo-order`), both gix's `topo::Sorting`. It is global: `Session::graph_order`, set
+  by `set_graph_order`, which emits `repo-changed` for every open repo so each refreshes into it;
+  the frontend keeps it in `prefs.graphOrder` (`GraphOrderToggle.svelte` in the History header) and
+  sends a non-default choice at startup before tabs open. The CLI / MCP `log` stays in ancestor order.
+- **Refresh** rebuilds the graph only when refs / HEAD moved, the tree turned clean / dirty or the
+  graph order changed (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
   A repo tab (`RepoView`) wires plain state classes: `Conflicts` (`$lib/merge/conflicts.svelte.ts`),
   `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch` (`$lib/overlap/watch.svelte.ts`); the

@@ -14,7 +14,7 @@ use crate::compare::{self, Comparison, Mode as CompareMode, Point};
 use crate::config;
 use crate::diff::FileDiff;
 use crate::git;
-use crate::graph::{Graph, Row};
+use crate::graph::{Graph, GraphOrder, Row};
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
 use crate::merge::{MergeOutcome, MergeState, Side};
@@ -69,6 +69,8 @@ pub struct Session {
     /// Recent local operation timings (oldest evicted past 50).
     timings: Mutex<VecDeque<TimingSample>>,
     git: RwLock<Option<Arc<GitCli>>>,
+    /// Row order of every graph; a refresh rebuilds graphs drawn in another.
+    graph_order: Mutex<GraphOrder>,
 }
 
 /// A history plan's prediction and the size of its graph preview.
@@ -171,7 +173,7 @@ impl Session {
         let started = Instant::now();
         let repo = self.reuse_or_open(path)?;
         let dirty = repo.is_dirty()?;
-        let graph = Graph::build(&repo, dirty)?;
+        let graph = Graph::build(&repo, dirty, self.graph_order())?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let locks = self
             .lock()
@@ -253,8 +255,20 @@ impl Session {
         Ok(rows)
     }
 
+    pub fn graph_order(&self) -> GraphOrder {
+        *lock(&self.graph_order)
+    }
+
+    /// Sets the row order of every graph and returns the ids of open repos,
+    /// whose graphs their next [`Session::refresh`] rebuilds in it.
+    pub fn set_graph_order(&self, order: GraphOrder) -> Vec<u32> {
+        *lock(&self.graph_order) = order;
+        self.lock().keys().copied().collect()
+    }
+
     /// Re-reads a repository after something changed it. The graph is rebuilt only
-    /// when a ref or HEAD moved, or the working copy turned clean or dirty.
+    /// when a ref or HEAD moved, the working copy turned clean or dirty, or the
+    /// graph order changed.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], or a read error.
@@ -277,7 +291,8 @@ impl Session {
             open.repo.clone()
         };
         let dirty = repo.is_dirty()?;
-        if open.graph.is_current(&repo, dirty)? {
+        let order = self.graph_order();
+        if open.graph.is_current(&repo, dirty, order)? {
             if reload {
                 let updated = OpenRepo {
                     repo,
@@ -293,7 +308,7 @@ impl Session {
         let fresh = OpenRepo {
             config_stamp: config_stamp(&repo),
             repo: repo.clone(),
-            graph: Arc::new(Graph::build(&repo, dirty)?),
+            graph: Arc::new(Graph::build(&repo, dirty, order)?),
             graph_version: open.graph_version + 1,
             locks: open.locks.clone(),
         };

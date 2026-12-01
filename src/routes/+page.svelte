@@ -14,6 +14,7 @@
     onFetchManyProgress,
     pickFolder,
     scanFolder,
+    setGraphOrder,
     setWindowTitle,
     type AddRepoEntry,
     type FetchManyProgress,
@@ -333,6 +334,10 @@
     stopFetchMany = await onFetchManyProgress((p) => (fetchingMany = p));
     if (prefs.updateEvery !== "never") {
       void checkForUpdates(false);
+    }
+    // The backend starts in date order; tell it before any tab opens.
+    if (prefs.graphOrder !== "date") {
+      await setGraphOrder(prefs.graphOrder).catch((e) => console.error("gitgud: cannot set graph order", e));
     }
     const [launchRes, libRes] = await Promise.allSettled([launchPath(), libraryLoad()]);
     if (libRes.status === "fulfilled") {

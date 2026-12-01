@@ -13,7 +13,7 @@ use gitgud_core::config::{self, IdentityConfig, ToolDiagnostics};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::git::{self, GitInfo};
 use gitgud_core::git_tools::{self, GitInventory};
-use gitgud_core::graph::Row;
+use gitgud_core::graph::{GraphOrder, Row};
 use gitgud_core::history::{Action, HistoryPlan, Step};
 use gitgud_core::hosting;
 use gitgud_core::launch::{self, Editor, LaunchTools, Terminal};
@@ -254,6 +254,22 @@ async fn discard_hunk(
 #[tauri::command]
 async fn refresh_repo(session: State<'_, Session>, id: u32) -> Result<Opened, Error> {
     session.refresh(id)
+}
+
+/// Sets the row order of every graph; open repos get `repo-changed` so their
+/// views refresh into it.
+#[tauri::command]
+async fn set_graph_order<R: Runtime>(
+    app: AppHandle<R>,
+    session: State<'_, Session>,
+    order: GraphOrder,
+) -> Result<(), Error> {
+    for id in session.set_graph_order(order) {
+        if let Err(e) = app.emit(REPO_CHANGED, id) {
+            eprintln!("gitgud: cannot emit {REPO_CHANGED}: {e}");
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2301,6 +2317,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             discard,
             discard_hunk,
             refresh_repo,
+            set_graph_order,
             stage,
             unstage,
             commit,
@@ -3125,6 +3142,22 @@ mod tests {
         let refreshed = ipc.call("refresh_repo", json!({ "id": id })).unwrap();
         assert_eq!(refreshed["rows"], 3);
         assert_eq!(refreshed["graphVersion"], 1);
+    }
+
+    #[test]
+    fn set_graph_order_rebuilds_open_graphs() {
+        let ipc = Ipc::new();
+        let repo = history();
+        let id = open(&ipc, &repo)["id"].clone();
+
+        ipc.call("set_graph_order", json!({ "order": "ancestor" }))
+            .unwrap();
+        let refreshed = ipc.call("refresh_repo", json!({ "id": id })).unwrap();
+        assert_eq!(refreshed["graphVersion"], 1);
+        assert!(
+            ipc.call("set_graph_order", json!({ "order": "sideways" }))
+                .is_err()
+        );
     }
 
     #[test]

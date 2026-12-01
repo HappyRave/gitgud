@@ -1,4 +1,4 @@
-use gitgud_core::graph::{Graph, Part, RefLabel, Row};
+use gitgud_core::graph::{Graph, GraphOrder, Part, RefLabel, Row};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -18,7 +18,7 @@ fn history() -> TestRepo {
 
 fn rows(repo: &TestRepo, wip: bool) -> Vec<Row> {
     let r = repo::open(repo.path()).unwrap();
-    let graph = Graph::build(&r, wip).unwrap();
+    let graph = Graph::build(&r, wip, GraphOrder::Ancestor).unwrap();
     graph.rows(&r, 0, graph.len()).unwrap()
 }
 
@@ -105,7 +105,7 @@ fn find_matches_subject_author_id_prefix_and_labels() {
     let repo = history();
     repo.write("dirty.txt", "x");
     let r = repo::open(repo.path()).unwrap();
-    let graph = Graph::build(&r, true).unwrap();
+    let graph = Graph::build(&r, true, GraphOrder::Ancestor).unwrap();
     let all = graph.rows(&r, 0, graph.len()).unwrap();
     let subjects = |hits: Vec<usize>| -> Vec<String> {
         hits.into_iter().map(|i| all[i].subject.clone()).collect()
@@ -140,7 +140,7 @@ fn find_matches_subject_author_id_prefix_and_labels() {
 fn windows_match_the_full_list() {
     let repo = history();
     let r = repo::open(repo.path()).unwrap();
-    let graph = Graph::build(&r, true).unwrap();
+    let graph = Graph::build(&r, true, GraphOrder::Ancestor).unwrap();
     let full = graph.rows(&r, 0, graph.len()).unwrap();
     assert_eq!(graph.rows(&r, 2, 2).unwrap(), full[2..4]);
     assert_eq!(graph.rows(&r, 3, 100).unwrap(), full[3..]);
@@ -209,6 +209,28 @@ fn refresh_keeps_the_graph_while_history_is_unchanged() {
         &before,
         &session.get(id).unwrap().graph
     ));
+}
+
+#[test]
+fn a_new_graph_order_rebuilds_on_refresh() {
+    let repo = history();
+    let session = Session::default();
+    assert_eq!(session.graph_order(), GraphOrder::Date);
+    let id = session.open(repo.path()).unwrap().id;
+
+    assert_eq!(session.set_graph_order(GraphOrder::Ancestor), vec![id]);
+    assert_eq!(session.refresh(id).unwrap().graph_version, 1);
+    assert_eq!(session.refresh(id).unwrap().graph_version, 1);
+    let ancestor: Vec<String> = rows(&repo, false).into_iter().map(|r| r.id).collect();
+    let open = session.get(id).unwrap();
+    let ours: Vec<String> = open
+        .graph
+        .rows(&open.repo, 0, open.graph.len())
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ours, ancestor);
 }
 
 #[test]

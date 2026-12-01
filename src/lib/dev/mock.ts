@@ -300,6 +300,7 @@ export function installMock(scenario: string) {
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),
+    set_graph_order: () => null,
     repo_state: () => {
       const done = log.findIndex((e) => !e.undone);
       const undone = done < 0 ? log : log.slice(0, done);
