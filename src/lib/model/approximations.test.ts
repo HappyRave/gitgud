@@ -10,6 +10,7 @@ const mat = (shader: string, approximated: boolean, props: string[], base: strin
   shader,
   approximated,
   unlit: false,
+  transparent: false,
   color: [1, 1, 1, 1],
   baseMap: null,
   normalMap: null,

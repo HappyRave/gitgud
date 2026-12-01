@@ -375,6 +375,20 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
       if (info) {
         remapMaterials(whole, info.remaps, (ix) => importedMaterial(ref.path, info, ix));
       }
+      // The instance's own materials (an override on the model's root renderer) win slot by slot.
+      if (mats.length > 0 && !stopped()) {
+        whole.traverse((o) => {
+          const mesh = o as Mesh;
+          if (!mesh.isMesh) {
+            return;
+          }
+          if (Array.isArray(mesh.material)) {
+            mesh.material = mesh.material.map((m, i) => (i < mats.length ? material(mats[i]) : m));
+          } else {
+            mesh.material = material(mats[0]);
+          }
+        });
+      }
       return whole;
     }
     // A Mesh .asset holds one mesh, referenced by its main fileID (4300000), not a hashed one.

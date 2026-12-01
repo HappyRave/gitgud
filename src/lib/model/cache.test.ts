@@ -128,6 +128,7 @@ describe("materialKey", () => {
     shader: "Standard",
     approximated: false,
     unlit: false,
+    transparent: false,
     color: [1, 1, 1, 1],
     baseMap: null,
     normalMap: null,

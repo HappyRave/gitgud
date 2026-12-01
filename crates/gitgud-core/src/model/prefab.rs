@@ -690,7 +690,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
                 transform: meta.root_transform.as_deref().map_or(-1, id),
                 game_object: meta.root_game_object.as_deref().map_or(-1, id),
                 filter: None,
-                renderer: None,
+                renderer: meta.root_renderer.as_deref().map(id),
                 removed: false,
             }],
         })
@@ -1051,7 +1051,7 @@ mod tests {
             format!("--- !u!4 &8401 stripped\nTransform:\n  m_CorrespondingSourceObject: {{fileID: 401, guid: {BOAT}, type: 3}}\n  m_PrefabInstance: {{fileID: 7000}}\n"),
             go(200, "Mast", &[500]),
             tf(500, 200, 8401, "{x: 0, y: 1, z: 0}", "{x: 0, y: 0, z: 0, w: 1}"),
-            format!("--- !u!1001 &7100\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: 8401}}\n    m_Modifications:\n    - target: {{fileID: -8679921383154817045, guid: {PROP}, type: 3}}\n      propertyPath: m_LocalPosition.z\n      value: 2\n      objectReference: {{fileID: 0}}\n  m_SourcePrefab: {{fileID: 100100000, guid: {PROP}, type: 3}}\n"),
+            format!("--- !u!1001 &7100\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: 8401}}\n    m_Modifications:\n    - target: {{fileID: -8679921383154817045, guid: {PROP}, type: 3}}\n      propertyPath: m_LocalPosition.z\n      value: 2\n      objectReference: {{fileID: 0}}\n    - target: {{fileID: -7511558181221131132, guid: {PROP}, type: 3}}\n      propertyPath: m_Materials.Array.data[0]\n      value: \n      objectReference: {{fileID: 2100000, guid: {RED}, type: 2}}\n  m_SourcePrefab: {{fileID: 100100000, guid: {PROP}, type: 3}}\n"),
         ]
         .concat()
     }
@@ -1284,6 +1284,12 @@ mod tests {
                 scale: 0.5
             })
         );
+        let prop_mats: Vec<&str> = prop
+            .materials
+            .iter()
+            .map(|&m| mats[m].name.as_str())
+            .collect();
+        assert_eq!(prop_mats, ["Red"]);
     }
 
     #[test]

@@ -60,6 +60,7 @@ const desc = (over: Partial<ModelMaterial> = {}): ModelMaterial => ({
   shader: "BoatAttack/Hull",
   approximated: true,
   unlit: false,
+  transparent: false,
   color: [0.5, 0.25, 1, 1],
   baseMap: "Assets/T/hull.png",
   normalMap: null,
@@ -156,6 +157,16 @@ describe("materialFrom", () => {
     expect((missing as MeshBasicMaterial).color.getHexString()).toBe("ff00ff");
     const unlit = materialFrom(desc({ unlit: true, baseMap: null }), (p) => p, () => new Texture());
     expect(unlit).toBeInstanceOf(MeshBasicMaterial);
+  });
+
+  it("fades by the colour's alpha only in a known transparent shader, as Unity does", () => {
+    const draw = (over: Partial<ModelMaterial>) => materialFrom(desc({ color: [1, 1, 1, 0.25], ...over }), (p) => p, () => new Texture());
+    const opaque = draw({ approximated: false });
+    expect([opaque.transparent, opaque.opacity]).toEqual([false, 1]);
+    const glass = draw({ approximated: false, transparent: true });
+    expect([glass.transparent, glass.opacity]).toEqual([true, 0.25]);
+    const custom = draw({ approximated: true, transparent: true });
+    expect([custom.transparent, custom.opacity]).toEqual([true, 1]);
   });
 
   it("shows the texture picked for an approximated shader as its base map", () => {

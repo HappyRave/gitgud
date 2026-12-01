@@ -71,6 +71,7 @@ const mat = (name: string, over: Partial<ModelMaterial> = {}): ModelMaterial => 
   shader: "Standard",
   approximated: false,
   unlit: false,
+  transparent: false,
   color: [1, 1, 1, 1],
   baseMap: null,
   normalMap: null,
@@ -244,6 +245,23 @@ describe("assemblePrefab", () => {
     expect(one.map).not.toBeNull();
     expect(drawn("Terrain 2").material).toBe(one);
     expect(model.approximated).toEqual(["Custom/Ground"]);
+  });
+
+  it("gives a whole model file the materials its instance sets on the root renderer", async () => {
+    const scene: ModelScene = {
+      nodes: [
+        node("Mountain", { mesh: { type: "asset", path: "Assets/mountain.fbx", name: null, id: null, scale: 1 }, materials: [0] }),
+        node("Plain", { mesh: { type: "asset", path: "Assets/mountain.fbx", name: null, id: null, scale: 1 } }),
+      ],
+      missing: [],
+      clips: [],
+    };
+    const model = await assemblePrefab(scene, [mat("M_Rock", { baseMap: "rock.png", baseMapKey: "r1" })], ctx);
+    const drawn = (name: string) => model.root.getObjectByName(name)!.getObjectByProperty("isMesh", true) as Mesh;
+    const rock = drawn("Mountain").material as MeshStandardMaterial;
+    expect(rock.name).toBe("M_Rock");
+    expect(rock.map).not.toBeNull();
+    expect((drawn("Plain").material as MeshStandardMaterial).name).toBe("M_Hull");
   });
 
   it("draws a terrain from its GLB with its own baked material, loaded once per content", async () => {

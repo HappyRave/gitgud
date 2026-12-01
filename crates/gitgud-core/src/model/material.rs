@@ -46,6 +46,9 @@ pub struct Material {
     /// The shader isn't one the viewer renders faithfully.
     pub approximated: bool,
     pub unlit: bool,
+    /// Drawn in Unity's transparent queue (above 2500); only then does the colour's alpha show.
+    #[serde(default)]
+    pub transparent: bool,
     pub color: [f32; 4],
     pub base_map: Option<String>,
     pub normal_map: Option<String>,
@@ -87,6 +90,7 @@ impl Material {
             shader: String::new(),
             approximated: false,
             unlit: true,
+            transparent: false,
             color: [1.0, 0.0, 1.0, 1.0],
             base_map: None,
             normal_map: None,
@@ -126,6 +130,7 @@ impl Material {
                 .unwrap_or(stem),
             path: Some(path.to_owned()),
             unlit: shader.contains("Unlit"),
+            transparent: render_queue(b, guids)? > TRANSPARENT_QUEUE_FROM,
             shader,
             approximated,
             color: [1.0; 4],
@@ -441,6 +446,60 @@ fn hex(c: [f32; 4]) -> String {
     }
 }
 
+/// Unity draws queues above this one as transparent.
+const TRANSPARENT_QUEUE_FROM: i32 = 2500;
+const GEOMETRY_QUEUE: i32 = 2000;
+
+/// The queue Unity draws material `b` in: its own `m_CustomRenderQueue`, else the
+/// `RenderType` tag URP and the Standard shader write, else the shader source's `Queue`.
+fn render_queue(b: &yaml_rust2::Yaml, guids: &Guids<'_>) -> Result<i32, Error> {
+    if let Some(q) = num(&b["m_CustomRenderQueue"]).filter(|q| *q >= 0.0) {
+        return Ok(q as i32);
+    }
+    match scalar(&b["stringTagMap"]["RenderType"]).as_deref() {
+        Some("Transparent") => return Ok(3000),
+        Some(_) => return Ok(GEOMETRY_QUEUE),
+        None => {}
+    }
+    Ok(shader_source(b, guids)?
+        .and_then(|text| source_queue(&text))
+        .unwrap_or(GEOMETRY_QUEUE))
+}
+
+/// The value of a shader's `"Queue"="Transparent+1"`-style tag.
+fn source_queue(text: &str) -> Option<i32> {
+    let at = text.find("\"Queue\"")?;
+    let rest = text[at + 7..].trim_start().strip_prefix('=')?.trim_start();
+    let value = rest.strip_prefix('"')?.split('"').next()?;
+    let split = value.find(['+', '-']).unwrap_or(value.len());
+    let (name, offset) = value.split_at(split);
+    let base = match name.trim() {
+        "Background" => 1000,
+        "Geometry" => GEOMETRY_QUEUE,
+        "AlphaTest" => 2450,
+        "GeometryLast" => 2500,
+        "Transparent" => 3000,
+        "Overlay" => 4000,
+        n => n.parse().ok()?,
+    };
+    let offset: i32 = offset.trim().trim_start_matches('+').parse().unwrap_or(0);
+    Some(base + offset)
+}
+
+/// The source of a custom shader material `b` uses, when it's in the repo.
+fn shader_source(
+    material: &yaml_rust2::Yaml,
+    guids: &Guids<'_>,
+) -> Result<Option<std::rc::Rc<str>>, Error> {
+    let Some(guid) = obj_ref(&material["m_Shader"]).and_then(|r| r.guid) else {
+        return Ok(None);
+    };
+    let Some(path) = guids.path(&guid)?.filter(|p| p.ends_with(".shader")) else {
+        return Ok(None);
+    };
+    guids.read_kept(&path)
+}
+
 /// A property a shader's `Properties` block declares.
 struct ShaderProperty {
     name: String,
@@ -453,13 +512,7 @@ fn shader_properties(
     material: &yaml_rust2::Yaml,
     guids: &Guids<'_>,
 ) -> Result<Option<Vec<ShaderProperty>>, Error> {
-    let Some(guid) = obj_ref(&material["m_Shader"]).and_then(|r| r.guid) else {
-        return Ok(None);
-    };
-    let Some(path) = guids.path(&guid)?.filter(|p| p.ends_with(".shader")) else {
-        return Ok(None);
-    };
-    let Some(text) = guids.read_kept(&path)? else {
+    let Some(text) = shader_source(material, guids)? else {
         return Ok(None);
     };
     let Some(start) = text.find("Properties") else {
@@ -604,6 +657,47 @@ mod tests {
         let gone = Material::load("Assets/M/gone.mat", &g).unwrap();
         assert!(gone.missing);
         assert_eq!(gone.name, "gone");
+    }
+
+    #[test]
+    fn transparent_only_in_unitys_transparent_queue() {
+        let with = |extra: &str, shader: &str| {
+            format!("--- !u!21 &2100000\nMaterial:\n  m_Name: M\n  m_Shader: {shader}\n{extra}")
+        };
+        let custom = format!("{{fileID: 4800000, guid: {SHADER}, type: 3}}");
+        let urp = "{fileID: 4800000, guid: 933532a4fcc9baf4fa0491de14d08ed7, type: 3}";
+        let repo = TestRepo::init();
+        repo.write(
+            "Assets/S/Glass.shader",
+            "Shader \"Glass\"\n{\n  SubShader\n  {\n    Tags { \"RenderType\"=\"Transparent\" \"Queue\" = \"Transparent+5\" }\n  }\n}\n",
+        )
+        .write("Assets/S/Glass.shader.meta", &format!("guid: {SHADER}\n"))
+        .write("Assets/M/glass.mat", &with("  m_CustomRenderQueue: -1\n", &custom))
+        .write("Assets/M/opaque.mat", &with("  m_CustomRenderQueue: 2000\n", &custom))
+        .write("Assets/M/urp.mat", &with("  stringTagMap:\n    RenderType: Transparent\n  m_CustomRenderQueue: -1\n", urp))
+        .write("Assets/M/urp_opaque.mat", &with("  stringTagMap:\n    RenderType: Opaque\n", urp))
+        .write("Assets/M/cutout.mat", &with("  m_CustomRenderQueue: 2450\n", urp))
+        .write("Assets/M/plain.mat", &with("", urp))
+        .commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let files = Files::new(&r, &Version::Head).unwrap();
+        let g = Guids::new(&files);
+        let transparent = |name: &str| {
+            Material::load(&format!("Assets/M/{name}.mat"), &g)
+                .unwrap()
+                .transparent
+        };
+        assert!(transparent("glass"), "the shader's Queue tag");
+        assert!(!transparent("opaque"), "the material's own queue wins");
+        assert!(transparent("urp"));
+        assert!(!transparent("urp_opaque"));
+        assert!(!transparent("cutout"));
+        assert!(!transparent("plain"));
+        assert_eq!(
+            source_queue("Tags { \"Queue\"=\"Geometry-10\" }"),
+            Some(1990)
+        );
+        assert_eq!(source_queue("Tags { \"Queue\"=\"3100\" }"), Some(3100));
     }
 
     #[test]

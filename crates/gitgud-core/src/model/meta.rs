@@ -9,12 +9,15 @@ const SPRITE_CLASS: &str = "213";
 const CLIP_CLASS: &str = "74";
 const TRANSFORM_CLASS: &str = "4";
 const GAME_OBJECT_CLASS: &str = "1";
+const MESH_RENDERER_CLASS: &str = "23";
 const ROOT_NODE: &str = "//RootNode";
 const LEGACY_ROOT_TRANSFORM: &str = "400000";
 const LEGACY_ROOT_GAME_OBJECT: &str = "100000";
+const LEGACY_ROOT_RENDERER: &str = "2300000";
 /// The root ids every model import uses since Unity stopped writing the name table.
 const ROOT_TRANSFORM: &str = "-8679921383154817045";
 const ROOT_GAME_OBJECT: &str = "919132149155446097";
+const ROOT_RENDERER: &str = "-7511558181221131132";
 
 /// Unity's `fileID` for a model sub-asset that isn't in the name table:
 /// xxHash64 of `Type:<Class>-><name><occurrence>`, read as signed.
@@ -34,9 +37,10 @@ pub(crate) struct Meta {
     pub material_remaps: HashMap<String, ObjRef>,
     /// The importer's `globalScale`.
     pub global_scale: f32,
-    /// `fileID`s of a model's root Transform and GameObject (`//RootNode`).
+    /// `fileID`s of a model's root Transform, GameObject and MeshRenderer (`//RootNode`).
     pub root_transform: Option<String>,
     pub root_game_object: Option<String>,
+    pub root_renderer: Option<String>,
     /// Animation clip `fileID` → clip name.
     pub clips: HashMap<String, String>,
     /// Clip name → the take in the model file it is cut from (`clipAnimations`).
@@ -85,6 +89,7 @@ impl Meta {
                     }
                     TRANSFORM_CLASS if name == ROOT_NODE => meta.root_transform = Some(id),
                     GAME_OBJECT_CLASS if name == ROOT_NODE => meta.root_game_object = Some(id),
+                    MESH_RENDERER_CLASS if name == ROOT_NODE => meta.root_renderer = Some(id),
                     _ => {}
                 }
             }
@@ -95,6 +100,8 @@ impl Meta {
                     if name == ROOT_NODE {
                         if id.starts_with('4') {
                             meta.root_transform.get_or_insert(id.clone());
+                        } else if id.starts_with("23") {
+                            meta.root_renderer.get_or_insert(id.clone());
                         } else if id.starts_with('1') {
                             meta.root_game_object.get_or_insert(id.clone());
                         }
@@ -121,15 +128,22 @@ impl Meta {
                 meta.takes.insert(name, take);
             }
         }
-        if meta.root_transform.is_none() && importer.as_hash().is_some_and(|h| !h.is_empty()) {
+        if importer.as_hash().is_some_and(|h| !h.is_empty()) {
             let legacy = !importer["fileIDToRecycleName"].is_badvalue();
-            let (t, g) = if legacy {
-                (LEGACY_ROOT_TRANSFORM, LEGACY_ROOT_GAME_OBJECT)
+            let (t, g, r) = if legacy {
+                (
+                    LEGACY_ROOT_TRANSFORM,
+                    LEGACY_ROOT_GAME_OBJECT,
+                    LEGACY_ROOT_RENDERER,
+                )
             } else {
-                (ROOT_TRANSFORM, ROOT_GAME_OBJECT)
+                (ROOT_TRANSFORM, ROOT_GAME_OBJECT, ROOT_RENDERER)
             };
-            meta.root_transform = Some(t.to_owned());
-            meta.root_game_object.get_or_insert_with(|| g.to_owned());
+            if meta.root_transform.is_none() {
+                meta.root_transform = Some(t.to_owned());
+                meta.root_game_object.get_or_insert_with(|| g.to_owned());
+            }
+            meta.root_renderer.get_or_insert_with(|| r.to_owned());
         }
         if let Some(list) = importer["externalObjects"].as_vec() {
             for entry in list {
@@ -201,6 +215,7 @@ mod tests {
         );
         assert_eq!(m.root_transform.as_deref(), Some(ROOT_TRANSFORM));
         assert_eq!(m.root_game_object.as_deref(), Some(ROOT_GAME_OBJECT));
+        assert_eq!(m.root_renderer.as_deref(), Some(ROOT_RENDERER));
         assert_eq!(m.clips[&hashed_id("AnimationClip", "Run", 0)], "Run");
         assert_eq!(m.takes["Run"], "Take 001");
     }
@@ -225,5 +240,18 @@ mod tests {
         assert_eq!(m.names["4300002"], "Cabin");
         assert_eq!(m.global_scale, 1.0);
         assert_eq!(m.root_transform.as_deref(), Some("400000"));
+        assert_eq!(m.root_renderer.as_deref(), Some(LEGACY_ROOT_RENDERER));
+    }
+
+    #[test]
+    fn reads_the_root_renderer_from_the_tables() {
+        let m = Meta::parse(
+            "guid: abc\nModelImporter:\n  fileIDToRecycleName:\n    400000: //RootNode\n    2300002: //RootNode\n",
+        );
+        assert_eq!(m.root_renderer.as_deref(), Some("2300002"));
+        let m = Meta::parse(
+            "guid: abc\nModelImporter:\n  internalIDToNameTable:\n  - first:\n      23: 2300004\n    second: //RootNode\n",
+        );
+        assert_eq!(m.root_renderer.as_deref(), Some("2300004"));
     }
 }

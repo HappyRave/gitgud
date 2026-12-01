@@ -499,6 +499,8 @@ export interface ModelMaterial {
   shader: string;
   approximated: boolean;
   unlit: boolean;
+  /** Drawn in Unity's transparent queue; only then does the colour's alpha show. */
+  transparent: boolean;
   color: [number, number, number, number];
   baseMap: string | null;
   normalMap: string | null;

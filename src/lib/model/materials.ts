@@ -57,7 +57,9 @@ export function materialFrom(given: ModelMaterial, imageUrl: (path: string) => s
     map.repeat.set(desc.tiling[0], desc.tiling[1]);
     map.offset.set(desc.offset[0], desc.offset[1]);
   }
-  const common = { color: new Color(r, g, b), map, transparent: a < 1, opacity: a };
+  // Unity ignores the alpha of an opaque material; a custom shader's own use of it is unknown.
+  const opacity = desc.transparent && !desc.approximated ? a : 1;
+  const common = { color: new Color(r, g, b), map, transparent: desc.transparent, opacity };
   if (desc.unlit) {
     return Object.assign(new MeshBasicMaterial(common), { name: desc.name });
   }
