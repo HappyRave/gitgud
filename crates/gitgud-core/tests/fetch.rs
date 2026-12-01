@@ -34,6 +34,18 @@ fn with_origin(commits: usize) -> (TestRepo, tempfile::TempDir, TestRepo) {
     (local, origin, other)
 }
 
+/// Runs `stop` when dropped, so a failed assert inside `thread::scope` cancels the
+/// hanging fetch instead of the scope waiting on it forever.
+struct OnUnwind<F: Fn()>(F);
+
+impl<F: Fn()> Drop for OnUnwind<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            (self.0)();
+        }
+    }
+}
+
 fn alive(pid: &str) -> bool {
     let out = std::process::Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH"])
@@ -126,7 +138,9 @@ fn a_failed_fetch_returns_gits_message() {
 }
 
 /// A remote whose transport hangs: an `ext::` helper that records the Windows
-/// PIDs of its shell and a `tail` grandchild, drops a partial pack, and waits.
+/// PIDs of its shell and a grandchild shell, drops a partial pack, and waits.
+/// The grandchild writes its own PID once it runs: `/proc/$!/winpid` read from
+/// the parent can name the stub MSYS forks, gone once `exec` replaces it.
 fn hanging_remote(local: &TestRepo) -> std::path::PathBuf {
     let pids = local.path().join("pids.txt");
     let script = local.path().join("hang.sh");
@@ -135,8 +149,7 @@ fn hanging_remote(local: &TestRepo) -> std::path::PathBuf {
         format!(
             "cat /proc/$$/winpid > '{pids}'\n\
              touch .git/objects/pack/tmp_pack_gitgud_test\n\
-             tail -f /dev/null &\n\
-             cat /proc/$!/winpid >> '{pids}'\n\
+             tail -f /dev/null | sh -c 'cat /proc/$$/winpid >> \"$0\"; read line' '{pids}' &\n\
              wait\n",
             pids = pids.to_str().unwrap().replace('\\', "/"),
         ),
@@ -179,6 +192,7 @@ fn cancel_kills_git_and_everything_it_started() {
     let cancel = Cancel::default();
 
     let result = std::thread::scope(|s| {
+        let _stop = OnUnwind(|| cancel.cancel());
         let running = s.spawn(|| r.fetch(&cli(), false, &mut |_| {}, &cancel));
         let pids = wait_for(&pids_file, 2, || cancel.cancel());
         assert!(
@@ -263,6 +277,9 @@ fn a_fetch_you_start_stops_a_hanging_background_fetch() {
     let id = session.open(local.path()).unwrap().id;
 
     std::thread::scope(|s| {
+        let _stop = OnUnwind(|| {
+            session.cancel(id);
+        });
         let background = s.spawn(|| session.background_refresh(id, 0));
         wait_for(&pids_file, 2, || {
             session.cancel(id);
@@ -290,6 +307,9 @@ fn session_refuses_a_second_fetch_while_one_runs() {
     let id = session.open(local.path()).unwrap().id;
 
     std::thread::scope(|s| {
+        let _stop = OnUnwind(|| {
+            session.cancel(id);
+        });
         let running = s.spawn(|| session.fetch(id, false, |_| {}));
         wait_for(&pids_file, 2, || {
             session.cancel(id);
