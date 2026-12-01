@@ -108,7 +108,7 @@ fn clone_downloads_lfs_files_with_one_meter_after_the_checkout() {
     let bare_dir = tempfile::tempdir().unwrap();
     let bare = bare_dir.path().join("origin.git");
     std::process::Command::new("git")
-        .args(["init", "-q", "--bare"])
+        .args(["init", "-q", "--bare", "-b", "main"])
         .arg(&bare)
         .status()
         .unwrap();
