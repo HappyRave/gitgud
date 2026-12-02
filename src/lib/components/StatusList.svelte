@@ -189,6 +189,24 @@
   );
 
   const lists = $derived([main, ...subs].filter((g) => g.rows.length > 0));
+
+  /** "Discard all" waits for a second click within 3 s. */
+  let discardArmed = $state(false);
+  $effect(() => {
+    if (discardArmed) {
+      const timer = setTimeout(() => (discardArmed = false), 3000);
+      return () => clearTimeout(timer);
+    }
+  });
+
+  function discardAllClick() {
+    if (!discardArmed) {
+      discardArmed = true;
+      return;
+    }
+    discardArmed = false;
+    ondiscard?.(main.rows.map((e) => e.path));
+  }
 </script>
 
 <section class="pane" aria-label={main.title}>
@@ -209,6 +227,16 @@
         {/if}
       </span>
     {:else if main.all && main.rows.length}
+      {#if paneSide === "unstaged" && ondiscard}
+        <button
+          class="bare all discard"
+          class:armed={discardArmed}
+          disabled={busy}
+          title={discardArmed ? "Click again to discard every change in this list (Ctrl+Z undoes it)" : "Discard every change in this list"}
+          aria-label={discardArmed ? `Confirm discard all (${main.title})` : `Discard all (${main.title})`}
+          onclick={discardAllClick}>{discardArmed ? `Discard ${main.rows.length}?` : "Discard all"}</button
+        >
+      {/if}
       {@render allButton(main)}
     {/if}
   </h2>
@@ -373,6 +401,16 @@
   }
   .all:disabled {
     color: var(--muted);
+  }
+  .discard + .all {
+    margin-left: 10px;
+  }
+  .discard:not(:disabled) {
+    color: var(--muted);
+  }
+  .discard.armed:not(:disabled) {
+    color: var(--bad-ink);
+    font-weight: 600;
   }
   .empty {
     display: grid;

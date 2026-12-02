@@ -111,6 +111,28 @@ describe("StatusList actions", () => {
     expect(onunstage.mock.calls).toEqual([[["both.txt", "new.txt", "odd.txt"]]]);
   });
 
+  it("discards every change only on a second click within 3 s", async () => {
+    vi.useFakeTimers();
+    try {
+      const ondiscard = vi.fn();
+      both({ status: status(ENTRIES), onstage: vi.fn(), onunstage: vi.fn(), ondiscard });
+
+      await fireEvent.click(screen.getByRole("button", { name: "Discard all (Changes)" }));
+      expect(ondiscard, "the first click only arms it").not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Confirm discard all (Changes)" })).toHaveTextContent("Discard 2?");
+
+      await vi.advanceTimersByTimeAsync(3000);
+      await fireEvent.click(screen.getByRole("button", { name: "Discard all (Changes)" }));
+      expect(ondiscard, "disarmed after 3 s").not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByRole("button", { name: "Confirm discard all (Changes)" }));
+      expect(ondiscard.mock.calls).toEqual([[["both.txt", "gone.txt"]]]);
+      expect(screen.queryByRole("button", { name: "Discard all (Staged)" }), "never on the Staged pane").toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers no bulk action for conflicts", () => {
     render({ status: status(ENTRIES) });
 
