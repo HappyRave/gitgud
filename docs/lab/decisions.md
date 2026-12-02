@@ -26,6 +26,27 @@ X is bigger" and "center the whole text line (without breaking the tab look)".
 - **Applied:** both (`$lib/icons.ts` `minimize` / `maximize` / `restore` / `closeWindow`,
   `TabBar.svelte`, `WindowControls.svelte`), released in 0.5.5.
 
+Round 3 (Max): "there are some issues when resizing the window to be smaller" (tabs ran over the
+hints and window buttons, the hint wrapped, the window scrolled sideways).
+
+- **Decided:** N2, overflow by width: tabs that don't fit fold into the "+N ▾" chip, whose menu lists
+  them; the selected tab always shows; the fixed 8-tab cap goes. With it, tabs are **never truncated**
+  (Max: "I like N2. But is shows the tabs truncated. I don't want that, because it makes them
+  unreadable."): a tab keeps its full name, and folds into the chip as soon as it doesn't fit whole.
+  N1 (clip), N3 (scroll), N4 (squeeze) not taken.
+- **Bug fix that came with it:** brand, Library, selected tab, `+`, hints and window buttons never
+  shrink or wrap.
+- **Applied:** with Round 4 below.
+
+Round 4 (Max): the Ctrl+P / Ctrl+K hints "take too much space", "Ctrl+P says what it does, but not
+Ctrl+K", "I'd like for both of them to says what they do, and somehow also communicate their shortcut".
+
+- **Decided:** H4, adaptive hint buttons: "Repos [Ctrl P]" / "Commands [Ctrl K]" (word + keycap)
+  while every tab fits whole, icon + keycap (search icon / `>_`) as soon as a tab would fold into
+  "+N"; the tooltip names the action and its key (Max: "I like H4, but the shortcuts are not centered
+  with the text": keycaps re-centred on the label's line). H1, H2, H3 not taken.
+- **Applied:** N2 + H4 (`TabBar.svelte`, `$lib/tabFit.ts`, `palette` icon), not released.
+
 ## Vector icons instead of font glyphs (2026-12-02)
 
 Brief (Max): "the settings icon … is a bit small and blurry", then "replace every 'icon' that is a

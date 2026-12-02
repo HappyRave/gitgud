@@ -44,18 +44,35 @@ describe("TabBar", () => {
     expect(onquickswitch).toHaveBeenCalled();
   });
 
-  it("moves tabs beyond 8 into the overflow menu", async () => {
+  it("folds tabs that don't fit whole into the overflow menu, and shortens the hints first", async () => {
+    // jsdom has no layout: 600 px of room beside 200 px word hints (100 px as icons), 100 px tabs.
+    const widths: Record<string, number> = { tabwrap: 100, lib: 80, add: 20, ovwrap: 40, wide: 200, compact: 100, hints: 200 };
+    const offset = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      const cls = [...this.classList].find((c) => c in widths);
+      return cls ? widths[cls] : 0;
+    });
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("area") ? 600 : 0;
+    });
     const onselect = vi.fn();
     render(TabBar, {
       tabs: Array.from({ length: 10 }, (_, i) => mkTab(i)),
-      activePath: null,
+      activePath: "C:/work/repo-8",
       onselect,
       onclose: vi.fn(),
       onadd: vi.fn(),
       onquickswitch: vi.fn(),
+      onpalette: vi.fn(),
     });
+    offset.mockRestore();
+    client.mockRestore();
 
-    const more = screen.getByRole("button", { name: "2 more open tabs" });
+    // 700 px for the row: Library, chip, "+" and repo-8 (selected) leave room for four more tabs.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["Library", "repo-0", "repo-1", "repo-2", "repo-3", "repo-8"]);
+    expect(screen.getByRole("button", { name: "Go to repository (Ctrl+P)" })).not.toHaveTextContent("Repos");
+    expect(screen.getByRole("button", { name: "Command palette (Ctrl+K)" })).toHaveTextContent("Ctrl K");
+
+    const more = screen.getByRole("button", { name: "5 more open tabs" });
     await fireEvent.click(more);
     await fireEvent.click(screen.getByRole("menuitem", { name: /repo-9/ }));
     expect(onselect).toHaveBeenCalledWith("C:/work/repo-9");

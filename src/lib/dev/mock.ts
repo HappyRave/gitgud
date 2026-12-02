@@ -206,6 +206,13 @@ export function installMock(scenario: string) {
   if (merge) {
     status = { ...status, head: { kind: "branch", name: "conflict/ours" } };
   }
+  // `/?mock&tabs=9`: that many repo tabs open (boat, then name-only ones), for the title bar's fit.
+  const manyTabs = Number(new URLSearchParams(globalThis.location?.search ?? "").get("tabs") ?? 0);
+  if (manyTabs > 1) {
+    const names = ["escape1", "kraken-island", "gitgud", "mission-z-2", "playfield", "hyperdash", "3d-parts"];
+    const paths = Array.from({ length: manyTabs - 1 }, (_, i) => `C:/Users/Max/Documents/Projects/${names[i % names.length]}${i >= names.length ? `-${i}` : ""}`);
+    mockLib = { ...mockLib, tabs: { openPaths: [mockLib.repos[0].path, ...paths], activePath: mockLib.repos[0].path } };
+  }
   // `/?mock&files=9000`: a big working copy (half edits, half new files) for timing the UI.
   const manyFiles = Number(new URLSearchParams(globalThis.location?.search ?? "").get("files") ?? 0);
   if (manyFiles > 0) {
@@ -296,7 +303,7 @@ export function installMock(scenario: string) {
     [K in keyof Commands]?: (args: Commands[K]["args"]) => Commands[K]["result"] | Promise<Commands[K]["result"]>;
   } = {
     git_info: () => ({ path: "C:/Program Files/Git/cmd/git.exe", version: "2.56.1" }),
-    launch_path: () => opened().root,
+    launch_path: () => (manyTabs > 1 ? null : opened().root),
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),

@@ -1,10 +1,14 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
+  import { fitTabs, type TabFit } from "$lib/tabFit";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
   import WindowControls from "./WindowControls.svelte";
+
+  const TAB_GAP = 3;
 
   export interface RepoTabInfo {
     path: string;
@@ -52,9 +56,11 @@
     };
   }
 
-  const VISIBLE_CAP = 8;
   let overflowOpen = $state(false);
   let overflowWrap = $state<HTMLDivElement | null>(null);
+  let area = $state<HTMLDivElement | null>(null);
+  let hints = $state<HTMLSpanElement | null>(null);
+  let fit = $state<TabFit>({ compact: false, folded: [] });
 
   function onWindowPointerDown(event: PointerEvent) {
     if (overflowOpen && overflowWrap && !overflowWrap.contains(event.target as Node)) {
@@ -69,24 +75,50 @@
     }
   }
 
-  const visibleTabs = $derived.by(() => {
-    if (tabs.length <= VISIBLE_CAP) {
-      return tabs;
+  // Folded tabs and the idle hint form stay in the DOM, out of flow, so their widths can be read.
+  function measure() {
+    // No width yet: not laid out (minimized, or no layout at all), nothing to decide.
+    if (!area || !hints || area.clientWidth + hints.offsetWidth === 0) {
+      return;
     }
-    const head = tabs.slice(0, VISIBLE_CAP);
-    if (activePath && !head.some((t) => pathKey(t.path) === pathKey(activePath))) {
-      const active = tabs.find((t) => pathKey(t.path) === pathKey(activePath));
-      if (active) {
-        return [...head.slice(0, VISIBLE_CAP - 1), active];
-      }
+    const width = (selector: string) => area!.querySelector<HTMLElement>(selector)?.offsetWidth ?? 0;
+    const next = fitTabs({
+      // The gap before the drag spacer is always there.
+      room: area.clientWidth + hints.offsetWidth - TAB_GAP,
+      hintsWide: hints.querySelector<HTMLElement>(".wide")?.offsetWidth ?? 0,
+      hintsCompact: hints.querySelector<HTMLElement>(".compact")?.offsetWidth ?? 0,
+      library: width(".tab.lib"),
+      add: width(".add"),
+      chip: width(".ovwrap"),
+      gap: TAB_GAP,
+      tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap")].map((el) => ({
+        key: el.dataset.key!,
+        width: el.offsetWidth,
+        selected: el.classList.contains("on"),
+      })),
+    });
+    if (next.compact !== fit.compact || next.folded.join("\n") !== fit.folded.join("\n")) {
+      fit = next;
     }
-    return head;
+  }
+
+  $effect(() => {
+    void tabs;
+    void activePath;
+    untrack(measure);
   });
 
-  const overflowTabs = $derived.by(() => {
-    const shown = new Set(visibleTabs.map((t) => pathKey(t.path)));
-    return tabs.filter((t) => !shown.has(pathKey(t.path)));
+  $effect(() => {
+    if (!area) {
+      return;
+    }
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(area);
+    return () => observer.disconnect();
   });
+
+  const folded = $derived(new Set(fit.folded));
+  const overflowTabs = $derived(tabs.filter((t) => folded.has(pathKey(t.path))));
 
   const isSelected = (path: string) => activePath !== null && pathKey(activePath) === pathKey(path);
 </script>
@@ -108,107 +140,123 @@
     </svg>
     gitgud
   </span>
-  <div class="list" role="tablist" aria-label="Repositories" data-tauri-drag-region>
-    <button
-      type="button"
-      role="tab"
-      class="tab lib"
-      class:on={activePath === null}
-      aria-selected={activePath === null}
-      onclick={() => {
-        overflowOpen = false;
-        onselect(null);
-      }}
+  <div class="area" bind:this={area} data-tauri-drag-region>
+    <div class="list" role="tablist" aria-label="Repositories" data-tauri-drag-region>
+      <button
+        type="button"
+        role="tab"
+        class="tab lib"
+        class:on={activePath === null}
+        aria-selected={activePath === null}
+        onclick={() => {
+          overflowOpen = false;
+          onselect(null);
+        }}
+      >
+        <svg class="ic" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+          <rect x="2" y="2.5" width="3" height="11" />
+          <rect x="6" y="4.5" width="3" height="9" />
+          <rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)" />
+        </svg>
+        Library
+      </button>
+
+      {#each tabs as tab (pathKey(tab.path))}
+        {@const on = isSelected(tab.path)}
+        {@const hidden = folded.has(pathKey(tab.path))}
+        <div class="tabwrap" class:on class:ghost={hidden} data-key={pathKey(tab.path)} inert={hidden} aria-hidden={hidden || undefined}>
+          <button
+            type="button"
+            role="tab"
+            class="tab"
+            class:on
+            aria-selected={on}
+            title={tab.path}
+            onclick={() => {
+              overflowOpen = false;
+              onselect(tab.path);
+            }}
+            oncontextmenu={(e) => openTabMenu(e, tab)}
+          >
+            {#if tab.dirtyCount > 0}
+              <span class="dot" aria-label="{tab.dirtyCount} uncommitted"></span>
+            {/if}
+            <span class="nm">{tab.name}</span>
+            {#if tab.locksHeld > 0}
+              <span class="lk" aria-label="{tab.locksHeld} locks held"><LockIcon size={10} /></span>
+            {/if}
+          </button>
+          <button
+            type="button"
+            class="bare cls"
+            aria-label="Close {tab.name}"
+            title="Close tab (Ctrl+W)"
+            onclick={() => {
+              overflowOpen = false;
+              onclose(tab.path);
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      {/each}
+    </div>
+
+    <div
+      class="ovwrap"
+      class:ghost={overflowTabs.length === 0}
+      inert={overflowTabs.length === 0}
+      aria-hidden={overflowTabs.length === 0 || undefined}
+      bind:this={overflowWrap}
     >
-      <svg class="ic" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
-        <rect x="2" y="2.5" width="3" height="11" />
-        <rect x="6" y="4.5" width="3" height="9" />
-        <rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)" />
-      </svg>
-      Library
-    </button>
-
-    {#each visibleTabs as tab (pathKey(tab.path))}
-      {@const on = isSelected(tab.path)}
-      <div class="tabwrap" class:on>
-        <button
-          type="button"
-          role="tab"
-          class="tab"
-          class:on
-          aria-selected={on}
-          title={tab.path}
-          onclick={() => {
-            overflowOpen = false;
-            onselect(tab.path);
-          }}
-          oncontextmenu={(e) => openTabMenu(e, tab)}
-        >
-          {#if tab.dirtyCount > 0}
-            <span class="dot" aria-label="{tab.dirtyCount} uncommitted"></span>
-          {/if}
-          <span class="nm">{tab.name}</span>
-          {#if tab.locksHeld > 0}
-            <span class="lk" aria-label="{tab.locksHeld} locks held"><LockIcon size={10} /></span>
-          {/if}
-        </button>
-        <button
-          type="button"
-          class="bare cls"
-          aria-label="Close {tab.name}"
-          title="Close tab (Ctrl+W)"
-          onclick={() => {
-            overflowOpen = false;
-            onclose(tab.path);
-          }}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-    {/each}
-
-    {#if overflowTabs.length > 0}
-      <div class="ovwrap" bind:this={overflowWrap}>
-        <button
-          type="button"
-          class="tab ov"
-          aria-expanded={overflowOpen}
-          aria-label="{overflowTabs.length} more open tabs"
-          onclick={() => (overflowOpen = !overflowOpen)}
-        >
-          +{overflowTabs.length} <Icon name="caret" />
-        </button>
-        {#if overflowOpen}
-          <div class="menu" role="menu" aria-label="More open tabs">
-            {#each overflowTabs as tab (pathKey(tab.path))}
-              <button
-                type="button"
-                role="menuitem"
-                class="bare mi"
-                onclick={() => {
-                  overflowOpen = false;
-                  onselect(tab.path);
-                }}
-              >
-                <span class="nm">{tab.name}</span>
-                {#if tab.dirtyCount > 0}<span class="ab">{tab.dirtyCount}</span>{/if}
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
+      <button
+        type="button"
+        class="bare chip"
+        aria-expanded={overflowOpen}
+        aria-label="{overflowTabs.length} more open tabs"
+        onclick={() => (overflowOpen = !overflowOpen)}
+      >
+        +{overflowTabs.length}<Icon name="chevronDown" />
+      </button>
+      {#if overflowOpen}
+        <div class="menu" role="menu" aria-label="More open tabs">
+          {#each overflowTabs as tab (pathKey(tab.path))}
+            <button
+              type="button"
+              role="menuitem"
+              class="bare mi"
+              onclick={() => {
+                overflowOpen = false;
+                onselect(tab.path);
+              }}
+            >
+              <span class="nm">{tab.name}</span>
+              {#if tab.dirtyCount > 0}<span class="ab">{tab.dirtyCount}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
 
     <button type="button" class="bare add" aria-label="New tab" title="Open repository in new tab" onclick={onadd}><Icon name="add" /></button>
-  </div>
 
-  <span class="sp" data-tauri-drag-region></span>
-  <button type="button" class="bare quick" title="Go to repository (Ctrl+P)" onclick={onquickswitch}>
-    Ctrl+P go to repo
-  </button>
-  {#if onpalette}
-    <button type="button" class="bare quick" title="Command palette (Ctrl+K)" onclick={onpalette}>Ctrl+K</button>
-  {/if}
+    <span class="sp" data-tauri-drag-region></span>
+  </div>
+  <!-- H4: words + keys while every tab fits, icons + keys once a tab would fold. -->
+  <span class="hints" bind:this={hints}>
+    {#each [false, true] as compact (compact)}
+      <span class={compact ? "compact" : "wide"} class:ghost={compact !== fit.compact} inert={compact !== fit.compact} aria-hidden={compact !== fit.compact || undefined}>
+        <button type="button" class="bare hb" aria-label="Go to repository (Ctrl+P)" title="Go to repository (Ctrl+P)" onclick={onquickswitch}>
+          {#if compact}<Icon name="search" />{:else}<span class="lbl">Repos</span>{/if}<kbd class="kc">Ctrl P</kbd>
+        </button>
+        {#if onpalette}
+          <button type="button" class="bare hb" aria-label="Command palette (Ctrl+K)" title="Command palette, every action (Ctrl+K)" onclick={onpalette}>
+            {#if compact}<Icon name="palette" />{:else}<span class="lbl">Commands</span>{/if}<kbd class="kc">Ctrl K</kbd>
+          </button>
+        {/if}
+      </span>
+    {/each}
+  </span>
   {#if onshortcuts}
     <button type="button" class="bare quick" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts}
       >?</button
@@ -255,13 +303,39 @@
   .brand svg {
     pointer-events: none;
   }
+  /* Tab row: Library, tabs, the "+N" chip and "+"; the empty rest drags the window. */
+  .area {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+  }
   .list {
     display: flex;
     align-items: stretch;
     gap: 3px;
     min-width: 0;
-    overflow: visible;
+    /* Tabs never shrink; past what fits they fold into "+N". Only a selected tab wider than the
+       window clips. The selected tab still covers the bar's border below. */
+    overflow-x: clip;
     padding-top: 4px;
+  }
+  .brand,
+  .tab.lib,
+  .tabwrap,
+  .ovwrap,
+  .add,
+  .hints,
+  .quick {
+    flex: none;
+  }
+  /* Out of flow and invisible, still measurable: folded tabs, the idle chip and hint form. */
+  /* Two classes, so it beats the elements' own `position: relative`. */
+  .tabs .ghost {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
   }
   /* Tabs hang from the bottom under a 4 px gap; the bottom padding lifts their labels near the bar's
      centre, where the brand, hints and window buttons sit. */
@@ -335,12 +409,14 @@
     color: var(--fg);
   }
   .nm {
-    max-width: 150px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Segoe UI's letters sit low in its line box: 1 px down puts the dot on the letters' centre. */
   .dot {
+    position: relative;
+    top: 1px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -369,6 +445,19 @@
     align-self: center;
     height: 22px;
   }
+  /* × and + share one whole-pixel row (12 px down), between the hints' and the tab names' cap centres;
+     centring alone left them on half pixels, 1 px apart. */
+  .cls :global(svg),
+  .add :global(svg) {
+    display: block;
+    position: relative;
+  }
+  .cls :global(svg) {
+    top: 0.5px;
+  }
+  .add :global(svg) {
+    top: 1.5px;
+  }
   .add:hover {
     background: var(--hover);
     color: var(--fg);
@@ -376,6 +465,22 @@
   .ovwrap {
     position: relative;
     display: inline-flex;
+    align-self: center;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 5px;
+    background: var(--hover);
+    color: var(--fg);
+    font: 600 11.5px var(--mono);
+  }
+  .chip:hover,
+  .chip[aria-expanded="true"] {
+    background: var(--line);
   }
   .menu {
     position: absolute;
@@ -413,9 +518,49 @@
     border-radius: 4px;
     color: var(--muted);
     font: 11.5px var(--mono);
+    white-space: nowrap;
   }
   .quick:hover {
     background: var(--hover);
     color: var(--fg);
+  }
+  .hints,
+  .hints > span {
+    display: flex;
+    align-self: stretch;
+    align-items: center;
+    gap: 2px;
+  }
+  .hb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    color: var(--muted);
+    font: 12px var(--body);
+    white-space: nowrap;
+  }
+  .hb:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .kc {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    font: 10.5px var(--mono);
+    line-height: 1;
+    color: var(--muted);
+  }
+  /* Segoe UI's caps sit low in its line box: a key after a word drops 2 px to share its cap centre. */
+  .lbl + .kc {
+    position: relative;
+    top: 2px;
   }
 </style>

@@ -60,6 +60,7 @@ export const ICONS = {
   folder: icon(line(FOLDER)),
   folderOpen: icon(line("M1.5 9.5V2.5H4.5L5.5 3.5H8.5V5.5M1.5 9.5L3 5.5H10.5L8.5 9.5Z")),
   search: icon(line(circle(4.5, 4.5, 3)), line("M6.8 6.8L9.5 9.5")),
+  palette: icon(line("M2 3L5 5.5L2 8M6 8.5H9.5")),
   external: icon(line("M4 2.5H8.5V7M8.5 2.5L2.5 8.5")),
   more: icon(solid(circle(2, 5.5, 1) + circle(5.5, 5.5, 1) + circle(9, 5.5, 1))),
   grip: icon(solid([3, 6].flatMap((x) => [1, 4.5, 8].map((y) => rect(x, y, 2, 2))).join(""))),

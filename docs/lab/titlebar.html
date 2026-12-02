@@ -104,6 +104,48 @@ h3 { font: 700 13px var(--mono); margin: 8px 0 0; color: var(--muted); text-tran
 .l3 .tab.on { height: 33px; }
 .l3 .caption { margin-top: 0; }
 .l3 .caption span { padding-top: 0; }
+/* -- Round 3: narrow window. Each frame is the window at that width. */
+.frame { overflow: hidden; border-radius: 8px 8px 0 0; }
+.frame .win { box-shadow: none; }
+.wlabel { font: 600 11.5px var(--mono); color: var(--muted); margin-top: 6px; }
+.r3 .tabs { position: relative; }
+.r3 .list { flex: 0 1 auto; overflow-x: clip; }
+.r3 .tab { flex: 0 1 auto; min-width: 0; }
+.r3 .tab .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.r3 .tab.lib, .r3 .tab.on, .r3 .add, .r3 .brand, .r3 .quick, .r3 .caption, .r3 .chip { flex: none; }
+.r3 .narrow .long { display: none; }
+.n1 .tab:not(.on):not(.lib), .n2 .tab:not(.on):not(.lib) { min-width: 72px; }
+.chip { align-self: center; display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; margin-left: 2px; border-radius: 5px;
+  color: var(--fg); background: var(--hover); font: 600 11.5px var(--mono); }
+.ovmenu { position: absolute; top: 31px; min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px;
+  box-shadow: 0 10px 28px rgba(0,0,0,.3); padding: 4px; display: grid; gap: 1px; z-index: 2; }
+.ovmenu > span { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 4px; }
+.ovmenu > span:first-child { background: var(--hover); }
+.r3 .tall { height: 200px; }
+.n3 .list { overflow-x: auto; scrollbar-width: none; }
+.n3 .tab:not(.lib) { flex: none; }
+.n3 .list.fade-r { mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.n3 .list.fade-l { mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.n3 .list.fade-l.fade-r { mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.n4 .list { flex: 1 1 auto; }
+.n4 .tab:not(.lib):not(.on) { flex: 1 1 0; max-width: 160px; min-width: 34px; }
+.n4 .tab:not(.on) .cls { display: none; }
+.n4 .tab:not(.on):hover .cls { display: inline-flex; }
+/* -- Round 4: hint buttons on N2 with whole tabs. */
+.r4 .list .tab:not(.lib) { flex: none; }
+.kc { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px;
+  border-radius: 4px; font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; line-height: 1; }
+.brief .kc, .idea .kc { --line: #8b95a580; }
+.hb { position: relative; align-self: center; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px;
+  border-radius: 5px; color: var(--muted); font: 12px var(--body); white-space: nowrap; }
+.hb:hover { background: var(--hover); color: var(--fg); }
+.hb .tip { display: none; position: absolute; top: 30px; right: 0; z-index: 3; padding: 5px 8px; border-radius: 5px; background: #0b0e13; color: #e4e8ef;
+  border: 1px solid #3a4250; font: 12px var(--body); gap: 8px; align-items: center; }
+/* Segoe UI's caps sit low in its line box: a keycap after a word drops 2 px to share the word's cap centre. */
+.lbl + .kc { position: relative; top: 2px; }
+.hb .tip .kc { color: #b8c0cc; --line: #4a5363; }
+.hb:hover .tip, .hb.showtip .tip { display: inline-flex; }
+.r4 .tall { height: 70px; }
 /* W: Windows 11's own caption glyphs, reference only (the app never ships font glyphs). */
 .wglyph { font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; line-height: 1; }
 </style>
@@ -117,6 +159,42 @@ h3 { font: 700 13px var(--mono); margin: 8px 0 0; color: var(--muted); text-tran
     <p>Each variant is shown at real size, dark then light, over a sliver of the Library. Hover the window buttons.</p>
     <p><span class="tag t-dec">decided</span> A (Max, 2026-12-02: "I like A") · B, C, D not taken</p>
   </div>
+
+  <section class="v r3 r4">
+    <div class="head"><h2>Round 4 · Hint buttons, on N2</h2><span class="tag t-dec">decided</span></div>
+    <p><span class="tag t-dec">decided</span> H4 (Max, 2026-12-02: "I like H4, but the shortcuts are not centered with the text"). Fixed: a keycap after a word drops 2 px, so its letters share the word's cap centre (within 0.5 px; Segoe UI's caps sit low in its line box). H1, H2, H3 not taken.</p>
+    <div class="brief">
+      <p><b>Brief (Max, 2026-12-02):</b> "I like N2. But is shows the tabs truncated. I don't want that" and, about Ctrl+P / Ctrl+K: "they take too much space", "Ctrl+P says what it does, but not Ctrl+K", "I'd like for both of them to says what they do, and somehow also communicate their shortcut".</p>
+      <p><b>N2 redrawn, decided:</b> every tab keeps its full name; one that doesn't fit whole folds into "+N ▾". All frames below use it.</p>
+      <p><b>The buttons:</b> Ctrl+P opens "Go to repository" (open repos and the Library), Ctrl+K the command palette (every action). Shortcuts sit in keycaps so they read as keys, not as labels. Each variant at 1200 / 910 / 700 px with your nine tabs; hover the buttons for their tooltips.</p>
+    </div>
+    <div class="pair">
+      <b>H1</b><span class="idea">Word + keycap: "Repos <span class="kc">Ctrl P</span>" "Commands <span class="kc">Ctrl K</span>". Says both at once, always. Widest: ~220 px. At 1200 px it leaves room for 5 of the 8 repo tabs, and at 700 px not even for the selected tab (clipped below).</span>
+      <b>H2</b><span class="idea">Icon + keycap: a repo-search icon and a command icon, each with its keycap; the words in the tooltip. ~150 px: 6 of 8 tabs at 1200 px, the selected one always fits. The key is always visible, the meaning is learned once.</span>
+      <b>H3</b><span class="idea">Icon only: words and key in the tooltip. ~46 px: 7 of 8 tabs at 1200 px. Nothing says the shortcut until you hover.</span>
+      <b>H4</b><span class="idea">Adaptive: H1 while the tabs fit, H2 as soon as a tab would fold into "+N", so the buttons give their room before any tab hides. <span class="tag t-pick">Claude's pick</span> you get the words when there's room, and the room when you need it; the keycaps never go.</span>
+    </div>
+    <div id="hints"></div>
+  </section>
+
+  <section class="v r3">
+    <div class="head"><h2>Round 3 · Narrow window</h2><span class="tag t-dec">decided</span></div>
+    <p><span class="tag t-dec">decided</span> N2, with tabs never truncated (Max, 2026-12-02: "I like N2. But is shows the tabs truncated. I don't want that, because it makes them unreadable."). N1, N3, N4 not taken. The N2 below is as first drawn, shrinking tabs; Round 4 shows it as decided.</p>
+    <div class="brief">
+      <p><b>Brief (Max, 2026-12-02):</b> "there are some issues when resizing the window to be smaller": the tabs ran over the hints and window buttons, "Ctrl+P go to repo" wrapped, and the window got a sideways scrollbar.</p>
+      <p><b>Already fixed, in all variants (not decided, just a bug fix):</b> the brand, Library, the selected tab, <code>+</code>, the hints and the window buttons never shrink or wrap; below 1200 px "Ctrl+P go to repo" reads "Ctrl+P".</p>
+      <p><b>Open:</b> what happens to the other tabs when they don't fit. Today's code also has an overflow chip, "+3 ▾", but it only appears past a fixed <b>8 tabs</b>, whatever the width. That's the "overflow menu" N2 reuses.</p>
+      <p>Max's nine tabs, Rover selected, at 1200 / 910 / 700 px. Hover a tab in N4.</p>
+    </div>
+
+    <div class="pair">
+      <b>N1</b><span class="idea">Clip. Built now (uncommitted): tabs shrink to 72 px, the ones past the edge are cut off. Reach them with Ctrl+P / Ctrl+Tab only.</span>
+      <b>N2</b><span class="idea">Overflow by width: tabs shrink to 72 px, then the last ones fold into "+N ▾", whose menu lists them (dot for changes). The selected tab is always shown. The fixed cap of 8 goes. <span class="tag t-pick">Claude's pick</span> nothing is hidden without a sign, names stay readable, and it reuses the chip and menu the bar already has.</span>
+      <b>N3</b><span class="idea">Scroll: tabs keep their full names and the strip scrolls sideways (wheel over it), faded at the edge that has more. Selecting a tab scrolls it into view.</span>
+      <b>N4</b><span class="idea">Squeeze (Chrome's way): all other tabs share the room equally, down to 34 px (a dot and a letter), their × on hover only; past that it clips too. Fewest hidden, but at 910 px and below the names are unreadable.</span>
+    </div>
+    <div id="narrow"></div>
+  </section>
 
   <section class="v r2">
     <div class="head"><h2>Round 2 · Window buttons and the centre line</h2><span class="tag t-dec">decided</span></div>
@@ -248,6 +326,101 @@ document.getElementById("lines").innerHTML = ["l1", "l2", "l3"]
   .map((l) => `<b class="idea">${l.toUpperCase()}</b>${win2("I2", l)}${win2("I2", l, "light")}`).join("");
 document.getElementById("lineCuts").innerHTML = ["l1", "l2", "l3"]
   .map((l) => `<div><b class="idea">${l.toUpperCase()} · 3×</b><div class="cuts"><div class="cut left guide">${win2("I2", l, "", false)}</div><div class="cut guide">${win2("I2", l, "", false)}</div></div></div>`).join("");
+
+// -- Round 3
+const OPEN = [["Rover", false], ["escape1", true], ["kraken-island", false], ["gitgud", false], ["mission-z-2", true],
+  ["playfield", true], ["hyperdash", true], ["3d-parts", false]];
+const tab3 = ([name, dirty], on) =>
+  `<span class="tab${on ? " on" : ""}">${dirty ? `<span class="dot"></span>` : ""}<span class="nm">${name}</span><span class="cls">${CLOSE}</span></span>`;
+const CARET = ic("M3 4.5L5.5 7L8 4.5");
+const bar3 = (w) => `<nav class="tabs">${brand}<div class="list"><span class="tab lib">${BOOKS}Library</span>${OPEN.map((t, i) => tab3(t, i === 0)).join("")}</div>
+  <span class="add">${ADD}</span><span class="sp"></span>
+  <span class="quick">Ctrl+P<span class="long">&nbsp;go to repo</span></span><span class="quick">Ctrl+K</span>${tail}${cap("I2")}</nav>`;
+const WIDTHS = [1200, 910, 700];
+document.getElementById("narrow").innerHTML = ["n1", "n2", "n3", "n4"].map((v) =>
+  `<h3>${v.toUpperCase()}</h3>` + WIDTHS.map((w) =>
+    `<div class="wlabel">${w} px</div><div class="frame ${v}${w < 1200 ? " narrow" : ""}" style="width:${w}px" data-w="${w}">
+      <div class="win l2">${bar3(w)}${under}${v === "n2" && w === 700 ? `<div class="tall"></div>` : ""}</div></div>`).join("")).join("");
+
+for (const f of document.querySelectorAll(".n2")) {
+  const list = f.querySelector(".list");
+  const hidden = [];
+  const fits = () => list.scrollWidth <= list.clientWidth;
+  if (!fits()) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    list.after(chip);
+    const rest = () => [...list.querySelectorAll(".tab:not(.lib):not(.on)")];
+    while (!fits() && rest().length) {
+      const t = rest().pop();
+      hidden.unshift(t.outerHTML);
+      t.remove();
+      chip.innerHTML = `+${hidden.length}${CARET}`;
+    }
+    if (f.dataset.w === "700") {
+      const m = document.createElement("div");
+      m.className = "ovmenu";
+      m.style.left = chip.offsetLeft + "px";
+      m.innerHTML = hidden.map((h) => {
+        const d = document.createElement("div");
+        d.innerHTML = h;
+        const t = d.firstChild;
+        return `<span>${t.querySelector(".dot") ? `<span class="dot"></span>` : `<span style="width:6px"></span>`}${t.querySelector(".nm").textContent}</span>`;
+      }).join("");
+      f.querySelector(".tabs").append(m);
+    }
+  }
+}
+// -- Round 4
+const CMD = ic("M2 3L5 5.5L2 8M6 8.5H9.5");
+const kc = (k) => `<span class="kc">Ctrl ${k}</span>`;
+const TIP = { P: "Go to repository", K: "Command palette · every action" };
+const hb = (k, inner, tipShown = false) =>
+  `<span class="hb${tipShown ? " showtip" : ""}">${inner}<span class="tip"><span class="lbl">${TIP[k]}</span>${kc(k)}</span></span>`;
+const HINTS = {
+  H1: (t) => hb("P", `<span class="lbl">Repos</span>${kc("P")}`, t) + hb("K", `<span class="lbl">Commands</span>${kc("K")}`),
+  H2: (t) => hb("P", `${SEARCH}${kc("P")}`, t) + hb("K", `${CMD}${kc("K")}`),
+  H3: (t) => hb("P", SEARCH, t) + hb("K", CMD),
+};
+const bar4 = (hints, tabs = OPEN) => `<nav class="tabs">${brand}<div class="list"><span class="tab lib">${BOOKS}Library</span>${tabs.map((t, i) => tab3(t, i === 0)).join("")}</div>
+  <span class="add">${ADD}</span><span class="sp"></span><span class="hints" style="display:contents">${hints}</span>${tail}${cap("I2")}</nav>`;
+const FRAMES = [[1200, OPEN.slice(0, 4), "1200 px · 5 tabs"], [1200, OPEN], [910, OPEN], [700, OPEN]];
+document.getElementById("hints").innerHTML = ["H1", "H2", "H3", "H4"].map((v) =>
+  `<h3>${v}</h3>` + FRAMES.map(([w, tabs, label], i) => {
+    const tip = w === 910 && v !== "H4";
+    return `<div class="wlabel">${label ?? w + " px"}</div><div class="frame r4f" style="width:${w}px" data-v="${v}">
+      <div class="win l2">${bar4(HINTS[v === "H4" ? "H1" : v](tip), tabs)}${under}${tip ? `<div class="tall"></div>` : ""}</div></div>`;
+  }).join("")).join("");
+
+for (const f of document.querySelectorAll(".r4f")) {
+  const list = f.querySelector(".list");
+  const fits = () => list.scrollWidth <= list.clientWidth;
+  if (fits()) continue;
+  if (f.dataset.v === "H4") {
+    f.querySelector(".hints").innerHTML = HINTS.H2(false);
+    if (fits()) continue;
+  }
+  const chip = document.createElement("span");
+  chip.className = "chip";
+  list.after(chip);
+  let n = 0;
+  const rest = () => [...list.querySelectorAll(".tab:not(.lib):not(.on)")];
+  while (!fits() && rest().length) {
+    rest().pop().remove();
+    chip.innerHTML = `+${++n}${CARET}`;
+  }
+}
+
+for (const f of document.querySelectorAll(".n3")) {
+  const list = f.querySelector(".list");
+  const fade = () => {
+    list.classList.toggle("fade-l", list.scrollLeft > 0);
+    list.classList.toggle("fade-r", list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+  };
+  list.addEventListener("scroll", fade);
+  list.addEventListener("wheel", (e) => { list.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
+  fade();
+}
 </script>
 </body>
 </html>

@@ -38,6 +38,7 @@
 <style>
   .caption {
     display: flex;
+    flex: none;
     align-self: stretch;
     margin: 0 -10px 0 6px;
   }
