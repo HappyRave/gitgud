@@ -79,6 +79,7 @@ function app(extra: Handlers & StateParts = {}) {
     graph_rows: () => [ROW],
     close_repo: () => null,
     "plugin:window|set_title": () => null,
+    "plugin:window|is_maximized": () => false,
     branches: () => ({
       local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }],
       remotes: [],

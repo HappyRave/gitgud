@@ -74,6 +74,7 @@ describe("TabBar", () => {
 
   it("right-click on a repo tab opens it in Explorer, a terminal or the editor, and reports a failure", async () => {
     const calls = mockCommands({
+      "plugin:window|is_maximized": () => false,
       reveal_path: () => null,
       open_in_editor: () => {
         throw "VS Code isn't installed; pick another editor in Settings › Tools";
@@ -91,7 +92,7 @@ describe("TabBar", () => {
       "Close tab Ctrl+W",
     ]);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Show in Explorer" }));
-    expect(calls).toEqual([{ cmd: "reveal_path", args: { root: "C:/work/repo-0", path: null } }]);
+    expect(calls.filter((c) => c.cmd === "reveal_path")).toEqual([{ cmd: "reveal_path", args: { root: "C:/work/repo-0", path: null } }]);
 
     await fireEvent.contextMenu(screen.getByRole("tab", { name: /repo-0/ }), { clientX: 5, clientY: 5 });
     await fireEvent.click(screen.getByRole("menuitem", { name: "Open in VS Code" }));

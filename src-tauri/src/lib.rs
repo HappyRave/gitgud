@@ -2514,7 +2514,14 @@ pub fn run() {
     let mut builder = Builder::default();
     // e2e runs (isolated by GITGUD_LIBRARY) keep the default window size.
     if std::env::var_os("GITGUD_LIBRARY").is_none() {
-        builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
+        // Decorations stay as tauri.conf.json sets them: the tab bar is the title bar.
+        let flags = tauri_plugin_window_state::StateFlags::all()
+            - tauri_plugin_window_state::StateFlags::DECORATIONS;
+        builder = builder.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(flags)
+                .build(),
+        );
     }
     app_with_library(builder, None)
         .plugin(tauri_plugin_dialog::init())

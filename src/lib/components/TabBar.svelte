@@ -4,6 +4,7 @@
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
+  import WindowControls from "./WindowControls.svelte";
 
   export interface RepoTabInfo {
     path: string;
@@ -92,8 +93,22 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} />
 
-<nav class="tabs" aria-label="Workspace tabs">
-  <div class="list" role="tablist" aria-label="Repositories">
+<nav class="tabs" aria-label="Workspace tabs" data-tauri-drag-region>
+  <span class="brand" data-tauri-drag-region>
+    <svg width="16" height="16" viewBox="0 0 1024 1024" aria-hidden="true">
+      <rect x="44" y="44" width="936" height="936" rx="224" fill="#14181f" stroke="#2a313c" stroke-width="40" />
+      <path d="M350 748 V276" stroke="#56b4e9" stroke-width="88" stroke-linecap="round" />
+      <path d="M350 748 C350 512 674 512 674 276" fill="none" stroke="#ff8c42" stroke-width="84" stroke-linecap="round" />
+      <circle cx="350" cy="748" r="108" fill="#14181f" />
+      <circle cx="350" cy="748" r="74" fill="#56b4e9" />
+      <circle cx="350" cy="276" r="108" fill="#14181f" />
+      <circle cx="350" cy="276" r="74" fill="#2fd3a0" />
+      <circle cx="674" cy="276" r="108" fill="#14181f" />
+      <circle cx="674" cy="276" r="74" fill="#ff8c42" />
+    </svg>
+    gitgud
+  </span>
+  <div class="list" role="tablist" aria-label="Repositories" data-tauri-drag-region>
     <button
       type="button"
       role="tab"
@@ -187,7 +202,7 @@
     <button type="button" class="bare add" aria-label="New tab" title="Open repository in new tab" onclick={onadd}><Icon name="add" /></button>
   </div>
 
-  <span class="sp"></span>
+  <span class="sp" data-tauri-drag-region></span>
   <button type="button" class="bare quick" title="Go to repository (Ctrl+P)" onclick={onquickswitch}>
     Ctrl+P go to repo
   </button>
@@ -204,6 +219,7 @@
       ><Icon name="gear" /></button
     >
   {/if}
+  <WindowControls />
 </nav>
 
 {#if menu}
@@ -219,6 +235,25 @@
     background: var(--bg);
     border-bottom: 1px solid var(--line);
     min-height: 32px;
+    user-select: none;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    gap: 7px;
+    height: 18px;
+    padding: 0 12px 0 2px;
+    margin-right: 6px;
+    border-right: 1px solid var(--line);
+    color: var(--fg);
+    font: 600 12.5px var(--body);
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+  }
+  /* Only the chip itself is a drag region, not its children. */
+  .brand svg {
+    pointer-events: none;
   }
   .list {
     display: flex;
@@ -348,6 +383,7 @@
   }
   .sp {
     flex: 1;
+    align-self: stretch;
   }
   .quick {
     align-self: center;

@@ -3,6 +3,18 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Title bar (2026-12-02)
+
+Brief (Max): the custom title bar (tab strip as title bar, `decorations: false`) "looks quite good,
+but I liked having gitgud's icon and name in the title bar." Round: `docs/lab/titlebar.html`.
+
+- **Decided:** A, the brand chip: 16 px app icon + "gitgud" before the Library tab, split off by a
+  hairline (Max: "I like A"). B (Library tab named gitgud), C (title row), D (command field) not taken.
+- **Decided:** minimize / maximize / close line up with the rest of the bar (Max: "not aligned with
+  the rest of the title bar content"): full-height hover, icon centred on the content row below the
+  strip's 4 px top padding.
+- **Applied:** both (`TabBar.svelte`, `WindowControls.svelte`), released in 0.5.4.
+
 ## Vector icons instead of font glyphs (2026-12-02)
 
 Brief (Max): "the settings icon … is a bit small and blurry", then "replace every 'icon' that is a

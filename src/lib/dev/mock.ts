@@ -1242,6 +1242,10 @@ export function installMock(scenario: string) {
     },
     fetch_many: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
     "plugin:window|set_title": () => null,
+    "plugin:window|is_maximized": () => false,
+    "plugin:window|minimize": () => null,
+    "plugin:window|toggle_maximize": () => null,
+    "plugin:window|close": () => null,
   };
 
   mockIPC(

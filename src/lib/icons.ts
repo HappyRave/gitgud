@@ -43,6 +43,8 @@ export const ICONS = {
   close: icon(line("M2.5 2.5L8.5 8.5M8.5 2.5L2.5 8.5")),
   add: icon(line("M5.5 1.5V9.5M1.5 5.5H9.5")),
   remove: icon(line("M1.5 5.5H9.5")),
+  maximize: icon(line(rect(1.5, 1.5, 8, 8))),
+  restore: icon(line(rect(1.5, 3.5, 6, 6) + "M3.5 3.5V1.5H9.5V7.5H7.5")),
   caret: icon(solid("M2 4H9L5.5 7.5Z")),
   chevronRight: icon(line("M4 2L7.5 5.5L4 9")),
   chevronDown: icon(line("M2 4L5.5 7.5L9 4")),

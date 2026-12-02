@@ -1590,6 +1590,10 @@ export interface Commands {
   update_check: { args: { manual: boolean }; result: UpdateInfo | null };
   update_install: { args: Record<string, never>; result: null };
   "plugin:window|set_title": { args: { label: string; value: string }; result: null };
+  "plugin:window|minimize": { args: { label: string }; result: null };
+  "plugin:window|toggle_maximize": { args: { label: string }; result: null };
+  "plugin:window|close": { args: { label: string }; result: null };
+  "plugin:window|is_maximized": { args: { label: string }; result: boolean };
   "plugin:dialog|open": {
     args: { options: { directory: boolean; title: string; filters?: { name: string; extensions: string[] }[] } };
     result: string | null;
@@ -1792,8 +1796,12 @@ export const rewordHead = (id: number, message: string) => call("reword_head", {
 /** Folds a commit into its parent or drops it, at once; undoable. */
 export const quickEdit = (id: number, commit: string, action: "fixup" | "drop") => call("quick_edit", { id, commit, action });
 
-/** Names the open repo in the native title bar. */
+/** Names the open repo in the taskbar and Alt+Tab. */
 export const setWindowTitle = (value: string) => call("plugin:window|set_title", { label: "main", value });
+export const minimizeWindow = () => call("plugin:window|minimize", { label: "main" });
+export const toggleMaximizeWindow = () => call("plugin:window|toggle_maximize", { label: "main" });
+export const closeWindow = () => call("plugin:window|close", { label: "main" });
+export const isWindowMaximized = () => call("plugin:window|is_maximized", { label: "main" });
 
 /** Native folder picker; `null` when cancelled. */
 export const pickFolder = (title = "Open repository") => open({ directory: true, title });
