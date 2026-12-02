@@ -11,6 +11,7 @@
   import { FLAT_MODES, swipeDrag } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
+  import Icon from "./Icon.svelte";
   import LoadingBar from "./LoadingBar.svelte";
 
   let {
@@ -359,7 +360,7 @@
       {#if !single && mode === "side"}<div class="divider"></div>{/if}
       {#if !single && mode === "swipe"}
         <div class="swipe" style:left="{split * 100}%">
-          <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ host: () => viewport, set: (v) => (split = v), margin: 0.03 }}>⇔</button>
+          <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ host: () => viewport, set: (v) => (split = v), margin: 0.03 }}><Icon name="swipe" /></button>
         </div>
       {/if}
       {#if !single}
@@ -479,7 +480,7 @@
             type="button"
             class="play"
             aria-label={prefs.modelPlaying ? "Pause" : "Play"}
-            onclick={() => setModelPlaying(!prefs.modelPlaying)}>{prefs.modelPlaying ? "❚❚" : "▶"}</button
+            onclick={() => setModelPlaying(!prefs.modelPlaying)}><Icon name={prefs.modelPlaying ? "pause" : "play"} /></button
           >
           <select aria-label="Clip" value={clip} onchange={(e) => pickClip(e.currentTarget.value)}>
             {#each clips as c, i (i)}<option value={c.name}>{c.name} · {c.duration.toFixed(1)} s</option>{/each}

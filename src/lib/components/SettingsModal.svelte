@@ -14,6 +14,7 @@
   import SshSection from "./settings/SshSection.svelte";
   import ToolsSection from "./settings/ToolsSection.svelte";
   import UnitySetupSection from "./settings/UnitySetupSection.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     open = true,
@@ -93,7 +94,7 @@
   >
     <div class="hdr">
       <h2>Settings</h2>
-      <button type="button" class="bare x" aria-label="Close" onclick={onclose}>✕</button>
+      <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
     </div>
 
     {#if error}

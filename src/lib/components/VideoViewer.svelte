@@ -24,6 +24,7 @@
   import SideError from "./SideError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -274,17 +275,17 @@
       {/each}
       {#if both && mode === "swipe"}
         <div class="swipe" style:left="{split * 100}%">
-          <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}>⇔</button>
+          <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}><Icon name="swipe" /></button>
         </div>
       {/if}
     </div>
 
     <div class="transport">
       <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}
-        >{media.playing ? "❚❚" : "▶"}</button
+        ><Icon name={media.playing ? "pause" : "play"} /></button
       >
-      <button type="button" class="tbtn solo" aria-label="Previous frame" title="Previous frame (,)" onclick={() => step(-1)}>◀|</button>
-      <button type="button" class="tbtn solo" aria-label="Next frame" title="Next frame (.)" onclick={() => step(1)}>|▶</button>
+      <button type="button" class="tbtn solo" aria-label="Previous frame" title="Previous frame (,)" onclick={() => step(-1)}><Icon name="stepBack" /></button>
+      <button type="button" class="tbtn solo" aria-label="Next frame" title="Next frame (.)" onclick={() => step(1)}><Icon name="stepForward" /></button>
       <div class="scrub">
         {#each spans ?? [] as [a, b], i (i)}
           <span class="mark" style:left="{a * 100}%" style:width="{Math.max(0.5, (b - a) * 100)}%"></span>
@@ -300,7 +301,7 @@
       </div>
       <span class="time">{timecode(media.time)} / {timecode(duration)}</span>
       <button type="button" class="tbtn solo" aria-pressed={!muted} aria-label={muted ? "Unmute" : "Mute"} onclick={() => (muted = !muted)}
-        >{muted ? "🔇" : "🔊"}</button
+        ><Icon name={muted ? "mute" : "volume"} /></button
       >
       <input
         type="range"

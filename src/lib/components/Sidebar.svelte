@@ -16,6 +16,8 @@
   import { aheadBehind, branchTree, visibleRows } from "$lib/sidebar/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import Icon from "./Icon.svelte";
+  import GlyphText from "./GlyphText.svelte";
   import LockIcon from "./LockIcon.svelte";
 
   let {
@@ -185,7 +187,7 @@
       }
     }
     if (onopenpr && (branch.upstream || (data?.remotes.length ?? 0) > 0)) {
-      items.push({ label: "Open Pull Request ↗", run: () => onopenpr(branch.name) });
+      items.push({ label: "Open Pull Request", external: true, run: () => onopenpr(branch.name) });
     }
     if (ondeletebranch) {
       items.push({ label: `Delete ${branch.name}`, hint: "Del", disabled: busy || merging || branch.current, run: () => ondeletebranch(branch.name) });
@@ -396,13 +398,13 @@
       {#if onworking}
         <li>
           <button class="it" class:sel={workingOpen} aria-label="Working copy" aria-pressed={workingOpen} onclick={onworking}>
-            <span class="ic">✎</span>Working copy{#if changesCount > 0}<span class="wcount">{changesCount}</span>{/if}<span class="r">Ctrl+1</span>
+            <span class="ic"><Icon name="edit" /></span>Working copy{#if changesCount > 0}<span class="wcount">{changesCount}</span>{/if}<span class="r">Ctrl+1</span>
           </button>
         </li>
       {/if}
       <li>
         <button class="it" class:sel={oplogOpen} aria-label="Op log" aria-pressed={oplogOpen} onclick={onoplog}>
-          <span class="ic">↶</span>Op log<span class="r">Ctrl+3</span>
+          <span class="ic"><Icon name="undo" /></span>Op log<span class="r">Ctrl+3</span>
         </button>
       </li>
     </ul>
@@ -453,10 +455,10 @@
               onclick={(e) => pickProposal(e, proposal.id)}
               onkeydown={(e) => onProposalKey(e, proposal.id)}
             >
-              <span class="ic">✦</span>
+              <span class="ic"><Icon name="sparkle" /></span>
               <span class="nm">{subject}</span>
               {#if proposal.riskFlags.length > 0}
-                <span class="r warn-ct">⚠{proposal.riskFlags.length}</span>
+                <span class="r warn-ct"><Icon name="warning" />{proposal.riskFlags.length}</span>
               {:else}
                 <span class="r">{proposal.agent}</span>
               {/if}
@@ -475,7 +477,7 @@
           {@const label = wt.branch ?? wt.path.split(/[\\/]/).pop() ?? wt.path}
           <li>
             <div class="it" title={wt.path}>
-              <span class="ic">⌥</span>
+              <span class="ic"><Icon name="worktree" /></span>
               <span class="nm">{label}</span>
               {#if wt.dirtyCount > 0}
                 <span class="r">{wt.dirtyCount}</span>
@@ -501,7 +503,7 @@
       Branches <span class="ct">{data?.local.length ?? ""}</span>
       {#if oncreatebranch}
         <button class="bare add" title="New branch (Ctrl+B)" aria-label="New branch" disabled={busy || merging} onclick={() => oncreatebranch()}
-          >+</button
+          ><Icon name="add" /></button
         >
       {/if}
     </h3>
@@ -510,7 +512,7 @@
         <li style:--depth={depth}>
           {#if node.kind === "folder"}
             <button class="it" aria-expanded={!collapsed.has(node.path)} onclick={() => toggle(collapsed, node.path)}>
-              <span class="ic">{collapsed.has(node.path) ? "▸" : "▾"}</span>{node.name}/
+              <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span>{node.name}/
             </button>
           {:else}
             {@const branch = node.branch}
@@ -524,7 +526,9 @@
               onkeydown={(e) => onBranchKey(e, branch)}
               oncontextmenu={(e) => openLocalMenu(e, branch)}
             >
-              <span class="ic">{branch.current ? "✓" : ""}</span>{node.name}<span class="r">{aheadBehind(branch)}</span>
+              <span class="ic">{#if branch.current}<Icon name="check" />{/if}</span>{node.name}<span class="r"
+                ><GlyphText text={aheadBehind(branch)} /></span
+              >
             </button>
           {/if}
         </li>
@@ -555,7 +559,7 @@
             {#each stack.levels as lvl (lvl.branch)}
               <li>
                 <div class="it" class:cur={lvl.current} title="{lvl.branch} → {lvl.base}">
-                  <span class="ic">{lvl.needsRestack ? "↻" : lvl.current ? "✓" : "├"}</span>
+                  <span class="ic"><Icon name={lvl.needsRestack ? "refresh" : lvl.current ? "check" : "stackChild"} /></span>
                   <span class="nm">{lvl.branch}</span>
                   <span class="r">{lvl.commits}c</span>
                   {#if lvl.prUrl && onopenstackpr}
@@ -564,7 +568,7 @@
                       class="sact"
                       aria-label="Open PR for {lvl.branch}"
                       title="Open PR: {lvl.branch} → {lvl.base}"
-                      onclick={() => lvl.prUrl && onopenstackpr(lvl.prUrl)}>PR ↗</button
+                      onclick={() => lvl.prUrl && onopenstackpr(lvl.prUrl)}>PR <Icon name="external" /></button
                     >
                   {/if}
                 </div>
@@ -587,7 +591,7 @@
             {#if row.kind === "remote"}
               <li>
                 <button class="it" aria-expanded={openRemotes.has(row.remote)} onclick={() => toggle(openRemotes, row.remote)}>
-                  <span class="ic">{openRemotes.has(row.remote) ? "▾" : "▸"}</span>{row.remote}
+                  <span class="ic"><Icon name={openRemotes.has(row.remote) ? "chevronDown" : "chevronRight"} /></span>{row.remote}
                 </button>
               </li>
             {:else}
@@ -614,7 +618,7 @@
             title="New tag"
             aria-label="New tag"
             disabled={busy || merging}
-            onclick={() => oncreatetag()}>+</button
+            onclick={() => oncreatetag()}><Icon name="add" /></button
           >
         {/if}
       </h3>
@@ -629,7 +633,7 @@
                 onclick={() => onselecttag?.(tag.target)}
                 oncontextmenu={(e) => openTagMenu(e, tag)}
               >
-                <span class="ic">{tag.annotated ? "◆" : "◇"}</span><span class="nm">{tag.name}</span>
+                <span class="ic"><Icon name={tag.annotated ? "tag" : "tagOutline"} /></span><span class="nm">{tag.name}</span>
                 <span class="r">{tag.shortTarget}</span>
               </button>
             </li>
@@ -652,7 +656,7 @@
               onclick={() => onstashselect?.(s.index)}
               oncontextmenu={(e) => openStashMenu(e, s)}
             >
-              <span class="ic">⊡</span><span class="nm">{s.message}</span>
+              <span class="ic"><Icon name="stash" /></span><span class="nm">{s.message}</span>
             </button>
           </li>
         {/each}
@@ -667,7 +671,7 @@
         <span class="ct">{locks.length}</span>
         {#if onrefreshlocks}
           <button type="button" class="add" disabled={busy} aria-label="Refresh locks" title="Refresh LFS locks" onclick={onrefreshlocks}
-            >↻</button
+            ><Icon name="refresh" /></button
           >
         {/if}
       </h3>
@@ -689,7 +693,7 @@
                     disabled={busy}
                     aria-label="Unlock {lock.path}"
                     title="Unlock {lock.path}"
-                    onclick={() => onunlock(lock.path, !lock.ours)}>✕</button
+                    onclick={() => onunlock(lock.path, !lock.ours)}><Icon name="close" /></button
                   >
                 {/if}
               </div>

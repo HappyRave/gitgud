@@ -4,6 +4,7 @@
   import { HISTORY, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
   import { formatBytes } from "$lib/text";
   import { modelCache } from "$lib/model/cache";
+  import Icon from "./Icon.svelte";
 
   type Repo = { root: string; name: string };
   let {
@@ -209,7 +210,7 @@
           {#if clearing === "repo" || clearing === "all"}
             <span class="hint">Clearing…</span>
           {:else if freed !== null}
-            <span class="hint ok">✓ Freed {formatBytes(freed)}</span>
+            <span class="hint ok"><Icon name="check" /> Freed {formatBytes(freed)}</span>
           {:else}
             <span class="hint">{all ? "Clears gitgud's own caches in every repo." : "Rebuilt when needed; the next big scene opens slower."}</span>
           {/if}

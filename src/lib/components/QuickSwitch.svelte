@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import type { LibraryFolder, LibraryRepo } from "$lib/api";
   import { folderLabels, pathKey, scoreRepoMatch } from "$lib/library/filter";
+  import Icon from "./Icon.svelte";
 
   let {
     repos,
@@ -86,9 +87,9 @@
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div class="pal" role="dialog" aria-modal="true" aria-label="Go to repository" tabindex="-1" onkeydown={onKeydown}>
     <div class="search">
-      <span aria-hidden="true">⌕</span>
+      <Icon name="search" />
       <input bind:this={input} type="text" bind:value={query} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
-      <span class="ab">↵ open</span>
+      <span class="ab"><Icon name="kEnter" /> open</span>
     </div>
 
     {#if matches.length === 0}
@@ -106,7 +107,7 @@
               onmouseenter={() => (activeIdx = i)}
               onclick={() => onopen(m.repo.path)}
             >
-              <span class="ic">{m.isOpen ? "⇥" : "▣"}</span>
+              <span class="ic"><Icon name={m.isOpen ? "openTab" : "repo"} /></span>
               <span class="main">
                 <span class="pf">{m.folder} /</span>
                 <b>{m.repo.name}</b>

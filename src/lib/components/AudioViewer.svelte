@@ -13,6 +13,7 @@
   import SideError from "./SideError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -218,7 +219,7 @@
     </div>
 
     <div class="transport">
-      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}>{media.playing ? "❚❚" : "▶"}</button>
+      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}><Icon name={media.playing ? "pause" : "play"} /></button>
       {#if compare}
         <div class="seg" role="radiogroup" aria-label="Version heard">
           <button type="button" class="tbtn" class:on={ab === "a"} role="radio" aria-checked={ab === "a"} title="Hear {sides[0].side.label} (A)" onclick={() => hear("a")}>A</button>

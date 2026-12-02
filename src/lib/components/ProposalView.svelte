@@ -3,6 +3,7 @@
   import { proposalFileDiff, type ProposalStatus, type ProposalSummary } from "$lib/api";
   import { inTextField } from "$lib/keys";
   import FileDiffPane from "./FileDiffPane.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -136,7 +137,7 @@
       >
     {/if}
     <span class="r">
-      <button type="button" class="close" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph">✕ Close</button>
+      <button type="button" class="close" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
     </span>
   </div>
 
@@ -154,7 +155,7 @@
           <ul class="risks" aria-label="Risk flags">
             {#each proposal.riskFlags as flag (flag.kind + ":" + flag.path + ":" + flag.detail)}
               <li>
-                <span class="risk-ic" aria-hidden="true">⚠</span>
+                <span class="risk-ic"><Icon name="warning" /></span>
                 <span class="risk-detail">{flag.detail}</span>
                 {#if flag.path}
                   <code class="risk-path">{flag.path}</code>

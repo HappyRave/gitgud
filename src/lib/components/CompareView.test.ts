@@ -124,13 +124,13 @@ describe("CompareView", () => {
     setup({ compare: () => comparison({ files }) });
 
     const tree = await screen.findByRole("list", { name: "Changed files" });
-    expect(within(tree).getAllByRole("button").map((b) => b.textContent)).toEqual(["▸Assets400"]);
+    expect(within(tree).getAllByRole("button").map((b) => b.textContent)).toEqual(["Assets400"]);
     expect(screen.getByText("200 .unity")).toBeInTheDocument();
     expect(screen.getByText("200 .wav")).toBeInTheDocument();
     expect(screen.getByText("Pick a file to see it on both sides.")).toBeInTheDocument();
 
     await fireEvent.click(within(tree).getByRole("button", { name: /Assets/ }));
-    expect(within(tree).getAllByRole("button").map((b) => b.textContent)).toEqual(["▾Assets400", "▸Audio200", "▸Scenes200"]);
+    expect(within(tree).getAllByRole("button").map((b) => b.textContent)).toEqual(["Assets400", "Audio200", "Scenes200"]);
   });
 
   it("takes B's version of the shown file, and Esc closes", async () => {

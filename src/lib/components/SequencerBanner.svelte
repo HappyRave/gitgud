@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { SequencerState } from "$lib/api";
+  import Icon from "./Icon.svelte";
 
   let {
     sequencer,
@@ -18,7 +19,7 @@
 </script>
 
 <div class="banner" class:done={left === 0} role="region" aria-label="{label} in progress">
-  <span class="ic">⇄</span>
+  <span class="ic"><Icon name="commit" /></span>
   <span class="what">
     {label} <b>{sequencer.shortId}</b> "{sequencer.subject}" ·
     {left ? `${left} of ${sequencer.conflicts.length} ${sequencer.conflicts.length === 1 ? "file" : "files"} left` : "resolved"}

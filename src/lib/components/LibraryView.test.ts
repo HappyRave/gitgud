@@ -176,7 +176,7 @@ describe("LibraryView", () => {
     expect(onlocate).toHaveBeenCalledWith("r-miss");
 
     await fireEvent.click(screen.getByRole("button", { name: /All repositories/ }));
-    await fireEvent.click(screen.getByRole("button", { name: "↓ Fetch visible" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Fetch visible" }));
     expect(onfetchvisible).toHaveBeenCalledWith(["D:/Work/quest-racer"]);
 
     await fireEvent.input(screen.getByRole("textbox", { name: "Filter repositories" }), { target: { value: "quest" } });

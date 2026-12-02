@@ -140,7 +140,7 @@ describe("CommitBox", () => {
     const ondraft = vi.fn(async () => "Tune steering curve");
     render(CommitBox, { staged: 2, oncommit: vi.fn(async () => {}), ondraft });
 
-    const btn = screen.getByRole("button", { name: "✦ Draft" });
+    const btn = screen.getByRole("button", { name: "Draft" });
     await fireEvent.click(btn);
 
     expect(ondraft).toHaveBeenCalledTimes(1);

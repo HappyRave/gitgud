@@ -23,6 +23,7 @@
     toPicks,
   } from "$lib/merge/property";
   import { TINT } from "$lib/model/compare";
+  import Icon from "./Icon.svelte";
   import ModelViewer from "./ModelViewer.svelte";
 
   let {
@@ -490,9 +491,9 @@
           {:else if !check}
             <span class="muted">Checking the result…</span>
           {:else if check.issues.length === 0}
-            <span class="ok">✓ No broken references or duplicate fileIDs</span>
+            <span class="ok"><Icon name="check" /> No broken references or duplicate fileIDs</span>
           {:else}
-            <span class="bad">⚠ {check.issues.length} issue{check.issues.length === 1 ? "" : "s"} in the result:</span>
+            <span class="bad"><Icon name="warning" /> {check.issues.length} issue{check.issues.length === 1 ? "" : "s"} in the result:</span>
             <ul>
               {#each check.issues as issue, i (i)}
                 <li>{issue.detail}</li>

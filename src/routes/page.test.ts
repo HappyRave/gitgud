@@ -558,7 +558,7 @@ describe("start page: sidebar", () => {
     const branches = await screen.findByRole("region", { name: "Branches" });
     await within(branches).findByText("login");
 
-    expect(within(branches).getByRole("button", { current: true })).toHaveTextContent("✓main↑1");
+    expect(within(branches).getByRole("button", { current: true })).toHaveTextContent("main1");
     await fireEvent.dblClick(within(branches).getByRole("button", { name: /login/ }));
 
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "checkout")?.args).toEqual({ id: 1, branch: "feature/login" }));
@@ -613,11 +613,11 @@ describe("start page: sidebar", () => {
     let toolbar!: HTMLElement;
     await vi.waitFor(() => {
       toolbar = view.container.querySelector(".view:not([hidden]) header.tb") as HTMLElement;
-      expect(toolbar).toHaveTextContent("main ↑2 ↓1");
+      expect(toolbar).toHaveTextContent("main 2 1");
     });
     expect(within(toolbar).getByRole("button", { name: "Open repository…" })).toHaveTextContent("repo");
     expect(view.container.querySelector(".view:not([hidden]) footer.strip")).toHaveTextContent(
-      "● ↑2 ↓1 against origin/main · fetched 5 min ago",
+      "2 1 against origin/main · fetched 5 min ago",
     );
   });
 
@@ -638,7 +638,7 @@ describe("start page: sidebar", () => {
     app({ launch_path: () => "C:/work/repo", repo_status: () => ({ ...STATUS, head: { kind: "detached", id: "abcdef1234" } }) });
     render(Page);
 
-    expect(await screen.findByText("⚠ Detached HEAD at abcdef1")).toBeInTheDocument();
+    expect(await screen.findByText("Detached HEAD at abcdef1")).toBeInTheDocument();
   });
 
   it("its Op log entry opens the panel", async () => {
@@ -1755,7 +1755,7 @@ describe("start page: history edits", () => {
     );
     const done = await screen.findByRole("region", { name: "History edit done" });
     expect(done).toHaveTextContent("Rebased main · 2 commits → 2");
-    expect(done).toHaveTextContent("✓ Final files identical to before");
+    expect(done).toHaveTextContent("Final files identical to before");
     expect(done).toHaveTextContent('Reworded ccccccc → "Add c right"');
     expect(screen.queryByRole("region", { name: "Planning" })).not.toBeInTheDocument();
   });
@@ -1959,7 +1959,7 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.click(await screen.findByRole("button", { name: /Start rebase/ }));
     const done = await screen.findByRole("region", { name: "History edit done" });
 
-    await fireEvent.click(within(done).getByRole("button", { name: "Open Pull Request ↗" }));
+    await fireEvent.click(within(done).getByRole("button", { name: "Open Pull Request" }));
     await vi.waitFor(() =>
       expect(calls.find((c) => c.cmd === "open_external_url")?.args).toEqual({
         url: "https://github.com/org/repo/pull/new/main",
@@ -3198,7 +3198,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     });
     render(Page);
 
-    const draftBtn = await screen.findByRole("button", { name: "✦ Draft" });
+    const draftBtn = await screen.findByRole("button", { name: "Draft" });
     await fireEvent.click(draftBtn);
 
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "ai_draft_commit_message")).toBe(true));

@@ -3,6 +3,21 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Vector icons instead of font glyphs (2026-12-02)
+
+Brief (Max): "the settings icon … is a bit small and blurry", then "replace every 'icon' that is a
+font glyph into real crispy vector graphics", including glyphs inside text ("Ctrl+↵ looks bad").
+Rounds: `docs/lab/settings-icon.html`, `docs/lab/icons.html`.
+
+- **Decided:** settings is the solid 8-tooth cog, 12 px (variant B, Max: "go with B").
+- **Decided:** branch folders and every other folder tree (Library, Compare, LFS downloads) show an
+  open / closed folder instead of the chevron (F1, Max: "go F1"); remotes keep the chevron.
+- **Came with it:** one family on an 11 px grid, 1 px strokes, solid where the glyph was solid
+  (`$lib/icons.ts`, `Icon.svelte`); key hints, ahead / behind arrows and the ghost rows' "⚠ conflict"
+  go through `GlyphText.svelte`; cherry-pick / revert got their own commit icon (was merge's ⇄);
+  worktrees became two overlapping copies so they don't read as folders.
+- **Kept as text:** prose arrows, separators, value signs (∅ Δ ±), the fold label and the `?` key.
+
 ## R13 · A steady inspector (2026-12-02)
 
 Brief (Max, 2026-12-02): "The right panel jumps too much during usage. Different sections move up and

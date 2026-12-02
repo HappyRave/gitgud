@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Branch, RebaseState, Status } from "$lib/api";
   import { middleTruncate, repoName } from "$lib/text";
+  import Icon from "./Icon.svelte";
 
   let {
     path,
@@ -50,50 +51,52 @@
 
 <header class="tb">
   <button class="pill repo" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother}>
-    <span aria-hidden="true">▣</span>
+    <Icon name="repo" />
     <span class="nm">{repoName(root ?? path)}</span>
-    <span class="ab" aria-hidden="true">▾</span>
+    <span class="ab"><Icon name="caret" /></span>
   </button>
   {#if root && status}
     {#if rebasing}
       <span class="pill br" title="Rebasing {rebasing.branch} onto {rebasing.onto}">
-        <span aria-hidden="true">⎇</span>
+        <Icon name="branch" />
         <span class="nm">{middleTruncate(rebasing.branch, 44)}</span>
         <span class="ab">· rebasing</span>
       </span>
     {:else if status.head.kind === "detached"}
       <span class="pill warn" title="Commits made here belong to no branch">
-        ⚠ Detached HEAD at {branchName}
+        <Icon name="warning" /> Detached HEAD at {branchName}
         <button class="bare link" disabled={busy} onclick={onnewbranch}>Create branch…</button>
       </span>
     {:else}
       <span class="pill br" title="Current branch: {branchName}">
-        <span aria-hidden="true">⎇</span>
+        <Icon name="branch" />
         <span class="nm">{middleTruncate(branchName, 44)}</span>
         {#if currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
-          <span class="ab" title="Ahead / behind {currentBranch.upstream}">↑{currentBranch.ahead} ↓{currentBranch.behind}</span>
+          <span class="ab" title="Ahead / behind {currentBranch.upstream}"
+            ><Icon name="kUp" />{currentBranch.ahead} <Icon name="kDown" />{currentBranch.behind}</span
+          >
         {/if}
         {#if merging}<span class="ab">· merging</span>{/if}
       </span>
     {/if}
-    <button disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch}><span aria-hidden="true">↓</span> Fetch</button>
+    <button disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch}><Icon name="kDown" /> Fetch</button>
     <button
       disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={onpull}
     >
-      <span aria-hidden="true">⇣</span> Pull{#if currentBranch?.behind}<span class="ab">↓{currentBranch.behind}</span>{/if}
+      <Icon name="pull" /> Pull{#if currentBranch?.behind}<span class="ab"><Icon name="kDown" />{currentBranch.behind}</span>{/if}
     </button>
     <button disabled={!can.push} title="Push (Ctrl+Shift+P)" onclick={onpush}>
-      <span aria-hidden="true">⇡</span> Push{#if currentBranch?.ahead}<span class="ab">↑{currentBranch.ahead}</span>{/if}
+      <Icon name="push" /> Push{#if currentBranch?.ahead}<span class="ab"><Icon name="kUp" />{currentBranch.ahead}</span>{/if}
     </button>
     <button disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash}>Stash…</button>
     <span class="sp"></span>
     <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
-      <span aria-hidden="true">↶</span> Undo{lastAction ? `: ${lastAction}` : ""}
+      <Icon name="undo" /> Undo{lastAction ? `: ${lastAction}` : ""}
       <span class="k" aria-hidden="true">Ctrl+Z</span>
     </button>
-    <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}>↷</button>
+    <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}><Icon name="redo" /></button>
   {/if}
 </header>
 

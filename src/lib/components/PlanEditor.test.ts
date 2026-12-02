@@ -80,9 +80,9 @@ describe("PlanEditor", () => {
       expect.stringContaining('auto from "fixup!": folds into 4592a21'),
       expect.stringContaining("WIP engine"),
     ]);
-    expect(await screen.findByText("✓ final files identical to now")).toBeInTheDocument();
+    expect(await screen.findByText("final files identical to now")).toBeInTheDocument();
     expect(screen.getByText("Result: 3 commits → 2")).toBeInTheDocument();
-    expect(screen.getAllByText("✓ clean")).toHaveLength(3);
+    expect(screen.getAllByText("clean")).toHaveLength(3);
     expect(onpreview).toHaveBeenCalledWith(9);
     expect(screen.getByText(/feature\/stack is on origin\/feature\/stack/)).toBeInTheDocument();
   });
@@ -134,7 +134,7 @@ describe("PlanEditor", () => {
 
     expect(await screen.findByText(/1 conflict predicted at step 1/)).toHaveTextContent("WIP engine · Assets/Engine.cs");
     expect(rows()[2]).toHaveTextContent("step 1: Assets/Engine.cs would conflict with master");
-    expect(rows()[0]).toHaveTextContent("✓ after step 1");
+    expect(rows()[0]).toHaveTextContent("after step 1");
     press("Enter", { ctrlKey: true });
     expect(onstart).not.toHaveBeenCalled();
 
@@ -145,7 +145,7 @@ describe("PlanEditor", () => {
     expect(calls.find((c) => c.cmd === "predicted_file")?.args).toEqual({ id: 1, tree: "t1", path: "Assets/Engine.cs" });
 
     await fireEvent.click(screen.getByRole("button", { name: "Keep the old base" }));
-    expect(await screen.findByText("✓ no conflicts predicted")).toBeInTheDocument();
+    expect(await screen.findByText("no conflicts predicted")).toBeInTheDocument();
 
     await fireEvent.change(screen.getByRole("combobox", { name: "Onto" }), { target: { value: "master" } });
     await fireEvent.click(await screen.findByRole("button", { name: "Start anyway" }));
@@ -164,7 +164,7 @@ describe("PlanEditor", () => {
 
   it("Ctrl+Enter starts from anywhere in the plan, e.g. the checkbox; the Onto picker keeps its arrows", async () => {
     const { onstart } = setup();
-    await screen.findByText("✓ no conflicts predicted");
+    await screen.findByText("no conflicts predicted");
     const picker = screen.getByRole("combobox", { name: "Onto" });
     await fireEvent.keyDown(picker, { key: "ArrowDown" });
     expect(rows()[0]).toHaveAttribute("aria-selected", "true");

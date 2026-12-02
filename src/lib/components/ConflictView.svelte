@@ -19,6 +19,7 @@
   import Splitter from "./Splitter.svelte";
   import TextMerge from "./TextMerge.svelte";
   import UnityMergeTable from "./UnityMergeTable.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -272,9 +273,9 @@
           aria-label="Post-merge Unity check"
         >
           {#if postIssues.length === 0}
-            <span>✓ Post-merge check passed: {postCheckedCount} Unity {postCheckedCount === 1 ? "file" : "files"} verified (no duplicate fileIDs or broken references).</span>
+            <span><Icon name="check" /> Post-merge check passed: {postCheckedCount} Unity {postCheckedCount === 1 ? "file" : "files"} verified (no duplicate fileIDs or broken references).</span>
           {:else}
-            <strong>⚠ Post-merge check found {postIssues.length} Unity YAML {postIssues.length === 1 ? "issue" : "issues"}</strong>
+            <strong><Icon name="warning" /> Post-merge check found {postIssues.length} Unity YAML {postIssues.length === 1 ? "issue" : "issues"}</strong>
             <ul>
               {#each postIssues as issue (`${issue.path}-${issue.kind}-${issue.fileId ?? issue.detail}`)}
                 <li><code>{issue.path}</code>: {issue.detail}</li>

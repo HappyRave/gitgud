@@ -1,6 +1,7 @@
 <script lang="ts">
   import { opLog, type OpEntry, type OpLogStats, type ReflogEntry } from "$lib/api";
   import { formatBytes } from "$lib/text";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -73,7 +74,7 @@
       <span>Ctrl+3</span>
       {#if onclose}
         <button type="button" class="close" onclick={onclose} aria-label="Back to working copy" title="Back to working copy (Esc)"
-          >✕ Close</button
+          ><Icon name="close" /> Close</button
         >
       {/if}
     </span>

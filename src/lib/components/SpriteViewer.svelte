@@ -10,6 +10,7 @@
   import { SPRITE_LAYERS, type SpriteLayer, spriteBox, spriteCaption, spriteStates } from "$lib/viewers/sprites";
   import CompareModes from "./CompareModes.svelte";
   import LoadingBar from "./LoadingBar.svelte";
+  import Icon from "./Icon.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -152,7 +153,7 @@
         {/each}
         {#if both && mode === "swipe"}
           <div class="swipe" style:left="{split * 100}%">
-            <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}>⇔</button>
+            <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}><Icon name="swipe" /></button>
           </div>
         {/if}
       </div>

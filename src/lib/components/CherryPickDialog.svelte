@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { predictCherryPick, predictRevert } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
 
   let {
@@ -49,7 +50,7 @@
   {:else if conflicts === null}
     <p class="ab">Checking for conflicts…</p>
   {:else if conflicts.length === 0}
-    <p class="ok">✓ No conflicts expected: commits onto {branch} right away.</p>
+    <p class="ok"><Icon name="check" /> No conflicts expected: commits onto {branch} right away.</p>
   {:else}
     <p class="flag">
       {conflicts.length} {conflicts.length === 1 ? "file" : "files"} will conflict; you resolve them before finishing.
@@ -58,7 +59,7 @@
   {/if}
   {#snippet actions()}
     <button class="pri" bind:this={goButton} disabled={!!error || busy} onclick={onconfirm}>
-      {verb} <span class="k">↵</span>
+      {verb} <span class="k"><Icon name="kEnter" /></span>
     </button>
   {/snippet}
 </Dialog>

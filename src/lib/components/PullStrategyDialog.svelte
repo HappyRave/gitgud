@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     ahead,
@@ -52,7 +53,7 @@
   </label>
   {#snippet actions()}
     <button class="pri" bind:this={goButton} disabled={busy} onclick={() => onpull(strategy, remember)}>
-      Pull ({strategy}) <span class="k">↵</span>
+      Pull ({strategy}) <span class="k"><Icon name="kEnter" /></span>
     </button>
   {/snippet}
 </Dialog>

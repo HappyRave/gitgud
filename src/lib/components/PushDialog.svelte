@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { lfsLocksInPush, openExternalUrl, pushInfo, type LfsLock, type PushInfo } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -151,7 +152,7 @@
     {/if}
 
     {#if info.ahead === 0 && !forceWithLease}
-      <p class="ok">✓ Nothing new to push ({info.upstream ?? `${remote}/${remoteBranch}`} is up to date).</p>
+      <p class="ok"><Icon name="check" /> Nothing new to push ({info.upstream ?? `${remote}/${remoteBranch}`} is up to date).</p>
     {:else if info.ahead > 0}
       <p class="ab">
         {info.ahead} {info.ahead === 1 ? "commit" : "commits"} to send to <b>{remote}/{remoteBranch}</b>:
@@ -199,7 +200,7 @@
 
   {#snippet footer()}
     {#if info?.prUrl}
-      <button type="button" onclick={() => info?.prUrl && openExternalUrl(info.prUrl)}>Open Pull Request ↗</button>
+      <button type="button" onclick={() => info?.prUrl && openExternalUrl(info.prUrl)}>Open Pull Request <Icon name="external" /></button>
     {:else}
       <span class="ab">Can't be undone remotely</span>
     {/if}

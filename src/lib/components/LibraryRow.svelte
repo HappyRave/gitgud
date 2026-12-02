@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { LibraryRepo } from "$lib/api";
   import HostIcon from "$lib/components/HostIcon.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import LockIcon from "$lib/components/LockIcon.svelte";
   import UnityIcon from "$lib/components/UnityIcon.svelte";
   import { changesTitle } from "$lib/library/filter";
@@ -57,11 +58,11 @@
 >
   <span class="st">
     {#if missing}
-      <span class="bad" title="Repository folder missing">⚠</span>
+      <span class="bad" title="Repository folder missing"><Icon name="warning" /></span>
     {:else if c && c.dirtyCount > 0}
       <span class="dot" class:hollow={c.dirtyCount === c.untrackedCount} title={changesTitle(c)}></span>
     {:else if isOpen}
-      <span class="ab" title="Open in tab">⇥</span>
+      <span class="ab" title="Open in tab"><Icon name="openTab" /></span>
     {/if}
   </span>
   <span class="nm">
@@ -75,7 +76,7 @@
         onpin();
       }}
     >
-      {repo.pinned ? "★" : "☆"}
+      <Icon name={repo.pinned ? "star" : "starOutline"} />
     </button>
     <span class="rname">{repo.name}</span>
     {#if c?.isUnity}<span class="unity"><UnityIcon size={10} title="Unity project" /></span>{/if}
@@ -115,7 +116,8 @@
   </span>
   <span class="ab2" title={c?.fetchedAt ? `Last fetched ${age(c.fetchedAt)} ago` : undefined}>
     {#if c && (c.ahead || c.behind)}
-      {c.ahead ? `↑${c.ahead} ` : ""}{c.behind ? `↓${c.behind}` : ""}{#if c.behind && c.fetchedAt} · {age(c.fetchedAt)}{/if}
+      {#if c.ahead}<Icon name="kUp" />{c.ahead}
+      {/if}{#if c.behind}<Icon name="kDown" />{c.behind}{/if}{#if c.behind && c.fetchedAt} · {age(c.fetchedAt)}{/if}
     {/if}
   </span>
   <span class="lk">{#if c && c.locksHeld > 0}<LockIcon size={10} /> {c.locksHeld}{/if}</span>

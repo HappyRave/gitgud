@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { predictRebase, type RebasePlan } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
 
   let {
@@ -47,9 +48,9 @@
     {:else if !plan}
       <p class="ab">Checking each step for conflicts…</p>
     {:else if nothing}
-      <p class="ok">✓ {branch} already contains everything on {onto}: nothing to do.</p>
+      <p class="ok"><Icon name="check" /> {branch} already contains everything on {onto}: nothing to do.</p>
     {:else if plan.commits === 0}
-      <p class="ok">✓ No commits of its own: {branch} moves forward to {onto}.</p>
+      <p class="ok"><Icon name="check" /> No commits of its own: {branch} moves forward to {onto}.</p>
     {:else}
       <p>Replays {plural(plan.commits, "commit")} of {branch} on top of {plural(plan.behind, "new commit")} from {onto}.</p>
       {#if plan.conflict}
@@ -59,7 +60,7 @@
         </p>
         <PathList paths={plan.conflict.paths} />
       {:else}
-        <p class="ok">✓ No conflicts expected.</p>
+        <p class="ok"><Icon name="check" /> No conflicts expected.</p>
       {/if}
     {/if}
     {#if dirty}
@@ -67,7 +68,7 @@
     {/if}
   </div>
   {#snippet actions()}
-    <button class="pri" bind:this={goButton} disabled={!!error || nothing} onclick={onrebase}>Rebase <span class="k">↵</span></button>
+    <button class="pri" bind:this={goButton} disabled={!!error || nothing} onclick={onrebase}>Rebase <span class="k"><Icon name="kEnter" /></span></button>
   {/snippet}
 </Dialog>
 

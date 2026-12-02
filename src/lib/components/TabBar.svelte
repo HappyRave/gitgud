@@ -2,6 +2,7 @@
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
 
   export interface RepoTabInfo {
@@ -146,7 +147,7 @@
             onclose(tab.path);
           }}
         >
-          ✕
+          <Icon name="close" />
         </button>
       </div>
     {/each}
@@ -160,7 +161,7 @@
           aria-label="{overflowTabs.length} more open tabs"
           onclick={() => (overflowOpen = !overflowOpen)}
         >
-          +{overflowTabs.length} ▾
+          +{overflowTabs.length} <Icon name="caret" />
         </button>
         {#if overflowOpen}
           <div class="menu" role="menu" aria-label="More open tabs">
@@ -183,7 +184,7 @@
       </div>
     {/if}
 
-    <button type="button" class="bare add" aria-label="New tab" title="Open repository in new tab" onclick={onadd}>+</button>
+    <button type="button" class="bare add" aria-label="New tab" title="Open repository in new tab" onclick={onadd}><Icon name="add" /></button>
   </div>
 
   <span class="sp"></span>
@@ -199,7 +200,9 @@
     >
   {/if}
   {#if onsettings}
-    <button type="button" class="bare quick" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings}>⚙</button>
+    <button type="button" class="bare quick" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings}
+      ><Icon name="gear" /></button
+    >
   {/if}
 </nav>
 

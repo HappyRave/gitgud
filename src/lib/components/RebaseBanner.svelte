@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RebaseState } from "$lib/api";
+  import Icon from "./Icon.svelte";
 
   let {
     rebase,
@@ -20,7 +21,7 @@
 
 {#if rebase.editing}
   <div class="banner" role="region" aria-label="Rebase in progress">
-    <span class="ic">⟲</span>
+    <span class="ic"><Icon name="rebase" /></span>
     <span class="what">
       Stopped at step {rebase.step} of {rebase.total} to edit <b>{rebase.subject}</b> · change files and stage them; Continue amends the
       commit
@@ -33,7 +34,7 @@
   </div>
 {:else}
 <div class="banner" class:done={left === 0} role="region" aria-label="Rebase in progress">
-  <span class="ic">⟲</span>
+  <span class="ic"><Icon name="rebase" /></span>
   <span class="what">
     Rebasing <b>{rebase.branch}</b> onto <b>{rebase.onto}</b> · step {rebase.step} of {rebase.total}
     ·

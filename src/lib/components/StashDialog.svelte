@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     branch,
@@ -46,7 +47,7 @@
     </label>
   {/if}
   {#snippet actions()}
-    <button type="submit" class="pri" disabled={busy}>Stash changes <span class="k">↵</span></button>
+    <button type="submit" class="pri" disabled={busy}>Stash changes <span class="k"><Icon name="kEnter" /></span></button>
   {/snippet}
 </Dialog>
 

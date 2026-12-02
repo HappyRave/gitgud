@@ -19,6 +19,7 @@
   import Splitter from "./Splitter.svelte";
   import StatusLane, { type LaneNotice } from "./StatusLane.svelte";
   import StatusList from "./StatusList.svelte";
+  import Icon from "./Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
   let {
@@ -374,7 +375,9 @@
     {/if}
   </div>
   <StatusLane {notices}>
-    <span class="keys">↑↓ files · Space stage / unstage · A stage all · Shift+⌫ discard · C message</span>
+    <span class="keys"
+      ><Icon name="kUpDown" /> files · Space stage / unstage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span
+    >
     {#if onstash && status.entries.length}
       <button class="stashbtn" disabled={busy} onclick={onstash}>Stash…</button>
     {/if}

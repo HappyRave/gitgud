@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Branches, ComparePoint, StashEntry, TagInfo } from "$lib/api";
   import { pointLabel, rev, WORKING_COPY } from "$lib/compare/tree";
+  import Icon from "./Icon.svelte";
 
   let {
     side,
@@ -79,7 +80,7 @@
   <button type="button" class="cur" aria-haspopup="listbox" aria-expanded={open} aria-label="{side}: {pointLabel(value)}" onclick={toggle}>
     <span class="ab {side.toLowerCase()}">{side}</span>
     <span class="lbl">{pointLabel(value)}</span>
-    <span class="caret">▾</span>
+    <span class="caret"><Icon name="caret" /></span>
   </button>
   {#if open}
     <div class="menu">

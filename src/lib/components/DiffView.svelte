@@ -6,6 +6,7 @@
   import { blockOfHunk, diffRows } from "$lib/diff/rows";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import ImageDiff, { type ImageSide } from "./ImageDiff.svelte";
+  import GlyphText from "./GlyphText.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
 
   export interface LineAction {
@@ -204,7 +205,7 @@
                     {header(hunk)}
                     {#each hunkActions as action (action.label)}
                       <button disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
-                        >{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true">{action.key}</span>{/if}</button
+                        >{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</button
                       >
                     {/each}
                     {#if selectedHunk === h && selectedLines.size > 0 && lineActions.length > 0}

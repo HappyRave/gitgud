@@ -119,7 +119,7 @@ test("double-clicking a branch checks it out and Ctrl+Z switches back", async (t
 
   const branches = page.getByRole("region", { name: "Branches" });
   await branches.getByRole("button", { name: /login/ }).dblclick({ timeout: 10_000 });
-  await branches.getByRole("button", { name: /login/ }).filter({ hasText: "✓" }).waitFor({ timeout: 10_000 });
+  await branches.locator('button[aria-current="true"]', { hasText: "login" }).waitFor({ timeout: 10_000 });
   assert.equal(repo.git("branch", "--show-current").trim(), "feature/login");
   assert.equal(read("a.txt"), "login version\n");
 

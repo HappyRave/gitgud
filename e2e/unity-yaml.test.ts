@@ -67,7 +67,7 @@ test("unity repo setup, structural prefab diff, and a prefab conflict merged by 
   const setupSec = settings.getByRole("region", { name: "Unity Project Setup" });
   await setupSec.waitFor(WAIT);
   await setupSec.getByRole("button", { name: "Fix Unity .gitignore / .gitattributes" }).click();
-  await setupSec.getByText("Standard Unity ignores present ✓").waitFor(WAIT);
+  await setupSec.getByText("Standard Unity ignores present").waitFor(WAIT);
   await settings.getByRole("button", { name: "Close" }).click();
 
   // Discard unstaged prefab change so merge can start cleanly, then resolve via R4-A table.

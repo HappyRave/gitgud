@@ -105,6 +105,7 @@
   } from "$lib/api";
   import OverlapHeadsUp from "$lib/components/OverlapHeadsUp.svelte";
   import CompareView from "$lib/components/CompareView.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import { launchItems } from "$lib/launch";
   import { listenWhileMounted } from "$lib/listen";
   import { rev as compareRev, WORKING_COPY } from "$lib/compare/tree";
@@ -1287,7 +1288,7 @@
       />
     {:else if planning}
       <div class="banner plan" role="region" aria-label="Planning">
-        ✎ Planning a history edit of <b>{planning.plan.branch}</b> · nothing changes until Start
+        <Icon name="edit" /> Planning a history edit of <b>{planning.plan.branch}</b> · nothing changes until Start
         <span class="sp"></span>
         <span class="ab">Ctrl+Z after Start undoes the whole rebase</span>
       </div>
@@ -1477,7 +1478,7 @@
                 }}
               />
             {:else}
-              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => command("find")}>⌕ Find <span class="k">Ctrl+F</span></button>
+              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => command("find")}><Icon name="search" /> Find <span class="k">Ctrl+F</span></button>
             {/if}
           </div>
           {#if commitGraphPrompt === opened.id}

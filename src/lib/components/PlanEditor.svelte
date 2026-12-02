@@ -25,7 +25,9 @@
     target,
     type PlanRow,
   } from "$lib/plan/plan";
+  import type { IconName } from "$lib/icons";
   import DiffView from "./DiffView.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -232,17 +234,17 @@
 
   let dragFrom: number | null = null;
 
-  function predText(p: StepPrediction | null): { text: string; cls: string } {
+  function predText(p: StepPrediction | null): { text: string; cls: string; icon?: IconName } {
     if (!p) {
       return { text: "…", cls: "" };
     }
     switch (p.outcome.kind) {
       case "clean":
-        return { text: "✓ clean", cls: "ok" };
+        return { text: "clean", cls: "ok", icon: "check" };
       case "afterConflict":
-        return { text: `✓ after step ${p.outcome.step}`, cls: "ok" };
+        return { text: `after step ${p.outcome.step}`, cls: "ok", icon: "check" };
       case "conflict":
-        return { text: `⚠ ${p.outcome.paths.map((f) => f.split("/").pop()).join(", ")}`, cls: "bad" };
+        return { text: p.outcome.paths.map((f) => f.split("/").pop()).join(", "), cls: "bad", icon: "warning" };
       case "dropped":
         return { text: "dropped", cls: "" };
     }
@@ -321,11 +323,11 @@
         }}
         onclick={() => (selected = i)}
       >
-        <span class="grip" aria-hidden="true">⋮⋮</span>
+        <span class="grip"><Icon name="grip" /></span>
         <span class="act {row.action}" title="{a.label} ({a.key})"><b>{a.key}</b>{a.label}</span>
         <span class="ab">{row.commit.shortId}</span>
         <span class="t" title={row.commit.subject}>{row.commit.subject}</span>
-        <span class="pred {p.cls}">{p.text}</span>
+        <span class="pred {p.cls}">{#if p.icon}<Icon name={p.icon} />{" "}{/if}{p.text}</span>
         {#if editing(row, i)}
           <textarea
             class="msg"
@@ -334,7 +336,7 @@
             value={row.message ?? ""}
             oninput={(e) => (rows = setMessage(rows, i, e.currentTarget.value))}
           ></textarea>
-          <span class="sub2">{row.action === "squash" ? "Squash keeps both messages: edit them into one." : "The new message."} Esc back to the list, Ctrl+↵ to start.</span>
+          <span class="sub2">{row.action === "squash" ? "Squash keeps both messages: edit them into one." : "The new message."} Esc back to the list, Ctrl+<Icon name="kEnter" /> to start.</span>
         {:else if s}
           <span class="sub2" class:bad={predictionOf(row.commit.id)?.outcome.kind === "conflict"}>{s}</span>
         {/if}
@@ -344,7 +346,7 @@
 
   <div class="files">
     {#if showing}
-      <div class="ph">Predicted conflict <span class="ct">· step {showing.step} · {showing.path}</span><button class="bare r" onclick={() => (showing = null)}>✕</button></div>
+      <div class="ph">Predicted conflict <span class="ct">· step {showing.step} · {showing.path}</span><button class="bare r" aria-label="Close predicted conflict" onclick={() => (showing = null)}><Icon name="close" /></button></div>
       <pre class="conflict" aria-label="Predicted conflict in {showing.path}">{#each markedLines(showing.text) as l, n (n)}<span class={l.side}>{l.line}
 </span>{/each}</pre>
     {:else}
@@ -364,12 +366,17 @@
       {#if conflict}
         {@const c = rows.find((r) => r.commit.id === conflict.id)}
         <span class="pred bad"
-          >⚠ {prediction?.steps.filter((s) => s.outcome.kind === "conflict").length === 1 ? "1 conflict" : "conflicts"} predicted at step {conflict.step}
+          ><Icon name="warning" /> {prediction?.steps.filter((s) => s.outcome.kind === "conflict").length === 1 ? "1 conflict" : "conflicts"} predicted at step {conflict.step}
           ({c?.commit.subject} · {conflict.outcome.kind === "conflict" ? conflict.outcome.paths.join(", ") : ""})</span
         >
       {:else if prediction}
-        <span class="pred ok">{prediction.changed === 0 ? "✓ final files identical to now" : `final files differ from now in ${prediction.changed} file${prediction.changed === 1 ? "" : "s"}`}</span>
-        <span class="pred ok">✓ no conflicts predicted</span>
+        <span class="pred ok"
+          >{#if prediction.changed === 0}<Icon name="check" /> final files identical to now{:else}final files differ from now in {prediction.changed} file{prediction.changed ===
+            1
+              ? ""
+              : "s"}{/if}</span
+        >
+        <span class="pred ok"><Icon name="check" /> no conflicts predicted</span>
       {/if}
     </div>
     {#if plan.pushed}
@@ -386,10 +393,10 @@
         <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
         <button disabled={!canStart} onclick={start}>Start anyway</button>
       {:else}
-        <span class="ab keys">P pick · R reword · E edit · S squash · F fixup · D drop · Alt+↑↓ move</span>
+        <span class="ab keys">P pick · R reword · E edit · S squash · F fixup · D drop · Alt+<Icon name="kUpDown" /> move</span>
         <span class="sp"></span>
         <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
-        <button class="pri" disabled={!canStart} onclick={start}>Start rebase <span class="k">Ctrl+↵</span></button>
+        <button class="pri" disabled={!canStart} onclick={start}>Start rebase <span class="k">Ctrl+<Icon name="kEnter" /></span></button>
       {/if}
     </div>
   </div>

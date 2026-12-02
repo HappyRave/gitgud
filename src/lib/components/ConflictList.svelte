@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Conflict } from "$lib/api";
   import { groupByKind, KIND_LABEL } from "$lib/merge/resolve";
+  import Icon from "./Icon.svelte";
 
   let {
     conflicts,
@@ -39,7 +40,7 @@
 </script>
 
 <nav class="cf" aria-label="Conflicts">
-  <div class="ph">Conflicts <span class="ct">· {left ? `${left} of ${conflicts.length} left` : "all resolved"}</span><span class="r">↑↓</span></div>
+  <div class="ph">Conflicts <span class="ct">· {left ? `${left} of ${conflicts.length} left` : "all resolved"}</span><span class="r"><Icon name="kUpDown" /></span></div>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul onkeydown={onKeydown}>
     {#each groups as group (group.kind)}
@@ -55,7 +56,7 @@
             title={c.path}
             onclick={() => onselect(c.path)}
           >
-            <span class="st" class:ok={c.resolved}>{c.resolved ? "✓" : "U"}</span>
+            <span class="st" class:ok={c.resolved}>{#if c.resolved}<Icon name="check" />{:else}U{/if}</span>
             <span class="n">{name(c.path)}</span>
             <span class="r">
               {#if c.resolved}

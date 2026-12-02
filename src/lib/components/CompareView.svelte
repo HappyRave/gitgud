@@ -24,6 +24,7 @@
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
   import LoadingBar from "./LoadingBar.svelte";
+  import Icon from "./Icon.svelte";
   import RefPicker from "./RefPicker.svelte";
   import ViewSwitch from "./ViewSwitch.svelte";
 
@@ -200,7 +201,7 @@
 <section class="compare" aria-label="Compare">
   <div class="bar">
     <RefPicker side="A" value={a} {...refs} onpick={(p) => (a = p)} />
-    <button type="button" class="sm" title="Swap A and B" aria-label="Swap A and B" onclick={swap}>⇄</button>
+    <button type="button" class="sm" title="Swap A and B" aria-label="Swap A and B" onclick={swap}><Icon name="swap" /></button>
     <RefPicker side="B" value={b} {...refs} onpick={(p) => (b = p)} />
     <span class="seg" role="radiogroup" aria-label="Compare mode">
       <button
@@ -314,7 +315,7 @@
                   <li oncontextmenu={(e) => openFileMenu(e, r.path)}>
                     {#if r.kind === "dir"}
                       <button type="button" class="row" style:padding-left="{8 + r.depth * 14}px" aria-expanded={r.open} onclick={() => toggleFolder(r.path)}>
-                        <span class="tw">{r.open ? "▾" : "▸"}</span><span class="p dirname">{r.name}</span><span class="cnt">{n(r.count)}</span>
+                        <span class="tw"><Icon name={r.open ? "folderOpen" : "folder"} /></span><span class="p dirname">{r.name}</span><span class="cnt">{n(r.count)}</span>
                       </button>
                     {:else}
                       <button

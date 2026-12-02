@@ -1,5 +1,6 @@
 <script lang="ts">
   import { headCommitMessage, type CommitOptions } from "$lib/api";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -150,7 +151,7 @@
         type="button"
         disabled={busy || drafting || staged === 0}
         title="Draft commit message from staged diff"
-        onclick={runDraft}>{drafting ? "Drafting…" : "✦ Draft"}</button
+        onclick={runDraft}>{#if drafting}Drafting…{:else}<Icon name="sparkle" /> Draft{/if}</button
       >
     {/if}
     <button
@@ -160,7 +161,7 @@
       aria-expanded={showOptions}
       title="Amend, sign-off, skip hooks"
       onclick={() => (showOptions = !showOptions)}
-    >⋯</button>
+    ><Icon name="more" /></button>
     <button type="submit" class="pri" disabled={!ready} title="Ctrl+Enter">
       {buttonLabel}
     </button>

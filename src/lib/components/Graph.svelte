@@ -7,6 +7,7 @@
   import { graphEditKey } from "$lib/keys";
   import { prefs } from "$lib/prefs.svelte";
   import { age, fullDate } from "$lib/time";
+  import GlyphText from "./GlyphText.svelte";
 
   let {
     repoId,
@@ -373,7 +374,7 @@
               <span class="tag">Enter save · Esc cancel</span>
             {:else}
               <span class="text">{row.subject}</span>
-              {#if row.after}<span class="tag">{row.after}</span>{/if}
+              {#if row.after}<span class="tag"><GlyphText text={row.after} /></span>{/if}
             {/if}
           </span>
           <span class="author">{row.wip ? "" : row.author}</span>
@@ -505,7 +506,16 @@
     color: var(--panel);
   }
   .label.current::before {
-    content: "✓ ";
+    content: "";
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 3px;
+    vertical-align: -1.5px;
+    background: currentColor;
+    /* the check icon of $lib/icons */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M1.5 6L4.2 8.7L9.5 2.8' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      no-repeat;
   }
   .label.remote {
     opacity: 0.75;

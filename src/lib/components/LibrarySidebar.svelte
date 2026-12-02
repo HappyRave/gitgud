@@ -8,6 +8,8 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
   import type { LibrarySnapshot } from "$lib/api";
+  import type { IconName } from "$lib/icons";
+  import Icon from "$lib/components/Icon.svelte";
   import LockIcon from "$lib/components/LockIcon.svelte";
   import UnityIcon from "$lib/components/UnityIcon.svelte";
   import { buildFolderTree, smartCounts, type LibrarySelection, type SmartFilter } from "$lib/library/filter";
@@ -48,18 +50,18 @@
   const counts = $derived(smartCounts(library.repos));
   const folderNodes = $derived(buildFolderTree(library.folders, library.repos, collapsed));
 
-  const TOP_ITEMS: { id: SmartFilter; label: string; icon: string }[] = [
-    { id: "all", label: "All repositories", icon: "▤" },
-    { id: "recent", label: "Recent", icon: "◷" },
-    { id: "pinned", label: "Pinned", icon: "★" },
+  const TOP_ITEMS: { id: SmartFilter; label: string; icon: IconName }[] = [
+    { id: "all", label: "All repositories", icon: "list" },
+    { id: "recent", label: "Recent", icon: "clock" },
+    { id: "pinned", label: "Pinned", icon: "star" },
   ];
 
-  const SMART_ITEMS: { id: SmartFilter; label: string; icon: string }[] = [
-    { id: "uncommitted", label: "Uncommitted", icon: "●" },
-    { id: "notPushed", label: "Not pushed", icon: "↑" },
-    { id: "locks", label: "Locks I hold", icon: "" },
-    { id: "unity", label: "Unity projects", icon: "" },
-    { id: "missing", label: "Missing on disk", icon: "⚠" },
+  const SMART_ITEMS: { id: SmartFilter; label: string; icon?: IconName }[] = [
+    { id: "uncommitted", label: "Uncommitted", icon: "dot" },
+    { id: "notPushed", label: "Not pushed", icon: "kUp" },
+    { id: "locks", label: "Locks I hold" },
+    { id: "unity", label: "Unity projects" },
+    { id: "missing", label: "Missing on disk", icon: "warning" },
   ];
 
   const isSmart = (id: SmartFilter) => selection.kind === "smart" && selection.filter === id;
@@ -108,7 +110,7 @@
   <section class="sec">
     {#each TOP_ITEMS as item (item.id)}
       <button type="button" class="it" class:sel={isSmart(item.id)} onclick={() => (selection = { kind: "smart", filter: item.id })}>
-        <span class="ic">{item.icon}</span>{item.label}<span class="r">{item.id === "all" ? counts.all : counts[item.id] || ""}</span>
+        <span class="ic"><Icon name={item.icon} /></span>{item.label}<span class="r">{item.id === "all" ? counts.all : counts[item.id] || ""}</span>
       </button>
     {/each}
   </section>
@@ -185,7 +187,7 @@
               }
             }}
           >
-            {hasKids ? (collapsed.has(f.id) ? "▸" : "▾") : ""}
+            <Icon name={hasKids && !collapsed.has(f.id) ? "folderOpen" : "folder"} />
           </span>
           <span class="nm">{f.name}</span>
           <span class="r">{node.totalCount || ""}</span>
@@ -201,7 +203,7 @@
     <h3>Smart filters</h3>
     {#each SMART_ITEMS as item (item.id)}
       <button type="button" class="it" class:sel={isSmart(item.id)} onclick={() => (selection = { kind: "smart", filter: item.id })}>
-        <span class="ic">{#if item.id === "unity"}<UnityIcon size={10} />{:else if item.id === "locks"}<LockIcon size={10} />{:else}{item.icon}{/if}</span>{item.label}<span class="r">{counts[item.id] || ""}</span>
+        <span class="ic">{#if item.id === "unity"}<UnityIcon size={10} />{:else if item.id === "locks"}<LockIcon size={10} />{:else if item.icon}<Icon name={item.icon} />{/if}</span>{item.label}<span class="r">{counts[item.id] || ""}</span>
       </button>
     {/each}
   </section>

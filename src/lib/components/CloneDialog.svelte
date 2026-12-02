@@ -7,6 +7,7 @@
   import Dialog from "./Dialog.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import RemoteRepoList from "./RemoteRepoList.svelte";
+  import Icon from "./Icon.svelte";
   import SuggestInput from "./SuggestInput.svelte";
 
   let {
@@ -186,7 +187,7 @@
         <span class="ab">Runs git clone --progress (with LFS)</span>
         <span class="sp"></span>
         <button type="button" onclick={oncancel}>Cancel</button>
-        <button type="submit" class="pri" disabled={!valid}>Clone <span class="k">↵</span></button>
+        <button type="submit" class="pri" disabled={!valid}>Clone <span class="k"><Icon name="kEnter" /></span></button>
       {/if}
     </div>
   </form>

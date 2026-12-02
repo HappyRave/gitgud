@@ -34,7 +34,8 @@ describe("Sidebar", () => {
     const { calls } = setup();
     await screen.findByText("stack");
 
-    expect(branchRows()).toEqual(["✓master↑1", "▾conflict/", "ours", "▾feature/", "stack↑3 ↓2"]);
+    expect(branchRows()).toEqual(["master1", "conflict/", "ours", "feature/", "stack3 2"]);
+    expect(screen.getByRole("button", { current: true }).querySelectorAll("svg.icon")).toHaveLength(2);
     expect(calls).toEqual([
       { cmd: "branches", args: { id: 4 } },
       { cmd: "stashes", args: { id: 4 } },
@@ -45,7 +46,8 @@ describe("Sidebar", () => {
     setup();
     await fireEvent.click(await screen.findByRole("button", { name: /feature\// }));
 
-    expect(branchRows()).toEqual(["✓master↑1", "▾conflict/", "ours", "▸feature/"]);
+    expect(branchRows()).toEqual(["master1", "conflict/", "ours", "feature/"]);
+    expect(screen.getByRole("button", { name: /feature\// })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("double-click or Enter checks out; the current branch can't be", async () => {
@@ -227,7 +229,7 @@ describe("Sidebar", () => {
     expect(onsetupstream).toHaveBeenCalledWith("master", null);
 
     await fireEvent.contextMenu(stackBtn);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Open Pull Request ↗" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Open Pull Request" }));
     expect(onopenpr).toHaveBeenCalledWith("feature/stack");
 
     const remotes = screen.getByRole("region", { name: "Remotes" });

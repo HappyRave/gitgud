@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Conflict } from "$lib/api";
+  import Icon from "./Icon.svelte";
 
   let {
     conflicts,
@@ -35,7 +36,7 @@
       </div>
       <ul>
         {#each conflicts as c (c.path)}
-          <li><span class="ok">✓</span><span class="n">{c.path}</span><span class="p">{how.get(c.path) ?? "resolved"}</span></li>
+          <li><span class="ok"><Icon name="check" /></span><span class="n">{c.path}</span><span class="p">{how.get(c.path) ?? "resolved"}</span></li>
         {/each}
       </ul>
     </div>
@@ -52,7 +53,7 @@
       {/if}
       <span class="sp"></span>
       <button class="pri" disabled={busy || !message.trim() || unconfirmedCount > 0} onclick={oncommit}
-        >Commit merge <span class="k">Ctrl+↵</span></button
+        >Commit merge <span class="k">Ctrl+<Icon name="kEnter" /></span></button
       >
     </div>
   </div>

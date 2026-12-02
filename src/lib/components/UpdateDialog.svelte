@@ -3,6 +3,7 @@
   import { onUpdateProgress, openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
   import { listenWhileMounted } from "$lib/listen";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
   import LoadingBar from "./LoadingBar.svelte";
 
   let {
@@ -70,7 +71,7 @@
       {:else if offer.portable}
         Download
       {:else}
-        Install and restart <span class="k">↵</span>
+        Install and restart <span class="k"><Icon name="kEnter" /></span>
       {/if}
     </button>
   {/snippet}

@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     done,
@@ -43,7 +44,7 @@
     <div class="chd"><b>Rebased {done.branch} · {done.before} commit{done.before === 1 ? "" : "s"} → {done.after}</b></div>
     <div class="cbd">
       {#if done.changed === 0}
-        <span class="ok">✓ Final files identical to before</span>
+        <span class="ok"><Icon name="check" /> Final files identical to before</span>
       {:else if done.changed !== null}
         <span>Final files differ from before in {done.changed} file{done.changed === 1 ? "" : "s"}</span>
       {/if}
@@ -56,7 +57,7 @@
           <button class="pri" disabled={busy} onclick={onforcepush}>Force-push with lease…</button>
         {/if}
         {#if done.pushed && onopenpr}
-          <button disabled={busy} onclick={onopenpr}>Open Pull Request ↗</button>
+          <button disabled={busy} onclick={onopenpr}>Open Pull Request <Icon name="external" /></button>
         {/if}
         <button disabled={busy} onclick={onundo}>Undo rebase <span class="k">Ctrl+Z</span></button>
       </div>

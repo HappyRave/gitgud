@@ -15,6 +15,7 @@
     type SshTest,
   } from "$lib/api";
   import { addKeyPage, freeKeyName, hostLabel, usableKeys } from "$lib/ssh";
+  import Icon from "../Icon.svelte";
   import { Action } from "./action.svelte";
 
   let {
@@ -157,7 +158,7 @@
         </div>
         {#if t && t !== "running"}
           <div class="flag" class:bad={!t.ok} class:good={t.ok}>
-            <span>{t.ok ? "✓" : "✗"}</span><span class="msg">{t.message || (t.ok ? "Logged in" : "Failed")}</span>
+            <span><Icon name={t.ok ? "check" : "close"} /></span><span class="msg">{t.message || (t.ok ? "Logged in" : "Failed")}</span>
           </div>
           {#if t.unknownHost}
             {#if scans[label]}
@@ -192,12 +193,12 @@
                 {#if r === "running"}
                   <span class="muted">testing…</span>
                 {:else if r.ok}
-                  <span class="ok">✓ works</span>
+                  <span class="ok"><Icon name="check" /> works</span>
                   {#if h.keys[0] !== name || !h.configured}
                     <button type="button" class="pri" disabled={action.running} onclick={() => useKey(h, name)}>Use for {h.target.host}</button>
                   {/if}
                 {:else}
-                  <span class="muted" title={r.message}>✗ {r.unknownHost ? "unknown host" : "rejected"}</span>
+                  <span class="muted" title={r.message}><Icon name="close" /> {r.unknownHost ? "unknown host" : "rejected"}</span>
                 {/if}
               </li>
             {/each}
@@ -224,7 +225,7 @@
           <div class="note">
             Paste the public key in your host's settings:
             {#each [...new Set(ssh.hosts.map((h) => addKeyPage(h.target.host)).concat(addKeyPage("github.com"), addKeyPage("bitbucket.org")))] as page (page)}
-              {#if page}<button type="button" class="link" onclick={() => openExternalUrl(page)}>{new URL(page).host} ↗</button>{/if}
+              {#if page}<button type="button" class="link" onclick={() => openExternalUrl(page)}>{new URL(page).host} <Icon name="external" /></button>{/if}
             {/each}
           </div>
         {/if}

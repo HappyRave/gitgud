@@ -1,6 +1,8 @@
 <script lang="ts">
   import { cancelTask, gitInfo, type Overlap, type Progress, type TaskOp } from "$lib/api";
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import GlyphText from "$lib/components/GlyphText.svelte";
   import LoadingBar from "$lib/components/LoadingBar.svelte";
   import { stripLabel } from "$lib/overlap/radar";
   import { taskFraction, taskText } from "$lib/taskProgress";
@@ -42,7 +44,7 @@
     {@const opLabel = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" }[fetching.op]}
     {@const verb = { fetch: "Fetching", pull: "Pulling", push: "Pushing", lfs: "Downloading" }[fetching.op]}
     <span class="task" aria-label="{opLabel} progress">
-      {fetching.op === "push" ? "↑" : "↓"}
+      <Icon name={fetching.op === "push" ? "kUp" : "kDown"} />
       <LoadingBar label={taskText(verb, fetching.progress)} value={taskFraction(fetching.progress)} />
       <button class="bare link" onclick={() => cancelTask(id)}>Cancel</button>
     </span>
@@ -51,7 +53,7 @@
   {:else if notice}
     <span role="status">{notice}</span>
   {:else if upstreamLine}
-    <span class="muted">● {upstreamLine}</span>
+    <span class="muted"><Icon name="dot" /> <GlyphText text={upstreamLine} /></span>
     {#if radarLabel}
       <span class="radar {radarLabel.risk}" title="Overlap radar: files you changed that also changed on the remote">
         {radarLabel.risk === "wontMerge" ? "!" : "~"}

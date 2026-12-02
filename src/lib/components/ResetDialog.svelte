@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import type { ResetMode } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     branch,
@@ -51,7 +52,7 @@
   {/if}
   {#snippet actions()}
     <button class="pri" bind:this={goButton} disabled={busy} onclick={() => onreset(mode)}>
-      Reset ({mode}) <span class="k">↵</span>
+      Reset ({mode}) <span class="k"><Icon name="kEnter" /></span>
     </button>
   {/snippet}
 </Dialog>

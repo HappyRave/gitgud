@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { SHORTCUT_GROUPS } from "$lib/keymap";
+  import Icon from "./Icon.svelte";
+  import GlyphText from "./GlyphText.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -51,11 +53,11 @@
   >
     <div class="hdr">
       <h2>Keyboard shortcuts</h2>
-      <button type="button" class="bare x" aria-label="Close" onclick={onclose}>✕</button>
+      <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
     </div>
 
     <div class="search">
-      <span aria-hidden="true">⌕</span>
+      <Icon name="search" />
       <input
         bind:this={searchInput}
         type="text"
@@ -71,7 +73,7 @@
           onclick={() => {
             query = "";
             searchInput?.focus();
-          }}>✕</button
+          }}><Icon name="close" /></button
         >
       {:else}
         <span class="ab">Esc close</span>
@@ -87,7 +89,7 @@
             <h3>{group.category}</h3>
             <dl>
               {#each group.items as item (item.keys + item.label)}
-                <dt><kbd>{item.keys}</kbd></dt>
+                <dt><kbd><GlyphText text={item.keys} /></kbd></dt>
                 <dd>{item.label}</dd>
               {/each}
             </dl>

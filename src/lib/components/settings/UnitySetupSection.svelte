@@ -1,5 +1,6 @@
 <script lang="ts">
   import { unityApplyRepoSetup, type UnityRepoSetupStatus } from "$lib/api";
+  import Icon from "../Icon.svelte";
   import { Action } from "./action.svelte";
 
   let {
@@ -25,17 +26,19 @@
 <dl class="diag">
   <dt>Serialization</dt>
   <dd>
-    {setup.forceTextOk ? "Force Text ✓" : `Mode ${setup.serializationMode ?? "unknown"} — set Asset Serialization to Force Text in Unity`}
+    {#if setup.forceTextOk}Force Text <Icon name="check" />{:else}Mode {setup.serializationMode ?? "unknown"} — set Asset Serialization to Force
+      Text in Unity{/if}
   </dd>
   <dt>.gitignore</dt>
   <dd>
-    {setup.gitignoreMissing.length === 0 ? "Standard Unity ignores present ✓" : `Missing ${setup.gitignoreMissing.join(", ")}`}
+    {#if setup.gitignoreMissing.length === 0}Standard Unity ignores present <Icon name="check" />{:else}Missing {setup.gitignoreMissing.join(
+        ", ",
+      )}{/if}
   </dd>
   <dt>.gitattributes</dt>
   <dd>
-    {setup.gitattributesMissing.length === 0
-      ? "Standard Unity rules present ✓"
-      : `Missing ${setup.gitattributesMissing.length} standard rule(s)`}
+    {#if setup.gitattributesMissing.length === 0}Standard Unity rules present <Icon name="check" />{:else}Missing {setup
+        .gitattributesMissing.length} standard rule(s){/if}
   </dd>
 </dl>
 {#if setup.gitignoreMissing.length > 0 || setup.gitattributesMissing.length > 0}

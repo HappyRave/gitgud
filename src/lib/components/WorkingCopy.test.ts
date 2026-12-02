@@ -237,7 +237,7 @@ describe("WorkingCopy layout", () => {
 
     expect(screen.getByText("No file selected")).toBeInTheDocument();
     expect(screen.getByText("Pick a file to see its diff.")).toBeInTheDocument();
-    expect(screen.getByText(/↑↓ files · Space stage/)).toBeInTheDocument();
+    expect(screen.getByText(/files · Space stage/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stash…" })).toBeInTheDocument();
   });
 

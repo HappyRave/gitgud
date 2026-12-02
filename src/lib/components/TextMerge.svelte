@@ -4,6 +4,7 @@
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
   import { conflictKey } from "$lib/keys";
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -218,13 +219,13 @@
       <span class="sp"></span>
       {#if conflicts.length}
         <button class:on={picks.get(conflicts[current])?.kind === "yours"} onclick={() => choose({ kind: "yours" })}
-          >Yours <span class="k">Alt+←</span></button
+          >Yours <span class="k">Alt+<Icon name="kLeft" /></span></button
         >
         <button class:on={picks.get(conflicts[current])?.kind === "theirs"} onclick={() => choose({ kind: "theirs" })}
-          >Theirs <span class="k">Alt+→</span></button
+          >Theirs <span class="k">Alt+<Icon name="kRight" /></span></button
         >
         <button class:on={picks.get(conflicts[current])?.kind === "both"} onclick={() => choose({ kind: "both" })}
-          >Use both, yours first <span class="k">Alt+↓</span></button
+          >Use both, yours first <span class="k">Alt+<Icon name="kDown" /></span></button
         >
         <button onclick={() => startEdit()}>Edit <span class="k">E</span></button>
       {/if}
@@ -254,7 +255,7 @@
           {@const pos = conflictPos.get(i) ?? -1}
           {@const pick = picks.get(i)}
           <div class="cell side yours" class:cur={pos === current} class:dim={pick && pick.kind === "theirs"} data-conflict={pos}>
-            <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onclick={() => choose({ kind: "yours" }, pos)}>→</button>
+            <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onclick={() => choose({ kind: "yours" }, pos)}><Icon name="kRight" /></button>
             {@render lines(chunk.yours, null)}
             {#if chunk.yours.length === 0}<div class="gone">deleted these lines</div>{/if}
           </div>
@@ -267,7 +268,7 @@
                 onkeydown={onEditKey}
                 onblur={finishEdit}
               ></textarea>
-              <span class="ab">Ctrl+↵ done · Esc cancel</span>
+              <span class="ab">Ctrl+<Icon name="kEnter" /> done · Esc cancel</span>
             {:else if pick}
               {@const result = pickLines(chunk, pick)}
               <div class="from {SOURCE[pick.kind]}">
@@ -281,7 +282,7 @@
             {/if}
           </div>
           <div class="cell side theirs" class:cur={pos === current} class:dim={pick && pick.kind === "yours"}>
-            <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onclick={() => choose({ kind: "theirs" }, pos)}>←</button>
+            <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onclick={() => choose({ kind: "theirs" }, pos)}><Icon name="kLeft" /></button>
             {@render lines(chunk.theirs, null)}
             {#if chunk.theirs.length === 0}<div class="gone">deleted these lines</div>{/if}
           </div>
@@ -292,7 +293,7 @@
     <div class="sum">
       <span class="ab">{picked} of {conflicts.length} picked · saving stages the file · Ctrl+Z undoes it</span>
       <span class="sp"></span>
-      <button class="pri" disabled={!complete || busy} onclick={save}>Save and mark resolved <span class="k">Ctrl+↵</span></button>
+      <button class="pri" disabled={!complete || busy} onclick={save}>Save and mark resolved <span class="k">Ctrl+<Icon name="kEnter" /></span></button>
     </div>
   {:else}
     <p class="ab loading">Loading…</p>

@@ -3,6 +3,7 @@
   import { blameFile, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { shortDate } from "$lib/time";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -121,7 +122,7 @@
         aria-pressed={mode === "blame"}
         onclick={() => (mode = "blame")}>Blame</button
       >
-      <button type="button" class="tab" aria-label="Close file inspector" onclick={onclose}>✕ Close</button>
+      <button type="button" class="tab" aria-label="Close file inspector" onclick={onclose}><Icon name="close" /> Close</button>
     </span>
   </div>
 

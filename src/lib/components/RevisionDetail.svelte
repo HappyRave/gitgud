@@ -10,6 +10,7 @@
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
   import Splitter from "./Splitter.svelte";
+  import Icon from "./Icon.svelte";
   import ViewSwitch from "./ViewSwitch.svelte";
 
   let {
@@ -129,7 +130,7 @@
         title="Ignore whitespace changes"
         onclick={toggleIgnoreWhitespace}>±ws</button
       >
-      <button class="close" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph">✕ Close</button>
+      <button class="close" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
     </span>
   </div>
 

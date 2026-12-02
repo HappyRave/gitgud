@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · Settings icon in the tab strip</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+p { margin: 0; max-width: 80ch; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.v { display: grid; grid-template-columns: 220px 1fr 1fr 150px; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.v .lab { font: 700 14px var(--mono); color: var(--accent); }
+.v .idea { color: var(--muted); font-size: 13px; }
+.big { display: flex; gap: 10px; align-items: center; color: var(--fg); }
+.big svg { width: 60px; height: 60px; }
+
+/* the app's strip, both themes */
+.strip { --a-bg: #14181f; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-hover: #20262f;
+  display: flex; align-items: center; gap: 2px; justify-content: flex-end; padding: 4px 10px 0; min-height: 32px;
+  background: var(--a-bg); border: 1px solid var(--a-line); border-radius: 6px; }
+.strip.light { --a-bg: #f7f8fa; --a-line: #e3e6ec; --a-fg: #1b2330; --a-muted: #687386; --a-hover: #f0f2f6; }
+.quick { align-self: center; display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px;
+  color: var(--a-muted); font: 11.5px var(--mono); line-height: 17px; }
+.quick.hov, .quick:hover { background: var(--a-hover); color: var(--a-fg); }
+.quick svg { display: block; }
+</style>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · tab strip · 2026-12-02</div>
+  <h1>Settings icon</h1>
+  <div class="brief">
+    <p><b>Problem (Max, 2026-12-02):</b> the ⚙ glyph is small and blurry; the 15 px stroked gear that replaced it is too big and ugly.</p>
+    <p><b>What changed:</b> every icon below is drawn on its own pixel grid (viewBox = rendered size, 1 unit = 1 px), so straight edges land on whole pixels and nothing is resampled. All sit at 12–13 px, about the height of the <code>?</code> next to them. Each row shows the strip at real size in dark and light (second button in hover), then a 5× view of the shape.</p>
+    <p><span class="tag t-prop">proposal</span> all variants · <span class="tag t-pick">Claude's pick</span> B</p>
+  </div>
+  <div id="rows"></div>
+</div>
+
+<script>
+const variants = [
+  { id: "Now", name: "⚙ glyph (before)", idea: "Font fallback, resampled: soft edges.", glyph: true },
+  { id: "A", name: "Chunky cog, 6 teeth", size: 13, idea: "Solid, 3 px teeth on a 13 px grid. Friendly, heavy; reads at a glance.",
+    svg: `<path fill-rule="evenodd" d="M2.2 6.5a4.3 4.3 0 1 0 8.6 0a4.3 4.3 0 1 0 -8.6 0Z M4.6 6.5a1.9 1.9 0 1 1 3.8 0a1.9 1.9 0 1 1 -3.8 0Z"/>`
+      + [0,60,120,180,240,300].map(r => `<rect x="5" y="0.5" width="3" height="3" rx=".5" transform="rotate(${r} 6.5 6.5)"/>`).join("") },
+  { id: "B", name: "Solid cog, 8 teeth", size: 12, pick: true, idea: "Classic gear, filled, 2 px teeth; the straight four land on pixels. Reads as 'settings' everywhere, same weight as the mono text.",
+    svg: `<path fill-rule="evenodd" d="M2.1 6a3.9 3.9 0 1 0 7.8 0a3.9 3.9 0 1 0 -7.8 0Z M4.4 6a1.6 1.6 0 1 1 3.2 0a1.6 1.6 0 1 1 -3.2 0Z"/>`
+      + [0,45,90,135,180,225,270,315].map(r => `<rect x="5" y="0.6" width="2" height="2.6" transform="rotate(${r} 6 6)"/>`).join("") },
+  { id: "C", name: "Outline cog, 1 px", size: 12, idea: "Same gear as a 1 px outline. Lightest, matches the tab icons' stroke style; thinner than the text beside it.",
+    svg: `<path fill="none" stroke="currentColor" stroke-linejoin="round" d="M5.14 1.99L5.28 0.65L6.72 0.65L6.86 1.99L8.22 2.56L9.28 1.71L10.29 2.72L9.44 3.78L10.01 5.14L11.35 5.28L11.35 6.72L10.01 6.86L9.44 8.22L10.29 9.28L9.28 10.29L8.22 9.44L6.86 10.01L6.72 11.35L5.28 11.35L5.14 10.01L3.78 9.44L2.72 10.29L1.71 9.28L2.56 8.22L1.99 6.86L0.65 6.72L0.65 5.28L1.99 5.14L2.56 3.78L1.71 2.72L2.72 1.71L3.78 2.56Z"/><circle cx="6" cy="6" r="1.7" fill="none" stroke="currentColor"/>` },
+  { id: "D", name: "Sliders", size: 12, idea: "Two tracks, two knobs. Horizontal lines on whole pixels: the sharpest of all. Says 'tune', a bit less 'settings'.",
+    svg: `<path fill="none" stroke="currentColor" d="M1 3.5h10M1 8.5h10"/><circle cx="4" cy="3.5" r="1.9"/><circle cx="8.5" cy="8.5" r="1.9"/>` },
+  { id: "E", name: "Hex nut", size: 12, idea: "Quirky: a nut instead of a gear. Simple silhouette, crisp at 12 px; less obvious the first time.",
+    svg: `<path fill-rule="evenodd" d="M6 0.5L10.76 3.25V8.75L6 11.5L1.24 8.75V3.25Z M4 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z"/>` },
+  { id: "F", name: "Text: Ctrl+,", idea: "No icon: the shortcut, like its neighbours Ctrl+P and Ctrl+K. Consistent and teaches the key; the strip gets longer.", text: "Ctrl+," },
+];
+
+function icon(v, scale = 1) {
+  if (v.glyph) return scale === 1 ? "⚙" : `<span style="font-size:${11.5 * scale}px;font-family:var(--mono)">⚙</span>`;
+  if (v.text) return scale === 1 ? v.text : `<span style="font:${11.5 * 2.2}px var(--mono)">${v.text}</span>`;
+  const s = v.size * scale;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 ${v.size} ${v.size}" fill="currentColor" aria-hidden="true">${v.svg}</svg>`;
+}
+const strip = (v, cls) => `<div class="strip ${cls}">
+  <span class="quick">Ctrl+P go to repo</span><span class="quick">Ctrl+K</span><span class="quick">?</span>
+  <span class="quick">${icon(v)}</span><span class="quick hov">${icon(v)}</span></div>`;
+
+document.getElementById("rows").innerHTML = variants.map(v => `<div class="v">
+  <div><div class="lab">${v.id} · ${v.name} ${v.pick ? '<span class="tag t-pick">Claude\'s pick</span>' : ""}</div><div class="idea">${v.idea}</div></div>
+  ${strip(v, "")}${strip(v, "light")}
+  <div class="big">${icon(v, 5)}</div></div>`).join("");
+</script>
+</div>
+</body>
+</html>

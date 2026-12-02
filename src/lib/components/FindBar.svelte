@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { graphFind } from "$lib/api";
+  import Icon from "./Icon.svelte";
 
   let {
     repoId,
@@ -91,7 +92,7 @@
 </script>
 
 <div class="find" role="search">
-  <span aria-hidden="true">⌕</span>
+  <Icon name="search" />
   <input
     bind:this={input}
     type="text"
@@ -107,8 +108,8 @@
       {matches.length ? `${at + 1} of ${matches.length}` : "no match"}
     {/if}
   </span>
-  <button class="bare nav" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}>↑</button>
-  <button class="bare nav" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}>↓</button>
+  <button class="bare nav" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}><Icon name="kUp" /></button>
+  <button class="bare nav" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}><Icon name="kDown" /></button>
   <button
     class="bare nav"
     aria-label="Close find"
@@ -116,7 +117,7 @@
     onclick={() => {
       hits = null;
       onclose();
-    }}>✕</button
+    }}><Icon name="close" /></button
   >
 </div>
 

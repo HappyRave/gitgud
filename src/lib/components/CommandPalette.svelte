@@ -7,6 +7,7 @@
     toggleIgnoreWhitespace,
     toggleSplit,
   } from "$lib/prefs.svelte";
+  import Icon from "./Icon.svelte";
 
   export interface PaletteBranch {
     name: string;
@@ -329,7 +330,7 @@
         placeholder={branchOp ? "Filter branch name… (Backspace to go back)" : "Type a command or git action…"}
         aria-label={branchOp ? `Filter ${branchOp.title}` : "Filter commands"}
       />
-      <span class="ab">↵ run · Esc</span>
+      <span class="ab"><Icon name="kEnter" /> run · Esc</span>
     </div>
 
     {#if branchOp}

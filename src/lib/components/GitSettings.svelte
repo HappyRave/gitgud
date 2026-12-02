@@ -15,6 +15,7 @@
     type RemoteCheck,
   } from "$lib/api";
   import { checkLatestGit, gitRelease } from "$lib/gitLatest.svelte";
+  import Icon from "./Icon.svelte";
 
   let { activeRepoId = null }: { activeRepoId?: number | null } = $props();
 
@@ -266,9 +267,9 @@
   {#if remote}
     <p class={remote.ok ? "ok" : "warn-line"}>
       {#if remote.ok}
-        ✓ Reached <b>{remote.remote}</b> in {remote.elapsedMs} ms with stored credentials.
+        <Icon name="check" /> Reached <b>{remote.remote}</b> in {remote.elapsedMs} ms with stored credentials.
       {:else}
-        ✗ Couldn't reach <b>{remote.remote}</b> without a prompt: {remote.message}
+        <Icon name="close" /> Couldn't reach <b>{remote.remote}</b> without a prompt: {remote.message}
       {/if}
       <span class="mono muted">{remote.url}</span>
     </p>

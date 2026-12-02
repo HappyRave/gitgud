@@ -3,6 +3,7 @@
   import { prefs, setDiffLayout, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
   import { type LineAction } from "./DiffView.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
+  import Icon from "./Icon.svelte";
   import ViewSwitch from "./ViewSwitch.svelte";
 
   let {
@@ -104,7 +105,7 @@
   <h3 class="dh">
     <span class="name">{path}</span> <span class="side">{side === "staged" ? "staged" : "unstaged"}</span>
     <span class="keys">
-      {#if perHunk && hunks.length > 1}Alt+↑↓ hunks ·{/if}
+      {#if perHunk && hunks.length > 1}Alt+<Icon name="kUpDown" /> hunks ·{/if}
       <ViewSwitch {path} />
       {#if onhistory}
         <button type="button" class="bare mode" title="File history" onclick={() => onhistory(path)}>History</button> ·

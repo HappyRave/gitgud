@@ -65,13 +65,13 @@ test("plan: fixup applied on open, reword, dashed preview over faded commits, St
   await commits.getByText("reworded").waitFor(WAIT);
   assert.equal(await commits.locator("li.ghost").count(), 2, "two after rows");
   assert.equal(await commits.locator("li.faded").count(), 3, "the three replaced commits fade");
-  await page.getByText("✓ final files identical to now").waitFor(WAIT);
+  await page.getByText("final files identical to now").waitFor(WAIT);
   await shot(page, "history-plan.png");
 
   await page.keyboard.press("Control+Enter");
   const done = page.getByRole("region", { name: "History edit done" });
   await done.getByText("Rebased feature · 3 commits → 2").waitFor(WAIT);
-  await done.getByText("✓ Final files identical to before").waitFor();
+  await done.getByText("Final files identical to before").waitFor();
   await done.getByText('Reworded', { exact: false }).waitFor();
   await shot(page, "history-done.png");
   assert.equal(subjects(repo), "Engine\nAdd camera right");
@@ -138,12 +138,12 @@ test("plan: a predicted conflict onto another branch; Show the conflict, Keep th
   const { page, commits } = await open(t, repo);
 
   await planFrom(page, "one");
-  await page.getByText("✓ no conflicts predicted").waitFor(WAIT);
+  await page.getByText("no conflicts predicted").waitFor(WAIT);
   await page.getByRole("combobox", { name: "Onto" }).selectOption({ label: "main" });
 
   await page.getByText("1 conflict predicted at step 1", { exact: false }).waitFor(WAIT);
   await row(page, "one").getByText("step 1: a.txt would conflict with main").waitFor();
-  await commits.getByText("⚠ conflict", { exact: false }).waitFor(WAIT);
+  await commits.locator("li.ghost .tag", { hasText: "conflict" }).waitFor(WAIT);
   assert.equal(await page.getByRole("button", { name: /Start rebase/ }).count(), 0);
 
   await page.getByRole("button", { name: "Show the conflict" }).click();
@@ -153,7 +153,7 @@ test("plan: a predicted conflict onto another branch; Show the conflict, Keep th
   await shot(page, "history-conflict.png");
 
   await page.getByRole("button", { name: "Keep the old base" }).click();
-  await page.getByText("✓ no conflicts predicted").waitFor(WAIT);
+  await page.getByText("no conflicts predicted").waitFor(WAIT);
 
   await page.getByRole("combobox", { name: "Onto" }).selectOption({ label: "main" });
   await page.getByRole("button", { name: "Start anyway" }).click(WAIT);
@@ -177,7 +177,7 @@ test("plan: Update dependent branches moves them, and Ctrl+Z moves them back", a
   await page.keyboard.press("r");
   await page.getByRole("textbox", { name: /Message of/ }).fill("Add camera right");
   await page.getByRole("checkbox", { name: /Update dependent branches \(1\)/ }).check();
-  await page.getByText("✓ no conflicts predicted").waitFor(WAIT);
+  await page.getByText("no conflicts predicted").waitFor(WAIT);
   await page.keyboard.press("Control+Enter");
 
   await page.getByRole("region", { name: "History edit done" }).waitFor(WAIT);
@@ -196,7 +196,7 @@ test("plan: an Edit step stops with the banner; staging and Continue amend the c
   await row(page, "Add camera rgiht").click();
   await page.keyboard.press("e");
   await row(page, "Add camera rgiht").getByText("stops here so you can change the commit").waitFor();
-  await page.getByText("✓ no conflicts predicted").waitFor(WAIT);
+  await page.getByText("no conflicts predicted").waitFor(WAIT);
   await page.keyboard.press("Control+Enter");
 
   const banner = page.getByRole("region", { name: "Rebase in progress" });

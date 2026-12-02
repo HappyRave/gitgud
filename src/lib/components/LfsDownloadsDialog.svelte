@@ -26,6 +26,7 @@
   } from "$lib/lfs/partial";
   import type { SkippedFile } from "$lib/api";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
   import SuggestInput from "./SuggestInput.svelte";
 
   let {
@@ -148,10 +149,10 @@
           aria-expanded={open.has(n.path)}
           onclick={() => toggle(n.path)}
         >
-          {open.has(n.path) ? "▾" : "▸"}
+          <Icon name={open.has(n.path) ? "folderOpen" : "folder"} />
         </button>
       {:else}
-        <span class="cloud" title={n.onDiskBytes ? "On disk now" : "Not downloaded"}>{n.onDiskBytes ? "" : "☁"}</span>
+        <span class="cloud" title={n.onDiskBytes ? "On disk now" : "Not downloaded"}>{#if !n.onDiskBytes}<Icon name="cloud" />{/if}</span>
       {/if}
       <span class="nm" class:mono={!n.folder} title={n.path}>{n.name}{n.folder ? "/" : ""}</span>
       <span class="sz">{formatBytes(n.bytes)}{n.folder ? ` · ${n.files.toLocaleString()} files` : ""}</span>
@@ -221,9 +222,9 @@
         </label>
         {#each draft.scenes as scene (scene)}
           <div class="li">
-            <span class="dot" aria-hidden="true">✓</span>
+            <span class="dot"><Icon name="check" /></span>
             <span class="nm mono" title={scene}>{scene}</span>
-            <button type="button" class="x" aria-label="Remove {scene}" onclick={() => edit(withoutScene(draft!, scene))}>×</button>
+            <button type="button" class="x" aria-label="Remove {scene}" onclick={() => edit(withoutScene(draft!, scene))}><Icon name="close" /></button>
           </div>
         {/each}
         <form class="add" onsubmit={addScene}>
@@ -236,15 +237,15 @@
           <h3>Kept by you</h3>
           {#each draft.kept as path (path)}
             <div class="li">
-              <span class="dot" aria-hidden="true">✓</span>
+              <span class="dot"><Icon name="check" /></span>
               <span class="nm mono" title={path}>{path}</span>
-              <button type="button" class="x" aria-label="Stop keeping {path}" onclick={() => edit(withoutKept(draft!, path))}>×</button>
+              <button type="button" class="x" aria-label="Stop keeping {path}" onclick={() => edit(withoutKept(draft!, path))}><Icon name="close" /></button>
             </div>
           {/each}
         {/if}
         <h3>Always kept</h3>
         <div class="li">
-          <span class="dot" aria-hidden="true">✓</span>
+          <span class="dot"><Icon name="check" /></span>
           <span class="nm" title="Code, DLLs, Resources, Editor, StreamingAssets, and everything outside Assets/">Code, DLLs, Resources, Editor, StreamingAssets, outside Assets/</span>
           <span class="sz">{formatBytes(plan.always.bytes)}</span>
         </div>
@@ -260,7 +261,7 @@
             {@const files = folderFiles.get(f.folder) ?? []}
             <div class="li">
               <button type="button" class="caret" aria-label="{open.has(f.folder) ? 'Collapse' : 'Expand'} {f.folder}" aria-expanded={open.has(f.folder)} onclick={() => toggle(f.folder)}>
-                {open.has(f.folder) ? "▾" : "▸"}
+                <Icon name={open.has(f.folder) ? "folderOpen" : "folder"} />
               </button>
               <span class="nm" title={f.folder}>{f.folder}</span>
               <span class="sz" title="Not used, of every LFS file in the folder">{formatBytes(f.skipped.bytes)} of {formatBytes(f.total.bytes)}</span>

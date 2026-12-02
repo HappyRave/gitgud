@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · Glyph icons → vector icons</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 20px; margin: 36px 0 6px; border-bottom: 2px solid var(--line); padding-bottom: 6px; }
+p { margin: 0; max-width: 86ch; }
+code { font: 12.5px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.brief { display: grid; gap: 7px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+
+/* app tokens */
+.app { --a-bg: #14181f; --a-panel: #1a1f28; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-hover: #20262f;
+  --a-ok: #2fd3a0; --a-warn: #f0c040; --a-bad: #ff9d80; --a-acc: #56b4e9;
+  background: var(--a-bg); color: var(--a-fg); border: 1px solid var(--a-line); border-radius: 6px; }
+.app.light { --a-bg: #f7f8fa; --a-panel: #ffffff; --a-line: #e3e6ec; --a-fg: #1b2330; --a-muted: #687386; --a-hover: #f0f2f6;
+  --a-ok: #009e73; --a-warn: #b07800; --a-bad: #a32f17; --a-acc: #0072b2; }
+svg.i { display: inline-block; vertical-align: -1.5px; flex: none; }
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+#groups th:nth-child(1) { width: 120px; } #groups th:nth-child(2) { width: 80px; } #groups th:nth-child(3), #groups th:nth-child(4) { width: 226px; } #groups th:nth-child(5) { width: 70px; }
+th { text-align: left; font: 600 11.5px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13px; }
+td.nm { font: 600 12.5px var(--mono); white-space: nowrap; }
+td.old { font: 13px var(--mono); white-space: nowrap; color: var(--muted); }
+td.ctx { width: 210px; }
+td.ctx .app { display: flex; gap: 10px; align-items: center; padding: 5px 9px; font: 12px var(--body); white-space: nowrap; }
+td.ctx .m { color: var(--a-muted); display: inline-flex; gap: 5px; align-items: center; }
+td.big svg { width: 44px; height: 44px; }
+td.use { color: var(--muted); font-size: 12px; }
+
+/* in-context mocks */
+.ctxgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mock { padding: 8px 10px; display: grid; gap: 8px; font: 12.5px var(--body); }
+.mock .lbl { font: 600 10.5px var(--mono); color: var(--a-muted); text-transform: uppercase; letter-spacing: .06em; }
+.tb { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pill { display: inline-flex; gap: 5px; align-items: center; padding: 3px 9px; border: 1px solid var(--a-line); border-radius: 999px; background: var(--a-panel); color: var(--a-fg); font-size: 12px; }
+.pill .ab { font: 10.5px var(--mono); color: var(--a-muted); }
+.side { display: grid; gap: 1px; font-size: 12.5px; }
+.side > div { display: flex; gap: 7px; align-items: center; padding: 2px 6px; border-radius: 4px; }
+.side .ic { width: 13px; display: inline-flex; justify-content: center; color: var(--a-muted); }
+.side .r { margin-left: auto; font: 10.5px var(--mono); color: var(--a-muted); }
+.side .on { background: var(--a-hover); }
+.ok { color: var(--a-ok); } .warn { color: var(--a-warn); } .bad { color: var(--a-bad); }
+.line { display: flex; gap: 6px; align-items: center; }
+.media { display: flex; gap: 4px; align-items: center; }
+.tbtn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; border: 1px solid var(--a-line); border-radius: 4px; color: var(--a-fg); }
+.kept td { color: var(--muted); }
+</style>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · icons · 2026-12-02</div>
+  <h1>Glyph icons → vector icons</h1>
+  <div class="brief">
+    <p><b>Ask (Max, 2026-12-02):</b> every icon that is a font glyph becomes crisp vector graphics.</p>
+    <p><b>Found:</b> 37 glyph icons in ~40 components (sweep of every <code>.svelte</code> / <code>.ts</code> under <code>src/</code> for symbol characters, plus the ASCII <code>+</code> buttons and one CSS <code>content: "✓"</code>).</p>
+    <p><b>The set</b> <span class="tag t-prop">proposal</span>: one family on an <b>11 px grid</b> (centre at 5.5, so 1 px lines sit on whole pixels and symmetric shapes stay centred), <b>1 px strokes</b> for line icons, <b>solid fills</b> where the old glyph was solid (play, star, tag, warning, sparkle) — the same mix as the settings gear (B, 12 px, solid). Colour is <code>currentColor</code>, so every place keeps its muted / ok / bad tint. Crisp at 100 % display scaling; at 125 / 150 % they're vector, so they stay clean but no shape can stay on whole pixels there.</p>
+    <p><b>How it lands</b> <span class="tag t-prop">proposal</span>: <code>$lib/icons.ts</code> (name → SVG body) and <code>Icon.svelte</code> (<code>&lt;Icon name="close" /&gt;</code>, size 11, <code>aria-hidden</code>); the graph's CSS check uses the same path as a <code>mask-image</code>. Buttons keep their <code>aria-label</code>s, so tests that find them by name don't change.</p>
+  </div>
+
+  <h2>In context — before / after</h2>
+  <div class="ctxgrid" id="ctx"></div>
+
+  <h2>Branch folders (“feature/”)</h2>
+  <p style="color:var(--muted);font-size:13px;margin-bottom:8px">Max, 2026-12-02: the down chevron doesn't fit. Three variants, each in a sidebar with one folder open and one closed. Whichever wins also goes to the other folder trees (Library folders, Compare tree, LFS downloads); remotes keep the chevron, since they aren't folders.</p>
+  <div class="ctxgrid" id="folders"></div>
+
+  <h2>Key hints and counts — before / after</h2>
+  <p style="color:var(--muted);font-size:13px;margin-bottom:8px">Max, 2026-12-02: glyphs inside text (“Ctrl+↵”) get drawn too. Same 11 px family, sitting on the text's baseline; the text around them stays text.</p>
+  <div class="ctxgrid" id="keys"></div>
+
+  <h2>Every icon</h2>
+  <p style="color:var(--muted);font-size:13px">Old glyph as the app draws it · new at real size in dark and light (muted, then full colour) · 4× · where it's used.</p>
+  <div id="groups"></div>
+
+  <h2>Kept as text <span class="tag t-pick">Claude's pick</span></h2>
+  <p style="color:var(--muted);font-size:13px;margin-bottom:8px">Punctuation and values, not icons. Say if any should move up.</p>
+  <table class="kept"><thead><tr><th>Glyph</th><th>Where</th><th>Why text</th></tr></thead><tbody>
+    <tr><td class="old">→ ·  … —</td><td>prose: "yours → merged", separators</td><td>Punctuation.</td></tr>
+    <tr><td class="old">∅ Δ ± − ~ +</td><td>empty value in Unity diffs, "max Δ", diff signs, change marks in 3D lists</td><td>Values and signs in monospace columns.</td></tr>
+    <tr><td class="old">⋯ 12 unchanged lines</td><td>TextMerge fold</td><td>Part of the label.</td></tr>
+    <tr><td class="old">?</td><td>tab strip shortcut-sheet button</td><td>It is the key that opens the sheet, like Ctrl+K beside it.</td></tr>
+  </tbody></table>
+</div>
+
+<script>
+const S = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
+const F = 'fill="currentColor"';
+const mirror = 'transform="matrix(-1 0 0 1 11 0)"';
+const star = "M5.50 0.70L6.79 4.12L10.45 4.29L7.59 6.58L8.56 10.11L5.50 8.10L2.44 10.11L3.41 6.58L0.55 4.29L4.21 4.12Z";
+const arcCw = `<path ${S} d="M9.5 5.5A4 4 0 1 1 8.33 2.67"/><path ${S} d="M8.6 0.8V2.9H6.5"/>`;
+const tagPath = "M1.5 1.5H5.5L10 6L6 10L1.5 5.5Z";
+const gear = '<path fill-rule="evenodd" d="M2.1 6a3.9 3.9 0 1 0 7.8 0a3.9 3.9 0 1 0 -7.8 0Z M4.4 6a1.6 1.6 0 1 1 3.2 0a1.6 1.6 0 1 1 -3.2 0Z"/>'
+  + [0,45,90,135,180,225,270,315].map(r => `<rect x="5" y="0.6" width="2" height="2.6" transform="rotate(${r} 6 6)"/>`).join("");
+
+const I = {
+  close: `<path ${S} d="M2.5 2.5L8.5 8.5M8.5 2.5L2.5 8.5"/>`,
+  add: `<path ${S} d="M5.5 1.5V9.5M1.5 5.5H9.5"/>`,
+  remove: `<path ${S} d="M1.5 5.5H9.5"/>`,
+  caret: `<path ${F} d="M2 4H9L5.5 7.5Z"/>`,
+  chevronRight: `<path ${S} d="M4 2L7.5 5.5L4 9"/>`,
+  chevronDown: `<path ${S} d="M2 4L5.5 7.5L9 4"/>`,
+  check: `<path ${S} d="M1.5 6L4.2 8.7L9.5 2.8"/>`,
+  warning: `<path ${F} fill-rule="evenodd" d="M5.5 0.8L10.6 10H0.4Z M5 4H6V7H5Z M5 8H6V9H5Z"/>`,
+  search: `<circle ${S} cx="4.5" cy="4.5" r="3"/><path ${S} d="M6.8 6.8L9.5 9.5"/>`,
+  external: `<path ${S} d="M4 2.5H8.5V7M8.5 2.5L2.5 8.5"/>`,
+  swap: `<path ${S} d="M1.5 3.5H9.5M7.5 1.5L9.5 3.5L7.5 5.5M9.5 7.5H1.5M3.5 5.5L1.5 7.5L3.5 9.5"/>`,
+  merge: `<path ${S} d="M2.5 1.5V3.5L5.5 6.5V9.5M8.5 1.5V3.5L5.5 6.5"/>`,
+  commit: `<circle ${S} cx="5.5" cy="5.5" r="2"/><path ${S} d="M0.5 5.5H3.5M7.5 5.5H10.5"/>`,
+  rebase: `<g ${mirror}>${arcCw}</g>`,
+  refresh: arcCw,
+  undo: `<path ${S} d="M2.5 4.5H7A2.5 2.5 0 0 1 7 9.5H4M4.5 2.5L2.5 4.5L4.5 6.5"/>`,
+  redo: `<g ${mirror}><path ${S} d="M2.5 4.5H7A2.5 2.5 0 0 1 7 9.5H4M4.5 2.5L2.5 4.5L4.5 6.5"/></g>`,
+  pull: `<path ${S} d="M5.5 1.5V7.5M3 5L5.5 7.5L8 5M1.5 9.5H9.5"/>`,
+  push: `<path ${S} d="M5.5 7.5V1.5M3 4L5.5 1.5L8 4M1.5 9.5H9.5"/>`,
+  branch: `<path ${S} d="M3.5 1V10"/><circle ${S} cx="8" cy="3" r="1.5"/><path ${S} d="M8 4.5C8 7 3.5 6.5 3.5 9"/>`,
+  repo: `<path ${S} d="M2.5 8.5V2.5A1 1 0 0 1 3.5 1.5H9.5V7.5H3.5A1 1 0 0 0 3.5 9.5H9.5M5 4H7.5"/>`,
+  openTab: `<path ${S} d="M1.5 5.5H7.5M5 3L7.5 5.5L5 8M9.5 1.5V9.5"/>`,
+  star: `<path ${F} d="${star}"/>`,
+  starOutline: `<path ${S} d="${star}"/>`,
+  list: `<path ${S} d="M1.5 2.5H9.5M1.5 5.5H9.5M1.5 8.5H9.5"/>`,
+  clock: `<circle ${S} cx="5.5" cy="5.5" r="4"/><path ${S} d="M5.5 3V5.5H7.5"/>`,
+  dot: `<circle ${F} cx="5.5" cy="5.5" r="2.5"/>`,
+  sparkle: `<path ${F} d="M5.5 0.5C6 4 7 5 10.5 5.5C7 6 6 7 5.5 10.5C5 7 4 6 0.5 5.5C4 5 5 4 5.5 0.5Z"/>`,
+  more: `<circle ${F} cx="2" cy="5.5" r="1"/><circle ${F} cx="5.5" cy="5.5" r="1"/><circle ${F} cx="9" cy="5.5" r="1"/>`,
+  grip: `<g ${F}><rect x="3" y="1" width="2" height="2"/><rect x="6" y="1" width="2" height="2"/><rect x="3" y="4.5" width="2" height="2"/><rect x="6" y="4.5" width="2" height="2"/><rect x="3" y="8" width="2" height="2"/><rect x="6" y="8" width="2" height="2"/></g>`,
+  edit: `<path ${S} d="M1.5 9.5L2 7L7.5 1.5L9.5 3.5L4 9Z M6.5 2.5L8.5 4.5"/>`,
+  worktree: `<path ${S} d="M1.5 3.5H7.5V9.5H1.5Z M3.5 3.5V1.5H9.5V7.5H7.5"/>`,
+  folder: `<path ${S} d="M1.5 2.5H4.5L5.5 3.5H9.5V9.5H1.5Z"/>`,
+  folderOpen: `<path ${S} d="M1.5 9.5V2.5H4.5L5.5 3.5H8.5V5.5 M1.5 9.5L3 5.5H10.5L8.5 9.5Z"/>`,
+  folderSlash: `<path ${S} d="M1.5 2.5H4.5L5.5 3.5H9.5V9.5H1.5Z M4.5 8L6.5 5"/>`,
+  folderOpenSlash: `<path ${S} d="M1.5 9.5V2.5H4.5L5.5 3.5H8.5V5.5 M1.5 9.5L3 5.5H10.5L8.5 9.5Z"/>`,
+  chevronRightSm: `<path ${S} d="M4.5 3L7 5.5L4.5 8"/>`,
+  chevronDownSm: `<path ${S} d="M3 4.5L5.5 7L8 4.5"/>`,
+  kEnter: `<path ${S} d="M8.5 2V6H2.5M4.5 4L2.5 6L4.5 8"/>`,
+  kBackspace: `<path ${S} d="M3.5 2.5H9.5V8.5H3.5L0.5 5.5Z M5 4L7.5 7M7.5 4L5 7"/>`,
+  kUp: `<path ${S} d="M5.5 9V2.5M2.5 5.5L5.5 2.5L8.5 5.5"/>`,
+  kDown: `<path ${S} d="M5.5 2V8.5M2.5 5.5L5.5 8.5L8.5 5.5"/>`,
+  kLeft: `<path ${S} d="M9 5.5H2.5M5.5 2.5L2.5 5.5L5.5 8.5"/>`,
+  kRight: `<path ${S} d="M2 5.5H8.5M5.5 2.5L8.5 5.5L5.5 8.5"/>`,
+  kUpDown: `<path ${S} d="M3.5 9V2M1.5 4L3.5 2L5.5 4M7.5 2V9M5.5 7L7.5 9L9.5 7"/>`,
+  stackChild: `<path ${S} d="M3.5 0.5V10.5M3.5 5.5H8.5"/>`,
+  tag: `<path ${F} fill-rule="evenodd" d="${tagPath} M3.5 3.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z"/>`,
+  tagOutline: `<path ${S} d="${tagPath}"/><circle ${F} cx="3.6" cy="3.6" r="0.9"/>`,
+  stash: `<path ${S} d="M1.5 1.5H9.5V3.5H1.5Z M2.5 3.5V9.5H8.5V3.5 M4.5 5.5H6.5"/>`,
+  cloud: `<path ${S} d="M3 8.5H8.5A2 2 0 0 0 8.7 4.5A3 3 0 0 0 3 4A2.25 2.25 0 0 0 3 8.5Z"/>`,
+  play: `<path ${F} d="M3 1.5V9.5L9.5 5.5Z"/>`,
+  pause: `<g ${F}><rect x="2.5" y="1.5" width="2" height="8"/><rect x="6.5" y="1.5" width="2" height="8"/></g>`,
+  stepBack: `<path ${F} d="M9.5 2V9L4 5.5Z"/><rect ${F} x="1.5" y="2" width="1.5" height="7"/>`,
+  stepForward: `<g ${mirror}><path ${F} d="M9.5 2V9L4 5.5Z"/><rect ${F} x="1.5" y="2" width="1.5" height="7"/></g>`,
+  volume: `<path ${F} d="M0.5 4H2.5L5.5 1.5V9.5L2.5 7H0.5Z"/><path ${S} d="M7.5 3.8A2.5 2.5 0 0 1 7.5 7.2M8.8 2.2A4.6 4.6 0 0 1 8.8 8.8"/>`,
+  mute: `<path ${F} d="M0.5 4H2.5L5.5 1.5V9.5L2.5 7H0.5Z"/><path ${S} d="M7.5 4L10 6.5M10 4L7.5 6.5"/>`,
+  swipe: `<path ${S} d="M1 5.5H10M3 3.5L1 5.5L3 7.5M8 3.5L10 5.5L8 7.5"/>`,
+};
+
+const svg = (name, px = 11) => name === "gear"
+  ? `<svg class="i" width="${px * 12 / 11}" height="${px * 12 / 11}" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">${gear}</svg>`
+  : `<svg class="i" width="${px}" height="${px}" viewBox="0 0 11 11" aria-hidden="true">${I[name]}</svg>`;
+
+const groups = [
+  ["Window & general", [
+    ["close", "✕ ✗", "Close / dismiss / clear (TabBar tab, ErrorBanner, Settings, ShortcutSheet, FindBar, LibraryView search, PlanEditor, OpLog / Revision / Proposal / FileHistory “✕ Close”, Sidebar unlock) and failed results (GitSettings, SshSection ✗)"],
+    ["add", "+", "New tab (TabBar), new branch / tag (Sidebar), zoom in (ImageDiff)"],
+    ["remove", "−", "Zoom out (ImageDiff)"],
+    ["caret", "▾", "Dropdowns: repo / branch pickers (RepoToolbar), RefPicker, TabBar overflow “+3 ▾”"],
+    ["chevronRight", "▸", "Collapsed rows that aren't folders: Sidebar remotes"],
+    ["chevronDown", "▾", "Expanded remotes (Sidebar)"],
+    ["folder", "▸", "Collapsed folders: branch folders (Sidebar), Library folders, CompareView tree, LfsDownloads tree — see “Branch folders” above"],
+    ["folderOpen", "▾", "Expanded folders (same places)"],
+    ["search", "⌕", "FindBar, Library search, QuickSwitch, ShortcutSheet filter, History “Find”"],
+    ["external", "↗", "Open Pull Request (PushDialog, PlanDone, Sidebar menu, stack “PR”), SSH host page link"],
+    ["more", "⋯", "Commit box options (CommitBox)"],
+    ["grip", "⋮⋮", "Drag handle on history-plan rows (PlanEditor)"],
+    ["gear", "⚙ (done)", "Settings (TabBar) — already B, shown for weight"],
+  ]],
+  ["Status", [
+    ["check", "✓", "Ok lines (“✓ No conflicts expected” in Merge / Rebase / CherryPick / Push dialogs, PlanDone, PlanEditor, UnityMergeTable, ConflictView, AppStats “Freed”, GitSettings, SshSection, Unity setup), resolved conflicts (ConflictList, MergeSummary), current branch (Sidebar, Graph label CSS), LFS dialog dots"],
+    ["warning", "⚠", "Warnings: detached HEAD (RepoToolbar), missing repo (LibraryRow / LibrarySidebar filter), predicted conflict (PlanEditor), risk flags (ProposalView, Sidebar inbox count), post-merge check"],
+    ["dot", "●", "Uncommitted filter (LibrarySidebar), upstream line (StatusStrip)"],
+    ["cloud", "☁", "Not downloaded (LfsDownloadsDialog)"],
+  ]],
+  ["Git", [
+    ["pull", "⇣", "Pull (RepoToolbar)"],
+    ["push", "⇡", "Push (RepoToolbar)"],
+    ["undo", "↶", "Undo (RepoToolbar, LibraryView), Op log (Sidebar)"],
+    ["redo", "↷", "Redo (RepoToolbar)"],
+    ["branch", "⎇", "Branch picker / new branch (RepoToolbar)"],
+    ["repo", "▣", "Repo picker (RepoToolbar), closed repos in QuickSwitch"],
+    ["openTab", "⇥", "Already open in a tab (LibraryRow, QuickSwitch)"],
+    ["merge", "⇄", "Merge in progress (MergeBanner)"],
+    ["commit", "⇄", "Cherry-pick / revert in progress (SequencerBanner) — was the same ⇄ as merge"],
+    ["rebase", "⟲", "Rebase in progress (RebaseBanner)"],
+    ["refresh", "↻", "Needs restack (Sidebar stacks), refresh button (Sidebar)"],
+    ["stackChild", "├", "Stack level (Sidebar)"],
+    ["swap", "⇄", "Swap A and B (CompareView)"],
+    ["edit", "✎", "Working copy (Sidebar), “Planning a history edit” (RepoView)"],
+    ["worktree", "⌥", "Linked worktrees (Sidebar) — two overlapping copies, so it doesn't clash with the folder icon"],
+    ["tag", "◆", "Annotated tag (Sidebar)"],
+    ["tagOutline", "◇", "Lightweight tag (Sidebar)"],
+    ["stash", "⊡", "Stash rows (Sidebar)"],
+    ["sparkle", "✦", "AI “Draft” (CommitBox), agent proposals (Sidebar inbox)"],
+  ]],
+  ["Library", [
+    ["list", "▤", "All repositories (LibrarySidebar)"],
+    ["clock", "◷", "Recent (LibrarySidebar)"],
+    ["star", "★", "Pinned (LibrarySidebar, LibraryRow)"],
+    ["starOutline", "☆", "Not pinned (LibraryRow)"],
+  ]],
+  ["Keys & counts (were kept as text)", [
+    ["kEnter", "↵", "Enter in key hints: dialog buttons “Merge ↵”, “Ctrl+↵”, CommandPalette “↵ run”, QuickSwitch “↵ open”"],
+    ["kBackspace", "⌫", "Backspace / Delete in key hints (WorkingCopy keys line, hunk “Discard” key, ShortcutSheet)"],
+    ["kUp", "↑", "Ahead count “↑1” (toolbar Push, Sidebar branches, Library rows), Alt+↑ in hints"],
+    ["kDown", "↓", "Behind count “↓2” (toolbar Pull, Sidebar branches, Library rows), Alt+↓ in hints"],
+    ["kUpDown", "↑↓", "“↑↓ files”, “Alt+↑↓” in key hints (WorkingCopy, PlanEditor, FindBar, DiffView, ConflictList)"],
+    ["kLeft", "←", "Key hints in TextMerge (pick a side)"],
+    ["kRight", "→", "Key hints in TextMerge"],
+  ]],
+  ["Media viewers", [
+    ["play", "▶", "Play (Audio, Video, 3D animation)"],
+    ["pause", "❚❚", "Pause (same)"],
+    ["stepBack", "◀|", "Previous frame (VideoViewer)"],
+    ["stepForward", "|▶", "Next frame (VideoViewer)"],
+    ["volume", "🔊", "Sound on (VideoViewer) — an emoji today, drawn in colour by Windows"],
+    ["mute", "🔇", "Muted (VideoViewer)"],
+    ["swipe", "⇔", "Swipe handle (3D, PDF, Sprite, Video)"],
+  ]],
+];
+
+const ctxCell = (name, cls) => `<div class="app ${cls}"><span class="m">${svg(name)}</span>${svg(name)}<span class="m">${svg(name)} Label</span></div>`;
+document.getElementById("groups").innerHTML = groups.map(([title, rows]) => `
+  <h3 style="margin:22px 0 4px;font-size:14px">${title}</h3>
+  <table><thead><tr><th>Name</th><th>Old</th><th>New · dark</th><th>New · light</th><th>4×</th><th>Used for</th></tr></thead><tbody>
+  ${rows.map(([n, old, use]) => `<tr><td class="nm">${n}</td><td class="old">${old}</td>
+    <td class="ctx">${ctxCell(n, "")}</td><td class="ctx">${ctxCell(n, "light")}</td>
+    <td class="big">${svg(n, 44)}</td><td class="use">${use}</td></tr>`).join("")}
+  </tbody></table>`).join("");
+
+const mock = (cls, newer) => {
+  const g = (name, old) => newer ? svg(name) : `<span>${old}</span>`;
+  return `<div class="app ${cls} mock">
+    <div class="lbl">${newer ? "New" : "Old"} · ${cls || "dark"}</div>
+    <div class="tb">
+      <span class="pill">${g("repo", "▣")} gitgud ${g("caret", "▾")}</span>
+      <span class="pill">${g("branch", "⎇")} main ${g("caret", "▾")}</span>
+      <span class="pill">${g("pull", "⇣")} Pull <span class="ab">${g("kDown", "↓")}2</span></span>
+      <span class="pill">${g("push", "⇡")} Push <span class="ab">${g("kUp", "↑")}1</span></span>
+      <span class="pill">${g("undo", "↶")} Undo: commit</span>
+      <span class="pill">${g("redo", "↷")}</span>
+    </div>
+    <div class="side">
+      <div class="on"><span class="ic">${g("edit", "✎")}</span>Working copy<span class="r">Ctrl+1</span></div>
+      <div><span class="ic">${g("undo", "↶")}</span>Op log<span class="r">Ctrl+3</span></div>
+      <div><span class="ic">${g("folderOpen", "▾")}</span>feature/</div>
+      <div><span class="ic ok">${g("check", "✓")}</span>main<span class="r">${g("kUp", "↑")}1 ${g("kDown", "↓")}2</span></div>
+      <div><span class="ic">${g("tag", "◆")}</span>v0.5.2</div>
+      <div><span class="ic">${g("stash", "⊡")}</span>WIP on main</div>
+      <div><span class="ic">${g("sparkle", "✦")}</span>Proposal: fix lanes<span class="r warn">${newer ? `<span class="line">${svg("warning")}2</span>` : "⚠2"}</span></div>
+    </div>
+    <div class="line ok">${g("check", "✓")} No conflicts expected: the merge commits right away.</div>
+    <div class="line bad">${g("warning", "⚠")} Detached HEAD at 3b93f94</div>
+    <div class="media">
+      <span class="tbtn">${g("play", "▶")}</span><span class="tbtn">${g("stepBack", "◀|")}</span><span class="tbtn">${g("stepForward", "|▶")}</span><span class="tbtn">${g("volume", "🔊")}</span>
+      <span class="tbtn">${g("search", "⌕")}</span><span class="tbtn">${g("close", "✕")}</span><span class="tbtn">${g("add", "+")}</span><span class="tbtn">${g("gear", "⚙")}</span>
+    </div>
+  </div>`;
+};
+const folderVariants = [
+  ["F1 · Folder, open / closed", true, (open) => svg(open ? "folderOpen" : "folder"), "Reads as a folder in every file tree; the open lid says expanded."],
+  ["F2 · Small chevron + folder", false, (open) => `${svg(open ? "chevronDownSm" : "chevronRightSm")}${svg("folder")}`, "Keeps a twisty for the state, folder for the kind. Wider: indents by one more icon."],
+  ["F3 · Slash folder", false, (open) => svg(open ? "folderOpenSlash" : "folderSlash"), "Quirky: the closed folder carries a “/”, a nod to the branch prefix. Open state as F1."],
+];
+const sideRows = (render) => `
+  <div><span class="ic">${render(true)}</span>feature/</div>
+  <div style="padding-left:20px"><span class="ic"></span>lanes-v2<span class="r">${svg("kUp")}1</span></div>
+  <div style="padding-left:20px"><span class="ic"></span>op-log<span class="r"></span></div>
+  <div><span class="ic">${render(false)}</span>fix/</div>
+  <div><span class="ic ok">${svg("check")}</span>main<span class="r">${svg("kUp")}1 ${svg("kDown")}2</span></div>`;
+document.getElementById("folders").innerHTML = folderVariants.map(([name, pick, render, idea]) =>
+  ["", "light"].map(cls => `<div class="app ${cls} mock"><div class="lbl">${name} · ${cls || "dark"} ${pick ? '<span class="tag t-pick">Claude\'s pick</span>' : ""}</div>
+    <div class="side">${sideRows(render)}</div><div style="color:var(--a-muted);font-size:12px">${idea}</div></div>`).join("")).join("");
+
+const keyMock = (cls, newer) => {
+  const k = (name, old) => newer ? svg(name) : old;
+  return `<div class="app ${cls} mock"><div class="lbl">${newer ? "New" : "Old"} · ${cls || "dark"}</div>
+    <div class="tb">
+      <span class="pill">Merge <span class="ab">${k("kEnter", "↵")}</span></span>
+      <span class="pill">Commit merge <span class="ab">Ctrl+${k("kEnter", "↵")}</span></span>
+      <span class="pill">${svg("pull")} Pull <span class="ab">${k("kDown", "↓")}2</span></span>
+      <span class="pill">${svg("push")} Push <span class="ab">${k("kUp", "↑")}1</span></span>
+    </div>
+    <div style="font:10.5px var(--mono);color:var(--a-muted)" class="line">${k("kUpDown", "↑↓")} files · Space stage / unstage · A stage all · Shift+${k("kBackspace", "⌫")} discard · C message</div>
+    <div style="font:10.5px var(--mono);color:var(--a-muted)" class="line">${k("kEnter", "↵")} run · Esc &nbsp;&nbsp; Alt+${k("kUpDown", "↑↓")} move · ${k("kLeft", "←")} yours · ${k("kRight", "→")} theirs</div>
+  </div>`;
+};
+document.getElementById("keys").innerHTML = keyMock("", false) + keyMock("", true) + keyMock("light", false) + keyMock("light", true);
+
+document.getElementById("ctx").innerHTML =mock("", false) + mock("", true) + mock("light", false) + mock("light", true);
+</script>
+</body>
+</html>

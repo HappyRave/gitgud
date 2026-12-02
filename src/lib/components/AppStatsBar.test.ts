@@ -51,7 +51,7 @@ describe("AppStatsBar", () => {
     expect(within(pop).getByText(/Not touched: LFS objects/)).toBeInTheDocument();
 
     await fireEvent.click(within(pop).getByRole("button", { name: "Clear 826 MB" }));
-    expect(await within(pop).findByText("✓ Freed 826 MB")).toBeInTheDocument();
+    expect(await within(pop).findByText("Freed 826 MB")).toBeInTheDocument();
     expect(calls.filter((c) => c.cmd === "clear_repo_caches").map((c) => c.args)).toEqual([{ root: "C:/boat" }]);
     expect(clear).toHaveBeenCalledOnce();
     expect(within(pop).getByRole("button", { name: "Clear" })).toBeDisabled();
@@ -80,7 +80,7 @@ describe("AppStatsBar", () => {
     expect(within(pop).queryByText("a")).not.toBeInTheDocument();
 
     await fireEvent.click(within(pop).getByRole("button", { name: "Clear g" }));
-    expect(await within(pop).findByText("✓ Freed 700 MB")).toBeInTheDocument();
+    expect(await within(pop).findByText("Freed 700 MB")).toBeInTheDocument();
     expect(calls.filter((c) => c.cmd === "clear_repo_caches").map((c) => c.args)).toEqual([{ root: "C:/g" }]);
     expect(within(pop).getByRole("button", { name: /Clear all 2\.1 GB/ })).toBeEnabled();
   });

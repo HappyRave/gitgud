@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { validRefName } from "$lib/refName";
   import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     mode,
@@ -65,7 +66,7 @@
   {/if}
   {#snippet actions()}
     <button type="submit" class="pri" disabled={!valid || busy}>
-      {mode === "rename" ? "Rename" : mode === "checkoutRemote" ? "Check out" : "Create branch"} <span class="k">↵</span>
+      {mode === "rename" ? "Rename" : mode === "checkoutRemote" ? "Check out" : "Create branch"} <span class="k"><Icon name="kEnter" /></span>
     </button>
   {/snippet}
 </Dialog>

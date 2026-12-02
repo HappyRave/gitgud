@@ -1,5 +1,6 @@
 <script lang="ts">
   import { explainError, type FixId } from "$lib/errors";
+  import Icon from "./Icon.svelte";
 
   let {
     message,
@@ -38,7 +39,7 @@
     {/if}
   </div>
   {#if ondismiss}
-    <button type="button" class="bare x" aria-label="Dismiss" title="Dismiss" onclick={ondismiss}>✕</button>
+    <button type="button" class="bare x" aria-label="Dismiss" title="Dismiss" onclick={ondismiss}><Icon name="close" /></button>
   {/if}
 </div>
 

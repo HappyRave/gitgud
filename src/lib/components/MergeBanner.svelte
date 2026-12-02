@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
+
   let {
     theirs,
     branch,
@@ -24,7 +26,7 @@
 </script>
 
 <div class="banner" class:done role="region" aria-label="Merge in progress">
-  <span class="ic">⇄</span>
+  <span class="ic"><Icon name="merge" /></span>
   <span class="what">
     Merging <b>{theirs ?? "another branch"}</b> into <b>{branch}</b>
     ·

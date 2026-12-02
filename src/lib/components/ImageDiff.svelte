@@ -15,6 +15,7 @@
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatSize } from "$lib/merge/resolve";
   import { SideFetches } from "$lib/lfsFetch.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     before,
@@ -332,9 +333,9 @@
       </div>
 
       <div class="seg" role="group" aria-label="Zoom">
-        <button type="button" class="bare tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}>−</button>
+        <button type="button" class="bare tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}><Icon name="remove" /></button>
         <button type="button" class="bare tbtn" aria-label="Toggle fit zoom" onclick={toggleFitZoom}>{zoomLabel}</button>
-        <button type="button" class="bare tbtn" aria-label="Zoom in" onclick={() => stepZoom(1)}>+</button>
+        <button type="button" class="bare tbtn" aria-label="Zoom in" onclick={() => stepZoom(1)}><Icon name="add" /></button>
       </div>
 
       <button

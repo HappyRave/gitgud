@@ -17,6 +17,7 @@
     type LibrarySnapshot,
   } from "$lib/api";
   import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import LibraryRow from "$lib/components/LibraryRow.svelte";
   import LibrarySidebar, { type DragItem, type FolderDraft } from "$lib/components/LibrarySidebar.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
@@ -243,7 +244,7 @@
     <section class="main" aria-label="Repositories">
       <header class="top">
         <div class="search">
-          <span aria-hidden="true">⌕</span>
+          <Icon name="search" />
           <input
             bind:this={filterInput}
             type="text"
@@ -252,7 +253,7 @@
             placeholder="Filter {library.repos.length} repos · name, path, branch, host · or start typing"
           />
           {#if query}
-            <button type="button" class="bare ab" onclick={() => (query = "")}>✕</button>
+            <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
           {:else if grouped.flat.length > 0}
             <span class="ab">Enter opens in a tab</span>
           {/if}
@@ -263,10 +264,10 @@
           title="Fetch all currently shown repositories"
           onclick={() => onfetchvisible(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
         >
-          ↓ Fetch visible
+          <Icon name="kDown" /> Fetch visible
         </button>
         <button type="button" aria-label="Open repository…" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
-          + Add repo
+          <Icon name="add" /> Add repo
         </button>
         <button type="button" onclick={onscan}>Scan a folder…</button>
         <button type="button" onclick={onclone}>Clone…</button>
@@ -277,7 +278,7 @@
           aria-label={library.undoAction ? `Undo ${library.undoAction}` : "Undo library change"}
           onclick={() => mutate(libraryUndo)}
         >
-          ↶
+          <Icon name="undo" />
         </button>
       </header>
 
@@ -287,7 +288,7 @@
         <span>Location</span>
         <span>Branch</span>
         <span>Changes</span>
-        <span>↑↓</span>
+        <span><Icon name="kUpDown" /></span>
         <span>Locks</span>
         <span>Active</span>
         <span></span>
@@ -339,7 +340,7 @@
   <footer class="strip">
     {#if cloneTask.running}
       <span class="task" aria-label="Clone progress">
-        ↓
+        <Icon name="kDown" />
         <LoadingBar
           label={taskText(`Cloning ${repoName(cloneTask.running.dest)}`, cloneTask.progress)}
           value={taskFraction(cloneTask.progress)}

@@ -2,6 +2,8 @@
   export interface MenuItem {
     label: string;
     hint?: string;
+    /** Opens a page in the browser: drawn with the external-link icon. */
+    external?: boolean;
     disabled?: boolean;
     run: () => void;
   }
@@ -9,6 +11,8 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
+  import Icon from "./Icon.svelte";
+  import GlyphText from "./GlyphText.svelte";
 
   let {
     x,
@@ -83,8 +87,8 @@
         item.run();
       }}
     >
-      {item.label}
-      {#if item.hint}<span class="k">{item.hint}</span>{/if}
+      {item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}
+      {#if item.hint}<span class="k"><GlyphText text={item.hint} /></span>{/if}
     </button>
   {/each}
 </div>
