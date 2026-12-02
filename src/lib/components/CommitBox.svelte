@@ -109,6 +109,7 @@
       event.preventDefault();
       submit();
     } else if (event.key === "Escape") {
+      showOptions = false;
       box?.blur();
     }
   }
@@ -168,20 +169,30 @@
 
 <style>
   form {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    height: var(--commit-h);
     display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
     gap: 6px;
     padding: 8px 10px;
     border-top: 1px solid var(--line);
     background: var(--panel);
   }
+  /* A popover, so opening it moves nothing. */
   .opts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 5px 8px;
-    border-radius: 5px;
-    background: var(--bg);
+    position: absolute;
+    right: 10px;
+    bottom: calc(100% + 4px);
+    z-index: 5;
+    display: grid;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--panel);
     border: 1px solid var(--line);
+    box-shadow: 0 8px 22px color-mix(in srgb, #000 20%, transparent);
     font-size: 11.5px;
   }
   .opts label {
@@ -190,8 +201,10 @@
     gap: 4px;
   }
   textarea {
-    resize: vertical;
-    min-height: 52px;
+    resize: none;
+    min-height: 0;
+    height: 100%;
+    box-sizing: border-box;
   }
   .bt {
     display: flex;

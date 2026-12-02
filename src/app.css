@@ -1,6 +1,9 @@
 :root {
   --row-h: 24px;
   --row-h-sm: 22px;
+  /* The working copy's fixed bottom: status lane, then commit box. */
+  --lane-h: 26px;
+  --commit-h: 106px;
   --bg: #f7f8fa;
   --panel: #ffffff;
   --line: #e3e6ec;

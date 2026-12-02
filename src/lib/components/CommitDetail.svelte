@@ -1,11 +1,13 @@
 <script lang="ts">
   import { commitDetail, commitFileDiff, commitUnityDiff, type CommitDetail } from "$lib/api";
+  import type { MenuItem } from "./ContextMenu.svelte";
   import RevisionDetail from "./RevisionDetail.svelte";
 
   let {
     repoId,
     commit,
     root = null,
+    actions,
     onlaunchfail,
     onhistory,
     onblame,
@@ -15,6 +17,8 @@
     commit: string;
     /** The work tree, for the file rows' Explorer / terminal / editor menu. */
     root?: string | null;
+    /** What can be done with the commit, a row under the diff. */
+    actions?: (detail: CommitDetail) => MenuItem[];
     onlaunchfail?: (message: string) => void;
     onhistory?: (path: string) => void;
     onblame?: (path: string, rev: string) => void;
@@ -22,13 +26,22 @@
   } = $props();
 
   const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
+  let fullBody = $state(false);
+  $effect(() => {
+    void commit;
+    fullBody = false;
+  });
 </script>
 
 {#snippet card(detail: CommitDetail)}
-  <h2>{detail.subject}</h2>
-  {#if detail.body}
-    <p class="body">{detail.body}</p>
-  {/if}
+  <h2 title={detail.subject}>{detail.subject}</h2>
+  <!-- Always two lines tall, so the card is the same height for every commit. -->
+  <div class="body-row">
+    <p class="body" class:clamp={!fullBody} class:none={!detail.body}>{detail.body || "No description"}</p>
+    {#if detail.body.includes("\n") || detail.body.length > 120}
+      <button type="button" class="bare more" onclick={() => (fullBody = !fullBody)}>{fullBody ? "Less" : "More"}</button>
+    {/if}
+  </div>
   <dl>
     <dt>Author</dt>
     <dd>{detail.author.name} &lt;{detail.author.email}&gt; · {date(detail.author.time)}</dd>
@@ -37,6 +50,12 @@
     <dt>Parents</dt>
     <dd class="mono">{detail.parents.map((p) => p.slice(0, 7)).join(", ") || "none (root commit)"}</dd>
   </dl>
+{/snippet}
+
+{#snippet commitActions(detail: CommitDetail)}
+  {#each actions?.(detail) ?? [] as item (item.label)}
+    <button type="button" disabled={item.disabled} title={item.hint} onclick={item.run}>{item.label}</button>
+  {/each}
 {/snippet}
 
 <RevisionDetail
@@ -58,16 +77,47 @@
   {onblame}
   {onclose}
   {card}
+  actions={actions ? commitActions : undefined}
 />
 
 <style>
   h2 {
     font: 600 14px var(--display);
     margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .body-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
   }
   .body {
+    flex: 1;
+    min-width: 0;
     white-space: pre-wrap;
     margin: 0;
+    line-height: 18px;
+    min-height: 36px;
+  }
+  .body.clamp {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    height: 36px;
+  }
+  .body.none {
+    color: var(--muted);
+    font-style: italic;
+  }
+  .more {
+    flex: none;
+    color: var(--l0);
+    font-size: 11px;
+    line-height: 18px;
   }
   dl {
     display: grid;
@@ -79,7 +129,9 @@
   }
   dd {
     margin: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .mono {
     font-family: var(--mono);

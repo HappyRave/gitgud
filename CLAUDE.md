@@ -8,7 +8,7 @@ multi-repo workspace with always-first Library tab (`library.rs`), nested folder
 (date order by default, ancestor (topo) order from the History header's Date | Ancestor toggle, one
 global choice; lanes laid out in Rust, canvas lane column, rows fetched on scroll, WIP row on top);
 a side pane with the working copy (file and hunk stage / unstage, working-copy diffs, commit box with `⋯` options for amend / `--signoff` / `--no-verify`)
-or, when a commit row or stash is selected, its message, files and text diff (`CommitDetail` / `StashDetail`); live refresh on
+or, when a commit row or stash is selected, its message, files and text diff (`CommitDetail` / `StashDetail`); the side pane keeps fixed slots (R13-B: Staged pane, Changes pane, diff, `StatusLane`, commit box; heights only from the splitters, `$lib/inspector.ts`; notices go to the lane, never into the flow; the commit view's lists are as tall as the two panes, its diff takes the rest down to one row of the commit's actions); live refresh on
 outside changes; the op log with Ctrl+Z / Ctrl+Y for every local write; discard of files and hunks,
 undoable through work-tree snapshots; the op-log panel (Ctrl+3, from the R1 state 6 mock:
 Undo / Restore per entry, "Restore these files" for discards); a sidebar from the R1-A mock

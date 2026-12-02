@@ -1,4 +1,5 @@
 import { fireEvent, render as renderComponent, screen, within } from "@testing-library/svelte";
+import type { ComponentProps } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { Entry, Status } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
@@ -10,10 +11,16 @@ const status = (entries: Entry[], head: Status["head"] = { kind: "branch", name:
   entries,
 });
 
+/** Both panes, as the working copy draws them. */
+function both(props: Omit<ComponentProps<typeof StatusList>, "pane">) {
+  renderComponent(StatusList, { ...props, pane: "changes" });
+  renderComponent(StatusList, { ...props, pane: "staged" });
+}
+
 function render(props: { status: Status; busy?: boolean }) {
   const onstage = vi.fn();
   const onunstage = vi.fn();
-  renderComponent(StatusList, { ...props, onstage, onunstage });
+  both({ ...props, onstage, onunstage });
   return { onstage, onunstage };
 }
 
@@ -22,6 +29,8 @@ const rows = (group: string) =>
   within(screen.getByRole("list", { name: group }))
     .getAllByRole("listitem")
     .map((li) => li.querySelector(".badge")!.textContent! + li.querySelector(".path")!.textContent!);
+
+const pane = (name: "Changes" | "Staged") => screen.getByRole("region", { name });
 
 const ENTRIES: Entry[] = [
   { path: "both.txt", kind: "tracked", index: "modified", worktree: "modified" },
@@ -33,13 +42,6 @@ const ENTRIES: Entry[] = [
 ];
 
 describe("StatusList", () => {
-  it("shows the branch and the repo root", () => {
-    render({ status: status([]) });
-
-    expect(screen.getByTestId("head")).toHaveTextContent("main");
-    expect(screen.getByTestId("head").closest(".ph")).toHaveAttribute("title", "C:/work/repo");
-  });
-
   it("says when the working tree is clean", () => {
     render({ status: status([]) });
 
@@ -48,40 +50,33 @@ describe("StatusList", () => {
   });
 
   it("names the last action Ctrl+Z would undo on the clean state", () => {
-    renderComponent(StatusList, { status: status([]), lastAction: "Commit \"Tune foam\"", onstage: vi.fn(), onunstage: vi.fn() });
+    both({ status: status([]), lastAction: "Commit \"Tune foam\"", onstage: vi.fn(), onunstage: vi.fn() });
 
-    expect(screen.getByText("on main")).toBeInTheDocument();
     expect(screen.getByText("Last action: Commit \"Tune foam\" · Ctrl+Z undoes it")).toBeInTheDocument();
   });
 
-  it("groups entries with their change letter", () => {
+  it("puts changes, untracked files and conflicts in the Changes pane, staged files in the Staged pane", () => {
     render({ status: status(ENTRIES) });
 
-    expect(rows("Conflicts")).toEqual(["!conflict.txt"]);
-    expect(rows("Staged")).toEqual(["Mboth.txt", "Anew.txt", "Todd.txt"]);
     expect(rows("Changes")).toEqual(["Mboth.txt", "Dgone.txt"]);
     expect(rows("Untracked")).toEqual(["?stray.txt"]);
+    expect(rows("Conflicts")).toEqual(["!conflict.txt"]);
+    expect(within(pane("Changes")).getAllByRole("list").map((l) => l.getAttribute("aria-label"))).toEqual([
+      "Changes",
+      "Untracked",
+      "Conflicts",
+    ]);
+    expect(rows("Staged")).toEqual(["Mboth.txt", "Anew.txt", "Todd.txt"]);
     expect(screen.queryByText(/working tree clean/)).not.toBeInTheDocument();
   });
 
-  it("hides empty groups", () => {
+  it("always draws both pane headers, with a line where a pane is empty", () => {
     render({ status: status([{ path: "a", kind: "untracked", index: null, worktree: null }]) });
 
-    expect(screen.getAllByRole("list")).toHaveLength(1);
-    expect(screen.queryByRole("heading", { name: /Staged/ })).not.toBeInTheDocument();
-  });
-
-  it("names an unborn branch", () => {
-    render({ status: status([], { kind: "unborn", name: "main" }) });
-
-    expect(screen.getByTestId("head")).toHaveTextContent("main (no commits yet)");
-  });
-
-  it("calls out a detached HEAD", () => {
-    render({ status: status([], { kind: "detached", id: "abc1234" }) });
-
-    expect(screen.getByTestId("head")).toHaveTextContent("detached at abc1234");
-    expect(screen.getByTestId("head")).toHaveClass("detached");
+    expect(screen.getByRole("heading", { name: "Changes 0" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Staged 0" })).toBeInTheDocument();
+    expect(within(pane("Staged")).getByText("Nothing staged · Space stages the selected file")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stage all (Changes)" }), "nothing for it to stage").not.toBeInTheDocument();
   });
 });
 
@@ -124,7 +119,7 @@ describe("StatusList actions", () => {
 
   it("opens a file's diff on the side it was clicked", async () => {
     const onselectfile = vi.fn();
-    renderComponent(StatusList, { status: status(ENTRIES), onstage: vi.fn(), onunstage: vi.fn(), onselectfile });
+    both({ status: status(ENTRIES), onstage: vi.fn(), onunstage: vi.fn(), onselectfile });
     const button = (group: string, path: string) =>
       within(screen.getByRole("list", { name: group })).getByRole("button", { name: path });
 
@@ -142,7 +137,7 @@ describe("StatusList actions", () => {
 
   it("offers Discard on unstaged and untracked files only", async () => {
     const ondiscard = vi.fn();
-    renderComponent(StatusList, { status: status(ENTRIES), onstage: vi.fn(), onunstage: vi.fn(), ondiscard });
+    both({ status: status(ENTRIES), onstage: vi.fn(), onunstage: vi.fn(), ondiscard });
 
     await fireEvent.click(screen.getByRole("button", { name: "Discard gone.txt" }));
     await fireEvent.click(screen.getByRole("button", { name: "Discard stray.txt" }));
@@ -153,7 +148,7 @@ describe("StatusList actions", () => {
   });
 
   it("marks the shown file on its side only", () => {
-    renderComponent(StatusList, {
+    both({
       status: status(ENTRIES),
       selected: { path: "both.txt", side: "unstaged" },
       onstage: vi.fn(),
@@ -174,14 +169,14 @@ describe("StatusList actions", () => {
     }
   });
 
-  it("shows batch Stage/Discard bar when multiple unstaged files are selected and forwards Shift/Ctrl mods", async () => {
+  it("puts the selection's Stage / Discard / Clear in its pane's header and forwards Shift/Ctrl mods", async () => {
     const onstage = vi.fn();
     const ondiscard = vi.fn();
     const onselectfile = vi.fn();
     const onclearselection = vi.fn();
     const selectedKeys = new Set(["unstaged:both.txt", "unstaged:stray.txt"]);
 
-    renderComponent(StatusList, {
+    both({
       status: status(ENTRIES),
       selected: { path: "stray.txt", side: "unstaged" },
       selectedKeys,
@@ -192,16 +187,18 @@ describe("StatusList actions", () => {
       onclearselection,
     });
 
-    const bar = screen.getByRole("region", { name: "Selected files" });
-    expect(bar).toHaveTextContent("2 selected");
+    const acts = screen.getByRole("group", { name: "Selected files" });
+    expect(acts.closest("h2")).toHaveTextContent(/^Changes 2/);
+    expect(screen.queryByRole("button", { name: "Stage all (Changes)" }), "the selection's actions take its place").toBeNull();
+    expect(screen.getAllByRole("group", { name: "Selected files" }), "not on the Staged pane").toHaveLength(1);
 
-    await fireEvent.click(within(bar).getByRole("button", { name: "Stage 2" }));
+    await fireEvent.click(within(acts).getByRole("button", { name: "Stage 2" }));
     expect(onstage).toHaveBeenCalledWith(["both.txt", "stray.txt"]);
 
-    await fireEvent.click(within(bar).getByRole("button", { name: "Discard 2" }));
+    await fireEvent.click(within(acts).getByRole("button", { name: "Discard 2" }));
     expect(ondiscard).toHaveBeenCalledWith(["both.txt", "stray.txt"]);
 
-    await fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
+    await fireEvent.click(within(acts).getByRole("button", { name: "Clear" }));
     expect(onclearselection).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(within(screen.getByRole("list", { name: "Changes" })).getByRole("button", { name: "gone.txt" }), {

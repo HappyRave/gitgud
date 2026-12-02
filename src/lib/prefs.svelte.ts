@@ -60,8 +60,9 @@ export interface PaneSizes {
   sidebarWidth: number | null;
   inspectorWidth: number | null;
   librarySidebarWidth: number | null;
-  workingFilesHeight: number | null;
-  commitFilesHeight: number | null;
+  /** The Changes pane with its header; with the Staged pane it sets where every inspector diff starts. */
+  workingChangesHeight: number | null;
+  workingStagedHeight: number | null;
   conflictListWidth: number | null;
 }
 
@@ -69,8 +70,8 @@ const DEFAULT_PANES: PaneSizes = {
   sidebarWidth: null,
   inspectorWidth: null,
   librarySidebarWidth: null,
-  workingFilesHeight: null,
-  commitFilesHeight: null,
+  workingChangesHeight: null,
+  workingStagedHeight: null,
   conflictListWidth: null,
 };
 
@@ -99,8 +100,8 @@ function readPanes(): PaneSizes {
       sidebarWidth: pick("sidebarWidth"),
       inspectorWidth: pick("inspectorWidth"),
       librarySidebarWidth: pick("librarySidebarWidth"),
-      workingFilesHeight: pick("workingFilesHeight"),
-      commitFilesHeight: pick("commitFilesHeight"),
+      workingChangesHeight: pick("workingChangesHeight"),
+      workingStagedHeight: pick("workingStagedHeight"),
       conflictListWidth: pick("conflictListWidth"),
     };
   } catch {

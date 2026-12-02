@@ -14,7 +14,8 @@
 </script>
 
 <script lang="ts">
-  import type { ProposalSummary } from "$lib/api";
+  import type { CommitDetail as CommitDetailData, ProposalSummary } from "$lib/api";
+  import type { MenuItem } from "$lib/components/ContextMenu.svelte";
   import CommitDetail from "$lib/components/CommitDetail.svelte";
   import FileHistoryBlame from "$lib/components/FileHistoryBlame.svelte";
   import ProposalView from "$lib/components/ProposalView.svelte";
@@ -32,6 +33,7 @@
     onreject,
     onlaunchfail,
     onselectcommit,
+    commitActions,
     onclose,
   }: {
     detail: Detail | null;
@@ -48,6 +50,8 @@
     onlaunchfail: (message: string) => void;
     /** A commit picked in a file's history. */
     onselectcommit: (id: string) => void;
+    /** A shown commit's actions (branch, tag, cherry-pick, revert, reset). */
+    commitActions?: (commit: CommitDetailData) => MenuItem[];
     /** Back to the working copy; the graph row goes too. */
     onclose: () => void;
   } = $props();
@@ -102,6 +106,7 @@
     {repoId}
     commit={detail.id}
     {root}
+    actions={commitActions}
     {onlaunchfail}
     onhistory={(p) => fileView(p, "history", null)}
     onblame={(p, rev) => fileView(p, "blame", rev)}

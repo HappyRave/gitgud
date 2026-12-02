@@ -880,38 +880,50 @@
 
   const editRow = (row: Row, edit: "reword" | "fixup" | "drop" | "plan") => edits.edit(row, edit, selectedRow);
 
+  /** A commit's own actions: in its graph menu, and at the bottom of the commit view. */
+  function commitActions(c: { id: string; shortId: string; subject: string }): { create: MenuItem[]; apply: MenuItem[] } {
+    return {
+      create: [
+        {
+          label: "New branch here…",
+          hint: "Ctrl+B",
+          disabled: busy,
+          run: () => (ask = { kind: "branch", mode: "create", at: c.id, atLabel: `${c.shortId} "${c.subject}"` }),
+        },
+        {
+          label: "New tag here…",
+          disabled: busy,
+          run: () => (ask = { kind: "tag", target: c.id, targetLabel: `${c.shortId} "${c.subject}"` }),
+        },
+      ],
+      apply: [
+        {
+          label: "Cherry-pick…",
+          disabled: busy || !!conflicted,
+          run: () => (ask = { kind: "sequencer", op: "cherryPick", id: c.id, shortId: c.shortId, subject: c.subject }),
+        },
+        {
+          label: "Revert commit…",
+          disabled: busy || !!conflicted,
+          run: () => (ask = { kind: "sequencer", op: "revert", id: c.id, shortId: c.shortId, subject: c.subject }),
+        },
+        {
+          label: `Reset ${branchName || "branch"} to here…`,
+          disabled: busy || status?.head.kind !== "branch",
+          run: () => (ask = { kind: "reset", id: c.id, shortId: c.shortId, subject: c.subject }),
+        },
+      ],
+    };
+  }
+
   const menuItems = (row: Row): MenuItem[] => [
     { label: "Edit history from here…", hint: "Shift+E", disabled: busy, run: () => editRow(row, "plan") },
     { label: isTip(row) ? "Reword" : "Reword…", hint: "R", disabled: busy, run: () => editRow(row, "reword") },
     { label: "Fixup into parent", hint: "F", disabled: busy, run: () => editRow(row, "fixup") },
     { label: "Drop", hint: "D", disabled: busy, run: () => editRow(row, "drop") },
-    {
-      label: "New branch here…",
-      hint: "Ctrl+B",
-      disabled: busy,
-      run: () => (ask = { kind: "branch", mode: "create", at: row.id, atLabel: `${row.shortId} "${row.subject}"` }),
-    },
-    {
-      label: "New tag here…",
-      disabled: busy,
-      run: () => (ask = { kind: "tag", target: row.id, targetLabel: `${row.shortId} "${row.subject}"` }),
-    },
+    ...commitActions(row).create,
     ...mergeItems(row),
-    {
-      label: "Cherry-pick…",
-      disabled: busy || !!conflicted,
-      run: () => (ask = { kind: "sequencer", op: "cherryPick", id: row.id, shortId: row.shortId, subject: row.subject }),
-    },
-    {
-      label: "Revert commit…",
-      disabled: busy || !!conflicted,
-      run: () => (ask = { kind: "sequencer", op: "revert", id: row.id, shortId: row.shortId, subject: row.subject }),
-    },
-    {
-      label: `Reset ${branchName || "branch"} to here…`,
-      disabled: busy || status?.head.kind !== "branch",
-      run: () => (ask = { kind: "reset", id: row.id, shortId: row.shortId, subject: row.subject }),
-    },
+    ...commitActions(row).apply,
     {
       label: `Compare with ${currentBranch?.name ?? "HEAD"}`,
       hint: "Ctrl+click",
@@ -1540,6 +1552,10 @@
               onreject={(proposalId) => rejectProposals([proposalId])}
               onlaunchfail={(message) => (session.error = message)}
               onselectcommit={inspectCommit}
+              commitActions={(c) => {
+                const { create, apply } = commitActions(c);
+                return [...create, ...apply];
+              }}
               onclose={closeDetail}
             />
           {:else if edits.done}

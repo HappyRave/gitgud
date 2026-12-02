@@ -4,6 +4,7 @@
   import { CHANGE_LETTER } from "$lib/changes";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
+  import { clampList, listsHeight, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { prefs, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
   import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -27,6 +28,7 @@
     onblame,
     onclose,
     card,
+    actions,
   }: {
     repoId: number;
     /** What is shown ("Commit", "Stash"): the region's name and the header's word. */
@@ -49,6 +51,8 @@
     onclose: () => void;
     /** The revision's own card: message and people, or a stash's actions. */
     card: Snippet<[CommitDetail]>;
+    /** One row of buttons under the diff. */
+    actions?: Snippet<[CommitDetail]>;
   } = $props();
 
   let detail = $state.raw<CommitDetail | null>(null);
@@ -93,16 +97,13 @@
   }
 
   let detailEl = $state<HTMLElement | null>(null);
-  let filesEl = $state<HTMLElement | null>(null);
-  let dragStartFilesH = 180;
+  let dragStart = 0;
 
-  function measuredFilesH(): number {
-    return prefs.panes.commitFilesHeight ?? (Math.round(filesEl?.getBoundingClientRect().height || 0) || 180);
-  }
-
-  function clampFiles(h: number): number {
-    const maxH = Math.max(120, (detailEl?.clientHeight || 600) - 220);
-    return Math.max(64, Math.min(Math.min(480, maxH), Math.round(h)));
+  /** Dragging resizes the working copy's lower pane (Changes), so both views keep their diff at the same height. */
+  function resizeLists(h: number) {
+    const changes = h - stagedHeight() - SPLIT_PX;
+    const rest = 28 + stagedHeight() + 2 * SPLIT_PX + 140 + 26 + 106;
+    setPaneSize("workingChangesHeight", clampList(changes, detailEl?.clientHeight || 800, rest));
   }
 </script>
 
@@ -137,19 +138,13 @@
   {/if}
 
   {#if detail}
-    <div class="meta-col">
+    <div class="meta-col" style:--h="{listsHeight()}px">
       <div class="card">
         <div class="cbd">{@render card(detail)}</div>
       </div>
 
       <div class="grp">{detail.files.length} {detail.files.length === 1 ? "file" : "files"}</div>
-      <ul
-        class="files"
-        bind:this={filesEl}
-        aria-label={filesLabel}
-        style:height={prefs.panes.commitFilesHeight != null ? `${prefs.panes.commitFilesHeight}px` : undefined}
-        style:max-height={prefs.panes.commitFilesHeight != null ? "none" : undefined}
-      >
+      <ul class="files" aria-label={filesLabel}>
         {#each detail.files as f (f.path)}
           {@const cut = f.path.lastIndexOf("/") + 1}
           <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
@@ -165,10 +160,10 @@
       orientation="horizontal"
       label="Resize changed files list"
       class="cd-split"
-      onstart={() => (dragStartFilesH = measuredFilesH())}
-      ondrag={(d) => setPaneSize("commitFilesHeight", clampFiles(dragStartFilesH + d))}
-      onstep={(d) => setPaneSize("commitFilesHeight", clampFiles(measuredFilesH() + d))}
-      onreset={() => setPaneSize("commitFilesHeight", null)}
+      onstart={() => (dragStart = listsHeight())}
+      ondrag={(d) => resizeLists(dragStart + d)}
+      onstep={(d) => resizeLists(listsHeight() + d)}
+      onreset={() => setPaneSize("workingChangesHeight", null)}
     />
 
     <div class="diff-col">
@@ -185,6 +180,9 @@
         />
       {/if}
     </div>
+    {#if actions}
+      <div class="acts" role="group" aria-label="{kind} actions">{@render actions(detail)}</div>
+    {/if}
   {:else if !error}
     <p class="note">Loading…</p>
   {/if}
@@ -201,17 +199,35 @@
     min-height: 0;
     height: 100%;
   }
+  /* As tall as the working copy's two lists, so the diff starts where it does there. */
   .meta-col {
     display: flex;
     flex-direction: column;
-    flex: 0 1 auto;
-    min-height: 0;
+    flex: 0 1 var(--h);
+    min-height: 60px;
+    overflow: hidden;
+  }
+  .meta-col .card {
+    flex: none;
   }
   .diff-col {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-height: 0;
+    flex: 1 1 0;
+    min-height: 120px;
+  }
+  .acts {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px;
+    border-top: 1px solid var(--line);
+  }
+  .acts :global(button) {
+    height: 22px;
+    padding: 0 9px;
+    font-size: 11.5px;
   }
   .diff-col > :global(*) {
     flex: 1;
@@ -231,9 +247,9 @@
     list-style: none;
     margin: 0;
     padding: 2px 0;
-    max-height: 180px;
     overflow-y: auto;
-    flex: none;
+    flex: 1;
+    min-height: 0;
   }
   .files button {
     all: unset;
@@ -270,7 +286,10 @@
     .detail {
       display: grid;
       grid-template-columns: minmax(320px, 2fr) 3fr;
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+    .acts {
+      grid-area: 3 / 1;
     }
     :global(.cd-split) {
       display: none;
@@ -290,7 +309,7 @@
       border-bottom: 0;
     }
     .diff-col {
-      grid-area: 2 / 2;
+      grid-area: 2 / 2 / 4 / 3;
       border-left: 1px solid var(--line);
     }
   }

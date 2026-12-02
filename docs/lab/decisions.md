@@ -3,6 +3,30 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R13 · A steady inspector (2026-12-02)
+
+Brief (Max, 2026-12-02): "The right panel jumps too much during usage. Different sections move up and
+down depending on their content. I prefer my sections and buttons stay stable and at the same spot
+while working." Round: `docs/lab/stable.html` (current panel and variants A / B / C reacting to the
+same actions, with a meter of how far each landmark moved).
+
+- **Decided (2026-12-02):** B, two lists with pinned slots (Max: "go with your picks"). Changes
+  above Staged (Q2); untracked files under a sub-header at the end of Changes (Q3); one permanent
+  status lane above the commit box for the key hints and every notice (Q5); the commit view keeps
+  the same slots, with the commit's actions where the commit box is (Q6).
+- **Reversed (2026-12-02):** Staged above Changes after all (Max: "move staged above changes");
+  ↑↓ walk Staged, then Changes.
+- **Reversed (2026-12-02):** the commit view reserves no commit-box space (Max: "There is no need
+  to show this commit section when not in Working Copy. So the inspector can take this empty space
+  when checking the history"). The diff runs down to one compact row of the commit's actions; it
+  still starts where the working copy's does.
+- **Not taken:** Q4, keeping a staged row faded in place until you leave the list (no pick was made).
+- **Built (2026-12-02):** pane heights only from the splitters (`prefs.panes.workingChangesHeight` /
+  `workingStagedHeight`, replacing `workingFilesHeight` / `commitFilesHeight`); headers always drawn;
+  multi-select actions in the pane header; overlap / LFS lock / .meta notices in `StatusLane`
+  (first one shown, "+N" for the rest); commit options as a popover; the commit view's lists as tall
+  as the two panes, so its diff starts at the same height. `e2e/steady.test.ts` checks it.
+
 ## Open in Explorer, terminal and editor (2026-11-26)
 
 No lab round: menu entries, decided in chat. Brief (Max): "Open in Explorer & terminal next", from

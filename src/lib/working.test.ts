@@ -22,7 +22,7 @@ const STATUS: Status = {
 };
 
 describe("fileOrder", () => {
-  it("lists staged, then changed, then untracked files; conflicts open no diff", () => {
+  it("lists staged, then changed, then untracked files (the panes top to bottom); conflicts open no diff", () => {
     expect(fileOrder(STATUS)).toEqual([
       { path: "both.txt", side: "staged" },
       { path: "new.txt", side: "staged" },

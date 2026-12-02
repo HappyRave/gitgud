@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { CommitDetail as Detail, FileDiff } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
@@ -47,6 +47,40 @@ describe("CommitDetail", () => {
     expect(screen.getByText(/Ada <ada@example.invalid>/)).toBeInTheDocument();
     expect(screen.getByText(ID)).toBeInTheDocument();
     expect(screen.getByText("bbbbbbb")).toBeInTheDocument();
+  });
+
+  it("shows the commit's actions in a row under the diff", async () => {
+    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    const revert = vi.fn();
+    const actions = vi.fn((d: Detail) => [
+      { label: "New branch here…", run: vi.fn() },
+      { label: `Revert ${d.shortId}…`, run: revert },
+      { label: "Reset main to here…", disabled: true, run: vi.fn() },
+    ]);
+    render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), actions });
+
+    const slot = await screen.findByRole("group", { name: "Commit actions" });
+    await fireEvent.click(within(slot).getByRole("button", { name: "Revert aaaaaaa…" }));
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(within(slot).getByRole("button", { name: "Reset main to here…" })).toBeDisabled();
+  });
+
+  it("keeps the two body lines for a commit without a body", async () => {
+    mockCommands({ commit_detail: () => ({ ...DETAIL, body: "" }), commit_file_diff: ({ path }) => diffOf(path) });
+    render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });
+
+    const body = await screen.findByText("No description");
+    expect(body).toHaveClass("body", "clamp", "none");
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it("folds a long message to two lines, More unfolds it", async () => {
+    setup();
+
+    const body = await screen.findByText(/It was frobbing twice\./);
+    expect(body).toHaveClass("clamp");
+    await fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(body).not.toHaveClass("clamp");
   });
 
   const diffLine = (text: string) => (_: string, el: Element | null) => el?.tagName === "TD" && el.textContent === text;

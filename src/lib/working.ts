@@ -5,7 +5,7 @@ export interface FileRef {
   side: Side;
 }
 
-/** Files that open a diff, in the order the working-copy list shows them: staged, changes, untracked. */
+/** Files that open a diff, in the order the working copy shows them: the Staged pane, then changes and untracked. */
 export function fileOrder(status: Status): FileRef[] {
   const staged = status.entries.filter((e) => e.index).map((e) => ({ path: e.path, side: "staged" as const }));
   const changed = status.entries.filter((e) => e.worktree).map((e) => ({ path: e.path, side: "unstaged" as const }));

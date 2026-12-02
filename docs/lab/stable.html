@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>gitgud Lab · R13 A steady inspector</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --add: #e3f5ea; --add-ink: #1d6b3f; --del: #fbe6e4; --del-ink: #a32f17; --warn: #fff0d9; --warn-ink: #8a5300; --bad: #fde4df; --bad-ink: #a32f17;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --accent: #e0561f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --add: #173326; --add-ink: #7fd9a6; --del: #3a1f1c; --del-ink: #ff9d80; --warn: #3a2b12; --warn-ink: #f2c46a; --bad: #3d1f18; --bad-ink: #ff9d80;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --accent: #ff7a45;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1800px; margin: 0 auto; padding: 28px 20px 80px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; }
+h1 { font-size: 34px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 22px; margin: 0 0 10px; }
+h3 { font-size: 16px; margin: 0 0 6px; }
+p { margin: 0 0 8px; max-width: 86ch; }
+code { font: 12.5px var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-now { background: var(--bad); color: var(--bad-ink); }
+.t-open { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+header.top { display: grid; gap: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+header.top p { color: var(--muted); }
+.bar-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.theme-sw { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--panel); }
+.theme-sw button { border: 0; background: transparent; color: var(--muted); padding: 5px 11px; font: 600 12px var(--mono); cursor: pointer; }
+.theme-sw button.on { background: var(--sel); color: var(--fg); }
+section.s { padding-top: 30px; margin-top: 26px; border-top: 1px solid var(--line); }
+table.inv { border-collapse: collapse; font-size: 13.5px; width: 100%; max-width: 1200px; }
+table.inv td, table.inv th { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.inv th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+table.inv td:first-child { font: 700 13px var(--mono); color: var(--accent); white-space: nowrap; }
+
+/* Scenario bar */
+.scen { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.scen .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scen button { font: 500 12.5px var(--body); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+.scen button:hover:not(:disabled) { border-color: var(--fg); }
+.scen button.play { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+.scen button:disabled { opacity: .5; cursor: default; }
+.scen .now { font: 12.5px var(--mono); color: var(--muted); }
+.scen .now b { color: var(--fg); }
+.scen kbd { font: 11px var(--mono); color: var(--muted); }
+
+/* Frames */
+.frames { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 18px; align-items: flex-start; }
+.fcol { display: grid; gap: 8px; }
+.fhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.fhead .lab { font: 700 14px var(--mono); color: var(--accent); }
+.fhead .nm { font: 600 14px var(--display); }
+.meter { font: 11.5px var(--mono); color: var(--muted); min-height: 52px; display: grid; gap: 2px; }
+.meter .tot { color: var(--fg); font-weight: 600; }
+.meter .mv { color: var(--bad-ink); font-weight: 600; }
+.meter .ok { color: var(--add-ink); }
+.stage { position: relative; display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 6px 22px color-mix(in srgb, #000 10%, transparent); }
+.ghost { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--bad-ink); pointer-events: none; opacity: .9; transition: opacity .9s ease .5s; z-index: 30; }
+.ghost span { position: absolute; right: 4px; top: -15px; font: 600 10px var(--mono); color: var(--bad-ink); background: var(--panel); padding: 0 3px; border-radius: 3px; }
+.ghost.fade { opacity: 0; }
+.toggle { font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+
+/* ---------- The mock inspector ---------- */
+.m { width: 360px; height: 660px; display: flex; flex-direction: column; background: var(--panel); color: var(--fg); font: 12px/1.35 var(--body); position: relative; overflow: hidden; }
+.m button { font: inherit; color: inherit; }
+.m .ph { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; font: 600 10.5px var(--body); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.m .ph .ct { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.m .ph .r { margin-left: auto; font: 10.5px var(--mono); text-transform: none; letter-spacing: 0; display: flex; gap: 6px; align-items: center; }
+.m .chip { font: 600 10px var(--mono); padding: 1px 6px; border-radius: 9px; background: var(--warn); color: var(--warn-ink); text-transform: none; }
+.m .xbtn { font: 500 11px var(--body); text-transform: none; letter-spacing: 0; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; background: var(--panel); }
+.m .grp { height: 24px; flex: none; display: flex; align-items: center; gap: 5px; padding: 0 8px 0 10px; font: 600 10.5px var(--body); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--bg); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.m .grp + ul + .grp, .m ul + .grp { border-top: 1px solid var(--line); }
+.m .grp .n { font-weight: 400; }
+.m .grp .acts { margin-left: auto; display: flex; gap: 8px; text-transform: none; letter-spacing: 0; font: 500 11px var(--body); color: var(--l0); }
+.m .grp .acts .pri { background: var(--l0); color: #fff; border-radius: 4px; padding: 0 6px; }
+.m .grp .acts .dim { color: var(--muted); }
+.m .grp.sub { height: 20px; background: transparent; border: 0; font-size: 9.5px; padding-left: 10px; }
+.m ul { list-style: none; margin: 0; padding: 2px 0; }
+.m li { height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; white-space: nowrap; }
+.m li.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--l0); }
+.m li.msel { background: var(--sel); }
+.m li.ghostrow { opacity: .4; }
+.m li.ghostrow .p { text-decoration: line-through; text-decoration-color: var(--muted); }
+.m li .b { font: 600 10.5px var(--mono); width: 12px; text-align: center; flex: none; }
+.m .bM { color: var(--l4); } .m .bA { color: var(--l2); } .m .bQ { color: var(--muted); }
+.m li .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m li .d { color: var(--muted); }
+.m li .tg { font: 600 9px var(--mono); padding: 0 4px; border-radius: 3px; background: var(--hover); color: var(--muted); }
+.m li .gh { font: 10.5px var(--body); color: var(--muted); }
+.m .empty { padding: 8px 10px; color: var(--muted); font-size: 11.5px; }
+.m .scroll { overflow: hidden auto; }
+.m .split { height: 5px; flex: none; background: var(--line); cursor: row-resize; position: relative; }
+.m .split::after { content: ""; position: absolute; left: 50%; top: 1px; width: 26px; height: 3px; margin-left: -13px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 50%, transparent); }
+.m .warnrow { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--warn); color: var(--warn-ink); font-size: 11px; border-bottom: 1px solid var(--line); }
+.m .warnrow span { flex: 1; }
+.m .warnrow .bt { border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; font-size: 10.5px; }
+.m .selbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 3px 10px; background: var(--sel); border-bottom: 1px solid var(--line); font-size: 11px; }
+.m .selbar .pri { margin-left: auto; background: var(--l0); color: #fff; border-radius: 4px; padding: 0 6px; }
+.m .selbar .bt { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 0 6px; }
+.m .overlap { flex: none; margin: 6px 10px 0; padding: 6px 9px; border-radius: 5px; background: var(--warn); color: var(--warn-ink); font-size: 11.5px; display: flex; gap: 8px; align-items: center; }
+.m .overlap span { flex: 1; }
+.m .overlap .pri { background: var(--l0); color: #fff; border-radius: 4px; padding: 1px 7px; white-space: nowrap; }
+.m .hint { flex: none; padding: 7px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+
+.m .diff { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.m .dh { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 11.5px; white-space: nowrap; }
+.m .dh .nm { overflow: hidden; text-overflow: ellipsis; font-weight: 600; min-width: 0; }
+.m .dh .sd { color: var(--muted); font-size: 10.5px; }
+.m .dh .k { margin-left: auto; font: 10.5px var(--mono); color: var(--muted); flex: none; }
+.m .dh .k .off { opacity: .35; }
+.m .dl { font: 10.5px/16px var(--mono); white-space: pre; padding: 0 10px; color: var(--fg); overflow: hidden; }
+.m .dl.hk { color: var(--muted); background: var(--hover); }
+.m .dl.ad { background: var(--add); color: var(--add-ink); }
+.m .dl.de { background: var(--del); color: var(--del-ink); }
+.m .dbody { overflow: hidden; flex: 1; }
+.m .img { margin: 10px; height: 150px; border-radius: 6px; background: repeating-conic-gradient(var(--hover) 0 25%, var(--panel) 0 50%) 0 0/14px 14px; border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); font-size: 11px; }
+.m .ph-empty { flex: 1; display: grid; place-content: center; gap: 4px; text-align: center; color: var(--muted); font-size: 11.5px; padding: 0 20px; }
+.m .ph-empty kbd { font: 10.5px var(--mono); }
+
+.m form { flex: none; display: grid; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--panel); position: relative; }
+.m .opts { display: flex; gap: 10px; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); font-size: 11px; }
+.m .ta { height: 52px; border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; color: var(--muted); font-size: 11.5px; background: var(--bg); }
+.m .cb { display: flex; gap: 6px; align-items: center; font-size: 11px; }
+.m .cb .h { color: var(--muted); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.m .cb .bt { border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px; background: var(--panel); }
+.m .cb .bt.on { background: var(--sel); }
+.m .cb .pri { background: var(--l0); color: #fff; border-radius: 4px; padding: 2px 9px; font-weight: 600; }
+.m .cb .pri.dis { opacity: .45; }
+.m .pop { position: absolute; right: 10px; bottom: calc(100% + 4px); z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 22px color-mix(in srgb, #000 20%, transparent); padding: 7px 10px; display: grid; gap: 4px; font-size: 11px; }
+.m .lane { height: 26px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.m .lane.note { background: var(--warn); color: var(--warn-ink); }
+.m .lane .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.m .lane .t b { color: var(--fg); }
+.m .lane .bt { border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; font-size: 10.5px; flex: none; }
+.m .lane .pri { background: var(--l0); color: #fff; border-radius: 4px; padding: 0 7px; font-size: 10.5px; flex: none; }
+.m .lane .more { font: 600 10px var(--mono); padding: 0 5px; border-radius: 9px; background: color-mix(in srgb, currentColor 16%, transparent); flex: none; }
+.m .card { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 3px; }
+.m .card .s { font-weight: 600; }
+.m .card .who { color: var(--muted); font-size: 11px; }
+.m .card .bd { color: var(--fg); font-size: 11.5px; white-space: pre-line; }
+.m .card.clamp .bd { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.m .acts-slot { flex: none; height: 104px; border-top: 1px solid var(--line); padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; }
+.m .acts-slot .bt { border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; font-size: 11px; background: var(--panel); }
+
+/* Variant C: a centre strip standing in for the graph area */
+.centre { width: 220px; height: 660px; border-right: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.centre .ch { height: 28px; flex: none; display: flex; align-items: center; padding: 0 10px; font: 600 10.5px var(--body); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--panel); }
+.centre .ch .r { margin-left: auto; font: 10px var(--mono); text-transform: none; letter-spacing: 0; }
+.centre .gr { height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.centre .gr i { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 2px solid var(--l0); }
+.centre .gr:nth-child(3n) i { border-color: var(--l1); }
+.centre .gr.wip i { border-style: dashed; }
+.centre .m-diff { flex: 1; display: flex; flex-direction: column; background: var(--panel); min-height: 0; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; margin-top: 10px; }
+.vc { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 14px; }
+.vc.pick { border-color: var(--pick-ink); box-shadow: 0 0 0 1px var(--pick-ink); }
+.vc ul { margin: 6px 0 0; padding-left: 18px; }
+.vc li { margin: 3px 0; }
+.vc .cost { color: var(--muted); font-size: 13px; margin-top: 8px; }
+ol.plan { max-width: 110ch; font-size: 14.5px; }
+ol.plan li { margin: 7px 0; }
+.q { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0; max-width: 110ch; font-size: 14.5px; }
+.q b.n { font-family: var(--mono); color: var(--accent); margin-right: 6px; }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div class="bar-top">
+    <div class="eyebrow">gitgud lab · round 13 · decided 2026-12-02: B, with Claude's picks for Q2, Q3, Q5, Q6; Q4 not taken</div>
+    <div class="theme-sw" role="group" aria-label="Theme"><button data-t="light" class="on">Light</button><button data-t="dark">Dark</button></div>
+  </div>
+  <h1>A steady inspector</h1>
+  <p>Brief (Max, 2026-12-02): "The right panel jumps too much during usage. Different sections move up and down depending on their content. I prefer my sections and buttons stay stable and at the same spot while working."</p>
+  <p>Below: what moves today and why, then the current inspector and three proposals reacting to the same actions side by side. Every frame measures how far its landmarks (diff header, Changes header, Staged header, Commit button) moved on the last action, and draws a dashed line where they were. <span class="tag t-pick">Claude's pick</span> is B. Everything else here is a <span class="tag t-prop">proposal</span>.</p>
+</header>
+
+<section class="s" id="why">
+  <h2>Where it jumps today</h2>
+  <table class="inv">
+    <tr><th>#</th><th>What moves</th><th>Why (code)</th></tr>
+    <tr><td>J1</td><td>The diff and everything under it move whenever the number of files changes: staging, unstaging, a new file appearing from outside.</td><td><code>WorkingCopy.svelte</code> <code>.files { flex: 0 1 auto; max-height: 45% }</code>: the list is as tall as its rows until 45 %, and the diff starts below it.</td></tr>
+    <tr><td>J2</td><td>Selecting the first file, or pressing Esc, flips the whole layout: list full height with a hint row ⇄ list at 45 % with a diff.</td><td><code>.files:has(+ form), .files:has(+ .hint) { flex: 1 }</code>, and the diff is only drawn <code>{#if selected}</code>.</td></tr>
+    <tr><td>J3</td><td>Group headers come and go: "Staged" appears with the first staged file and pushes "Changes" down; staging a file moves its row to another group.</td><td><code>StatusList.svelte</code> <code>groups.filter(g =&gt; g.rows.length &gt; 0)</code>; one scrolling list for all groups.</td></tr>
+    <tr><td>J4</td><td>Notices are inserted into the flow: .meta warnings above the list, the multi-select bar above the groups, the LFS lock suggestion above the diff, the overlap banners above the commit box.</td><td><code>.meta-warn</code>, <code>.selbar</code>, <code>.lock-suggest</code>, <code>.overlap</code> are all normal-flow blocks.</td></tr>
+    <tr><td>J5</td><td>The commit box grows: ⋯ options open inline and push the message up; the textarea can be dragged taller.</td><td><code>CommitBox.svelte</code> <code>{#if showOptions}</code> inside the form, <code>textarea { resize: vertical }</code>.</td></tr>
+    <tr><td>J6</td><td>Opening a commit swaps in a different skeleton: the diff starts lower or higher depending on the message length and file count; the commit box disappears.</td><td><code>RevisionDetail.svelte</code>: card (height = message) + files + diff, no shared slots with the working copy.</td></tr>
+  </table>
+</section>
+
+<section class="s" id="try">
+  <h2>Try it</h2>
+  <p>Each button acts on all four frames at once. "Play the session" runs a typical two minutes of work.</p>
+  <div class="scen">
+    <div class="row">
+      <button class="play" id="play">▶ Play the session</button>
+      <button data-a="select">Click a change</button>
+      <button data-a="stage">Stage it <kbd>Space</kbd></button>
+      <button data-a="unstage">Unstage one</button>
+      <button data-a="newfile">New file appears</button>
+      <button data-a="multi">Shift-select 3</button>
+      <button data-a="lfs">Click an LFS asset</button>
+      <button data-a="overlap">Overlap warning</button>
+      <button data-a="meta">.meta warning</button>
+      <button data-a="opts">Commit options ⋯</button>
+      <button data-a="commit">Open a commit</button>
+      <button data-a="esc">Esc</button>
+      <button data-a="reset">Reset</button>
+    </div>
+    <div class="row"><span class="now" id="now">Ready.</span></div>
+  </div>
+  <div class="frames" id="frames"></div>
+</section>
+
+<section class="s" id="variants">
+  <h2>The variants</h2>
+  <div class="cards">
+    <div class="vc">
+      <h3><span class="tag t-now">Now</span> Today's inspector</h3>
+      <p>For reference, drawn from <code>WorkingCopy</code> / <code>StatusList</code> / <code>CommitBox</code> / <code>RevisionDetail</code> as they are.</p>
+    </div>
+    <div class="vc">
+      <h3><span class="tag t-prop">A</span> Pinned slots</h3>
+      <ul>
+        <li>The file list has a fixed height (the existing splitter sets it, default 40 %), whatever the file count and whether a file is selected.</li>
+        <li>The diff slot is always there; with nothing selected it shows the key hints.</li>
+        <li>Group headers are always drawn, "Staged" too, with "Nothing staged" under it.</li>
+        <li>One <b>status lane</b> above the commit box, always one line: key hints, or the most urgent notice (overlap › LFS lock › .meta) with "+N" for the rest. Nothing is inserted anywhere else.</li>
+        <li>Multi-select actions take the group header's "Stage all" spot.</li>
+        <li>The commit box has a fixed height; ⋯ options open as a popover over the diff.</li>
+        <li>A commit, stash or file history opens in the same slots: card + files where the list is, diff where the diff is, the commit's actions where the commit box is.</li>
+      </ul>
+      <p class="cost">Cost: small. Rows still move between groups inside the one list when you stage.</p>
+    </div>
+    <div class="vc pick">
+      <h3><span class="tag t-pick">B · Claude's pick</span> Two lists, pinned slots</h3>
+      <ul>
+        <li>Everything in A, and Changes and Staged become two panes with their own scroll and their own splitter (Fork / Sourcetree do this). Staging moves a row from one box to the other; neither header ever moves.</li>
+        <li>Changes on top, Staged under it, next to the diff and the commit box: staging reads as "down into the commit".</li>
+        <li>Untracked files sit at the end of Changes under a small sub-header.</li>
+        <li>Optional (the toggle under the frame): a staged row stays in Changes, faded, until you leave the list, so the rows under it don't slide up while you go down the list with Space.</li>
+      </ul>
+      <p class="cost">Cost: medium. StatusList split per side, two persisted heights, keyboard moves across both panes.</p>
+    </div>
+    <div class="vc">
+      <h3><span class="tag t-prop">C</span> Diff in the centre</h3>
+      <ul>
+        <li>B's two lists, status lane and commit box fill the inspector; nothing else ever enters it.</li>
+        <li>A selected file's diff takes over the graph area (Esc gives the graph back), like a commit detail does in GitKraken.</li>
+        <li>Most stable and the widest diff, but you lose sight of the graph while reviewing, and it reverses R1's "graph centre" layout.</li>
+      </ul>
+      <p class="cost">Cost: large. Touches RepoView's layout, the conflict / compare takeovers and the ultrawide split.</p>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="plan">
+  <h2>Plan (for B)</h2>
+  <ol class="plan">
+    <li><b>Skeleton.</b> <code>WorkingCopy</code> becomes a fixed column: header · Changes pane · splitter · Staged pane · splitter · diff slot · status lane · commit box. Pane heights come from <code>prefs.panes</code> (<code>workingChangesHeight</code>, <code>workingStagedHeight</code>, replacing <code>workingFilesHeight</code>), never from content or selection. The <code>max-height: 45%</code> and <code>:has()</code> rules go. Ultrawide keeps its two columns: lists + lane + commit box left, diff right.</li>
+    <li><b>Lists.</b> <code>StatusList</code> renders one side (<code>side="unstaged" | "staged"</code>) and is used twice; headers always drawn, empty text in place. Conflicts stay at the top of Changes. ↑↓ crosses from one pane into the other; Ctrl+1 focuses Changes. The "draw 300 rows at a time" logic stays per pane.</li>
+    <li><b>Multi-select.</b> The <code>.selbar</code> row goes; its buttons replace "Stage all" / "Unstage all" in that pane's header while 2+ rows are selected.</li>
+    <li><b>Status lane.</b> New <code>StatusLane.svelte</code>, one 26 px row: the key hints and Stash…, or the top notice with its button (overlap: Pull now / Commit, then pull / Merge main…; LFS: Lock file; .meta: the first warning) and a "+N" popover listing the rest. <code>.meta-warn</code>, <code>.lock-suggest</code> and both <code>.overlap</code> blocks move into it.</li>
+    <li><b>Diff slot.</b> Always present; with nothing selected, a placeholder with the keys. The diff header's buttons are right-aligned in a fixed order (already so).</li>
+    <li><b>Commit box.</b> Fixed height, textarea not resizable; ⋯ options open as a popover above it; sign-off / no-verify badges stay on the button row.</li>
+    <li><b>Commit, stash, file history.</b> <code>RevisionDetail</code> uses the same slots: card (subject + one body line, "more" expands it as an overlay) and files in the lists' slot, diff in the diff slot, and the bottom slot holds that commit's actions (Checkout · Cherry-pick · Revert · Branch here · Reset…), which today live only in menus.</li>
+    <li><b>Tests.</b> vitest: headers drawn when empty, notices land in the lane with the right priority and "+N", multi-select actions in the header, ↑↓ across panes. e2e: a new spec measures the bounding boxes of the four landmarks across stage / unstage / select / Esc / outside edit / notice / options, and asserts they don't move.</li>
+    <li><b>Docs.</b> CLAUDE.md's working-copy lines and <code>decisions.md</code> (R13 verdict).</li>
+  </ol>
+  <p>The "keep staged rows in place" toggle is separate and only goes in if you want it (Q4).</p>
+</section>
+
+<section class="s" id="questions">
+  <h2>Questions</h2>
+  <div class="q"><b class="n">Q1</b>Which variant: A, B (Claude's pick), C, or a mix?</div>
+  <div class="q"><b class="n">Q2</b>In B, Changes above Staged (Claude's pick: staged files sit next to the commit box) or Staged on top as today?</div>
+  <div class="q"><b class="n">Q3</b>Untracked: a sub-header at the end of Changes (Claude's pick), mixed into Changes by path with a <code>?</code> badge, or its own third pane?</div>
+  <div class="q"><b class="n">Q4</b>Keep a staged row in place, faded, until you leave the list? Rows below then stop sliding up, but the list briefly shows files that are no longer there.</div>
+  <div class="q"><b class="n">Q5</b>The status lane costs one permanent 26 px line. OK, or should notices float over the top of the diff instead (no space reserved, but they cover the first diff lines)?</div>
+  <div class="q"><b class="n">Q6</b>Commit view's bottom slot with the commit's actions (Checkout, Cherry-pick, Revert…): in, or keep that slot empty / give it to the diff?</div>
+</section>
+</div>
+
+<script>
+const INIT = [
+  { p: "Assets/Art/Hero_Albedo.psd", wt: "M", lfs: true },
+  { p: "Assets/Prefabs/Hero.prefab", wt: "M" },
+  { p: "Assets/Scripts/Player/PlayerController.cs", wt: "M" },
+  { p: "Assets/Scripts/Player/PlayerInput.cs", wt: "M" },
+  { p: "ProjectSettings/TagManager.asset", wt: "M" },
+  { p: "Assets/Scripts/Player/Dash.cs", wt: "?" },
+  { p: "Assets/Scripts/Player/Dash.cs.meta", wt: "?" },
+];
+const NEW_FILES = ["Assets/Scripts/Enemy/Spawner.cs", "Assets/Audio/Step_01.wav", "Assets/Scripts/Enemy/Spawner.cs.meta", "Assets/Materials/Hero.mat"];
+const COMMITS = [
+  { id: "9f3e1a2", s: "Dash: cooldown + i-frames", who: "Max · 2 h ago", bd: "", files: ["Assets/Scripts/Player/Dash.cs", "Assets/Scripts/Player/PlayerController.cs", "Assets/Scripts/Player/Dash.cs.meta"] },
+  { id: "41c07bd", s: "Hero prefab: new rig, retargeted animations", who: "Sam · yesterday", bd: "Swaps the old rig for the new one.\nRetargets idle, run and dash.\nMoves the sword socket to the right hand.\nFixes the scale on import.", files: ["Assets/Prefabs/Hero.prefab", "Assets/Art/Hero_Rig.fbx", "Assets/Art/Hero_Rig.fbx.meta", "Assets/Anim/Idle.anim", "Assets/Anim/Run.anim", "Assets/Anim/Dash.anim", "Assets/Anim/Hero.controller", "Assets/Art/Hero_Albedo.psd", "Assets/Art/Hero_Normal.png"] },
+];
+
+let S;
+function reset() {
+  S = { files: INIT.map((f) => ({ ...f, idx: null })), sel: null, multi: [], ghosts: new Set(), overlap: false, meta: false, opts: false, detail: null, nextNew: 0 };
+}
+reset();
+
+const byPath = (a, b) => a.p.localeCompare(b.p);
+const staged = () => S.files.filter((f) => f.idx).sort(byPath);
+const changes = () => S.files.filter((f) => f.wt && f.wt !== "?").sort(byPath);
+const untracked = () => S.files.filter((f) => f.wt === "?").sort(byPath);
+const unstagedOrder = () => [...changes(), ...untracked()];
+const find = (p) => S.files.find((f) => f.p === p);
+
+const ACTIONS = {
+  select: () => { S.detail = null; const f = unstagedOrder()[0]; S.sel = f ? { p: f.p, side: "u" } : null; S.multi = []; },
+  stage: () => {
+    S.detail = null;
+    const order = unstagedOrder();
+    let paths = S.multi.length ? S.multi : S.sel?.side === "u" ? [S.sel.p] : order[0] ? [order[0].p] : [];
+    if (!paths.length) return;
+    const at = order.findIndex((f) => f.p === paths[0]);
+    for (const p of paths) { const f = find(p); f.idx = f.wt === "?" ? "A" : "M"; f.wt = null; S.ghosts.add(p); }
+    const rest = unstagedOrder();
+    const next = rest[Math.min(at, rest.length - 1)];
+    S.sel = next ? { p: next.p, side: "u" } : null; S.multi = [];
+  },
+  unstage: () => {
+    const f = staged().at(-1); if (!f) return;
+    f.wt = f.idx === "A" ? "?" : "M"; f.idx = null; S.ghosts.delete(f.p);
+    if (S.sel?.p === f.p) S.sel.side = "u";
+  },
+  newfile: () => { const p = NEW_FILES[S.nextNew++ % NEW_FILES.length]; if (!find(p)) S.files.push({ p, wt: "?", idx: null }); },
+  multi: () => { S.detail = null; const o = unstagedOrder(); if (!o.length) return; S.sel = { p: o[0].p, side: "u" }; S.multi = o.slice(0, 3).map((f) => f.p); },
+  lfs: () => { S.detail = null; const f = find("Assets/Art/Hero_Albedo.psd"); if (f.idx) { f.wt = "M"; f.idx = null; } S.sel = { p: f.p, side: "u" }; S.multi = []; },
+  overlap: () => { S.overlap = !S.overlap; },
+  meta: () => { S.meta = !S.meta; },
+  opts: () => { S.detail = null; S.opts = !S.opts; },
+  commit: () => { S.detail = S.detail === 0 ? 1 : 0; S.opts = false; },
+  esc: () => { if (S.detail != null) S.detail = null; else { S.sel = null; S.multi = []; } S.ghosts.clear(); },
+  reset,
+};
+const LABELS = { select: "Click a change", stage: "Stage it (Space)", unstage: "Unstage one", newfile: "A new file appears (outside edit)", multi: "Shift-select 3", lfs: "Click an LFS asset", overlap: "Overlap warning toggles", meta: ".meta warning toggles", opts: "Commit options ⋯", commit: "Open a commit", esc: "Esc", reset: "Reset" };
+
+/* ---------- pieces ---------- */
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const split = (p) => { const c = p.lastIndexOf("/") + 1; return `<span class="d">${esc(p.slice(0, c))}</span>${esc(p.slice(c))}`; };
+const letterOf = (f, side) => side === "s" ? f.idx : f.wt;
+const badge = (l) => `<span class="b b${l === "?" ? "Q" : l}">${l}</span>`;
+function row(f, side, ghost = false) {
+  const l = ghost ? "M" : letterOf(f, side);
+  const isSel = !ghost && S.sel && S.sel.p === f.p && (S.sel.side === side);
+  const isMulti = !ghost && side === "u" && S.multi.includes(f.p);
+  return `<li class="${isSel ? "sel" : isMulti ? "msel" : ""} ${ghost ? "ghostrow" : ""}">${badge(l)}<span class="p">${split(f.p)}</span>${f.lfs ? '<span class="tg">LFS</span>' : ""}${ghost ? '<span class="gh">→ staged</span>' : ""}</li>`;
+}
+const rows = (list, side) => `<ul>${list.map((f) => row(f, side)).join("")}</ul>`;
+const hunksOf = (p) => (p.endsWith(".cs") ? 2 : 1);
+function diffLines(p) {
+  if (p.endsWith(".psd") || p.endsWith(".png") || p.endsWith(".wav")) return `<div class="img">${p.endsWith(".wav") ? "audio lanes" : "image diff · side by side"}</div>`;
+  let out = "";
+  for (let h = 0; h < hunksOf(p); h++) {
+    const n = 12 + h * 40;
+    out += `<div class="dl hk">@@ -${n},7 +${n},8 @@</div>`;
+    out += `<div class="dl">    void Update() {</div><div class="dl">        var input = m_Input.Read();</div>`;
+    out += `<div class="dl de">-        if (input.dash) Dash();</div><div class="dl ad">+        if (input.dash &amp;&amp; m_Cooldown &lt;= 0) {</div><div class="dl ad">+            Dash();</div><div class="dl ad">+        }</div>`;
+    out += `<div class="dl">        Move(input.move);</div><div class="dl">    }</div>`;
+  }
+  return out;
+}
+function diffHeader(p, sideLabel, n, fixedHunkKeys) {
+  const hk = n > 1 ? "Alt+↑↓ hunks · " : fixedHunkKeys ? '<span class="off">Alt+↑↓ hunks · </span>' : "";
+  return `<div class="dh" data-mk="diff"><span class="nm">${esc(p.slice(p.lastIndexOf("/") + 1))}</span><span class="sd">${sideLabel}</span><span class="k">${hk}History · Blame · split</span></div>`;
+}
+function commitForm(variant) {
+  const n = staged().length;
+  const optsHtml = `<label>☐ Amend</label><label>☐ Sign-off</label><label>☐ Skip hooks</label>`;
+  const inline = variant === "cur" && S.opts ? `<div class="opts">${optsHtml}</div>` : "";
+  const pop = variant !== "cur" && S.opts ? `<div class="pop">${optsHtml}</div>` : "";
+  return `<form>${pop}${inline}<div class="ta">Summary · what changed and why</div><div class="cb"><span class="h">${n ? `${n} staged · Ctrl+Enter` : "Stage files to commit"}</span><span class="bt">✦ Draft</span><span class="bt ${S.opts ? "on" : ""}">⋯</span><span class="pri ${n ? "" : "dis"}" data-mk="commit">Commit ${n || ""}</span></div></form>`;
+}
+const overlapText = () => `<b>2 files changed on origin/main since you started.</b> Pull first, while the merge is small.`;
+const metaText = () => `<b>.meta</b> Dash.cs.meta is untracked; stage it with Dash.cs`;
+const lockSuggest = () => S.sel && S.sel.side === "u" && find(S.sel.p)?.lfs && find(S.sel.p)?.wt;
+function multiActs(side) {
+  if (side === "u" && S.multi.length > 1) return `<span class="acts"><span class="pri">Stage ${S.multi.length}</span><span>Discard ${S.multi.length}</span><span class="dim">Clear</span></span>`;
+  return null;
+}
+function card(c, clamp) {
+  return `<div class="card ${clamp ? "clamp" : ""}"><span class="s">${esc(c.s)}</span><span class="who">${c.id} · ${c.who}</span>${c.bd ? `<span class="bd">${esc(c.bd)}</span>` : ""}</div>`;
+}
+function commitFiles(c, max) {
+  return `<ul>${c.files.slice(0, max ?? 99).map((p, i) => `<li class="${i === 0 ? "sel" : ""}">${badge("M")}<span class="p">${split(p)}</span></li>`).join("")}</ul>`;
+}
+function lane(hints) {
+  const notes = [];
+  if (S.overlap) notes.push(`<span class="t">${overlapText()}</span><span class="pri">Pull now</span>`);
+  if (lockSuggest()) notes.push(`<span class="t">This LFS asset isn't locked yet.</span><span class="bt">Lock file</span>`);
+  if (S.meta) notes.push(`<span class="t">${metaText()}</span>`);
+  if (!notes.length) return `<div class="lane"><span class="t">${hints}</span></div>`;
+  const more = notes.length > 1 ? `<span class="more">+${notes.length - 1}</span>` : "";
+  return `<div class="lane note">${notes[0]}${more}</div>`;
+}
+const HINTS_WC = "↑↓ files · Space stage · A all · C message";
+
+/* ---------- variants ---------- */
+function renderCurrent() {
+  if (S.detail != null) {
+    const c = COMMITS[S.detail];
+    return `<div class="m"><div class="ph">Commit <span class="ct">· ${c.id}</span><span class="r"><span class="xbtn">✕ Close</span></span></div>
+      ${card(c, false)}<div class="grp">${c.files.length} files</div><div class="scroll" style="flex:0 1 auto;max-height:35%">${commitFiles(c)}</div>
+      <div class="split"></div><div class="diff">${diffHeader(c.files[0], "", hunksOf(c.files[0]))}<div class="dbody">${diffLines(c.files[0])}</div></div></div>`;
+  }
+  const groups = [["Staged", staged(), "s", "Unstage all"], ["Changes", changes(), "u", "Stage all"], ["Untracked", untracked(), "u", "Stage all"]].filter((g) => g[1].length);
+  let list = "";
+  if (S.meta) list += `<div class="warnrow"><span>${metaText()}</span></div>`;
+  if (!groups.length) list += `<div class="empty"><b>Nothing to commit, working tree clean.</b></div>`;
+  if (S.multi.length > 1) list += `<div class="selbar"><span>${S.multi.length} selected</span><span class="pri">Stage ${S.multi.length}</span><span class="bt">Discard ${S.multi.length}</span><span class="bt">Clear</span></div>`;
+  for (const [t, l, side, all] of groups) list += `<div class="grp" data-mk="${t === "Staged" ? "staged" : t === "Changes" ? "changes" : ""}">${t} <span class="n">${l.length}</span><span class="acts">${all}</span></div>${rows(l, side)}`;
+  const filesStyle = S.sel ? "flex:0 1 auto;max-height:45%" : "flex:1";
+  let mid = "";
+  if (S.sel) {
+    const f = find(S.sel.p);
+    mid = `<div class="split"></div><div class="diff">${lockSuggest() ? `<div class="warnrow"><span>This LFS asset isn't locked yet.</span><span class="bt">Lock file</span></div>` : ""}${diffHeader(f.p, S.sel.side === "s" ? "staged" : "unstaged", hunksOf(f.p))}<div class="dbody">${diffLines(f.p)}</div></div>`;
+  } else if (S.files.some((f) => f.wt || f.idx)) {
+    mid = `<div class="hint">↑↓ files · Space stage / unstage · A stage all · Shift+⌫ discard · C message</div>`;
+  }
+  const ov = S.overlap ? `<div class="overlap"><span>${overlapText()}</span><span class="pri">Pull now</span></div>` : "";
+  return `<div class="m"><div class="ph">Working copy <span class="ct">· main</span><span class="r">Ctrl+1</span></div><div class="scroll" style="${filesStyle}">${list}</div>${mid}${ov}${commitForm("cur")}</div>`;
+}
+
+function diffSlot(withHeaderMark = true) {
+  if (S.sel) {
+    const f = find(S.sel.p);
+    return `<div class="diff">${diffHeader(f.p, S.sel.side === "s" ? "staged" : "unstaged", hunksOf(f.p), true)}<div class="dbody">${diffLines(f.p)}</div></div>`;
+  }
+  return `<div class="diff"><div class="dh" data-mk="diff"><span class="sd">No file selected</span><span class="k"><span class="off">Alt+↑↓ hunks · </span><span class="off">History · Blame · split</span></span></div><div class="ph-empty"><span>Pick a file to see its diff.</span><kbd>↑↓ files · Space stage · A stage all</kbd><kbd>Shift+⌫ discard · C message</kbd></div></div>`;
+}
+const header = () =>`<div class="ph">Working copy <span class="ct">· main</span><span class="r">Ctrl+1</span></div>`;
+function detailSlots(listH) {
+  const c = COMMITS[S.detail];
+  return `<div class="ph">Commit <span class="ct">· ${c.id}</span><span class="r"><span class="xbtn">✕ Close</span></span></div>
+    <div class="scroll" style="height:${listH}px;flex:none">${card(c, true)}<div class="grp">${c.files.length} files</div>${commitFiles(c)}</div>
+    <div class="split"></div>
+    <div class="diff">${diffHeader(c.files[0], "", hunksOf(c.files[0]), true)}<div class="dbody">${diffLines(c.files[0])}</div></div>
+    ${`<div class="lane"><span class="t">Esc · back to working copy</span></div>`}
+    <div class="acts-slot"><span class="bt">Checkout</span><span class="bt">Cherry-pick</span><span class="bt">Revert</span><span class="bt">Branch here…</span><span class="bt">Tag…</span><span class="bt">Reset to here…</span></div>`;
+}
+
+const A_LIST = 220;
+function renderA() {
+  if (S.detail != null) return `<div class="m">${detailSlots(A_LIST)}</div>`;
+  const st = staged(), ch = changes(), un = untracked();
+  let list = `<div class="grp" data-mk="staged">Staged <span class="n">${st.length}</span><span class="acts">${st.length ? "Unstage all" : ""}</span></div>${st.length ? rows(st, "s") : `<div class="empty">Nothing staged · Space stages a file</div>`}`;
+  list += `<div class="grp" data-mk="changes">Changes <span class="n">${ch.length}</span>${multiActs("u") ?? `<span class="acts">${ch.length ? "Stage all" : ""}</span>`}</div>${ch.length ? rows(ch, "u") : `<div class="empty">No changes</div>`}`;
+  if (un.length) list += `<div class="grp">Untracked <span class="n">${un.length}</span><span class="acts">Stage all</span></div>${rows(un, "u")}`;
+  return `<div class="m">${header()}<div class="scroll" style="height:${A_LIST}px;flex:none">${list}</div><div class="split"></div>${diffSlot()}${lane(HINTS_WC)}${commitForm("a")}</div>`;
+}
+
+const B_CH = 150, B_ST = 96;
+let keepRows = false;
+function changesPane(height) {
+  const ch = changes(), un = untracked();
+  const ghosts = keepRows ? [...S.ghosts].map(find).filter((f) => f && f.idx && f.wt !== "?") : [];
+  const merged = [...ch.map((f) => ({ f, g: false })), ...ghosts.map((f) => ({ f, g: true }))].sort((a, b) => a.f.p.localeCompare(b.f.p));
+  const unGhosts = keepRows ? [...S.ghosts].map(find).filter((f) => f && f.idx === "A") : [];
+  const unMerged = [...un.map((f) => ({ f, g: false })), ...unGhosts.map((f) => ({ f, g: true }))].sort((a, b) => a.f.p.localeCompare(b.f.p));
+  const n = ch.length + un.length;
+  let body = merged.length ? `<ul>${merged.map((x) => row(x.f, "u", x.g)).join("")}</ul>` : "";
+  if (unMerged.length) body += `<div class="grp sub">Untracked ${un.length}</div><ul>${unMerged.map((x) => row(x.f, "u", x.g)).join("")}</ul>`;
+  if (!n && !merged.length && !unMerged.length) body = `<div class="empty">No changes · working tree clean</div>`;
+  return `<div class="grp" data-mk="changes">Changes <span class="n">${n}</span>${multiActs("u") ?? `<span class="acts">${n ? "Stage all" : ""}</span>`}</div><div class="scroll" style="${height ? `height:${height}px;flex:none` : "flex:1.4;min-height:0"}">${body}</div>`;
+}
+function stagedPane(height) {
+  const st = staged();
+  return `<div class="grp" data-mk="staged" style="border-top:1px solid var(--line)">Staged <span class="n">${st.length}</span><span class="acts">${st.length ? "Unstage all" : ""}</span></div><div class="scroll" style="${height ? `height:${height}px;flex:none` : "flex:1;min-height:0"}">${st.length ? rows(st, "s") : `<div class="empty">Nothing staged · Space stages a file</div>`}</div>`;
+}
+function renderB() {
+  if (S.detail != null) return `<div class="m">${detailSlots(B_CH + B_ST + 24 * 2 + 5)}</div>`;
+  return `<div class="m">${header()}${changesPane(B_CH)}<div class="split"></div>${stagedPane(B_ST)}<div class="split"></div>${diffSlot()}${lane(HINTS_WC)}${commitForm("b")}</div>`;
+}
+
+function renderC() {
+  let centre;
+  const graph = `<div class="ch">History<span class="r">Date | Ancestor</span></div>` + ["◌ Working copy · 7 changes", "Dash: cooldown + i-frames", "Hero prefab: new rig", "Merge branch 'feature/dash'", "Enemy spawner prototype", "Fix jump buffer", "Audio: footsteps", "Hero materials pass", "Camera follow damping", "Input actions asset", "Level 1 blockout", "Initial project"].map((t, i) => `<div class="gr ${i === 0 ? "wip" : ""}"><i></i>${t}</div>`).join("");
+  if (S.detail != null) {
+    const c = COMMITS[S.detail];
+    centre = `<div class="m-diff">${diffHeaderC(c.files[0], c.id)}<div class="m" style="width:100%;height:auto;flex:1"><div class="dbody">${diffLines(c.files[0])}</div></div></div>`;
+  } else if (S.sel) {
+    const f = find(S.sel.p);
+    centre = `<div class="m-diff">${diffHeaderC(f.p, S.sel.side === "s" ? "staged" : "unstaged")}<div class="m" style="width:100%;height:auto;flex:1"><div class="dbody">${diffLines(f.p)}</div></div></div>`;
+  } else centre = graph;
+  let right;
+  if (S.detail != null) {
+    const c = COMMITS[S.detail];
+    right = `<div class="ph">Commit <span class="ct">· ${c.id}</span><span class="r"><span class="xbtn">✕ Close</span></span></div><div class="scroll" style="flex:1;min-height:0">${card(c, true)}<div class="grp">${c.files.length} files</div>${commitFiles(c)}</div><div class="lane"><span class="t">Esc · back to working copy</span></div><div class="acts-slot"><span class="bt">Checkout</span><span class="bt">Cherry-pick</span><span class="bt">Revert</span><span class="bt">Branch here…</span><span class="bt">Tag…</span><span class="bt">Reset to here…</span></div>`;
+  } else {
+    right = `${header()}${changesPane(0)}<div class="split"></div>${stagedPane(0)}${lane(HINTS_WC)}${commitForm("c")}`;
+  }
+  return `<div class="centre">${centre}</div><div class="m" style="width:330px">${right}</div>`;
+}
+function diffHeaderC(p, side) {
+  return `<div class="ch" data-mk="diff" style="text-transform:none;letter-spacing:0;font-weight:600;color:var(--fg)">${esc(p.slice(p.lastIndexOf("/") + 1))}&nbsp;<span style="color:var(--muted);font-weight:400">${side}</span><span class="r">Esc · graph</span></div>`;
+}
+
+/* ---------- frames, measuring ---------- */
+const VARIANTS = [
+  { key: "cur", lab: "Now", nm: "Today's inspector", tag: "t-now", render: renderCurrent },
+  { key: "a", lab: "A", nm: "Pinned slots", tag: "t-prop", render: renderA },
+  { key: "b", lab: "B", nm: "Two lists, pinned slots", tag: "t-pick", render: renderB, pick: true },
+  { key: "c", lab: "C", nm: "Diff in the centre", tag: "t-prop", render: renderC },
+];
+const MARKS = [["diff", "diff header"], ["changes", "Changes"], ["staged", "Staged"], ["commit", "Commit button"]];
+const framesEl = document.getElementById("frames");
+for (const v of VARIANTS) {
+  const col = document.createElement("div");
+  col.className = "fcol";
+  col.innerHTML = `<div class="fhead"><span class="lab">${v.lab}</span><span class="nm">${v.nm}</span>${v.pick ? '<span class="tag t-pick">Claude\'s pick</span>' : ""}</div>
+    <div class="meter" id="meter-${v.key}"><span class="tot">Moved so far: 0 px · 0 pops</span><span>&nbsp;</span></div>
+    <div class="stage" id="stage-${v.key}"></div>
+    ${v.key === "b" ? '<label class="toggle"><input type="checkbox" id="keep"> Keep staged rows in place until Esc (Q4)</label>' : ""}`;
+  framesEl.appendChild(col);
+  v.total = 0; v.pops = 0;
+}
+document.getElementById("keep").addEventListener("change", (e) => { keepRows = e.target.checked; draw(null); });
+
+function marksOf(stage) {
+  const top = stage.getBoundingClientRect().top;
+  const out = {};
+  for (const [k] of MARKS) {
+    const el = stage.querySelector(`[data-mk="${k}"]`);
+    out[k] = el ? Math.round(el.getBoundingClientRect().top - top) : null;
+  }
+  return out;
+}
+function draw(label) {
+  for (const v of VARIANTS) {
+    const stage = document.getElementById(`stage-${v.key}`);
+    const before = marksOf(stage);
+    stage.innerHTML = v.render();
+    if (label === null) continue;
+    const after = marksOf(stage);
+    const parts = [];
+    for (const [k, name] of MARKS) {
+      const a = before[k], b = after[k];
+      if (a == null && b == null) continue;
+      if (a == null) { parts.push(`<span class="mv">${name} appeared</span>`); v.pops++; continue; }
+      if (b == null) { parts.push(`<span class="mv">${name} gone</span>`); v.pops++; ghost(stage, a, name + " was here"); continue; }
+      const d = b - a;
+      if (d) { parts.push(`<span class="mv">${name} ${d > 0 ? "↓" : "↑"}${Math.abs(d)}</span>`); v.total += Math.abs(d); ghost(stage, a, `${name} was here`); }
+    }
+    const meter = document.getElementById(`meter-${v.key}`);
+    meter.innerHTML = `<span class="tot">Moved so far: ${v.total} px · ${v.pops} pops</span><span>${parts.length ? parts.join(" · ") : '<span class="ok">nothing moved</span>'}</span>`;
+  }
+}
+function ghost(stage, y, text) {
+  const g = document.createElement("div");
+  g.className = "ghost";
+  g.style.top = y + "px";
+  g.innerHTML = `<span>${text}</span>`;
+  stage.appendChild(g);
+  requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add("fade")));
+  setTimeout(() => g.remove(), 1600);
+}
+function act(name) {
+  ACTIONS[name]();
+  if (name === "reset") { for (const v of VARIANTS) { v.total = 0; v.pops = 0; } keepRows = document.getElementById("keep").checked; }
+  document.getElementById("now").innerHTML = `Last: <b>${LABELS[name]}</b>`;
+  draw(name === "reset" ? null : name);
+  if (name === "reset") for (const v of VARIANTS) document.getElementById(`meter-${v.key}`).innerHTML = `<span class="tot">Moved so far: 0 px · 0 pops</span><span>&nbsp;</span>`;
+}
+document.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => act(b.dataset.a)));
+
+const SESSION = ["select", "stage", "stage", "newfile", "select", "multi", "stage", "lfs", "overlap", "meta", "opts", "opts", "unstage", "commit", "commit", "esc", "esc", "overlap", "meta"];
+document.getElementById("play").addEventListener("click", async () => {
+  const buttons = document.querySelectorAll(".scen button");
+  buttons.forEach((b) => (b.disabled = true));
+  act("reset");
+  for (const step of SESSION) {
+    await new Promise((r) => setTimeout(r, 1100));
+    act(step);
+  }
+  buttons.forEach((b) => (b.disabled = false));
+});
+
+document.querySelectorAll(".theme-sw button").forEach((b) => b.addEventListener("click", () => {
+  document.documentElement.dataset.theme = b.dataset.t;
+  document.querySelectorAll(".theme-sw button").forEach((x) => x.classList.toggle("on", x === b));
+}));
+draw(null);
+</script>
+</html>

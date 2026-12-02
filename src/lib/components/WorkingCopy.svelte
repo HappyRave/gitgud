@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { CommitOptions, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
+  import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
+  import { changesHeight, clampList, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { workingKey } from "$lib/keys";
-  import { prefs, setPaneSize } from "$lib/prefs.svelte";
+  import { setPaneSize } from "$lib/prefs.svelte";
   import { lfsMatcher } from "$lib/unity";
   import {
     applyFileClick,
@@ -16,6 +17,7 @@
   } from "$lib/working";
   import CommitBox from "./CommitBox.svelte";
   import Splitter from "./Splitter.svelte";
+  import StatusLane, { type LaneNotice } from "./StatusLane.svelte";
   import StatusList from "./StatusList.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
@@ -93,16 +95,27 @@
   const isLfsPath = $derived(lfsMatcher(lfsPatterns));
 
   let pane = $state<HTMLElement | null>(null);
-  let filesEl = $state<HTMLElement | null>(null);
-  let dragStartFilesH = 200;
+  let dragStart = 0;
+  /** Everything but the pane being resized: header, the other list, splitters, the smallest diff, lane and commit box. */
+  const fixedRest = (other: number) => 28 + other + 2 * SPLIT_PX + 140 + 26 + 106;
 
-  function measuredFilesH(): number {
-    return prefs.panes.workingFilesHeight ?? (Math.round(filesEl?.getBoundingClientRect().height || 0) || 200);
+  function resizeChanges(h: number) {
+    setPaneSize("workingChangesHeight", clampList(h, pane?.clientHeight || 800, fixedRest(stagedHeight())));
   }
 
-  function clampFilesHeight(h: number): number {
-    const maxH = Math.max(120, (pane?.clientHeight || 600) - 180);
-    return Math.max(96, Math.min(maxH, Math.round(h)));
+  function resizeStaged(h: number) {
+    setPaneSize("workingStagedHeight", clampList(h, pane?.clientHeight || 800, fixedRest(changesHeight())));
+  }
+
+  function headText(head: Head) {
+    switch (head.kind) {
+      case "branch":
+        return head.name;
+      case "unborn":
+        return `${head.name} (no commits yet)`;
+      case "detached":
+        return `detached at ${head.id}`;
+    }
   }
   let diffView = $state<ReturnType<typeof WorkingFileDiff> | null>(null);
   let commitBox = $state<ReturnType<typeof CommitBox> | null>(null);
@@ -167,6 +180,63 @@
   /** The same on the main branch: a pull won't bring these, a merge will. */
   const riskyTrunk = $derived((overlap?.files ?? []).filter((f) => f.risk !== "merges" && f.trunk));
   const plural = (n: number) => (n === 1 ? "file" : "files");
+
+  const suggestLock = $derived(
+    !!selected &&
+      locksSupported &&
+      selected.side === "unstaged" &&
+      !!onlock &&
+      isLfsPath(selected.path) &&
+      !locks.some((l) => l.path === selected?.path),
+  );
+
+  /** Everything that used to push the panes around, most urgent first; the lane shows the first. */
+  const notices = $derived.by(() => {
+    const out: LaneNotice[] = [];
+    if (risky.length && overlap && onpull) {
+      const pull = onpull;
+      out.push(
+        pullAfterCommit
+          ? {
+              id: "pull",
+              strong: "Pulls after this commit",
+              text: `to merge ${risky.length === 1 ? risky[0].path.slice(risky[0].path.lastIndexOf("/") + 1) : `${risky.length} files`} with ${risky[0].on}.`,
+            }
+          : {
+              id: "pull",
+              strong: `${risky.length} ${plural(risky.length)} changed on ${risky[0].on} since you started.`,
+              text: "Pull first, while the merge is small.",
+              actions: [
+                riskyDirty && oncommitpull
+                  ? { label: "Commit, then pull", run: oncommitpull, primary: true, disabled: busy }
+                  : { label: "Pull now", run: pull, primary: true, disabled: busy },
+              ],
+            },
+      );
+    }
+    if (riskyTrunk.length && onmerge) {
+      const trunk = riskyTrunk[0].on;
+      out.push({
+        id: "trunk",
+        label: `Changed on ${trunk}`,
+        strong: `${riskyTrunk.length} ${plural(riskyTrunk.length)} changed on ${trunk} this week.`,
+        text: "Merge it in while the merge is small.",
+        actions: [{ label: `Merge ${trunk}…`, run: () => onmerge(trunk), primary: true, disabled: busy }],
+      });
+    }
+    if (suggestLock && selected && onlock) {
+      const path = selected.path;
+      out.push({
+        id: "lock",
+        text: "This LFS asset isn't locked yet.",
+        actions: [{ label: "Lock file", run: () => onlock(path), disabled: busy }],
+      });
+    }
+    for (const issue of metaIssues) {
+      out.push({ id: `meta:${issue.kind}:${issue.path}`, strong: ".meta", text: issue.detail });
+    }
+    return out;
+  });
 
   function onKeydown(event: KeyboardEvent) {
     // Only with nothing focused or focus in this pane: the graph and sidebar have their own arrows.
@@ -234,20 +304,18 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="wc" bind:this={pane} tabindex="-1" role="group" aria-label="Working copy pane">
-  <div
-    class="files"
-    bind:this={filesEl}
-    style:height={selected && prefs.panes.workingFilesHeight != null ? `${prefs.panes.workingFilesHeight}px` : undefined}
-    style:flex={selected && prefs.panes.workingFilesHeight != null ? "none" : undefined}
-    style:max-height={selected && prefs.panes.workingFilesHeight != null ? "none" : undefined}
-  >
+  <div class="ph" title={status.root}>
+    Working copy <span class="ct">· <span data-testid="head" class:detached={status.head.kind === "detached"}>{headText(status.head)}</span></span>
+    <span class="r">Ctrl+1</span>
+  </div>
+  {#snippet list(which: "changes" | "staged")}
     <StatusList
       {status}
+      pane={which}
       {busy}
       {selected}
       {selectedKeys}
       {lastAction}
-      {metaIssues}
       {locks}
       {lfsPatterns}
       {locksSupported}
@@ -261,31 +329,30 @@
       {onlock}
       {onunlock}
     />
-  </div>
-  {#if selected}
-    <Splitter
-      orientation="horizontal"
-      label="Resize file list"
-      class="wc-split"
-      onstart={() => (dragStartFilesH = measuredFilesH())}
-      ondrag={(d) => setPaneSize("workingFilesHeight", clampFilesHeight(dragStartFilesH + d))}
-      onstep={(d) => setPaneSize("workingFilesHeight", clampFilesHeight(measuredFilesH() + d))}
-      onreset={() => setPaneSize("workingFilesHeight", null)}
-    />
-    {@const file = selected}
-    {@const suggestLock =
-      locksSupported &&
-      file.side === "unstaged" &&
-      !!onlock &&
-      isLfsPath(file.path) &&
-      !locks.some((l) => l.path === file.path)}
-    <div class="diffbox">
-      {#if suggestLock}
-        <div class="lock-suggest" role="status">
-          <span>This LFS asset isn't locked yet.</span>
-          <button type="button" class="lsbtn" disabled={busy} onclick={() => onlock?.(file.path)}>Lock file</button>
-        </div>
-      {/if}
+  {/snippet}
+  <div class="slot staged" style:--h="{stagedHeight()}px">{@render list("staged")}</div>
+  <Splitter
+    orientation="horizontal"
+    label="Resize staged list"
+    class="wc-split1"
+    onstart={() => (dragStart = stagedHeight())}
+    ondrag={(d) => resizeStaged(dragStart + d)}
+    onstep={(d) => resizeStaged(stagedHeight() + d)}
+    onreset={() => setPaneSize("workingStagedHeight", null)}
+  />
+  <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>
+  <Splitter
+    orientation="horizontal"
+    label="Resize changes list"
+    class="wc-split2"
+    onstart={() => (dragStart = changesHeight())}
+    ondrag={(d) => resizeChanges(dragStart + d)}
+    onstep={(d) => resizeChanges(changesHeight() + d)}
+    onreset={() => setPaneSize("workingChangesHeight", null)}
+  />
+  <div class="diffbox">
+    {#if selected}
+      {@const file = selected}
       <WorkingFileDiff
         bind:this={diffView}
         {repoId}
@@ -299,45 +366,19 @@
         {onhistory}
         {onblame}
       />
-    </div>
-  {:else if status.entries.length}
-    <p class="hint ab">
-      ↑↓ files · Space stage / unstage · A stage all · Shift+⌫ discard · C message
-      {#if onstash}
-        <button class="stashbtn" disabled={busy} onclick={onstash}>Stash…</button>
-      {/if}
-    </p>
-  {/if}
-  {#if risky.length && overlap && onpull}
-    <div class="overlap" role="status">
-      <span>
-        {#if pullAfterCommit}
-          <b>Pulls after this commit</b> to merge {risky.length === 1 ? risky[0].path.slice(risky[0].path.lastIndexOf("/") + 1) : `${risky.length} files`}
-          with {risky[0].on}.
-        {:else}
-          <b>{risky.length} {plural(risky.length)} changed on {risky[0].on} since you started.</b>
-          Pull first, while the merge is small.
-        {/if}
-      </span>
-      {#if !pullAfterCommit}
-        {#if riskyDirty && oncommitpull}
-          <button class="sm pri" disabled={busy} onclick={oncommitpull}>Commit, then pull</button>
-        {:else}
-          <button class="sm pri" disabled={busy} onclick={onpull}>Pull now</button>
-        {/if}
-      {/if}
-    </div>
-  {/if}
-  {#if riskyTrunk.length && onmerge}
-    {@const trunk = riskyTrunk[0].on}
-    <div class="overlap" role="status" aria-label="Changed on {trunk}">
-      <span>
-        <b>{riskyTrunk.length} {plural(riskyTrunk.length)} changed on {trunk} this week.</b>
-        Merge it in while the merge is small.
-      </span>
-      <button class="sm pri" disabled={busy} onclick={() => onmerge(trunk)}>Merge {trunk}…</button>
-    </div>
-  {/if}
+    {:else}
+      <div class="no-file">
+        <span class="dh-empty">No file selected</span>
+        <p class="ab">{status.entries.length ? "Pick a file to see its diff." : "Nothing changed since the last commit."}</p>
+      </div>
+    {/if}
+  </div>
+  <StatusLane {notices}>
+    <span class="keys">↑↓ files · Space stage / unstage · A stage all · Shift+⌫ discard · C message</span>
+    {#if onstash && status.entries.length}
+      <button class="stashbtn" disabled={busy} onclick={onstash}>Stash…</button>
+    {/if}
+  </StatusLane>
   <CommitBox bind:this={commitBox} {repoId} staged={stagedCount} {branch} {busy} {oncommit} {ondraft} />
 </div>
 
@@ -351,21 +392,47 @@
   .wc:focus {
     outline: none;
   }
-  .files {
-    flex: 0 1 auto;
-    max-height: 45%;
-    overflow-y: auto;
+  .ph {
+    flex: none;
   }
-  .files:has(+ :global(form)),
-  .files:has(+ .hint) {
-    max-height: none;
-    flex: 1;
+  .detached {
+    color: var(--bad-ink);
+    font-weight: 600;
+  }
+  /* Heights come from the splitters, never from the rows: staging or a new file moves nothing. */
+  .slot {
+    flex: 0 1 var(--h);
+    min-height: 60px;
+    overflow: hidden;
   }
   .diffbox {
-    flex: 1;
-    min-height: 0;
+    flex: 1 1 0;
+    min-height: 120px;
     display: flex;
     flex-direction: column;
+  }
+  .no-file {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .dh-empty {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .no-file p {
+    margin: auto;
+  }
+  .keys {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .diffbox > :global(section) {
     flex: 1;
@@ -376,77 +443,52 @@
   .diffbox :global(.diff) {
     flex: 1;
   }
-  .lock-suggest {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 5px 10px;
-    background: var(--warn);
-    color: var(--warn-ink);
-    border-bottom: 1px solid var(--line);
-    font-size: 11.5px;
-  }
-  .lsbtn {
-    height: 20px;
-    padding: 0 8px;
-    font-size: 11px;
-  }
-  .hint {
-    margin: 0;
-    padding: 8px 10px;
-    border-top: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .overlap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 6px 10px 0;
-    padding: 6px 9px;
-    border-radius: 5px;
-    background: var(--warn);
-    color: var(--warn-ink);
-    font-size: 12px;
-  }
-  .overlap b {
-    color: var(--fg);
-  }
-  .overlap span {
-    flex: 1;
-  }
   .stashbtn {
-    margin-left: auto;
-    height: 20px;
+    flex: none;
+    height: 18px;
     padding: 0 7px;
-    font-size: 11px;
+    font: 11px var(--body);
   }
-  /* Ultrawide (R1, decided): file lists and commit box | diff. */
+  /* Ultrawide (R1, decided): lists, lane and commit box | diff. */
   @media (min-width: 2400px) {
     .wc {
       display: grid;
       grid-template-columns: minmax(320px, 2fr) 3fr;
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        "ph ph"
+        "staged diff"
+        "split diff"
+        "changes diff"
+        "lane diff"
+        "commit diff";
     }
-    :global(.wc-split) {
+    .ph {
+      grid-area: ph;
+    }
+    .staged {
+      grid-area: staged;
+      height: var(--h);
+    }
+    .wc > :global(.wc-split1) {
+      grid-area: split;
+    }
+    .changes {
+      grid-area: changes;
+      min-height: 0;
+    }
+    .wc > :global(.wc-split2) {
       display: none;
     }
-    .files {
-      grid-area: 1 / 1;
-      height: auto !important;
-      max-height: none;
-    }
-    .hint {
-      grid-area: 1 / 2;
-    }
     .diffbox {
-      grid-area: 1 / 2 / 3 / 3;
+      grid-area: diff;
       border-left: 1px solid var(--line);
     }
+    .wc > :global(.lane) {
+      grid-area: lane;
+    }
     .wc > :global(form) {
-      grid-area: 2 / 1;
+      grid-area: commit;
     }
   }
 </style>

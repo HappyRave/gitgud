@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import type { ComponentProps } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff, Status } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
@@ -41,7 +42,7 @@ function setup() {
 const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
 
 describe("WorkingCopy keys", () => {
-  it("↑↓ walk the files across groups and open each diff", async () => {
+  it("↑↓ walk the files down the Staged pane, then the Changes pane, and open each diff", async () => {
     setup();
 
     await key({ key: "ArrowDown" });
@@ -100,7 +101,7 @@ describe("WorkingCopy keys", () => {
 
   it("U unstages the hunk on the staged side", async () => {
     const { onhunk } = setup();
-    await key({ key: "ArrowDown" });
+    await fireEvent.click(within(screen.getByRole("list", { name: "Staged" })).getByRole("button", { name: "both.txt" }));
     await screen.findByText(diffLine("+new 1"));
 
     await key({ key: "s" });
@@ -179,7 +180,7 @@ describe("WorkingCopy keys", () => {
     await fireEvent.click(screen.getByRole("button", { name: "a.txt" }));
     await fireEvent.click(screen.getByRole("button", { name: "u.txt" }), { shiftKey: true });
 
-    expect(screen.getByRole("region", { name: "Selected files" })).toHaveTextContent("3 selected");
+    expect(screen.getByRole("group", { name: "Selected files" })).toHaveTextContent("Stage 3");
     await fireEvent.keyDown(screen.getByRole("button", { name: "u.txt" }), { key: " " });
     expect(onstage).toHaveBeenCalledWith(["a.txt", "b.txt", "u.txt"]);
 
@@ -187,11 +188,102 @@ describe("WorkingCopy keys", () => {
     expect(ondiscard).toHaveBeenCalledWith(["a.txt", "b.txt", "u.txt"]);
 
     await key({ key: "Escape" });
-    expect(screen.queryByRole("region", { name: "Selected files" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Selected files" })).not.toBeInTheDocument();
 
     // Ctrl+click adds b.txt alongside u.txt, then Stage 2 sends both in display order.
     await fireEvent.click(screen.getByRole("button", { name: "b.txt" }), { ctrlKey: true });
     await fireEvent.click(screen.getByRole("button", { name: "Stage 2" }));
     expect(onstage).toHaveBeenLastCalledWith(["b.txt", "u.txt"]);
+  });
+});
+
+describe("WorkingCopy layout", () => {
+  type Extra = Partial<ComponentProps<typeof WorkingCopy>>;
+  function show(extra: Extra = {}, status: Status = STATUS) {
+    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    return render(WorkingCopy, {
+      repoId: 1,
+      status,
+      revision: 0,
+      branch: "main",
+      onstage: vi.fn(),
+      onunstage: vi.fn(),
+      ondiscard: vi.fn(),
+      onhunk: vi.fn(),
+      oncommit: vi.fn(async () => {}),
+      ...extra,
+    });
+  }
+
+  it("names the branch and the repo root in its header", () => {
+    show();
+
+    expect(screen.getByTestId("head")).toHaveTextContent("main");
+    expect(screen.getByTestId("head").closest(".ph")).toHaveAttribute("title", "C:/r");
+  });
+
+  it("names an unborn branch and calls out a detached HEAD", () => {
+    const view = show({}, { ...STATUS, head: { kind: "unborn", name: "main" } });
+    expect(screen.getByTestId("head")).toHaveTextContent("main (no commits yet)");
+    view.unmount();
+
+    show({}, { ...STATUS, head: { kind: "detached", id: "abc1234" } });
+    expect(screen.getByTestId("head")).toHaveTextContent("detached at abc1234");
+    expect(screen.getByTestId("head")).toHaveClass("detached");
+  });
+
+  it("keeps the diff area with nothing selected, and the key hints in the lane", () => {
+    show({ onstash: vi.fn() });
+
+    expect(screen.getByText("No file selected")).toBeInTheDocument();
+    expect(screen.getByText("Pick a file to see its diff.")).toBeInTheDocument();
+    expect(screen.getByText(/↑↓ files · Space stage/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stash…" })).toBeInTheDocument();
+  });
+
+  it("puts notices in the lane, most urgent first, the rest behind +N", async () => {
+    const onpull = vi.fn();
+    show({
+      onpull,
+      overlap: {
+        against: ["origin/main"],
+        files: [
+          {
+            path: "both.txt",
+            risk: "wontMerge",
+            on: "origin/main",
+            trunk: false,
+            authors: ["JG"],
+            commits: 1,
+            newest: 0,
+            newestCommit: "c".repeat(40),
+            dirty: false,
+          },
+        ],
+      },
+      metaIssues: [{ kind: "missingMeta", path: "Assets/A.cs", detail: "Missing .meta file for Assets/A.cs" }],
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("1 file changed on origin/main since you started.");
+    expect(screen.queryByText(/Missing \.meta file/)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Pull now" }));
+    expect(onpull).toHaveBeenCalledTimes(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "1 more notice" }));
+    expect(within(screen.getByRole("group", { name: "More notices" })).getByText(/Missing \.meta file/)).toBeInTheDocument();
+  });
+
+  it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {
+    const onlock = vi.fn();
+    show(
+      { onlock, locksSupported: true, lfsPatterns: ["*.psd"] },
+      { ...STATUS, entries: [{ path: "Hero.psd", kind: "tracked", index: null, worktree: "modified" }] },
+    );
+    expect(screen.queryByText(/isn't locked yet/)).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Hero.psd" }));
+    expect(screen.getByRole("status")).toHaveTextContent("This LFS asset isn't locked yet.");
+    await fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Lock file" }));
+    expect(onlock).toHaveBeenCalledWith("Hero.psd");
   });
 });
