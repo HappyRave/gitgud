@@ -231,7 +231,7 @@
     display: flex;
     align-items: stretch;
     gap: 2px;
-    padding: 4px 10px 0;
+    padding: 0 10px;
     background: var(--bg);
     border-bottom: 1px solid var(--line);
     min-height: 32px;
@@ -261,21 +261,25 @@
     gap: 3px;
     min-width: 0;
     overflow: visible;
+    padding-top: 4px;
   }
+  /* Tabs hang from the bottom under a 4 px gap; the bottom padding lifts their labels near the bar's
+     centre, where the brand, hints and window buttons sit. */
   .tabwrap {
     display: inline-flex;
     align-items: center;
+    height: 28px;
     background: var(--bg);
     border: 1px solid transparent;
     border-bottom: 0;
     border-radius: 6px 6px 0 0;
-    padding-right: 4px;
+    padding: 0 4px 2px 0;
   }
   .tabwrap.on {
     background: var(--panel);
     border-color: var(--line);
     margin-bottom: -1px;
-    padding-bottom: 1px;
+    padding-bottom: 3px;
   }
   .tabwrap:hover:not(.on) {
     background: var(--hover);
@@ -284,8 +288,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 27px;
-    padding: 0 8px 0 10px;
+    height: 28px;
+    padding: 0 8px 2px 10px;
     border: 1px solid transparent;
     border-bottom: 0;
     border-radius: 6px 6px 0 0;
@@ -294,14 +298,16 @@
     font: 500 12px var(--body);
   }
   .tabwrap .tab {
+    height: 100%;
     border: 0;
     padding-right: 4px;
+    padding-bottom: 0;
   }
   .tab.lib.on {
     background: var(--panel);
     border-color: var(--line);
     margin-bottom: -1px;
-    padding-bottom: 1px;
+    padding-bottom: 3px;
   }
   .tab.on {
     color: var(--fg);

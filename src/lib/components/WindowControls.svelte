@@ -20,7 +20,7 @@
 
 <div class="caption">
   <button type="button" class="bare" aria-label="Minimize" onclick={() => minimizeWindow().catch(fail)}>
-    <Icon name="remove" />
+    <Icon name="minimize" />
   </button>
   <button
     type="button"
@@ -31,7 +31,7 @@
     <Icon name={maximized ? "restore" : "maximize"} />
   </button>
   <button type="button" class="bare close" aria-label="Close" onclick={() => closeWindow().catch(fail)}>
-    <Icon name="close" />
+    <Icon name="closeWindow" />
   </button>
 </div>
 
@@ -39,15 +39,13 @@
   .caption {
     display: flex;
     align-self: stretch;
-    margin: -4px -10px 0 6px;
+    margin: 0 -10px 0 6px;
   }
-  /* Windows' own caption button width; full-height hover, icon centred on the strip's content row
-     below its 4 px top padding. */
+  /* Windows' own caption button width, icon on the bar's centre. */
   button {
     width: 46px;
     display: grid;
     place-items: center;
-    padding-top: 4px;
     color: var(--fg);
     border-radius: 0;
   }

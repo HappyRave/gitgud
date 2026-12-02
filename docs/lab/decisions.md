@@ -15,6 +15,17 @@ but I liked having gitgud's icon and name in the title bar." Round: `docs/lab/ti
   strip's 4 px top padding.
 - **Applied:** both (`TabBar.svelte`, `WindowControls.svelte`), released in 0.5.4.
 
+Round 2 (Max): "real windows title bar have slightly different icons sizes, like most noticeably the
+X is bigger" and "center the whole text line (without breaking the tab look)".
+
+- **Decided:** I2, Windows 11's caption metrics as SVG: 10 px dash / square (1 px rounded corners) /
+  corner-to-corner X, 1 px strokes; the dash on the upper of the two centre rows, as Windows draws it
+  (Max: "I2, but why is the minimize button not on the centerline (like W)").
+- **Decided:** L2, everything on the bar's centre (16 of 32 px): tabs keep their shape and 4 px gap,
+  each label 1 px above its tab's middle (Max: "L2, but move the tabs label 1 px down").
+- **Applied:** both (`$lib/icons.ts` `minimize` / `maximize` / `restore` / `closeWindow`,
+  `TabBar.svelte`, `WindowControls.svelte`), released in 0.5.5.
+
 ## Vector icons instead of font glyphs (2026-12-02)
 
 Brief (Max): "the settings icon … is a bit small and blurry", then "replace every 'icon' that is a

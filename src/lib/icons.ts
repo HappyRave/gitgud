@@ -43,8 +43,17 @@ export const ICONS = {
   close: icon(line("M2.5 2.5L8.5 8.5M8.5 2.5L2.5 8.5")),
   add: icon(line("M5.5 1.5V9.5M1.5 5.5H9.5")),
   remove: icon(line("M1.5 5.5H9.5")),
-  maximize: icon(line(rect(1.5, 1.5, 8, 8))),
-  restore: icon(line(rect(1.5, 3.5, 6, 6) + "M3.5 3.5V1.5H9.5V7.5H7.5")),
+  // Window caption buttons at Windows 11's size: 10 px, the dash on the upper of the two centre rows.
+  minimize: { box: 10, parts: [line("M0 4.5H10")] },
+  maximize: { box: 10, parts: [line("M1.5 0.5H8.5A1 1 0 0 1 9.5 1.5V8.5A1 1 0 0 1 8.5 9.5H1.5A1 1 0 0 1 0.5 8.5V1.5A1 1 0 0 1 1.5 0.5Z")] },
+  restore: {
+    box: 10,
+    parts: [
+      line("M1.5 2.5H6.5A1 1 0 0 1 7.5 3.5V8.5A1 1 0 0 1 6.5 9.5H1.5A1 1 0 0 1 0.5 8.5V3.5A1 1 0 0 1 1.5 2.5Z"),
+      line("M2.5 2.5V1.5A1 1 0 0 1 3.5 0.5H8.5A1 1 0 0 1 9.5 1.5V6.5A1 1 0 0 1 8.5 7.5H7.5"),
+    ],
+  },
+  closeWindow: { box: 10, parts: [line("M0.35 0.35L9.65 9.65M9.65 0.35L0.35 9.65")] },
   caret: icon(solid("M2 4H9L5.5 7.5Z")),
   chevronRight: icon(line("M4 2L7.5 5.5L4 9")),
   chevronDown: icon(line("M2 4L5.5 7.5L9 4")),

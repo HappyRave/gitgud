@@ -79,6 +79,33 @@ svg { display: block; }
 .cmd { align-self: center; display: inline-flex; align-items: center; gap: 7px; width: 300px; height: 22px; margin: 0 auto; padding: 0 8px;
   border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--muted); font: 12px var(--body); }
 .cmd .k { margin-left: auto; font: 11px var(--mono); }
+
+/* -- Round 2 */
+h3 { font: 700 13px var(--mono); margin: 8px 0 0; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+/* The bar's own centre: the 32 px above the 1 px bottom border. */
+.guide { position: relative; }
+.guide::after { content: ""; position: absolute; left: 0; right: 0; top: 16px; border-top: 1px dashed #e0561fbb; pointer-events: none; }
+.cut.guide::after { top: 16px; }
+.pair { display: grid; grid-template-columns: 90px 1fr; gap: 6px 14px; align-items: center; }
+.pair > b { font: 700 13px var(--mono); color: var(--accent); }
+.cuts { display: flex; gap: 14px; flex-wrap: wrap; }
+.cuts .cut.left .win { left: 0; right: auto; }
+.cuts .cut.left { width: 330px; }
+/* L2: one centre line. Tabs still hang from the bottom, 4 px under the top; labels lifted onto the bar's centre. */
+.l2 .tabs { padding-top: 0; }
+.l2 .list { padding-top: 4px; }
+.l2 .tab { height: 28px; padding-bottom: 2px; }
+.l2 .tab.on { padding-bottom: 3px; }
+.l2 .caption { margin-top: 0; }
+.l2 .caption span { padding-top: 0; }
+/* L3: tabs run up to the window's top edge (as in a maximized Chrome), so a centred label is on the bar's centre. */
+.l3 .tabs { padding-top: 0; }
+.l3 .tab { height: 32px; }
+.l3 .tab.on { height: 33px; }
+.l3 .caption { margin-top: 0; }
+.l3 .caption span { padding-top: 0; }
+/* W: Windows 11's own caption glyphs, reference only (the app never ships font glyphs). */
+.wglyph { font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; line-height: 1; }
 </style>
 <body>
 <div class="wrap">
@@ -90,6 +117,38 @@ svg { display: block; }
     <p>Each variant is shown at real size, dark then light, over a sliver of the Library. Hover the window buttons.</p>
     <p><span class="tag t-dec">decided</span> A (Max, 2026-12-02: "I like A") · B, C, D not taken</p>
   </div>
+
+  <section class="v r2">
+    <div class="head"><h2>Round 2 · Window buttons and the centre line</h2><span class="tag t-dec">decided</span></div>
+    <div class="brief">
+      <p><b>Brief (Max, 2026-12-02):</b> "real windows title bar have slightly different icons sizes, like most noticeably the X is bigger" and "I don't like it that the windows icon are not centered (in height) with the title bar, so maybe center the whole text line (without breaking the tab look, is it possible?)"</p>
+      <p><b>Why it's off today:</b> the bar is 32 px over a 1 px border, centre at 16. Tabs hang from the bottom under a 4 px gap, so their labels, the brand and the hints sit on 18, and the window buttons were moved down to 18 to match. Our glyphs are 6–8 px on an 11 px grid; Windows 11 draws 10 px ones.</p>
+      <p><b>Yes, it's possible:</b> the tab look is the shape (rounded top, the active one open into the panel), not where its label sits. L2 lifts each label 2 px inside its tab so everything shares the bar's centre.</p>
+      <p><span class="tag t-dec">decided</span> I2 and L2 (Max, 2026-12-02: "I2, but why is the minimize button not on the centerline (like W)" · "L2, but move the tabs label 1 px down"). I1, W, L1, L3 not taken.</p>
+      <p><b>Fixes since:</b> a 1 px line can't sit on a 32 px bar's exact centre (it falls between rows 15 and 16); Windows draws the dash on the upper row, I2 drew it on the lower one. I2's dash moved up 1 px. L2's tab labels moved down 1 px (each now 1 px above its tab's middle).</p>
+      <p>The dashed line is the bar's centre in the 3× crops.</p>
+    </div>
+    <h3>Decided · I2 + L2, real size</h3>
+    <div class="shots" id="final"></div>
+    <div class="cuts" id="finalCuts"></div>
+
+    <h3>Icon size</h3>
+    <div class="pair">
+      <b>I1</b><span class="idea">Today: our 11 px grid, X 6 px, square 8 px, dash 8 px.</span>
+      <b>I2</b><span class="idea">Windows 11's metrics drawn as SVG: all three 10 px wide, X corner to corner, square with 1 px rounded corners, 1 px strokes. <span class="tag t-pick">Claude's pick</span></span>
+      <b>W</b><span class="idea">Reference: the real Segoe Fluent Icons glyphs Windows uses (the app wouldn't ship these, per the vector-icons decision).</span>
+    </div>
+    <div class="cuts" id="icons"></div>
+
+    <h3>Centre line</h3>
+    <div class="pair">
+      <b>L1</b><span class="idea">Today: everything on the tab row's centre (18), 2 px under the bar's.</span>
+      <b>L2</b><span class="idea">Everything on the bar's centre (16). Tabs keep their shape, 4 px gap above and all; each label sits 2 px above its tab's middle. <span class="tag t-pick">Claude's pick</span></span>
+      <b>L3</b><span class="idea">Tabs reach the window's top edge, so a label centred in its tab is on the bar's centre too. Taller tabs, no gap: closer to Chrome maximized.</span>
+    </div>
+    <div class="shots" id="lines"></div>
+    <div class="cuts" id="lineCuts"></div>
+  </section>
 
   <section class="v">
     <div class="head"><h2>A · Brand chip</h2><span class="tag t-dec">decided</span></div>
@@ -165,6 +224,30 @@ for (const el of document.querySelectorAll("[data-variant]")) {
   const v = el.dataset.variant;
   el.innerHTML = (el.dataset.only ? [""] : ["", "light"]).map((t) => `<div class="win ${t}">${bar(v)}${under}</div>`).join("");
 }
+
+// -- Round 2
+const w10 = (d, extra = "") => `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" ${extra}><path d="${d}"/></svg>`;
+const SETS = {
+  I1: [MIN, MAX, CLOSE],
+  I2: [w10("M0 4.5H10"), w10("M1.5 0.5H8.5A1 1 0 0 1 9.5 1.5V8.5A1 1 0 0 1 8.5 9.5H1.5A1 1 0 0 1 0.5 8.5V1.5A1 1 0 0 1 1.5 0.5Z"), w10("M0.35 0.35L9.65 9.65M9.65 0.35L0.35 9.65")],
+  W: ["&#xE921;", "&#xE922;", "&#xE8BB;"].map((g) => `<i class="wglyph">${g}</i>`),
+};
+const cap = (set) => {
+  const [mn, mx, cl] = SETS[set];
+  return `<div class="caption"><span title="Minimize">${mn}</span><span title="Maximize">${mx}</span><span class="x" title="Close">${cl}</span></div>`;
+};
+const bar2 = (set) => `<nav class="tabs">${brand}<div class="list">${libTab(false)}${repoTabs}</div><span class="sp"></span>${hints}${tail}${cap(set)}</nav>`;
+const win2 = (set, layout, theme = "", body = true) => `<div class="win ${theme} ${layout}">${bar2(set)}${body ? under : ""}</div>`;
+
+document.getElementById("final").innerHTML = win2("I2", "l2") + win2("I2", "l2", "light");
+document.getElementById("finalCuts").innerHTML =
+  `<div class="cut left guide">${win2("I2", "l2", "", false)}</div><div class="cut guide">${win2("I2", "l2", "", false)}</div>`;
+document.getElementById("icons").innerHTML = ["I1", "I2", "W"]
+  .map((s) => `<div><b class="idea">${s}</b><div class="cut guide">${win2(s, "l2", "", false)}</div></div>`).join("");
+document.getElementById("lines").innerHTML = ["l1", "l2", "l3"]
+  .map((l) => `<b class="idea">${l.toUpperCase()}</b>${win2("I2", l)}${win2("I2", l, "light")}`).join("");
+document.getElementById("lineCuts").innerHTML = ["l1", "l2", "l3"]
+  .map((l) => `<div><b class="idea">${l.toUpperCase()} · 3×</b><div class="cuts"><div class="cut left guide">${win2("I2", l, "", false)}</div><div class="cut guide">${win2("I2", l, "", false)}</div></div></div>`).join("");
 </script>
 </body>
 </html>
