@@ -24,8 +24,12 @@ describe("UpdateDialog", () => {
     expect(screen.getByRole("dialog").parentElement!.style.zIndex).toBe("60");
     await fireEvent.click(screen.getByRole("button", { name: /Install and restart/ }));
     expect(calls.some((c) => c.cmd === "update_install")).toBe(true);
+    // No size yet: a sweeping bar, never a full one.
+    const bar = screen.getByRole("progressbar", { name: "Downloading gitgud 0.2.0" });
+    expect(bar).not.toHaveAttribute("aria-valuenow");
     await emit("update-progress", { downloaded: 50, total: 200 });
     expect(await screen.findByRole("button", { name: "Installing… 25%" })).toBeDisabled();
+    expect(bar).toHaveAttribute("aria-valuenow", "25");
     expect(screen.getByRole("button", { name: "Skip this version" })).toBeDisabled();
   });
 

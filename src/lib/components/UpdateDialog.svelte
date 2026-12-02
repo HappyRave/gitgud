@@ -3,6 +3,7 @@
   import { onUpdateProgress, openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
   import { listenWhileMounted } from "$lib/listen";
   import Dialog from "./Dialog.svelte";
+  import LoadingBar from "./LoadingBar.svelte";
 
   let {
     offer,
@@ -54,9 +55,7 @@
     <div class="notes">{offer.notes}</div>
   {/if}
   {#if installing}
-    <div class="bar" role="progressbar" aria-valuenow={percent ?? undefined} aria-valuemin={0} aria-valuemax={100}>
-      <span style:width="{percent ?? 100}%" class:busy={percent === null}></span>
-    </div>
+    <LoadingBar label="Downloading gitgud {offer.version}" value={percent === null ? null : percent / 100} stacked />
   {/if}
   {#if error}
     <p class="flag">{error}</p>
@@ -90,21 +89,6 @@
     border-radius: 7px;
     background: var(--bg);
     font-size: 12px;
-  }
-  .bar {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--line);
-    overflow: hidden;
-  }
-  .bar span {
-    display: block;
-    height: 100%;
-    background: var(--l0);
-    transition: width 0.2s;
-  }
-  .bar span.busy {
-    opacity: 0.5;
   }
   .sp {
     flex: 1;
