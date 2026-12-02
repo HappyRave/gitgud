@@ -28,8 +28,13 @@ test("draws the history of a repo with branches, a merge and tags", async (t) =>
 
   const options = page.getByRole("listbox", { name: "Commits" }).getByRole("option");
   await options.first().waitFor({ timeout: 10_000 });
-  const subjects = await page.locator(".subject .text").allInnerTexts();
+  // Date order (the default) ties on commits made in the same second; ancestor order is git's topo order.
+  await page.getByRole("group", { name: "Graph order" }).getByRole("button", { name: "Ancestor" }).click();
+  await page.getByRole("group", { name: "Graph order" }).getByRole("button", { name: "Ancestor", pressed: true }).waitFor();
   const expected = repo.git("log", "--topo-order", "--branches", "--tags", "HEAD", "--format=%s").trim().split("\n");
+  // The graph is rebuilt in the new order: wait for the first row where the two orders can differ.
+  await page.locator(".subject .text").nth(3).filter({ hasText: expected[2] }).waitFor({ timeout: 10_000 });
+  const subjects = await page.locator(".subject .text").allInnerTexts();
   assert.deepEqual(subjects, ["Uncommitted changes", ...expected]);
 
   const labels = (row: number) => options.nth(row).locator(".label").allInnerTexts();

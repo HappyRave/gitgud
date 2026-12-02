@@ -42,6 +42,10 @@ test("create annotated tag, inspect file history & blame, and open op-log", asyn
   await inspector.getByRole("table", { name: "Blame lines" }).getByText("class Player", { exact: false }).waitFor(WAIT);
   await inspector.getByRole("button", { name: "Close file inspector" }).click();
   await inspector.waitFor({ state: "detached", ...WAIT });
+  // Closing goes back to the commit it was opened from; its own Close goes back to the working copy.
+  await commitPane.getByRole("heading", { name: "buff player hp" }).waitFor(WAIT);
+  await commitPane.getByRole("button", { name: "Back to working copy" }).click();
+  await commitPane.waitFor({ state: "detached", ...WAIT });
 
   // Modify and stage player.cs so OpLog records an action, then open Op Log via Ctrl+3.
   repo.write("player.cs", "class Player { int hp = 20; }\n");
