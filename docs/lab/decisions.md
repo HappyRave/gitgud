@@ -35,6 +35,11 @@ same actions, with a meter of how far each landmark moved).
   to show this commit section when not in Working Copy. So the inspector can take this empty space
   when checking the history"). The diff runs down to one compact row of the commit's actions; it
   still starts where the working copy's does.
+- **Reversed (2026-12-02):** the commit view's file list no longer matches the working copy's two
+  panes (Max: "it should be fully dragable/resizable by the user, and it can differ from the heights
+  used for the details of commits in history"). Each view keeps its own splitter heights
+  (`commitListsHeight`). The line between Staged and Changes trades height with Changes, so the diff
+  stays put, then takes from the diff once Changes is at its 60 px floor (Max: "go (a)").
 - **Not taken:** Q4, keeping a staged row faded in place until you leave the list (no pick was made).
 - **Built (2026-12-02):** pane heights only from the splitters (`prefs.panes.workingChangesHeight` /
   `workingStagedHeight`, replacing `workingFilesHeight` / `commitFilesHeight`); headers always drawn;

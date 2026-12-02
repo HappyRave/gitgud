@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
-  import { changesHeight, clampList, SPLIT_PX, stagedHeight } from "$lib/inspector";
+  import { changesHeight, clampList, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { workingKey } from "$lib/keys";
   import { setPaneSize } from "$lib/prefs.svelte";
   import { lfsMatcher } from "$lib/unity";
@@ -97,6 +97,7 @@
 
   let pane = $state<HTMLElement | null>(null);
   let dragStart = 0;
+  let lineStart = { staged: 0, changes: 0 };
   /** Everything but the pane being resized: header, the other list, splitters, the smallest diff, lane and commit box. */
   const fixedRest = (other: number) => 28 + other + 2 * SPLIT_PX + 140 + 26 + 106;
 
@@ -104,9 +105,13 @@
     setPaneSize("workingChangesHeight", clampList(h, pane?.clientHeight || 800, fixedRest(stagedHeight())));
   }
 
-  function resizeStaged(h: number) {
-    setPaneSize("workingStagedHeight", clampList(h, pane?.clientHeight || 800, fixedRest(changesHeight())));
+  function moveStaged(start: { staged: number; changes: number }, d: number) {
+    const { staged, changes } = moveStagedLine(start, d, (pane?.clientHeight || 800) - fixedRest(0));
+    setPaneSize("workingStagedHeight", staged);
+    setPaneSize("workingChangesHeight", changes);
   }
+
+  const currentLists = () => ({ staged: stagedHeight(), changes: changesHeight() });
 
   function headText(head: Head) {
     switch (head.kind) {
@@ -336,9 +341,9 @@
     orientation="horizontal"
     label="Resize staged list"
     class="wc-split1"
-    onstart={() => (dragStart = stagedHeight())}
-    ondrag={(d) => resizeStaged(dragStart + d)}
-    onstep={(d) => resizeStaged(stagedHeight() + d)}
+    onstart={() => (lineStart = currentLists())}
+    ondrag={(d) => moveStaged(lineStart, d)}
+    onstep={(d) => moveStaged(currentLists(), d)}
     onreset={() => setPaneSize("workingStagedHeight", null)}
   />
   <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>

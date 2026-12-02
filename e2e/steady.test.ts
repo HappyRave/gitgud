@@ -5,7 +5,7 @@ import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
 
 /** R13: the inspector's sections stay put while you work. */
-test("staging, selecting, outside edits, notices and the commit view move none of the inspector's landmarks", async (t) => {
+test("staging, selecting, outside edits and notices move none of the inspector's landmarks; only the splitters do", async (t) => {
   const repo = new TestRepo();
   t.after(() => repo.remove());
   repo.write("a.txt", "a\n").write("b.txt", "b\n").commitAll("first");
@@ -50,9 +50,28 @@ test("staging, selecting, outside edits, notices and the commit view move none o
   await same("opening the commit options");
   await page.getByRole("button", { name: "Commit options" }).click();
 
+  // The line between Staged and Changes trades height with Changes: the diff stays put.
+  const stagedLine = page.getByRole("separator", { name: "Resize staged list" });
+  await stagedLine.focus();
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("ArrowDown");
+  }
+  const resized = await measure();
+  assert.equal(resized.staged, base.staged, "Staged's header stays");
+  assert.equal(resized.changes, base.changes + 80, "Changes starts lower");
+  assert.equal(resized.diff, base.diff, "the diff stays");
+
+  // The commit view sizes its file list on its own, and leaves the working copy's panes alone.
   await page.getByText("first", { exact: true }).click();
   const detail = page.getByRole("region", { name: "Commit" });
   await detail.getByRole("heading", { name: "first" }).waitFor();
   const diffCol = detail.locator(".diff-col");
-  assert.equal(await top(diffCol), base.diff, "the commit view's diff starts where the working copy's does");
+  const commitDiff = await top(diffCol);
+  await detail.getByRole("separator", { name: "Resize changed files list" }).focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await top(diffCol), commitDiff - 32, "the commit view's diff moved up");
+  await detail.getByRole("button", { name: "Back to working copy" }).click();
+  await changes.waitFor();
+  assert.deepEqual(await measure(), resized, "the commit view's drag moved the working copy");
 });

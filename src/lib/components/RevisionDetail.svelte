@@ -4,7 +4,7 @@
   import { CHANGE_LETTER } from "$lib/changes";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
-  import { clampList, listsHeight, SPLIT_PX, stagedHeight } from "$lib/inspector";
+  import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
   import { prefs, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
   import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -100,11 +100,11 @@
   let detailEl = $state<HTMLElement | null>(null);
   let dragStart = 0;
 
-  /** Dragging resizes the working copy's lower pane (Changes), so both views keep their diff at the same height. */
+  /** Header, splitter, the smallest diff and the actions row. */
+  const REST_PX = 28 + SPLIT_PX + 120 + 34;
+
   function resizeLists(h: number) {
-    const changes = h - stagedHeight() - SPLIT_PX;
-    const rest = 28 + stagedHeight() + 2 * SPLIT_PX + 140 + 26 + 106;
-    setPaneSize("workingChangesHeight", clampList(changes, detailEl?.clientHeight || 800, rest));
+    setPaneSize("commitListsHeight", clampList(h, detailEl?.clientHeight || 800, REST_PX));
   }
 </script>
 
@@ -139,7 +139,7 @@
   {/if}
 
   {#if detail}
-    <div class="meta-col" style:--h="{listsHeight()}px">
+    <div class="meta-col" style:--h="{commitListsHeight()}px">
       <div class="card">
         <div class="cbd">{@render card(detail)}</div>
       </div>
@@ -161,10 +161,10 @@
       orientation="horizontal"
       label="Resize changed files list"
       class="cd-split"
-      onstart={() => (dragStart = listsHeight())}
+      onstart={() => (dragStart = commitListsHeight())}
       ondrag={(d) => resizeLists(dragStart + d)}
-      onstep={(d) => resizeLists(listsHeight() + d)}
-      onreset={() => setPaneSize("workingChangesHeight", null)}
+      onstep={(d) => resizeLists(commitListsHeight() + d)}
+      onreset={() => setPaneSize("commitListsHeight", null)}
     />
 
     <div class="diff-col">
@@ -200,7 +200,6 @@
     min-height: 0;
     height: 100%;
   }
-  /* As tall as the working copy's two lists, so the diff starts where it does there. */
   .meta-col {
     display: flex;
     flex-direction: column;
