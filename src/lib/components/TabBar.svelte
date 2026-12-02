@@ -281,6 +281,22 @@
     margin-bottom: -1px;
     padding-bottom: 3px;
   }
+  /* The selected tab runs into the view below: cover the bar's bottom border under it, out of flow
+     so the bar doesn't grow. */
+  .tabwrap.on,
+  .tab.lib.on {
+    position: relative;
+  }
+  .tabwrap.on::after,
+  .tab.lib.on::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: var(--panel);
+  }
   .tabwrap:hover:not(.on) {
     background: var(--hover);
   }
