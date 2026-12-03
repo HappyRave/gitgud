@@ -1,6 +1,10 @@
 <script lang="ts">
   import { headCommitMessage, type CommitOptions } from "$lib/api";
   import Icon from "./Icon.svelte";
+  import { LayoutMorph } from "$lib/layoutMorph";
+  import { morphOnChange } from "$lib/morphOnChange.svelte";
+  import { foldX, Hold } from "$lib/motion";
+  import { windowSize } from "$lib/windowSize.svelte";
 
   let {
     repoId,
@@ -29,6 +33,22 @@
   let showOptions = $state(false);
   let drafting = $state(false);
   let box = $state<HTMLTextAreaElement | null>(null);
+  let form = $state<HTMLFormElement | null>(null);
+  let row = $state<HTMLDivElement | null>(null);
+
+  // R14: a short window keeps the message on one line next to Commit until it is typed in. R15: the
+  // message and the buttons glide between the two layouts, and the box's height eases.
+  let typing = $state(false);
+  const shortHold = new Hold(440);
+  const compact = $derived(shortHold.at(windowSize.height) && !typing);
+  morphOnChange(
+    new LayoutMorph({
+      container: () => form,
+      items: () => [box, row].filter((el): el is HTMLTextAreaElement | HTMLDivElement => !!el).map((el) => ({ el })),
+      sizeContainer: true,
+    }),
+    () => compact,
+  );
 
   /** Puts the cursor in the message (C in the working copy). */
   export function focus() {
@@ -117,6 +137,8 @@
 </script>
 
 <form
+  bind:this={form}
+  class:compact
   aria-label="Commit"
   onsubmit={(e) => {
     e.preventDefault();
@@ -139,12 +161,22 @@
       </label>
     </div>
   {/if}
-  <textarea bind:this={box} bind:value={message} onkeydown={onKey} placeholder="Summary · what changed and why" aria-label="Commit message" rows="3"
+  <textarea
+    bind:this={box}
+    bind:value={message}
+    onkeydown={onKey}
+    onfocus={() => (typing = true)}
+    onblur={() => (typing = false)}
+    placeholder="Summary · what changed and why"
+    aria-label="Commit message"
+    rows="3"
   ></textarea>
-  <div class="bt">
-    <span class="ab">{hint}</span>
-    {#if signoff}<span class="badge">sign-off</span>{/if}
-    {#if noVerify}<span class="badge warn">no-verify</span>{/if}
+  <div class="bt" bind:this={row}>
+    {#if !compact}
+      <span class="ab" transition:foldX>{hint}</span>
+      {#if signoff}<span class="badge" transition:foldX>sign-off</span>{/if}
+      {#if noVerify}<span class="badge warn" transition:foldX>no-verify</span>{/if}
+    {/if}
     <span class="sp"></span>
     {#if ondraft}
       <button
@@ -214,5 +246,19 @@
   }
   .sp {
     flex: 1;
+  }
+  form.compact {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+  }
+  form.compact textarea {
+    height: 26px;
+    overflow: hidden;
+  }
+  .ab,
+  .badge {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

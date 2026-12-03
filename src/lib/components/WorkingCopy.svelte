@@ -53,7 +53,10 @@
     oncommit,
     ondraft,
     onstash,
+    foldDiff = false,
   }: {
+    /** A short or stacked window (R14): the diff opens over the lists on a file click instead of under them. */
+    foldDiff?: boolean;
     repoId: number;
     status: Status;
     revision: number;
@@ -125,6 +128,9 @@
   }
   let diffView = $state<ReturnType<typeof WorkingFileDiff> | null>(null);
   let commitBox = $state<ReturnType<typeof CommitBox> | null>(null);
+
+  /** With `foldDiff`: the diff is open over the lists. */
+  let diffOpen = $state(false);
 
   let anchor = $state<FileRef | null>(null);
   let multiSide = $state<Side | null>(null);
@@ -250,6 +256,11 @@
     if (suspended || (target instanceof Node && target !== document.body && !pane?.contains(target))) {
       return;
     }
+    if (event.key === "Escape" && foldDiff && diffOpen) {
+      event.preventDefault();
+      diffOpen = false;
+      return;
+    }
     if (event.key === "Escape" && selectedKeys.size > 1 && selected) {
       event.preventDefault();
       applySelection(singleFileSelection(selected));
@@ -309,7 +320,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="wc" bind:this={pane} tabindex="-1" role="group" aria-label="Working copy pane">
+<div class="wc" class:fold={foldDiff} class:open={foldDiff && diffOpen && !!selected} bind:this={pane} tabindex="-1" role="group" aria-label="Working copy pane">
   <div class="ph" title={status.root}>
     Working copy <span class="ct">· <span data-testid="head" class:detached={status.head.kind === "detached"}>{headText(status.head)}</span></span>
     <span class="r">Ctrl+1</span>
@@ -329,7 +340,10 @@
       {onlaunchfail}
       {onstage}
       {onunstage}
-      onselectfile={(path, side, mods) => applySelection(applyFileClick(fileOrder(status), currentSelection(), { path, side }, mods))}
+      onselectfile={(path, side, mods) => {
+        applySelection(applyFileClick(fileOrder(status), currentSelection(), { path, side }, mods));
+        diffOpen = !mods?.ctrl && !mods?.shift;
+      }}
       onclearselection={() => applySelection(singleFileSelection(null))}
       {ondiscard}
       {onlock}
@@ -357,6 +371,12 @@
     onreset={() => setPaneSize("workingChangesHeight", null)}
   />
   <div class="diffbox">
+    {#if foldDiff}
+      <div class="back">
+        <button class="bare" onclick={() => (diffOpen = false)}><Icon name="kLeft" /> Changes</button>
+        <span class="ab">Esc</span>
+      </div>
+    {/if}
     {#if selected}
       {@const file = selected}
       <WorkingFileDiff
@@ -450,6 +470,42 @@
   }
   .diffbox :global(.diff) {
     flex: 1;
+  }
+  /* R14: a short or stacked window; the lists keep the room, a file click opens its diff over them. */
+  .back {
+    display: none;
+  }
+  .fold > :global(.wc-split2),
+  .fold:not(.open) > .diffbox {
+    display: none;
+  }
+  .fold > .changes {
+    flex: 1 1 0;
+  }
+  .fold.open > .slot,
+  .fold.open > :global(.wc-split1),
+  .fold.open > :global(.lane),
+  .fold.open > :global(form) {
+    display: none;
+  }
+  .fold.open > .diffbox {
+    min-height: 0;
+  }
+  .fold .back {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .back button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--l0);
+    font-weight: 600;
   }
   .stashbtn {
     flex: none;

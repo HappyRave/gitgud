@@ -6,7 +6,8 @@
   import { ROW_HEIGHT, visibleRange } from "$lib/graph/window";
   import { graphEditKey } from "$lib/keys";
   import { prefs } from "$lib/prefs.svelte";
-  import { age, fullDate } from "$lib/time";
+  import { age, fullDate, tinyAge } from "$lib/time";
+  import { Hold } from "$lib/motion";
   import GlyphText from "./GlyphText.svelte";
 
   let {
@@ -24,7 +25,10 @@
     onrename,
     rowsVersion = 0,
     fadedIds = null,
+    onopen,
   }: {
+    /** A click or Enter on a row: a narrow window shows its detail in place of the history. */
+    onopen?: () => void;
     /** Bump to drop loaded rows and fetch them again (a new plan preview). */
     rowsVersion?: number;
     /** Commit OIDs to render faded (e.g. still-on-origin commits after rewrite). */
@@ -201,6 +205,7 @@
       }
     }
     select(index);
+    onopen?.();
   }
 
   /** A selected row that wasn't loaded yet: reported once its chunk arrives. */
@@ -280,6 +285,11 @@
       select(null);
       return;
     }
+    if (event.key === "Enter" && selected !== null && onopen) {
+      event.preventDefault();
+      onopen();
+      return;
+    }
     const edit = graphEditKey(event);
     if (edit && onedit && selected !== null) {
       const row = store.get(selected);
@@ -316,9 +326,24 @@
   function labelText(label: RefLabel) {
     return label.kind === "head" ? "HEAD" : label.name;
   }
+
+  // R14: columns give way as the history narrows: hash, then author and other refs than HEAD's, then
+  // long dates. R15: with hysteresis, each column closing up as it goes.
+  let paneWidth = $state(1000);
+  const colHolds = { id: new Hold(560), author: new Hold(440), tiny: new Hold(340) };
+  const noId = $derived(colHolds.id.at(paneWidth));
+  const noAuthor = $derived(colHolds.author.at(paneWidth));
+  const tiny = $derived(colHolds.tiny.at(paneWidth));
 </script>
 
-<div class="graph" style:--row-h="{rowHeight}px">
+<div
+  class="graph"
+  class:no-id={noId}
+  class:no-author={noAuthor}
+  class:tiny
+  style:--row-h="{rowHeight}px"
+  bind:clientWidth={() => paneWidth, (w) => w > 0 && (paneWidth = w)}
+>
   {#if store.error}
     <p role="alert">{store.error}</p>
   {/if}
@@ -378,7 +403,11 @@
             {/if}
           </span>
           <span class="author">{row.wip ? "" : row.author}</span>
-          <span class="date" title={row.wip ? undefined : fullDate(row.time)}>{row.wip ? "" : age(row.time)}</span>
+          <span class="date" title={row.wip ? undefined : fullDate(row.time)}
+            >{#if !row.wip}<span class="long" aria-hidden={tiny || undefined}>{age(row.time)}</span><span class="short" aria-hidden={!tiny || undefined}
+                >{tinyAge(row.time)}</span
+              >{/if}</span
+          >
           <span class="id">{row.wip ? "" : row.shortId}</span>
         </li>
       {/each}
@@ -391,6 +420,53 @@
     position: relative;
     height: 100%;
     min-height: 0;
+    interpolate-size: allow-keywords;
+    --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  /* Every row keeps four tracks; a folded column's track closes to 0 (the 10 px before each column is
+     its own padding, so nothing is left behind) and the long date cross-fades into the short one. */
+  .no-id .row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(8rem + 10px)) calc(4.5rem + 10px) 0px;
+  }
+  .no-author .row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0px) calc(4.5rem + 10px) 0px;
+  }
+  .no-author.tiny .row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0px) calc(2.2rem + 10px) 0px;
+  }
+  .no-id .id,
+  .no-author .author {
+    opacity: 0;
+  }
+  .no-author .label:not(.current, .head) {
+    width: 0;
+    padding: 0;
+    border-width: 0;
+    margin-right: -5px;
+    opacity: 0;
+  }
+  .date {
+    display: grid;
+  }
+  .long,
+  .short {
+    grid-area: 1 / 1;
+    transition: opacity var(--fold);
+  }
+  .short {
+    justify-self: end;
+    opacity: 0;
+  }
+  .tiny .long {
+    opacity: 0;
+  }
+  .tiny .short {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .graph {
+      --fold: 0s;
+    }
   }
   canvas {
     position: absolute;
@@ -421,8 +497,8 @@
     right: 0;
     height: var(--row-h, 24px);
     display: grid;
-    grid-template-columns: minmax(10rem, 1fr) minmax(0, 8rem) 4.5rem 4.5rem;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(8rem + 10px)) calc(4.5rem + 10px) calc(4.5rem + 10px);
+    transition: grid-template-columns var(--fold);
     padding-right: 10px;
     align-items: center;
     white-space: nowrap;
@@ -484,6 +560,10 @@
   .id {
     color: var(--muted);
     font-size: 11.5px;
+    min-width: 0;
+    overflow: hidden;
+    padding-left: 10px;
+    transition: opacity var(--fold);
   }
   .id {
     font-family: var(--mono);
@@ -491,6 +571,13 @@
   }
   .label {
     flex: none;
+    width: auto;
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      border-width var(--fold),
+      margin var(--fold),
+      opacity var(--fold);
     max-width: 190px;
     overflow: hidden;
     text-overflow: ellipsis;

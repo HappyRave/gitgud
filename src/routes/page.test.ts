@@ -372,6 +372,84 @@ describe("updates", () => {
   });
 });
 
+describe("narrow windows (R14 Reflow)", () => {
+  async function openAt(width: number, height: number) {
+    const was = { width: window.innerWidth, height: window.innerHeight };
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    app({ launch_path: () => "C:/work/repo" });
+    render(Page);
+    expect(await screen.findByText("first commit")).toBeInTheDocument();
+    const body = document.querySelector<HTMLElement>(".body[data-layout]")!;
+    return {
+      body,
+      restore: () => {
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: was.width });
+        Object.defineProperty(window, "innerHeight", { configurable: true, value: was.height });
+      },
+    };
+  }
+
+  it("keeps three panes on a wide window, with no sidebar button", async () => {
+    const { body, restore } = await openAt(1280, 800);
+    try {
+      expect(body.dataset.layout).toBe("full");
+      expect(screen.queryByRole("button", { name: "Sidebar" })).not.toBeInTheDocument();
+      await fireEvent.keyDown(window, { key: "B", ctrlKey: true, shiftKey: true });
+      expect(body).not.toHaveClass("side-open");
+    } finally {
+      restore();
+    }
+  });
+
+  it("opens the sidebar as a drawer from the toolbar or Ctrl+Shift+B; Esc closes it", async () => {
+    const { body, restore } = await openAt(700, 800);
+    try {
+      expect(body.dataset.layout).toBe("drawer");
+      await fireEvent.click(screen.getByRole("button", { name: "Sidebar" }));
+      expect(body).toHaveClass("side-open");
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(body).not.toHaveClass("side-open");
+      await fireEvent.keyDown(window, { key: "B", ctrlKey: true, shiftKey: true });
+      expect(body).toHaveClass("side-open");
+      await fireEvent.click(screen.getByRole("button", { name: "Close sidebar" }));
+      expect(body).not.toHaveClass("side-open");
+    } finally {
+      restore();
+    }
+  });
+
+  it("stacks history over the working copy on a narrow, tall window", async () => {
+    const { body, restore } = await openAt(500, 800);
+    try {
+      expect(body.dataset.layout).toBe("stack");
+      expect(screen.getByRole("separator", { name: "Resize history" })).toBeInTheDocument();
+      expect(screen.queryByRole("tablist", { name: "Pane" })).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it("shows one pane on a narrow, short window: a clicked commit opens its details, Esc goes back", async () => {
+    const { body, restore } = await openAt(500, 300);
+    try {
+      expect(body.dataset.layout).toBe("switch");
+      const tabs = screen.getByRole("tablist", { name: "Pane" });
+      expect(within(tabs).getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
+
+      await fireEvent.click(screen.getByText("first commit"));
+      expect(body.dataset.shown).toBe("inspector");
+      expect(within(tabs).getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(body.dataset.shown).toBe("history");
+      expect(within(tabs).getByRole("tab", { name: /Changes/ })).toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe("start page: opening a repo", () => {
   it("asks for a repo when none was given at launch", async () => {
     app();

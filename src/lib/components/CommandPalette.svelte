@@ -38,6 +38,8 @@
     ondeletebranch: (branch: string) => void;
     onfind: () => void;
     onoplog: () => void;
+    /** Opens the sidebar drawer; only while the window is too narrow for the sidebar. */
+    onsidebar?: () => void;
     oncreatetag?: () => void;
     onoptimizegraph?: () => void;
     onlfsdownloads?: () => void;
@@ -103,6 +105,7 @@
         { id: "delete-branch", label: "Delete branch…", group: repo.repoName, git: "git branch -d", branchOp: "delete" },
         { id: "find", label: "Find in commit graph", group: repo.repoName, hint: "Ctrl+F", disabled: repo.canFind === false, run: repo.onfind },
         { id: "oplog", label: "Toggle operation history (Op log)", group: repo.repoName, hint: "Ctrl+3", run: repo.onoplog },
+        ...(repo.onsidebar ? [{ id: "sidebar", label: "Show sidebar: branches, remotes, stashes", group: repo.repoName, hint: "Ctrl+Shift+B", run: repo.onsidebar }] : []),
         ...(repo.onoptimizegraph
           ? [{ id: "optimize-graph", label: "Optimize commit-graph cache", group: repo.repoName, git: "git commit-graph write", run: repo.onoptimizegraph }]
           : []),

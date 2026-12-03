@@ -130,7 +130,8 @@
     display: grid;
     grid-template-columns: var(--lib-cols);
     align-items: center;
-    gap: 8px;
+    /* The 8 px between columns is each cell's own padding, so a column folding to 0 leaves no gap (R15). */
+    gap: 0;
     min-height: var(--row-h, 24px);
     padding: 2px 12px;
     border-bottom: 1px solid var(--line);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { age, clock, fullDate } from "./time";
+import { age, clock, fullDate, tinyAge } from "./time";
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime() / 1000;
 
@@ -26,5 +26,17 @@ describe("clock and fullDate", () => {
   it("pad to two digits", () => {
     expect(clock(at(2026, 1, 2, 3, 4))).toBe("03:04");
     expect(fullDate(at(2026, 1, 2, 3, 4))).toBe("2026-01-02 03:04");
+  });
+});
+
+describe("tinyAge", () => {
+  const now = 1_000_000_000;
+  it("names the largest whole unit in three characters at most", () => {
+    expect(tinyAge(now - 30, now)).toBe("now");
+    expect(tinyAge(now - 5 * 60, now)).toBe("5m");
+    expect(tinyAge(now - 3 * 3600, now)).toBe("3h");
+    expect(tinyAge(now - 4 * 86400, now)).toBe("4d");
+    expect(tinyAge(now - 20 * 86400, now)).toBe("2w");
+    expect(tinyAge(now - 800 * 86400, now)).toBe("2y");
   });
 });

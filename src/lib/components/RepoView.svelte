@@ -137,9 +137,15 @@
     isPullKey,
     isPushKey,
     isSplitKey,
+    isSidebarKey,
     opLogKey,
     paneKey,
   } from "$lib/keys";
+  import { foldsDiff, settleLayout, type BodyLayout } from "$lib/windowFit";
+  import { LayoutMorph } from "$lib/layoutMorph";
+  import { morphOnChange } from "$lib/morphOnChange.svelte";
+  import { FOLD_MS, foldEase, foldX, Hold, reducedMotion } from "$lib/motion";
+  import { fade, slide } from "svelte/transition";
   import { Conflicts } from "$lib/merge/conflicts.svelte";
   import type { FixId } from "$lib/errors";
   import { OverlapWatch } from "$lib/overlap/watch.svelte";
@@ -174,6 +180,61 @@
   let inspEl = $state<HTMLElement | null>(null);
   let dragStartSidebar = 210;
   let dragStartInspector = 420;
+  let dragStartHistory = 300;
+
+  let winW = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
+  let winH = $state(typeof window !== "undefined" ? window.innerHeight : 800);
+  let settled: BodyLayout | null = null;
+  const layout = $derived((settled = settleLayout(settled, winW, winH)));
+  /** The sidebar drawer of a narrow window. */
+  let sideOpen = $state(false);
+  /** The pane a narrow, short window shows. */
+  let shownPane = $state<"history" | "inspector">("history");
+
+  // R15: the panes glide from one layout to the next, and between History and Changes.
+  const morph = new LayoutMorph({
+    container: () => bodyEl,
+    items: () => {
+      const side = bodyEl?.querySelector<HTMLElement>(":scope > .contents > .side");
+      const center = bodyEl?.querySelector<HTMLElement>(":scope > .center");
+      return [
+        ...(side ? [{ el: side, off: "left" as const }] : []),
+        ...(center ? [{ el: center, off: "above" as const }] : []),
+        ...(inspEl ? [{ el: inspEl, off: "below" as const }] : []),
+      ];
+    },
+    hide: () => [...(bodyEl?.querySelectorAll<HTMLElement>(":scope > .splitter") ?? [])],
+  });
+  const slideMs = () => (reducedMotion() ? 0 : FOLD_MS);
+
+  let centerW = $state(1000);
+  const centerFolds = { ct: new Hold(440), order: new Hold(340) };
+  const ctOff = $derived(centerFolds.ct.at(centerW));
+  const orderOff = $derived(centerFolds.order.at(centerW));
+
+  $effect(() => {
+    if (layout === "full") {
+      sideOpen = false;
+    }
+  });
+
+  /** A sidebar pick that opens something in the inspector closes the drawer, as a menu would, and a one-pane window shows it. */
+  function fromDrawer<A extends unknown[]>(run: (...args: A) => void) {
+    return (...args: A) => {
+      sideOpen = false;
+      shownPane = "inspector";
+      run(...args);
+    };
+  }
+
+  function measuredHistoryH(): number {
+    return prefs.panes.stackHistoryHeight ?? (Math.round(bodyEl?.querySelector<HTMLElement>(".center")?.getBoundingClientRect().height || 0) || 300);
+  }
+
+  function clampHistory(h: number): number {
+    const bodyH = bodyEl?.clientHeight || 600;
+    return Math.max(80, Math.min(Math.max(80, bodyH - 160), Math.round(h)));
+  }
 
   function measuredSidebarW(): number {
     return prefs.panes.sidebarWidth ?? (Math.round(bodyEl?.querySelector<HTMLElement>(".side")?.getBoundingClientRect().width || 0) || 210);
@@ -192,7 +253,7 @@
 
   function clampInspector(w: number): number {
     const bodyW = bodyEl?.clientWidth || 1280;
-    const maxW = Math.max(300, bodyW - measuredSidebarW() - 260);
+    const maxW = Math.max(300, bodyW - (layout === "full" ? measuredSidebarW() : 0) - 260);
     return Math.max(300, Math.min(maxW, Math.round(w)));
   }
 
@@ -239,6 +300,7 @@
 
   /** The open compare view (R12-B); `key` remounts it for a new pair. */
   let comparing = $state<{ a: ComparePoint; b: ComparePoint; key: number } | null>(null);
+  morphOnChange(morph, () => (conflicted || comparing ? null : `${layout}|${layout === "switch" ? shownPane : ""}`));
   let compareKey = 0;
 
   function openCompare(a: ComparePoint, b: ComparePoint) {
@@ -302,6 +364,7 @@
     redo: !!opened && !planning,
     newBranch: !!opened && !conflicted,
     find: !!opened && !conflicted,
+    sidebar: !!opened && layout !== "full",
   });
 
   type Command = keyof typeof can;
@@ -318,6 +381,7 @@
       finding = true;
       tick().then(() => findBar?.focus());
     },
+    sidebar: () => (sideOpen = !sideOpen),
   };
 
   function command(name: Command) {
@@ -332,6 +396,7 @@
     [isPushKey, "push"],
     [isNewBranchKey, "newBranch"],
     [isFindKey, "find"],
+    [isSidebarKey, "sidebar"],
   ];
 
   /**
@@ -749,6 +814,7 @@
         onredo: () => command("redo"),
         onnewbranch: () => command("newBranch"),
         onfind: () => command("find"),
+        onsidebar: can.sidebar ? () => command("sidebar") : undefined,
         oncheckout: (b) => guardedCheckout(b),
         onmerge: (b) => (ask = { kind: "merge", rev: b, label: b }),
         onrebase: (b) => (ask = { kind: "rebase", onto: b }),
@@ -1170,8 +1236,15 @@
       cyclePanes(event.shiftKey ? -1 : 1);
       return;
     }
+    if (event.key === "Escape" && sideOpen) {
+      sideOpen = false;
+      return;
+    }
     if (event.key === "Escape" && !inTextField(event.target)) {
-      if (detail) {
+      if (layout === "switch" && shownPane === "inspector") {
+        shownPane = "history";
+        closeDetail();
+      } else if (detail) {
         closeDetail();
       } else if (edits.done) {
         edits.done = null;
@@ -1245,7 +1318,7 @@
   onDestroy(() => session.destroy());
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} bind:innerWidth={winW} bind:innerHeight={winH} />
 
 <main class="app" bind:this={rootEl}>
   <RepoToolbar
@@ -1258,6 +1331,8 @@
     merging={!!merging}
     {can}
     {busy}
+    {sideOpen}
+    onsidebar={() => command("sidebar")}
     lastAction={session.lastAction}
     nextRedo={session.nextRedo}
     {onopenother}
@@ -1308,13 +1383,28 @@
         onabort={() => conflicts.stepSequencer("abort")}
       />
     {/if}
+    {#if layout === "switch" && !conflicted && !comparing}
+      <div class="switchbar" role="tablist" aria-label="Pane" transition:slide={{ duration: slideMs(), easing: foldEase }}>
+        <button role="tab" class="bare" class:on={shownPane === "history"} aria-selected={shownPane === "history"} onclick={() => (shownPane = "history")}>History</button>
+        <button role="tab" class="bare" class:on={shownPane === "inspector"} aria-selected={shownPane === "inspector"} onclick={() => (shownPane = "inspector")}>
+          {#if planning}Plan{:else if detail}Details{:else if inspector === "oplog"}Op log{:else}Changes <span class="n">{status.entries.length}</span>{/if}
+        </button>
+      </div>
+    {/if}
     <div
       class="body"
       bind:this={bodyEl}
       class:merging={!!conflicted || !!comparing}
+      class:side-open={sideOpen}
+      data-layout={layout}
+      data-shown={shownPane}
       style:--side-w={prefs.panes.sidebarWidth != null ? `${prefs.panes.sidebarWidth}px` : undefined}
       style:--insp-w={prefs.panes.inspectorWidth != null ? `${prefs.panes.inspectorWidth}px` : undefined}
+      style:--hist-h={prefs.panes.stackHistoryHeight != null ? `${prefs.panes.stackHistoryHeight}px` : undefined}
     >
+      {#if sideOpen}
+        <button class="bare scrim" aria-label="Close sidebar" tabindex="-1" onclick={() => (sideOpen = false)} transition:fade={{ duration: slideMs() }}></button>
+      {/if}
       <div class="contents" data-pane="sidebar">
         <Sidebar
           repoId={opened.id}
@@ -1337,7 +1427,7 @@
           onpushtag={onPushTag}
           ondeletetag={onDeleteTag}
           ondeleteremotetag={onDeleteRemoteTag}
-          onselecttag={inspectCommit}
+          onselecttag={fromDrawer(inspectCommit)}
           oncheckout={guardedCheckout}
           onmerge={(branch) => (ask = { kind: "merge", rev: branch, label: branch })}
           onrebase={(branch) => (ask = { kind: "rebase", onto: branch })}
@@ -1354,31 +1444,32 @@
             )}
           oncheckoutremote={(remoteBranch) => (ask = { kind: "branch", mode: "checkoutRemote", remoteBranch })}
           onopenpr={openPrForBranch}
-          onselectproposal={showProposal}
+          onselectproposal={fromDrawer(showProposal)}
           onrejectproposals={rejectProposals}
           onrestack={runRestack}
           onopenstackpr={openStackPr}
           onproposeworktree={proposeWorktree}
-          onstashselect={(index) => {
+          onstashselect={fromDrawer((index: number) => {
             detail = { kind: "stash", index };
             edits.done = null;
-          }}
+          })}
           onstashapply={(idx) => stashWrite("apply", idx)}
           onstashpop={(idx) => stashWrite("pop", idx)}
           onstashdrop={(idx) => stashWrite("drop", idx)}
           onrefreshlocks={() => refreshLocks(opened.id)}
           onunlock={onUnlockFile}
-          onworking={() => {
+          onworking={fromDrawer(() => {
             inspector = "working";
             edits.done = null;
             closeDetail();
-          }}
-          onoplog={toggleOpLog}
+          })}
+          onoplog={fromDrawer(toggleOpLog)}
         />
       </div>
       <Splitter
         orientation="vertical"
         label="Resize sidebar"
+        class="side-split"
         onstart={() => (dragStartSidebar = measuredSidebarW())}
         ondrag={(d) => setPaneSize("sidebarWidth", clampSidebar(dragStartSidebar + d))}
         onstep={(d) => setPaneSize("sidebarWidth", clampSidebar(measuredSidebarW() + d))}
@@ -1461,10 +1552,11 @@
           />
         {/key}
       {:else}
-        <section class="pane center" aria-label="History" data-pane="graph">
+        <section class="pane center" aria-label="History" data-pane="graph" bind:clientWidth={() => centerW, (w) => w > 0 && (centerW = w)}>
           <div class="ph">
-            History <span class="ct">· all branches</span>
-            <GraphOrderToggle onerror={(message) => (session.error = message)} />
+            History
+            {#if !ctOff}<span class="ct" transition:foldX>· all branches</span>{/if}
+            {#if !orderOff}<span class="ordwrap" transition:foldX><GraphOrderToggle onerror={(message) => (session.error = message)} /></span>{/if}
             {#if finding}
               <FindBar
                 bind:this={findBar}
@@ -1478,7 +1570,7 @@
                 }}
               />
             {:else}
-              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => command("find")}><Icon name="search" /> Find <span class="k">Ctrl+F</span></button>
+              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => command("find")}><Icon name="search" /> Find {#if !ctOff}<span class="k" transition:foldX>Ctrl+F</span>{/if}</button>
             {/if}
           </div>
           {#if commitGraphPrompt === opened.id}
@@ -1515,17 +1607,30 @@
               oncompare={planning ? undefined : (ra, rb) => openCompare(rowPoint(ra), rowPoint(rb))}
               renaming={edits.renaming?.index ?? null}
               onrename={(subject) => edits.rename(subject)}
+              onopen={layout === "switch" ? () => (shownPane = "inspector") : undefined}
             />
           {/key}
         </section>
-        <Splitter
-          orientation="vertical"
-          label="Resize inspector"
-          onstart={() => (dragStartInspector = measuredInspectorW())}
-          ondrag={(d) => setPaneSize("inspectorWidth", clampInspector(dragStartInspector - d))}
-          onstep={(d) => setPaneSize("inspectorWidth", clampInspector(measuredInspectorW() - d))}
-          onreset={() => setPaneSize("inspectorWidth", null)}
-        />
+        {#if layout === "stack"}
+          <Splitter
+            orientation="horizontal"
+            label="Resize history"
+            onstart={() => (dragStartHistory = measuredHistoryH())}
+            ondrag={(d) => setPaneSize("stackHistoryHeight", clampHistory(dragStartHistory + d))}
+            onstep={(d) => setPaneSize("stackHistoryHeight", clampHistory(measuredHistoryH() + d))}
+            onreset={() => setPaneSize("stackHistoryHeight", null)}
+          />
+        {:else}
+          <Splitter
+            orientation="vertical"
+            label="Resize inspector"
+            class="insp-split"
+            onstart={() => (dragStartInspector = measuredInspectorW())}
+            ondrag={(d) => setPaneSize("inspectorWidth", clampInspector(dragStartInspector - d))}
+            onstep={(d) => setPaneSize("inspectorWidth", clampInspector(measuredInspectorW() - d))}
+            onreset={() => setPaneSize("inspectorWidth", null)}
+          />
+        {/if}
         <aside class="pane inspector" bind:this={inspEl} data-pane="inspector">
           {#if planning}
             {#key planning}
@@ -1578,6 +1683,7 @@
               bind:this={workingCopy}
               repoId={opened.id}
               {status}
+              foldDiff={foldsDiff(layout, winH)}
               {revision}
               branch={branchName}
               {busy}
@@ -1669,6 +1775,8 @@
 
 <style>
   .app {
+    position: relative;
+    overflow: clip;
     flex: 1;
     min-height: 0;
     height: 100%;
@@ -1703,6 +1811,93 @@
   .body.merging {
     grid-template-columns: minmax(150px, var(--side-w)) 5px minmax(260px, 1fr);
   }
+  /* R14-B Reflow: the sidebar becomes a drawer, then history stacks over the inspector, or one pane shows at a time. */
+  .body:not([data-layout="full"]) > :global(.side-split) {
+    display: none;
+  }
+  .body:not([data-layout="full"]) > .contents > :global(.side) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    width: min(280px, calc(100% - 48px));
+    box-shadow: 0 10px 40px color-mix(in srgb, #000 28%, transparent);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition:
+      transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
+      visibility 0s 0.26s;
+  }
+  .body.side-open > .contents > :global(.side) {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .body > .contents > :global(.side) {
+      transition: none !important;
+    }
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 39;
+    background: color-mix(in srgb, #000 30%, transparent);
+  }
+  .body[data-layout="drawer"] {
+    grid-template-columns: minmax(200px, 1fr) 5px minmax(280px, var(--insp-w));
+  }
+  .body[data-layout="stack"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(80px, var(--hist-h, 42%)) 5px minmax(0, 1fr);
+  }
+  .body[data-layout="switch"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .body[data-layout="switch"] > :global(.insp-split),
+  .body[data-layout="switch"][data-shown="history"] > .inspector,
+  .body[data-layout="switch"][data-shown="inspector"] > .center {
+    display: none;
+  }
+  .body:not([data-layout="full"]) > :global(.headsup) {
+    top: 12px;
+    left: 12px;
+    right: auto;
+    bottom: auto;
+    width: min(440px, calc(100% - 24px));
+  }
+  .body.merging:not([data-layout="full"]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .switchbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 30px;
+    padding: 0 6px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .switchbar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 10px;
+    border-radius: 5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .switchbar button.on {
+    background: var(--sel);
+    color: var(--fg);
+  }
+  .switchbar .n {
+    font: 10.5px var(--mono);
+  }
   @media (min-width: 2400px) {
     .body:not(.merging) {
       --side-w: 240px;
@@ -1721,6 +1916,12 @@
   }
   .pane.center {
     overflow: hidden;
+  }
+  .ordwrap {
+    display: inline-flex;
+  }
+  .findbtn .k {
+    display: inline-block;
   }
   .contents {
     display: contents;

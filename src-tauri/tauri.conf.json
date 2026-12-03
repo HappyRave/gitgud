@@ -15,8 +15,8 @@
         "title": "gitgud",
         "width": 1280,
         "height": 800,
-        "minWidth": 900,
-        "minHeight": 500,
+        "minWidth": 340,
+        "minHeight": 240,
         "decorations": false,
         "dragDropEnabled": false
       }

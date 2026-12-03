@@ -18,6 +18,26 @@ class NoopObserver {
 globalThis.ResizeObserver ??= NoopObserver as unknown as typeof ResizeObserver;
 globalThis.IntersectionObserver ??= NoopObserver as unknown as typeof IntersectionObserver;
 
+// jsdom has no Web Animations: Svelte's transitions (the R15 folds) finish at once.
+if (typeof Element.prototype.animate !== "function") {
+  Element.prototype.animate = function () {
+    const animation = {
+      onfinish: null as (() => void) | null,
+      currentTime: 0,
+      playState: "finished",
+      finished: Promise.resolve(),
+      cancel() {},
+      finish() {},
+      play() {},
+      pause() {},
+      reverse() {},
+    };
+    queueMicrotask(() => animation.onfinish?.());
+    return animation as unknown as Animation;
+  };
+  Element.prototype.getAnimations = () => [];
+}
+
 // Unmount first: components unsubscribe from mocked events on destroy.
 afterEach(() => {
   cleanup();

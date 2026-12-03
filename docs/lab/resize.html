@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · Small windows</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --a-bg: #f7f8fa; --a-panel: #ffffff; --a-line: #e3e6ec; --a-fg: #1b2330; --a-muted: #687386; --a-sel: #e4edfb; --a-hover: #f0f2f6;
+  --a-add: #e3f5ea; --a-add-ink: #1d6b3f; --a-del: #fbe6e4; --a-del-ink: #a32f17;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --a-bg: #14181f; --a-panel: #1a1f28; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-sel: #22324b; --a-hover: #20262f;
+  --a-add: #173326; --a-add-ink: #7fd9a6; --a-del: #3a1f1c; --a-del-ink: #ff9d80;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1260px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+h3 { font-size: 17px; margin: 0; }
+p { margin: 0; max-width: 92ch; }
+code { font: 13px var(--mono); }
+a { color: var(--accent); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: #dff5e7; color: #17663a; }
+.t-ph { background: var(--panel); color: var(--muted); border: 1px dashed var(--line); }
+@media (prefers-color-scheme: dark) { .t-dec { background: #163524; color: #7ee2a8; } }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.idea { color: var(--muted); font-size: 14px; }
+
+/* -- Controls */
+.ctl { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 14px; margin: 12px 0 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl input[type=range] { width: 190px; }
+.ctl .w { font: 600 13px var(--mono); min-width: 92px; }
+.ctl button, .seg button { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+.ctl button.on, .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 5px 5px 0; }
+.presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.presets button { font: 12px var(--mono); padding: 2px 7px; }
+
+.stage { display: flex; flex-direction: column-reverse; gap: 18px; margin-top: 14px; }
+.vinfo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; font-size: 13.5px; align-items: start; }
+@media (max-width: 900px) { .vinfo { grid-template-columns: minmax(0, 1fr); } }
+.vinfo .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 8px; }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.steps li.on { color: var(--fg); font-weight: 600; }
+.steps li.on::marker { color: var(--accent); }
+.steps .at { font: 11.5px var(--mono); color: var(--muted); font-weight: 400; }
+.hole { min-height: 200px; position: relative; padding: 0 12px 12px 0; }
+
+/* -- The window mock at real size */
+.win { position: relative; display: flex; flex-direction: column; overflow: hidden; background: var(--a-bg); color: var(--a-fg);
+  font: 12px/1.35 var(--body); border: 1px solid #8a93a3; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.corner { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 20;
+  background: linear-gradient(135deg, transparent 50%, var(--a-muted) 50%, var(--a-muted) 58%, transparent 58%, transparent 70%, var(--a-muted) 70%, var(--a-muted) 78%, transparent 78%); opacity: .6; }
+.win svg { display: block; flex: none; }
+.win button { all: unset; box-sizing: border-box; cursor: default; }
+
+.tbar { display: flex; align-items: stretch; height: 33px; padding: 4px 0 0 8px; background: var(--a-bg); border-bottom: 1px solid var(--a-line); flex: none; user-select: none; }
+.brand { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: center; padding: 0 10px 0 2px; margin-right: 4px; font: 600 12.5px var(--body); border-right: 1px solid var(--a-line); height: 18px; }
+.tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow: hidden; }
+.tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 2px 10px; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 6px 6px 0 0; color: var(--a-muted); font: 500 12px var(--body); white-space: nowrap; max-width: 100%; }
+.tab .nm { overflow: hidden; text-overflow: ellipsis; }
+.tab.on { background: var(--a-panel); border-color: var(--a-line); margin-bottom: -1px; color: var(--a-fg); min-width: 0; flex-shrink: 1; }
+.tab .d { width: 6px; height: 6px; border-radius: 50%; background: var(--l0); flex: none; }
+.chip { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 7px; margin-left: 3px; border-radius: 5px; background: var(--a-hover); font: 600 11.5px var(--mono); }
+.hints { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 4px; color: var(--a-muted); }
+.hb { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px; border-radius: 5px; white-space: nowrap; }
+.kc { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; border: 1px solid var(--a-line); border-bottom-width: 2px; border-radius: 4px; font: 10.5px var(--mono); }
+.caption { flex: none; display: flex; margin-top: -4px; }
+.caption span { width: 46px; display: grid; place-items: center; }
+
+.tb { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px; background: var(--a-panel); border-bottom: 1px solid var(--a-line); flex: none; min-width: 0; position: relative; }
+.win.tbc .tb { height: 32px; }
+.tb .b { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; white-space: nowrap; flex: none; }
+.tb .b:hover { background: var(--a-hover); }
+.tb .pill { border: 1px solid var(--a-line); background: var(--a-bg); }
+.tb .br { font-weight: 600; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.tb .br .nm { overflow: hidden; text-overflow: ellipsis; }
+.ab { color: var(--a-muted); font: 11px var(--mono); display: inline-flex; align-items: center; gap: 1px; }
+.tb .k { font: 10.5px var(--mono); color: var(--a-muted); border: 1px solid var(--a-line); border-radius: 3px; padding: 0 4px; background: var(--a-panel); }
+.sp { flex: 1 1 0; min-width: 0; }
+.tb .prog { position: absolute; left: 0; bottom: -1px; height: 2px; width: 38%; background: var(--l0); display: none; }
+.win.nostrip .tb .prog { display: block; }
+.win[data-tb="icons"] .lbl, .win[data-tb="menu"] .lbl { display: none; }
+.win[data-tb="menu"] .inmenu { display: none; }
+.win:not([data-tb="menu"]) .more { display: none; }
+.win:not([data-tb="full"]) .undo .k, .win:not([data-tb="full"]) .undo .what { display: none; }
+.win[data-tb="menu"] .repo, .win[data-tb="menu"] .br .ab { display: none; }
+.win.one .center > .ph { display: none; }
+.sidebtn { display: none !important; }
+.win.side-drawer .sidebtn { display: inline-flex !important; }
+
+.swbar { display: none; height: 30px; flex: none; align-items: center; gap: 2px; padding: 0 6px; background: var(--a-panel); border-bottom: 1px solid var(--a-line); }
+.win.one .swbar { display: flex; }
+.swbar button { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: 5px; color: var(--a-muted); font-weight: 500; }
+.swbar button.on { background: var(--a-sel); color: var(--a-fg); }
+.swbar .n { font: 10.5px var(--mono); }
+
+.body { flex: 1; min-height: 0; display: grid; position: relative; overflow: hidden; }
+.pane { background: var(--a-panel); min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.gut { background: var(--a-line); }
+.ph { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-bottom: 1px solid var(--a-line); font: 600 10.5px var(--mono); letter-spacing: .05em;
+  text-transform: uppercase; color: var(--a-muted); flex: none; white-space: nowrap; overflow: hidden; }
+.ph .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* sidebar */
+.side .sec { padding: 6px 0 2px; }
+.side .sh { padding: 3px 10px; font: 600 10.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--a-muted); display: flex; }
+.side .sh .ct { margin-left: auto; font-weight: 400; }
+.side .it { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px 0 calc(12px + var(--i, 0) * 14px); white-space: nowrap; overflow: hidden; }
+.side .it .nm { overflow: hidden; text-overflow: ellipsis; }
+.side .it .r { margin-left: auto; color: var(--a-muted); font: 11px var(--mono); }
+.side .it.cur { font-weight: 600; }
+.side .it.sel { background: var(--a-sel); }
+.rail { display: none; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; }
+.rail .ri { position: relative; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--a-muted); }
+.rail .ri:hover, .rail .ri.on { background: var(--a-hover); color: var(--a-fg); }
+.rail .ri .n { position: absolute; right: 0; top: 0; font: 600 9px var(--mono); background: var(--l0); color: #fff; border-radius: 6px; padding: 0 3px; }
+.pane.as-rail > .full { display: none; }
+.pane.as-rail > .rail { display: flex; }
+
+/* graph */
+.rows { flex: 1; overflow: hidden; }
+.row { display: grid; grid-template-columns: var(--lanes, 62px) minmax(0, 1fr) 84px 58px 56px; align-items: center; height: 24px; padding-right: 8px; white-space: nowrap; }
+.row.sel { background: var(--a-sel); }
+.row.wip .t { font-style: italic; color: var(--a-muted); }
+.row .sub { overflow: hidden; display: flex; gap: 5px; align-items: center; min-width: 0; }
+.row .t { overflow: hidden; text-overflow: ellipsis; }
+.row .au, .row .dt, .row .h { color: var(--a-muted); overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.row .h { font-family: var(--mono); text-align: right; }
+.ref { font: 600 10px var(--mono); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; flex: none; }
+.center[data-g~="noh"] .row { grid-template-columns: var(--lanes) minmax(0, 1fr) 84px 58px 0; }
+.center[data-g~="noau"] .row { grid-template-columns: var(--lanes) minmax(0, 1fr) 0 58px 0; }
+.center[data-g~="dts"] .row { grid-template-columns: var(--lanes) minmax(0, 1fr) 0 26px 0; }
+.center[data-g~="noh"] .row .h, .center[data-g~="noau"] .row .au { visibility: hidden; }
+.center[data-g~="dts"] .dt .lg { display: none; }
+.center:not([data-g~="dts"]) .dt .sh { display: none; }
+.center[data-g~="noref"] .ref:not(.head) { display: none; }
+.center[data-g~="noord"] .ord { display: none; }
+
+/* inspector */
+.insp .list .f { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; white-space: nowrap; overflow: hidden; }
+.insp .list .f:hover { background: var(--a-hover); }
+.insp .list .f.sel { background: var(--a-sel); }
+.insp .f .st { font: 600 10px var(--mono); width: 12px; text-align: center; flex: none; }
+.insp .f .st.m { color: var(--l4); } .insp .f .st.a { color: var(--a-add-ink); } .insp .f .st.d { color: var(--a-del-ink); }
+.insp .f .p { overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.insp .list { overflow: hidden; flex: none; }
+.insp .staged { height: 92px; } .insp .changes { height: 114px; }
+.insp .diff { flex: 1; min-height: 40px; overflow: hidden; font: 11px/17px var(--mono); border-top: 1px solid var(--a-line); }
+.diff .dh { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 26px; border-bottom: 1px solid var(--a-line); font-family: var(--body); color: var(--a-muted); font-size: 11.5px; white-space: nowrap; }
+.diff .dl { padding: 0 10px; white-space: pre; }
+.diff .dl.a { background: var(--a-add); } .diff .dl.d { background: var(--a-del); }
+.diff .dl.hh { color: var(--a-muted); background: var(--a-hover); }
+.diff .back { display: none; color: var(--l0); font-weight: 600; }
+.lane { flex: none; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-top: 1px solid var(--a-line); color: var(--a-muted); font-size: 11px; white-space: nowrap; overflow: hidden; }
+.cbox { flex: none; border-top: 1px solid var(--a-line); padding: 8px 10px; display: grid; gap: 6px; }
+.cbox .in { border: 1px solid var(--a-line); border-radius: 5px; padding: 4px 8px; background: var(--a-bg); color: var(--a-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cbox .desc { height: 46px; }
+.cbox .ln { display: flex; gap: 6px; align-items: center; }
+.cbox .cbtn { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 5px; background: var(--l0); color: #fff; font-weight: 600; white-space: nowrap; }
+.cbox .dots { padding: 0 6px; color: var(--a-muted); }
+.win.nodiff .insp:not(.showdiff) .diff { display: none; }
+.win.nodiff .insp .changes { flex: 1; height: auto; }
+.win.nodiff .insp.showdiff .list, .win.nodiff .insp.showdiff .lane, .win.nodiff .insp.showdiff .cbox { display: none; }
+.win.nodiff .insp.showdiff .diff .back { display: inline; }
+.win.nodesc .cbox .desc { display: none; }
+.win.nodesc .cbox { grid-template-columns: minmax(0, 1fr) auto; }
+.win.merged .insp .staged { display: none; }
+.win.merged .insp .changes .ph .lbl2::after { content: " · 2 staged"; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.win.merged .insp .changes .f.stg .st::after { content: ""; }
+.insp .changes .f.stg { display: none; }
+.win.merged .insp .changes .f.stg { display: flex; }
+.win.merged .insp .changes .f.stg .chk { color: var(--l0); }
+.chk { flex: none; color: var(--a-muted); }
+.win.tiny .lane { display: none; }
+
+/* strip */
+.strip { flex: none; display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 10px; border-top: 1px solid var(--a-line); background: var(--a-panel); color: var(--a-muted); font-size: 11px; white-space: nowrap; overflow: hidden; }
+.strip .up { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.strip .bar { width: 90px; height: 5px; border-radius: 3px; background: var(--a-line); overflow: hidden; flex: none; }
+.strip .bar i { display: block; height: 100%; width: 38%; background: var(--l0); }
+.win.nostrip .strip { display: none; }
+.win.nostats .strip .stats { display: none; }
+
+/* drawers */
+.drawer { position: absolute; top: 0; bottom: 0; z-index: 5; box-shadow: 0 0 0 1px var(--a-line), 0 10px 40px rgba(0,0,0,.28); transition: transform .18s cubic-bezier(.2,.7,.2,1); }
+.side.drawer { left: 0; width: 230px; transform: translateX(-105%); }
+.insp.drawer { right: 0; width: min(340px, calc(100% - 52px)); transform: translateX(105%); }
+.drawer.open { transform: none; }
+.scrim { position: absolute; inset: 0; z-index: 4; background: rgba(0,0,0,.18); display: none; }
+.body.dim .scrim { display: block; }
+
+/* library */
+.lib { display: none; }
+.win.libview .lib { display: grid; }
+.win.libview .repo-only { display: none !important; }
+.lib { grid-template-columns: 170px 5px minmax(0, 1fr); }
+.lib.narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.lib .filt .fi { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 12px; white-space: nowrap; overflow: hidden; }
+.lib .filt .fi .r { margin-left: auto; font: 11px var(--mono); color: var(--a-muted); }
+.lib .filt .fi.on { background: var(--a-sel); font-weight: 600; }
+.lib .chips { display: none; gap: 4px; padding: 5px 8px; border-bottom: 1px solid var(--a-line); background: var(--a-panel); overflow: hidden; white-space: nowrap; }
+.lib.narrow .chips { display: flex; }
+.lib.narrow .filt, .lib.narrow .lgut { display: none; }
+.lib .chips span { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--a-line); border-radius: 11px; color: var(--a-muted); flex: none; }
+.lib .chips span.on { background: var(--a-sel); color: var(--a-fg); border-color: transparent; font-weight: 600; }
+.lr { display: grid; grid-template-columns: 150px minmax(0, 1fr) 110px 58px 58px 66px; gap: 8px; align-items: center; height: 24px; padding: 0 10px; white-space: nowrap; }
+.lr > * { overflow: hidden; text-overflow: ellipsis; }
+.lr.hd { font: 600 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--a-muted); border-bottom: 1px solid var(--a-line); background: var(--a-bg); height: 26px; }
+.lr.sel { background: var(--a-sel); }
+.lr.hd .ch { color: inherit; font: inherit; }
+.lr .nm { font-weight: 600; }
+.lr .pa, .lr .la { color: var(--a-muted); font-size: 11px; }
+.lr .ch { color: var(--l4); font: 11px var(--mono); }
+.lr .ab2 { font: 11px var(--mono); color: var(--a-muted); }
+.ltab[data-c~="nopa"] .lr { grid-template-columns: minmax(0, 1fr) 0 110px 58px 58px 66px; }
+.ltab[data-c~="nola"] .lr { grid-template-columns: minmax(0, 1fr) 0 110px 58px 58px 0; }
+.ltab[data-c~="nobr"] .lr { grid-template-columns: minmax(0, 1fr) 0 0 58px 58px 0; }
+.ltab[data-c~="one"] .lr { grid-template-columns: minmax(0, 1fr) 0 0 0 64px 0; }
+.ltab[data-c~="nopa"] .pa, .ltab[data-c~="nola"] .la, .ltab[data-c~="nobr"] .lb, .ltab[data-c~="one"] .ch { visibility: hidden; }
+.ltab[data-c~="one"] .lr:not(.hd) .ab2 .c2 { display: inline; }
+.ab2 .c2 { display: none; color: var(--l4); margin-right: 4px; }
+.lgut { background: var(--a-line); }
+
+.notes { display: grid; gap: 22px; margin-top: 36px; }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; font-size: 14px; }
+.cols h4 { margin: 0 0 4px; font: 600 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cols ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+table.th { border-collapse: collapse; font-size: 13px; width: 100%; }
+table.th td, table.th th { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+table.th th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+ol.q { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 92ch; font-size: 14px; }
+ol.q li::marker { font: 600 13px var(--mono); color: var(--accent); }
+</style>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · window · round 14 · 2026-12-03</div>
+  <h1>Small windows: how everything folds</h1>
+  <div class="brief">
+    <p><b>Brief (Max, 2026-12-03):</b> "gitgud's window has some bothersome min sizes, so that even when reduced to the minimum, the window remain quite big. I want it to be resizable to the size I want." Mock up how the elements fold at extreme sizes.</p>
+    <p><b>Today:</b> <code>tauri.conf.json</code> sets <code>minWidth 900 / minHeight 500</code>, and the repo grid's own floors (sidebar 150 + history 260 + inspector 300) need 720 px anyway. Vertically the title bar, toolbar, strip and the inspector's fixed slots (two 60 px lists, diff, lane, commit box) add up fast.</p>
+    <p><b>Already decided, kept as is:</b> the title bar's folding (<a href="titlebar.html">R3–R5</a>): hints turn to icon + key, then whole tabs fold into "+N", the selected tab stays. This page only extends it below the old 900 px.</p>
+    <p><b>Try it:</b> drag the window's bottom-right corner, the sliders, or a preset. Switch the variant; the right column lists each variant's fold steps and lights the ones active at the current size. Click the Library / gitgud tabs, the ☰ / rail icons and a file row (when the diff is folded away).</p>
+  </div>
+
+  <div class="ctl">
+    <span>Variant</span>
+    <span class="seg" id="var"><button data-v="A">A · Rails</button><button data-v="B" class="on">B · Reflow</button><button data-v="C">C · One at a time</button></span>
+    <span>W</span><input id="w" type="range" min="300" max="1200" value="1200">
+    <span>H</span><input id="h" type="range" min="200" max="760" value="760">
+    <span class="w" id="wv">1200 × 760</span>
+    <span class="presets" id="pre">
+      <button data-s="1200x760">1200×760</button><button data-s="900x500" title="Today's minimum">900×500 · today's min</button><button data-s="520x740" title="Tall and narrow: snapped beside an editor">520×740</button>
+      <button data-s="640x400">640×400</button><button data-s="460x330">460×330</button><button data-s="1100x260">1100×260</button><button data-s="340x240">340×240</button>
+    </span>
+  </div>
+
+  <div class="stage">
+    <div class="hole" id="hole">
+      <div class="win" id="win">
+        <div class="tbar" id="tbar">
+          <span class="brand" id="brand"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="3" cy="11" r="2" fill="var(--l0)"/><circle cx="7" cy="7" r="2" fill="var(--l1)"/><circle cx="11" cy="3" r="2" fill="var(--l2)"/></svg><span class="bt">gitgud</span></span>
+          <div class="tabs" id="tabs"></div>
+          <span class="hints" id="hints"></span>
+          <span class="caption"><span>–</span><span>□</span><span>✕</span></span>
+        </div>
+
+        <div class="tb repo-only" id="tb">
+          <button class="b sidebtn" id="sidebtn" title="Branches, remotes, stashes (Ctrl+Shift+B)">IC:side</button>
+          <button class="b pill repo" title="Open another repository">IC:repo<span class="lbl">gitgud</span></button>
+          <button class="b pill br" title="Current branch: feature/window-resize">IC:branch<span class="nm">feature/window-resize</span><span class="ab">IC:up2 2 IC:down0 0</span></button>
+          <button class="b inmenu" title="Fetch (Ctrl+Shift+F)">IC:fetch<span class="lbl">Fetch</span></button>
+          <button class="b" title="Pull">IC:pull<span class="lbl">Pull</span></button>
+          <button class="b" title="Push">IC:push<span class="lbl">Push</span><span class="ab">IC:up2 2</span></button>
+          <button class="b inmenu" title="Stash…">IC:stash<span class="lbl">Stash…</span></button>
+          <span class="sp"></span>
+          <button class="b more" title="Fetch, Stash, Open another repository…">IC:more</button>
+          <button class="b pill undo" title="Undo: Commit (Ctrl+Z)">IC:undo<span class="what lbl">Undo: Commit</span><span class="k">Ctrl+Z</span></button>
+          <button class="b pill" title="Redo (Ctrl+Y)">IC:redo</button>
+          <span class="prog"></span>
+        </div>
+
+        <div class="swbar repo-only" id="swbar"></div>
+
+        <div class="body repo-only" id="body">
+          <aside class="pane side" id="side">
+            <div class="full">
+              <div class="sec"><div class="sh">Working copy <span class="ct">5</span></div></div>
+              <div class="sec"><div class="sh">Branches <span class="ct">6</span></div>
+                <div class="it cur sel">IC:branch<span class="nm">feature/window-resize</span><span class="r">↑2</span></div>
+                <div class="it">IC:branch<span class="nm">main</span></div>
+                <div class="it">IC:folder<span class="nm">fix</span></div>
+                <div class="it" style="--i:1">IC:branch<span class="nm">lfs-progress</span><span class="r">↓3</span></div>
+                <div class="it" style="--i:1">IC:branch<span class="nm">tab-fold-flicker</span></div>
+                <div class="it">IC:branch<span class="nm">r13-inspector</span></div>
+              </div>
+              <div class="sec"><div class="sh">Remotes <span class="ct">1</span></div><div class="it">IC:cloud<span class="nm">origin</span></div></div>
+              <div class="sec"><div class="sh">Tags <span class="ct">14</span></div></div>
+              <div class="sec"><div class="sh">Stashes <span class="ct">1</span></div><div class="it">IC:stash<span class="nm">wip: splitter tweaks</span></div></div>
+              <div class="sec"><div class="sh">Op log</div></div>
+            </div>
+            <div class="rail">
+              <span class="ri on" title="Working copy">IC:file<span class="n">5</span></span>
+              <span class="ri" title="Branches">IC:branch</span>
+              <span class="ri" title="Remotes">IC:cloud</span>
+              <span class="ri" title="Tags">IC:tag</span>
+              <span class="ri" title="Stashes">IC:stash</span>
+              <span class="ri" title="Op log">IC:log</span>
+            </div>
+          </aside>
+          <div class="gut g1"></div>
+          <section class="pane center" id="center">
+            <div class="ph">History <span class="ord">· Date | Ancestor</span><span class="r">IC:search</span></div>
+            <div class="rows" id="rows"></div>
+          </section>
+          <div class="gut g2"></div>
+          <section class="pane insp" id="insp">
+            <div class="full" style="display:flex;flex-direction:column;flex:1;min-height:0">
+              <div class="list staged"><div class="ph">Staged <span class="r">2</span></div>
+                <div class="f">IC:chk<span class="st a">A</span><span class="p">src/lib/windowFit.ts</span></div>
+                <div class="f">IC:chk<span class="st m">M</span><span class="p">src-tauri/tauri.conf.json</span></div>
+              </div>
+              <div class="list changes"><div class="ph"><span class="lbl2">Changes</span> <span class="r">3</span></div>
+                <div class="f stg"><span class="chk">IC:chk</span><span class="st a">A</span><span class="p">src/lib/windowFit.ts</span></div>
+                <div class="f stg"><span class="chk">IC:chk</span><span class="st m">M</span><span class="p">src-tauri/tauri.conf.json</span></div>
+                <div class="f sel">IC:box<span class="st m">M</span><span class="p">src/lib/components/RepoView.svelte</span></div>
+                <div class="f">IC:box<span class="st m">M</span><span class="p">src/lib/components/RepoToolbar.svelte</span></div>
+                <div class="f">IC:box<span class="st d">D</span><span class="p">docs/lab/old-resize.png</span></div>
+              </div>
+              <div class="diff"><div class="dh"><span class="back">← Back</span><span>RepoView.svelte</span><span style="margin-left:auto">+3 −1</span></div>
+                <div class="dl hh">@@ -1698,7 +1698,9 @@</div>
+                <div class="dl">    display: grid;</div>
+                <div class="dl d">-   grid-template-columns: minmax(150px, …</div>
+                <div class="dl a">+   grid-template-columns: var(--cols);</div>
+                <div class="dl a">+   grid-template-rows: var(--rows);</div>
+                <div class="dl a">+   container-type: size;</div>
+                <div class="dl">  }</div>
+              </div>
+              <div class="lane">IC:info<span>3 files would be committed with 2 staged</span></div>
+              <div class="cbox">
+                <div class="in">Window folds below 900 px</div>
+                <div class="in desc">Description</div>
+                <div class="ln"><span class="cbtn">Commit 2</span><span class="dots">⋯</span></div>
+              </div>
+            </div>
+            <div class="rail">
+              <span class="ri on" title="Changes">IC:file<span class="n">5</span></span>
+              <span class="ri" title="Commit">IC:commit</span>
+              <span class="ri" title="Op log">IC:log</span>
+            </div>
+          </section>
+          <div class="scrim" id="scrim"></div>
+        </div>
+
+        <div class="body lib" id="lib">
+          <aside class="pane filt">
+            <div class="ph">Library</div>
+            <div class="fi on">IC:repo All repositories<span class="r">12</span></div>
+            <div class="fi">IC:file Uncommitted<span class="r">4</span></div>
+            <div class="fi">IC:up2 Not pushed<span class="r">2</span></div>
+            <div class="fi">IC:lock Locks I hold<span class="r">1</span></div>
+            <div class="fi">IC:unity Unity projects<span class="r">7</span></div>
+            <div class="fi">IC:warn Missing on disk<span class="r">1</span></div>
+          </aside>
+          <div class="chips"><span class="on">All 12</span><span>Uncommitted 4</span><span>Not pushed 2</span><span>Locks 1</span><span>Unity 7</span><span>Missing 1</span></div>
+          <div class="lgut"></div>
+          <section class="pane ltab" id="ltab"></section>
+        </div>
+
+        <footer class="strip repo-only">
+          <span class="up">● feature/window-resize · 2 ahead of origin/feature/window-resize · fetched 2 min ago</span>
+          <span class="bar"><i></i></span><span>Pushing… 38%</span>
+          <span class="sp"></span>
+          <span class="stats">CPU 1% · RAM 312 MB · cache 1.2 GB</span>
+        </footer>
+        <div class="corner" id="corner"></div>
+      </div>
+    </div>
+
+    <div class="vinfo">
+      <div class="card" id="vcard"></div>
+      <div class="card">
+        <h3 style="font-size:14px">Heights <span class="tag t-prop">proposal · same in A, B, C</span></h3>
+        <ol class="steps" id="hsteps"></ol>
+      </div>
+      <div class="card">
+        <h3 style="font-size:14px">Everywhere <span class="tag t-prop">proposal</span></h3>
+        <ol class="steps" id="csteps"></ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <section>
+      <h2>How the three compare</h2>
+      <div class="cols" style="margin-top:10px">
+        <div><h4>A · Rails</h4><ul>
+          <li>Every pane stays on screen; the sidebar, then the inspector, shrink to an icon rail. A rail icon opens its pane as a drawer over the history.</li>
+          <li>+ Nothing ever vanishes; counts (5 changes) stay visible.</li>
+          <li>− Below ~420 px two rails eat 90 px of a tiny window; the inspector, the place you commit from, becomes a click away.</li>
+        </ul></div>
+        <div><h4>B · Reflow <span class="tag t-pick">Claude's pick</span></h4><ul>
+          <li>The sidebar becomes a drawer (☰, a key) first: it's the least used pane while working. When history + inspector no longer fit side by side, a tall window <b>stacks</b> them (history on top, working copy under, with a splitter); a short one falls back to C's switch.</li>
+          <li>+ Best at the realistic "small" sizes: a window snapped beside Unity or an editor is tall and narrow, and there you want the history and the commit box at the same time.</li>
+          <li>− Two layouts below 600 px (stacked or switched) depending on height: one more rule to learn.</li>
+        </ul></div>
+        <div><h4>C · One at a time</h4><ul>
+          <li>Panes become tabs. Under 900 px the sidebar and the history share the left half (switch in the switch bar); under 620 px one pane fills the window with a Branches | History | Changes switch. Selecting a commit jumps to its detail; Esc goes back.</li>
+          <li>+ Each pane at full width, simplest code (one visible pane, no overlays).</li>
+          <li>− You lose seeing history and changes together much earlier than you need to, even on a tall window.</li>
+        </ul></div>
+        <div><h4>Shared by all three</h4><ul>
+          <li>History columns drop by its own width (hash, author, refs other than HEAD, then a short date), the toolbar turns to icons, then folds Fetch / Stash / repo into ⋯.</li>
+          <li>Heights: strip → a 2 px progress line under the toolbar; diff slot → opens over the lists on a file click; commit description hides; Staged + Changes become one checklist.</li>
+          <li>Nothing truncates mid-control: things fold whole, like the tabs.</li>
+        </ul></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Minimum size</h2>
+      <p style="margin-top:8px">With the folding above every layout still works at <b>340 × 240</b>: the title bar (brand dot + selected tab + window controls ≈ 300 px), and the toolbar's branch pill + Pull / Push + ⋯ + Undo / Redo. I'd set <code>minWidth 340 / minHeight 240</code> <span class="tag t-ph">placeholder</span> rather than 0, so the window can't be dragged into a sliver that shows nothing. Dialogs (settings, merge, clone…) get <code>max-width: calc(100vw - 24px)</code> and scroll instead of clipping.</p>
+    </section>
+
+    <section>
+      <h2>Open questions</h2>
+      <ol class="q">
+        <li><b>Which variant?</b> A, B or C, or a mix (e.g. B's stack with A's rail for the sidebar instead of a drawer).</li>
+        <li><b>The minimum:</b> 340 × 240 as proposed, smaller, or no minimum at all?</li>
+        <li><b>The sidebar drawer's key:</b> <code>Ctrl+B</code> is taken (Create branch). <code>Ctrl+Shift+B</code> <span class="tag t-ph">placeholder</span>, or make the existing "Working copy" toggle open it?</li>
+        <li><b>Library tab under ~640 px:</b> filters become a chip row and the table drops path → last fetch → branch, ending as name + changes/↑↓. Enough, or should rows go two-line (name over path) instead of dropping path?</li>
+        <li><b>Full-size views</b> (compare, conflict view, 3D / file viewers, history plan) aren't mocked here: they'd follow the same rule (side panels become drawers, viewers go full-width). Mock them too, or settle the main window first?</li>
+      </ol>
+    </section>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  side: '<path d="M1.5 2.5h9v7h-9zM4.5 2.5v7"/>',
+  repo: '<path d="M2.5 1.5h6v8h-6zM2.5 7.5h6M4 9.5v1.5l1-.6 1 .6V9.5"/>',
+  branch: '<circle cx="3" cy="2.5" r="1.2"/><circle cx="3" cy="9.5" r="1.2"/><circle cx="8.5" cy="4" r="1.2"/><path d="M3 3.7v4.6M8.5 5.2c0 2-5.5 1.3-5.5 3"/>',
+  up2: '<path d="M5.5 9.5v-7M2.5 5.5l3-3 3 3"/>',
+  down0: '<path d="M5.5 1.5v7M2.5 5.5l3 3 3-3"/>',
+  fetch: '<path d="M5.5 1.5v6M3 5l2.5 2.5L8 5M1.5 9.5h8"/>',
+  pull: '<path d="M5.5 1.5v7M2.5 5.5l3 3 3-3M1.5 10.5h8"/>',
+  push: '<path d="M5.5 9.5v-7M2.5 5.5l3-3 3 3M1.5 .8h8"/>',
+  stash: '<path d="M1.5 4.5h8v5h-8zM1.5 4.5l1.5-3h5l1.5 3M4 6.5h3"/>',
+  more: '<circle cx="2" cy="5.5" r=".8"/><circle cx="5.5" cy="5.5" r=".8"/><circle cx="9" cy="5.5" r=".8"/>',
+  undo: '<path d="M3.5 2l-2 2 2 2M1.5 4h5a3 3 0 0 1 0 6H4"/>',
+  redo: '<path d="M7.5 2l2 2-2 2M9.5 4h-5a3 3 0 0 0 0 6H7"/>',
+  folder: '<path d="M1.5 2.5h3l1 1.2h4v5.8h-8z"/>',
+  cloud: '<path d="M3 8.5a2 2 0 0 1-.2-4 2.8 2.8 0 0 1 5.4-.6A2.3 2.3 0 0 1 8 8.5z"/>',
+  file: '<path d="M2.5 1.5h4l2 2v6h-6zM6.5 1.5v2h2"/>',
+  tag: '<path d="M1.5 1.5h4l4 4-4 4-4-4zM3.7 3.7h.1"/>',
+  log: '<circle cx="5.5" cy="5.5" r="4"/><path d="M5.5 3v2.5l1.7 1.2"/>',
+  search: '<circle cx="4.7" cy="4.7" r="3"/><path d="M7 7l2.5 2.5"/>',
+  chk: '<path d="M1.5 1.5h8v8h-8z" fill="var(--l0)" stroke="var(--l0)"/><path d="M3.3 5.6l1.6 1.6 3-3.2" stroke="#fff"/>',
+  box: '<path d="M1.5 1.5h8v8h-8z"/>',
+  commit: '<circle cx="5.5" cy="5.5" r="2"/><path d="M.5 5.5h3M7.5 5.5h3"/>',
+  info: '<circle cx="5.5" cy="5.5" r="4"/><path d="M5.5 5v3M5.5 3.2v.1"/>',
+  lock: '<path d="M2.5 5h6v4.5h-6zM3.8 5V3.5a1.7 1.7 0 0 1 3.4 0V5"/>',
+  unity: '<path d="M5.5 1l4 2.3v4.4l-4 2.3-4-2.3V3.3zM5.5 5.5v4.4M5.5 5.5l4-2.2M5.5 5.5l-4-2.2"/>',
+  warn: '<path d="M5.5 1.2l4.5 8.3H1zM5.5 4.2v2.6M5.5 8v.1"/>',
+};
+const icon = (n) => `<svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
+const swapIcons = (root) => { root.innerHTML = root.innerHTML.replace(/IC:(\w+)/g, (_, n) => icon(n)); };
+swapIcons(document.getElementById("win"));
+
+// -- History rows
+const lanesC = ["var(--l0)", "var(--l1)", "var(--l2)"];
+const R = [
+  [0, [0], "Uncommitted changes (5)", "", "", "", "wip"],
+  [0, [0, 1], "Toolbar folds Fetch and Stash into a menu", "Max Demol", "2 min ago", "a41f0c2", "", ["feature/window-resize", 0, true]],
+  [0, [0, 1], "Repo grid drops its 720 px floor", "Max Demol", "18 min ago", "9e01b7d"],
+  [1, [0, 1], "Tab folding animates under the +N chip", "Max Demol", "1 h ago", "4360e7a", "", ["main", 1]],
+  [1, [1, 2], "Release v0.5.7", "Max Demol", "3 h ago", "6b598ef", "", ["v0.5.7", 1]],
+  [2, [1, 2], "LFS meter counts files across chunks", "Ana R.", "5 h ago", "c3a9e14", "", ["fix/lfs-progress", 2]],
+  [1, [1, 2], "Title bar fits narrow windows", "Max Demol", "yesterday", "511ab19"],
+  [1, [1, 2], "Release v0.5.6", "Max Demol", "yesterday", "9c9b019"],
+  [2, [1, 2], "Prefetch skips repos without LFS", "Ana R.", "yesterday", "77d2ea0"],
+  [1, [1, 2], "Selected tab runs into the view below", "Max Demol", "2 days ago", "49d0296"],
+  [1, [1], "Merge branch 'fix/overlap-notify'", "Max Demol", "2 days ago", "2b8c11f"],
+  [1, [1], "Overlap radar names the trunk branch", "Max Demol", "3 days ago", "e6f4019"],
+  [1, [1], "Settings › SSH: try each key", "Max Demol", "3 days ago", "0ad93c7"],
+  [1, [1], "Compare view folds folders above 300 files", "Max Demol", "4 days ago", "b12e9fa"],
+  [1, [1], "Terrain layers blend in one texture", "Max Demol", "5 days ago", "f00c3d1"],
+  [1, [1], "Release v0.5.5", "Max Demol", "6 days ago", "8d7e2b4"],
+  [1, [1], "3D viewer sleeps while nothing moves", "Max Demol", "1 week ago", "61c0a5e"],
+  [1, [1], "Partial LFS: plan follows .meta GUIDs", "Max Demol", "1 week ago", "3f9b7aa"],
+  [1, [1], "Font viewer: glyph grid", "Max Demol", "1 week ago", "aa01e66"],
+  [1, [1], "Audio lanes on one time axis", "Max Demol", "2 weeks ago", "5cbe2d9"],
+  [1, [1], "Merge by property: order clashes", "Max Demol", "2 weeks ago", "d7a14f0"],
+  [1, [1], "Release v0.5.0", "Max Demol", "2 weeks ago", "120ff8e"],
+];
+const short = (d) => d.replace(/ min ago/, "m").replace(/ h ago/, "h").replace("yesterday", "1d").replace(/ days? ago/, "d").replace(/ weeks? ago/, "w");
+document.getElementById("rows").innerHTML = R.map(([lane, live, t, au, dt, h, kind, ref], i) => {
+  const lines = live.map((l) => `<line x1="${10 + l * 14}" y1="0" x2="${10 + l * 14}" y2="24" stroke="${lanesC[l]}" stroke-width="2"${kind === "wip" ? ' stroke-dasharray="3 2"' : ""}/>`).join("");
+  const dot = kind === "wip"
+    ? `<circle cx="${10 + lane * 14}" cy="12" r="4.5" fill="var(--a-panel)" stroke="${lanesC[lane]}" stroke-width="1.6" stroke-dasharray="2 1.5"/>`
+    : `<circle cx="${10 + lane * 14}" cy="12" r="4" fill="${lanesC[lane]}"/>`;
+  const refHtml = ref ? `<span class="ref${ref[2] ? " head" : ""}" style="color:${lanesC[ref[1]]}">${ref[0]}</span>` : "";
+  return `<div class="row${kind ? " " + kind : ""}${i === 1 ? " sel" : ""}"><svg width="46" height="24">${lines}${dot}</svg><span class="sub">${refHtml}<span class="t">${t}</span></span><span class="au">${au}</span><span class="dt"><span class="lg">${dt}</span><span class="sh">${short(dt)}</span></span><span class="h">${h}</span></div>`;
+}).join("");
+
+// -- Library rows
+const L = [
+  ["gitgud", "C:/Users/max/Projects/gitgud", "feature/window-resize", "5", "↑2"],
+  ["mission-z-2", "D:/Work/VEX/mission-z-2", "develop", "", "↓4"],
+  ["playfield", "D:/Work/VEX/playfield", "main", "12", ""],
+  ["hyperdash", "D:/Work/VEX/hyperdash", "prod", "", ""],
+  ["rover", "C:/Users/max/Projects/rover", "main", "3", "↑1"],
+  ["claude-config", "C:/Users/max/Projects/claude-config", "main", "", ""],
+  ["vex-common", "D:/Work/VEX/common", "main", "", "↓1"],
+  ["arcade-tools", "D:/Work/arcade-tools", "main", "1", ""],
+];
+document.getElementById("ltab").innerHTML =
+  `<div class="lr hd"><span>Name</span><span class="pa">Path</span><span class="lb">Branch</span><span class="ch">Changes</span><span class="ab2">↑↓</span><span class="la">Fetched</span></div>` +
+  L.map(([n, p, b, c, ab], i) => `<div class="lr${i === 0 ? " sel" : ""}"><span class="nm">${n}</span><span class="pa">${p}</span><span class="lb">${b}</span><span class="ch">${c ? c + " files" : ""}</span><span class="ab2"><span class="c2">${c ? "●" + c : ""}</span>${ab}</span><span class="la">${["2m", "1h", "8m", "3d", "2m", "1d", "6h", "2h"][i]}</span></div>`).join("");
+
+// -- State
+const S = { v: "B", w: 1200, h: 760, view: "repo", sideOpen: false, inspOpen: false, pane: "history" };
+const $ = (id) => document.getElementById(id);
+const win = $("win"), body = $("body"), side = $("side"), insp = $("insp"), center = $("center");
+
+// Each step: [label, threshold text, test(w, h, plan)]
+const VSTEPS = {
+  A: [
+    ["Three panes as today", "≥ 900 px", (w) => w >= 900],
+    ["Sidebar → icon rail (40 px), icons open it as a drawer", "< 900 px", (w) => w < 900],
+    ["Inspector → icon rail (44 px), opens as a drawer from the right", "history would drop under 260 px", (w, h, p) => p.insp === "rail"],
+  ],
+  B: [
+    ["Three panes as today", "≥ 760 px", (w) => w >= 760],
+    ["Sidebar → drawer: ☰ in the toolbar", "< 760 px", (w) => w < 760],
+    ["History over working copy, splitter between; a file's diff opens over the lists","< 600 px and ≥ 400 px tall", (w, h) => w < 600 && h >= 400],
+    ["One pane, History | Changes switch", "< 600 px and < 400 px tall", (w, h) => w < 600 && h < 400],
+  ],
+  C: [
+    ["Three panes as today", "≥ 900 px", (w) => w >= 900],
+    ["Sidebar and history share the left pane: Branches | History", "< 900 px", (w) => w < 900 && w >= 620],
+    ["One pane: Branches | History | Changes", "< 620 px", (w) => w < 620],
+  ],
+};
+const VDESC = {
+  A: ["A · Rails", "Panes shrink to icon rails instead of disappearing.", "t-prop", "proposal"],
+  B: ["B · Reflow", "Sidebar becomes a drawer; history and working copy stack on a narrow window.", "t-dec", "decided 2026-12-03"],
+  C: ["C · One at a time", "Panes turn into tabs as the window narrows.", "t-prop", "proposal"],
+};
+const HSTEPS = [
+  ["Status strip → 2 px progress line under the toolbar; app stats in the ⋯ menu", "< 480 px tall", (w, h) => h < 480],
+  ["Diff slot folds: a file click opens the diff over the lists (← Back, Esc)", "< 560 px tall", (w, h) => h < 560],
+  ["Commit box: summary + Commit on one line, description on focus", "< 440 px tall", (w, h) => h < 440],
+  ["Toolbar 40 → 32 px", "< 400 px tall", (w, h) => h < 400],
+  ["Staged + Changes become one checklist", "< 340 px tall", (w, h) => h < 340],
+  ["Notice lane folds into the commit button's tooltip", "< 300 px tall", (w, h) => h < 300],
+];
+const CSTEPS = [
+  ["Toolbar labels → icons (counts stay)", "< 820 px", (w) => w < 820],
+  ["Fetch, Stash, repo picker → ⋯ menu", "< 480 px", (w) => w < 480],
+  ["Strip's CPU / RAM / cache stats hide", "< 640 px", (w) => w < 640],
+  ["History: hash column drops", "history < 560 px", (w, h, p) => p.gw < 560],
+  ["History: author drops, other refs than HEAD hide", "history < 440 px", (w, h, p) => p.gw < 440],
+  ["History: short dates (2m, 1d), order toggle hides", "history < 340 px", (w, h, p) => p.gw < 340],
+  ["Title bar: brand → logo, hints hide, tabs fold to +N", "< 560 px", (w) => w < 560],
+  ["Library: filters → chip row; path, fetched, branch drop", "table < 640 px", (w) => w < 640],
+];
+
+function plan(v, w, h) {
+  const p = { side: "full", insp: "full", mode: "cols", sw: null };
+  if (v === "A") {
+    p.side = w >= 900 ? "full" : "rail";
+    const sideW = p.side === "full" ? 170 : 40;
+    p.insp = w - sideW - 300 - 10 >= 260 ? "full" : "rail";
+  } else if (v === "B") {
+    if (w < 760) p.side = "drawer";
+    if (w < 600) {
+      if (h >= 400) p.mode = "stack";
+      else { p.mode = "one"; p.sw = ["history", "changes"]; }
+    }
+  } else {
+    if (w < 900 && w >= 620) { p.mode = "left2"; p.sw = ["branches", "history"]; }
+    if (w < 620) { p.mode = "one"; p.sw = ["branches", "history", "changes"]; }
+  }
+  return p;
+}
+
+function sizes(w) {
+  const insp = Math.max(300, Math.min(560, Math.round(w * 0.36)));
+  const sideW = 170;
+  return { insp, sideW };
+}
+
+function renderTitle(w) {
+  const tabs = [["Library", "lib"], ["gitgud", "repo"], ["mission-z-2"], ["playfield"], ["hyperdash"], ["rover"]];
+  const sel = S.view === "lib" ? 0 : 1;
+  const est = (t) => Math.round(t.length * 6.6 + (t === "Library" ? 22 : 40));
+  const brandW = w < 560 ? 30 : 80;
+  $("brand").querySelector(".bt").style.display = w < 560 ? "none" : "";
+  let room = w - 8 - brandW - 138 - 6;
+  let hints = "full";
+  const total = tabs.reduce((a, [t]) => a + est(t) + 3, 0);
+  if (room - total < 214) hints = "icon";
+  if (room - est(tabs[sel][0]) - 120 < 64 || w < 560) hints = "none";
+  room -= hints === "full" ? 214 : hints === "icon" ? 64 : 0;
+  $("hints").innerHTML = hints === "full"
+    ? `<span class="hb">${icon("repo")} Repos <span class="kc">Ctrl+P</span></span><span class="hb">Commands <span class="kc">Ctrl+K</span></span>`
+    : hints === "icon" ? `<span class="hb">${icon("repo")}<span class="kc">^P</span></span><span class="hb"><span class="kc">^K</span></span>` : "";
+  const shown = [];
+  let used = est(tabs[sel][0]) + 3;
+  const chipW = 40;
+  const all = tabs.reduce((a, [t]) => a + est(t) + 3, 0);
+  let folding = all > room;
+  for (let i = 0; i < tabs.length; i++) {
+    if (i === sel) { shown.push(i); continue; }
+    const need = est(tabs[i][0]) + 3;
+    if (!folding || used + need + chipW <= room) { shown.push(i); used += need; } else { folding = "rest"; }
+    if (folding === "rest") for (let j = i + 1; j < tabs.length; j++) if (j === sel) shown.push(j);
+    if (folding === "rest") break;
+  }
+  shown.sort((a, b) => a - b);
+  const folded = tabs.length - shown.length;
+  $("tabs").innerHTML = shown.map((i) => {
+    const [t, k] = tabs[i];
+    return `<span class="tab${i === sel ? " on" : ""}" data-k="${k || ""}">${t === "Library" ? icon("repo") : '<span class="d"></span>'}<span class="nm">${t}</span>${i === sel && t !== "Library" ? '<span style="opacity:.6">✕</span>' : ""}</span>`;
+  }).join("") + (folded ? `<span class="chip">+${folded}</span>` : "") + `<span style="align-self:center;padding:0 7px;color:var(--a-muted)">+</span>`;
+  for (const el of $("tabs").querySelectorAll(".tab[data-k]")) {
+    const k = el.dataset.k;
+    if (k) el.onclick = () => { S.view = k; render(); };
+  }
+}
+
+function render() {
+  const { v, w, h } = S;
+  win.style.width = w + "px";
+  win.style.height = h + "px";
+  $("wv").textContent = `${w} × ${h}`;
+  $("w").value = w; $("h").value = h;
+  for (const b of $("var").children) b.classList.toggle("on", b.dataset.v === v);
+
+  const p = plan(v, w, h);
+  win.dataset.tb = w < 480 ? "menu" : w < 820 ? "icons" : "full";
+  win.classList.toggle("tbc", h < 400);
+  win.classList.toggle("nostrip", h < 480);
+  win.classList.toggle("nostats", w < 640);
+  win.classList.toggle("nodiff", h < 560 || p.mode === "stack");
+  win.classList.toggle("nodesc", h < 440);
+  win.classList.toggle("merged", h < 340);
+  win.classList.toggle("tiny", h < 300);
+  win.classList.toggle("libview", S.view === "lib");
+  win.classList.toggle("side-drawer", p.side === "drawer");
+  win.classList.toggle("one", !!p.sw);
+  if (!p.sw || !p.sw.includes(S.pane)) S.pane = p.sw ? (p.sw.includes("history") ? "history" : p.sw[0]) : "history";
+  if (p.side !== "drawer" && p.side !== "rail") S.sideOpen = false;
+  if (p.insp !== "rail") S.inspOpen = false;
+
+  renderTitle(w);
+
+  // switch bar
+  const names = { branches: ["Branches", "6"], history: ["History", ""], changes: ["Changes", "5"] };
+  $("swbar").innerHTML = p.sw ? p.sw.map((k) => `<button data-p="${k}" class="${S.pane === k ? "on" : ""}">${names[k][0]}${names[k][1] ? ` <span class="n">${names[k][1]}</span>` : ""}</button>`).join("") : "";
+  for (const b of $("swbar").children) b.onclick = () => { S.pane = b.dataset.p; render(); };
+
+  // reset pane classes
+  for (const el of [side, insp]) { el.classList.remove("as-rail", "drawer", "open"); el.style.display = ""; }
+  center.style.display = "";
+  const g1 = body.querySelector(".g1"), g2 = body.querySelector(".g2");
+  g1.style.display = g2.style.display = "";
+  body.style.gridTemplateRows = "";
+  for (const el of [side, g1, center, g2, insp]) el.style.gridColumn = "";
+  const { insp: iw } = sizes(w);
+
+  if (p.mode === "cols") {
+    const sCol = p.side === "full" ? "170px 5px" : p.side === "rail" ? "40px 1px" : "";
+    const iCol = p.insp === "full" ? `5px ${iw}px` : "1px 44px";
+    if (p.side === "drawer") g1.style.display = "none";
+    body.style.gridTemplateColumns = `${sCol} minmax(0,1fr) ${iCol}`.trim();
+    const o = p.side === "drawer" ? 0 : 2;
+    if (o) { side.style.gridColumn = "1"; g1.style.gridColumn = "2"; }
+    center.style.gridColumn = String(1 + o); g2.style.gridColumn = String(2 + o); insp.style.gridColumn = String(3 + o);
+    if (p.side === "rail") side.classList.add("as-rail");
+    if (p.insp === "rail") insp.classList.add("as-rail");
+  } else if (p.mode === "stack") {
+    g1.style.display = "none";
+    body.style.gridTemplateColumns = "minmax(0,1fr)";
+    body.style.gridTemplateRows = "minmax(0, 0.8fr) 5px minmax(0, 1.2fr)";
+  } else if (p.mode === "left2") {
+    side.style.display = S.pane === "branches" ? "" : "none";
+    center.style.display = S.pane === "history" ? "" : "none";
+    g1.style.display = "none";
+    body.style.gridTemplateColumns = `minmax(0,1fr) 5px ${Math.min(iw, w - 300)}px`;
+  } else {
+    g1.style.display = g2.style.display = "none";
+    side.style.display = S.pane === "branches" ? "" : "none";
+    center.style.display = S.pane === "history" ? "" : "none";
+    insp.style.display = S.pane === "changes" ? "" : "none";
+    body.style.gridTemplateColumns = "minmax(0,1fr)";
+  }
+  if (p.side === "drawer") { side.classList.add("drawer"); side.classList.toggle("open", S.sideOpen); }
+  if (p.insp === "rail" && S.inspOpen) { insp.classList.remove("as-rail"); insp.classList.add("drawer", "open"); }
+  if (p.side === "rail" && S.sideOpen) { side.classList.remove("as-rail"); side.classList.add("drawer", "open"); }
+  body.classList.toggle("dim", S.sideOpen || S.inspOpen);
+
+  // library
+  const narrowLib = w < 640;
+  $("lib").classList.toggle("narrow", narrowLib);
+
+  requestAnimationFrame(() => {
+    const gw = center.offsetWidth || w;
+    const g = [];
+    if (gw < 560) g.push("noh");
+    if (gw < 440) g.push("noau", "noref");
+    if (gw < 340) g.push("dts", "noord");
+    center.dataset.g = g.join(" ");
+    center.style.setProperty("--lanes", "46px");
+    const tw = $("ltab").offsetWidth || w;
+    const c = [];
+    if (tw < 640) c.push("nopa");
+    if (tw < 520) c.push("nola");
+    if (tw < 420) c.push("nobr");
+    if (tw < 330) c.push("one");
+    $("ltab").dataset.c = c.join(" ");
+    const pp = { ...p, gw };
+    const d = VDESC[v];
+    $("vcard").innerHTML = `<h3 style="font-size:14px">${d[0]} <span class="tag ${d[2]}">${d[3]}</span></h3><p class="idea" style="font-size:13px">${d[1]}</p>` +
+      `<ol class="steps">${VSTEPS[v].map(([l, at, f]) => `<li class="${f(w, h, pp) ? "on" : ""}">${l} <span class="at">${at}</span></li>`).join("")}</ol>`;
+    $("hsteps").innerHTML = HSTEPS.map(([l, at, f]) => `<li class="${f(w, h, pp) ? "on" : ""}">${l} <span class="at">${at}</span></li>`).join("");
+    $("csteps").innerHTML = CSTEPS.map(([l, at, f]) => `<li class="${f(w, h, pp) ? "on" : ""}">${l} <span class="at">${at}</span></li>`).join("");
+  });
+}
+
+// -- Interactions
+$("var").onclick = (e) => { const v = e.target.dataset.v; if (v) { S.v = v; render(); } };
+$("w").oninput = (e) => { S.w = +e.target.value; render(); };
+$("h").oninput = (e) => { S.h = +e.target.value; render(); };
+$("pre").onclick = (e) => { const s = e.target.dataset.s; if (!s) return; const [w, h] = s.split("x").map(Number); S.w = w; S.h = h; render(); };
+$("sidebtn").onclick = () => { S.sideOpen = !S.sideOpen; render(); };
+side.querySelector(".rail").onclick = () => { S.sideOpen = true; S.inspOpen = false; render(); };
+insp.querySelector(".rail").onclick = () => { S.inspOpen = true; S.sideOpen = false; render(); };
+$("scrim").onclick = () => { S.sideOpen = S.inspOpen = false; render(); };
+for (const f of insp.querySelectorAll(".changes .f:not(.stg)")) f.onclick = () => { if (win.classList.contains("nodiff")) { insp.classList.add("showdiff"); } };
+insp.querySelector(".back").onclick = () => insp.classList.remove("showdiff");
+$("rows").onclick = (e) => { if (S.v === "C" && win.classList.contains("one") && e.target.closest(".row")) { S.pane = "changes"; render(); } };
+let drag = null;
+$("corner").onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, w: S.w, h: S.h }; e.target.setPointerCapture(e.pointerId); };
+$("corner").onpointermove = (e) => {
+  if (!drag) return;
+  S.w = Math.max(300, Math.min(1200, drag.w + e.clientX - drag.x));
+  S.h = Math.max(200, Math.min(760, drag.h + e.clientY - drag.y));
+  render();
+};
+$("corner").onpointerup = () => { drag = null; };
+render();
+</script>
+</body>
+</html>

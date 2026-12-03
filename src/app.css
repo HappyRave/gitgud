@@ -125,6 +125,35 @@ body {
   font: 12.5px/1.4 var(--body);
 }
 
+/* LayoutMorph ($lib/layoutMorph.ts): a pane gliding between two layouts sits on its box of the moment. */
+[data-morph] {
+  position: absolute !important;
+  inset: auto !important;
+  left: var(--morph-x) !important;
+  top: var(--morph-y) !important;
+  width: var(--morph-w) !important;
+  height: var(--morph-h) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  transform: none !important;
+  visibility: visible !important;
+}
+[data-morph="shown"] {
+  display: flex !important;
+}
+[data-morph-clip] {
+  overflow: clip !important;
+}
+[data-morph-size] {
+  height: var(--morph-ch) !important;
+}
+[data-morph-hide] {
+  visibility: hidden !important;
+}
+
 code,
 kbd,
 pre {

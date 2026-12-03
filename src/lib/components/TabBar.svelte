@@ -3,6 +3,8 @@
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
   import { fitTabs, type TabFit } from "$lib/tabFit";
+  import { foldX, Hold } from "$lib/motion";
+  import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
@@ -85,8 +87,16 @@
       return;
     }
     const width = (selector: string) => area!.querySelector<HTMLElement>(selector)?.offsetWidth ?? 0;
-    const wide = hints.querySelector<HTMLElement>(".wide")?.offsetWidth ?? 0;
-    const compact = hints.querySelector<HTMLElement>(".compact")?.offsetWidth ?? 0;
+    // R16's shed pieces close a clip around content that keeps its width, so their natural widths
+    // read the same mid-transition: natural = now - clip + content.
+    const giveBack = (selector: string) => width(`${selector} > *`) - width(selector);
+    const close = width(".tabwrap.on .shed > .cls");
+    const chevron = width(".chip .shed > *");
+    const nm = area.querySelector<HTMLElement>(".tabwrap.on .nm");
+    const name = nm?.scrollWidth ?? 0;
+    // Hidden hints measure 0: keep the widths they had when shown.
+    const wide = hints.querySelector<HTMLElement>(".wide")?.offsetWidth || hintWidths?.wide || 0;
+    const compact = hints.querySelector<HTMLElement>(".compact")?.offsetWidth || hintWidths?.compact || 0;
     if (wide !== hintWidths?.wide || compact !== hintWidths?.compact) {
       hintWidths = { wide, compact };
     }
@@ -98,18 +108,30 @@
         hintsCompact: compact,
         library: width(".tab.lib"),
         add: width(".add"),
-        chip: width(".chip"),
+        chip: width(".chip") + giveBack(".chip .shed"),
         gap: TAB_GAP,
-        tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap")].map((el) => ({
-          key: el.dataset.key!,
-          width: el.offsetWidth,
-          selected: el.classList.contains("on"),
-        })),
+        tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap")].map((el) => {
+          const selected = el.classList.contains("on");
+          return {
+            key: el.dataset.key!,
+            width: el.offsetWidth + (selected ? giveBack(".tabwrap.on .shed") + name - (nm?.offsetWidth ?? 0) : 0),
+            selected,
+          };
+        }),
+        close,
+        chevron,
+        name,
       },
       // Only a resize waits for slack before unfolding: new or closed tabs take the plain fit.
       resized ? fit : undefined,
     );
-    if (next.compact !== fit.compact || next.folded.join("\n") !== fit.folded.join("\n")) {
+    if (
+      next.compact !== fit.compact ||
+      !!next.hidden !== !!fit.hidden ||
+      next.shed !== fit.shed ||
+      next.nameMax !== fit.nameMax ||
+      next.folded.join("\n") !== fit.folded.join("\n")
+    ) {
       fit = next;
     }
   }
@@ -168,12 +190,33 @@
   });
 
   const isSelected = (path: string) => activePath !== null && pathKey(activePath) === pathKey(path);
+
+  // R14: a narrow window keeps the logo, the tabs and the window buttons; Ctrl+P, Ctrl+K, ? and
+  // Ctrl+, still reach what folds away. R15: with hysteresis, each piece closing up as it goes.
+  const holds = { narrow: new Hold(560), tiny: new Hold(420) };
+  const narrow = $derived(holds.narrow.at(windowSize.width));
+  const tiny = $derived(holds.tiny.at(windowSize.width));
+  const hintsGone = $derived(narrow || !!fit.hidden);
+  // Coming back, the hints open from 0 even when they come back as icons (which otherwise narrow at once).
+  let hintsBack = $state(false);
+  let hintsWereGone = false;
+  // Before the DOM update, so the transition is on when `gone` comes off.
+  $effect.pre(() => {
+    const gone = hintsGone;
+    untrack(() => {
+      if (hintsWereGone && !gone && !reducedMotion) {
+        hintsBack = true;
+        setTimeout(() => (hintsBack = false), FOLD_MS + 40);
+      }
+      hintsWereGone = gone;
+    });
+  });
 </script>
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} />
 
 <nav class="tabs" aria-label="Workspace tabs" data-tauri-drag-region>
-  <span class="brand" data-tauri-drag-region>
+  <span class="brand" class:narrow data-tauri-drag-region>
     <svg width="16" height="16" viewBox="0 0 1024 1024" aria-hidden="true">
       <rect x="44" y="44" width="936" height="936" rx="224" fill="#14181f" stroke="#2a313c" stroke-width="40" />
       <path d="M350 748 V276" stroke="#56b4e9" stroke-width="88" stroke-linecap="round" />
@@ -185,14 +228,15 @@
       <circle cx="674" cy="276" r="108" fill="#14181f" />
       <circle cx="674" cy="276" r="74" fill="#ff8c42" />
     </svg>
-    gitgud
+    {#if !narrow}<span class="bt" transition:foldX>gitgud</span>{/if}
   </span>
   <div class="area" bind:this={area} data-tauri-drag-region>
-    <div class="list" role="tablist" aria-label="Repositories" data-tauri-drag-region>
+    <div class="list" class:shedding={fit.shed !== undefined} role="tablist" aria-label="Repositories" data-tauri-drag-region>
       <button
         type="button"
         role="tab"
         class="tab lib"
+        title="Library"
         class:on={activePath === null}
         aria-selected={activePath === null}
         onclick={() => {
@@ -205,7 +249,7 @@
           <rect x="6" y="4.5" width="3" height="9" />
           <rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)" />
         </svg>
-        Library
+        {#if !narrow}<span class="lt" transition:foldX>Library</span>{/if}
       </button>
 
       {#each tabs as tab (pathKey(tab.path))}
@@ -229,23 +273,25 @@
             {#if tab.dirtyCount > 0}
               <span class="dot" aria-label="{tab.dirtyCount} uncommitted"></span>
             {/if}
-            <span class="nm">{tab.name}</span>
+            <span class="nm" style:max-width={on && fit.nameMax !== undefined ? `${fit.nameMax}px` : null}>{tab.name}</span>
             {#if tab.locksHeld > 0}
               <span class="lk" aria-label="{tab.locksHeld} locks held"><LockIcon size={10} /></span>
             {/if}
           </button>
-          <button
-            type="button"
-            class="bare cls"
-            aria-label="Close {tab.name}"
-            title="Close tab (Ctrl+W)"
-            onclick={() => {
-              overflowOpen = false;
-              onclose(tab.path);
-            }}
-          >
-            <Icon name="close" />
-          </button>
+          <span class="shed" class:off={on && (fit.shed ?? 0) >= 2} inert={on && (fit.shed ?? 0) >= 2}>
+            <button
+              type="button"
+              class="bare cls"
+              aria-label="Close {tab.name}"
+              title="Close tab (Ctrl+W)"
+              onclick={() => {
+                overflowOpen = false;
+                onclose(tab.path);
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </span>
         </div>
         </div>
       {/each}
@@ -270,7 +316,7 @@
           +<span class="count" class:up={chipCount.up}
             >{#key chipCount}<span class="digits" class:roll={chipCount.prev !== null}>{chipCount.n}</span
               >{#if chipCount.prev !== null}<span class="digits leave">{chipCount.prev}</span>{/if}{/key}</span
-          ><Icon name="chevronDown" />
+          ><span class="shed" class:off={(fit.shed ?? 0) >= 3}><span class="chev"><Icon name="chevronDown" /></span></span>
         </button>
       </span>
       {#if overflowOpen}
@@ -293,12 +339,21 @@
       {/if}
     </div>
 
-    <button type="button" class="bare add" aria-label="New tab" title="Open repository in new tab" onclick={onadd}><Icon name="add" /></button>
+    <span class="shed addshed" class:off={(fit.shed ?? 0) >= 1} inert={(fit.shed ?? 0) >= 1}>
+      <button type="button" class="bare add" aria-label="New tab" title="Open repository in new tab" onclick={onadd}><Icon name="add" /></button>
+    </span>
 
     <span class="sp" data-tauri-drag-region></span>
   </div>
   <!-- H4: words + keys while every tab fits, icons + keys once a tab would fold. -->
-  <span class="hints" class:icons={fit.compact} bind:this={hints} style:width={hintWidths ? `${fit.compact ? hintWidths.compact : hintWidths.wide}px` : null}>
+  <span
+    class="hints"
+    class:icons={fit.compact}
+    class:gone={hintsGone}
+    class:back={hintsBack}
+    inert={hintsGone}
+    aria-hidden={hintsGone || undefined}
+    bind:this={hints} style:width={hintWidths ? `${fit.compact ? hintWidths.compact : hintWidths.wide}px` : null}>
     {#each [false, true] as compact (compact)}
       <span class={compact ? "compact" : "wide"} class:idle={compact !== fit.compact} inert={compact !== fit.compact} aria-hidden={compact !== fit.compact || undefined}>
         <button type="button" class="bare hb" aria-label="Go to repository (Ctrl+P)" title="Go to repository (Ctrl+P)" onclick={onquickswitch}>
@@ -312,13 +367,13 @@
       </span>
     {/each}
   </span>
-  {#if onshortcuts}
-    <button type="button" class="bare quick" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts}
+  {#if onshortcuts && !narrow}
+    <button type="button" class="bare quick help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts} transition:foldX
       >?</button
     >
   {/if}
-  {#if onsettings}
-    <button type="button" class="bare quick" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings}
+  {#if onsettings && !tiny}
+    <button type="button" class="bare quick" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings} transition:foldX
       ><Icon name="gear" /></button
     >
   {/if}
@@ -383,6 +438,8 @@
   .fold {
     display: flex;
     flex: none;
+    /* An unfolding tab's clip opens from 0 too, instead of standing at the tab's width at once. */
+    min-width: 0;
     margin-left: 3px;
     overflow-x: clip;
     transition:
@@ -568,8 +625,47 @@
   .chip[aria-expanded="true"] {
     background: var(--line);
   }
-  .chip :global(svg) {
-    margin-left: 3px;
+  .chev {
+    display: inline-flex;
+    padding-left: 3px;
+  }
+  /* R16: past the fold, New tab, the selected tab's × and the chip's chevron close up in turn. The
+     clip closes; its content keeps its width, so it can still be measured. */
+  .shed {
+    display: inline-flex;
+    align-items: center;
+    overflow-x: clip;
+    min-width: 0;
+    width: auto;
+    interpolate-size: allow-keywords;
+    transition:
+      width var(--fold),
+      opacity var(--fold),
+      margin var(--fold);
+  }
+  .shed.off {
+    width: 0;
+    opacity: 0;
+  }
+  /* A drag can outrun the 260 ms: closing pieces give way first, then the selected tab's name ends in
+     … for a moment, so its edge is never cut. Only while shedding: an unfolding tab still wipes in
+     under the list's clip. */
+  .shed.off {
+    flex-shrink: 1000;
+    min-width: 0;
+  }
+  .list.shedding > .fold:has(> .tabwrap.on),
+  .list.shedding .tabwrap.on,
+  .list.shedding .tabwrap.on .tab {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .shed > :global(*) {
+    flex: none;
+  }
+  /* Closed, it cancels one of the row's gaps around it. */
+  .addshed.off {
+    margin-left: -3px;
   }
   /* The count rolls: up as tabs fold, down as they come back. */
   .count {
@@ -613,7 +709,33 @@
       transform: translateY(100%);
     }
   }
+  /* R14: a narrow window keeps the logo, the tabs and the window buttons; Ctrl+P, Ctrl+K, ? and
+     Ctrl+, still reach what folds away. */
+  .tabs .hints.gone {
+    width: 0 !important;
+    opacity: 0;
+  }
+  .tabs .hints.gone,
+  .tabs .hints.back {
+    transition:
+      width var(--fold),
+      opacity var(--fold);
+  }
+  .tabs .brand {
+    transition:
+      padding var(--fold),
+      margin var(--fold);
+  }
+  .tabs .brand.narrow {
+    padding-right: 8px;
+    margin-right: 2px;
+  }
   @media (prefers-reduced-motion: reduce) {
+    .tabs .hints,
+    .tabs .brand,
+    .tabs .shed {
+      transition: none !important;
+    }
     .digits.roll {
       animation: none;
     }

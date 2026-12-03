@@ -41,6 +41,48 @@ function setup() {
 
 const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
 
+describe("WorkingCopy in a short window (foldDiff)", () => {
+  function setupFolded() {
+    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    render(WorkingCopy, {
+      repoId: 1,
+      status: STATUS,
+      revision: 0,
+      branch: "main",
+      foldDiff: true,
+      onstage: vi.fn(),
+      onunstage: vi.fn(),
+      ondiscard: vi.fn(),
+      onhunk: vi.fn(),
+      oncommit: vi.fn(async () => {}),
+    });
+    return screen.getByRole("group", { name: "Working copy pane" });
+  }
+
+  it("opens a clicked file's diff over the lists; Back and Esc return to them", async () => {
+    const pane = setupFolded();
+    expect(pane).toHaveClass("fold");
+    expect(pane).not.toHaveClass("open");
+
+    await fireEvent.click(screen.getByRole("button", { name: "stray.txt" }));
+    expect(pane).toHaveClass("open");
+    expect(await screen.findByRole("region", { name: "Unstaged changes in stray.txt" })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    expect(pane).not.toHaveClass("open");
+
+    await fireEvent.click(screen.getByRole("button", { name: "stray.txt" }));
+    await key({ key: "Escape" });
+    expect(pane).not.toHaveClass("open");
+  });
+
+  it("arrow keys change the file without covering the lists", async () => {
+    const pane = setupFolded();
+    await key({ key: "ArrowDown" });
+    expect(pane).not.toHaveClass("open");
+  });
+});
+
 describe("WorkingCopy keys", () => {
   it("↑↓ walk the files down the Staged pane, then the Changes pane, and open each diff", async () => {
     setup();

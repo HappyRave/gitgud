@@ -7,6 +7,8 @@
   import { stripLabel } from "$lib/overlap/radar";
   import { taskFraction, taskText } from "$lib/taskProgress";
   import { repoName } from "$lib/text";
+  import { Hold } from "$lib/motion";
+  import { windowSize } from "$lib/windowSize.svelte";
 
   let {
     repoId,
@@ -36,9 +38,16 @@
   } = $props();
 
   const radarLabel = $derived(stripLabel(radar));
+
+  // R14: a short window gives the strip's row back; a running task or a notice floats over the
+  // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.
+  const holds = { float: new Hold(480), stats: new Hold(640) };
+  const floating = $derived(holds.float.at(windowSize.height));
+  const noStats = $derived(holds.stats.at(windowSize.width) || floating);
 </script>
 
-<footer class="strip">
+<div class="slot" class:floating>
+<footer class="strip" class:idle={!fetching && !busy && !notice} class:no-stats={noStats}>
   {#if fetching && repoId !== null}
     {@const id = repoId}
     {@const opLabel = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" }[fetching.op]}
@@ -73,21 +82,79 @@
     {/if}
   {/if}
 </footer>
+</div>
 
 <style>
+  .slot {
+    --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+    position: relative;
+    flex: none;
+    height: 24px;
+    z-index: 30;
+    transition: height var(--fold);
+  }
+  .slot.floating {
+    height: 0;
+  }
   .strip {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
     display: flex;
     align-items: center;
     gap: 14px;
     height: 24px;
     padding: 0 10px;
-    flex: none;
     background: var(--panel);
     border-top: 1px solid var(--line);
+    border-radius: 0;
     color: var(--muted);
     font-size: 11.5px;
     white-space: nowrap;
     overflow: hidden;
+    interpolate-size: allow-keywords;
+    transition:
+      left var(--fold),
+      bottom var(--fold),
+      width var(--fold),
+      max-width var(--fold),
+      border-radius var(--fold),
+      box-shadow var(--fold),
+      transform var(--fold);
+  }
+  .floating .strip {
+    left: 8px;
+    bottom: 8px;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: 0 6px 20px color-mix(in srgb, #000 22%, transparent);
+  }
+  .floating .strip.idle {
+    transform: translateY(calc(100% + 12px));
+    box-shadow: none;
+  }
+  .floating .sp {
+    flex: 0;
+  }
+  .strip > :global(.stats) {
+    width: auto;
+    overflow: hidden;
+    transition:
+      width var(--fold),
+      opacity var(--fold);
+  }
+  .strip.no-stats > :global(.stats) {
+    width: 0;
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .slot {
+      --fold: 0s;
+    }
   }
   .strip [role="status"] {
     color: var(--fg);

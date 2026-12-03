@@ -17,6 +17,24 @@ export function age(seconds: number, now = Date.now() / 1000): string {
   return d.getFullYear() === new Date(now * 1000).getFullYear() ? day : `${day} ${d.getFullYear()}`;
 }
 
+/** The age in at most three characters, for a narrow history: "now", "5m", "3h", "4d", "6w", "2y". */
+export function tinyAge(seconds: number, now = Date.now() / 1000): string {
+  const diff = now - seconds;
+  const steps: [number, string][] = [
+    [365 * 86400, "y"],
+    [7 * 86400, "w"],
+    [86400, "d"],
+    [3600, "h"],
+    [60, "m"],
+  ];
+  for (const [size, unit] of steps) {
+    if (diff >= size) {
+      return `${Math.floor(diff / size)}${unit}`;
+    }
+  }
+  return "now";
+}
+
 const shortDates = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "2-digit" });
 
 /** A short local date ("Oct 23, 24"), "" for none; one formatter for every row. */

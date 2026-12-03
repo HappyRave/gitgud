@@ -93,6 +93,11 @@ export function isNewBranchKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "b" && !inTextField(event.target);
 }
 
+/** Ctrl+Shift+B opens or closes the sidebar drawer of a narrow window (R14). */
+export function isSidebarKey(event: KeyboardEvent): boolean {
+  return event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "b";
+}
+
 export type ConflictAction = "yours" | "theirs" | "both" | "edit" | "next" | "prev" | "resolve";
 
 /**

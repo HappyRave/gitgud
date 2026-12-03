@@ -66,6 +66,8 @@ export interface PaneSizes {
   /** The commit / stash view's card and file list, above its diff. */
   commitListsHeight: number | null;
   conflictListWidth: number | null;
+  /** The history's height when a narrow window stacks it over the inspector (R14). */
+  stackHistoryHeight: number | null;
 }
 
 const DEFAULT_PANES: PaneSizes = {
@@ -76,6 +78,7 @@ const DEFAULT_PANES: PaneSizes = {
   workingStagedHeight: null,
   commitListsHeight: null,
   conflictListWidth: null,
+  stackHistoryHeight: null,
 };
 
 function readStorage(key: string): string | null {
@@ -107,6 +110,7 @@ function readPanes(): PaneSizes {
       workingStagedHeight: pick("workingStagedHeight"),
       commitListsHeight: pick("commitListsHeight"),
       conflictListWidth: pick("conflictListWidth"),
+      stackHistoryHeight: pick("stackHistoryHeight"),
     };
   } catch {
     return { ...DEFAULT_PANES };

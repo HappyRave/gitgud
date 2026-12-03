@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { Branch, RebaseState, Status } from "$lib/api";
   import { middleTruncate, repoName } from "$lib/text";
+  import { foldX, Hold } from "$lib/motion";
+  import { windowSize } from "$lib/windowSize.svelte";
+  import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -13,6 +16,8 @@
     merging,
     can,
     busy,
+    sideOpen = false,
+    onsidebar,
     lastAction,
     nextRedo,
     onopenother,
@@ -33,8 +38,11 @@
     rebasing: RebaseState | null;
     merging: boolean;
     /** Which of the toolbar's commands can run now (the same rules as their keys and the palette). */
-    can: { fetch: boolean; pull: boolean; push: boolean; stash: boolean; undo: boolean; redo: boolean };
+    can: { fetch: boolean; pull: boolean; push: boolean; stash: boolean; undo: boolean; redo: boolean; sidebar?: boolean };
     busy: boolean;
+    /** The sidebar drawer of a narrow window is open. */
+    sideOpen?: boolean;
+    onsidebar?: () => void;
     lastAction: string | null;
     nextRedo: string | null;
     onopenother: () => void;
@@ -47,14 +55,42 @@
     onundo: () => void;
     onredo: () => void;
   } = $props();
+
+  let more = $state<{ x: number; y: number } | null>(null);
+
+  // R14 folds, eased with hysteresis (R15).
+  const holds = { lbl: new Hold(820), repo: new Hold(640), tuck: new Hold(480), short: new Hold(400) };
+  const w = $derived(windowSize.width);
+  const lblOff = $derived(holds.lbl.at(w));
+  const repoOff = $derived(holds.repo.at(w));
+  const tucked = $derived(holds.tuck.at(w));
+  const short = $derived(holds.short.at(windowSize.height));
+
+  function openMore(event: MouseEvent) {
+    const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    more = { x: r.left, y: r.bottom + 2 };
+  }
 </script>
 
-<header class="tb">
-  <button class="pill repo" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother}>
-    <Icon name="repo" />
-    <span class="nm">{repoName(root ?? path)}</span>
-    <span class="ab"><Icon name="caret" /></span>
-  </button>
+<header class="tb" class:short>
+  {#if can.sidebar && onsidebar}
+    <button
+      class="pill side"
+      class:on={sideOpen}
+      aria-label="Sidebar"
+      aria-expanded={sideOpen}
+      title="Branches, remotes, stashes (Ctrl+Shift+B)"
+      onclick={onsidebar}
+      transition:foldX><Icon name="sidebar" /></button
+    >
+  {/if}
+  {#if !repoOff}
+    <button class="pill repo" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother} transition:foldX>
+      <Icon name="repo" />
+      <span class="nm">{repoName(root ?? path)}</span>
+      <span class="ab"><Icon name="caret" /></span>
+    </button>
+  {/if}
   {#if root && status}
     {#if rebasing}
       <span class="pill br" title="Rebasing {rebasing.branch} onto {rebasing.onto}">
@@ -71,34 +107,62 @@
       <span class="pill br" title="Current branch: {branchName}">
         <Icon name="branch" />
         <span class="nm">{middleTruncate(branchName, 44)}</span>
-        {#if currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
-          <span class="ab" title="Ahead / behind {currentBranch.upstream}"
+        {#if !tucked && currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
+          <span class="ab" title="Ahead / behind {currentBranch.upstream}" transition:foldX
             ><Icon name="kUp" />{currentBranch.ahead} <Icon name="kDown" />{currentBranch.behind}</span
           >
         {/if}
         {#if merging}<span class="ab">· merging</span>{/if}
       </span>
     {/if}
-    <button disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch}><Icon name="kDown" /> Fetch</button>
+    {#if !tucked}
+      <button disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch} transition:foldX
+        ><Icon name="kDown" />{#if !lblOff}<span class="lbl" transition:foldX>Fetch</span>{/if}</button
+      >
+    {/if}
     <button
       disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={onpull}
     >
-      <Icon name="pull" /> Pull{#if currentBranch?.behind}<span class="ab"><Icon name="kDown" />{currentBranch.behind}</span>{/if}
+      <Icon name="pull" />{#if !lblOff}<span class="lbl" transition:foldX>Pull</span>{/if}{#if currentBranch?.behind}<span class="ab"
+          ><Icon name="kDown" />{currentBranch.behind}</span
+        >{/if}
     </button>
     <button disabled={!can.push} title="Push (Ctrl+Shift+P)" onclick={onpush}>
-      <Icon name="push" /> Push{#if currentBranch?.ahead}<span class="ab"><Icon name="kUp" />{currentBranch.ahead}</span>{/if}
+      <Icon name="push" />{#if !lblOff}<span class="lbl" transition:foldX>Push</span>{/if}{#if currentBranch?.ahead}<span class="ab"
+          ><Icon name="kUp" />{currentBranch.ahead}</span
+        >{/if}
     </button>
-    <button disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash}>Stash…</button>
+    {#if !tucked}
+      <button disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash} transition:foldX
+        ><Icon name="stash" />{#if !lblOff}<span class="lbl" transition:foldX>Stash…</span>{/if}</button
+      >
+    {/if}
     <span class="sp"></span>
+    {#if tucked}
+      <button class="pill more" aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore} transition:foldX><Icon name="more" /></button>
+    {/if}
     <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
-      <Icon name="undo" /> Undo{lastAction ? `: ${lastAction}` : ""}
-      <span class="k" aria-hidden="true">Ctrl+Z</span>
+      <Icon name="undo" />{#if !lblOff}<span class="lbl" transition:foldX>Undo{lastAction ? `: ${lastAction}` : ""}</span>
+        <span class="k lbl" aria-hidden="true" transition:foldX>Ctrl+Z</span>{/if}
     </button>
     <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}><Icon name="redo" /></button>
   {/if}
 </header>
+
+{#if more}
+  <ContextMenu
+    x={more.x}
+    y={more.y}
+    items={[
+      { label: "Open another repository…", run: onopenother },
+      { label: "Fetch all remotes", hint: "Ctrl+Shift+F", disabled: !can.fetch, run: onfetch },
+      { label: "Stash uncommitted changes…", disabled: !can.stash, run: onstash },
+    ]}
+    onclose={() => (more = null)}
+  />
+{/if}
 
 <style>
   .tb {
@@ -129,6 +193,7 @@
     text-overflow: ellipsis;
   }
   .repo {
+    flex-shrink: 4;
     font-weight: 600;
     max-width: 220px;
   }
@@ -159,6 +224,22 @@
   }
   .sp {
     flex: 1;
+  }
+  .side.on {
+    background: var(--sel);
+  }
+  /* R14 / R15: labels give way to icons (counts stay), the repo picker goes (its tab names it), then
+     Fetch and Stash fold into ⋯; each piece closes up as it goes. A short window lowers the bar. */
+  .tb {
+    transition: height 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .tb.short {
+    height: 32px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tb {
+      transition: none;
+    }
   }
   .link {
     all: unset;

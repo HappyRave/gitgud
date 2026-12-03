@@ -28,6 +28,11 @@
   import { repoName } from "$lib/text";
   import { libraryKey } from "$lib/library/keys";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
+  import { LayoutMorph } from "$lib/layoutMorph";
+  import { morphOnChange } from "$lib/morphOnChange.svelte";
+  import { FOLD_MS, foldX, Hold, reducedMotion } from "$lib/motion";
+  import { fade } from "svelte/transition";
+  import { windowSize } from "$lib/windowSize.svelte";
   import { filterAndGroupRepos, pathKey, type LibrarySelection } from "$lib/library/filter";
 
   let {
@@ -151,8 +156,26 @@
 
   const keyRows = $derived(grouped.flat.map((r) => ({ id: r.id, path: r.path, missing: r.cached?.missing ?? false })));
 
+  /** A narrow window's sidebar drawer (R14). */
+  let sideOpen = $state(false);
+  let more = $state<{ x: number; y: number } | null>(null);
+
+  $effect(() => {
+    void selection;
+    sideOpen = false;
+  });
+
+  function openMore(event: MouseEvent) {
+    const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    more = { x: r.left, y: r.bottom + 2 };
+  }
+
   function onKeydown(event: KeyboardEvent) {
     if (!active || suspended || draft) {
+      return;
+    }
+    if (event.key === "Escape" && sideOpen) {
+      sideOpen = false;
       return;
     }
     const action = libraryKey(event, { rows: keyRows, selectedId: selectedRepoId, filterInput, query });
@@ -200,6 +223,30 @@
 
   let libBody = $state<HTMLElement | null>(null);
   let libSideEl = $state<HTMLElement | null>(null);
+  let mainEl = $state<HTMLElement | null>(null);
+
+  // R14: a narrow window opens folders and filters as a drawer and folds the header's words; columns
+  // give way as the list narrows. R15: with hysteresis, all of it eased.
+  const holds = { narrow: new Hold(640), cols1: new Hold(760), cols2: new Hold(620), cols3: new Hold(460) };
+  const narrow = $derived(holds.narrow.at(windowSize.width));
+  let mainW = $state(1000);
+  const fold1 = $derived(holds.cols1.at(mainW));
+  const fold2 = $derived(holds.cols2.at(mainW));
+  const fold3 = $derived(holds.cols3.at(mainW));
+  const cols = $derived(fold3 ? 3 : fold2 ? 2 : fold1 ? 1 : 0);
+  $effect(() => {
+    if (!narrow) {
+      sideOpen = false;
+    }
+  });
+  morphOnChange(
+    new LayoutMorph({
+      container: () => libBody,
+      items: () => [...(libSideEl ? [{ el: libSideEl, off: "left" as const }] : []), ...(mainEl ? [{ el: mainEl }] : [])],
+      hide: () => [...(libBody?.querySelectorAll<HTMLElement>(":scope > .splitter") ?? [])],
+    }),
+    () => narrow,
+  );
   let dragStartSideW = 230;
 
   function measuredLibSideW(): number {
@@ -218,8 +265,19 @@
   <div
     class="body"
     bind:this={libBody}
+    class:narrow
+    class:side-open={sideOpen}
     style:--lib-side-w={prefs.panes.librarySidebarWidth != null ? `${prefs.panes.librarySidebarWidth}px` : undefined}
   >
+    {#if sideOpen}
+      <button
+        class="bare scrim"
+        aria-label="Close sidebar"
+        tabindex="-1"
+        onclick={() => (sideOpen = false)}
+        transition:fade={{ duration: reducedMotion() ? 0 : FOLD_MS }}
+      ></button>
+    {/if}
     <LibrarySidebar
       {library}
       bind:selection
@@ -235,14 +293,26 @@
     <Splitter
       orientation="vertical"
       label="Resize library sidebar"
+      class="side-split"
       onstart={() => (dragStartSideW = measuredLibSideW())}
       ondrag={(d) => setPaneSize("librarySidebarWidth", clampLibSidebar(dragStartSideW + d))}
       onstep={(d) => setPaneSize("librarySidebarWidth", clampLibSidebar(measuredLibSideW() + d))}
       onreset={() => setPaneSize("librarySidebarWidth", null)}
     />
 
-    <section class="main" aria-label="Repositories">
+    <section class="main cols{cols}" aria-label="Repositories" bind:this={mainEl} bind:clientWidth={() => mainW, (w) => w > 0 && (mainW = w)}>
       <header class="top">
+        {#if narrow}
+          <button
+            type="button"
+            class="sidebtn"
+            class:on={sideOpen}
+            aria-label="Folders and filters"
+            aria-expanded={sideOpen}
+            onclick={() => (sideOpen = !sideOpen)}
+            transition:foldX><Icon name="sidebar" /></button
+          >
+        {/if}
         <div class="search">
           <Icon name="search" />
           <input
@@ -254,8 +324,8 @@
           />
           {#if query}
             <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
-          {:else if grouped.flat.length > 0}
-            <span class="ab">Enter opens in a tab</span>
+          {:else if grouped.flat.length > 0 && !narrow}
+            <span class="ab" transition:foldX>Enter opens in a tab</span>
           {/if}
         </div>
         <button
@@ -264,13 +334,17 @@
           title="Fetch all currently shown repositories"
           onclick={() => onfetchvisible(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
         >
-          <Icon name="kDown" /> Fetch visible
+          <Icon name="kDown" />{#if !narrow}<span class="lbl" transition:foldX>Fetch visible</span>{/if}
         </button>
-        <button type="button" aria-label="Open repository…" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
-          <Icon name="add" /> Add repo
+        <button type="button" aria-label="Open repository…" title="Add a repository" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
+          <Icon name="add" />{#if !narrow}<span class="lbl" transition:foldX>Add repo</span>{/if}
         </button>
-        <button type="button" onclick={onscan}>Scan a folder…</button>
-        <button type="button" onclick={onclone}>Clone…</button>
+        {#if !narrow}
+          <button type="button" onclick={onscan} transition:foldX>Scan a folder…</button>
+          <button type="button" onclick={onclone} transition:foldX>Clone…</button>
+        {:else}
+          <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore} transition:foldX><Icon name="more" /></button>
+        {/if}
         <button
           type="button"
           disabled={!library.undoAction}
@@ -337,7 +411,7 @@
     </section>
   </div>
 
-  <footer class="strip">
+  <footer class="strip" class:narrow>
     {#if cloneTask.running}
       <span class="task" aria-label="Clone progress">
         <Icon name="kDown" />
@@ -370,6 +444,17 @@
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
 {/if}
+{#if more}
+  <ContextMenu
+    x={more.x}
+    y={more.y}
+    items={[
+      { label: "Scan a folder…", run: onscan },
+      { label: "Clone…", run: onclone },
+    ]}
+    onclose={() => (more = null)}
+  />
+{/if}
 
 <style>
   .app.lib {
@@ -382,13 +467,17 @@
   }
   .body {
     --lib-side-w: 230px;
+    position: relative;
     flex: 1;
     min-height: 0;
     display: grid;
     grid-template-columns: var(--lib-side-w) 5px minmax(0, 1fr);
   }
   .main {
-    --lib-cols: 20px 180px minmax(140px, 1.2fr) 150px 85px 96px 60px 80px 38px;
+    --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+    /* Every level keeps nine tracks, so the columns ease between them (R15). Widths include each
+       cell's 8 px padding. */
+    --lib-cols: 20px minmax(188px, 0fr) minmax(148px, 1.2fr) 158px 93px 104px 68px 88px 46px;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -431,7 +520,7 @@
     display: grid;
     grid-template-columns: var(--lib-cols);
     align-items: center;
-    gap: 8px;
+    gap: 0;
     min-height: var(--row-h, 24px);
     padding: 4px 12px;
     border-bottom: 1px solid var(--line);
@@ -498,5 +587,92 @@
   }
   .bad {
     color: var(--bad-ink);
+  }
+  /* R14: columns give way as the list narrows: location, then locks / activity / host, then branch. */
+  .main :global(:is(.hd, .lr)) {
+    transition: grid-template-columns var(--fold);
+  }
+  .main :global(:is(.hd, .lr) > *) {
+    min-width: 0;
+    overflow: hidden;
+    transition: opacity var(--fold);
+  }
+  .main :global(:is(.hd, .lr) > * + *) {
+    padding-left: 8px;
+  }
+  .main.cols1 {
+    --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 158px 93px 104px 68px 88px 46px;
+  }
+  .main.cols2 {
+    --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 138px 93px 104px 0px 0px 0px;
+  }
+  .main.cols3 {
+    --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 0px 78px 88px 0px 0px 0px;
+  }
+  .main:not(.cols0) :global(:is(.hd, .lr) > :nth-child(3)),
+  .main:is(.cols2, .cols3) :global(:is(.hd, .lr) > :nth-child(n + 7)),
+  .main.cols3 :global(:is(.hd, .lr) > :nth-child(4)) {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .main {
+      --fold: 0s;
+    }
+  }
+  .sidebtn.on {
+    background: var(--sel);
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 19;
+    background: color-mix(in srgb, #000 30%, transparent);
+  }
+  /* R14: a narrow window opens folders and filters as a drawer over the list; R15 glides between the two. */
+  .body.narrow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .body.narrow > :global(.side-split) {
+    display: none;
+  }
+  .body.narrow > :global(.side) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    width: min(280px, calc(100% - 48px));
+    box-shadow: 0 10px 40px color-mix(in srgb, #000 28%, transparent);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition:
+      transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
+      visibility 0s 0.26s;
+  }
+  .body.narrow.side-open > :global(.side) {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .strip {
+    overflow: hidden;
+    interpolate-size: allow-keywords;
+  }
+  .strip > :global(.stats) {
+    width: auto;
+    overflow: hidden;
+    transition:
+      width 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
+      opacity 0.26s;
+  }
+  .strip.narrow > :global(.stats) {
+    width: 0;
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .body > :global(.side),
+    .strip > :global(.stats) {
+      transition: none !important;
+    }
   }
 </style>

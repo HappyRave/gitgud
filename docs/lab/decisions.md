@@ -3,6 +3,68 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R14 · Small windows (2026-12-03)
+
+Brief (Max): the window's minimum "remain quite big. I want it to be resizable to the size I want."
+Round: `docs/lab/resize.html`.
+
+- **Decided:** B, Reflow (Max: "I choose reflow"): the sidebar becomes a drawer below 760 px; below
+  600 px a window ≥ 400 px tall stacks history over the working copy (diff opens over the lists),
+  a shorter one shows one pane with a History | Changes switch. A (rails) and C (one at a time) not
+  taken. The shared folding (history columns, toolbar icons then ⋯, title bar, Library chips and
+  columns, the height steps) comes with it as proposed.
+- **Decided:** minimum 340 × 240 (Max: "Yes"); the drawer's key `Ctrl+Shift+B` (Max: "sounds ok");
+  a narrow Library drops columns as mocked.
+- **Applied** (`$lib/windowFit.ts`, `RepoView`, `RepoToolbar`, `Graph`, `WorkingCopy`, `CommitBox`,
+  `StatusStrip`, `TabBar` / `tabFit`, `LibraryView`), with these changes from the mock:
+  - the Library's folders and smart filters open as a drawer below 640 px, not a chip row: the
+    real sidebar holds a folder tree, which chips can't;
+  - in a short window the strip floats over the bottom-left only while a task, a busy write or a
+    notice runs, instead of a 2 px line: it keeps Cancel and the message;
+  - Staged + Changes stay two lists and the notice lane stays: at 240 px both lists still get
+    their 60 px, and the lane carries buttons a tooltip can't;
+  - the title bar's hints also hide whenever the selected tab can't fit beside them (`fitTabs`'s
+    `hidden`), not only below 560 px; the repo pill hides below 640 px (the tab names the repo).
+- **Open:** the full-size views (compare, conflicts, viewers, history plan) in a narrow window.
+
+## R16 · Title bar on very thin windows (2026-12-03)
+
+`thintabs.html`. Brief (Max): "since the open tab never goes away, on extremely thin windows the
+overflow buttons goes above the open tab."
+
+- **Claude's pick:** A, shed then shorten: New tab (+) goes, then the selected tab's ×, then the
+  chip's chevron; last, the selected tab's name ends in … (bends N2's "never truncated", only there).
+- **Proposals:** B (chip and New tab merge into the selected tab as `8 ▾`), C (chip before the
+  selected tab, which fades out at the edge), D (the whole row becomes one switcher tab).
+- **Decided:** A, with the selected tab's name cut as the last step (Max, 2026-12-03: "go with A").
+- **Applied:** `fitTabs` steps on past the fold (`TabFit.shed` 1–3, then `nameMax`, never under
+  `MIN_NAME`), with the same 24 px slack back; `TabBar.svelte` closes each piece's clip (`.shed`)
+  around content that keeps its width, so natural widths still measure. A drag that outruns the
+  260 ms makes the closing pieces give way first, then the name ends in … for a moment; the tab's
+  edge is never cut. Fixed along the way: an unfolding tab's clip now opens from 0 (it stood at the
+  tab's width at once, pushing the selected tab 90 px in one frame), and the hints ease back in.
+
+## R15 · Resize motion (2026-12-03)
+
+`motion.html`. Brief (Max): the sidebar "collapses … kinda smoothly, but reappearing … is an instant
+snap"; "smooth out all the resize transition/animation … I want smooth action". R14's thresholds stay.
+
+- **Claude's pick:** S1 Slide (sidebar ↔ drawer), P1 Glide (inspector beside ↔ below), Q1 Slide down
+  (stacked ↔ one pane, and the History | Changes switch), T1 Close up (toolbar and title bar; tucked
+  buttons wipe under ⋯ like M2), C1 Close up (history and Library columns), H1 Ease (short window
+  heights, the floating strip slides in and out). Shared: 260 ms, M2's easing, 24 px hysteresis on
+  every threshold, motion retargets mid-flight, `prefers-reduced-motion` snaps.
+- **Proposals:** S2 Wipe, S3 Fade, P2 Swing round, P3 Fade, Q2 Fade, T2 / C2 Fade then close.
+- **Decided:** all of Claude's picks (Max, 2026-12-03: "go with your picks … Make sure the animations
+  are super smooth, and there's no jarring or any jumps").
+- **Applied:** `$lib/motion.ts` (`FOLD_MS`, the easing, `Hold` hysteresis, the `foldX` close-up
+  transition), `$lib/layoutMorph.ts` + `morphOnChange.svelte.ts` (panes glide between layouts,
+  re-measured each frame so a live drag doesn't jump at the end; used by `RepoView`, the Library
+  drawer and the commit box), `settleLayout` in `$lib/windowFit.ts`. Toolbar, title bar, Library header
+  and the commit box's hint fold with `foldX`; history and Library columns ease their grid tracks; the
+  strip closes its row and floats as a pill. Deviations: the hints, brand and drawer timing follow
+  260 ms too (were 180 ms); jsdom tests stub Web Animations (`$lib/test/setup.ts`).
+
 ## Title bar (2026-12-02)
 
 Brief (Max): the custom title bar (tab strip as title bar, `decorations: false`) "looks quite good,

@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · Resize motion</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1400px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+h3 { font: 600 14px var(--body); margin: 6px 0 0; }
+p { margin: 0; max-width: 92ch; }
+code { font: 13px var(--mono); }
+a { color: var(--accent); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: #dff5e7; color: #17663a; }
+.t-now { background: var(--line); color: var(--muted); }
+@media (prefers-color-scheme: dark) { .t-dec { background: #163524; color: #7ee2a8; } }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.idea { color: var(--muted); font-size: 14px; }
+
+/* -- Controls. */
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl input[type=range] { width: 200px; }
+.ctl .w { font: 600 13px var(--mono); min-width: 58px; }
+button.b, .seg button { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; white-space: nowrap; }
+button.b.on, .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 5px 5px 0; }
+.seg button.pk::after { content: "★"; margin-left: 5px; color: var(--pick-ink); font-size: 11px; }
+.seg button.pk.on::after { color: #fff; }
+.ctl label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.picker { display: grid; grid-template-columns: max-content max-content 1fr max-content; gap: 6px 14px; align-items: center; font-size: 13.5px;
+  padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; }
+.picker .at { font: 12px var(--mono); color: var(--muted); }
+.picker .all { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
+
+.stage { position: relative; }
+.frame { position: relative; }
+.grip { position: absolute; display: grid; place-items: center; z-index: 2; }
+.grip::after { content: ""; border-radius: 2px; background: var(--muted); opacity: .5; }
+.grip:hover::after { opacity: 1; }
+.gx { top: 0; right: -12px; width: 12px; height: 100%; cursor: ew-resize; } .gx::after { width: 3px; height: 30px; }
+.gy { left: 0; bottom: -12px; height: 12px; width: 100%; cursor: ns-resize; } .gy::after { height: 3px; width: 30px; }
+.gxy { right: -14px; bottom: -14px; width: 16px; height: 16px; cursor: nwse-resize; } .gxy::after { width: 9px; height: 9px; border-radius: 2px; }
+
+.v { padding: 22px 0 6px; display: grid; gap: 8px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.vs { display: grid; gap: 8px; }
+.vs > div { padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; display: grid; gap: 3px; }
+.vs b.n { font: 700 13px var(--mono); }
+
+/* -- The window, dark, at real size. Every block is placed by JS (left/top/width/height). */
+svg { display: block; }
+.win { --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --hover: #20262f; --sel: #23324a;
+  --l0: #56b4e9; --l1: #ff8c42; --acc: #2f7fd0; --d: 260ms; --ease: cubic-bezier(.2, .7, .2, 1);
+  position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--panel); color: var(--fg);
+  border-radius: 8px 8px 0 0; font: 12px var(--body); box-shadow: 0 0 0 1px #3a4250, 0 8px 24px rgba(0,0,0,.2); user-select: none; }
+.stage { min-height: 790px; }
+.place { position: absolute; overflow: hidden; }
+.title, .tool, .sbar, .strip { z-index: 6; }
+.side { z-index: 3; }
+.scrim { z-index: 2; background: #000; opacity: 0; pointer-events: none; transition: opacity var(--d) ease; }
+.drawer-open .scrim { opacity: .3; pointer-events: auto; }
+.drawer-open .side { z-index: 5; box-shadow: 8px 0 24px rgba(0,0,0,.4); }
+
+.title { display: flex; align-items: stretch; padding: 4px 0 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.brand { flex: none; display: inline-flex; align-items: center; align-self: center; padding-right: 10px; margin-right: 6px; border-right: 1px solid var(--line); height: 18px;
+  font: 600 12.5px var(--body); }
+.brand .fx > span { padding-left: 7px; }
+.tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 8px 2px 10px; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 6px 6px 0 0; color: var(--muted); font: 500 12px var(--body); white-space: nowrap; }
+.tab .fx > span { padding-left: 6px; }
+.tab.lib { gap: 0; }
+.tab.on { background: var(--panel); border-color: var(--line); color: var(--fg); position: relative; top: 1px; }
+.tab .cls { color: var(--muted); opacity: .7; display: inline-flex; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--l0); flex: none; }
+.add { flex: none; align-self: center; padding: 0 8px; color: var(--muted); display: inline-flex; }
+.drag { flex: 1; }
+.hb { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; color: var(--muted); white-space: nowrap; align-self: center; }
+.kc { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
+  font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
+.quick { padding: 2px 8px; color: var(--muted); display: inline-flex; align-self: center; }
+.caption { flex: none; display: flex; align-self: stretch; margin-top: -4px; }
+.caption span { width: 46px; display: grid; place-items: center; }
+
+.tool { display: flex; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.tb { flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+  color: var(--fg); font: 12px var(--body); white-space: nowrap; cursor: pointer; }
+.tb-s .tb { height: 22px; }
+.tool > .fx, .tool > .k { margin-right: 6px; }
+.tb .fx > span { padding-left: 6px; }
+.tb .ab { color: var(--muted); font: 11px var(--mono); }
+.tool .sp { flex: 1; }
+
+/* -- Folding pieces. --w is each one's natural width, measured once. */
+.fx { flex: none; display: inline-flex; overflow: hidden; white-space: nowrap; max-width: var(--w); }
+.fx.gone { max-width: 0; opacity: 0; margin-left: 0 !important; margin-right: 0 !important; }
+.cx { flex: none; overflow: hidden; white-space: nowrap; width: var(--w); }
+.cx > span { display: block; padding-left: 10px; }
+.cx.gone { width: 0; opacity: 0; }
+
+/* Bars: T1 closes and fades together, tucked buttons wiping out under a soft edge. T2 fades, then closes (and back: opens, then shows). */
+[data-bars=t1] .fx { transition: max-width var(--d) var(--ease), margin var(--d) var(--ease), opacity calc(var(--d) * .6) ease; }
+[data-bars=t1] .fx.gone[data-g=tk] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); }
+[data-bars=t2] .fx { transition: max-width calc(var(--d) * .55) var(--ease), margin calc(var(--d) * .55) var(--ease), opacity calc(var(--d) * .45) ease calc(var(--d) * .55); }
+[data-bars=t2] .fx.gone { transition: opacity calc(var(--d) * .45) ease, max-width calc(var(--d) * .55) var(--ease) calc(var(--d) * .45), margin calc(var(--d) * .55) var(--ease) calc(var(--d) * .45); }
+/* Columns: same two shapes. */
+[data-cols=c1] .cx { transition: width var(--d) var(--ease), opacity calc(var(--d) * .6) ease; }
+[data-cols=c2] .cx { transition: width calc(var(--d) * .55) var(--ease), opacity calc(var(--d) * .45) ease calc(var(--d) * .55); }
+[data-cols=c2] .cx.gone { transition: opacity calc(var(--d) * .45) ease, width calc(var(--d) * .55) var(--ease) calc(var(--d) * .45); }
+[data-cols=c1] .lab.cx, [data-cols=c2] .lab.cx { transition-property: max-width, opacity; }
+
+.side { background: var(--bg); border-right: 1px solid var(--line); }
+.side .in { width: 200px; padding: 8px 0; }
+.drawer-open .side .in { width: 220px; }
+.sec { font: 600 10.5px var(--mono); letter-spacing: .06em; color: var(--muted); padding: 8px 12px 4px; }
+.si { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 12px; white-space: nowrap; }
+.si.on { background: var(--sel); }
+.si .c { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
+
+.ph { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-bottom: 1px solid var(--line); font: 600 10.5px var(--mono);
+  letter-spacing: .06em; color: var(--muted); white-space: nowrap; flex: none; }
+.ph .sp { flex: 1; }
+.ph .seg2 { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; font-weight: 500; letter-spacing: 0; }
+.ph .seg2 span { padding: 0 5px; } .ph .seg2 span:first-child { background: var(--line); color: var(--fg); }
+.hist { background: var(--panel); }
+.hr { display: flex; align-items: center; height: 24px; padding-right: 10px; white-space: nowrap; }
+.hr.sel { background: var(--sel); }
+.hr .g { flex: none; width: 26px; align-self: stretch; position: relative; }
+.hr .g::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; width: 2px; background: var(--l0); }
+.hr .g i { position: absolute; left: 8px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--l0); border: 2px solid var(--panel); }
+.hr.wip .g i { background: transparent; border: 2px solid var(--l0); }
+.hr.o .g i { background: var(--l1); }
+.hr .sub { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.hr .s { overflow: hidden; text-overflow: ellipsis; }
+.hr.wip .s { font-style: italic; color: var(--muted); }
+.lab { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; margin-right: 6px; border: 1px solid #3b6a94; border-radius: 3px; font: 10.5px var(--mono); color: #9cc8ef; }
+.lab.cur { background: #1f5d99; border-color: #1f5d99; color: #fff; }
+.lab.cx { width: auto; max-width: var(--w); padding: 0 5px; }
+.lab.cx.gone { max-width: 0; padding: 0; margin-right: 0; border-width: 0; }
+.hr .cx { color: var(--muted); }
+.cx[data-g=cau] { --w: 74px; } .cx[data-g=long] { --w: 70px; } .cx[data-g=short] { --w: 40px; } .cx[data-g=cid] { --w: 70px; font-family: var(--mono); font-size: 11px; }
+
+.insp { display: flex; flex-direction: column; background: var(--panel); box-shadow: inset 1px 0 var(--line); }
+[data-layout=stack] .insp { box-shadow: inset 0 1px var(--line); }
+.insp .in { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.sh { display: flex; align-items: center; height: 24px; padding: 0 10px; font: 600 10.5px var(--mono); letter-spacing: .06em; color: var(--muted); flex: none; }
+.sh a { margin-left: auto; font: 500 11.5px var(--body); letter-spacing: 0; color: #6cb2ff; }
+.fr { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 10px; white-space: nowrap; flex: none; }
+.fr .k { font: 700 11px var(--mono); color: #e8b04a; width: 10px; }
+.fr .p { overflow: hidden; text-overflow: ellipsis; }
+.fr.sel { background: var(--sel); }
+.diff { flex: 1; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); font: 11.5px var(--mono); padding-top: 4px; }
+.diff div { padding: 0 10px; white-space: pre; height: 18px; line-height: 18px; }
+.diff .m { background: #3a1f24; } .diff .pl { background: #17352a; }
+.lane { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: #3a2d12; color: #f5c86a; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.lane > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lane .tb { margin-left: auto; height: 22px; background: var(--acc); border-color: var(--acc); color: #fff; }
+.cbox { flex: none; padding: 8px 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ta { height: 52px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; color: var(--muted); background: var(--bg); overflow: hidden; }
+.one-line .ta { height: 26px; }
+.crow { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.crow .hint { color: var(--muted); font: 11px var(--mono); overflow: hidden; flex-shrink: 1; min-width: 0; }
+.crow .sp { flex: 1; }
+.crow .go { background: var(--acc); border-color: var(--acc); color: #fff; }
+[data-heights=h1] .ta, [data-heights=h1] .tb { transition: height var(--d) var(--ease); }
+
+.sbar { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.sbar button { font: 12px var(--body); color: var(--muted); background: none; border: 0; padding: 3px 10px; border-radius: 5px; cursor: pointer; }
+.sbar button.on { background: var(--sel); color: var(--fg); }
+
+.strip { display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--bg); border-top: 1px solid var(--line); color: var(--muted);
+  font: 11px var(--mono); white-space: nowrap; }
+.strip .busy { display: none; align-items: center; gap: 8px; color: var(--fg); }
+.busy-on .strip .busy { display: inline-flex; } .busy-on .strip .idle { display: none; }
+.strip .bar { width: 80px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.strip .bar i { display: block; height: 100%; width: 40%; background: var(--l0); animation: sweep 1.2s linear infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.strip .stats { margin-left: auto; }
+.float .strip { border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.float .strip .stats { display: none; }
+[data-heights=h1] .strip { transition-property: left, top, width, height, border-radius; }
+</style>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · small windows · round 15 · 2026-12-03</div>
+  <h1>Resize motion</h1>
+  <div class="brief">
+    <p><b>Brief (Max, 2026-12-03):</b> the sidebar "collapses … kinda smoothly, but reappearing when extending the window is an instant snap". Then: "smooth out all the resize transition/animation. I don't want jarring jump or clunky appararitions, I want smooth action."</p>
+    <p><b>Unchanged (decided in <a href="resize.html">R14</a>):</b> every threshold and what folds where. This round only covers the motion between the states.</p>
+    <p><b>Try it:</b> drag the window's right edge, bottom edge or corner, or use the sliders, <b>Sweep</b> or a row's <b>Play</b> (it drags the edge across that threshold and back). For each fold, pick a variant in the table; the window uses your picks. <b>Today</b> is the app as it ships now. ★ marks Claude's pick.</p>
+    <p><b>Shared rules</b> <span class="tag t-pick">Claude's pick</span></p>
+    <ul>
+      <li><b>One tempo:</b> 260 ms with the same easing as the tab fold (M2), so every fold feels like one system.</li>
+      <li><b>24 px hysteresis on every threshold</b>, in width and in height, as with the tabs. Holding the edge on a threshold can never make a pane flicker.</li>
+      <li><b>Motion retargets, never queues.</b> When you drag across several thresholds, each fold turns toward the newest state from wherever it is. A pane that is still moving catches up with the window edge before its 260 ms are over, so nothing lags behind once you let go.</li>
+      <li><b>Nothing appears out of nowhere.</b> Every piece that comes back grows from where it went away.</li>
+      <li><b>Windows "reduce animations" turns it all back into snaps.</b> This uses <code>prefers-reduced-motion</code>.</li>
+      <li><b>No follow-the-edge (scrubbed) variants this round.</b> You turned that down for the tabs (M4); every variant here runs on a timer.</li>
+    </ul>
+  </div>
+
+  <div class="ctl">
+    <span>W</span><input id="wr" type="range" min="340" max="1340" value="1280"><span class="w" id="wv"></span>
+    <span>H</span><input id="hr" type="range" min="240" max="760" value="720"><span class="w" id="hv"></span>
+    <span class="seg" id="presets"><button data-s="1280x720">1280×720</button><button data-s="700x700">700×700</button><button data-s="500x720">500×720</button><button data-s="500x330">500×330</button><button data-s="340x240">340×240</button></span>
+    <button class="b" id="sweepW">Sweep W</button><button class="b" id="sweepH">Sweep H</button>
+    <span class="seg" id="dur"><button data-d="160">160</button><button data-d="260" class="on">260 ms</button><button data-d="400">400</button></span>
+    <label><input type="checkbox" id="slow"> Slow ×5</label>
+    <label><input type="checkbox" id="hyst" checked> Hysteresis</label>
+    <button class="b" id="fetch" title="Runs a fake fetch for 4 s, to see the status strip when the window is short">Run a fetch</button>
+  </div>
+
+  <div class="picker" id="picker"></div>
+
+  <div class="stage" id="stage">
+    <div class="frame" id="frame">
+      <div class="win" id="win">
+        <div class="place title" data-p="title">
+          <span class="brand"><span id="logo"></span><span class="fx" data-g="tt"><span>gitgud</span></span></span>
+          <span class="tab lib"><span id="books"></span><span class="fx" data-g="tt"><span>Library</span></span></span>
+          <span class="tab on"><span class="dot"></span>boat<span class="cls" data-i="close"></span></span>
+          <span class="add" data-i="add"></span>
+          <span class="drag"></span>
+          <span class="fx" data-g="tt"><span class="hb">Repos <span class="kc">Ctrl P</span> Commands <span class="kc">Ctrl K</span></span></span>
+          <span class="fx" data-g="tt"><span class="quick">?</span></span>
+          <span class="fx" data-g="qk"><span class="quick" data-i="gear"></span></span>
+          <span class="caption"><span data-i="min"></span><span data-i="max"></span><span data-i="x"></span></span>
+        </div>
+        <div class="place tool" data-p="tool">
+          <span class="fx" data-g="sb"><button class="tb" data-act="drawer" title="Sidebar (Ctrl+Shift+B)" data-i="sidebar"></button></span>
+          <span class="fx" data-g="rp"><button class="tb"><span data-i="box"></span><span style="padding-left:6px">boat</span><span data-i="caret"></span></button></span>
+          <span class="k"><button class="tb"><span data-i="branch"></span><span style="padding-left:6px">master</span><span class="fx" data-g="tk"><span class="ab">↑1 ↓0</span></span></button></span>
+          <span class="fx" data-g="tk"><button class="tb"><span data-i="down"></span><span class="fx" data-g="lbl"><span>Fetch</span></span></button></span>
+          <span class="k"><button class="tb"><span data-i="pull"></span><span class="fx" data-g="lbl"><span>Pull</span></span></button></span>
+          <span class="k"><button class="tb"><span data-i="up"></span><span class="fx" data-g="lbl"><span>Push</span></span><span style="padding-left:5px" class="ab">↑1</span></button></span>
+          <span class="fx" data-g="tk"><button class="tb"><span data-i="stash"></span><span class="fx" data-g="lbl"><span>Stash…</span></span></button></span>
+          <span class="fx" data-g="more"><button class="tb" title="More actions" data-i="more"></button></span>
+          <span class="sp"></span>
+          <span class="k"><button class="tb"><span data-i="undo"></span><span class="fx" data-g="lbl"><span>Undo: Stage Engine.cs <span class="kc">Ctrl+Z</span></span></span></button></span>
+          <span class="k" style="margin-right:0"><button class="tb" data-i="redo"></button></span>
+        </div>
+        <div class="place sbar" data-p="sbar"><button data-sw="history" class="on">History</button><button data-sw="insp">Changes 4</button></div>
+        <div class="place scrim" data-p="scrim"></div>
+        <div class="place side" data-p="side"><div class="in">
+          <div class="sec">WORKSPACE</div>
+          <div class="si on">Working copy <span class="c">4</span></div><div class="si">Op log <span class="c">Ctrl+3</span></div>
+          <div class="sec">BRANCHES</div>
+          <div class="si">✓ master <span class="c">↑1</span></div><div class="si">feature/buoyancy</div><div class="si">conflict/foam</div><div class="si">release/0.9</div>
+          <div class="sec">REMOTES</div><div class="si">origin</div>
+          <div class="sec">STASHES</div><div class="si">WIP on master</div>
+          <div class="sec">TAGS</div><div class="si">v0.9</div><div class="si">v0.8</div>
+        </div></div>
+        <div class="place hist" data-p="hist"><div class="ph">HISTORY <span class="sp"></span><span class="seg2"><span>Date</span><span>Ancestor</span></span> Find</div><div id="rows"></div></div>
+        <div class="place insp" data-p="insp"><div class="in">
+          <div class="ph">WORKING COPY · master <span class="sp"></span>Ctrl+1</div>
+          <div class="sh">STAGED 1 <a>Unstage all</a></div>
+          <div class="fr"><span class="k">M</span><span class="p">Assets/Scripts/Boat/Engine.cs</span></div>
+          <div class="sh">CHANGES 3 <a>Stage all</a></div>
+          <div class="fr sel"><span class="k">M</span><span class="p">Assets/Scripts/Boat/Buoyancy.cs</span></div>
+          <div class="fr"><span class="k">M</span><span class="p">Assets/Art/Trees/TreeBillBoards_albedo.png</span></div>
+          <div class="fr"><span class="k" style="color:#e06c6c">D</span><span class="p">Assets/Scripts/Boat/Legacy.cs</span></div>
+          <div class="diff"><div>@@ -3,4 +3,5 @@</div><div>  using Unity.Collections;</div><div class="m">- using WaterSystem.Legacy;</div><div class="pl">+ using WaterSystem;</div><div class="pl">+ // engine uses power curve</div><div>  public class Buoyancy</div></div>
+          <div class="lane"><span>2 files changed on origin/main since you started.</span> <button class="tb">Commit, then pull</button></div>
+          <div class="cbox"><div class="ta">Summary · what changed and why</div>
+            <div class="crow"><span class="fx hint" data-g="ol"><span>1 file staged · on master</span></span><span class="sp"></span><button class="tb">Draft</button><button class="tb">⋯</button><button class="tb go">Commit 1 file</button></div></div>
+        </div></div>
+        <div class="place strip" data-p="strip"><span class="idle">↑1 ↓0 against origin/master · fetched 12 min ago</span><span class="busy">Fetching origin… <span class="bar"><i></i></span> Cancel</span><span class="stats">CPU ▁▂▁ 1% · RAM 312 MB</span></div>
+      </div>
+      <span class="grip gx" data-d="x"></span><span class="grip gy" data-d="y"></span><span class="grip gxy" data-d="xy"></span>
+    </div>
+  </div>
+
+  <section class="v">
+    <div class="head"><h2>Sidebar ↔ drawer</h2><span class="at idea">760 px wide · same in the Library at 640 px</span></div>
+    <div class="vs">
+      <div><span><b class="n">Today</b> <span class="tag t-now">as shipped</span></span><span class="idea">Going narrow, history jumps left at once and the sidebar slides away above it. That's the "kinda smooth" half. Coming back, everything snaps into place.</span></div>
+      <div><span><b class="n">S1 · Slide</b> <span class="tag t-pick">Claude's pick</span></span><span class="idea">One motion both ways: the sidebar slides out to the left while history and the inspector follow its edge, and on the way back it slides in and pushes them over. It also matches how the drawer itself opens. Built with a transition on the grid's columns (Chromium interpolates track sizes) plus a <code>translateX</code> on the sidebar.</span></div>
+      <div><span><b class="n">S2 · Wipe</b> <span class="tag t-prop">proposal</span></span><span class="idea">The sidebar stays anchored and its column closes from the right, cutting its content like a curtain; coming back, the column opens and uncovers it. Calmer than S1, since the content doesn't travel, but it reads less as "went off to the left, into the ☰".</span></div>
+      <div><span><b class="n">S3 · Fade</b> <span class="tag t-prop">proposal</span></span><span class="idea">The panes fade out, move, then fade back in. No travel at all; the softest option, and the least clear about where the sidebar went.</span></div>
+    </div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>Inspector beside ↔ below</h2><span class="at idea">600 px wide (if ≥ 400 px tall)</span></div>
+    <div class="vs">
+      <div><span><b class="n">Today</b> <span class="tag t-now">as shipped</span></span><span class="idea">Snaps.</span></div>
+      <div><span><b class="n">P1 · Glide</b> <span class="tag t-pick">Claude's pick</span></span><span class="idea">The inspector moves and reshapes into the bottom slot while history stretches to full width above it. Their contents re-lay out as they go and are never stretched as images. In the app this is a two-step FLIP: the new grid is set at once, and each pane is clipped from its old rectangle to its new one with <code>clip-path</code> plus a <code>translate</code>, so the graph lays out once, not 16 times. Cost: two layouts and one composited animation.</span></div>
+      <div><span><b class="n">P2 · Swing round</b> <span class="tag t-prop">proposal</span></span><span class="idea">Two beats: the inspector slides out to the right, then rises from the bottom (and the reverse coming back), while history glides into its new shape. Says "it went round to the bottom" most clearly; it's also the busiest, and it shows an empty slot for a moment.</span></div>
+      <div><span><b class="n">P3 · Fade</b> <span class="tag t-prop">proposal</span></span><span class="idea">Both panes fade out, swap shape, then fade in.</span></div>
+    </div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>Stacked ↔ one pane</h2><span class="at idea">400 px tall (below 600 px wide) · also the History | Changes switch</span></div>
+    <div class="vs">
+      <div><span><b class="n">Today</b> <span class="tag t-now">as shipped</span></span><span class="idea">Snaps, and the History | Changes switch pops in. Clicking the switch swaps panes instantly.</span></div>
+      <div><span><b class="n">Q1 · Slide down</b> <span class="tag t-pick">Claude's pick</span></span><span class="idea">The inspector slides down out of the window while history grows into the room, and the switch bar unfolds from zero height above it. Clicking <b>Changes</b> slides the inspector back up over history, which moves up and away. The same direction both times, so you always know where the other pane went.</span></div>
+      <div><span><b class="n">Q2 · Fade</b> <span class="tag t-prop">proposal</span></span><span class="idea">Fade out, change, fade in, for both the fold and the switch.</span></div>
+    </div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>Toolbar & title bar</h2><span class="at idea">labels 820 · repo pill 640 · title bar 560 · ⋯ 480 · settings 420 px</span></div>
+    <div class="vs">
+      <div><span><b class="n">Today</b> <span class="tag t-now">as shipped</span></span><span class="idea">Labels, buttons and hints vanish and appear at once, and everything beside them jumps over.</span></div>
+      <div><span><b class="n">T1 · Close up</b> <span class="tag t-pick">Claude's pick</span></span><span class="idea">Each piece narrows to nothing as it fades, so its neighbours slide over smoothly. Fetch and Stash wipe out under a soft edge as the ⋯ button opens, the same move as tabs folding into "+N" (M2). The ☰ button grows in the same way when the sidebar becomes a drawer. Built with <code>interpolate-size</code> on width, as the tab fold already does.</span></div>
+      <div><span><b class="n">T2 · Fade, then close</b> <span class="tag t-prop">proposal</span></span><span class="idea">Two beats: going, the piece fades and then its gap closes; coming back, the gap opens and then the piece fades in. Very tidy, but each change takes a little longer to settle.</span></div>
+    </div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>History columns</h2><span class="at idea">pane 560 (hash) · 440 (author, other branch labels) · 340 (short dates) · Library columns the same</span></div>
+    <div class="vs">
+      <div><span><b class="n">Today</b> <span class="tag t-now">as shipped</span></span><span class="idea">Columns drop at once, and the subject column jumps wider.</span></div>
+      <div><span><b class="n">C1 · Close up</b> <span class="tag t-pick">Claude's pick</span></span><span class="idea">Each column narrows and fades while the subject takes its room. Long dates cross-fade into short ones as the column narrows. Built with a transition on the row grid's tracks.</span></div>
+      <div><span><b class="n">C2 · Fade, then close</b> <span class="tag t-prop">proposal</span></span><span class="idea">Same two beats as T2.</span></div>
+    </div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>Short window</h2><span class="at idea">strip floats &lt; 480 · commit box one line &lt; 440 · toolbar 32 px &lt; 400 px tall</span></div>
+    <div class="vs">
+      <div><span><b class="n">Today</b> <span class="tag t-now">as shipped</span></span><span class="idea">The toolbar, commit box and status strip change height at once, and a floating strip pops in and out with each task.</span></div>
+      <div><span><b class="n">H1 · Ease</b> <span class="tag t-pick">Claude's pick</span></span><span class="idea">Heights ease. The strip shrinks into its pill, slides down out of the window while idle, and rises back when a task starts (try <b>Run a fetch</b> under 480 px tall). The panes below the toolbar ease with it.</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const ic = (d, s = 11) => `<svg width="${s}" height="${s}" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const I = {
+  close: ic("M2.5 2.5L8.5 8.5M8.5 2.5L2.5 8.5"), add: ic("M5.5 1.5V9.5M1.5 5.5H9.5"), caret: ic("M3 4.5L5.5 7L8 4.5"),
+  sidebar: ic("M1 2H10V9H1ZM4 2V9"), box: ic("M1.5 3.5L5.5 1.5L9.5 3.5V7.5L5.5 9.5L1.5 7.5ZM1.5 3.5L5.5 5.5L9.5 3.5M5.5 5.5V9.5"),
+  branch: ic("M3 1.5V9.5M8 2.5V4.5C8 6 3 6 3 8"), down: ic("M5.5 1.5V9M2.5 6L5.5 9L8.5 6"), pull: ic("M5.5 1V7M2.5 4L5.5 7L8.5 4M1.5 9.5H9.5"),
+  up: ic("M5.5 9.5V2M2.5 5L5.5 2L8.5 5"), stash: ic("M1.5 4H9.5V9.5H1.5ZM1 1.5H10V4H1ZM4 6.5H7"), more: `<svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor"><circle cx="2" cy="5.5" r="1"/><circle cx="5.5" cy="5.5" r="1"/><circle cx="9" cy="5.5" r="1"/></svg>`,
+  undo: ic("M3.5 2L1.5 4L3.5 6M1.5 4H7A2.5 2.5 0 0 1 7 9H4"), redo: ic("M7.5 2L9.5 4L7.5 6M9.5 4H4A2.5 2.5 0 0 0 4 9H7"),
+  gear: ic("M5.5 3.5A2 2 0 1 0 5.5 7.5A2 2 0 1 0 5.5 3.5ZM5.5 .5V2M5.5 9V10.5M.5 5.5H2M9 5.5H10.5"),
+  min: ic("M1 5.5H10", 10), max: ic("M1.5 1.5H9.5V9.5H1.5Z", 10), x: ic("M1 1L10 10M10 1L1 10", 10),
+};
+document.querySelectorAll("[data-i]").forEach((e) => e.insertAdjacentHTML("afterbegin", I[e.dataset.i]));
+document.getElementById("logo").innerHTML = `<svg width="16" height="16" viewBox="0 0 1024 1024"><rect x="44" y="44" width="936" height="936" rx="224" fill="#14181f" stroke="#2a313c" stroke-width="40"/><path d="M350 748 V276" stroke="#56b4e9" stroke-width="88" stroke-linecap="round"/><path d="M350 748 C350 512 674 512 674 276" fill="none" stroke="#ff8c42" stroke-width="84" stroke-linecap="round"/><circle cx="350" cy="748" r="74" fill="#56b4e9"/><circle cx="350" cy="276" r="74" fill="#2fd3a0"/><circle cx="674" cy="276" r="74" fill="#ff8c42"/></svg>`;
+document.getElementById("books").innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2.5" width="3" height="11"/><rect x="6" y="4.5" width="3" height="9"/><rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)"/></svg>`;
+
+const ROWS = [
+  ["wip", "Uncommitted changes", "", "", ""],
+  ["o", "Tune boat steering damping", "Max", "3 min", "3m", "", "e41c0a2"],
+  ["", "Raise Clamp on buoyancy forces", "Max", "2 min", "2m", "cur", "9b3f1d7"],
+  ["o", "Move blimp camera rig", "Lea", "41 min", "41m", "", "77d02ab"],
+  ["", "fixup! WIP engine thrust tweak", "Max", "41 min", "41m", "", "c0ffee1"],
+  ["", "Tune foam shader falloff", "Lea", "2 h", "2h", "origin/master", "a3f9c21"],
+  ["", "WIP engine thrust tweak", "Max", "2 h", "2h", "", "5d1e9b0"],
+  ["", "Remove EmojiOne assets (#212)", "upstream", "3 Nov", "4w", "v0.9", "0aa71c3"],
+];
+for (let n = 40; ROWS.length < 30; n--) ROWS.push(["", `Older work ${n}`, ["Lea", "Sam", "Max", "Jo"][n % 4], `${30 - n + 40 - 16} Oct`, `${5 + ((40 - n) >> 2)}w`, "", (n * 2654435761 >>> 0).toString(16).slice(0, 7)]);
+document.getElementById("rows").innerHTML = ROWS.map(([k, s, a, dl, ds, lab, id], i) => `<div class="hr ${k}${i === 2 ? " sel" : ""}"><span class="g"><i></i></span>
+  <span class="sub">${lab === "cur" ? `<span class="lab cur">✓ master</span>` : lab ? `<span class="lab cx" data-g="lab">${lab}</span>` : ""}<span class="s">${s}</span></span>
+  ${k === "wip" ? "" : `<span class="cx" data-g="cau"><span>${a}</span></span><span class="cx" data-g="long"><span>${dl}</span></span><span class="cx" data-g="short"><span>${ds}</span></span><span class="cx" data-g="cid"><span>${id}</span></span>`}</div>`).join("");
+
+const GROUPS = [
+  { k: "side", name: "Sidebar ↔ drawer", at: "760 px wide", pick: "s1", vs: [["today", "Today"], ["s1", "S1 · Slide"], ["s2", "S2 · Wipe"], ["s3", "S3 · Fade"]], play: [[820, 640], [700, 640]] },
+  { k: "pane", name: "Inspector beside ↔ below", at: "600 px wide", pick: "p1", vs: [["today", "Today"], ["p1", "P1 · Glide"], ["p2", "P2 · Swing round"], ["p3", "P3 · Fade"]], play: [[660, 640], [540, 640]] },
+  { k: "one", name: "Stacked ↔ one pane", at: "400 px tall", pick: "q1", vs: [["today", "Today"], ["q1", "Q1 · Slide down"], ["q2", "Q2 · Fade"]], play: [[520, 450], [520, 360]] },
+  { k: "bars", name: "Toolbar & title bar", at: "820 · 640 · 560 · 480 · 420", pick: "t1", vs: [["today", "Today"], ["t1", "T1 · Close up"], ["t2", "T2 · Fade, then close"]], play: [[900, 640], [400, 640]] },
+  { k: "cols", name: "History columns", at: "pane 560 · 440 · 340", pick: "c1", vs: [["today", "Today"], ["c1", "C1 · Close up"], ["c2", "C2 · Fade, then close"]], play: [[590, 640], [345, 640]] },
+  { k: "heights", name: "Short window", at: "480 · 440 · 400 tall", pick: "h1", vs: [["today", "Today"], ["h1", "H1 · Ease"]], play: [[1000, 520], [1000, 370]] },
+];
+const pick = Object.fromEntries(GROUPS.map((g) => [g.k, g.pick]));
+
+const win = document.getElementById("win"), frame = document.getElementById("frame"), stage = document.getElementById("stage");
+const P = Object.fromEntries([...win.querySelectorAll("[data-p]")].map((e) => [e.dataset.p, e]));
+const fxs = [...win.querySelectorAll(".fx")], cxs = [...win.querySelectorAll(".cx")];
+let W = 1280, H = 720, dur = 260, slow = false, hyst = true, busy = false, drawerOpen = false, shown = "history";
+const D = () => dur * (slow ? 5 : 1);
+
+// -- Thresholds with hysteresis: fold below `at`, unfold only at `at` + 24.
+const folds = {};
+const fold = (key, v, at) => (folds[key] = v < at || (hyst && !!folds[key] && v < at + 24));
+
+function geometry() {
+  const drawer = fold("drawer", W, 760), narrow = fold("narrow", W, 600), short = fold("short", H, 400);
+  const layout = !drawer ? "full" : !narrow ? "drawer" : !short ? "stack" : "switch";
+  if (layout === "full") drawerOpen = false;
+  if (layout !== "switch") shown = "history";
+  const tbS = fold("tb", H, 400), float = fold("float", H, 480), oneLine = fold("oneline", H, 440);
+  const tb = tbS ? 32 : 40, sw = layout === "switch" ? 30 : 0, top = 34 + tb + sw, bh = (float ? H : H - 24) - top;
+  const r = {
+    title: { x: 0, y: 0, w: W, h: 34 }, tool: { x: 0, y: 34, w: W, h: tb }, sbar: { x: 0, y: 34 + tb, w: W, h: sw },
+    strip: float ? { x: 8, y: busy ? H - 32 : H + 8, w: Math.min(330, W - 16), h: 24 } : { x: 0, y: H - 24, w: W, h: 24 },
+    scrim: { x: 0, y: top, w: W, h: bh },
+  };
+  const SW = 200;
+  if (layout === "full") {
+    const iw = Math.max(280, Math.min(560, Math.round((W - SW) * 0.42)));
+    Object.assign(r, { side: { x: 0, y: top, w: SW, h: bh }, hist: { x: SW, y: top, w: W - SW - iw, h: bh }, insp: { x: W - iw, y: top, w: iw, h: bh } });
+  } else {
+    r.side = drawerOpen ? { x: 0, y: top, w: 220, h: bh } : pick.side === "s2" ? { x: 0, y: top, w: 0, h: bh } : { x: -SW - 4, y: top, w: SW, h: bh };
+    if (layout === "drawer") {
+      const iw = Math.min(Math.max(280, Math.min(560, Math.round(W * 0.45))), W - 200);
+      r.hist = { x: 0, y: top, w: W - iw, h: bh };
+      r.insp = { x: W - iw, y: top, w: iw, h: bh };
+    } else if (layout === "stack") {
+      const hh = Math.round(bh * 0.42);
+      r.hist = { x: 0, y: top, w: W, h: hh };
+      r.insp = { x: 0, y: top + hh, w: W, h: bh - hh };
+    } else {
+      r.hist = shown === "history" ? { x: 0, y: top, w: W, h: bh } : { x: 0, y: top - bh - 8, w: W, h: bh };
+      r.insp = shown === "history" ? { x: 0, y: H + 8, w: W, h: bh } : { x: 0, y: top, w: W, h: bh };
+    }
+  }
+  const hw = r.hist.w;
+  const gone = {
+    lbl: fold("lbl", W, 820), rp: fold("rp", W, 640), tt: fold("tt", W, 560), tk: fold("tk", W, 480), qk: fold("qk", W, 420),
+    cid: fold("cid", hw, 560), cau: fold("cau", hw, 440), short: !fold("csd", hw, 340), ol: oneLine,
+  };
+  Object.assign(gone, { sb: layout === "full", more: !gone.tk, lab: gone.cau, long: !gone.short });
+  return { layout, r, gone, tbS, float, oneLine };
+}
+
+// -- Placing a block: an inline transition for this move only, so a plain drag never lags.
+const PROPS = ["left", "top", "width", "height"];
+function place(el, r, ms) {
+  el.style.transition = ms > 0 ? PROPS.map((p) => `${p} ${Math.round(ms)}ms var(--ease)`).join(", ") + (el.dataset.p === "strip" ? `, border-radius ${Math.round(ms)}ms` : "") : "none";
+  el.style.left = r.x + "px"; el.style.top = r.y + "px"; el.style.width = r.w + "px"; el.style.height = r.h + "px";
+  el._r = r;
+}
+const same = (a, b) => a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const now = () => performance.now();
+
+function stopOwn(el) {
+  el._tok = (el._tok || 0) + 1;
+  el._hold = false;
+  el.getAnimations().filter((a) => !(a instanceof CSSTransition)).forEach((a) => a.cancel());
+}
+function glide(el, r, ms = D()) { el._until = now() + ms; place(el, r, ms); }
+function fade(el, r) {
+  stopOwn(el);
+  const tok = el._tok, d = D();
+  el._hold = true; el._final = r;
+  el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d * 0.4, fill: "forwards" });
+  setTimeout(() => {
+    if (tok !== el._tok) return;
+    stopOwn(el);
+    place(el, el._final, 0);
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: d * 0.6 });
+  }, d * 0.4);
+}
+function swing(el, r, out, into) {
+  stopOwn(el);
+  const tok = el._tok, d = D();
+  el._hold = true; el._final = r;
+  glide(el, out(el._r), d * 0.45);
+  setTimeout(() => {
+    if (tok !== el._tok) return;
+    el._hold = false;
+    place(el, into(el._final), 0);
+    el.offsetWidth;
+    glide(el, el._final, d * 0.55);
+  }, d * 0.45);
+}
+
+const wide = (l) => l === "full" || l === "drawer";
+const FADES = ["s3", "p3", "q2"];
+function modeFor(name, k, to) {
+  if (k.drawer) return name === "side" ? "glide" : "snap";
+  const grp = name === "side" ? (k.side ? "side" : k.pane ? "pane" : k.one ? "one" : "heights")
+    : name === "hist" || name === "insp" ? (k.pane ? "pane" : k.one ? "one" : k.side ? "side" : "heights")
+    : k.one ? "one" : k.heights ? "heights" : k.side ? "side" : "pane";
+  const v = pick[grp];
+  if (v === "today") return grp === "side" && name === "side" && to.layout !== "full" ? "glide" : "snap";
+  if (FADES.includes(v)) return ["side", "hist", "insp", "sbar"].includes(name) ? "fade" : "snap";
+  if (v === "p2" && name === "insp") return wide(to.layout) ? "swingBack" : "swingDown";
+  return "glide";
+}
+
+let prev = null;
+function render(reason) {
+  const g = geometry();
+  frame.style.width = W + "px"; frame.style.height = H + "px";
+  document.getElementById("wv").textContent = W + " px"; document.getElementById("hv").textContent = H + " px";
+  document.getElementById("wr").value = W; document.getElementById("hr").value = H;
+  for (const e of fxs) e.classList.toggle("gone", !!g.gone[e.dataset.g]);
+  for (const e of cxs) e.classList.toggle("gone", !!g.gone[e.dataset.g]);
+  win.classList.toggle("tb-s", g.tbS); win.classList.toggle("one-line", g.oneLine); win.classList.toggle("float", g.float);
+  win.classList.toggle("busy-on", busy); win.classList.toggle("drawer-open", drawerOpen);
+  win.dataset.layout = g.layout;
+  P.sbar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.sw === shown));
+
+  const k = prev ? {
+    side: (prev.layout === "full") !== (g.layout === "full"), pane: wide(prev.layout) !== wide(g.layout),
+    one: (prev.layout === "switch") !== (g.layout === "switch") || reason === "swap",
+    heights: prev.tbS !== g.tbS || prev.float !== g.float || reason === "busy", drawer: reason === "drawer",
+  } : null;
+  const moving = k && Object.values(k).some(Boolean);
+  for (const [name, el] of Object.entries(P)) {
+    const r = g.r[name];
+    if (moving) {
+      const mode = modeFor(name, k, g);
+      if (mode !== "fade") stopOwn(el);
+      if (mode === "snap") { el._until = 0; place(el, r, 0); }
+      else if (mode === "glide") glide(el, r);
+      else if (mode === "fade") same(el._r, r) ? (el._hold ? (el._final = r) : place(el, r, 0)) : fade(el, r);
+      else if (mode === "swingDown") swing(el, r, (f) => ({ ...f, x: W + 8 }), (f) => ({ ...f, y: H + 8 }));
+      else if (mode === "swingBack") swing(el, r, (f) => ({ ...f, y: H + 8 }), (f) => ({ ...f, x: W + 8 }));
+    } else if (el._hold) {
+      el._final = r;
+    } else {
+      const left = (el._until || 0) - now();
+      place(el, r, left > 16 ? left : 0);
+    }
+  }
+  prev = g;
+}
+
+// -- Picker.
+const picker = document.getElementById("picker");
+picker.innerHTML = GROUPS.map((g) => `<b>${g.name}</b><span class="at">${g.at}</span>
+  <span class="seg" data-k="${g.k}">${g.vs.map(([v, n]) => `<button data-v="${v}" class="${v === g.pick ? "pk" : ""}">${n}</button>`).join("")}</span>
+  <button class="b" data-play="${g.k}">Play</button>`).join("")
+  + `<div class="all">All: <button class="b" data-all="pick">Claude's picks ★</button><button class="b" data-all="today">Today</button></div>`;
+function syncPicker() {
+  picker.querySelectorAll(".seg").forEach((s) => s.querySelectorAll("button").forEach((b) => b.classList.toggle("on", pick[s.dataset.k] === b.dataset.v)));
+  win.dataset.bars = pick.bars; win.dataset.cols = pick.cols; win.dataset.heights = pick.heights;
+}
+picker.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.v) { pick[b.closest(".seg").dataset.k] = b.dataset.v; syncPicker(); render(); }
+  if (b.dataset.all) { for (const g of GROUPS) pick[g.k] = b.dataset.all === "pick" ? g.pick : "today"; syncPicker(); render(); }
+  if (b.dataset.play) play(GROUPS.find((g) => g.k === b.dataset.play), b);
+});
+
+// -- Size: sliders, presets, grips, sweeps, plays.
+const maxW = () => Math.min(1340, stage.clientWidth - 16);
+function setSize(w, h) {
+  W = Math.round(Math.max(340, Math.min(maxW(), w)));
+  H = Math.round(Math.max(240, Math.min(760, h)));
+  render();
+}
+let job = 0, jobBtn = null;
+function stop() { cancelAnimationFrame(job); job = 0; jobBtn?.classList.remove("on"); jobBtn = null; }
+document.getElementById("wr").addEventListener("input", (e) => { stop(); setSize(+e.target.value, H); });
+document.getElementById("hr").addEventListener("input", (e) => { stop(); setSize(W, +e.target.value); });
+document.getElementById("presets").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  stop();
+  const [w, h] = b.dataset.s.split("x").map(Number);
+  tweenTo(w, h, 600);
+});
+frame.querySelectorAll(".grip").forEach((gr) => gr.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  stop();
+  const x0 = e.clientX, y0 = e.clientY, w0 = W, h0 = H, d = gr.dataset.d;
+  const move = (ev) => setSize(d.includes("x") ? w0 + ev.clientX - x0 : W, d.includes("y") ? h0 + ev.clientY - y0 : H);
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", () => removeEventListener("pointermove", move), { once: true });
+}));
+const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+function tweenTo(w, h, ms, done) {
+  const w0 = W, h0 = H, t0 = now();
+  const tick = () => {
+    const t = Math.min(1, (now() - t0) / ms);
+    setSize(w0 + (w - w0) * ease(t), h0 + (h - h0) * ease(t));
+    job = t < 1 ? requestAnimationFrame(tick) : 0;
+    if (t >= 1 && done) done();
+  };
+  job = requestAnimationFrame(tick);
+}
+function play(g, btn) {
+  const again = jobBtn === btn;
+  stop();
+  if (again) return;
+  jobBtn = btn; btn.classList.add("on");
+  let i = 0;
+  const leg = () => {
+    if (jobBtn !== btn) return;
+    const [w, h] = g.play[i++ % 2];
+    tweenTo(w, h, 900, () => { if (jobBtn === btn) setTimeout(leg, 900 * (slow ? 2.5 : 1)); });
+  };
+  leg();
+}
+function sweep(btn, axis) {
+  const again = jobBtn === btn;
+  stop();
+  if (again) return;
+  jobBtn = btn; btn.classList.add("on");
+  const [lo, hi, v, period] = axis === "w" ? [340, maxW(), W, 10000] : [240, 760, H, 8000];
+  const phase = Math.acos(Math.max(-1, Math.min(1, (2 * (v - lo)) / (hi - lo) - 1))), t0 = now();
+  const tick = () => {
+    const x = lo + ((hi - lo) * (1 + Math.cos(phase + ((now() - t0) / period) * 2 * Math.PI))) / 2;
+    axis === "w" ? setSize(x, H) : setSize(W, x);
+    job = requestAnimationFrame(tick);
+  };
+  job = requestAnimationFrame(tick);
+}
+document.getElementById("sweepW").addEventListener("click", (e) => sweep(e.currentTarget, "w"));
+document.getElementById("sweepH").addEventListener("click", (e) => sweep(e.currentTarget, "h"));
+
+document.getElementById("dur").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  dur = +b.dataset.d;
+  for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
+  win.style.setProperty("--d", D() + "ms");
+});
+document.getElementById("slow").addEventListener("change", (e) => { slow = e.target.checked; win.style.setProperty("--d", D() + "ms"); });
+document.getElementById("hyst").addEventListener("change", (e) => { hyst = e.target.checked; render(); });
+document.getElementById("fetch").addEventListener("click", () => {
+  busy = true; render("busy");
+  setTimeout(() => { busy = false; render("busy"); }, 4000);
+});
+win.addEventListener("click", (e) => {
+  if (e.target.closest("[data-act=drawer]")) { drawerOpen = !drawerOpen; render("drawer"); }
+  else if (e.target.closest(".scrim")) { drawerOpen = false; render("drawer"); }
+  else if (e.target.closest("[data-sw]")) { shown = e.target.closest("[data-sw]").dataset.sw; render("swap"); }
+  else if (drawerOpen && e.target.closest(".side .si")) { drawerOpen = false; render("drawer"); }
+});
+addEventListener("resize", () => setSize(W, H));
+
+document.fonts.ready.then(() => {
+  for (const e of [...fxs, ...win.querySelectorAll(".lab.cx")]) e.style.setProperty("--w", e.scrollWidth + "px");
+  syncPicker();
+  document.getElementById("wr").max = maxW();
+  setSize(Math.min(1280, maxW()), 720);
+});
+</script>
