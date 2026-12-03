@@ -47,6 +47,16 @@ Ctrl+K", "I'd like for both of them to says what they do, and somehow also commu
   with the text": keycaps re-centred on the label's line). H1, H2, H3 not taken.
 - **Applied:** N2 + H4 (`TabBar.svelte`, `$lib/tabFit.ts`, `palette` icon), not released.
 
+Round 5 (Max, 2026-12-03): folding is "a bit too jumpy": the tab vanishes, the chip jumps, the count
+changes at once; wanted a fade, the chip sliding into place, the number rolling. Round:
+`docs/lab/tabfold.html`.
+
+- **Decided:** M2, wipe under the chip: the chip slides left over the folding tab, cut at a soft
+  edge, with a small bump as it takes one (shrinks a touch as it lets one go); the "+N" count rolls
+  (Max: "I like M2 the most"). M1 (fade), M3 (pocket), M4 (follow the edge) not taken.
+- **Decided:** 260 ms, with the 24 px hysteresis on a resize (Max: "yes go").
+- **Applied:** `TabBar.svelte`, `$lib/tabFit.ts` (`UNFOLD_SLACK`), not released.
+
 ## Vector icons instead of font glyphs (2026-12-02)
 
 Brief (Max): "the settings icon … is a bit small and blurry", then "replace every 'icon' that is a

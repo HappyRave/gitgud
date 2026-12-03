@@ -75,28 +75,40 @@
     }
   }
 
-  // Folded tabs and the idle hint form stay in the DOM, out of flow, so their widths can be read.
-  function measure() {
+  let hintWidths = $state<{ wide: number; compact: number } | null>(null);
+
+  // Folded tabs keep their natural width inside a clip that closes to 0, and the idle hint form sits
+  // out of flow, so every width can still be read.
+  function measure(resized: boolean) {
     // No width yet: not laid out (minimized, or no layout at all), nothing to decide.
     if (!area || !hints || area.clientWidth + hints.offsetWidth === 0) {
       return;
     }
     const width = (selector: string) => area!.querySelector<HTMLElement>(selector)?.offsetWidth ?? 0;
-    const next = fitTabs({
-      // The gap before the drag spacer is always there.
-      room: area.clientWidth + hints.offsetWidth - TAB_GAP,
-      hintsWide: hints.querySelector<HTMLElement>(".wide")?.offsetWidth ?? 0,
-      hintsCompact: hints.querySelector<HTMLElement>(".compact")?.offsetWidth ?? 0,
-      library: width(".tab.lib"),
-      add: width(".add"),
-      chip: width(".ovwrap"),
-      gap: TAB_GAP,
-      tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap")].map((el) => ({
-        key: el.dataset.key!,
-        width: el.offsetWidth,
-        selected: el.classList.contains("on"),
-      })),
-    });
+    const wide = hints.querySelector<HTMLElement>(".wide")?.offsetWidth ?? 0;
+    const compact = hints.querySelector<HTMLElement>(".compact")?.offsetWidth ?? 0;
+    if (wide !== hintWidths?.wide || compact !== hintWidths?.compact) {
+      hintWidths = { wide, compact };
+    }
+    const next = fitTabs(
+      {
+        // The gap before the drag spacer is always there.
+        room: area.clientWidth + hints.offsetWidth - TAB_GAP,
+        hintsWide: wide,
+        hintsCompact: compact,
+        library: width(".tab.lib"),
+        add: width(".add"),
+        chip: width(".chip"),
+        gap: TAB_GAP,
+        tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap")].map((el) => ({
+          key: el.dataset.key!,
+          width: el.offsetWidth,
+          selected: el.classList.contains("on"),
+        })),
+      },
+      // Only a resize waits for slack before unfolding: new or closed tabs take the plain fit.
+      resized ? fit : undefined,
+    );
     if (next.compact !== fit.compact || next.folded.join("\n") !== fit.folded.join("\n")) {
       fit = next;
     }
@@ -105,20 +117,55 @@
   $effect(() => {
     void tabs;
     void activePath;
-    untrack(measure);
+    untrack(() => measure(false));
   });
 
   $effect(() => {
     if (!area) {
       return;
     }
-    const observer = new ResizeObserver(() => measure());
+    const observer = new ResizeObserver(() => measure(true));
     observer.observe(area);
     return () => observer.disconnect();
   });
 
   const folded = $derived(new Set(fit.folded));
   const overflowTabs = $derived(tabs.filter((t) => folded.has(pathKey(t.path))));
+
+  // M2 (lab round 5): the chip slides over a folding tab, gives a bump as it takes one, and its count
+  // rolls. While the chip closes it keeps showing the last count.
+  const FOLD_MS = 260;
+  const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let count = { n: 1, prev: null as number | null, up: true };
+  let chipOpen = false;
+  // The count rolls from `prev` only while the chip stays open; it appears without a roll.
+  const chipCount = $derived.by(() => {
+    const n = overflowTabs.length;
+    if (n === 0) {
+      chipOpen = false;
+    } else if (!chipOpen) {
+      chipOpen = true;
+      count = { n, prev: null, up: true };
+    } else if (n !== count.n) {
+      count = { n, prev: count.n, up: n > count.n };
+    }
+    return count;
+  });
+  let chip = $state<HTMLButtonElement | null>(null);
+  let shownCount = 0;
+  $effect(() => {
+    const n = overflowTabs.length;
+    const before = shownCount;
+    shownCount = n;
+    if (n > 0 && before > 0 && n !== before && chip && !reducedMotion && typeof chip.animate === "function") {
+      const up = n > before;
+      chip.animate([{ transform: "scale(1)" }, { transform: `scale(${up ? 1.14 : 0.9})` }, { transform: "scale(1)" }], {
+        duration: FOLD_MS * 0.9,
+        delay: up ? FOLD_MS * 0.3 : 0,
+        easing: "ease-out",
+      });
+    }
+  });
 
   const isSelected = (path: string) => activePath !== null && pathKey(activePath) === pathKey(path);
 </script>
@@ -164,7 +211,8 @@
       {#each tabs as tab (pathKey(tab.path))}
         {@const on = isSelected(tab.path)}
         {@const hidden = folded.has(pathKey(tab.path))}
-        <div class="tabwrap" class:on class:ghost={hidden} data-key={pathKey(tab.path)} inert={hidden} aria-hidden={hidden || undefined}>
+        <div class="fold" class:out={hidden} inert={hidden} aria-hidden={hidden || undefined}>
+        <div class="tabwrap" class:on data-key={pathKey(tab.path)}>
           <button
             type="button"
             role="tab"
@@ -199,25 +247,32 @@
             <Icon name="close" />
           </button>
         </div>
+        </div>
       {/each}
     </div>
 
     <div
       class="ovwrap"
-      class:ghost={overflowTabs.length === 0}
+      class:out={overflowTabs.length === 0}
       inert={overflowTabs.length === 0}
       aria-hidden={overflowTabs.length === 0 || undefined}
       bind:this={overflowWrap}
     >
-      <button
-        type="button"
-        class="bare chip"
-        aria-expanded={overflowOpen}
-        aria-label="{overflowTabs.length} more open tabs"
-        onclick={() => (overflowOpen = !overflowOpen)}
-      >
-        +{overflowTabs.length}<Icon name="chevronDown" />
-      </button>
+      <span class="ovclip">
+        <button
+          type="button"
+          class="bare chip"
+          aria-expanded={overflowOpen}
+          aria-label="{overflowTabs.length} more open tabs"
+          bind:this={chip}
+          onclick={() => (overflowOpen = !overflowOpen)}
+        >
+          +<span class="count" class:up={chipCount.up}
+            >{#key chipCount}<span class="digits" class:roll={chipCount.prev !== null}>{chipCount.n}</span
+              >{#if chipCount.prev !== null}<span class="digits leave">{chipCount.prev}</span>{/if}{/key}</span
+          ><Icon name="chevronDown" />
+        </button>
+      </span>
       {#if overflowOpen}
         <div class="menu" role="menu" aria-label="More open tabs">
           {#each overflowTabs as tab (pathKey(tab.path))}
@@ -243,9 +298,9 @@
     <span class="sp" data-tauri-drag-region></span>
   </div>
   <!-- H4: words + keys while every tab fits, icons + keys once a tab would fold. -->
-  <span class="hints" bind:this={hints}>
+  <span class="hints" class:icons={fit.compact} bind:this={hints} style:width={hintWidths ? `${fit.compact ? hintWidths.compact : hintWidths.wide}px` : null}>
     {#each [false, true] as compact (compact)}
-      <span class={compact ? "compact" : "wide"} class:ghost={compact !== fit.compact} inert={compact !== fit.compact} aria-hidden={compact !== fit.compact || undefined}>
+      <span class={compact ? "compact" : "wide"} class:idle={compact !== fit.compact} inert={compact !== fit.compact} aria-hidden={compact !== fit.compact || undefined}>
         <button type="button" class="bare hb" aria-label="Go to repository (Ctrl+P)" title="Go to repository (Ctrl+P)" onclick={onquickswitch}>
           {#if compact}<Icon name="search" />{:else}<span class="lbl">Repos</span>{/if}<kbd class="kc">Ctrl P</kbd>
         </button>
@@ -284,6 +339,9 @@
     border-bottom: 1px solid var(--line);
     min-height: 32px;
     user-select: none;
+    /* Lets a folding tab and the chip animate between their own width and 0. */
+    interpolate-size: allow-keywords;
+    --fold: 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .brand {
     display: inline-flex;
@@ -314,12 +372,31 @@
   .list {
     display: flex;
     align-items: stretch;
-    gap: 3px;
     min-width: 0;
     /* Tabs never shrink; past what fits they fold into "+N". Only a selected tab wider than the
        window clips. The selected tab still covers the bar's border below. */
     overflow-x: clip;
     padding-top: 4px;
+  }
+  /* M2: a folding tab keeps its width inside this clip, which closes to 0 while the chip slides
+     over it; the cut edge is soft. The gap is a margin so it closes too. */
+  .fold {
+    display: flex;
+    flex: none;
+    margin-left: 3px;
+    overflow-x: clip;
+    transition:
+      width var(--fold),
+      margin var(--fold);
+  }
+  /* A resize can outrun the transition: a folding tab is the one item that shrinks then, so the
+     row never clips it hard and its soft edge stays at the chip. */
+  .fold.out {
+    flex: 0 1 auto;
+    min-width: 0;
+    width: 0;
+    margin-left: 0;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent);
   }
   .brand,
   .tab.lib,
@@ -329,13 +406,6 @@
   .hints,
   .quick {
     flex: none;
-  }
-  /* Out of flow and invisible, still measurable: folded tabs, the idle chip and hint form. */
-  /* Two classes, so it beats the elements' own `position: relative`. */
-  .tabs .ghost {
-    position: absolute;
-    visibility: hidden;
-    pointer-events: none;
   }
   /* Tabs hang from the bottom under a 4 px gap; the bottom padding lifts their labels near the bar's
      centre, where the brand, hints and window buttons sit. */
@@ -466,11 +536,27 @@
     position: relative;
     display: inline-flex;
     align-self: center;
+    transition:
+      margin var(--fold),
+      opacity var(--fold);
+  }
+  /* Closed, it cancels the row's gap after it: the chip is only ever in the way while it shows. */
+  .ovwrap.out {
+    margin-right: -3px;
+    opacity: 0;
+  }
+  /* The clip is inside the wrap so the menu below the chip isn't cut. */
+  .ovclip {
+    display: flex;
+    overflow-x: clip;
+    transition: width var(--fold);
+  }
+  .ovwrap.out .ovclip {
+    width: 0;
   }
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
     height: 22px;
     padding: 0 7px;
     border-radius: 5px;
@@ -481,6 +567,59 @@
   .chip:hover,
   .chip[aria-expanded="true"] {
     background: var(--line);
+  }
+  .chip :global(svg) {
+    margin-left: 3px;
+  }
+  /* The count rolls: up as tabs fold, down as they come back. */
+  .count {
+    position: relative;
+    display: inline-flex;
+    height: 14px;
+    line-height: 14px;
+    overflow: hidden;
+  }
+  .digits.roll {
+    animation: roll-in-down var(--fold);
+  }
+  .digits.leave {
+    position: absolute;
+    left: 0;
+    animation: roll-out-down var(--fold) forwards;
+  }
+  .up .digits.roll {
+    animation-name: roll-in-up;
+  }
+  .up .digits.leave {
+    animation-name: roll-out-up;
+  }
+  @keyframes roll-in-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes roll-out-up {
+    to {
+      transform: translateY(-100%);
+    }
+  }
+  @keyframes roll-in-down {
+    from {
+      transform: translateY(-100%);
+    }
+  }
+  @keyframes roll-out-down {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .digits.roll {
+      animation: none;
+    }
+    .digits.leave {
+      display: none;
+    }
   }
   .menu {
     position: absolute;
@@ -530,6 +669,28 @@
     align-self: stretch;
     align-items: center;
     gap: 2px;
+  }
+  /* Words and icons cross-fade; the idle form is out of flow, right-aligned, still measurable. The
+     box eases out to the words' width, but narrows at once: the tabs were fitted to the icons. */
+  .hints {
+    position: relative;
+    justify-content: flex-end;
+    overflow-x: clip;
+  }
+  .hints:not(.icons) {
+    transition: width var(--fold);
+  }
+  .hints > span {
+    flex: none;
+    transition: opacity var(--fold);
+  }
+  .hints > .idle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    opacity: 0;
+    pointer-events: none;
   }
   .hb {
     display: inline-flex;

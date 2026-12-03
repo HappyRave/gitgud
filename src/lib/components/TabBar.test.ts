@@ -46,7 +46,7 @@ describe("TabBar", () => {
 
   it("folds tabs that don't fit whole into the overflow menu, and shortens the hints first", async () => {
     // jsdom has no layout: 600 px of room beside 200 px word hints (100 px as icons), 100 px tabs.
-    const widths: Record<string, number> = { tabwrap: 100, lib: 80, add: 20, ovwrap: 40, wide: 200, compact: 100, hints: 200 };
+    const widths: Record<string, number> = { tabwrap: 100, lib: 80, add: 20, chip: 40, wide: 200, compact: 100, hints: 200 };
     const offset = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
       const cls = [...this.classList].find((c) => c in widths);
       return cls ? widths[cls] : 0;
@@ -72,7 +72,14 @@ describe("TabBar", () => {
     expect(screen.getByRole("button", { name: "Go to repository (Ctrl+P)" })).not.toHaveTextContent("Repos");
     expect(screen.getByRole("button", { name: "Command palette (Ctrl+K)" })).toHaveTextContent("Ctrl K");
 
+    // Folded tabs stay in the row, closed to no width, out of reach of keys and screen readers.
+    const foldedTab = screen.getByRole("tab", { name: "repo-9", hidden: true }).closest<HTMLElement>(".fold")!;
+    expect(foldedTab).toHaveClass("out");
+    expect(foldedTab.inert).toBe(true);
+    expect(foldedTab).toHaveAttribute("aria-hidden", "true");
+
     const more = screen.getByRole("button", { name: "5 more open tabs" });
+    expect(more).toHaveTextContent("+5");
     await fireEvent.click(more);
     await fireEvent.click(screen.getByRole("menuitem", { name: /repo-9/ }));
     expect(onselect).toHaveBeenCalledWith("C:/work/repo-9");

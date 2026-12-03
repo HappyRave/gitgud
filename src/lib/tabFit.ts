@@ -18,13 +18,28 @@ export interface TabFit {
   folded: string[];
 }
 
+/** Room a tab needs beyond its own width before it unfolds, so a window edge held on a threshold can't flicker. */
+export const UNFOLD_SLACK = 24;
+
 const row = (widths: number[], gap: number) => widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, widths.length - 1);
 
 /**
  * Tabs are never shrunk: while all fit, the hints show their words; then the hints turn to icons;
- * then the last tabs fold into the chip. The selected tab always stays.
+ * then the last tabs fold into the chip. The selected tab always stays. Given the fit shown before a
+ * resize, a step back (fewer folded, then words again) waits for UNFOLD_SLACK px to spare.
  */
-export function fitTabs(w: TabWidths): TabFit {
+export function fitTabs(w: TabWidths, previous?: TabFit): TabFit {
+  const next = fit(w);
+  if (!previous || level(next) >= level(previous)) {
+    return next;
+  }
+  const loose = fit({ ...w, room: w.room - UNFOLD_SLACK });
+  return level(loose) < level(previous) ? loose : previous;
+}
+
+const level = (f: TabFit) => (f.compact ? 1 + f.folded.length : 0);
+
+function fit(w: TabWidths): TabFit {
   const all = row([w.library, ...w.tabs.map((t) => t.width), w.add], w.gap);
   if (all <= w.room - w.hintsWide) {
     return { compact: false, folded: [] };

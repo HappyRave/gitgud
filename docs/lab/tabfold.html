@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · Tab folding motion</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 90ch; }
+code { font: 13px var(--mono); }
+a { color: var(--accent); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: #dff5e7; color: #17663a; }
+@media (prefers-color-scheme: dark) { .t-dec { background: #163524; color: #7ee2a8; } }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.idea { color: var(--muted); font-size: 14px; }
+
+/* -- Controls, sticky so they stay in reach while scrolling the variants. */
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 14px; margin: 12px 0 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl input[type=range] { width: 320px; }
+.ctl .w { font: 600 13px var(--mono); min-width: 64px; }
+.ctl button, .seg button { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+.ctl button.on, .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.seg { display: inline-flex; gap: 0; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 5px 0 0 5px; }
+.seg button:last-child { border-radius: 0 5px 5px 0; }
+.ctl label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+.v { padding: 20px 0 8px; display: grid; gap: 8px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; }
+
+/* -- The app's title bar at real size, dark, over a sliver of the Library. */
+.frame { position: relative; }
+.grip { position: absolute; top: 0; right: -10px; width: 10px; height: 100%; cursor: ew-resize; display: grid; place-items: center; }
+.grip::after { content: ""; width: 3px; height: 26px; border-radius: 2px; background: var(--muted); opacity: .5; }
+.grip:hover::after { opacity: 1; }
+.win { --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --hover: #20262f; --l0: #56b4e9;
+  border: 1px solid #3a4250; border-radius: 8px 8px 0 0; overflow: hidden; background: var(--panel); color: var(--fg);
+  font: 12px var(--body); box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.under { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--muted); font-size: 12px; }
+.under .fld { flex: 1; max-width: 520px; height: 24px; border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; white-space: nowrap; overflow: hidden; }
+svg { display: block; }
+.tabs { display: flex; align-items: stretch; padding: 4px 10px 0; background: var(--bg); border-bottom: 1px solid var(--line); height: 33px; user-select: none; }
+.brand { flex: none; display: inline-flex; align-items: center; gap: 7px; align-self: center; padding: 0 12px 0 2px; margin-right: 6px;
+  font: 600 12.5px var(--body); letter-spacing: .2px; color: var(--fg); border-right: 1px solid var(--line); height: 18px; }
+.area { flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow-x: clip; }
+.tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 2px 10px; border: 1px solid transparent; border-bottom: 0;
+  border-radius: 6px 6px 0 0; color: var(--muted); font: 500 12px var(--body); white-space: nowrap; cursor: default; }
+.tab:hover:not(.on) { color: var(--fg); background: var(--hover); }
+.tab.on { background: var(--panel); border-color: var(--line); margin-bottom: -1px; padding-bottom: 3px; color: var(--fg); }
+.tab .cls { color: var(--muted); opacity: .7; display: inline-flex; margin-left: 2px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--l0); flex: none; position: relative; top: 1px; }
+.tw { flex: none; display: flex; align-items: stretch; overflow: hidden; margin-left: 3px; }
+.tw:has(.on) { overflow: visible; }
+.ovw { flex: none; display: flex; align-items: center; overflow: hidden; margin-left: 3px; }
+.chip svg { margin-left: 3px; }
+.chip { flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 5px;
+  background: var(--hover); color: var(--fg); font: 600 11.5px var(--mono); cursor: default; }
+.chip:hover { background: var(--line); }
+.odo { display: inline-block; height: 14px; line-height: 14px; overflow: hidden; width: 1ch; }
+.col { display: block; }
+.col span { display: block; height: 14px; text-align: center; }
+.add { flex: none; align-self: center; padding: 0 8px; margin-left: 3px; color: var(--muted); display: inline-flex; }
+.hints { flex: none; position: relative; align-self: center; height: 24px; }
+.hl { position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 2px; }
+.hb { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; color: var(--muted); font: 12px var(--body); white-space: nowrap; }
+.kc { display: inline-flex; align-items: center; height: 16px; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px;
+  border-radius: 4px; font: 10.5px var(--mono); color: var(--muted); white-space: nowrap; line-height: 1; }
+.lbl + .kc { position: relative; top: 2px; }
+.quick { flex: none; align-self: center; padding: 2px 8px; color: var(--muted); display: inline-flex; }
+.caption { flex: none; display: flex; align-self: stretch; margin: -4px -10px 0 6px; }
+.caption span { width: 46px; display: grid; place-items: center; color: var(--fg); }
+
+/* -- Motion. --d is the duration; every variant times its steps from it. */
+.frame { --d: 260ms; --ease: cubic-bezier(.2, .7, .2, 1); }
+.live .hints { transition: width var(--d) var(--ease); }
+.live .hl { transition: opacity calc(var(--d) * .7) ease; }
+.hl.off { opacity: 0; pointer-events: none; }
+.live .ovw { transition: width var(--d) var(--ease), margin var(--d) var(--ease), opacity var(--d) ease; }
+.ovw.none { opacity: 0; }
+.live .col { transition: transform var(--d) cubic-bezier(.3, 1.35, .5, 1); }
+
+/* M1 · Fade, then the gap closes: going, the fade leads; coming back, the room opens first. */
+.M1.live .tw { transition: width var(--d) var(--ease), margin var(--d) var(--ease), opacity calc(var(--d) * .6) ease calc(var(--d) * .4); }
+.M1.live .tw.out { transition: width var(--d) var(--ease) calc(var(--d) * .25), margin var(--d) var(--ease) calc(var(--d) * .25), opacity calc(var(--d) * .6) ease; }
+.M1 .tw.out { opacity: 0; }
+
+/* M2 · Wipe: the chip slides over the tab, which is cut at its edge (soft, never a hard line). */
+.M2.live .tw { transition: width var(--d) var(--ease), margin var(--d) var(--ease); }
+.M2 .tw.out { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
+
+/* M3 · Pocket: the tab shrinks into the chip, then the gap closes behind it. */
+.M3.live .tw { transition: width calc(var(--d) * .6) var(--ease), margin calc(var(--d) * .6) var(--ease); }
+.M3.live .tw.out { transition: width calc(var(--d) * .6) var(--ease) calc(var(--d) * .4), margin calc(var(--d) * .6) var(--ease) calc(var(--d) * .4); }
+.M3.live .tw > .tab { transition: transform calc(var(--d) * .55) var(--ease) calc(var(--d) * .45), opacity calc(var(--d) * .55) ease calc(var(--d) * .45); }
+.M3.live .tw.out > .tab { transition: transform calc(var(--d) * .5) cubic-bezier(.5, 0, .8, .4), opacity calc(var(--d) * .5) ease; }
+.M3 .tw.out > .tab { transform: translateX(14px) scale(.55); opacity: 0; }
+
+/* M4 · Scrubbed: no timers, widths follow the window edge; the tab being folded is cut, faded. */
+.M4.live .ovw, .M4.live .col { transition: none; }
+.M4 .tw.part { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+</style>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · title bar · round 5 · 2026-12-03</div>
+  <h1>Tab folding motion</h1>
+  <div class="brief">
+    <p><b>Brief (Max, 2026-12-03):</b> folding "works great, but it's a bit too jumpy: everytime the windows width reaches a threshold, the next tab instantly disappears, the overflow button jumps, and the number in this overflow button increase". Wanted: "the last tab slowly fades, the overflow button slides in its place, and the number in the overflow menu rolls up to the next number (and the revers of that when making the window bigger)".</p>
+    <p><b>Unchanged (decided in <a href="titlebar.html">Round 3–4</a>):</b> tabs never shrink; the hints turn to icons first, then the last tabs fold into "+N"; the selected tab always stays. Only the motion between those states is new.</p>
+    <p><b>Try it:</b> drag the slider or any window's right edge, or press <b>Sweep</b>. Click a tab to select it. All four variants follow the same width. In every variant the number rolls (up as tabs fold, down as they return) and the Repos / Commands hints cross-fade.</p>
+  </div>
+
+  <div class="ctl">
+    <span>Width</span><input id="w" type="range" min="520" max="1200" value="1200"><span class="w" id="wv">1200 px</span>
+    <button id="sweep">Sweep</button>
+    <span>Duration</span><span class="seg" id="dur"><button data-d="160">160</button><button data-d="260" class="on">260</button><button data-d="400">400</button></span>
+    <label><input type="checkbox" id="slow"> Slow ×5</label>
+    <label title="A folded tab comes back only once there is 24 px to spare, so holding the edge on a threshold can't make it flicker"><input type="checkbox" id="hyst" checked> Hysteresis 24 px</label>
+  </div>
+
+  <section class="v">
+    <div class="head"><h2>M1 · Fade, then close up</h2><span class="tag t-pick">Claude's pick</span></div>
+    <p class="idea">The brief as written. The tab fades out in place, then its room closes and the chip slides into where it stood; coming back, the room opens first and the tab fades in. <b>Why my pick:</b> it's what you asked for, it reads calm at any speed, and it ships as two CSS transitions (width, opacity) on the existing <code>.tabwrap</code> plus the hysteresis in <code>fitTabs</code>.</p>
+    <div id="M1"></div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>M2 · Wipe under the chip</h2><span class="tag t-dec">decided</span></div>
+    <p><span class="tag t-dec">decided</span> Max, 2026-12-03: "I like M2 the most". M1, M3, M4 not taken. 260 ms with the 24 px hysteresis (Max: "yes go"). Applied in the app.</p>
+    <p class="idea">No fade: the chip slides left over the tab, which is cut at a soft edge, as if the chip swallowed it; the chip gives a small bump when it takes one, and shrinks back a touch when it lets one go. Says where the tab went, and it is the shortest motion.</p>
+    <div id="M2"></div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>M3 · Into the pocket</h2><span class="tag t-prop">proposal</span></div>
+    <p class="idea">Two beats: the tab shrinks and drops toward the chip, the chip bumps, then the gap closes behind. Coming back, the gap opens and the tab grows out of it. The most playful; also the busiest when you drag across several thresholds at once.</p>
+    <div id="M3"></div>
+  </section>
+
+  <section class="v">
+    <div class="head"><h2>M4 · Follow the edge</h2><span class="tag t-prop">proposal · bends a rule</span></div>
+    <p class="idea">No timers at all: every width follows the window edge pixel for pixel. The chip grows in as room runs out, the last tab is cut and fades in proportion, and the number rolls by the same fraction. Perfectly smooth under the mouse, never lags behind a fast drag. <b>Bends</b> "tabs never truncated": the tab being folded is cut, and stays cut if you let go of the edge there. Hysteresis doesn't apply.</p>
+    <div id="M4"></div>
+  </section>
+</div>
+
+<script>
+const ic = (d) => `<svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const w10 = (d, extra = "") => `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" ${extra}><path d="${d}"/></svg>`;
+const CLOSE = ic("M2.5 2.5L8.5 8.5M8.5 2.5L2.5 8.5");
+const ADD = ic("M5.5 1.5V9.5M1.5 5.5H9.5");
+const CARET = ic("M3 4.5L5.5 7L8 4.5");
+const SEARCH = ic("M1.5 4.5a3 3 0 1 0 6 0a3 3 0 1 0 -6 0ZM6.8 6.8L9.5 9.5");
+const CMD = ic("M2 3L5 5.5L2 8M6 8.5H9.5");
+const GEAR = `<svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><g stroke="currentColor" stroke-width="2">
+  <path d="M6 .6V2.4M6 9.6v1.8M.6 6h1.8M9.6 6h1.8M2.2 2.2l1.2 1.2M8.6 8.6l1.2 1.2M2.2 9.8l1.2-1.2M8.6 3.4l1.2-1.2"/></g></svg>`;
+const BOOKS = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+  <rect x="2" y="2.5" width="3" height="11"/><rect x="6" y="4.5" width="3" height="9"/><rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)"/></svg>`;
+const ICON = `<svg width="16" height="16" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect x="44" y="44" width="936" height="936" rx="224" fill="#14181f" stroke="#2a313c" stroke-width="40"/>
+  <path d="M350 748 V276" stroke="#56b4e9" stroke-width="88" stroke-linecap="round"/>
+  <path d="M350 748 C350 512 674 512 674 276" fill="none" stroke="#ff8c42" stroke-width="84" stroke-linecap="round"/>
+  <circle cx="350" cy="748" r="108" fill="#14181f"/><circle cx="350" cy="748" r="74" fill="#56b4e9"/>
+  <circle cx="350" cy="276" r="108" fill="#14181f"/><circle cx="350" cy="276" r="74" fill="#2fd3a0"/>
+  <circle cx="674" cy="276" r="108" fill="#14181f"/><circle cx="674" cy="276" r="74" fill="#ff8c42"/></svg>`;
+const CAPTION = `<div class="caption"><span>${w10("M0 4.5H10")}</span><span>${w10("M1.5 0.5H8.5A1 1 0 0 1 9.5 1.5V8.5A1 1 0 0 1 8.5 9.5H1.5A1 1 0 0 1 0.5 8.5V1.5A1 1 0 0 1 1.5 0.5Z")}</span><span>${w10("M0.35 0.35L9.65 9.65M9.65 0.35L0.35 9.65")}</span></div>`;
+const kc = (k) => `<span class="kc">Ctrl ${k}</span>`;
+
+const OPEN = [["Rover", false], ["escape1", true], ["kraken-island", false], ["gitgud", false], ["mission-z-2", true],
+  ["playfield", true], ["hyperdash", true], ["3d-parts", false]];
+const G = 3, H = 24, LINE = 14;
+let W = 1200, selected = 0, dur = 260, slow = false, hyst = true;
+
+const row = (ws) => ws.reduce((s, w) => s + w, 0) + G * Math.max(0, ws.length - 1);
+
+function build(v) {
+  const host = document.getElementById(v);
+  host.innerHTML = `<div class="frame ${v}"><div class="win"><nav class="tabs">
+    <span class="brand">${ICON}gitgud</span>
+    <div class="area">
+      <span class="tab lib">${BOOKS}Library</span>
+      ${OPEN.map(([n, d], i) => `<div class="tw" data-i="${i}"><span class="tab">${d ? `<span class="dot"></span>` : ""}<span class="nm">${n}</span><span class="cls">${CLOSE}</span></span></div>`).join("")}
+      <span class="ovw"><span class="chip">+<span class="odo"><span class="col">${[...Array(10).keys()].map((n) => `<span>${n}</span>`).join("")}</span></span>${CARET}</span></span>
+      <span class="add">${ADD}</span>
+    </div>
+    <span class="hints"><span class="hl wide"><span class="hb"><span class="lbl">Repos</span>${kc("P")}</span><span class="hb"><span class="lbl">Commands</span>${kc("K")}</span></span>
+      <span class="hl compact off"><span class="hb">${SEARCH}${kc("P")}</span><span class="hb">${CMD}${kc("K")}</span></span></span>
+    <span class="quick">?</span><span class="quick">${GEAR}</span>${CAPTION}
+  </nav><div class="under"><span class="fld">Filter 12 repos · name, path, branch, host</span><span>Fetch visible</span></div></div><span class="grip"></span></div>`;
+  const f = host.firstElementChild;
+  const q = (s) => f.querySelector(s);
+  const tws = [...f.querySelectorAll(".tw")];
+  const m = {
+    v, f, tws, nav: q("nav"), area: q(".area"), hints: q(".hints"), ovw: q(".ovw"), chipEl: q(".chip"), col: q(".col"),
+    hlWide: q(".hl.wide"), hlCompact: q(".hl.compact"), level: 0, k: 0,
+  };
+  m.tabs = tws.map((t) => t.firstElementChild.offsetWidth);
+  m.lib = q(".tab.lib").offsetWidth;
+  m.add = q(".add").offsetWidth;
+  m.chip = m.chipEl.offsetWidth;
+  m.hw = m.hlWide.offsetWidth;
+  m.hc = m.hlCompact.offsetWidth;
+  m.hints.style.width = m.hw + "px";
+  m.fixed = m.nav.clientWidth - m.area.offsetWidth - m.hints.offsetWidth;
+  f.querySelector(".grip").addEventListener("pointerdown", (e) => {
+    const x0 = e.clientX, w0 = W;
+    stopSweep();
+    const move = (ev) => setW(w0 + ev.clientX - x0);
+    const up = () => removeEventListener("pointermove", move);
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up, { once: true });
+  });
+  tws.forEach((t, i) => t.addEventListener("click", () => { selected = i; renderAll(); }));
+  return m;
+}
+
+const others = () => OPEN.map((_, i) => i).filter((i) => i !== selected);
+
+// 0: hint words, 1: hint icons, 1 + k: k tabs folded. Same rule as fitTabs in $lib/tabFit.ts.
+function levelAt(m, room) {
+  const all = row([m.lib, ...m.tabs, m.add]);
+  if (all <= room - m.hw) return 0;
+  if (all <= room - m.hc) return 1;
+  const free = room - m.hc;
+  let used = row([m.lib, m.tabs[selected], m.chip, m.add]), shown = 0;
+  for (const i of others()) {
+    if (used + G + m.tabs[i] > free) break;
+    used += G + m.tabs[i];
+    shown++;
+  }
+  return 1 + others().length - shown;
+}
+
+function setHints(m, compact) {
+  m.hints.style.width = (compact ? m.hc : m.hw) + "px";
+  m.hlWide.classList.toggle("off", compact);
+  m.hlCompact.classList.toggle("off", !compact);
+}
+
+function setTab(m, i, width, out) {
+  const t = m.tws[i];
+  t.style.width = width + "px";
+  t.style.marginLeft = (width > 0 ? G : 0) + "px";
+  t.classList.toggle("out", out);
+  t.firstElementChild.classList.toggle("on", i === selected);
+}
+
+function setChip(m, width) {
+  m.ovw.style.width = width + "px";
+  m.ovw.style.marginLeft = G * Math.min(1, width / m.chip) + "px";
+  m.ovw.classList.toggle("none", width === 0);
+}
+
+function bump(m, up) {
+  if (m.v === "M1") return;
+  const d = dur * (slow ? 5 : 1);
+  m.chipEl.animate([{ transform: "scale(1)" }, { transform: `scale(${up ? 1.14 : 0.9})` }, { transform: "scale(1)" }],
+    { duration: d * 0.9, delay: up ? d * (m.v === "M3" ? 0.4 : 0.3) : 0, easing: "ease-out" });
+}
+
+function renderTimed(m, room) {
+  const target = levelAt(m, room);
+  if (target > m.level) {
+    m.level = target;
+  } else {
+    const back = hyst ? levelAt(m, room - H) : target;
+    if (back < m.level) m.level = back;
+  }
+  setHints(m, m.level >= 1);
+  const k = Math.max(0, m.level - 1);
+  const folded = new Set(others().slice(others().length - k));
+  m.tws.forEach((_, i) => setTab(m, i, folded.has(i) ? 0 : m.tabs[i], folded.has(i)));
+  setChip(m, k > 0 ? m.chip : 0);
+  if (k > 0) m.col.style.transform = `translateY(${-k * LINE}px)`;
+  if (k !== m.k && k > 0 && m.k > 0) bump(m, k > m.k);
+  m.k = k;
+}
+
+function renderScrubbed(m, room) {
+  const level = levelAt(m, room);
+  setHints(m, level >= 1);
+  if (level < 2) {
+    m.tws.forEach((t, i) => { setTab(m, i, m.tabs[i], false); t.style.opacity = 1; t.classList.remove("part"); });
+    setChip(m, 0);
+    return;
+  }
+  const free = room - m.hc;
+  const over = row([m.lib, ...m.tabs, m.add]) - free;
+  const chip = Math.min(1, over / m.chip) * m.chip;
+  let left = free - row([m.lib, m.tabs[selected], m.add]) - (chip > 0 ? chip + G * Math.min(1, chip / m.chip) : 0);
+  let gone = 0;
+  setTab(m, selected, m.tabs[selected], false);
+  m.tws[selected].style.opacity = 1;
+  m.tws[selected].classList.remove("part");
+  for (const i of others()) {
+    const w = m.tabs[i], t = m.tws[i];
+    let shown = 0;
+    if (left >= G + w) {
+      shown = w;
+      left -= G + w;
+    } else if (left - G >= 18) {
+      shown = left - G;
+      left = 0;
+    } else {
+      left = 0;
+    }
+    setTab(m, i, shown, false);
+    t.style.opacity = shown / w;
+    t.classList.toggle("part", shown > 0 && shown < w);
+    gone += 1 - shown / w;
+  }
+  setChip(m, chip);
+  m.col.style.transform = `translateY(${-Math.max(1, gone) * LINE}px)`;
+}
+
+let models = [];
+function renderAll() {
+  for (const m of models) {
+    m.f.style.width = W + "px";
+    const room = W - 2 - m.fixed;
+    (m.v === "M4" ? renderScrubbed : renderTimed)(m, room);
+  }
+}
+
+const wIn = document.getElementById("w");
+function setW(w) {
+  W = Math.round(Math.max(+wIn.min, Math.min(+wIn.max, w)));
+  wIn.value = W;
+  document.getElementById("wv").textContent = W + " px";
+  renderAll();
+}
+wIn.addEventListener("input", () => { stopSweep(); setW(+wIn.value); });
+
+let sweepId = 0, sweepT0 = 0;
+const sweepBtn = document.getElementById("sweep");
+function stopSweep() { cancelAnimationFrame(sweepId); sweepId = 0; sweepBtn.classList.remove("on"); }
+sweepBtn.addEventListener("click", () => {
+  if (sweepId) return stopSweep();
+  sweepBtn.classList.add("on");
+  const lo = +wIn.min, hi = +wIn.max, phase = Math.acos((2 * (W - lo)) / (hi - lo) - 1);
+  sweepT0 = performance.now();
+  const tick = (t) => {
+    setW(lo + ((hi - lo) * (1 + Math.cos(phase + ((t - sweepT0) / 9000) * 2 * Math.PI))) / 2);
+    sweepId = requestAnimationFrame(tick);
+  };
+  sweepId = requestAnimationFrame(tick);
+});
+
+function setDur() { for (const m of models) m.f.style.setProperty("--d", dur * (slow ? 5 : 1) + "ms"); }
+document.getElementById("dur").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  dur = +b.dataset.d;
+  for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
+  setDur();
+});
+document.getElementById("slow").addEventListener("change", (e) => { slow = e.target.checked; setDur(); });
+document.getElementById("hyst").addEventListener("change", (e) => { hyst = e.target.checked; renderAll(); });
+
+document.fonts.ready.then(() => {
+  models = ["M1", "M2", "M3", "M4"].map(build);
+  setDur();
+  renderAll();
+  requestAnimationFrame(() => requestAnimationFrame(() => { for (const m of models) m.f.classList.add("live"); }));
+});
+</script>
