@@ -12,9 +12,12 @@
     onhistory,
     onblame,
     onclose,
+    findQuery = null,
   }: {
     repoId: number;
     commit: string;
+    /** The history's find query: the first changed file matching it opens first, marked. */
+    findQuery?: string | null;
     /** The work tree, for the file rows' Explorer / terminal / editor menu. */
     root?: string | null;
     /** What can be done with the commit, a row under the diff. */
@@ -76,6 +79,7 @@
   {onhistory}
   {onblame}
   {onclose}
+  {findQuery}
   {card}
   actions={actions ? commitActions : undefined}
 />

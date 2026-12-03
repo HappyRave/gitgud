@@ -106,7 +106,13 @@ impl Graph {
         self.topology.is_empty()
     }
 
-    /// Rows whose subject, author or ref labels contain `query` (case-insensitive),
+    /// The row of commit `id` (full hex), if it is in the graph.
+    pub fn row_of(&self, id: &str) -> Option<usize> {
+        let id = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
+        self.topology.row_of(id)
+    }
+
+    /// Rows whose message, author or ref labels contain `query` (case-insensitive),
     /// or whose id starts with it, in graph order. The working-copy row never matches.
     ///
     /// # Errors
@@ -136,13 +142,36 @@ impl Graph {
                 continue;
             }
             let commit = repo.find_commit(id).map_err(read_err)?;
-            let subject = commit.message().map_err(read_err)?.summary().to_string();
+            let message = commit.message_raw_sloppy().to_string();
             let author = commit.author().map_err(read_err)?.name.to_string();
-            if subject.to_lowercase().contains(&needle) || author.to_lowercase().contains(&needle) {
+            if message.to_lowercase().contains(&needle) || author.to_lowercase().contains(&needle) {
                 hits.push(row);
             }
         }
         Ok(hits)
+    }
+
+    /// Rows whose commit changed a file whose path contains `query` (case-insensitive),
+    /// against its first parent, in graph order. Slow the first time on a long history.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when a commit or tree can't be read.
+    pub fn find_in_files(&self, repo: &Repo, query: &str) -> Result<Vec<usize>, Error> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<usize> = (0..self.len())
+            .filter(|&row| !self.topology.is_wip(row) && self.topology.ghost(row).is_none())
+            .collect();
+        let ids: Vec<gix::ObjectId> = rows.iter().map(|&row| self.topology.id(row)).collect();
+        let paths = repo.changed_paths(&ids)?;
+        Ok(rows
+            .into_iter()
+            .zip(paths)
+            .filter(|(_, paths)| paths.contains(&needle))
+            .map(|(row, _)| row)
+            .collect())
     }
 
     /// Rows `start..start + count` with their commit metadata, clamped to the graph.

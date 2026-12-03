@@ -26,6 +26,8 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t:
 }
 
 export const foldEase = cubicBezier(0.2, 0.7, 0.2, 1);
+/** `foldEase` played backwards in time, for a closing that mirrors an opening (CSS: `cubic-bezier(.8, 0, .8, .3)`). */
+export const foldBack = (t: number) => 1 - foldEase(1 - t);
 
 export function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -51,7 +53,7 @@ const px = (s: CSSStyleDeclaration, p: string) => parseFloat(s.getPropertyValue(
  * Svelte transition for a piece of a row that folds away: its width, padding, border and margins
  * close to 0 (the parent's flex gap too), and it fades out over the last part of the closing.
  */
-export function foldX(node: HTMLElement, { duration = FOLD_MS }: { duration?: number } = {}): TransitionConfig {
+export function foldX(node: HTMLElement, { duration = FOLD_MS, easing = foldEase }: { duration?: number; easing?: (t: number) => number } = {}): TransitionConfig {
   if (reducedMotion()) {
     return { duration: 0 };
   }
@@ -62,9 +64,9 @@ export function foldX(node: HTMLElement, { duration = FOLD_MS }: { duration?: nu
   const [pl, pr, bl, br, ml, mr] = ["padding-left", "padding-right", "border-left-width", "border-right-width", "margin-left", "margin-right"].map((p) => px(s, p));
   return {
     duration,
-    easing: foldEase,
+    easing,
     css: (t) =>
-      `overflow:hidden;white-space:nowrap;flex-shrink:0;min-width:0;max-width:none;box-sizing:border-box;` +
+      `overflow:hidden;white-space:nowrap;flex-grow:0;flex-shrink:0;min-width:0;max-width:none;box-sizing:border-box;` +
       `width:${t * w}px;padding-left:${t * pl}px;padding-right:${t * pr}px;` +
       `border-left-width:${t * bl}px;border-right-width:${t * br}px;` +
       `margin-left:${t * ml}px;margin-right:${t * mr - (1 - t) * gap}px;opacity:${Math.min(1, t / 0.6)}`,

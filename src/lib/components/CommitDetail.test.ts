@@ -49,6 +49,46 @@ describe("CommitDetail", () => {
     expect(screen.getByText("bbbbbbb")).toBeInTheDocument();
   });
 
+  it("opens on the first file matching the history's find, scrolled to and marked", async () => {
+    const calls = mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), findQuery: "TESTS/" });
+
+      const row = await screen.findByTitle("tests/frob.rs");
+      expect(row).toHaveAttribute("aria-pressed", "true");
+      expect(row.querySelector("mark")).toHaveTextContent("tests/");
+      expect(screen.getByTitle("src/frob.rs").querySelector("mark")).toBeNull();
+      await vi.waitFor(() => expect(scrolled).toHaveBeenCalled());
+      expect(scrolled.mock.contexts[0]).toBe(row);
+      await vi.waitFor(() => expect(calls.some((c) => c.cmd === "commit_file_diff" && (c.args as { path: string }).path === "tests/frob.rs")).toBe(true));
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it("opens on the first file when nothing matches the find", async () => {
+    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), findQuery: "frobnicator" });
+    expect(await screen.findByTitle("src/frob.rs")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("right-click on a file offers its History and Blame at this commit", async () => {
+    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    const onhistory = vi.fn();
+    const onblame = vi.fn();
+    render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), onhistory, onblame });
+
+    await fireEvent.contextMenu(await screen.findByTitle("tests/frob.rs"));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "History" }));
+    expect(onhistory).toHaveBeenCalledWith("tests/frob.rs");
+
+    await fireEvent.contextMenu(screen.getByTitle("tests/frob.rs"));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Blame" }));
+    expect(onblame).toHaveBeenCalledWith("tests/frob.rs", ID);
+  });
+
   it("shows the commit's actions in a row under the diff", async () => {
     mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
     const revert = vi.fn();

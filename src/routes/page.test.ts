@@ -787,6 +787,7 @@ describe("start page: op log panel", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       graph_find: () => [0],
+      graph_find_files: () => [],
       commit_detail: () => ({
         id: ROW.id,
         shortId: ROW.shortId,
@@ -1281,7 +1282,7 @@ describe("start page: outside changes", () => {
     app({
       launch_path: () => "C:/work/repo",
       fetch: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
-      graph_find: () => [0],
+      graph_row_of: () => 0,
       commit_detail: () => ({
         id: ROW.id,
         shortId: ROW.shortId,
@@ -1301,6 +1302,83 @@ describe("start page: outside changes", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Fetched");
     expect(screen.getByRole("region", { name: "Commit" })).toBeInTheDocument();
+  });
+
+  function fileHistoryApp() {
+    return app({
+      launch_path: () => "C:/work/repo",
+      fetch: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      graph_find: () => [0],
+      graph_find_files: () => [],
+      graph_row_of: () => 0,
+      commit_detail: () => ({
+        id: ROW.id,
+        shortId: ROW.shortId,
+        subject: "first commit",
+        body: "",
+        author: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
+        committer: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
+        parents: [],
+        files: [{ path: "Assets/SystemStaticSettings.cs", change: "modified" }],
+      }),
+      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+      file_history: () => [
+        { id: ROW.id, shortId: ROW.shortId, subject: "first commit", author: "Ada", time: 1_700_000_000, change: "modified" },
+      ],
+    });
+  }
+
+  it("a background fetch with find open leaves a file's history open", async () => {
+    fileHistoryApp();
+    render(Page);
+    await screen.findByText("first commit");
+    await fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    await fireEvent.input(screen.getByRole("textbox", { name: "Find commits" }), { target: { value: "first" } });
+    await screen.findByRole("region", { name: "Commit" });
+    await fireEvent.click(screen.getByRole("button", { name: "History" }));
+    const history = { name: "File history and blame for Assets/SystemStaticSettings.cs" };
+    expect(await screen.findByRole("region", history)).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Fetch/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Fetched");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByRole("region", history)).toBeInTheDocument();
+  });
+
+  it("a commit picked in a file's history opens and is selected in the graph", async () => {
+    const calls = app({
+      launch_path: () => "C:/work/repo",
+      graph_row_of: () => 0,
+      repo_status: () => ({
+        root: "C:/work/repo",
+        head: { kind: "branch", name: "master", id: ROW.id },
+        entries: [{ path: "src/app.ts", index: null, worktree: "modified", kind: "tracked", binary: false, bytes: 40, conflicted: false }],
+      }),
+      worktree_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+      file_history: () => [{ id: ROW.id, shortId: ROW.shortId, subject: "Touch app.ts", author: "Ada", time: 1_700_000_000, change: "modified" }],
+      commit_detail: () => ({
+        id: ROW.id,
+        shortId: ROW.shortId,
+        subject: "first commit",
+        body: "",
+        author: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
+        committer: { name: "Ada", email: "ada@example.com", time: 1_700_000_000 },
+        parents: [],
+        files: [],
+      }),
+    });
+    render(Page);
+    await fireEvent.click(await screen.findByTitle("src/app.ts"));
+    await fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    const row = () => screen.getByRole("option", { name: /first commit/ });
+    expect(row()).toHaveAttribute("aria-selected", "false");
+
+    await fireEvent.click(await screen.findByText("Touch app.ts"));
+
+    expect(await screen.findByRole("region", { name: "Commit" })).toBeInTheDocument();
+    expect(calls.find((c) => c.cmd === "graph_row_of")?.args).toEqual({ id: 1, commit: ROW.id });
+    await vi.waitFor(() => expect(row()).toHaveAttribute("aria-selected", "true"));
   });
 
   it("keeps the graph when only files changed", async () => {

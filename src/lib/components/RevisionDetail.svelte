@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import type { CommitDetail, FileDiff, UnityYamlDiff } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
+  import { pathParts } from "$lib/graph/match";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
@@ -30,7 +31,10 @@
     onclose,
     card,
     actions,
+    findQuery = null,
   }: {
+    /** The history's find query: the first file whose path matches opens first, scrolled to, letters marked. */
+    findQuery?: string | null;
     repoId: number;
     /** What is shown ("Commit", "Stash"): the region's name and the header's word. */
     kind: string;
@@ -70,7 +74,12 @@
       (d) => {
         if (!stale) {
           detail = d;
-          file = d.files[0]?.path ?? null;
+          const q = untrack(() => findQuery)?.trim().toLowerCase();
+          const match = q ? d.files.find((f) => f.path.toLowerCase().includes(q)) : undefined;
+          file = (match ?? d.files[0])?.path ?? null;
+          if (match) {
+            tick().then(() => detailEl?.querySelector(".files button.current")?.scrollIntoView?.({ block: "nearest" }));
+          }
         }
       },
       (err) => {
@@ -89,12 +98,23 @@
   let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   function openFileMenu(event: MouseEvent, path: string) {
-    if (!root) {
+    const items: MenuItem[] = [];
+    if (onhistory) {
+      items.push({ label: "History", run: () => onhistory(path) });
+    }
+    if (onblame && detail) {
+      const rev = detail.id;
+      items.push({ label: "Blame", run: () => onblame(path, rev) });
+    }
+    if (root) {
+      const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
+      items.push(...launchItems(root, path, fail));
+    }
+    if (!items.length) {
       return;
     }
     event.preventDefault();
-    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
-    fileMenu = { x: event.clientX, y: event.clientY, items: launchItems(root, path, fail) };
+    fileMenu = { x: event.clientX, y: event.clientY, items };
   }
 
   let detailEl = $state<HTMLElement | null>(null);
@@ -147,10 +167,13 @@
       <div class="grp">{detail.files.length} {detail.files.length === 1 ? "file" : "files"}</div>
       <ul class="files" aria-label={filesLabel}>
         {#each detail.files as f (f.path)}
-          {@const cut = f.path.lastIndexOf("/") + 1}
           <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
             <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
-              <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="fp"><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span>
+              <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="fp"
+                >{#each pathParts(f.path, findQuery) as part, i (i)}{#if part.mark}<mark class:dir={part.dir}>{part.text}</mark>{:else if part.dir}<span
+                      class="dir">{part.text}</span
+                    >{:else}{part.text}{/if}{/each}</span
+              >
             </button>
           </li>
         {/each}
@@ -281,6 +304,13 @@
   }
   .dir {
     color: var(--muted);
+  }
+  /* The history's find match, as the graph marks it. */
+  mark {
+    color: inherit;
+    background: color-mix(in srgb, var(--l4) 26%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--l4) 45%, transparent);
+    border-radius: 2px;
   }
   @media (min-width: 2400px) {
     .detail {

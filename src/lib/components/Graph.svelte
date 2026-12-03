@@ -2,7 +2,11 @@
   import { graphRows, type RefLabel, type Row } from "$lib/api";
   import { onMount, tick, untrack } from "svelte";
   import { DEFAULT_THEME, drawGraph, LANE_WIDTH, laneCount, laneVar, MAX_LANES, readTheme } from "$lib/graph/draw";
+  import { splitMatch } from "$lib/graph/match";
   import { RowStore } from "$lib/graph/rows.svelte";
+  import { scrollMarks } from "$lib/graph/scrollMarks";
+  import type { FindHits } from "./FindBar.svelte";
+  import Icon from "./Icon.svelte";
   import { ROW_HEIGHT, visibleRange } from "$lib/graph/window";
   import { graphEditKey } from "$lib/keys";
   import { prefs } from "$lib/prefs.svelte";
@@ -33,8 +37,8 @@
     rowsVersion?: number;
     /** Commit OIDs to render faded (e.g. still-on-origin commits after rewrite). */
     fadedIds?: ReadonlySet<string> | null;
-    /** Rows matching the find bar, marked in the gutter. */
-    hits?: ReadonlySet<number> | null;
+    /** The find bar's matches: words marked, a tick in the gutter, a chip on file-only hits. */
+    hits?: FindHits | null;
     repoId: number;
     rowCount: number;
     /** Index of the selected row. */
@@ -143,8 +147,48 @@
     theme = readTheme(document.documentElement);
   });
 
+  // Find hits on the scrollbar, as a browser's find marks them.
+  let marks = $state<HTMLCanvasElement | null>(null);
+  /** The scrollbar's width; 0 for overlay scrollbars, which get a thin strip instead. */
+  let scrollbarW = $state(0);
+  const marksW = $derived(scrollbarW || 6);
+
+  $effect(() => {
+    if (!marks || !hits) {
+      return;
+    }
+    const ctx = marks.getContext("2d");
+    if (!ctx) {
+      console.error("find marks canvas has no 2d context");
+      return;
+    }
+    // Drawn in whole device pixels so a 1 px tick stays crisp at any display scale.
+    const w = Math.round(marksW * dpr);
+    const h = Math.round(height * dpr);
+    const tick = Math.max(1, Math.round(dpr));
+    const pad = Math.round(2 * dpr);
+    // A classic scrollbar's arrow buttons are as tall as it is wide; the thumb's track sits between them.
+    const inset = Math.round(scrollbarW * dpr);
+    marks.width = w;
+    marks.height = h;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = theme.lanes[4];
+    ctx.globalAlpha = 0.8;
+    for (const y of scrollMarks(hits.rows.keys(), rowCount, h - 2 * inset, tick)) {
+      ctx.fillRect(pad, inset + y, w - 2 * pad, tick);
+    }
+    if (hits.current != null) {
+      const [y] = scrollMarks([hits.current], rowCount, h - 2 * inset, 2 * tick);
+      if (y != null) {
+        ctx.globalAlpha = 1;
+        ctx.fillRect(0, inset + y, w, 2 * tick);
+      }
+    }
+  });
+
   onMount(() => {
     height = viewport.clientHeight;
+    scrollbarW = viewport.offsetWidth - viewport.clientWidth;
     theme = readTheme(document.documentElement);
     const dark = window.matchMedia?.("(prefers-color-scheme: dark)");
     const retheme = () => (theme = readTheme(document.documentElement));
@@ -172,6 +216,7 @@
         const entry = entries[0];
         const measured = entry ? Math.round(entry.contentRect.height) : 0;
         height = measured > 0 ? measured : viewport.clientHeight;
+        scrollbarW = viewport.offsetWidth - viewport.clientWidth;
       });
       observer.observe(viewport);
     }
@@ -348,6 +393,9 @@
     <p role="alert">{store.error}</p>
   {/if}
   <canvas bind:this={canvas} style:width="{graphWidth}px" style:height="{height}px" aria-hidden="true"></canvas>
+  {#if hits?.rows.size}
+    <canvas bind:this={marks} class="marks" style:width="{marksW}px" style:height="{height}px" aria-hidden="true"></canvas>
+  {/if}
   <div class="viewport" bind:this={viewport} onscroll={() => (scrollTop = viewport.scrollTop)}>
     <ul
       bind:this={list}
@@ -371,7 +419,8 @@
           class:ghost={row.after != null || row.proposal != null}
           class:faded={!!row.faded || !!fadedIds?.has(row.id)}
           class:selected={selected === index}
-          class:hit={hits?.has(index)}
+          class:hit={hits?.rows.has(index)}
+          class:current={hits?.current === index}
           aria-selected={selected === index}
           aria-setsize={rowCount}
           aria-posinset={index + 1}
@@ -398,7 +447,14 @@
               />
               <span class="tag">Enter save · Esc cancel</span>
             {:else}
-              <span class="text">{row.subject}</span>
+              {@const hit = hits?.rows.get(index)}
+              {#if hit}
+                {@const m = splitMatch(row.subject, hits!.query)}
+                <span class="text">{m.before}{#if m.mark}<mark>{m.mark}</mark>{/if}{m.after}</span>
+                {#if hit === "file"}<span class="filehit" title="A file this commit changed matches “{hits!.query}”"><Icon name="file" />file</span>{/if}
+              {:else}
+                <span class="text">{row.subject}</span>
+              {/if}
               {#if row.after}<span class="tag"><GlyphText text={row.after} /></span>{/if}
             {/if}
           </span>
@@ -475,6 +531,11 @@
     pointer-events: none;
     z-index: 1;
   }
+  canvas.marks {
+    left: auto;
+    right: 0;
+    z-index: 2;
+  }
   .viewport {
     height: 100%;
     overflow-y: auto;
@@ -510,9 +571,45 @@
   .row.selected {
     background: var(--sel);
   }
-  .row.hit .text {
-    background: color-mix(in srgb, var(--l4) 30%, transparent);
+  /* Find: only the matched letters are marked, with a tick at the row's left edge; the current match fills in. */
+  .row.hit::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 5px;
+    bottom: 5px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--l4);
+  }
+  .row.current::before {
+    width: 4px;
+  }
+  mark {
+    color: inherit;
+    background: color-mix(in srgb, var(--l4) 26%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--l4) 45%, transparent);
     border-radius: 2px;
+  }
+  .current mark {
+    color: #1b2330;
+    background: var(--l4);
+    box-shadow: none;
+  }
+  .filehit {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font: 10.5px var(--mono);
+    border: 1px solid color-mix(in srgb, var(--l4) 55%, transparent);
+    border-radius: 3px;
+    padding: 0 4px;
+  }
+  .current .filehit {
+    color: #1b2330;
+    background: var(--l4);
+    border-color: var(--l4);
   }
   .wip .text {
     font-style: italic;

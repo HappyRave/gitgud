@@ -1,48 +1,128 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { mockCommands } from "$lib/test/ipc";
-import FindBar from "./FindBar.svelte";
+import FindBar, { type FindHits } from "./FindBar.svelte";
 
-function setup(rows: number[] = [3, 9, 40]) {
-  const calls = mockCommands({ graph_find: () => rows });
+function setup(rows: number[] = [3, 9, 40], files: number[] = []) {
+  const calls = mockCommands({ graph_find: () => rows, graph_find_files: () => files });
   const onreveal = vi.fn();
   const onclose = vi.fn();
-  render(FindBar, { repoId: 2, graphVersion: 0, onreveal, onclose });
-  return { calls, onreveal, onclose };
+  let hits: FindHits | null = null;
+  const view = render(FindBar, {
+    props: {
+      repoId: 2,
+      graphVersion: 0,
+      onreveal,
+      onclose,
+      get hits() {
+        return hits;
+      },
+      set hits(h: FindHits | null) {
+        hits = h;
+      },
+    },
+  });
+  return { calls, onreveal, onclose, view, hits: () => hits };
 }
 
 const field = () => screen.getByRole("textbox", { name: "Find commits" });
+const count = () => document.querySelector<HTMLElement>(".count")!;
+const countSays = (text: string) => vi.waitFor(() => expect(count().textContent).toBe(text));
 
 describe("FindBar", () => {
-  it("focuses itself, searches after a pause, and reveals the first match", async () => {
+  it("focuses itself, searches messages and changed files after a pause, and reveals the first match", async () => {
     const { calls, onreveal } = setup();
     expect(field()).toHaveFocus();
+    expect(count().style.getPropertyValue("--cw")).toBe("0ch");
 
     await fireEvent.input(field(), { target: { value: "blimp" } });
 
     await vi.waitFor(() => expect(onreveal).toHaveBeenCalledWith(3));
-    expect(calls).toEqual([{ cmd: "graph_find", args: { id: 2, query: "blimp" } }]);
-    expect(screen.getByText("1 of 3")).toBeInTheDocument();
+    expect(calls).toEqual([
+      { cmd: "graph_find", args: { id: 2, query: "blimp" } },
+      { cmd: "graph_find_files", args: { id: 2, query: "blimp" } },
+    ]);
+    await countSays("1 of 3");
+  });
+
+  it("sizes the count for the total, so stepping keeps its width", async () => {
+    setup(Array.from({ length: 12 }, (_, i) => i));
+    await fireEvent.input(field(), { target: { value: "x" } });
+    await countSays("1 of 12");
+    const width = count().style.getPropertyValue("--cw");
+
+    await fireEvent.keyDown(field(), { key: "Enter", shiftKey: true });
+
+    await countSays("12 of 12");
+    expect(count().style.getPropertyValue("--cw")).toBe(width);
+    expect(width).toBe("8ch");
+  });
+
+  it("compact: the arrows fold and the count shortens", async () => {
+    const { view } = setup();
+    await fireEvent.input(field(), { target: { value: "x" } });
+    await countSays("1 of 3");
+    expect(screen.getByRole("button", { name: "Next match" })).toBeInTheDocument();
+
+    await view.rerender({ compact: true });
+
+    await countSays("1/3");
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Next match" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Close find" })).toBeInTheDocument();
+  });
+
+  it("merges file hits in order, marks file-only rows, and keeps the current match", async () => {
+    const { onreveal, hits } = setup([9], [3, 9]);
+    await fireEvent.input(field(), { target: { value: "settings" } });
+
+    await countSays("2 of 2");
+    expect(onreveal.mock.calls).toEqual([[9]]);
+    expect([...hits()!.rows]).toEqual([
+      [3, "file"],
+      [9, "text"],
+    ]);
+    expect(hits()!.current).toBe(9);
+    expect(hits()!.query).toBe("settings");
+  });
+
+  it("reveals the first file hit when no message matches", async () => {
+    const { onreveal } = setup([], [7]);
+    await fireEvent.input(field(), { target: { value: "systemsta" } });
+
+    await vi.waitFor(() => expect(onreveal).toHaveBeenCalledWith(7));
+    await countSays("1 of 1");
+  });
+
+  it("searches again on a rebuilt graph without revealing anything", async () => {
+    const { onreveal, view, calls } = setup();
+    await fireEvent.input(field(), { target: { value: "x" } });
+    await countSays("1 of 3");
+
+    await view.rerender({ graphVersion: 1 });
+
+    await countSays("3 found");
+    expect(calls.filter((c) => c.cmd === "graph_find")).toHaveLength(2);
+    expect(onreveal).toHaveBeenCalledTimes(1);
   });
 
   it("Enter and Shift+Enter walk the matches, wrapping around", async () => {
     const { onreveal } = setup();
     await fireEvent.input(field(), { target: { value: "x" } });
-    await screen.findByText("1 of 3");
+    await countSays("1 of 3");
 
     await fireEvent.keyDown(field(), { key: "Enter" });
     await fireEvent.keyDown(field(), { key: "Enter", shiftKey: true });
     await fireEvent.keyDown(field(), { key: "Enter", shiftKey: true });
 
     expect(onreveal.mock.calls.map(([r]) => r)).toEqual([3, 9, 3, 40]);
-    expect(screen.getByText("3 of 3")).toBeInTheDocument();
+    await countSays("3 of 3");
   });
 
   it("says when nothing matches; Esc closes", async () => {
     const { onclose, onreveal } = setup([]);
     await fireEvent.input(field(), { target: { value: "zzz" } });
 
-    expect(await screen.findByText("no match")).toBeInTheDocument();
+    await countSays("no match");
     await fireEvent.keyDown(field(), { key: "Escape" });
     expect(onclose).toHaveBeenCalled();
     expect(onreveal).not.toHaveBeenCalled();

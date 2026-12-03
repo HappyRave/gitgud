@@ -3,6 +3,40 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Find bar that fits (2026-12-03)
+
+Brief (Max): "the findbox has a fixed width, which doesn't play well with resizing … the big empty spot
+reserved for the 'X of Y' doesn't look good … reactive … smooth transition … no jumping."
+Round: `docs/lab/findbar.html`.
+
+- **Decided:** V1, grow and shed (Max: "Build V1"): the field takes the header's leftover room up to
+  340 px with the count inside it, sized for "N of N" so stepping never moves it, the new number
+  rolling in. While find is open the header folds "· all branches" below 560 px, the Date | Ancestor
+  toggle below 470, the ↑ ↓ buttons below 390 (count becomes `1/3`, placeholder "Find commits"),
+  the "History" title below 320, each with R15's 24 px slack. Opening grows the find bar out of the
+  Find button. V2 (takes the header) and V3 (second row) not taken.
+- **Applied** (`FindBar.svelte` `compact`, `RepoView` `findFolds`). `foldX` now also sets
+  `flex-grow: 0`, so a growing piece can't fill free space before its width animates.
+- **Motion** (Max: "growing from my click towards the left"; "closing should mirror opening"): one
+  right-anchored control whose width eases from the button to the find bar's width, computed up front
+  from what the header keeps; the bar is laid out at that width from the first frame and the control
+  clips it. Opening cross-fades button → bar in the first 120 ms; closing plays it backwards in
+  time: the control and the header pieces coming back run `foldBack` (the fold curve reversed, CSS
+  `cubic-bezier(.8, 0, .8, .3)`), the bar kept until the cross-fade in the last 120 ms. Closing on
+  the opening's own ease-out read as "mostly vanish instantly, then a ghostly collapse".
+
+## Find hits in the history (2026-12-03)
+
+Brief (Max): "rework a bit the highlight, because it doesn't match too well with the rest of the UI";
+find also matches the message body and changed file names. Round: `docs/lab/findhits.html`.
+
+- **Decided:** B, mark the words and tick the row (Max: "Keep B"): only the matched letters are
+  marked, an amber tick at the row's left edge, the current match filled solid, a `file` chip on
+  rows that matched only through a changed file. C (fade the rest) and D (soft band) not taken.
+- **Decided:** merge commits match on their files too, against the first parent (Max: "I'm okay
+  with that").
+- **Applied** (`Graph.svelte`, `FindBar.svelte`, `Graph::find_in_files`).
+
 ## R14 · Small windows (2026-12-03)
 
 Brief (Max): the window's minimum "remain quite big. I want it to be resizable to the size I want."

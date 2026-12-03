@@ -43,6 +43,8 @@ pub struct Repo {
     pub(crate) oplog_only_lfs: Mutex<Option<(u64, std::collections::HashSet<String>)>>,
     /// Stacked branches with the [`Repo::refs_key`] they were found for.
     pub(crate) stacks: Mutex<Option<(u64, Vec<crate::stacks::BranchStack>)>>,
+    /// Each commit's changed paths, for find; see `Repo::changed_paths`.
+    pub(crate) changed_paths: Mutex<HashMap<gix::ObjectId, Arc<str>>>,
 }
 
 /// GUID -> asset path, from one tree's `.meta` files.
@@ -73,6 +75,7 @@ pub fn open(path: impl AsRef<Path>) -> Result<Repo, Error> {
         drafts: Mutex::new(HashMap::new()),
         oplog_only_lfs: Mutex::new(None),
         stacks: Mutex::new(None),
+        changed_paths: Mutex::new(HashMap::new()),
     })
 }
 

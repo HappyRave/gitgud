@@ -1358,6 +1358,8 @@ export interface Commands {
   repo_state: { args: { id: number }; result: RepoState };
   graph_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   graph_find: { args: { id: number; query: string }; result: number[] };
+  graph_find_files: { args: { id: number; query: string }; result: number[] };
+  graph_row_of: { args: { id: number; commit: string }; result: number | null };
   commit_detail: { args: { id: number; commit: string }; result: CommitDetail };
   commit_file_diff: { args: { id: number; commit: string; path: string; ignoreWhitespace?: boolean }; result: FileDiff };
   worktree_file_diff: { args: { id: number; path: string; side: Side; ignoreWhitespace?: boolean }; result: FileDiff };
@@ -1612,6 +1614,9 @@ export const repoState = (id: number) => call("repo_state", { id });
 export const graphRows = (id: number, start: number, count: number) => call("graph_rows", { id, start, count });
 /** Rows matching `query` (subject, author, hash prefix, ref name), in graph order. */
 export const graphFind = (id: number, query: string) => call("graph_find", { id, query });
+/** Rows whose commit changed a file with `query` in its path; slow the first time on a long history. */
+export const graphFindFiles = (id: number, query: string) => call("graph_find_files", { id, query });
+export const graphRowOf = (id: number, commit: string) => call("graph_row_of", { id, commit });
 export const commitDetail =(id: number, commit: string) => call("commit_detail", { id, commit });
 export const commitFileDiff = (id: number, commit: string, path: string, ignoreWhitespace?: boolean) =>
   call("commit_file_diff", ignoreWhitespace ? { id, commit, path, ignoreWhitespace: true } : { id, commit, path });

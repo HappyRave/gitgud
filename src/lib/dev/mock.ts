@@ -376,6 +376,11 @@ export function installMock(scenario: string) {
     graph_rows: ({ start, count }) => ROWS.slice(start, start + count),
     graph_find: ({ query }) =>
       ROWS.flatMap((r, i) => (!r.wip && `${r.subject} ${r.author}`.toLowerCase().includes(query.toLowerCase()) ? [i] : [])),
+    graph_find_files: ({ query }) => (query.trim().length > 2 && "engine.cs".includes(query.trim().toLowerCase()) ? [3, 5] : []),
+    graph_row_of: ({ commit }) => {
+      const i = ROWS.findIndex((r) => r.id === commit);
+      return i < 0 ? null : i;
+    },
     branches: () => ({
       local: [
         { name: merge ? "conflict/ours" : "master", current: true, upstream: "origin/master", ahead: 1, behind: 0 },

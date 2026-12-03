@@ -5,6 +5,7 @@ pub mod audio;
 pub mod blame;
 pub mod branches;
 pub mod caches;
+mod changed_paths;
 pub mod cli;
 pub mod clone;
 pub mod compare;

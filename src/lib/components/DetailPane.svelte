@@ -35,7 +35,10 @@
     onselectcommit,
     commitActions,
     onclose,
+    findQuery = null,
   }: {
+    /** The history's find query, for the commit view's file pick. */
+    findQuery?: string | null;
     detail: Detail | null;
     repoId: number;
     root: string;
@@ -111,5 +114,6 @@
     onhistory={(p) => fileView(p, "history", null)}
     onblame={(p, rev) => fileView(p, "blame", rev)}
     onclose={close}
+    {findQuery}
   />
 {/if}

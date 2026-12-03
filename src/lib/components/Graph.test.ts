@@ -187,7 +187,7 @@ describe("Graph", () => {
   it("reveal selects a far row, reports it once loaded, and marks find hits", async () => {
     const calls = serve(1000);
     const onselect = vi.fn();
-    const view = render(Graph, { repoId: 1, rowCount: 1000, onselect, hits: new Set([700]) });
+    const view = render(Graph, { repoId: 1, rowCount: 1000, onselect, hits: { query: "MIT 7", rows: new Map([[700, "text" as const]]), current: 700 } });
     await screen.findByText("commit 0");
 
     view.component.reveal(700);
@@ -195,7 +195,31 @@ describe("Graph", () => {
     await vi.waitFor(() => expect(onselect).toHaveBeenCalledWith(expect.objectContaining({ subject: "commit 700" })));
     expect(onselect).not.toHaveBeenCalledWith(null);
     expect(calls.some((c) => (c.args as { start: number }).start <= 700)).toBe(true);
-    expect((await screen.findByText("commit 700")).closest("li")).toHaveClass("hit", "selected");
+    const li = await screen.findByRole("option", { name: /commit 700/ });
+    expect(li).toHaveClass("hit", "current", "selected");
+    expect(li.querySelector("mark")).toHaveTextContent("mit 7");
+  });
+
+  it("marks find hits on the scrollbar only while there are some", async () => {
+    serve(3);
+    const view = render(Graph, { repoId: 1, rowCount: 3, hits: { query: "commit", rows: new Map([[1, "text" as const]]), current: 1 } });
+    await screen.findByRole("option", { name: /commit 1/ });
+    expect(view.container.querySelector("canvas.marks")).toBeInTheDocument();
+
+    await view.rerender({ hits: null });
+
+    expect(view.container.querySelector("canvas.marks")).toBeNull();
+  });
+
+  it("marks a file-only hit with a chip and leaves other rows alone", async () => {
+    serve(3);
+    render(Graph, { repoId: 1, rowCount: 3, hits: { query: "settings", rows: new Map([[1, "file" as const]]), current: null } });
+    const hit = await screen.findByRole("option", { name: /commit 1/ });
+    expect(hit).toHaveClass("hit");
+    expect(hit).not.toHaveClass("current");
+    expect(hit.querySelector(".filehit")).toHaveTextContent("file");
+    expect(hit.querySelector("mark")).toBeNull();
+    expect(screen.getByRole("option", { name: /commit 2/ })).not.toHaveClass("hit");
   });
 
   it("follows a selection set from outside", async () => {

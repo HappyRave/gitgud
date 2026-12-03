@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · Find hits in the history</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 92ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-now { background: var(--line); color: var(--muted); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; gap: 10px; align-items: center; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v { padding: 22px 0 6px; display: grid; gap: 8px; border-top: 1px solid var(--line); margin-top: 18px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v .note { color: var(--muted); font-size: 13.5px; max-width: 92ch; }
+
+/* -- A miniature of the History pane at real size. */
+.pane { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12.5px; }
+.ph { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--line);
+  font: 600 11px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ph .find { margin-left: auto; display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.ph input { width: 200px; height: 22px; padding: 0 6px; font: 12px var(--body); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+.ph .count { font: 11px var(--mono); }
+.row { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) 7.5rem 5rem 4.5rem; align-items: center; height: 24px; padding-right: 10px; white-space: nowrap; }
+.row:hover { background: var(--hover); }
+.lanes { position: relative; height: 100%; }
+.lanes i { position: absolute; top: 0; bottom: 0; width: 2px; }
+.lanes b { position: absolute; top: 7px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--panel); }
+.subject { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+.text { overflow: hidden; text-overflow: ellipsis; }
+.author, .date, .id { color: var(--muted); font-size: 11.5px; padding-left: 10px; overflow: hidden; }
+.id { font-family: var(--mono); }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+.chip svg { width: 9px; height: 9px; }
+.sel { background: var(--sel); }
+
+/* A: today's look, for reference. */
+.va .hit .text { background: color-mix(in srgb, var(--l4) 30%, transparent); border-radius: 2px; }
+
+/* B: mark only the words; a lane-coloured tick in the gutter. */
+.vb .hit::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; border-radius: 0 2px 2px 0; background: var(--l4); }
+.vb mark { background: color-mix(in srgb, var(--l4) 26%, transparent); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--l4) 45%, transparent); }
+.vb .cur mark { background: var(--l4); color: #1b2330; box-shadow: none; }
+.vb .cur::before { width: 4px; }
+.vb .hit .chip { border-color: color-mix(in srgb, var(--l4) 55%, transparent); color: var(--fg); }
+.vb .cur .chip { background: var(--l4); border-color: var(--l4); color: #1b2330; }
+
+/* C: the rest fades. */
+.vc .row:not(.hit) > :not(.lanes) { opacity: .38; }
+.vc mark { background: none; color: inherit; font-weight: 700; text-decoration: underline 2px color-mix(in srgb, var(--l0) 70%, transparent); text-underline-offset: 3px; }
+.vc .cur { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--l0) 60%, transparent); }
+
+/* D: a soft row band, like an editor's find. */
+.vd .hit { background: color-mix(in srgb, var(--l0) 8%, transparent); }
+.vd .cur { background: color-mix(in srgb, var(--l0) 18%, transparent); }
+.vd mark { background: none; color: var(--l0); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · history find</div>
+  <h1>Find hits in the history</h1>
+  <div class="brief">
+    <p><b>The ask</b> (Max, 2026-12-03): "rework a bit the highlight, because it doesn't match too well with the rest of the UI." Find now matches the whole message and the files a commit changed, so a row can match with nothing visible in it.</p>
+    <ul>
+      <li>Query <code>systemsta</code>: two commits name it in the subject, one only in a changed file (<code>SystemStaticSettings.cs</code>), shown with a <code>file</code> chip in B–D.</li>
+      <li>The selected row is the current match (<code>1 of 3</code>).</li>
+      <li>All variants use the app's own tokens; flip the theme to check both.</li>
+    </ul>
+  </div>
+  <div class="ctl">
+    Theme <button class="b on" data-theme="dark">Dark</button><button class="b" data-theme="light">Light</button>
+  </div>
+
+  <div class="v">
+    <div class="head"><h2>A · Today</h2><span class="tag t-now">current</span></div>
+    <p class="note">The whole subject sits in an amber box: on dark it turns olive and reads like a selection colour of its own.</p>
+    <div class="pane va" data-rows></div>
+  </div>
+
+  <div class="v">
+    <div class="head"><h2>B · Mark the words, tick the row</h2><span class="tag t-pick">Claude's pick</span></div>
+    <p class="note">Only the matched letters are marked; a short amber tick at the row's left edge finds hits while scrolling. The current match fills in solid. A file-only hit gets a <code>file</code> chip with the matched name in its tooltip. Nothing else in the row changes, so selection and lanes stay readable.</p>
+    <div class="pane vb" data-rows></div>
+  </div>
+
+  <div class="v">
+    <div class="head"><h2>C · The rest fades</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">Non-matching rows fade to a third; matched letters go bold and underlined. Strongest scan, but the history looks filtered and the lanes lose their context.</p>
+    <div class="pane vc" data-rows></div>
+  </div>
+
+  <div class="v">
+    <div class="head"><h2>D · Soft band</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">A faint blue band on every hit, stronger on the current one, matched letters in blue. Calm, but close to the selection's blue.</p>
+    <div class="pane vd" data-rows></div>
+  </div>
+</div>
+<script>
+const rows = [
+  { s: "Merge remote-tracking branch 'origin/Prod' into DevJo", a: "jpowell", d: "30 Jul 2025", id: "f474c7b", lanes: [0, 1, 2], node: 0 },
+  { s: "JP - Rework idle video + Change location of init setting towards SystemStaticSettings", a: "jpowell", d: "30 Jul 2025", id: "4d3be8f", lanes: [0, 1, 2], node: 0, hit: "text", cur: true },
+  { s: "Merge branch 'Prod' into Dev-JG", a: "jbgeron", d: "30 Jul 2025", id: "055450a", lanes: [0, 1, 2], node: 2 },
+  { s: "Fix boot order on cabinet builds", a: "jbgeron", d: "29 Jul 2025", id: "9a1e22c", lanes: [0, 2], node: 2, hit: "file" },
+  { s: "Tune attract loop timings", a: "mdemol", d: "29 Jul 2025", id: "c03d7f1", lanes: [0, 2], node: 0 },
+  { s: "Add SystemStaticSettings asset", a: "jpowell", d: "28 Jul 2025", id: "71bb0e4", lanes: [0], node: 0, hit: "text" },
+];
+const q = "systemsta";
+const fileIcon = '<svg viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2.5 1h4l2 2v7h-6z"/></svg>';
+function subject(r, mark) {
+  const i = r.s.toLowerCase().indexOf(q);
+  const t = i < 0 || !mark ? r.s : `${r.s.slice(0, i)}<mark>${r.s.slice(i, i + q.length)}</mark>${r.s.slice(i + q.length)}`;
+  const chip = mark && r.hit === "file" ? ` <span class="chip" title="Changed Assets/Scripts/SystemStaticSettings.cs">${fileIcon}file</span>` : "";
+  return `<span class="text">${t}</span>${chip}`;
+}
+for (const pane of document.querySelectorAll("[data-rows]")) {
+  const mark = !pane.classList.contains("va");
+  pane.innerHTML = `<div class="ph">History<span class="find"><input value="systemsta"><span class="count">1 of 3</span></span></div>` +
+    rows.map((r) => {
+      const lanes = r.lanes.map((l) => `<i style="left:${10 + l * 14}px;background:var(--l${l})"></i>`).join("") +
+        `<b style="left:${6 + r.node * 14}px;background:var(--l${r.node})"></b>`;
+      return `<div class="row${r.hit ? " hit" : ""}${r.cur ? " cur sel" : ""}"><span class="lanes">${lanes}</span><span class="subject">${subject(r, mark)}</span><span class="author">${r.a}</span><span class="date">${r.d}</span><span class="id">${r.id}</span></div>`;
+    }).join("");
+}
+const root = document.documentElement;
+root.classList.add("dark");
+for (const b of document.querySelectorAll("[data-theme]")) {
+  b.onclick = () => {
+    root.classList.toggle("dark", b.dataset.theme === "dark");
+    document.querySelectorAll("[data-theme]").forEach((x) => x.classList.toggle("on", x === b));
+  };
+}
+</script>
+</body>
+</html>

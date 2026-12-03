@@ -137,6 +137,64 @@ fn find_matches_subject_author_id_prefix_and_labels() {
 }
 
 #[test]
+fn find_matches_the_message_body() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a")
+        .commit_all("subject only\n\nMoved the init into SystemStaticSettings");
+    repo.write("a.txt", "b").commit_all("other");
+    let r = repo::open(repo.path()).unwrap();
+    let graph = Graph::build(&r, false, GraphOrder::Ancestor).unwrap();
+    assert_eq!(graph.find(&r, "systemsta").unwrap(), [1]);
+}
+
+#[test]
+fn find_in_files_matches_changed_paths_against_the_first_parent() {
+    let repo = TestRepo::init();
+    repo.write("Assets/SystemStaticSettings.cs", "1")
+        .commit_all("add settings");
+    repo.write("b.txt", "b").commit_all("unrelated");
+    repo.write("Assets/SystemStaticSettings.cs", "2")
+        .commit_all("tune");
+    repo.git(&["rm", "-q", "Assets/SystemStaticSettings.cs"]);
+    repo.commit_all("remove");
+    repo.write("dirty.txt", "x");
+    let r = repo::open(repo.path()).unwrap();
+    let graph = Graph::build(&r, true, GraphOrder::Ancestor).unwrap();
+    let all = graph.rows(&r, 0, graph.len()).unwrap();
+    let subjects = |hits: Vec<usize>| -> Vec<String> {
+        hits.into_iter().map(|i| all[i].subject.clone()).collect()
+    };
+
+    assert_eq!(
+        subjects(graph.find_in_files(&r, "systemsta").unwrap()),
+        ["remove", "tune", "add settings"],
+        "case-insensitive, deletions too, never the WIP row"
+    );
+    assert_eq!(
+        subjects(graph.find_in_files(&r, "assets/").unwrap()),
+        ["remove", "tune", "add settings"],
+        "a folder in the path"
+    );
+    assert_eq!(
+        subjects(graph.find_in_files(&r, "B.TXT").unwrap()),
+        ["unrelated"],
+        "the cached second search"
+    );
+    assert!(graph.find_in_files(&r, " ").unwrap().is_empty());
+}
+
+#[test]
+fn row_of_finds_a_commit_by_full_id_only() {
+    let repo = history();
+    let r = repo::open(repo.path()).unwrap();
+    let graph = Graph::build(&r, false, GraphOrder::Ancestor).unwrap();
+    let all = graph.rows(&r, 0, graph.len()).unwrap();
+    assert_eq!(graph.row_of(&all[2].id), Some(2));
+    assert_eq!(graph.row_of(&all[2].id[..8]), None);
+    assert_eq!(graph.row_of("not an id"), None);
+}
+
+#[test]
 fn windows_match_the_full_list() {
     let repo = history();
     let r = repo::open(repo.path()).unwrap();

@@ -98,7 +98,7 @@
     unityRemergeConflicts,
     worktreesList,
     writeCommitGraph,
-    graphFind,
+    graphRowOf,
     takeVersion,
     type ComparePoint,
     type OverlapFile,
@@ -114,7 +114,7 @@
   import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
   import DetailPane, { detailCommit, type Detail } from "$lib/components/DetailPane.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-  import FindBar from "$lib/components/FindBar.svelte";
+  import FindBar, { type FindHits } from "$lib/components/FindBar.svelte";
   import Graph from "$lib/components/Graph.svelte";
   import GraphOrderToggle from "$lib/components/GraphOrderToggle.svelte";
   import MergeBanner from "$lib/components/MergeBanner.svelte";
@@ -144,7 +144,7 @@
   import { foldsDiff, settleLayout, type BodyLayout } from "$lib/windowFit";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
-  import { FOLD_MS, foldEase, foldX, Hold, reducedMotion } from "$lib/motion";
+  import { FOLD_MS, foldBack, foldEase, foldX, Hold, reducedMotion } from "$lib/motion";
   import { fade, slide } from "svelte/transition";
   import { Conflicts } from "$lib/merge/conflicts.svelte";
   import type { FixId } from "$lib/errors";
@@ -208,9 +208,47 @@
   const slideMs = () => (reducedMotion() ? 0 : FOLD_MS);
 
   let centerW = $state(1000);
+  let finding = $state(false);
   const centerFolds = { ct: new Hold(440), order: new Hold(340) };
-  const ctOff = $derived(centerFolds.ct.at(centerW));
-  const orderOff = $derived(centerFolds.order.at(centerW));
+  // An open find bar wants the room: the header sheds earlier, then the find bar's arrows, then the title.
+  const findFolds = { ct: new Hold(560), order: new Hold(470), nav: new Hold(390), title: new Hold(320) };
+  const ctOff = $derived(finding ? findFolds.ct.at(centerW) : centerFolds.ct.at(centerW));
+  const orderOff = $derived(finding ? findFolds.order.at(centerW) : centerFolds.order.at(centerW));
+  const findCompact = $derived(finding && findFolds.nav.at(centerW));
+  const titleOff = $derived(finding && findFolds.title.at(centerW));
+  /** The History header's width, and its pieces' natural widths (measured inside their fold clips). */
+  let phW = $state(0);
+  const headW = $state({ title: 0, ct: 0, order: 0 });
+  const FIND_MAX = 440;
+  const HEAD_GAP = 8;
+  const HEAD_PAD = 20;
+  /** The open find bar's width once the header's folds settle: what is left after the pieces that stay. */
+  const findW = $derived.by(() => {
+    const kept = (off: boolean, w: number) => (off ? 0 : w + HEAD_GAP);
+    const left = kept(titleOff, headW.title) + kept(ctOff, headW.ct) + kept(orderOff, headW.order);
+    return Math.max(0, Math.min(FIND_MAX, phW - HEAD_PAD - left));
+  });
+  // A closing find bar keeps the width it had, so its content doesn't shift while it folds away.
+  let closingFindW = 0;
+  const findWShown = $derived(finding ? (closingFindW = findW) : closingFindW);
+  /** The control eases only while opening, closing or a header piece folds; in a live resize it follows the edge. */
+  let findEasing = $state(false);
+  /** Closing find plays the opening backwards: the control and the header pieces coming back run `foldBack`. */
+  let findBack = $state(false);
+  let wasFinding = false;
+  // Before the DOM update, so the transition is on when the width changes.
+  $effect.pre(() => {
+    void [titleOff, ctOff, orderOff];
+    findBack = wasFinding && !finding;
+    wasFinding = finding;
+    findEasing = true;
+    const timer = setTimeout(() => (findEasing = findBack = false), FOLD_MS + 40);
+    return () => clearTimeout(timer);
+  });
+  const headFold = () => ({ easing: findBack ? foldBack : foldEase });
+  const fadeMs = () => (reducedMotion() ? 0 : 120);
+  // Closing plays opening backwards: the field stays while the control narrows, then swaps for the button.
+  const lateFade = () => ({ duration: fadeMs(), delay: reducedMotion() ? 0 : FOLD_MS - fadeMs() });
 
   $effect(() => {
     if (layout === "full") {
@@ -587,9 +625,9 @@
     }
     const id = opened.id;
     try {
-      const rows = await graphFind(id, file.newestCommit);
-      if (session.current(id) && rows.length) {
-        graph?.reveal(rows[0]);
+      const row = await graphRowOf(id, file.newestCommit);
+      if (session.current(id) && row != null) {
+        graph?.reveal(row);
       }
     } catch (err) {
       session.error = String(err);
@@ -615,9 +653,8 @@
   });
 
   let graph = $state<ReturnType<typeof Graph> | null>(null);
-  let finding = $state(false);
   let findBar = $state<ReturnType<typeof FindBar> | null>(null);
-  let findHits = $state<ReadonlySet<number> | null>(null);
+  let findHits = $state<FindHits | null>(null);
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
 
   /** What a new state read does to this tab's selection and merge picks; the session still holds the old one. */
@@ -655,13 +692,13 @@
     if (!commitId) {
       return;
     }
-    graphFind(id, commitId).then(
-      (rows) => {
+    graphRowOf(id, commitId).then(
+      (row) => {
         if (selectedCommit !== commitId) {
           return;
         }
-        if (rows.length) {
-          selectedRow = rows[0];
+        if (row != null) {
+          selectedRow = row;
         } else {
           closeDetail();
         }
@@ -1048,6 +1085,19 @@
   function inspectCommit(commitId: string) {
     inspector = "working";
     detail = { kind: "commit", id: commitId };
+    if (!opened) {
+      return;
+    }
+    const id = opened.id;
+    // The graph scrolls to it and selects it too; a commit the graph doesn't show stays open unselected.
+    graphRowOf(id, commitId).then(
+      (row) => {
+        if (row != null && session.current(id) && selectedCommit === commitId) {
+          graph?.reveal(row);
+        }
+      },
+      (err) => console.error("find the picked commit:", err),
+    );
   }
 
   function openFileInspect(path: string, mode: "history" | "blame") {
@@ -1553,25 +1603,35 @@
         {/key}
       {:else}
         <section class="pane center" aria-label="History" data-pane="graph" bind:clientWidth={() => centerW, (w) => w > 0 && (centerW = w)}>
-          <div class="ph">
-            History
-            {#if !ctOff}<span class="ct" transition:foldX>· all branches</span>{/if}
-            {#if !orderOff}<span class="ordwrap" transition:foldX><GraphOrderToggle onerror={(message) => (session.error = message)} /></span>{/if}
-            {#if finding}
-              <FindBar
-                bind:this={findBar}
-                repoId={opened.id}
-                graphVersion={opened.graphVersion}
-                bind:hits={findHits}
-                onreveal={(row) => graph?.reveal(row)}
-                onclose={() => {
-                  finding = false;
-                  graph?.focus();
-                }}
-              />
-            {:else}
-              <button class="bare findbtn r" title="Find commits (Ctrl+F)" onclick={() => command("find")}><Icon name="search" /> Find {#if !ctOff}<span class="k" transition:foldX>Ctrl+F</span>{/if}</button>
-            {/if}
+          <div class="ph" bind:clientWidth={phW}>
+            {#if !titleOff}<span class="title" transition:foldX={headFold()}><span class="nat" bind:offsetWidth={headW.title}>History</span></span>{/if}
+            {#if !ctOff}<span class="ct" transition:foldX={headFold()}><span class="nat" bind:offsetWidth={headW.ct}>· all branches</span></span>{/if}
+            {#if !orderOff}<span class="ordwrap" transition:foldX={headFold()}
+                ><span class="nat" bind:offsetWidth={headW.order}><GraphOrderToggle onerror={(message) => (session.error = message)} /></span></span
+              >{/if}
+            <!-- One control anchored at the right: it widens leftward from the button to the find bar, which is laid out at its final width from the first frame. -->
+            <span class="findctl" class:open={finding} class:easing={findEasing} class:back={findBack} style:--find-w="{findWShown}px">
+              {#if finding}
+                <span class="findpane" in:fade={{ duration: fadeMs() }} out:fade={lateFade()}>
+                  <FindBar
+                    bind:this={findBar}
+                    repoId={opened.id}
+                    graphVersion={opened.graphVersion}
+                    compact={findCompact}
+                    bind:hits={findHits}
+                    onreveal={(row) => graph?.reveal(row)}
+                    onclose={() => {
+                      finding = false;
+                      graph?.focus();
+                    }}
+                  />
+                </span>
+              {:else}
+                <button class="bare findbtn" title="Find commits (Ctrl+F)" onclick={() => command("find")} in:fade={lateFade()} out:fade={{ duration: fadeMs() }}
+                  ><Icon name="search" /> Find {#if !ctOff}<span class="k" transition:foldX>Ctrl+F</span>{/if}</button
+                >
+              {/if}
+            </span>
           </div>
           {#if commitGraphPrompt === opened.id}
             <div class="cgraph" role="status">
@@ -1650,6 +1710,7 @@
               bind:detail
               repoId={opened.id}
               root={opened.root}
+              findQuery={finding ? (findHits?.query ?? null) : null}
               proposal={currentProposal}
               {busy}
               onstash={stashWrite}
@@ -1920,6 +1981,51 @@
   .ordwrap {
     display: inline-flex;
   }
+  .title,
+  .nat {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* The find control: its right edge stays put and its width eases, so it grows leftward from the button.
+     The header's folds close by the same amount at the same pace, so the row never overflows. */
+  .findctl {
+    position: relative;
+    align-self: stretch;
+    margin-left: auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    width: auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    overflow: hidden;
+    interpolate-size: allow-keywords;
+  }
+  .findctl.easing {
+    transition: width 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  /* foldBack: closing plays the opening's curve backwards. */
+  .findctl.easing.back {
+    transition-timing-function: cubic-bezier(0.8, 0, 0.8, 0.3);
+  }
+  .findctl.open {
+    width: var(--find-w);
+  }
+  /* Out of the flow, so the closed control's width is the button's alone and the transition starts there. */
+  .findpane {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--find-w);
+    display: flex;
+    align-items: center;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .findctl.easing {
+      transition: none;
+    }
+  }
   .findbtn .k {
     display: inline-block;
   }
@@ -1928,7 +2034,6 @@
   }
   .findbtn {
     all: unset;
-    margin-left: auto;
     text-transform: none;
     letter-spacing: 0;
     cursor: default;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cubicBezier, foldEase, held, Hold } from "./motion";
+import { cubicBezier, foldBack, foldEase, held, Hold } from "./motion";
 
 describe("cubicBezier", () => {
   it("runs from 0 to 1 and matches the linear curve", () => {
@@ -19,6 +19,14 @@ describe("cubicBezier", () => {
       expect(v).toBeLessThanOrEqual(1);
       expect(v).toBeGreaterThanOrEqual(last);
       last = v;
+    }
+  });
+
+  it("foldBack is foldEase played backwards, and matches its CSS curve", () => {
+    const css = cubicBezier(0.8, 0, 0.8, 0.3);
+    for (let t = 0; t <= 1; t += 0.05) {
+      expect(foldBack(t)).toBeCloseTo(1 - foldEase(1 - t), 9);
+      expect(foldBack(t)).toBeCloseTo(css(t), 3);
     }
   });
 });

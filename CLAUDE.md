@@ -27,7 +27,12 @@ inspector, P/R/E/S/F/D, Alt+↑↓ or drag, fixup!/squash! applied on open, onto
 dependent branches", per-step prediction with "Show the conflict" / "Keep the old base" / "Start
 anyway", dashed after rows over faded commits in the graph, Done panel; an Edit stop keeps the
 normal layout under the R1 banner) and the single-commit quick edits (R on the tip renames inline,
-R on an older commit opens the plan, F / D apply at once, all undoable); Ctrl+F find in the history (subject, author, hash prefix, ref name); the
+R on an older commit opens the plan, F / D apply at once, all undoable); Ctrl+F find in the history (whole message, author, hash prefix, ref name at once, then changed file paths
+against the first parent: `Graph::find_in_files`, paths cached per commit in `Repo::changed_paths`; a rebuilt
+graph re-searches without revealing; marks per `docs/lab/findhits.html` B, ticks on the scrollbar; `graph_row_of`
+finds a commit's row; the field grows into the header with the count inside and the header sheds pieces while find
+is open, `findFolds` in `RepoView`, per `docs/lab/findbar.html` V1; an open commit selects its first file matching
+the query); the
 working-copy keys of spec §5 plus Ctrl+2 / F6 / Ctrl+C / Ctrl+Shift+L / Ctrl+Shift+P / Ctrl+B; the ultrawide inspector
 split (≥ 2400 px); the strip's upstream / last-fetch line and, on its right, R8's app stats (CPU trace, RAM, cache popover with Clear). Styling follows the lab
 mocks (tokens in `src/app.css`, light and dark); the lane colours are the mock's, never given a

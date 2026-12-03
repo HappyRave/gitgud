@@ -140,6 +140,28 @@ async fn graph_find(
 }
 
 #[tauri::command]
+async fn graph_find_files<R: Runtime>(
+    app: AppHandle<R>,
+    id: u32,
+    query: String,
+) -> Result<Vec<usize>, Error> {
+    blocking(app, move |app| {
+        let open = app.state::<Session>().get(id)?;
+        open.graph.find_in_files(&open.repo, &query)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn graph_row_of(
+    session: State<'_, Session>,
+    id: u32,
+    commit: String,
+) -> Result<Option<usize>, Error> {
+    Ok(session.get(id)?.graph.row_of(&commit))
+}
+
+#[tauri::command]
 async fn commit_detail(
     session: State<'_, Session>,
     id: u32,
@@ -2306,6 +2328,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             repo_state,
             graph_rows,
             graph_find,
+            graph_find_files,
+            graph_row_of,
             commit_detail,
             commit_file_diff,
             worktree_file_diff,
@@ -3123,6 +3147,23 @@ mod tests {
                 .unwrap(),
             json!([0])
         );
+        let rows = ipc
+            .call("graph_rows", json!({ "id": id, "start": 0, "count": 3 }))
+            .unwrap();
+        assert_eq!(
+            ipc.call("graph_row_of", json!({ "id": id, "commit": rows[1]["id"] }))
+                .unwrap(),
+            json!(1)
+        );
+        assert_eq!(
+            ipc.call("graph_row_of", json!({ "id": id, "commit": "abc" }))
+                .unwrap(),
+            json!(null)
+        );
+        let files = ipc
+            .call("graph_find_files", json!({ "id": id, "query": "TXT" }))
+            .unwrap();
+        assert!(!files.as_array().unwrap().is_empty(), "{files}");
     }
 
     #[test]
