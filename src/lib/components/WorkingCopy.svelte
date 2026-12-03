@@ -407,7 +407,7 @@
       <button class="stashbtn" disabled={busy} onclick={onstash}>Stash…</button>
     {/if}
   </StatusLane>
-  <CommitBox bind:this={commitBox} {repoId} staged={stagedCount} {branch} {busy} {oncommit} {ondraft} />
+  <CommitBox bind:this={commitBox} {repoId} root={status.root} staged={stagedCount} {branch} {busy} {oncommit} {ondraft} />
 </div>
 
 <style>

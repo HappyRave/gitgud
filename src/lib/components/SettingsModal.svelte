@@ -5,6 +5,7 @@
   import AgentsSection from "./settings/AgentsSection.svelte";
   import AppearanceSection from "./settings/AppearanceSection.svelte";
   import CachesSection from "./settings/CachesSection.svelte";
+  import CommitSection from "./settings/CommitSection.svelte";
   import FetchSection from "./settings/FetchSection.svelte";
   import IdentitySection from "./settings/IdentitySection.svelte";
   import LaunchSection from "./settings/LaunchSection.svelte";
@@ -43,6 +44,7 @@
     { id: "sec-git", label: "Git" },
     { id: "sec-ssh", label: "SSH" },
     { id: "sec-appearance", label: "Appearance & Diff" },
+    { id: "sec-commit", label: "Commit messages" },
     { id: "sec-previews", label: "Previews" },
     { id: "sec-fetch", label: "Background fetch" },
     { id: "sec-radar", label: "Overlap radar" },
@@ -126,6 +128,9 @@
         </section>
         <section id="sec-appearance" class="sec kit">
           <AppearanceSection />
+        </section>
+        <section id="sec-commit" class="sec kit">
+          <CommitSection />
         </section>
         <section id="sec-previews" class="sec kit">
           <PreviewsSection />

@@ -24,6 +24,7 @@ const TERMINAL_KEY = "gitgud.tools.terminal";
 const EDITOR_KEY = "gitgud.tools.editor";
 const EDITOR_PROGRAM_KEY = "gitgud.tools.editorProgram";
 const GRAPH_ORDER_KEY = "gitgud.graph.order";
+const COMMIT_HISTORY_KEY = "gitgud.commit.historyScope";
 
 export type TerminalChoice = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
 export const TERMINALS: readonly TerminalChoice[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
@@ -35,6 +36,8 @@ export type UpdateEvery = "never" | "startup" | "6h" | "1h" | "15m";
 export const UPDATE_EVERIES: readonly UpdateEvery[] = ["never", "startup", "6h", "1h", "15m"];
 
 export const GRAPH_ORDERS: readonly GraphOrder[] = ["date", "ancestor"];
+export type CommitHistory = "global" | "repo";
+export const COMMIT_HISTORIES: readonly CommitHistory[] = ["global", "repo"];
 
 function readChoice<T extends string>(key: string, options: readonly T[], fallback: T): T {
   const v = readStorage(key);
@@ -207,7 +210,14 @@ export const prefs = $state({
   editorProgram: readStorage(EDITOR_PROGRAM_KEY) ?? "",
   /** Commit graph row order, for every repo (Max, 2026-12-01: date by default, switched from the graph). */
   graphOrder: readChoice(GRAPH_ORDER_KEY, GRAPH_ORDERS, "date"),
+  /** Which sent messages Up / Down recall in the commit box (Max, 2026-12-03: global by default, per repo as a setting). */
+  commitHistory: readChoice(COMMIT_HISTORY_KEY, COMMIT_HISTORIES, "global"),
 });
+
+export function setCommitHistory(scope: CommitHistory) {
+  prefs.commitHistory = scope;
+  writeStorage(COMMIT_HISTORY_KEY, scope);
+}
 
 export function setGraphOrderPref(order: GraphOrder) {
   prefs.graphOrder = order;

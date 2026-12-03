@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
   import { headCommitMessage, type CommitOptions } from "$lib/api";
+  import { draftOf, keepDraft, rememberSent, sentMessages } from "$lib/commitMessages";
+  import { prefs } from "$lib/prefs.svelte";
   import Icon from "./Icon.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
@@ -8,6 +11,7 @@
 
   let {
     repoId,
+    root,
     staged,
     branch = "",
     busy = false,
@@ -15,6 +19,8 @@
     ondraft,
   }: {
     repoId?: number;
+    /** The repo's folder, which keys its sent messages. */
+    root: string;
     /** Number of staged entries. */
     staged: number;
     /** Where the commit lands, for the hint line. */
@@ -26,7 +32,14 @@
     ondraft?: () => Promise<string | null>;
   } = $props();
 
-  let message = $state("");
+  let message = $state(untrack(() => draftOf(repoId)));
+  $effect(() => {
+    const typed = message;
+    untrack(() => keepDraft(repoId, typed));
+  });
+  // Up / Down walk the sent messages like a terminal; -1 is the message being typed (`typedDraft`).
+  let historyAt = -1;
+  let typedDraft = "";
   let amend = $state(false);
   let signoff = $state(false);
   let noVerify = $state(false);
@@ -99,7 +112,9 @@
       } else {
         await oncommit(message);
       }
+      rememberSent(message, root);
       message = "";
+      historyAt = -1;
       amend = false;
       signoff = false;
       noVerify = false;
@@ -132,7 +147,31 @@
     } else if (event.key === "Escape") {
       showOptions = false;
       box?.blur();
+    } else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+      recall(event, event.key === "ArrowUp" ? 1 : -1);
     }
+  }
+
+  /** Steps through sent messages once the caret can't move further up / down in the text. */
+  async function recall(event: KeyboardEvent, by: 1 | -1) {
+    if (box === null || box.selectionStart !== box.selectionEnd) {
+      return;
+    }
+    const caret = box.selectionStart;
+    const atEdge = by === 1 ? !message.slice(0, caret).includes("\n") : !message.slice(caret).includes("\n");
+    const sent = sentMessages(prefs.commitHistory === "repo" ? root : null);
+    const next = historyAt + by;
+    if (!atEdge || next < -1 || next >= sent.length) {
+      return;
+    }
+    event.preventDefault();
+    if (historyAt === -1) {
+      typedDraft = message;
+    }
+    historyAt = next;
+    message = next === -1 ? typedDraft : sent[next];
+    await tick();
+    box?.setSelectionRange(message.length, message.length);
   }
 </script>
 
@@ -165,6 +204,7 @@
     bind:this={box}
     bind:value={message}
     onkeydown={onKey}
+    oninput={() => (historyAt = -1)}
     onfocus={() => (typing = true)}
     onblur={() => (typing = false)}
     placeholder="Summary · what changed and why"

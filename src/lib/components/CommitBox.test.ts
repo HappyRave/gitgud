@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommitOptions } from "$lib/api";
+import { setCommitHistory } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import CommitBox from "./CommitBox.svelte";
 
@@ -9,12 +10,13 @@ const button = () => screen.getByRole("button", { name: /^(?:Commit(?: \d+ files
 
 function setup(props: {
   repoId?: number;
+  root?: string;
   staged: number;
   busy?: boolean;
   oncommit?: (m: string, options?: CommitOptions) => Promise<void>;
 }) {
   const oncommit = vi.fn(props.oncommit ?? (async () => {}));
-  render(CommitBox, { ...props, oncommit });
+  render(CommitBox, { root: "C:/a", ...props, oncommit });
   return oncommit;
 }
 
@@ -138,12 +140,122 @@ describe("CommitBox", () => {
 
   it("drafts a commit message via ondraft when staged files exist", async () => {
     const ondraft = vi.fn(async () => "Tune steering curve");
-    render(CommitBox, { staged: 2, oncommit: vi.fn(async () => {}), ondraft });
+    render(CommitBox, { root: "C:/a", staged: 2, oncommit: vi.fn(async () => {}), ondraft });
 
     const btn = screen.getByRole("button", { name: "Draft" });
     await fireEvent.click(btn);
 
     expect(ondraft).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(box()).toHaveValue("Tune steering curve"));
+  });
+
+  it("keeps the typed message per repo when the box is closed and reopened", async () => {
+    const first = render(CommitBox, { root: "C:/a", repoId: 31, staged: 1, oncommit: vi.fn(async () => {}) });
+    await fireEvent.input(box(), { target: { value: "half written" } });
+    first.unmount();
+
+    render(CommitBox, { root: "C:/a", repoId: 32, staged: 1, oncommit: vi.fn(async () => {}) });
+    expect(box()).toHaveValue("");
+    cleanup();
+
+    render(CommitBox, { root: "C:/a", repoId: 31, staged: 1, oncommit: vi.fn(async () => {}) });
+    expect(box()).toHaveValue("half written");
+  });
+
+  it("forgets the kept message once committed", async () => {
+    const first = render(CommitBox, { root: "C:/a", repoId: 33, staged: 1, oncommit: vi.fn(async () => {}) });
+    await fireEvent.input(box(), { target: { value: "done" } });
+    await fireEvent.click(button());
+    first.unmount();
+
+    render(CommitBox, { root: "C:/a", repoId: 33, staged: 1, oncommit: vi.fn(async () => {}) });
+    expect(box()).toHaveValue("");
+  });
+
+  describe("message history", () => {
+    beforeEach(() => localStorage.clear());
+
+    async function commit(message: string) {
+      await fireEvent.input(box(), { target: { value: message } });
+      await fireEvent.click(button());
+    }
+    const up = () => fireEvent.keyDown(box(), { key: "ArrowUp" });
+    const down = () => fireEvent.keyDown(box(), { key: "ArrowDown" });
+
+    it("walks sent messages newest first with Up and back to the typed text with Down", async () => {
+      setup({ staged: 1 });
+      await commit("first");
+      await commit("second");
+      await fireEvent.input(box(), { target: { value: "typing" } });
+
+      await up();
+      await vi.waitFor(() => expect(box()).toHaveValue("second"));
+      await up();
+      await vi.waitFor(() => expect(box()).toHaveValue("first"));
+      await up();
+      expect(box()).toHaveValue("first");
+      await down();
+      await vi.waitFor(() => expect(box()).toHaveValue("second"));
+      await down();
+      await vi.waitFor(() => expect(box()).toHaveValue("typing"));
+      await down();
+      expect(box()).toHaveValue("typing");
+    });
+
+    it("moves the caret inside a multi-line message before recalling", async () => {
+      setup({ staged: 1 });
+      await commit("older");
+      await fireEvent.input(box(), { target: { value: "line one\nline two" } });
+      const area = box() as HTMLTextAreaElement;
+      area.setSelectionRange(area.value.length, area.value.length);
+
+      await up();
+      expect(area).toHaveValue("line one\nline two");
+
+      area.setSelectionRange(2, 2);
+      await up();
+      await vi.waitFor(() => expect(area).toHaveValue("older"));
+    });
+
+    it("keeps each message once, last use first, and survives a new box", async () => {
+      setup({ staged: 1 });
+      await commit("a");
+      await commit("b");
+      await commit("a");
+      cleanup();
+
+      setup({ staged: 1 });
+      await up();
+      await vi.waitFor(() => expect(box()).toHaveValue("a"));
+      await up();
+      await vi.waitFor(() => expect(box()).toHaveValue("b"));
+      await up();
+      expect(box()).toHaveValue("b");
+    });
+
+    it("recalls every repo's messages, or only this repo's when set to per repo", async () => {
+      setup({ staged: 1, root: "C:/a" });
+      await commit("in a");
+      cleanup();
+      setup({ staged: 1, root: "C:/b" });
+      await commit("in b");
+
+      await up();
+      await vi.waitFor(() => expect(box()).toHaveValue("in b"));
+      await up();
+      await vi.waitFor(() => expect(box()).toHaveValue("in a"));
+      cleanup();
+
+      setCommitHistory("repo");
+      try {
+        setup({ staged: 1, root: "C:/b" });
+        await up();
+        await vi.waitFor(() => expect(box()).toHaveValue("in b"));
+        await up();
+        expect(box()).toHaveValue("in b");
+      } finally {
+        setCommitHistory("global");
+      }
+    });
   });
 });
