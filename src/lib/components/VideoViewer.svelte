@@ -274,8 +274,12 @@
         {/if}
       {/each}
       {#if both && mode === "swipe"}
-        <div class="swipe" style:left="{split * 100}%">
-          <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}><Icon name="swipe" /></button>
+        <div class="swipe-line" style:left="calc(8px + {split} * (100% - 16px))">
+          <button
+            type="button"
+            class="handle"
+            aria-label="Drag to swipe"
+            use:swipeDrag={{ host: () => players.after?.parentElement, set: (v) => (split = v) }}><Icon name="swipe" /></button>
         </div>
       {/if}
     </div>
@@ -363,6 +367,7 @@
   .stage.swipe,
   .stage.onion {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }
   .stage.swipe > .player,
   .stage.onion > .player {
@@ -408,14 +413,14 @@
   .stage.onion .lbl {
     display: none;
   }
-  .swipe {
+  .swipe-line {
     position: absolute;
     top: 8px;
     bottom: 8px;
     width: 0;
     z-index: 2;
   }
-  .swipe::before {
+  .swipe-line::before {
     content: "";
     position: absolute;
     inset: 0 auto 0 -1px;

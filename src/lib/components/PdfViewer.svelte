@@ -246,7 +246,7 @@
               {/if}
             {/each}
             {#if both && mode === "swipe"}
-              <div class="swipe" style:left="{split * 100}%">
+              <div class="swipe-line" style:left="{split * 100}%">
                 <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}><Icon name="swipe" /></button>
               </div>
             {/if}
@@ -384,14 +384,14 @@
     outline: 1px solid rgb(214 140 0 / 0.7);
     pointer-events: none;
   }
-  .swipe {
+  .swipe-line {
     position: absolute;
     top: 0;
     bottom: 0;
     width: 0;
     z-index: 2;
   }
-  .swipe::before {
+  .swipe-line::before {
     content: "";
     position: absolute;
     inset: 0 auto 0 -1px;
