@@ -278,20 +278,19 @@ async fn refresh_repo(session: State<'_, Session>, id: u32) -> Result<Opened, Er
     session.refresh(id)
 }
 
-/// Sets the row order of every graph; open repos get `repo-changed` so their
+/// Re-sorts every open graph in `order`; open repos get `repo-changed` so their
 /// views refresh into it.
 #[tauri::command]
-async fn set_graph_order<R: Runtime>(
-    app: AppHandle<R>,
-    session: State<'_, Session>,
-    order: GraphOrder,
-) -> Result<(), Error> {
-    for id in session.set_graph_order(order) {
-        if let Err(e) = app.emit(REPO_CHANGED, id) {
-            eprintln!("gitgud: cannot emit {REPO_CHANGED}: {e}");
+async fn set_graph_order<R: Runtime>(app: AppHandle<R>, order: GraphOrder) -> Result<(), Error> {
+    blocking(app, move |app| {
+        for id in app.state::<Session>().set_graph_order(order) {
+            if let Err(e) = app.emit(REPO_CHANGED, id) {
+                eprintln!("gitgud: cannot emit {REPO_CHANGED}: {e}");
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3197,6 +3196,7 @@ mod tests {
 
         ipc.call("set_graph_order", json!({ "order": "ancestor" }))
             .unwrap();
+        // Re-sorted by the command itself: the refresh finds the graph current.
         let refreshed = ipc.call("refresh_repo", json!({ "id": id })).unwrap();
         assert_eq!(refreshed["graphVersion"], 1);
         assert!(
@@ -4390,10 +4390,7 @@ mod tests {
         let pruned = ipc.call("op_log_prune", json!({ "id": id })).unwrap();
         assert_eq!(pruned["entryCount"], 0);
 
-        assert_eq!(
-            ipc.call("has_commit_graph", json!({ "id": id })).unwrap(),
-            false
-        );
+        // Opening writes one in the background; the command rewrites it whole either way.
         ipc.call("write_commit_graph", json!({ "id": id })).unwrap();
         assert_eq!(
             ipc.call("has_commit_graph", json!({ "id": id })).unwrap(),

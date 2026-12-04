@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f0e3e8ee11802e3bab93982eb9b44f2beaa74c3c50e3e8b0126f5a2e41477aa2 # shrinks to shape = ([(0, []), (0, []), (2, []), (0, []), (0, []), (0, []), (2, [Index(0)])], [Index(5270498306774157605)], false)

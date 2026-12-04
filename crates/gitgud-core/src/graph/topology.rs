@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 
 use gix::ObjectId;
 use gix::traverse::commit::topo;
@@ -55,6 +56,112 @@ pub struct Topology {
     proposals: HashMap<u32, String>,
     /// Ordered proposal commit OIDs at walk time, so `is_current` spots proposal changes.
     proposal_refs: Vec<ObjectId>,
+    /// What the walk read, so [`Topology::reorder`] sorts again without walking.
+    history: Arc<History>,
+}
+
+/// Every commit the walk reached, by index, in no particular order.
+#[derive(Default)]
+struct History {
+    ids: Vec<ObjectId>,
+    parent_start: Vec<u32>,
+    /// Parent indices, first parent first; parents cut off by a shallow clone left out.
+    parents: Vec<u32>,
+    /// Committer time, seconds.
+    times: Vec<i64>,
+    /// The refs' commits, deduplicated, in the order the refs were read.
+    tips: Vec<u32>,
+    labels: HashMap<u32, Vec<RefLabel>>,
+    /// Stash and proposal rows: proposals first, then stashes, each above its base commit
+    /// (on top without one).
+    extras: Vec<(ObjectId, Option<u32>, ExtraRow)>,
+    /// The commit the working-copy row sits on.
+    wip_parent: Option<u32>,
+}
+
+#[derive(Clone)]
+enum ExtraRow {
+    Stash(usize),
+    Proposal(String),
+}
+
+impl History {
+    fn parents(&self, i: u32) -> &[u32] {
+        &self.parents
+            [self.parent_start[i as usize] as usize..self.parent_start[i as usize + 1] as usize]
+    }
+
+    /// The commits in `order`, every child before its parents: gix's topo walk (and so `git
+    /// log`) run over the walked commits. A commit is queued once all its children are out;
+    /// Ancestor pops the queue as a stack, Date by newest commit time.
+    fn sorted(&self, order: GraphOrder) -> Vec<u32> {
+        let n = self.ids.len();
+        // One more than the children still to come, as gix counts.
+        let mut indegree = vec![1u32; n];
+        for &p in &self.parents {
+            indegree[p as usize] += 1;
+        }
+        let mut out = Vec::with_capacity(n);
+        let expand = |c: u32, indegree: &mut [u32], push: &mut dyn FnMut(u32)| {
+            for &p in self.parents(c) {
+                indegree[p as usize] -= 1;
+                if indegree[p as usize] == 1 {
+                    push(p);
+                }
+            }
+        };
+        let starts = self
+            .tips
+            .iter()
+            .copied()
+            .filter(|&t| indegree[t as usize] == 1);
+        match order {
+            GraphOrder::Ancestor => {
+                let mut stack: Vec<u32> = starts.collect();
+                stack.sort_by_key(|&t| self.times[t as usize]);
+                while let Some(c) = stack.pop() {
+                    out.push(c);
+                    expand(c, &mut indegree, &mut |p| stack.push(p));
+                }
+            }
+            GraphOrder::Date => {
+                let mut heap: BinaryHeap<ByTime> = BinaryHeap::with_capacity(self.tips.len());
+                for t in starts {
+                    heap.push(ByTime(self.times[t as usize], t));
+                }
+                while let Some(ByTime(_, c)) = heap.pop() {
+                    out.push(c);
+                    expand(c, &mut indegree, &mut |p| {
+                        heap.push(ByTime(self.times[p as usize], p))
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A commit keyed by time alone, like gix's priority queue, so ties pop as they do there.
+struct ByTime(i64, u32);
+
+impl PartialEq for ByTime {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for ByTime {}
+
+impl PartialOrd for ByTime {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for ByTime {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.cmp(&other.0)
+    }
 }
 
 /// A commit a history plan would create, drawn as a dashed "after" row.
@@ -110,177 +217,213 @@ impl Topology {
         let stash_list = repo.stashes()?;
         let active_proposals = crate::proposals::active_proposal_refs(repo.root())?;
         let repo = repo.gix();
-        let (tips, mut labels_by_id) = tips(&repo)?;
+        let (tips, labels_by_id) = tips(&repo)?;
         let wip_parent = if wip {
             repo.head_id().ok().map(gix::Id::detach)
         } else {
             None
         };
+        let refs = snapshot(&labels_by_id);
 
-        let walk = topo::Builder::from_iters(&repo.objects, tips, None::<Vec<ObjectId>>)
-            .sorting(match order {
-                GraphOrder::Ancestor => topo::Sorting::TopoOrder,
-                GraphOrder::Date => topo::Sorting::DateOrder,
-            })
-            .with_commit_graph(repo.commit_graph_if_enabled().map_err(read_err)?)
-            .build()
-            .map_err(read_err)?;
-
-        let mut commits = Vec::new();
+        // Any order serves: `History::sorted` puts the commits in `order` afterwards.
+        let walk =
+            topo::Builder::from_iters(&repo.objects, tips.iter().copied(), None::<Vec<ObjectId>>)
+                .sorting(topo::Sorting::TopoOrder)
+                .with_commit_graph(repo.commit_graph_if_enabled().map_err(read_err)?)
+                .build()
+                .map_err(read_err)?;
+        let mut walked = Vec::new();
         for info in walk {
             let info = info.map_err(read_err)?;
-            commits.push((info.id, info.parent_ids));
+            walked.push((info.id, info.parent_ids, info.commit_time.unwrap_or(0)));
         }
 
-        enum ExtraRow {
-            Stash(usize),
-            Proposal(String),
+        let index_of: HashMap<ObjectId, u32> = walked
+            .iter()
+            .enumerate()
+            .map(|(i, (id, _, _))| (*id, to_u32(i)))
+            .collect();
+        let mut history = History {
+            ids: Vec::with_capacity(walked.len()),
+            parent_start: Vec::with_capacity(walked.len() + 1),
+            parents: Vec::with_capacity(walked.len() + walked.len() / 8),
+            times: Vec::with_capacity(walked.len()),
+            ..History::default()
+        };
+        for (id, parent_ids, time) in walked {
+            history.parent_start.push(to_u32(history.parents.len()));
+            // A parent missing from the walk is cut off by a shallow clone.
+            history
+                .parents
+                .extend(parent_ids.iter().filter_map(|p| index_of.get(p).copied()));
+            history.ids.push(id);
+            history.times.push(time);
         }
+        history.parent_start.push(to_u32(history.parents.len()));
+        let mut seen = HashSet::new();
+        history.tips = tips
+            .iter()
+            .filter(|t| seen.insert(**t))
+            .filter_map(|t| index_of.get(t).copied())
+            .collect();
+        history.labels = labels_by_id
+            .into_iter()
+            .filter_map(|(id, mut labels)| {
+                labels.sort_by_key(label_order);
+                index_of.get(&id).map(|&i| (i, labels))
+            })
+            .collect();
+        history.wip_parent = wip_parent.and_then(|h| index_of.get(&h).copied());
 
         let mut stash_refs = Vec::with_capacity(stash_list.len());
         let mut proposal_refs = Vec::with_capacity(active_proposals.len());
-        let expanded: Vec<(ObjectId, Vec<ObjectId>, Option<ExtraRow>)> = if stash_list.is_empty()
-            && active_proposals.is_empty()
-        {
-            commits
-                .into_iter()
-                .map(|(id, ps)| (id, ps.into_vec(), None))
-                .collect()
-        } else {
-            let index_of: HashMap<ObjectId, usize> = commits
-                .iter()
-                .enumerate()
-                .map(|(i, (id, _))| (*id, i))
-                .collect();
-            let mut before: HashMap<usize, Vec<(ObjectId, Vec<ObjectId>, ExtraRow)>> =
-                HashMap::new();
-            let mut at_top = Vec::new();
-            for (pid, commit_oid, base_oid) in active_proposals {
-                proposal_refs.push(commit_oid);
-                let parents: Vec<ObjectId> = if index_of.contains_key(&base_oid) {
-                    vec![base_oid]
-                } else {
-                    Vec::new()
-                };
-                if let Some(&pos) = parents.first().and_then(|p| index_of.get(p)) {
-                    before.entry(pos).or_default().push((
-                        commit_oid,
-                        parents,
-                        ExtraRow::Proposal(pid),
-                    ));
-                } else {
-                    at_top.push((commit_oid, parents, ExtraRow::Proposal(pid)));
-                }
-            }
-            for s in stash_list {
-                let Ok(oid) = ObjectId::from_hex(s.id.as_bytes()) else {
-                    continue;
-                };
-                stash_refs.push(oid);
-                let parents: Vec<ObjectId> = ObjectId::from_hex(s.parent_id.as_bytes())
-                    .ok()
-                    .filter(|p| index_of.contains_key(p))
-                    .into_iter()
-                    .collect();
-                if let Some(&pos) = parents.first().and_then(|p| index_of.get(p)) {
-                    before
-                        .entry(pos)
-                        .or_default()
-                        .push((oid, parents, ExtraRow::Stash(s.index)));
-                } else {
-                    at_top.push((oid, parents, ExtraRow::Stash(s.index)));
-                }
-            }
-            let mut out =
-                Vec::with_capacity(commits.len() + stash_refs.len() + proposal_refs.len());
-            for (oid, ps, kind) in at_top {
-                out.push((oid, ps, Some(kind)));
-            }
-            for (i, (id, ps)) in commits.into_iter().enumerate() {
-                if let Some(list) = before.remove(&i) {
-                    for (oid, sp, kind) in list {
-                        out.push((oid, sp, Some(kind)));
-                    }
-                }
-                out.push((id, ps.into_vec(), None));
-            }
-            out
-        };
+        for (pid, commit_oid, base_oid) in active_proposals {
+            proposal_refs.push(commit_oid);
+            let base = index_of.get(&base_oid).copied();
+            history
+                .extras
+                .push((commit_oid, base, ExtraRow::Proposal(pid)));
+        }
+        for s in stash_list {
+            let Ok(oid) = ObjectId::from_hex(s.id.as_bytes()) else {
+                continue;
+            };
+            stash_refs.push(oid);
+            let base = ObjectId::from_hex(s.parent_id.as_bytes())
+                .ok()
+                .and_then(|p| index_of.get(&p).copied());
+            history.extras.push((oid, base, ExtraRow::Stash(s.index)));
+        }
 
-        let offset = usize::from(wip_parent.is_some());
-        let row_of: HashMap<ObjectId, u32> = expanded
-            .iter()
-            .enumerate()
-            .filter_map(|(row, (id, _, extra))| {
-                extra.is_none().then_some((*id, to_u32(row + offset)))
-            })
-            .collect();
+        let mut topology = Self::assemble(Arc::new(history), order, repo.object_hash());
+        topology.asked_wip = wip;
+        topology.refs = refs;
+        topology.stash_refs = stash_refs;
+        topology.proposal_refs = proposal_refs;
+        Ok(topology)
+    }
 
-        let rows = expanded.len() + offset;
+    /// The same history in `order`, without walking it again. Drops a history plan's ghosts.
+    pub fn reorder(&self, order: GraphOrder) -> Self {
+        let hash = self.ids.first().map_or(gix::hash::Kind::Sha1, |i| i.kind());
+        let mut topology = Self::assemble(self.history.clone(), order, hash);
+        topology.asked_wip = self.asked_wip;
+        topology.refs = self.refs.clone();
+        topology.stash_refs = self.stash_refs.clone();
+        topology.proposal_refs = self.proposal_refs.clone();
+        topology
+    }
+
+    /// Rows from `history` in `order`: the working-copy row on top, stash and proposal rows
+    /// directly above their base commit.
+    fn assemble(history: Arc<History>, order: GraphOrder, hash: gix::hash::Kind) -> Self {
+        let sorted = history.sorted(order);
+        let mut position = vec![0u32; history.ids.len()];
+        for (pos, &i) in sorted.iter().enumerate() {
+            position[i as usize] = to_u32(pos);
+        }
+        let mut before: HashMap<u32, Vec<usize>> = HashMap::new();
+        let mut at_top = Vec::new();
+        for (e, (_, base, _)) in history.extras.iter().enumerate() {
+            match base {
+                Some(b) => before.entry(position[*b as usize]).or_default().push(e),
+                None => at_top.push(e),
+            }
+        }
+        // Each row as a commit index or an extra's index.
+        enum Slot {
+            Commit(u32),
+            Extra(usize),
+        }
+        let mut slots = Vec::with_capacity(sorted.len() + history.extras.len());
+        slots.extend(at_top.into_iter().map(Slot::Extra));
+        for (pos, &i) in sorted.iter().enumerate() {
+            if let Some(list) = before.remove(&to_u32(pos)) {
+                slots.extend(list.into_iter().map(Slot::Extra));
+            }
+            slots.push(Slot::Commit(i));
+        }
+
+        let offset = usize::from(history.wip_parent.is_some());
+        let mut row_of = vec![0u32; history.ids.len()];
+        for (row, slot) in slots.iter().enumerate() {
+            if let Slot::Commit(i) = slot {
+                row_of[*i as usize] = to_u32(row + offset);
+            }
+        }
+
+        let rows = slots.len() + offset;
         let mut topology = Self {
             ids: Vec::with_capacity(rows),
             parent_start: Vec::with_capacity(rows + 1),
-            parents: Vec::with_capacity(rows + rows / 8),
-            labels: HashMap::new(),
-            wip: wip_parent.is_some(),
-            asked_wip: wip,
+            parents: Vec::with_capacity(history.parents.len() + rows - history.ids.len() + 1),
+            labels: HashMap::with_capacity(history.labels.len() + history.extras.len()),
+            wip: history.wip_parent.is_some(),
+            asked_wip: false,
             order,
-            refs: snapshot(&labels_by_id),
+            refs: Vec::new(),
             strokes: HashMap::new(),
             ghosts: HashMap::new(),
             stashes: HashMap::new(),
-            stash_refs,
+            stash_refs: Vec::new(),
             proposals: HashMap::new(),
-            proposal_refs,
+            proposal_refs: Vec::new(),
+            history: history.clone(),
         };
-        if let Some(head) = wip_parent {
+        if let Some(head) = history.wip_parent {
             topology.parent_start.push(0);
-            topology.parents.push(row_of[&head]);
-            topology.ids.push(ObjectId::null(repo.object_hash()));
+            topology.parents.push(row_of[head as usize]);
+            topology.ids.push(ObjectId::null(hash));
         }
-        for (i, (id, parent_ids, extra)) in expanded.into_iter().enumerate() {
-            let row = i + offset;
+        for (i, slot) in slots.into_iter().enumerate() {
+            let row = to_u32(i + offset);
             topology.parent_start.push(to_u32(topology.parents.len()));
-            // A parent missing from the walk is cut off by a shallow clone.
-            topology
-                .parents
-                .extend(parent_ids.iter().filter_map(|p| row_of.get(p).copied()));
-            match extra {
-                Some(ExtraRow::Stash(idx)) => {
-                    let r = to_u32(row);
-                    topology.stashes.insert(r, idx);
-                    topology.strokes.insert(r, Stroke::Dashed);
-                    topology.labels.insert(
-                        r,
-                        vec![RefLabel::Stash {
-                            name: format!("stash@{{{idx}}}"),
-                        }],
-                    );
-                }
-                Some(ExtraRow::Proposal(pid)) => {
-                    let r = to_u32(row);
-                    let short = pid.chars().take(12).collect::<String>();
-                    topology.proposals.insert(r, pid);
-                    topology.strokes.insert(r, Stroke::Dashed);
+            match slot {
+                Slot::Commit(c) => {
                     topology
-                        .labels
-                        .insert(r, vec![RefLabel::Proposal { name: short }]);
-                }
-                None => {
-                    if let Some(mut labels) = labels_by_id.remove(&id) {
-                        labels.sort_by_key(label_order);
-                        topology.labels.insert(to_u32(row), labels);
+                        .parents
+                        .extend(history.parents(c).iter().map(|&p| row_of[p as usize]));
+                    if let Some(labels) = history.labels.get(&c) {
+                        topology.labels.insert(row, labels.clone());
                     }
+                    topology.ids.push(history.ids[c as usize]);
+                }
+                Slot::Extra(e) => {
+                    let (oid, base, kind) = &history.extras[e];
+                    topology.parents.extend(base.map(|b| row_of[b as usize]));
+                    topology.strokes.insert(row, Stroke::Dashed);
+                    match kind {
+                        ExtraRow::Stash(idx) => {
+                            topology.stashes.insert(row, *idx);
+                            topology.labels.insert(
+                                row,
+                                vec![RefLabel::Stash {
+                                    name: format!("stash@{{{idx}}}"),
+                                }],
+                            );
+                        }
+                        ExtraRow::Proposal(pid) => {
+                            let short = pid.chars().take(12).collect::<String>();
+                            topology.proposals.insert(row, pid.clone());
+                            topology
+                                .labels
+                                .insert(row, vec![RefLabel::Proposal { name: short }]);
+                        }
+                    }
+                    topology.ids.push(*oid);
                 }
             }
-            topology.ids.push(id);
         }
         topology.parent_start.push(to_u32(topology.parents.len()));
-        Ok(topology)
+        topology
     }
 
     pub fn len(&self) -> usize {
         self.ids.len()
+    }
+
+    pub fn order(&self) -> GraphOrder {
+        self.order
     }
 
     pub fn is_empty(&self) -> bool {
@@ -403,6 +546,7 @@ impl Topology {
             stash_refs: self.stash_refs.clone(),
             proposals,
             proposal_refs: self.proposal_refs.clone(),
+            history: self.history.clone(),
         };
         let null = ObjectId::null(self.ids.first().map_or(gix::hash::Kind::Sha1, |i| i.kind()));
         let push_old = |t: &mut Self, row: usize| {
@@ -454,6 +598,7 @@ impl Topology {
             stash_refs: Vec::new(),
             proposals: HashMap::new(),
             proposal_refs: Vec::new(),
+            history: Arc::default(),
         };
         for (row, ps) in parents.iter().enumerate() {
             assert!(
@@ -550,4 +695,119 @@ fn tips(repo: &gix::Repository) -> Result<Tips, Error> {
         labels.entry(commit.id).or_default().push(label);
     }
     Ok((tips, labels))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    use proptest::prelude::*;
+    use proptest::sample::Index;
+
+    use super::*;
+    use crate::testing::TestRepo;
+
+    /// A random history: per commit its time (often tied) and parents among earlier
+    /// commits, none making a root; then the commits branches point at.
+    type Shape = (Vec<(u8, Vec<Index>)>, Vec<Index>, bool);
+
+    fn shape() -> impl Strategy<Value = Shape> {
+        (
+            prop::collection::vec((0u8..4, prop::collection::vec(any::<Index>(), 0..4)), 1..30),
+            prop::collection::vec(any::<Index>(), 1..4),
+            any::<bool>(),
+        )
+    }
+
+    fn build((commits, tips, commit_graph): &Shape) -> TestRepo {
+        let repo = TestRepo::init();
+        let mut stream = String::new();
+        for (i, (time, parents)) in commits.iter().enumerate() {
+            let mut ps: Vec<usize> = if i == 0 {
+                Vec::new()
+            } else {
+                parents.iter().map(|p| p.index(i)).collect()
+            };
+            ps.dedup();
+            let mut seen = HashSet::new();
+            ps.retain(|p| seen.insert(*p));
+            stream += &format!(
+                "reset refs/heads/tmp\ncommit refs/heads/tmp\nmark :{}\ncommitter t <t@t.invalid> {} +0000\ndata 1\nx\n",
+                i + 1,
+                1_700_000_000 + i64::from(*time)
+            );
+            for (k, p) in ps.iter().enumerate() {
+                stream += &format!("{} :{}\n", if k == 0 { "from" } else { "merge" }, p + 1);
+            }
+            stream += "\n";
+        }
+        for (k, tip) in tips.iter().enumerate() {
+            let name = if k == 0 {
+                "main".to_owned()
+            } else {
+                format!("b{k}")
+            };
+            stream += &format!(
+                "reset refs/heads/{name}\nfrom :{}\n\n",
+                tip.index(commits.len()) + 1
+            );
+        }
+        let mut child = Command::new("git")
+            .args(["fast-import", "--quiet"])
+            .current_dir(repo.path())
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stream.as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        if *commit_graph {
+            repo.git(&["commit-graph", "write", "--reachable"]);
+        }
+        repo
+    }
+
+    /// The order gix's own topo walk gives, as the graph used to be built.
+    fn gix_order(repo: &Repo, order: GraphOrder) -> Vec<ObjectId> {
+        let repo = repo.gix();
+        let (tips, _) = tips(&repo).unwrap();
+        topo::Builder::from_iters(&repo.objects, tips, None::<Vec<ObjectId>>)
+            .sorting(match order {
+                GraphOrder::Ancestor => topo::Sorting::TopoOrder,
+                GraphOrder::Date => topo::Sorting::DateOrder,
+            })
+            .with_commit_graph(repo.commit_graph_if_enabled().unwrap())
+            .build()
+            .unwrap()
+            .map(|info| info.unwrap().id)
+            .collect()
+    }
+
+    fn rows(t: &Topology) -> Vec<(ObjectId, Vec<u32>, Vec<RefLabel>)> {
+        (0..t.len())
+            .map(|r| (t.id(r), t.parents(r).to_vec(), t.labels(r).to_vec()))
+            .collect()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn sorts_like_gix_and_reorders_like_a_fresh_walk(shape in shape()) {
+            let test_repo = build(&shape);
+            let repo = crate::repo::open(test_repo.path()).unwrap();
+            for (order, other) in [(GraphOrder::Date, GraphOrder::Ancestor), (GraphOrder::Ancestor, GraphOrder::Date)] {
+                let walked = Topology::walk(&repo, false, order).unwrap();
+                prop_assert_eq!(&walked.ids, &gix_order(&repo, order));
+                let reordered = walked.reorder(other);
+                prop_assert_eq!(reordered.order(), other);
+                prop_assert_eq!(rows(&reordered), rows(&Topology::walk(&repo, false, other).unwrap()));
+            }
+        }
+    }
 }

@@ -43,7 +43,10 @@ export class RepoSession {
   fetching = $state<{ op: TaskOp; progress: Progress | null } | null>(null);
   /** What the queue is doing, for the status strip. */
   working = $state("Working…");
+  /** What the strip shows a bar for until the graph is rebuilt, set by `awaitRebuild`. */
+  rebuilding = $state<string | null>(null);
   #pending = $state(0);
+  #rebuildFrom = 0;
   readonly busy = $derived(this.#pending > 0);
   readonly id = $derived(this.opened?.id ?? null);
 
@@ -76,7 +79,19 @@ export class RepoSession {
     this.lastAction = state.undo;
     this.nextRedo = state.redo;
     this.revision++;
+    if (next.graphVersion > this.#rebuildFrom) {
+      this.rebuilding = null;
+    }
     this.#hooks.after?.(next, state);
+  }
+
+  /** The backend rebuilds the graph (a new order): the strip shows `label` until a rebuilt graph is shown. */
+  awaitRebuild(label: string) {
+    if (!this.opened) {
+      return;
+    }
+    this.#rebuildFrom = this.opened.graphVersion;
+    this.rebuilding = label;
   }
 
   /** Runs `job` after every job queued before it. */
@@ -178,6 +193,7 @@ export class RepoSession {
       } while (this.#refreshAgain);
     } catch (err) {
       this.error = String(err);
+      this.rebuilding = null;
     } finally {
       this.#refreshing = false;
     }

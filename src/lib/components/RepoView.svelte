@@ -78,7 +78,6 @@
     createTag,
     deleteRemoteTag,
     deleteTag,
-    hasCommitGraph,
     opLogPrune,
     opLogStats,
     outsideReflog,
@@ -369,8 +368,6 @@
   let worktreeList = $state.raw<WorktreeInfo[]>([]);
   const linkedWorktrees = $derived(worktreeList.filter((w) => !w.isMain));
   let staleOriginIds = $state.raw<ReadonlySet<string>>(new Set());
-  let commitGraphPrompt = $state<number | null>(null);
-  let checkedCommitGraphRepo: number | null = null;
   const activeProposals = $derived(
     proposalList.filter((p) => p.status === "pending" || p.status === "changesRequested"),
   );
@@ -495,23 +492,6 @@
       })
       .catch((err) => console.error("lfs locks:", err));
   }
-
-  $effect(() => {
-    if (!opened || checkedCommitGraphRepo === opened.id) {
-      return;
-    }
-    const id = opened.id;
-    if (opened.rows >= 500) {
-      checkedCommitGraphRepo = id;
-      hasCommitGraph(id)
-        .then((built) => {
-          if (session.current(id) && !built) {
-            commitGraphPrompt = id;
-          }
-        })
-        .catch(() => {});
-    }
-  });
 
   $effect(() => {
     const id = repoId;
@@ -1360,6 +1340,15 @@
     edits.done = null;
   }
 
+  // The backend rebuilds the graph in a new order, which can take seconds on a big history.
+  let shownOrder = prefs.graphOrder;
+  $effect(() => {
+    if (prefs.graphOrder !== shownOrder) {
+      shownOrder = prefs.graphOrder;
+      session.awaitRebuild(prefs.graphOrder === "ancestor" ? "Ordering history by ancestry…" : "Ordering history by date…");
+    }
+  });
+
   listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
   listenWhileMounted(onFetchProgress((id, progress) => session.progress(id, null, progress)));
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
@@ -1633,22 +1622,6 @@
               {/if}
             </span>
           </div>
-          {#if commitGraphPrompt === opened.id}
-            <div class="cgraph" role="status">
-              <span>Large history ({opened.rows} rows) — build a git commit-graph cache for faster loads?</span>
-              <span class="sp"></span>
-              <button
-                type="button"
-                class="pri"
-                disabled={busy}
-                onclick={async () => {
-                  await optimizeCommitGraph();
-                  commitGraphPrompt = null;
-                }}>Build cache</button
-              >
-              <button type="button" onclick={() => (commitGraphPrompt = null)}>Dismiss</button>
-            </div>
-          {/if}
           {#key `${opened.id}:${opened.graphVersion}`}
             {@const id = opened.id}
             <Graph
@@ -1823,8 +1796,8 @@
     {repoId}
     root={opened?.root ?? null}
     {fetching}
-    {busy}
-    working={session.working}
+    busy={busy || !!session.rebuilding}
+    working={session.rebuilding ?? session.working}
     notice={session.notice}
     {upstreamLine}
     radar={watch.radar}
@@ -2046,15 +2019,6 @@
   }
   .center > :global(.graph) {
     flex: 1;
-  }
-  .cgraph {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    background: var(--sel);
-    border-bottom: 1px solid var(--line);
-    font-size: 11.5px;
   }
   .inspector {
     overflow: hidden;

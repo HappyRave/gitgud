@@ -71,6 +71,9 @@ pub struct Session {
     git: RwLock<Option<Arc<GitCli>>>,
     /// Row order of every graph; a refresh rebuilds graphs drawn in another.
     graph_order: Mutex<GraphOrder>,
+    /// Repo folders whose commit-graph is being written, and whether history moved
+    /// meanwhile (one more write when it's done).
+    commit_graph_writes: Arc<Mutex<HashMap<PathBuf, bool>>>,
 }
 
 /// A history plan's prediction and the size of its graph preview.
@@ -191,6 +194,7 @@ impl Session {
         let opened = opened(id, &open);
         warm_guid_index(&open.repo);
         prune_disk_cache(&open.repo);
+        self.keep_commit_graph(&open);
         self.lock().insert(id, open);
         self.record_timing("open", started);
         Ok(opened)
@@ -259,11 +263,32 @@ impl Session {
         *lock(&self.graph_order)
     }
 
-    /// Sets the row order of every graph and returns the ids of open repos,
-    /// whose graphs their next [`Session::refresh`] rebuilds in it.
+    /// Sets the row order of every graph, re-sorting each open one in memory (a new
+    /// `graph_version`), and returns the ids of open repos.
     pub fn set_graph_order(&self, order: GraphOrder) -> Vec<u32> {
         *lock(&self.graph_order) = order;
-        self.lock().keys().copied().collect()
+        let ids: Vec<u32> = self.lock().keys().copied().collect();
+        for &id in &ids {
+            let Ok(locks) = self.get(id).map(|o| o.locks) else {
+                continue;
+            };
+            // A refresh under way finishes first; one started after reads the new order.
+            let _one_refresh = lock(&locks.refreshing);
+            let Ok(open) = self.get(id) else {
+                continue;
+            };
+            if open.graph.order() == order {
+                continue;
+            }
+            let updated = OpenRepo {
+                graph: Arc::new(open.graph.reorder(order)),
+                graph_version: open.graph_version + 1,
+                ..open
+            };
+            // Closed meanwhile: nothing to show it.
+            let _ = self.replace(id, updated);
+        }
+        ids
     }
 
     /// Re-reads a repository after something changed it. The graph is rebuilt only
@@ -312,9 +337,54 @@ impl Session {
             graph_version: open.graph_version + 1,
             locks: open.locks.clone(),
         };
+        self.keep_commit_graph(&fresh);
         let opened = self.replace(id, fresh)?;
         self.record_timing("refresh", started);
         Ok(opened)
+    }
+
+    /// Brings `repo`'s commit-graph up to date in the background (graph walks are ~10×
+    /// faster with one). One write per repo folder at a time.
+    fn keep_commit_graph(&self, open: &OpenRepo) {
+        if open.graph.is_empty() {
+            return;
+        }
+        let repo = &open.repo;
+        let git = match self.git() {
+            Ok(git) => git,
+            Err(e) => {
+                eprintln!("gitgud: no git to write the commit-graph with: {e}");
+                return;
+            }
+        };
+        let root = repo.root().to_path_buf();
+        {
+            let mut writes = lock(&self.commit_graph_writes);
+            if let Some(again) = writes.get_mut(&root) {
+                *again = true;
+                return;
+            }
+            writes.insert(root.clone(), false);
+        }
+        let repo = repo.clone();
+        let writes = self.commit_graph_writes.clone();
+        std::thread::spawn(move || {
+            loop {
+                if let Err(e) = repo.update_commit_graph(&git) {
+                    eprintln!(
+                        "gitgud: cannot write the commit-graph of {}: {e}",
+                        root.display()
+                    );
+                }
+                let mut pending = lock(&writes);
+                if pending.get(&root) == Some(&true) {
+                    pending.insert(root.clone(), false);
+                    continue;
+                }
+                pending.remove(&root);
+                break;
+            }
+        });
     }
 
     /// Puts `updated` in place of repo `id`, unless it was closed meanwhile.

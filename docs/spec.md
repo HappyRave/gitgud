@@ -72,7 +72,7 @@ Sourcetree baseline still to measure (O9).
 
 - Rename detection off or capped for large ranges, and run lazily per file.
 - Refresh the index once after a mass touch such as a Unity reimport. The `gix` write-back is untested, so the CLI fallback is `git update-index -q --refresh`.
-- Write the commit-graph on first open, with one confirm.
+- Write the commit-graph on first open, quietly in the background, and top it up (`--split`) whenever history moves; every repo, no confirm (Max 2026-12-04, reversing "with one confirm").
 - Always set `GIT_TERMINAL_PROMPT=0`.
 - Background network uses `GCM_INTERACTIVE=never` and SSH `BatchMode=yes`.
 - LFS progress comes from `GIT_LFS_PROGRESS`.

@@ -253,6 +253,56 @@ fn date_order_interleaves_lines_like_git() {
 }
 
 #[test]
+fn reorder_keeps_stash_wip_and_label_rows_like_a_fresh_walk() {
+    let repo = TestRepo::init();
+    commit(&repo, "a.txt", "base");
+    repo.git(&["branch", "side"]);
+    for i in 0..3 {
+        repo.git(&["checkout", "-q", "main"]);
+        commit(&repo, "m.txt", &format!("m{i}"));
+        repo.git(&["checkout", "-q", "side"]);
+        commit(&repo, "s.txt", &format!("s{i}"));
+    }
+    repo.git(&["tag", "v1", "side~1"]);
+    repo.write("s.txt", "stashed").git(&["stash", "-q"]);
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("m.txt", "dirty");
+
+    let r = repo::open(repo.path()).unwrap();
+    type Rows = Vec<(String, Vec<u32>, Vec<RefLabel>, Option<usize>)>;
+    let rows = |t: &Topology| -> Rows {
+        (0..t.len())
+            .map(|row| {
+                (
+                    t.id(row).to_string(),
+                    t.parents(row).to_vec(),
+                    t.labels(row).to_vec(),
+                    t.stash(row),
+                )
+            })
+            .collect()
+    };
+    let date = Topology::walk(&r, true, GraphOrder::Date).unwrap();
+    let ancestor = Topology::walk(&r, true, GraphOrder::Ancestor).unwrap();
+    assert_ne!(
+        rows(&date),
+        rows(&ancestor),
+        "history doesn't tell the orders apart"
+    );
+    assert!(date.is_wip(0));
+    assert!((0..date.len()).any(|row| date.stash(row).is_some()));
+
+    let reordered = date.reorder(GraphOrder::Ancestor);
+    assert_eq!(rows(&reordered), rows(&ancestor));
+    assert!(
+        reordered
+            .is_current(&r, true, GraphOrder::Ancestor)
+            .unwrap()
+    );
+    assert_eq!(rows(&reordered.reorder(GraphOrder::Date)), rows(&date));
+}
+
+#[test]
 fn a_new_order_makes_the_topology_stale() {
     let repo = TestRepo::init();
     commit(&repo, "a.txt", "base");

@@ -270,14 +270,19 @@ fn refresh_keeps_the_graph_while_history_is_unchanged() {
 }
 
 #[test]
-fn a_new_graph_order_rebuilds_on_refresh() {
+fn a_new_graph_order_resorts_open_graphs_at_once() {
     let repo = history();
     let session = Session::default();
     assert_eq!(session.graph_order(), GraphOrder::Date);
     let id = session.open(repo.path()).unwrap().id;
 
     assert_eq!(session.set_graph_order(GraphOrder::Ancestor), vec![id]);
+    assert_eq!(session.get(id).unwrap().graph_version, 1);
+    assert_eq!(session.get(id).unwrap().graph.order(), GraphOrder::Ancestor);
+    // Already in the order: the refresh keeps it, and setting it again changes nothing.
     assert_eq!(session.refresh(id).unwrap().graph_version, 1);
+    session.set_graph_order(GraphOrder::Ancestor);
+    assert_eq!(session.get(id).unwrap().graph_version, 1);
     assert_eq!(session.refresh(id).unwrap().graph_version, 1);
     let ancestor: Vec<String> = rows(&repo, false).into_iter().map(|r| r.id).collect();
     let open = session.get(id).unwrap();
@@ -289,6 +294,39 @@ fn a_new_graph_order_rebuilds_on_refresh() {
         .map(|r| r.id)
         .collect();
     assert_eq!(ours, ancestor);
+}
+
+/// Whether `rev` is in the repo's commit-graph, waiting up to 20 s for the background write.
+fn in_commit_graph(repo: &TestRepo, rev: &str) -> bool {
+    let id = gix::ObjectId::from_hex(repo.git(&["rev-parse", rev]).trim().as_bytes()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        let covered = gix::open(repo.path())
+            .ok()
+            .and_then(|r| r.commit_graph().ok())
+            .is_some_and(|g| g.lookup(id).is_some());
+        if covered {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn the_commit_graph_is_written_on_open_and_kept_up_to_date() {
+    let repo = history();
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    assert!(in_commit_graph(&repo, "HEAD"), "no commit-graph after open");
+
+    repo.write("a.txt", "new").commit_all("one more");
+    session.refresh(id).unwrap();
+    assert!(
+        in_commit_graph(&repo, "HEAD"),
+        "the new commit never reached the commit-graph"
+    );
+    assert!(repo.git_ok(&["commit-graph", "verify"]));
 }
 
 #[test]

@@ -112,6 +112,36 @@ describe("RepoSession", () => {
     expect(session.error).toBeNull();
   });
 
+  it("keeps a rebuild label until a rebuilt graph is shown, whichever read brings it", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main"), refresh_repo: () => opened() });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    session.awaitRebuild("Ordering history by ancestry…");
+    await session.outsideChange(1);
+    expect(session.rebuilding).toBe("Ordering history by ancestry…");
+
+    // A queued write's refresh can be the one that rebuilds.
+    await session.write(async () => opened(1), undefined, "Staging…");
+    expect(session.rebuilding).toBeNull();
+  });
+
+  it("drops the rebuild label when the refresh fails", async () => {
+    mockCommands({
+      open_repo: () => opened(),
+      repo_state: () => state("main"),
+      refresh_repo: () => {
+        throw "read failed";
+      },
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    session.awaitRebuild("Ordering history by date…");
+    await session.outsideChange(1);
+    expect(session.rebuilding).toBeNull();
+    expect(session.error).toBe("read failed");
+  });
+
   it("reports a failed open to the tab when nothing is shown yet", async () => {
     mockCommands({
       open_repo: () => {

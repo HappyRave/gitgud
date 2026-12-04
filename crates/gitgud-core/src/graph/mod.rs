@@ -62,6 +62,17 @@ impl Graph {
         Ok(Self { topology, layout })
     }
 
+    pub fn order(&self) -> GraphOrder {
+        self.topology.order()
+    }
+
+    /// The same history in `order`, sorted in memory: no walk.
+    pub fn reorder(&self, order: GraphOrder) -> Self {
+        let topology = self.topology.reorder(order);
+        let layout = Layout::build(&topology);
+        Self { topology, layout }
+    }
+
     /// This graph with a history plan drawn in: `ghosts` (newest first) chained
     /// on top of commit `base`, above whichever of `base` and `tip` comes first,
     /// and the commits in `replaced` faded.

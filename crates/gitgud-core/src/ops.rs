@@ -156,6 +156,25 @@ impl Repo {
         .map(drop)
     }
 
+    /// Adds commits the commit-graph doesn't cover yet as a new layer (`--split`; git merges
+    /// layers by itself), writing the whole file when there is none. Quiet, never prompts.
+    ///
+    /// # Errors
+    /// [`Error::Command`] on failure.
+    pub fn update_commit_graph(&self, git: &GitCli) -> Result<(), Error> {
+        git.run_background(
+            self.root(),
+            &[
+                "commit-graph",
+                "write",
+                "--reachable",
+                "--changed-paths",
+                "--split",
+            ],
+        )
+        .map(drop)
+    }
+
     /// Commits reachable from `tip_ref` (e.g. `origin/main`) that are not in `exclude_ref` (e.g. `HEAD`).
     /// Returns an empty list if either ref does not resolve.
     ///

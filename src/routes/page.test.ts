@@ -3483,19 +3483,6 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     expect(await screen.findByLabelText("Proposal review")).toBeInTheDocument();
   });
 
-  it("offers one-click commit-graph creation when opening a large repository", async () => {
-    const calls = app({
-      launch_path: () => "C:/work/big",
-      open_repo: () => ({ id: 1, root: "C:/work/big", rows: 650, graphVersion: 0 }),
-      has_commit_graph: () => false,
-    });
-    render(Page);
-
-    expect(await screen.findByText(/Large history \(650 rows\)/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Build cache" }));
-    expect(calls.some((c) => c.cmd === "write_commit_graph")).toBe(true);
-  });
-
   it("resizes sidebar and inspector splitters and persists pane sizes", async () => {
     localStorage.removeItem("gitgud.ui.panes");
     app({ launch_path: () => "C:/work/repo" });
