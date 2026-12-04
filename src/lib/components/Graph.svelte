@@ -30,7 +30,10 @@
     rowsVersion = 0,
     fadedIds = null,
     onopen,
+    oncheckout,
   }: {
+    /** A double-click on a commit row: check it out. */
+    oncheckout?: (row: Row, x: number, y: number) => void;
     /** A click or Enter on a row: a narrow window shows its detail in place of the history. */
     onopen?: () => void;
     /** Bump to drop loaded rows and fetch them again (a new plan preview). */
@@ -303,6 +306,14 @@
     onmenu(row, event.clientX, event.clientY);
   }
 
+  function onDoubleClick(event: MouseEvent) {
+    const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-index]");
+    const row = li ? store.get(Number(li.dataset.index)) : undefined;
+    if (oncheckout && editable(row) && !(event.target as HTMLElement).closest("input")) {
+      oncheckout(row, event.clientX, event.clientY);
+    }
+  }
+
   let renameInput = $state<HTMLInputElement | null>(null);
   $effect(() => {
     if (renaming !== null) {
@@ -406,6 +417,8 @@
       tabindex="0"
       style:height="{rowCount * rowHeight}px"
       onclick={onClick}
+      ondblclick={onDoubleClick}
+      onmousedown={(e) => e.detail > 1 && e.preventDefault()}
       onkeydown={onKey}
       oncontextmenu={onContextMenu}
     >

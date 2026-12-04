@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use gitgud_core::ai::AiProviderStatus;
 use gitgud_core::app_stats::{AppStats, ProcessMonitor};
 use gitgud_core::blame::{BlameLine, FileCommit};
-use gitgud_core::branches::Branches;
+use gitgud_core::branches::{Branches, CheckoutOption};
 use gitgud_core::caches::{CacheStats, RepoCache};
 use gitgud_core::clone::clone_repo as core_clone_repo;
 use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
@@ -408,6 +408,24 @@ async fn checkout_remote(
     local_name: String,
 ) -> Result<Opened, Error> {
     session.checkout_remote(id, &remote_branch, &local_name)
+}
+
+#[tauri::command]
+async fn checkout_options(
+    session: State<'_, Session>,
+    id: u32,
+    commit: String,
+) -> Result<Vec<CheckoutOption>, Error> {
+    session.get(id)?.repo.checkout_options(&commit)
+}
+
+#[tauri::command]
+async fn checkout_option(
+    session: State<'_, Session>,
+    id: u32,
+    option: CheckoutOption,
+) -> Result<Opened, Error> {
+    session.checkout_option(id, &option)
 }
 
 #[tauri::command]
@@ -2362,6 +2380,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             delete_branch,
             set_upstream,
             checkout_remote,
+            checkout_options,
+            checkout_option,
             predict_merge,
             merge,
             conflict_text,
@@ -3452,6 +3472,23 @@ mod tests {
         assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feature/x");
         let undone = ipc.call("undo", json!({ "id": id })).unwrap();
         assert_eq!(undone["action"], "Check out feature/x");
+
+        let parent = repo.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
+        let options = ipc
+            .call("checkout_options", json!({ "id": id, "commit": parent }))
+            .unwrap();
+        assert_eq!(
+            options,
+            json!([{ "kind": "switch", "branch": "feature/x" }])
+        );
+        repo.git(&["branch", "-f", "feature/x", "main"]);
+        let options = ipc
+            .call("checkout_options", json!({ "id": id, "commit": parent }))
+            .unwrap();
+        assert_eq!(options, json!([{ "kind": "detach", "commit": parent }]));
+        ipc.call("checkout_option", json!({ "id": id, "option": options[0] }))
+            .unwrap();
+        assert_eq!(repo.git(&["rev-parse", "HEAD"]).trim(), parent);
     }
 
     #[test]

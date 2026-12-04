@@ -170,6 +170,18 @@ describe("Graph", () => {
     expect(selectedSubjects()).toEqual([]);
   });
 
+  it("a double-click checks out a commit row, never the working-copy row", async () => {
+    serve(3, { 0: { wip: true, subject: "Uncommitted changes" } });
+    const oncheckout = vi.fn();
+    render(Graph, { repoId: 1, rowCount: 3, oncheckout });
+    await screen.findByText("commit 2");
+
+    await fireEvent.dblClick(screen.getByText("Uncommitted changes"));
+    await fireEvent.dblClick(screen.getByText("commit 1"), { clientX: 40, clientY: 50 });
+
+    expect(oncheckout.mock.calls.map(([row, x, y]) => [row.subject, x, y])).toEqual([["commit 1", 40, 50]]);
+  });
+
   it("Ctrl+C hands over the selected commit; nothing for the working-copy row", async () => {
     serve(3, { 0: { wip: true, subject: "Uncommitted changes" } });
     const oncopy = vi.fn();

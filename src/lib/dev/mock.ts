@@ -510,6 +510,11 @@ export function installMock(scenario: string) {
     delete_branch: () => opened(),
     set_upstream: () => opened(),
     checkout_remote: () => opened(),
+    checkout_options: ({ commit }) => [
+      { kind: "switch", branch: "main" },
+      { kind: "detach", commit },
+    ],
+    checkout_option: () => opened(),
     head_commit_message: () => "Raise ClearShot camera rig",
     reset: () => opened(),
     predict_cherry_pick: () => [],

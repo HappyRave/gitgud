@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::ai::{self, AiProviderStatus};
 use crate::blame::{BlameLine, FileCommit};
+use crate::branches::CheckoutOption;
 use crate::cli::GitCli;
 use crate::compare::{self, Comparison, Mode as CompareMode, Point};
 use crate::config;
@@ -917,6 +918,32 @@ impl Session {
         let action = format!("Check out {trimmed} ({remote_branch})");
         self.write_destructive(id, &action, &paths, |repo, git| {
             repo.checkout_remote(git, remote_branch, trimmed)
+        })
+    }
+
+    /// Checks out one of [`Repo::checkout_options`]; undoable with Ctrl+Z.
+    ///
+    /// # Errors
+    /// See [`Repo::run_checkout`].
+    pub fn checkout_option(&self, id: u32, option: &CheckoutOption) -> Result<Opened, Error> {
+        let (action, rev) = match option {
+            CheckoutOption::Switch { branch } => return self.checkout(id, branch),
+            CheckoutOption::Track { remote, local, .. } => {
+                return self.checkout_remote(id, remote, local);
+            }
+            CheckoutOption::FastForward { branch, remote } => (
+                format!("Check out {branch} and fast-forward to {remote}"),
+                remote,
+            ),
+            CheckoutOption::Detach { commit } => (
+                format!("Check out {} (detached)", commit.get(..7).unwrap_or(commit)),
+                commit,
+            ),
+        };
+        let git = self.git()?;
+        let paths = self.get(id)?.repo.checkout_rev_paths(&git, rev)?;
+        self.write_destructive(id, &action, &paths, |repo, git| {
+            repo.run_checkout(git, option)
         })
     }
 

@@ -4,6 +4,8 @@
     backgroundRefresh,
     prefetchUpstreamLfs,
     checkout,
+    checkoutOption,
+    checkoutOptions,
     checkoutRemote,
     cherryPick,
     commit,
@@ -57,6 +59,7 @@
     type LfsLock,
     type LineSelect,
     type MetaIssue,
+    type CheckoutOption,
     type Opened,
     type OpEntry,
     type OpLogStats,
@@ -111,6 +114,7 @@
   import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
   import ConflictView from "$lib/components/ConflictView.svelte";
   import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  import { checkoutLabel, checkoutTarget } from "$lib/graph/checkout";
   import DetailPane, { detailCommit, type Detail } from "$lib/components/DetailPane.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import FindBar, { type FindHits } from "$lib/components/FindBar.svelte";
@@ -355,6 +359,8 @@
   const currentPoint = (): ComparePoint => compareRev(currentBranch?.name ?? "HEAD");
 
   let rowMenu = $state<{ row: Row; x: number; y: number } | null>(null);
+  /** A double-click's choices when a commit can be checked out more than one way. */
+  let checkoutMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /** The dialog shown over the tab, if any. */
   let ask = $state<Ask | null>(null);
   let unityState = $state.raw<UnityInfo | null>(null);
@@ -377,7 +383,7 @@
   });
   let opStats = $state.raw<OpLogStats | null>(null);
   let reflogEntries = $state.raw<ReflogEntry[]>([]);
-  const dialogOpen = $derived(!!ask || !!rowMenu);
+  const dialogOpen = $derived(!!ask || !!rowMenu || !!checkoutMenu);
 
   const branchName = $derived(
     !status ? "" : status.head.kind === "detached" ? status.head.id.slice(0, 7) : status.head.name,
@@ -721,6 +727,36 @@
     );
   }
 
+  function runCheckout(option: CheckoutOption) {
+    if (option.kind === "track" && option.taken) {
+      ask = { kind: "branch", mode: "checkoutRemote", remoteBranch: option.remote };
+      return;
+    }
+    const { name, rev } = checkoutTarget(option);
+    guardAssets(`Check out ${name}`, `HEAD..${rev}`, () =>
+      write((id) => checkoutOption(id, option), `Checked out ${name} · Ctrl+Z undoes it`, `Checking out ${name}…`),
+    );
+  }
+
+  /** A double-click on a commit (spec: local branch, else remote's local branch, else detached). */
+  async function checkoutRow(row: Row, x: number, y: number) {
+    if (!opened || busy || conflicted) {
+      return;
+    }
+    let options: CheckoutOption[];
+    try {
+      options = await checkoutOptions(opened.id, row.id);
+    } catch (err) {
+      session.error = String(err);
+      return;
+    }
+    if (options.length === 1) {
+      runCheckout(options[0]);
+    } else if (options.length > 1) {
+      checkoutMenu = { x, y, items: options.map((o) => ({ label: checkoutLabel(o), run: () => runCheckout(o) })) };
+    }
+  }
+
   function onLockFile(filePath: string) {
     return session.task(`Locking ${filePath}…`, async (id) => {
       await lfsLock(id, filePath);
@@ -1000,7 +1036,8 @@
     };
   }
 
-  const menuItems = (row: Row): MenuItem[] => [
+  const menuItems = (row: Row, x: number, y: number): MenuItem[] => [
+    { label: "Check out", hint: "Dbl-click", disabled: busy || !!conflicted, run: () => checkoutRow(row, x, y) },
     { label: "Edit history from here…", hint: "Shift+E", disabled: busy, run: () => editRow(row, "plan") },
     { label: isTip(row) ? "Reword" : "Reword…", hint: "R", disabled: busy, run: () => editRow(row, "reword") },
     { label: "Fixup into parent", hint: "F", disabled: busy, run: () => editRow(row, "fixup") },
@@ -1641,6 +1678,7 @@
               renaming={edits.renaming?.index ?? null}
               onrename={(subject) => edits.rename(subject)}
               onopen={layout === "switch" ? () => (shownPane = "inspector") : undefined}
+              oncheckout={planning ? undefined : checkoutRow}
             />
           {/key}
         </section>
@@ -1769,7 +1807,10 @@
       {/if}
     </div>
     {#if rowMenu}
-      <ContextMenu x={rowMenu.x} y={rowMenu.y} items={menuItems(rowMenu.row)} onclose={() => (rowMenu = null)} />
+      <ContextMenu x={rowMenu.x} y={rowMenu.y} items={menuItems(rowMenu.row, rowMenu.x, rowMenu.y)} onclose={() => (rowMenu = null)} />
+    {/if}
+    {#if checkoutMenu}
+      <ContextMenu x={checkoutMenu.x} y={checkoutMenu.y} items={checkoutMenu.items} onclose={() => (checkoutMenu = null)} />
     {/if}
     <RepoDialogs
       bind:ask

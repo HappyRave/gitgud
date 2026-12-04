@@ -317,6 +317,14 @@ export interface Branches {
   fetched: number | null;
 }
 
+/** One way to check out a commit double-clicked in the history, as `checkout_options` lists them. */
+export type CheckoutOption =
+  | { kind: "switch"; branch: string }
+  /** `taken`: a branch named `local` tracks something else, so the name must be chosen. */
+  | { kind: "track"; remote: string; local: string; taken: boolean }
+  | { kind: "fastForward"; branch: string; remote: string }
+  | { kind: "detach"; commit: string };
+
 export interface OpEntry {
   id: number;
   /** Seconds since the Unix epoch. */
@@ -1401,6 +1409,8 @@ export interface Commands {
   delete_branch: { args: { id: number; name: string; force: boolean }; result: Opened };
   set_upstream: { args: { id: number; branch: string; upstream: string | null }; result: Opened };
   checkout_remote: { args: { id: number; remoteBranch: string; localName: string }; result: Opened };
+  checkout_options: { args: { id: number; commit: string }; result: CheckoutOption[] };
+  checkout_option: { args: { id: number; option: CheckoutOption }; result: Opened };
   stage: { args: { id: number; paths: string[] }; result: Opened };
   unstage: { args: { id: number; paths: string[] }; result: Opened };
   commit: { args: { id: number; message: string; amend?: boolean; signoff?: boolean; noVerify?: boolean }; result: Opened };
@@ -1666,6 +1676,8 @@ export const setUpstream = (id: number, branch: string, upstream: string | null)
   call("set_upstream", { id, branch, upstream });
 export const checkoutRemote = (id: number, remoteBranch: string, localName: string) =>
   call("checkout_remote", { id, remoteBranch, localName });
+export const checkoutOptions = (id: number, commit: string) => call("checkout_options", { id, commit });
+export const checkoutOption = (id: number, option: CheckoutOption) => call("checkout_option", { id, option });
 export const headCommitMessage = (id: number) => call("head_commit_message", { id });
 export const resetRepo = (id: number, target: string, mode: ResetMode) => call("reset", { id, target, mode });
 export const predictCherryPick = (id: number, commit: string) => call("predict_cherry_pick", { id, commit });

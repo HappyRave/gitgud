@@ -13,7 +13,10 @@ outside changes; the op log with Ctrl+Z / Ctrl+Y for every local write; discard 
 undoable through work-tree snapshots; the op-log panel (Ctrl+3, from the R1 state 6 mock:
 Undo / Restore per entry, "Restore these files" for discards); a sidebar from the R1-A mock
 (branches in folders with ↑↓ against upstream + `+` / create / rename (`F2`) / delete (`Del`, undoable) / set upstream / checkout remote, remotes, stashes section, op-log entry; double-click checks a
-branch out, undoable); fetch, pull (`pull.rebase` / `pull.ff` / divergence strategy dialog), and push (`--force-with-lease`, `--set-upstream`, Done-panel Force-push) with progress and cancel; open / create PR links in browser (GitHub and Bitbucket Cloud URL formats); detached HEAD banner with "Create branch…"; merge (right-click a branch, or a commit in the history: its branches, else the commit id → dialog with
+branch out, undoable); double-click a commit in the history (or right-click › Check out) to check it out
+(`Repo::checkout_options`: a local branch on it, else each remote branch's local one — switched to,
+fast-forwarded when only behind, created when missing — else, or when that local branch has its own
+commits, a detached HEAD; several ways → a menu; undoable); fetch, pull (`pull.rebase` / `pull.ff` / divergence strategy dialog), and push (`--force-with-lease`, `--set-upstream`, Done-panel Force-push) with progress and cancel; open / create PR links in browser (GitHub and Bitbucket Cloud URL formats); detached HEAD banner with "Create branch…"; merge (right-click a branch, or a commit in the history: its branches, else the commit id → dialog with
 conflict prediction; a stopped merge shows the R4-A banner and conflict view: list by kind,
 three-column text merge with an arrow per hunk and "use both", pick-a-side for binaries and
 one-sided deletes, summary with the prefilled message; every pick, abort and the commit undoable);

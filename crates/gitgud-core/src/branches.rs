@@ -1,6 +1,6 @@
 use gix::ObjectId;
 use gix::remote::Direction;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
@@ -33,6 +33,25 @@ pub struct Remote {
     pub name: String,
     /// Short names, e.g. `origin/main`, sorted; `origin/HEAD` left out.
     pub branches: Vec<String>,
+}
+
+/// One way to check out a commit double-clicked in the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CheckoutOption {
+    /// Switch to a local branch.
+    Switch { branch: String },
+    /// Create `local` tracking `remote` and switch to it. `taken`: a branch of
+    /// that name exists and tracks something else, so the name must be chosen.
+    Track {
+        remote: String,
+        local: String,
+        taken: bool,
+    },
+    /// Switch to `branch` and fast-forward it to `remote`, its upstream.
+    FastForward { branch: String, remote: String },
+    /// Detach HEAD at `commit`.
+    Detach { commit: String },
 }
 
 /// A name typed for a new branch or tag, trimmed. One starting with `-` would
@@ -295,6 +314,118 @@ impl Repo {
             None,
         )
         .map(drop)
+    }
+
+    /// The ways to check out `commit`, best first; empty when HEAD is already
+    /// there. Local branches on it win; else each remote branch on it gives its
+    /// local branch (switched to, fast-forwarded when only behind, created when
+    /// missing); else, or when a local branch has its own commits, a detached HEAD.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when `commit` isn't a full id or refs can't be read.
+    pub fn checkout_options(&self, commit: &str) -> Result<Vec<CheckoutOption>, Error> {
+        let repo = self.gix();
+        let target = ObjectId::from_hex(commit.as_bytes()).map_err(read_err)?;
+        if repo.head_id().ok().map(gix::Id::detach) == Some(target) {
+            return Ok(Vec::new());
+        }
+        let refs = repo.references().map_err(read_err)?;
+        let mut locals = Vec::new();
+        for r in refs.local_branches().map_err(read_err)? {
+            let r = r.map_err(|e| Error::Read(e.to_string()))?;
+            let Some(tip) = r.target().try_id().map(ToOwned::to_owned) else {
+                continue;
+            };
+            let upstream = repo
+                .branch_remote_tracking_ref_name(r.name(), Direction::Fetch)
+                .transpose()
+                .map_err(read_err)?
+                .map(|full| full.shorten().to_string());
+            locals.push((r.name().shorten().to_string(), tip, upstream));
+        }
+        let here: Vec<_> = locals
+            .iter()
+            .filter(|(_, tip, _)| *tip == target)
+            .map(|(name, _, _)| CheckoutOption::Switch {
+                branch: name.clone(),
+            })
+            .collect();
+        if !here.is_empty() {
+            return Ok(here);
+        }
+
+        let remote_names: Vec<String> = repo.remote_names().iter().map(|n| n.to_string()).collect();
+        let mut options = Vec::new();
+        let mut detach = false;
+        for r in refs.remote_branches().map_err(read_err)? {
+            let r = r.map_err(|e| Error::Read(e.to_string()))?;
+            if r.target().try_id() != Some(target.as_ref()) {
+                continue;
+            }
+            let remote = r.name().shorten().to_string();
+            let Some(local) = remote_names
+                .iter()
+                .find_map(|n| remote.strip_prefix(&format!("{n}/")))
+            else {
+                continue;
+            };
+            let tracking = locals
+                .iter()
+                .find(|(_, _, up)| up.as_deref() == Some(remote.as_str()));
+            let named = locals.iter().any(|(name, _, _)| name == local);
+            options.push(match tracking {
+                None => CheckoutOption::Track {
+                    local: local.to_owned(),
+                    taken: named,
+                    remote,
+                },
+                Some((branch, tip, _)) if count_only_in(&repo, *tip, target)? == 0 => {
+                    CheckoutOption::FastForward {
+                        branch: branch.clone(),
+                        remote,
+                    }
+                }
+                Some((branch, _, _)) => {
+                    detach = true;
+                    CheckoutOption::Switch {
+                        branch: branch.clone(),
+                    }
+                }
+            });
+        }
+        if options.is_empty() || detach {
+            options.push(CheckoutOption::Detach {
+                commit: target.to_string(),
+            });
+        }
+        Ok(options)
+    }
+
+    /// Runs one of [`Repo::checkout_options`].
+    ///
+    /// # Errors
+    /// [`Error::Refused`] for a detach target that isn't a full commit id, or
+    /// [`Error::Command`] with git's message.
+    pub fn run_checkout(&self, git: &GitCli, option: &CheckoutOption) -> Result<(), Error> {
+        match option {
+            CheckoutOption::Switch { branch } => self.checkout(git, branch),
+            CheckoutOption::Track { remote, local, .. } => self.checkout_remote(git, remote, local),
+            CheckoutOption::FastForward { branch, remote } => {
+                let current = self.gix().head_name().map_err(read_err)?;
+                if current.is_none_or(|c| c.shorten() != branch.as_str()) {
+                    self.checkout(git, branch)?;
+                }
+                git.run(self.root(), &["merge", "--ff-only", remote], None)
+                    .map(drop)
+            }
+            CheckoutOption::Detach { commit } => {
+                if ObjectId::from_hex(commit.as_bytes()).is_err() {
+                    return Err(Error::Refused(format!("{commit} isn't a commit id")));
+                }
+                git.run(self.root(), &["switch", "--detach", commit], None)
+                    .map(drop)
+            }
+        }
     }
 }
 

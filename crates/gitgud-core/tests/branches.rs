@@ -1,4 +1,4 @@
-use gitgud_core::branches::Branch;
+use gitgud_core::branches::{Branch, CheckoutOption};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -356,4 +356,132 @@ fn checkout_remote_creates_tracking_branch_and_undoes() {
     session.undo(id).unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
     assert!(!repo.git_ok(&["rev-parse", "--verify", "-q", "refs/heads/topic"]));
+}
+
+fn options(repo: &TestRepo, rev: &str) -> Vec<CheckoutOption> {
+    let commit = repo.git(&["rev-parse", rev]).trim().to_owned();
+    repo::open(repo.path())
+        .unwrap()
+        .checkout_options(&commit)
+        .unwrap()
+}
+
+fn switch(branch: &str) -> CheckoutOption {
+    CheckoutOption::Switch {
+        branch: branch.into(),
+    }
+}
+
+#[test]
+fn checkout_options_follow_the_double_click_rules() {
+    let (repo, _origin) = with_upstream();
+    let base = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.write("a.txt", "next\n").commit_all("next");
+    repo.git(&["branch", "side", &base]);
+
+    assert_eq!(options(&repo, "HEAD"), [], "already there");
+    assert_eq!(
+        options(&repo, &base),
+        [switch("side")],
+        "a local branch wins over origin/main"
+    );
+
+    repo.git(&["branch", "side2", &base]);
+    assert_eq!(options(&repo, &base), [switch("side"), switch("side2")]);
+    repo.git(&["branch", "-D", "side", "side2"]);
+
+    assert_eq!(
+        options(&repo, &base),
+        [
+            switch("main"),
+            CheckoutOption::Detach {
+                commit: base.clone()
+            }
+        ],
+        "main has its own commit past origin/main"
+    );
+
+    repo.git(&["checkout", "-q", "-b", "other", &base]);
+    repo.git(&["update-ref", "refs/remotes/origin/main", "main"]);
+    repo.git(&["update-ref", "refs/remotes/origin/topic", "main"]);
+    repo.git(&["update-ref", "refs/remotes/origin/other", "main"]);
+    repo.git(&["checkout", "-q", "main"]);
+    repo.git(&["reset", "-q", "--hard", &base]);
+    assert_eq!(
+        options(&repo, "origin/main"),
+        [
+            CheckoutOption::FastForward {
+                branch: "main".into(),
+                remote: "origin/main".into()
+            },
+            CheckoutOption::Track {
+                remote: "origin/other".into(),
+                local: "other".into(),
+                taken: true
+            },
+            CheckoutOption::Track {
+                remote: "origin/topic".into(),
+                local: "topic".into(),
+                taken: false
+            },
+        ]
+    );
+
+    let first = repo.git(&["rev-parse", &format!("{base}^{{tree}}")]);
+    let loose = repo.git(&["commit-tree", "-p", &base, "-m", "loose", first.trim()]);
+    assert_eq!(
+        options(&repo, loose.trim()),
+        [CheckoutOption::Detach {
+            commit: loose.trim().into()
+        }]
+    );
+}
+
+#[test]
+fn fast_forward_and_detach_check_out_and_undo() {
+    let (repo, _origin) = with_upstream();
+    let base = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.write("a.txt", "upstream\n").commit_all("upstream");
+    let up = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.git(&["update-ref", "refs/remotes/origin/main", &up]);
+    repo.git(&["reset", "-q", "--hard", &base]);
+    repo.git(&["checkout", "-q", "-b", "elsewhere"]);
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+
+    let ff = CheckoutOption::FastForward {
+        branch: "main".into(),
+        remote: "origin/main".into(),
+    };
+    session.checkout_option(id, &ff).unwrap();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(repo.git(&["rev-parse", "main"]).trim(), up);
+    assert_eq!(read(&repo, "a.txt").unwrap(), "upstream\n");
+
+    let undone = session.undo(id).unwrap();
+    assert_eq!(
+        undone.action,
+        "Check out main and fast-forward to origin/main"
+    );
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "elsewhere");
+    assert_eq!(repo.git(&["rev-parse", "main"]).trim(), base);
+
+    session
+        .checkout_option(id, &CheckoutOption::Detach { commit: up.clone() })
+        .unwrap();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]).trim(), up);
+    let undone = session.undo(id).unwrap();
+    assert_eq!(undone.action, format!("Check out {} (detached)", &up[..7]));
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "elsewhere");
+
+    assert!(matches!(
+        session.checkout_option(
+            id,
+            &CheckoutOption::Detach {
+                commit: "--orphan".into()
+            }
+        ),
+        Err(Error::Refused(_))
+    ));
 }
