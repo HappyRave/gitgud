@@ -181,9 +181,10 @@ R18 question 5 said "cached". Today the pictures live in memory for the session 
 
 ## Other open issues
 
-- **Cost while editing.** Every save of a scene, prefab or LFS file changes `follow_key`, so the next
-  check replans the whole repo (~3 s on mission-z-2, in the background). Fine so far; watch it during
-  heavy edit sessions. A fix would be an incremental plan, which is big; don't start it unasked.
+- **Cost while editing.** Fixed 2026-12-05 (Max picked A): `git lfs ls-files` was 2.6 s of the
+  2.8 s plan; its list is now kept per HEAD + staged blobs (`Repo::lfs_listing`), so a replan after
+  an edit takes ~0.4 s on mission-z-2. A HEAD move (pull, checkout) still runs ls-files once (~2.7 s).
+  If that feels slow: read LFS pointers from HEAD's tree in-process instead (option B, not picked).
 - **Checkout / merge / rebase** don't follow inside the operation. The tab's follow check catches the
   HEAD move right after, which meets B1 (recorded in `decisions.md`). Pull follows inside its own
   run.

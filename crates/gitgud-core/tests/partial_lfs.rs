@@ -135,6 +135,33 @@ fn lfs_objects(repo: &TestRepo) -> usize {
     count(&repo.path().join(".git/lfs/objects"))
 }
 
+fn on_disk(plan: &LfsPlan, path: &str) -> Option<bool> {
+    plan.files
+        .iter()
+        .find(|f| f.path == path)
+        .map(|f| f.on_disk)
+}
+
+#[test]
+fn a_replan_sees_downloads_and_newly_staged_lfs_files() {
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    let first = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(on_disk(&first, "Assets/Hull.png"), Some(false));
+
+    // Downloaded outside gitgud: same HEAD and staged blobs, so the kept list is used.
+    clone.git(&["lfs", "pull", "--include", "Assets/Hull.png"]);
+    let second = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(on_disk(&second, "Assets/Hull.png"), Some(true));
+    assert_eq!(on_disk(&second, "Assets/Pack/Used.png"), Some(false));
+    assert_eq!(second.total, first.total);
+
+    clone.write("Assets/New.png", "new pixels");
+    clone.git(&["add", "Assets/New.png"]);
+    let third = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(on_disk(&third, "Assets/New.png"), Some(true));
+    assert_eq!(third.total.files, first.total.files + 1);
+}
+
 #[test]
 fn model_reads_without_fetch_download_nothing() {
     use gitgud_core::image::Version;
@@ -613,6 +640,26 @@ fn plans_a_real_project() {
     let second = session.lfs_partial_plan(id, None).unwrap();
     assert_eq!(second.parts, plan.parts);
     println!("  planned again in {:?}", again.elapsed());
+    // As after an edit: a refresh marks the GUID index stale.
+    session.refresh(id).unwrap();
+    let edited = std::time::Instant::now();
+    session.lfs_partial_plan(id, None).unwrap();
+    println!("  planned after a refresh in {:?}", edited.elapsed());
+
+    // What's downloaded is read from the work tree; git-lfs is the oracle.
+    let out = std::process::Command::new("git")
+        .args(["lfs", "ls-files", "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    for f in listed["files"].as_array().unwrap() {
+        let path = f["name"].as_str().unwrap();
+        let planned = second.files.iter().find(|p| p.path == path).unwrap();
+        if !planned.edited {
+            assert_eq!(planned.on_disk, f["checkout"].as_bool().unwrap(), "{path}");
+        }
+    }
 }
 
 #[test]

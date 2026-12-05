@@ -45,7 +45,13 @@ pub struct Repo {
     pub(crate) stacks: Mutex<Option<(u64, Vec<crate::stacks::BranchStack>)>>,
     /// Each commit's changed paths, for find; see `Repo::changed_paths`.
     pub(crate) changed_paths: Mutex<HashMap<gix::ObjectId, Arc<str>>>,
+    /// `git lfs ls-files`' paths and sizes with the key of HEAD and the staged blobs it
+    /// was run for; see `partial_lfs::lfs_files`.
+    pub(crate) lfs_listing: Mutex<Option<(u64, LfsListing)>>,
 }
+
+/// LFS file paths and sizes.
+pub(crate) type LfsListing = Arc<Vec<(String, u64)>>;
 
 /// GUID -> asset path, from one tree's `.meta` files.
 pub(crate) type TreeGuids = Arc<HashMap<String, String>>;
@@ -76,6 +82,7 @@ pub fn open(path: impl AsRef<Path>) -> Result<Repo, Error> {
         oplog_only_lfs: Mutex::new(None),
         stacks: Mutex::new(None),
         changed_paths: Mutex::new(HashMap::new()),
+        lfs_listing: Mutex::new(None),
     })
 }
 

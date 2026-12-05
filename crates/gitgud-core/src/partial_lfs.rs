@@ -276,12 +276,13 @@ impl FollowCheck {
     }
 }
 
-/// One LFS file at HEAD, from `git lfs ls-files --json`.
+/// One LFS file at HEAD or staged, from `git lfs ls-files --json`.
 #[derive(Debug, Clone, Deserialize)]
 struct LfsFile {
     name: String,
     size: u64,
     /// Its content is in the work tree (not a pointer).
+    #[serde(default)]
     checkout: bool,
 }
 
@@ -402,7 +403,66 @@ fn save_state(repo: &Repo, state: Option<&PartialState>) -> Result<(), Error> {
     }
 }
 
+/// HEAD's and the staged LFS files. `git lfs ls-files` reads every blob (2.6 s on a
+/// 9,000-file project), so its list is kept until HEAD or the staged blobs change; whether
+/// each file's content is here is read from the work tree every time.
 fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
+    let key = listing_key(repo)?;
+    let kept = match repo.lfs_listing.lock().expect("lfs listing lock").as_ref() {
+        Some((k, list)) if *k == key => Some(list.clone()),
+        _ => None,
+    };
+    let list = match kept {
+        Some(list) => list,
+        None => {
+            let list: crate::repo::LfsListing = std::sync::Arc::new(
+                ls_files(git, repo)?
+                    .into_iter()
+                    .map(|f| (f.name, f.size))
+                    .collect(),
+            );
+            *repo.lfs_listing.lock().expect("lfs listing lock") = Some((key, list.clone()));
+            list
+        }
+    };
+    Ok(list
+        .iter()
+        .map(|(name, size)| LfsFile {
+            checkout: checked_out(repo, name, *size),
+            name: name.clone(),
+            size: *size,
+        })
+        .collect())
+}
+
+/// What `git lfs ls-files` lists from: HEAD and the staged entries' blobs (not their
+/// stat data, which `git status` rewrites).
+fn listing_key(repo: &Repo) -> Result<u64, Error> {
+    use std::hash::{Hash, Hasher};
+    let gix = repo.gix();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    gix.head_id().ok().map(|id| id.detach()).hash(&mut h);
+    let index = gix.index_or_empty().map_err(read_err)?;
+    for e in index.entries() {
+        e.path(&index).hash(&mut h);
+        e.id.hash(&mut h);
+    }
+    Ok(h.finish())
+}
+
+/// Whether the work tree holds `path`'s content (of `size` bytes), not its pointer.
+fn checked_out(repo: &Repo, path: &str, size: u64) -> bool {
+    let file = repo.root().join(path);
+    match std::fs::metadata(&file) {
+        // Only an object about a pointer's size can be mistaken for one.
+        Ok(m) if m.len() == size => {
+            size > 1024 || std::fs::read(&file).is_ok_and(|b| parse_lfs_pointer(&b).is_none())
+        }
+        _ => false,
+    }
+}
+
+fn ls_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
     let (code, out, err) = git.run_status(repo.root(), &["lfs", "ls-files", "--json"], None)?;
     if code != 0 {
         // An unborn HEAD has no LFS files yet.

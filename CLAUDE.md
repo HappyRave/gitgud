@@ -406,7 +406,9 @@ replaying at most 255 rows (spike 4.3).
 - **Partial LFS** (R10-B; `partial_lfs.rs`, `LfsDownloadsDialog.svelte`, `$lib/lfs/partial.ts`): a
   repo downloads only the LFS files its chosen scenes use. `PartialState` (Build Settings' scenes on /
   off, more scenes, "kept by you" paths) lives in `.git/gitgud/lfs-partial.json`; `plan` lists HEAD's
-  LFS files (`git lfs ls-files --json`) and follows GUIDs (`guid` / `m_GUID`, YAML and JSON, `memchr`)
+  LFS files (`git lfs ls-files --json`, 2.6 s of a 2.8 s mission-z-2 plan, so its list is kept in
+  `Repo::lfs_listing` per HEAD + staged blobs, and what's downloaded is read from the work tree each
+  time: a replan after an edit takes ~0.4 s) and follows GUIDs (`guid` / `m_GUID`, YAML and JSON, `memchr`)
   from the scenes through referencing assets and every reached file's `.meta`, fetching LFS-stored
   scenes / prefabs into `.git/lfs` (`git lfs fetch --include`) to read them (a newer plan for the repo
   cancels the one under way, killing its fetch: `Session::lfs_plans`); Unity's always-loaded
