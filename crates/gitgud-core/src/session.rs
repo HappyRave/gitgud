@@ -28,6 +28,7 @@ use crate::rebase::{RebaseOutcome, RebaseState, RebaseStep};
 use crate::remote::{PullOutcome, PullStrategy};
 use crate::repo::{self, Error, Repo};
 use crate::repo_state::{self, RepoState};
+use crate::scene_watch::UnityScenesWatcher;
 use crate::sequencer::{SequencerKind, SequencerState, SequencerStep};
 use crate::stacks::BranchStack;
 use crate::tags::TagInfo;
@@ -57,6 +58,7 @@ pub struct Session {
     next_id: AtomicU32,
     open: Mutex<HashMap<u32, OpenRepo>>,
     watchers: Mutex<HashMap<u32, RepoWatcher>>,
+    scene_watchers: Mutex<HashMap<u32, UnityScenesWatcher>>,
     /// The running network task of each repo, so it can be cancelled.
     tasks: Mutex<HashMap<u32, Task>>,
     /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
@@ -413,6 +415,7 @@ impl Session {
     /// [`Error::UnknownRepo`] when `id` was never opened or is already closed.
     pub fn close(&self, id: u32) -> Result<(), Error> {
         self.watchers().remove(&id);
+        lock(&self.scene_watchers).remove(&id);
         self.previews
             .lock()
             .expect("preview lock poisoned")
@@ -448,6 +451,23 @@ impl Session {
             on_change();
         })?;
         self.watchers().insert(id, watcher);
+        Ok(())
+    }
+
+    /// Calls `on_scenes` when Unity opens a scene in the repo's project. Does
+    /// nothing for a repo without a Unity project or its `Library/` yet.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], or [`Error::Read`] when the watch can't be set up.
+    pub fn watch_unity_scenes(
+        &self,
+        id: u32,
+        on_scenes: impl Fn() + Send + 'static,
+    ) -> Result<(), Error> {
+        let repo = self.get(id)?.repo;
+        if let Some(watcher) = UnityScenesWatcher::start(repo.root(), on_scenes)? {
+            lock(&self.scene_watchers).insert(id, watcher);
+        }
         Ok(())
     }
 

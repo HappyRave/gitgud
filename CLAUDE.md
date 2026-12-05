@@ -223,7 +223,9 @@ replaying at most 255 rows (spike 4.3).
   once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs, debounced 150 ms (max 1 s in a storm), and the app emits
-  `repo-changed` with the repo id (spike 4.4).
+  `repo-changed` with the repo id (spike 4.4). `scene_watch::UnityScenesWatcher` watches a Unity
+  project's `Library/` (top level, when it exists at open) for `LastSceneManagerSetup.txt` alone and
+  emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.
 - **Images** (`image.rs`, `src-tauri/src/images.rs`): the webview loads image versions from the
   custom protocol `gitgud` (`http://gitgud.localhost/image?repo=&path=&at=` on WebView2; `at` is
   head / index / worktree / yours / theirs / commit / parent), not over IPC. LFS pointers are read

@@ -1153,6 +1153,27 @@ describe("start page: working-copy diffs and hunks", () => {
 
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: /changes in a\.txt/ })).not.toBeInTheDocument());
   });
+
+  it("a scene opened in Unity runs the LFS follow check at once; another repo's doesn't", async () => {
+    const checks: number[] = [];
+    app({
+      launch_path: () => "C:/work/repo",
+      lfs_follow_check: ({ id }) => {
+        checks.push(id);
+        return { partial: false, toDownload: { bytes: 0, files: 0 }, offers: [] };
+      },
+    });
+    render(Page);
+    await screen.findByRole("button", { name: "a.txt" });
+    await vi.waitFor(() => expect(checks.length).toBeGreaterThan(0));
+    const before = checks.length;
+
+    await emit("unity-scenes", 2);
+    await emit("unity-scenes", 1);
+
+    await vi.waitFor(() => expect(checks.length).toBe(before + 1));
+    expect(checks.at(-1)).toBe(1);
+  });
 });
 
 describe("start page: commit detail", () => {

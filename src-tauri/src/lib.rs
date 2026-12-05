@@ -88,6 +88,8 @@ async fn launch_path() -> Option<String> {
 
 /// Emitted with the repo id when files or refs change outside gitgud.
 const REPO_CHANGED: &str = "repo-changed";
+/// Emitted with the repo id when Unity opens a scene (it writes only under the ignored `Library/`).
+const UNITY_SCENES: &str = "unity-scenes";
 
 #[tauri::command]
 async fn open_repo<R: Runtime>(
@@ -101,9 +103,15 @@ async fn open_repo<R: Runtime>(
         eprintln!("gitgud: cannot update library last_opened: {e}");
     }
     let id = opened.id;
+    let scenes_app = app.clone();
     session.watch(id, move || {
         if let Err(e) = app.emit(REPO_CHANGED, id) {
             eprintln!("gitgud: cannot emit {REPO_CHANGED}: {e}");
+        }
+    })?;
+    session.watch_unity_scenes(id, move || {
+        if let Err(e) = scenes_app.emit(UNITY_SCENES, id) {
+            eprintln!("gitgud: cannot emit {UNITY_SCENES}: {e}");
         }
     })?;
     Ok(opened)

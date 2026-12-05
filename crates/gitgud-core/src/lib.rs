@@ -40,6 +40,7 @@ pub mod remote_url;
 pub mod remotes;
 pub mod repo;
 pub mod repo_state;
+pub mod scene_watch;
 pub mod sequencer;
 pub mod session;
 pub mod snapshot;

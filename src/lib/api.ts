@@ -1858,6 +1858,8 @@ export const commit = (id: number, message: string, options: CommitOptions = {})
 
 /** Calls `handler` with a repo id when its files or refs change outside gitgud. Resolves to an unsubscribe. */
 export const onRepoChanged = (handler: (id: number) => void) => listen<number>("repo-changed", (e) => handler(e.payload));
+/** Calls `handler` with a repo id when Unity opens a scene in its project. Resolves to an unsubscribe. */
+export const onUnityScenes = (handler: (id: number) => void) => listen<number>("unity-scenes", (e) => handler(e.payload));
 
 /** What rebasing onto `onto` would do; touches nothing. */
 export const predictRebase = (id: number, onto: string) => call("predict_rebase", { id, onto });

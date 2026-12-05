@@ -3,6 +3,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use gitgud_core::repo;
+use gitgud_core::scene_watch::UnityScenesWatcher;
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
 use gitgud_core::watch::{DEBOUNCE, RepoWatcher};
@@ -63,6 +64,58 @@ fn a_burst_of_writes_is_one_callback() {
 
     assert!(fires(&rx));
     assert!(stays_quiet(&rx));
+}
+
+fn watch_scenes(repo: &TestRepo) -> (Option<UnityScenesWatcher>, Receiver<()>) {
+    let (tx, rx) = mpsc::channel();
+    let w = UnityScenesWatcher::start(repo.path(), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    (w, rx)
+}
+
+#[test]
+fn a_scene_opened_in_unity_fires_the_scenes_callback_only() {
+    let repo = unity_like();
+    let (_w, rx) = watch(&repo);
+    let (scenes, scenes_rx) = watch_scenes(&repo);
+    assert!(scenes.is_some());
+
+    repo.write(
+        "Library/LastSceneManagerSetup.txt",
+        "path: Assets/Scenes/Main.unity",
+    );
+
+    assert!(fires(&scenes_rx));
+    assert!(stays_quiet(&scenes_rx), "one write, one callback");
+    assert!(stays_quiet(&rx), "Library/ stays out of the repo refresh");
+}
+
+#[test]
+fn other_library_files_do_not_fire_the_scenes_callback() {
+    let repo = unity_like();
+    let (_w, rx) = watch_scenes(&repo);
+
+    for i in 0..20 {
+        repo.write(&format!("Library/b{i}.bin"), "y");
+        repo.write(&format!("Library/Artifacts/a{i}.bin"), "x");
+    }
+
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
+fn no_scenes_watch_without_a_unity_library() {
+    let repo = TestRepo::init();
+    repo.write("ProjectSettings/ProjectVersion.txt", "6000.0")
+        .commit_all("init");
+    assert!(watch_scenes(&repo).0.is_none(), "no Library/ yet");
+
+    let plain = TestRepo::init();
+    plain.write("Library/LastSceneManagerSetup.txt", "x");
+    assert!(watch_scenes(&plain).0.is_none(), "not a Unity project");
 }
 
 #[test]

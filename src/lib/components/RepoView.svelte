@@ -29,6 +29,7 @@
     onFetchProgress,
     onRepoChanged,
     onTaskProgress,
+    onUnityScenes,
     openExternalUrl,
     previewRows,
     prUrl,
@@ -606,8 +607,8 @@
     return watch.schedule(id, () => session.opened?.root ?? null);
   });
 
-  // R17: a partial repo follows its scenes after every HEAD move or edit; the 2-min tick also
-  // catches a scene opened in Unity, which writes only under the ignored Library/.
+  // R17: a partial repo follows its scenes after every HEAD move or edit; a scene opened in Unity
+  // comes as `unity-scenes` (Unity writes only under the ignored Library/), else on the 2-min tick.
   $effect(() => {
     const id = repoId;
     if (id === null || extrasRevision === 0) {
@@ -1445,6 +1446,13 @@
   });
 
   listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
+  listenWhileMounted(
+    onUnityScenes((id) => {
+      if (active && id === repoId) {
+        checkLfsFollow(id);
+      }
+    }),
+  );
   listenWhileMounted(onFetchProgress((id, progress) => session.progress(id, null, progress)));
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 

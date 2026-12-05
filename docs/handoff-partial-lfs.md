@@ -76,9 +76,13 @@ R17 and R18 (both 2026-12-05) made this something you can live with day to day.
 
 ## Next tasks
 
-### 1 · See a scene opened in Unity right away (planned; Max asked for it)
+### 1 · See a scene opened in Unity right away (done 2026-12-05)
 
-Today an open scene is only noticed by the 2-min check. Unity rewrites only
+Landed as `scene_watch::UnityScenesWatcher` + the `unity-scenes` event, as planned below; the
+`Library/`-created watch for fresh clones was not added (open question). Not yet seen in the real
+app with Unity.
+
+Before: an open scene was only noticed by the 2-min check. Unity rewrites only
 `Library/LastSceneManagerSetup.txt`, and the watcher ignores `Library/`.
 
 - **Watcher** (`watch.rs`). If the repo has a Unity project (`unity::find_unity_root`), also
