@@ -1,0 +1,650 @@
+<meta charset="utf-8">
+<title>R17 Living with a partial repo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --dec-bg: #ddf3e6; --dec-ink: #1d6b3f; --fact-bg: #e3edf9; --fact-ink: #1f4f86;
+  --a-bg: #14181f; --a-panel: #1a1f28; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-hover: #20262f;
+  --a-sel: #22324b; --a-warn: #3a2b12; --a-warn-ink: #f2c46a; --a-bad: #3d1f1a; --a-bad-ink: #ff9d80;
+  --a-add: #173326; --a-add-ink: #7fd9a6; --a-blue: #56b4e9; --a-acc: #2f6fd6;
+  --u-bg: #383838; --u-panel: #3c3c3c; --u-dark: #282828; --u-line: #232323; --u-fg: #d2d2d2; --u-muted: #9a9a9a; --u-sel: #2c5d87;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --dec-bg: #173326; --dec-ink: #7fd9a6; --fact-bg: #1a2b40; --fact-ink: #9cc6f2; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --dec-bg: #173326; --dec-ink: #7fd9a6; --fact-bg: #1a2b40; --fact-ink: #9cc6f2; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2 { text-wrap: balance; }
+h1 { font-size: 34px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 22px; margin: 0; } h3 { font-size: 15px; margin: 0; } h4 { margin: 0 0 4px; font-size: 13px; }
+p { margin: 0; max-width: 86ch; }
+code { font: 13px var(--mono); }
+a { color: inherit; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: var(--dec-bg); color: var(--dec-ink); }
+.t-fact { background: var(--fact-bg); color: var(--fact-ink); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.brief q { font-style: italic; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.toc a { font-size: 13px; text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 2px 10px; }
+.toc a.pick { border-color: var(--pick-ink); color: var(--pick-ink); }
+.sec { padding-top: 44px; display: grid; gap: 14px; }
+.sec > * { min-width: 0; }
+.sec > .fh { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: 8px; }
+.lab { font: 700 14px var(--mono); color: var(--accent); }
+.idea { color: var(--muted); font-size: 14px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; font-size: 14px; }
+.cols ul, ul.notes { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+.pickline { font-size: 14px; padding: 10px 12px; border-left: 3px solid var(--pick-ink); background: var(--panel); border-radius: 0 6px 6px 0; }
+ol.q { margin: 0; padding-left: 22px; display: grid; gap: 10px; font-size: 14.5px; max-width: 96ch; }
+table.data { border-collapse: collapse; font-size: 13.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: block; overflow-x: auto; max-width: 100%; }
+table.data th, table.data td { padding: 5px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.data th:first-child, table.data td:first-child { text-align: left; }
+table.data th { font-size: 12px; color: var(--muted); font-weight: 600; }
+table.data td.hl { color: var(--pick-ink); font-weight: 600; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+.fact { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; font-size: 14px; align-content: start; }
+.fact pre { margin: 0; font: 12px/1.45 var(--mono); background: var(--bg); border-radius: 5px; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; }
+.moments { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.moment { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; display: grid; gap: 4px; align-content: start; }
+.moment b.n { font: 700 12px var(--mono); color: var(--accent); }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.vcard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; font-size: 13.5px; align-content: start; }
+.vcard.pk { border-color: var(--pick-ink); box-shadow: 0 0 0 1px var(--pick-ink) inset; }
+.vcard h3 { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.vcard .cost { font: 12px var(--mono); color: var(--muted); }
+.states { display: grid; gap: 26px; }
+.state { display: grid; gap: 8px; }
+.state > p { font-size: 14px; color: var(--muted); }
+
+/* ---------- storyboard ---------- */
+.flow { display: grid; gap: 0; counter-reset: st; }
+.st { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; position: relative; padding-bottom: 18px; }
+.st::before { counter-increment: st; content: counter(st); width: 26px; height: 26px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); color: var(--accent); font: 700 12px/22px var(--mono); text-align: center; z-index: 1; }
+.st::after { content: ""; position: absolute; left: 12px; top: 26px; bottom: 0; width: 2px; background: var(--line); }
+.st:last-child::after { display: none; }
+.st > div { display: grid; gap: 8px; min-width: 0; padding-top: 2px; }
+.st .who { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.st .cap { font-size: 14px; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 860px) { .side, .cols { grid-template-columns: 1fr; } h1 { font-size: 28px; } }
+
+/* ---------- gitgud, dark ---------- */
+.app { background: var(--a-bg); color: var(--a-fg); border: 1px solid var(--a-line); border-radius: 8px; overflow-x: auto; overflow-y: hidden; font: 12.5px/1.4 var(--body); }
+.app .m { font-family: var(--mono); font-size: 11.5px; }
+.app button { all: unset; box-sizing: border-box; cursor: default; font: 12px var(--body); padding: 3px 9px; border-radius: 4px;
+  border: 1px solid var(--a-line); background: var(--a-panel); color: var(--a-fg); white-space: nowrap; }
+.app button.pri { background: var(--a-acc); border-color: var(--a-acc); color: #fff; font-weight: 600; }
+.app button.sm { padding: 1px 7px; font-size: 11.5px; }
+.app .k { font: 600 9.5px var(--mono); border: 1px solid var(--a-line); border-radius: 3px; padding: 0 3px; color: var(--a-muted); margin-left: 3px; }
+.mu { color: var(--a-muted); } .ok { color: var(--a-add-ink); } .warn { color: var(--a-warn-ink); } .bad { color: var(--a-bad-ink); }
+.chip { display: inline-flex; align-items: center; gap: 4px; font: 600 10px var(--mono); padding: 1px 6px; border-radius: 9px; white-space: nowrap; background: var(--a-hover); color: var(--a-muted); }
+.chip.ok { background: var(--a-add); color: var(--a-add-ink); } .chip.w { background: var(--a-warn); color: var(--a-warn-ink); } .chip.p { background: #2c2141; color: #cdb4ff; }
+.card { margin: 12px; padding: 11px 13px; border: 1px solid var(--a-line); border-radius: 6px; background: var(--a-panel); display: grid; gap: 7px; max-width: 640px; }
+.card .acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.card .hint { color: var(--a-muted); font-size: 11.5px; }
+.bar { height: 8px; border-radius: 4px; background: var(--a-hover); overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; }
+.legend { display: flex; gap: 12px; font-size: 11px; color: var(--a-muted); flex-wrap: wrap; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+.strip { display: flex; align-items: center; gap: 10px; padding: 4px 12px; border-top: 1px solid var(--a-line); background: var(--a-panel); font-size: 11.5px; color: var(--a-muted); }
+.strip > span { white-space: nowrap; }
+.strip .pg { flex: none; width: 140px; height: 4px; border-radius: 2px; background: var(--a-hover); overflow: hidden; }
+.strip .pg i { display: block; height: 100%; background: var(--a-acc); }
+.strip .r { margin-left: auto; }
+.dlg { max-width: 880px; margin: 14px auto; border: 1px solid var(--a-line); border-radius: 8px; background: var(--a-panel); box-shadow: 0 10px 40px #0008; }
+.dlg .head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--a-line); }
+.dlg .head .r { margin-left: auto; display: flex; gap: 6px; }
+.dlg .foot { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--a-line); }
+.dlg .foot .sp { flex: 1; }
+.sumline { display: grid; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--a-line); }
+.sub { font: 600 10px var(--mono); color: var(--a-muted); text-transform: uppercase; letter-spacing: .05em; padding: 8px 12px 3px; }
+.li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 12px; }
+.li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li .sz { font: 11.5px var(--mono); color: var(--a-muted); }
+.cb { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--a-muted); display: inline-grid; place-items: center; font: 700 10px/1 var(--body); }
+.cb.on { background: var(--a-acc); border-color: var(--a-acc); color: #fff; }
+.cb.lock { background: var(--a-hover); border-color: var(--a-line); color: var(--a-muted); }
+.toast { width: 360px; background: #1f1f1f; color: #eee; border: 1px solid #3a3a3a; border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; font: 12.5px/1.4 var(--body); box-shadow: 0 8px 28px #0009; }
+.toast .t { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: #aaa; }
+.toast .t i { width: 14px; height: 14px; border-radius: 3px; background: linear-gradient(135deg, #e0561f, #ffb347); display: inline-block; }
+.toast b { color: #fff; }
+.toast .acts { display: flex; gap: 6px; margin-top: 4px; }
+.toast .acts span { border: 1px solid #555; border-radius: 4px; padding: 2px 10px; font-size: 12px; }
+.desk { background: linear-gradient(160deg, #1d2633, #12161d); border-radius: 8px; padding: 14px; display: flex; justify-content: flex-end; align-items: flex-end; min-height: 120px; }
+
+/* ---------- shelf ---------- */
+.shelf { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 360px; }
+.shelf .packs { border-right: 1px solid var(--a-line); padding: 6px 0; }
+.shelf .pk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; padding: 5px 12px; }
+.shelf .pk .s { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--a-hover); overflow: hidden; }
+.shelf .pk .s i { display: block; height: 100%; background: var(--a-acc); }
+.shelf .pk.sel { background: var(--a-sel); }
+.shelf .main { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.shelf .q { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--a-line); }
+.shelf .q .in { flex: 1; border: 1px solid var(--a-line); border-radius: 4px; padding: 3px 8px; background: var(--a-bg); }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; padding: 12px; align-content: start; }
+.th { display: grid; gap: 4px; font-size: 11px; }
+.th .im { aspect-ratio: 1; border-radius: 5px; background: radial-gradient(circle at 50% 35%, #2d3542, #191d24); display: grid; place-items: center; position: relative; border: 1px solid var(--a-line); }
+.th.sel .im { outline: 2px solid var(--a-acc); outline-offset: 1px; }
+.th .im .badge { position: absolute; top: 4px; right: 4px; }
+.th .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th .sz { font: 10.5px var(--mono); color: var(--a-muted); }
+
+/* ---------- Unity, sketch ---------- */
+.unity { background: var(--u-bg); color: var(--u-fg); border: 1px solid #111; border-radius: 6px; overflow: hidden; font: 12px/1.35 var(--body); }
+.unity .tb { background: var(--u-dark); padding: 4px 10px; font-size: 11px; color: var(--u-muted); display: flex; gap: 14px; border-bottom: 1px solid var(--u-line); }
+.unity .tb b { color: var(--u-fg); font-weight: 600; }
+.unity .body { display: grid; grid-template-columns: 180px minmax(0, 1fr); min-height: 200px; }
+.unity .tree { background: var(--u-panel); border-right: 1px solid var(--u-line); padding: 6px 0; font-size: 11.5px; }
+.unity .tree div { padding: 1px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unity .tree .sel { background: var(--u-sel); color: #fff; }
+.unity .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; padding: 10px; align-content: start; }
+.unity .it { display: grid; gap: 3px; font-size: 10.5px; text-align: center; }
+.unity .it .im { aspect-ratio: 1; background: #2e2e2e; border-radius: 3px; display: grid; place-items: center; position: relative; }
+.unity .it .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unity .it.sel .im { outline: 2px solid var(--u-sel); }
+.unity .it.sel .nm { background: var(--u-sel); color: #fff; border-radius: 2px; }
+.unity .console { background: var(--u-panel); border-top: 1px solid var(--u-line); font: 11px var(--mono); }
+.unity .console div { padding: 3px 10px; border-bottom: 1px solid #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unity .console .e { color: #ff8f8f; }
+.unity .scene { background: linear-gradient(#4b5a6b, #6c7a88 55%, #555b55 55%, #4a4f4a); min-height: 200px; position: relative; }
+.unity .scene .lbl { position: absolute; left: 8px; top: 6px; font-size: 10.5px; color: #e8e8e8; background: #0006; padding: 1px 6px; border-radius: 3px; }
+.unity .scene .obj { position: absolute; }
+.unity .ctx { position: absolute; background: #2a2a2a; border: 1px solid #111; border-radius: 4px; padding: 3px 0; font-size: 11.5px; min-width: 220px; box-shadow: 0 6px 20px #0008; z-index: 2; }
+.unity .ctx div { padding: 3px 14px; } .unity .ctx .on { background: var(--u-sel); color: #fff; } .unity .ctx hr { border: 0; border-top: 1px solid #444; margin: 3px 0; }
+.cloudb { position: absolute; right: 3px; bottom: 3px; width: 18px; height: 13px; border-radius: 7px; background: #56b4e9; color: #0d2233; font: 700 9px/13px var(--body); text-align: center; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="trolley" viewBox="0 0 80 60">
+      <polygon points="14,18 66,18 60,42 20,42" fill="var(--body-fill, currentColor)" />
+      <polygon points="14,18 66,18 62,14 18,14" fill="var(--top-fill, currentColor)" opacity=".75" />
+      <rect x="10" y="42" width="60" height="4" rx="1" fill="#555" />
+      <circle cx="24" cy="49" r="6" fill="#3a3a3a" stroke="#777" stroke-width="1.5" />
+      <circle cx="56" cy="49" r="6" fill="#3a3a3a" stroke="#777" stroke-width="1.5" />
+    </symbol>
+    <symbol id="loco" viewBox="0 0 80 60">
+      <rect x="10" y="22" width="44" height="20" rx="2" fill="var(--body-fill, currentColor)" />
+      <rect x="44" y="10" width="22" height="32" rx="2" fill="var(--top-fill, currentColor)" />
+      <rect x="48" y="14" width="14" height="9" fill="#223" opacity=".7" />
+      <rect x="16" y="14" width="6" height="8" fill="#555" />
+      <rect x="6" y="42" width="64" height="4" rx="1" fill="#555" />
+      <circle cx="20" cy="49" r="6" fill="#3a3a3a" stroke="#777" stroke-width="1.5" />
+      <circle cx="40" cy="49" r="6" fill="#3a3a3a" stroke="#777" stroke-width="1.5" />
+      <circle cx="60" cy="49" r="6" fill="#3a3a3a" stroke="#777" stroke-width="1.5" />
+    </symbol>
+    <symbol id="rails" viewBox="0 0 80 60">
+      <rect x="6" y="40" width="68" height="3" fill="#888" /><rect x="6" y="48" width="68" height="3" fill="#888" />
+      <g fill="#6b5640"><rect x="10" y="38" width="5" height="16"/><rect x="24" y="38" width="5" height="16"/><rect x="38" y="38" width="5" height="16"/><rect x="52" y="38" width="5" height="16"/><rect x="66" y="38" width="5" height="16"/></g>
+    </symbol>
+    <symbol id="doc" viewBox="0 0 80 60">
+      <path d="M28 8h18l10 10v34H28z" fill="#cfcfcf" /><path d="M46 8v10h10" fill="#9a9a9a" />
+    </symbol>
+    <symbol id="prefabicon" viewBox="0 0 80 60">
+      <polygon points="40,10 62,22 62,44 40,56 18,44 18,22" fill="#5fa8e8" opacity=".25" stroke="#5fa8e8" stroke-width="2" />
+      <polygon points="40,10 62,22 40,34 18,22" fill="#5fa8e8" opacity=".5" />
+    </symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="eyebrow">Round 17 · 2026-12-05 · decided: V2, shapes always · not built · follows R10 (partial LFS)</div>
+  <h1>R17 · Living with a partial repo</h1>
+  <div class="brief">
+    <div><b>Brief</b> (Max, 2026-12-05): <q>this is would be super useful to me, to cut down on giant repos with 200GB of unity packs
+      that are barely used. But I'm afraid the current way it works would be a break to development and bothersome.</q></div>
+    <div><q>What happens if Sam adds a new prop from a pack that I didn't download</q> ·
+      <q>What if I need to use a prop from a pack I hadn't downloaded? How do I know this prop even exists?</q></div>
+    <div>On a Unity-side Download button: <q>a bit out of scope from a git client to forge files and stuff like that? Idk I don't
+      feel it. This needs more reflexion</q> · then: <q>I want to really, really flesh out this scenario. Write an extensive lab,
+      with screens and workflows, showing how this could work seamlessly</q></div>
+    <div class="idea">Labels: <span class="tag t-fact">fact</span> measured or tested today ·
+      <span class="tag t-dec">built</span> in the app · <span class="tag t-pick">Claude's pick</span> ·
+      <span class="tag t-prop">proposal</span> / <span class="tag t-prop">placeholder</span> / <span class="tag t-prop">open</span>.
+      Pack, prefab, scene and folder names are real (mission-z-2). Sam's test room, BitGem_Dungeon, per-prop sizes and dates are placeholders.</div>
+    <nav class="toc">
+      <a href="#facts">What we know</a><a href="#moments">Six moments</a><a href="#base">Shared by every variant</a>
+      <a href="#variants">Variants</a><a href="#v1">V1 Unity as it is</a><a href="#v2" class="pick">V2 Shapes always · pick</a>
+      <a href="#v3">V3 Prop shelf</a><a href="#v4">V4 Unity bridge</a><a href="#flows">Workflows with V2</a>
+      <a href="#states">States and edges</a><a href="#questions">Open questions</a>
+    </nav>
+  </div>
+
+  <!-- ===================== facts ===================== -->
+  <section class="sec" id="facts">
+    <div class="fh"><h2>What we know</h2><span class="tag t-fact">measured 2026-12-05</span><span class="idea">what decides the design, before any screen</span></div>
+    <div class="facts">
+      <div class="fact">
+        <h3>Models are light, their looks are heavy</h3>
+        <p>Every LFS byte in four VEX repos, by kind. Meshes (<code>.fbx</code>) are 2 to 11% of the weight; textures and audio are the rest.</p>
+        <table class="data">
+          <tr><th>repo</th><th>LFS</th><th>.fbx</th><th>textures</th><th>audio</th></tr>
+          <tr><td>mission-z-2</td><td>16.42 GiB</td><td class="hl">1.78</td><td>9.11</td><td>5.38</td></tr>
+          <tr><td>horrorescape</td><td>33.64 GiB</td><td class="hl">2.25</td><td>23.69</td><td>4.34</td></tr>
+          <tr><td>hyperdash</td><td>21.48 GiB</td><td class="hl">1.73</td><td>4.38</td><td>5.75</td></tr>
+          <tr><td>playfield</td><td>10.74 GiB</td><td class="hl">0.32</td><td>2.82</td><td>5.48</td></tr>
+        </table>
+        <p class="idea">Textures = png, tga, psd, exr, hdr, tif, jpg, bmp. hyperdash's other 6.58 GiB is DLLs.</p>
+      </div>
+      <div class="fact">
+        <h3>Per pack, mission-z-2</h3>
+        <table class="data">
+          <tr><th>pack</th><th>size</th><th>meshes</th><th>textures</th></tr>
+          <tr><td>MissionZ1</td><td>2.84 GiB</td><td class="hl">487 MB</td><td>2.36 GiB</td></tr>
+          <tr><td>_Manufactory</td><td>1.83 GiB</td><td class="hl">24 MB</td><td>1.81 GiB</td></tr>
+          <tr><td>74Creations</td><td>0.83 GiB</td><td class="hl">8 MB</td><td>844 MB</td></tr>
+          <tr><td>Zombie_27</td><td>0.78 GiB</td><td class="hl">791 MB</td><td>10 MB</td></tr>
+          <tr><td>MiningTrolleysPack</td><td>0.60 GiB</td><td class="hl">20 MB</td><td>595 MB</td></tr>
+          <tr><td>BitGem</td><td>0.47 GiB</td><td class="hl">15 MB</td><td>463 MB</td></tr>
+        </table>
+        <p class="idea">Zombie_27 is the exception: skinned characters, mesh-heavy.</p>
+      </div>
+      <div class="fact">
+        <h3>Prefabs and materials are never in LFS</h3>
+        <p>None of the four repos' <code>.gitattributes</code> sends <code>.prefab</code>, <code>.mat</code>, <code>.controller</code> or <code>.anim</code>
+          to LFS. So in a partial repo, <b>every prefab of every skipped pack is on disk, real</b>. Only its meshes, textures and
+          sounds are pointers. <code>.unity</code> and <code>.asset</code> are LFS in horrorescape, hyperdash and playfield, not in mission-z-2.</p>
+        <p>MiningTrolleysPack on disk today: 13 prefabs (<code>Trolley02_Yellow</code>, <code>Locomotive01_Shabby</code>, …), 10+ meshes,
+          and a <code>Textures/</code> folder holding 595 MB.</p>
+      </div>
+      <div class="fact">
+        <h3>What Unity does with a pointer file</h3>
+        <p>Tested today: Unity 2021.3.39 in batch mode on a throwaway project holding a pointer <code>.png</code>, a pointer
+          <code>.fbx</code> (both with their real mission-z-2 <code>.meta</code>) and a <code>.mat</code> using the texture.</p>
+        <pre>Start importing Assets/Pack/Decal_Emissive.png … Could not create asset from Assets/Pack/Decal_Emissive.png: File could not be read
+Start importing Assets/Pack/RoundedCube.fbx … ImportFBX Errors:
+Couldn't read file C:/…/Assets/Pack/RoundedCube.fbx.
+Unexpected file type</pre>
+        <ul class="notes">
+          <li>One line per file, with its path, but <b>only when Unity imports it</b> (first open, after a pull), not when a scene
+            later uses it. So the log says what's missing, not what you're looking at.</li>
+          <li><b>No <code>.meta</code> and no <code>.mat</code> was rewritten</b> (checksums before and after).</li>
+          <li><span class="tag t-fact">tested 2026-12-05</span> The open editor re-imports a file swapped under it when it gets focus back
+            (not while focused): pointer → real FBX brought the cube back, real → pointer took it away.</li>
+          <li><span class="tag t-fact">tested 2026-12-05</span> An object whose mesh is a pointer stays in the scene and in the
+            hierarchy, with its references, and draws nothing. Nothing is rewritten.</li>
+        </ul>
+      </div>
+      <div class="fact">
+        <h3>Unity says which scenes are open</h3>
+        <p><code>Library/LastSceneManagerSetup.txt</code> lists the open scenes. mission-z-2's, last written 2026-12-01:</p>
+        <pre>sceneSetups:
+- path: Assets/DEBUG/DEV_Max/FogTest/Scenes/Mission Z II 5 - Cemetery FogTest.unity
+  isLoaded: 1
+  isActive: 1</pre>
+        <p class="idea"><span class="tag t-fact">tested 2026-12-05</span> Unity 2021.3 rewrites it each time a scene opens, not only on quit.</p>
+      </div>
+      <div class="fact">
+        <h3>Already true in gitgud</h3>
+        <ul class="notes">
+          <li><span class="tag t-dec">built 2026-12-05</span> A pull re-plans and downloads what the followed scenes now use (Sam's case). Only adds.</li>
+          <li><span class="tag t-dec">built</span> Kept by you: a download stays in the list, so it keeps updating.</li>
+          <li><span class="tag t-dec">built</span> Viewers fetch a skipped file into <code>.git/lfs</code> only (≤ 25 MiB at once): looking never touches the work tree.</li>
+          <li><span class="tag t-dec">built</span> Planning mission-z-2: <b>2.5 to 3.3 s</b> (release build).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== moments ===================== -->
+  <section class="sec" id="moments">
+    <div class="fh"><h2>Six moments a partial repo has to survive</h2><span class="tag t-prop">proposal</span><span class="idea">every variant is judged against these</span></div>
+    <div class="moments">
+      <div class="moment"><b class="n">M1 · Sam uses a new prop</b>in a scene you follow, pushes; you pull. <span class="ok">Solved</span> (built today).</div>
+      <div class="moment"><b class="n">M2 · You want a prop</b>"I need a mine trolley here." Do you even know MiningTrolleysPack has one? What does it look like? How do you get it?</div>
+      <div class="moment"><b class="n">M3 · You open a scene you don't follow</b>Sam's test room, an old level. Half of it is pointers.</div>
+      <div class="moment"><b class="n">M4 · A new pack lands</b>Sam imports Zombie_27 (0.78 GiB) and pushes it. Nothing uses it yet. Do you hear about it?</div>
+      <div class="moment"><b class="n">M5 · You add a pack yourself</b>From the Asset Store, not used yet. It must never turn back into pointers under you.</div>
+      <div class="moment"><b class="n">M6 · You stop needing something</b>Last month's pack, the level you finished. Space should come back, but only when you say so.</div>
+    </div>
+  </section>
+
+  <!-- ===================== base ===================== -->
+  <section class="sec" id="base">
+    <div class="fh"><h2>Shared by every variant</h2><span class="tag t-prop">proposal</span><span class="idea">the ground rules; the variants differ only in how you discover and get a prop (M2)</span></div>
+    <ul class="notes">
+      <li><b>B1 · Follow on pull</b> <span class="tag t-dec">built</span> and on checkout, merge and rebase <span class="tag t-prop">proposal</span>:
+        any move of HEAD re-plans and downloads what the followed scenes now use. Only adds.</li>
+      <li><b>B2 · Follow what you edit.</b> A scene or prefab that is modified in your working copy is followed automatically (it joins
+        the scenes list with an "edited" chip). When you save it in Unity, gitgud's watcher already sees the change; it re-plans and
+        downloads what the scene now uses. This is what makes "drag a prop in, it gets its textures" work without touching Unity.</li>
+      <li><b>B3 · What you add stays.</b> LFS files you created or changed (in the working copy, or in commits not yet pushed) are never
+        planned as skipped. After you push them they join "Kept by you". Covers M5.</li>
+      <li><b>B4 · The scene open in Unity is a hint.</b> gitgud reads which scenes Unity has open (<code>Library/LastSceneManagerSetup.txt</code>)
+        and, when one isn't followed, offers what it uses (M3). Read-only: nothing is written into the project.
+        <span class="tag t-fact">tested</span> Unity rewrites that file whenever a scene opens.</li>
+      <li><b>B5 · Never take away by itself.</b> Turning files back into pointers only happens from the dialog, with Unity closed (as built).
+        Freeing space is suggested, never done (M6).</li>
+      <li><b>B6 · Auto under a limit, ask above it.</b> Automatic downloads (B1, B2, B4) go ahead under 500 MB and ask above
+        (<span class="tag t-prop">placeholder</span> number).</li>
+    </ul>
+  </section>
+
+  <!-- ===================== variants ===================== -->
+  <section class="sec" id="variants">
+    <div class="fh"><h2>Variants for M2: knowing a prop exists, and getting it</h2></div>
+    <div class="vgrid">
+      <div class="vcard"><h3><span class="lab">V1</span>Unity as it is</h3>
+        <p>Nothing new beyond the base. You browse Unity's Project window (names are all there), drag a prefab in, save, and B2
+          brings its files.</p><span class="cost">cost: 0 · new UI: none</span></div>
+      <div class="vcard pk"><h3><span class="lab">V2</span>Shapes always <span class="tag t-pick">Claude's pick</span></h3>
+        <p>A partial repo also downloads <b>every model's mesh</b>. In Unity every prop of every pack has its shape (untextured);
+          you browse and place as usual, and the textures follow when you save.</p><span class="cost">cost: +1.56 GiB on mission-z-2 · new UI: one checkbox</span></div>
+      <div class="vcard"><h3><span class="lab">V3</span>Prop shelf in gitgud</h3>
+        <p>A browser of every prefab in the repo, downloaded or not, with 3D thumbnails, search across packs, and "Use in project".</p>
+        <span class="cost">cost: thumbnails fetch meshes into .git/lfs · new UI: a view</span></div>
+      <div class="vcard"><h3><span class="lab">V4</span>Unity bridge</h3>
+        <p>A small editor script gitgud keeps out of git: a ☁ badge on skipped assets in the Project window, right-click › Download.</p>
+        <span class="cost">cost: code inside the project · Max: "I don't feel it"</span></div>
+    </div>
+    <div class="pickline"><b>Claude's pick: V2.</b> It solves discovery where you already work (Unity), with no new screen and no code in
+      the project. The meshes cost 2 to 11% of a repo's LFS, and with B2 a prop you place gets its textures when you save. V3 can come
+      later as a nice extra: once the meshes are local, its thumbnails cost nothing.</div>
+  </section>
+
+  <!-- ===================== V1 ===================== -->
+  <section class="sec" id="v1">
+    <div class="fh"><span class="lab">V1</span><h2>Unity as it is</h2><span class="tag t-prop">proposal</span><span class="idea">the base, nothing more</span></div>
+    <div class="flow">
+      <div class="st"><div><span class="who">Unity</span><span class="cap">You look for a trolley in the Project window. The prefabs are there with their names, but no preview: just the plain prefab icon (likely, <span class="tag t-prop">to test</span>).</span>
+        <div class="unity"><div class="tb"><b>Project</b><span>Assets › EXTERNAL_PACKS › MiningTrolleysPack › Prefabs</span></div>
+          <div class="body"><div class="tree"><div>▾ EXTERNAL_PACKS</div><div>&nbsp;&nbsp;▸ BitGem</div><div>&nbsp;&nbsp;▾ MiningTrolleysPack</div><div>&nbsp;&nbsp;&nbsp;&nbsp;▸ Meshes</div><div class="sel">&nbsp;&nbsp;&nbsp;&nbsp;▸ Prefabs</div><div>&nbsp;&nbsp;&nbsp;&nbsp;▸ Textures</div><div>&nbsp;&nbsp;▸ Zombie_27</div></div>
+            <div class="grid">
+              <div class="it"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg></div><div class="nm">Locomotive00_Yellow</div></div>
+              <div class="it"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg></div><div class="nm">Locomotive01_Shabby</div></div>
+              <div class="it"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg></div><div class="nm">Trolley00_Blue</div></div>
+              <div class="it sel"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg></div><div class="nm">Trolley02_Yellow</div></div>
+              <div class="it"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg></div><div class="nm">Trolley03_Shabby</div></div>
+            </div></div>
+          <div class="console"><div class="e">ImportFBX Errors: Couldn't read file …/MiningTrolleysPack/Meshes/Trolley02.fbx. Unexpected file type</div><div class="e">Could not create asset from …/Textures/Trolleys/Trolley_Yellow_AlbedoTransparency.png: File could not be read</div></div>
+        </div></div></div>
+      <div class="st"><div><span class="who">Unity</span><span class="cap">You drag Trolley02_Yellow into your scene. Its mesh is a pointer: the object is there, selected, with nothing drawn.</span>
+        <div class="unity"><div class="tb"><b>Scene</b><span>Mission Z II 1 - Offline.unity*</span></div><div class="scene" style="min-height:150px"><span class="lbl">Trolley02_Yellow (Transform gizmo only)</span>
+          <svg class="obj" style="left:46%;top:46%" width="60" height="60"><line x1="30" y1="30" x2="58" y2="30" stroke="#e44" stroke-width="2"/><line x1="30" y1="30" x2="30" y2="2" stroke="#4e4" stroke-width="2"/><line x1="30" y1="30" x2="12" y2="46" stroke="#48f" stroke-width="2"/></svg></div></div></div></div>
+      <div class="st"><div><span class="who">You save · gitgud</span><span class="cap">B2: the scene changed, it now uses 6 files that aren't here. They come down; Unity shows the trolley when you're back.</span>
+        <div class="desk"><div class="toast"><div class="t"><i></i>gitgud · mission-z-2</div><div><b>Downloaded 6 files Offline.unity now uses</b></div><div>Trolley02.fbx and 5 textures · 46 MB <span style="color:#888">(placeholder)</span></div></div></div></div></div>
+    </div>
+    <div class="cols">
+      <div><h4>Good at</h4><ul><li>Nothing new to learn, nothing to show.</li><li>Zero extra download.</li></ul></div>
+      <div><h4>Weak at</h4><ul><li><b>You choose blind</b>: names only, no thumbnail, an invisible object until you save.</li>
+        <li>Placing it in a scene you don't save (a test) never brings it: an invisible object you can't judge.</li>
+        <li>The console fills with one error per skipped file the first time Unity imports (8,055 on mission-z-2).</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ===================== V2 ===================== -->
+  <section class="sec" id="v2">
+    <div class="fh"><span class="lab">V2</span><h2>Shapes always</h2><span class="tag t-dec">decided 2026-12-05 · "V2 Shapes always"</span><span class="idea">download every mesh; skip only the looks and the sounds</span></div>
+    <p>One more share in the plan: <b>shapes</b>, every <code>.fbx</code> / <code>.obj</code> / <code>.blend</code> / <code>.dae</code> and
+      LFS-stored mesh <code>.asset</code>. Textures, audio and video still follow the scenes. In Unity, a skipped pack looks like a clay
+      model kit: every prop has its form, the materials show their colour without their maps.</p>
+    <div class="state">
+      <h3>The LFS downloads dialog gains one line</h3>
+      <div class="app"><div class="dlg">
+        <div class="head"><b>LFS downloads</b><span class="mu">mission-z-2</span><span class="r"><span class="chip">partial</span></span></div>
+        <div class="sumline">
+          <div><b>4.10 GiB</b> of 16.42 GiB on disk <span class="mu">· 12.32 GiB skipped</span></div>
+          <div class="bar"><i style="width:12.4%;background:var(--a-acc)"></i><i style="width:3.1%;background:#7a8fb0"></i><i style="width:9.5%;background:#b08ad8"></i></div>
+          <div class="legend"><span><i style="background:var(--a-acc)"></i>your scenes use 2.03</span><span><i style="background:#7a8fb0"></i>Unity always loads 0.51</span><span><i style="background:#b08ad8"></i>shapes 1.56</span><span><i style="background:var(--a-hover)"></i>skipped 12.32</span></div>
+        </div>
+        <div class="sub">Scenes and prefabs to keep working</div>
+        <div class="li"><span class="cb on">✓</span><span class="nm">Every scene in Build Settings <span class="chip">3</span></span><span class="sz">2.03 GiB</span></div>
+        <div class="li"><span class="cb on">✓</span><span class="nm m">Assets/DEBUG/DEV_Max/FogTest/…/Cemetery FogTest.unity <span class="chip w">edited</span></span><span class="sz">+18 MB</span></div>
+        <div class="sub">Also download</div>
+        <div class="li"><span class="cb on">✓</span><span class="nm"><b>Every model's shape</b> <span class="mu">· place any prop; textures follow</span></span><span class="sz">+1.56 GiB · 3,336 files</span></div>
+        <div class="li"><span class="cb lock">✓</span><span class="nm">What Unity always loads <span class="mu">(code, DLLs, Resources, Editor…)</span></span><span class="sz">0.51 GiB</span></div>
+        <div class="sub">Kept by you</div>
+        <div class="li" style="padding-bottom:10px"><span class="cb on">✓</span><span class="nm m">Assets/DEBUG/DEV_JG/Audio/BossRoar.wav</span><span class="sz">40 MB</span></div>
+        <div class="foot"><span class="mu">Sizes measured except "edited" and "kept by you" (placeholders).</span><span class="sp"></span><button>Download everything</button><button class="pri">Apply</button></div>
+      </div></div>
+    </div>
+    <div class="flow">
+      <div class="st"><div><span class="who">Unity</span><span class="cap">The same Project window, with shapes: every trolley has a clay thumbnail. You can tell the locomotive from the trolley, and pick by shape.</span>
+        <div class="unity"><div class="tb"><b>Project</b><span>Assets › EXTERNAL_PACKS › MiningTrolleysPack › Prefabs</span></div>
+          <div class="body"><div class="tree"><div>▾ EXTERNAL_PACKS</div><div>&nbsp;&nbsp;▸ BitGem</div><div>&nbsp;&nbsp;▾ MiningTrolleysPack</div><div>&nbsp;&nbsp;&nbsp;&nbsp;▸ Meshes</div><div class="sel">&nbsp;&nbsp;&nbsp;&nbsp;▸ Prefabs</div><div>&nbsp;&nbsp;&nbsp;&nbsp;▸ Textures</div><div>&nbsp;&nbsp;▸ Zombie_27</div></div>
+            <div class="grid" style="color:#9aa0a6;--body-fill:#a7a7a7;--top-fill:#c4c4c4">
+              <div class="it"><div class="im"><svg width="64" height="48"><use href="#loco"/></svg></div><div class="nm">Locomotive00_Yellow</div></div>
+              <div class="it"><div class="im"><svg width="64" height="48"><use href="#loco"/></svg></div><div class="nm">Locomotive01_Shabby</div></div>
+              <div class="it"><div class="im"><svg width="64" height="48"><use href="#trolley"/></svg></div><div class="nm">Trolley00_Blue</div></div>
+              <div class="it sel"><div class="im"><svg width="64" height="48"><use href="#trolley"/></svg></div><div class="nm">Trolley02_Yellow</div></div>
+              <div class="it"><div class="im"><svg width="64" height="48"><use href="#trolley"/></svg></div><div class="nm">Trolley03_Shabby</div></div>
+              <div class="it"><div class="im"><svg width="64" height="48"><use href="#rails"/></svg></div><div class="nm">Rails20L</div></div>
+            </div></div>
+        </div></div></div>
+      <div class="st"><div><span class="who">Unity</span><span class="cap">Drag it in: it stands in the scene as clay, at the right size, collides, can be positioned and lit. You keep working.</span>
+        <div class="unity"><div class="tb"><b>Scene</b><span>Mission Z II 1 - Offline.unity*</span></div><div class="scene" style="min-height:150px"><span class="lbl">Trolley02_Yellow · textures not downloaded yet</span>
+          <svg class="obj" style="left:40%;top:24%;--body-fill:#b3b3b3;--top-fill:#cfcfcf" width="130" height="98"><use href="#trolley"/></svg></div></div></div></div>
+      <div class="st"><div><span class="who">You save (Ctrl+S) · gitgud</span><span class="cap">B2: Offline.unity changed and now uses 4 textures that aren't here. 41 MB, under the limit: they come down at once.
+        The strip says it; a Windows notification says it if gitgud isn't in front.</span>
+        <div class="side">
+          <div class="desk"><div class="toast"><div class="t"><i></i>gitgud · mission-z-2</div><div><b>Downloaded the 4 textures Offline.unity now uses</b></div><div>Trolley02_Yellow · 41 MB</div></div></div>
+          <div class="app" style="align-self:end"><div class="strip"><span>Downloading textures Offline.unity uses</span><span class="pg"><i style="width:62%"></i></span><span class="m">3 of 4 · 25 / 41 MB</span><span class="r">main ↑1</span></div></div>
+        </div></div></div>
+      <div class="st"><div><span class="who">Unity</span><span class="cap">Back in Unity (it refreshes on focus, or Ctrl+R): the trolley is yellow. You never left your scene.</span>
+        <div class="unity"><div class="tb"><b>Scene</b><span>Mission Z II 1 - Offline.unity</span></div><div class="scene" style="min-height:150px"><span class="lbl">Trolley02_Yellow</span>
+          <svg class="obj" style="left:40%;top:24%;--body-fill:#e0b23a;--top-fill:#f0cc5a" width="130" height="98"><use href="#trolley"/></svg></div></div></div></div>
+    </div>
+    <div class="cols">
+      <div><h4>Good at</h4><ul>
+        <li><b>Discovery happens in Unity</b>, where you already look for props: thumbnails, search, the scene view.</li>
+        <li>Placing never waits on a download, and a prop placed in an unsaved test still has its shape.</li>
+        <li>Sounds and textures, 89 to 98% of the weight, stay skipped.</li>
+        <li>No code in the project, no new screen: one checkbox, on by default for partial repos.</li>
+        <li>Opening a scene you don't follow (M3) shows its layout in clay at once; B4 offers the rest.</li></ul></div>
+      <div><h4>Weak at</h4><ul>
+        <li>Clay isn't the look: picking between Trolley02_Yellow and Trolley02_Shabby is by name.</li>
+        <li>Mesh-heavy packs cost more: Zombie_27 is 791 MB of meshes (question 3).</li>
+        <li>Unity imports every mesh once on the first open: minutes on a big repo, like any full clone.</li>
+        <li>The textures arrive after a save, not after the drag.</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ===================== V3 ===================== -->
+  <section class="sec" id="v3">
+    <div class="fh"><span class="lab">V3</span><h2>Prop shelf in gitgud</h2><span class="tag t-prop">proposal</span><span class="idea">a catalogue of everything the repo holds, downloaded or not</span></div>
+    <p>Ctrl+K › "Props", or a tab in the LFS dialog. Every prefab and model, grouped by pack, with a thumbnail rendered by gitgud's own
+      3D viewer from the prefab (meshes fetched into <code>.git/lfs</code> only, so the work tree and Unity are untouched). Search goes
+      across packs. "Use in project" adds the prefab to the followed list, so its whole dependency tree downloads like a scene's.</p>
+    <div class="app"><div class="shelf">
+      <div class="packs">
+        <div class="sub" style="padding-top:2px">Packs</div>
+        <div class="pk"><span>MissionZ1</span><span class="m mu">2.84 GiB</span><span class="s"><i style="width:40%"></i></span></div>
+        <div class="pk"><span>_Manufactory</span><span class="m mu">1.83</span><span class="s"><i style="width:3%"></i></span></div>
+        <div class="pk"><span>74Creations</span><span class="m mu">0.83</span><span class="s"><i style="width:10%"></i></span></div>
+        <div class="pk"><span>Zombie_27 <span class="chip w">new</span></span><span class="m mu">0.78</span><span class="s"><i style="width:0%"></i></span></div>
+        <div class="pk sel"><span>MiningTrolleysPack</span><span class="m mu">0.60</span><span class="s"><i style="width:0%"></i></span></div>
+        <div class="pk"><span>BitGem</span><span class="m mu">0.47</span><span class="s"><i style="width:0%"></i></span></div>
+        <div class="pk"><span class="mu">All 10 packs · 1 more folder</span><span></span></div>
+      </div>
+      <div class="main">
+        <div class="q"><span class="in mu">Search every pack…</span><span class="mu">MiningTrolleysPack · 13 prefabs · none downloaded</span><button class="sm">Downloaded only</button></div>
+        <div class="side" style="grid-template-columns:minmax(0,1fr) 250px;gap:0">
+          <div class="thumbs" style="--body-fill:#b3b3b3;--top-fill:#cfcfcf">
+            <div class="th"><div class="im"><svg width="90" height="68" style="--body-fill:#e0b23a;--top-fill:#f0cc5a"><use href="#loco"/></svg></div><span class="nm">Locomotive00_Yellow</span><span class="sz">☁ 52 MB</span></div>
+            <div class="th"><div class="im"><svg width="90" height="68" style="--body-fill:#7d6a5a;--top-fill:#8f7b69"><use href="#loco"/></svg></div><span class="nm">Locomotive01_Shabby</span><span class="sz">☁ 61 MB</span></div>
+            <div class="th"><div class="im"><svg width="90" height="68" style="--body-fill:#3d6fb0;--top-fill:#5a8bd0"><use href="#trolley"/></svg></div><span class="nm">Trolley00_Blue</span><span class="sz">☁ 38 MB</span></div>
+            <div class="th sel"><div class="im"><svg width="90" height="68" style="--body-fill:#e0b23a;--top-fill:#f0cc5a"><use href="#trolley"/></svg></div><span class="nm">Trolley02_Yellow</span><span class="sz">☁ 41 MB</span></div>
+            <div class="th"><div class="im"><svg width="90" height="68" style="--body-fill:#7d6a5a;--top-fill:#8f7b69"><use href="#trolley"/></svg></div><span class="nm">Trolley02_Shabby</span><span class="sz">☁ 44 MB</span></div>
+            <div class="th"><div class="im"><svg width="90" height="68" style="--body-fill:#7d6a5a;--top-fill:#8f7b69"><use href="#trolley"/></svg></div><span class="nm">Trolley03_Shabby</span><span class="sz">☁ 40 MB</span></div>
+          </div>
+          <div style="border-left:1px solid var(--a-line);padding:12px;display:grid;gap:8px;align-content:start">
+            <div class="th"><div class="im" style="aspect-ratio:4/3"><svg width="170" height="128" style="--body-fill:#e0b23a;--top-fill:#f0cc5a"><use href="#trolley"/></svg><span class="badge chip">drag to orbit</span></div></div>
+            <b>Trolley02_Yellow</b>
+            <span class="m mu">MiningTrolleysPack/Prefabs</span>
+            <span class="mu">Not downloaded · 6 files · 41 MB</span>
+            <span class="mu">Used by: nothing yet</span>
+            <button class="pri" style="justify-self:start">Use in project · 41 MB</button>
+            <span class="mu" style="font-size:11px">Downloads it and keeps it, then drag it in from Unity's Project window.</span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="idea">Thumbnails above are coloured: the shelf fetches textures at the viewer's 1024 px into <code>.git/lfs</code>, which costs
+      what looking costs. In clay only (meshes), browsing MiningTrolleysPack costs 20 MB. Per-prop sizes are placeholders.</p>
+    <div class="cols">
+      <div><h4>Good at</h4><ul><li><b>The only variant that shows the real look</b> before you download into the project.</li>
+        <li>Search across every pack at once, with "used by" and sizes: also the M4 / M6 view (new packs, unused packs).</li>
+        <li>Built from parts gitgud has: the prefab builder, the 3D viewer, the partial plan with a prefab as root.</li></ul></div>
+      <div><h4>Weak at</h4><ul><li>You leave Unity to look for a prop: an extra stop in the loop, every time.</li>
+        <li>Thumbnails for 10 packs mean rendering hundreds of prefabs (cached once, but a first browse waits).</li>
+        <li>The most new UI of the four.</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ===================== V4 ===================== -->
+  <section class="sec" id="v4">
+    <div class="fh"><span class="lab">V4</span><h2>Unity bridge</h2><span class="tag t-prop">proposal</span><span class="idea">drawn for completeness; Max: "I don't feel it"</span></div>
+    <p>gitgud writes one editor script into <code>Assets/Editor/</code> and lists it in <code>.git/info/exclude</code> (never committed,
+      teammates never see it). It marks skipped assets in the Project window and adds right-click › "Download with gitgud", which calls
+      the <code>gitgud</code> CLI.</p>
+    <div class="unity" style="position:relative"><div class="tb"><b>Project</b><span>Assets › EXTERNAL_PACKS › MiningTrolleysPack › Prefabs</span></div>
+      <div class="body"><div class="tree"><div>▾ MiningTrolleysPack</div><div class="sel">&nbsp;&nbsp;▸ Prefabs <span style="color:#56b4e9">☁</span></div><div>&nbsp;&nbsp;▸ Textures <span style="color:#56b4e9">☁</span></div></div>
+        <div class="grid">
+          <div class="it"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg><span class="cloudb">☁</span></div><div class="nm">Locomotive00_Yellow</div></div>
+          <div class="it sel"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg><span class="cloudb">☁</span></div><div class="nm">Trolley02_Yellow</div></div>
+          <div class="it"><div class="im"><svg width="48" height="36"><use href="#prefabicon"/></svg><span class="cloudb">☁</span></div><div class="nm">Trolley03_Shabby</div></div>
+        </div></div>
+      <div class="ctx" style="left:300px;top:96px"><div>Open</div><div>Show in Explorer</div><hr><div class="on">Download with gitgud · 41 MB</div><div>Download the whole pack · 0.60 GiB</div><hr><div>Select Dependencies</div></div>
+    </div>
+    <div class="cols">
+      <div><h4>Good at</h4><ul><li>Everything happens in Unity, at the moment you look.</li><li>The ☁ marks make "what's here" visible in the tool you use.</li></ul></div>
+      <div><h4>Weak at</h4><ul><li><b>gitgud puts code in your project</b>: it compiles with your editor scripts, can break on a Unity upgrade, and is one
+        mistaken <code>git add -f</code> away from the team's repo.</li><li>Needs a Unity package to maintain per version (2021, 6000…).</li>
+        <li>The marks are a gitgud overlay inside Unity: the "forging" feeling Max named.</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ===================== workflows ===================== -->
+  <section class="sec" id="flows">
+    <div class="fh"><h2>Workflows with V2 and the base</h2><span class="tag t-prop">proposal</span><span class="idea">every moment end to end, with the pick</span></div>
+
+    <div class="state">
+      <h3>M1 · Sam uses a new prop in a scene you follow <span class="tag t-dec">built</span></h3>
+      <div class="flow">
+        <div class="st"><div><span class="who">Sam</span><span class="cap">Places Trolley03_Shabby in Offline.unity (a Build Settings scene), commits, pushes.</span></div></div>
+        <div class="st"><div><span class="who">You · gitgud</span><span class="cap">Pull. After the merge the plan runs at the new HEAD; the trolley's textures come down in the same progress. The shape was already here (V2).</span>
+          <div class="app"><div class="strip"><span>Checking what your scenes use</span><span class="pg"><i style="width:100%"></i></span><span>›</span><span>Downloading LFS files</span><span class="pg"><i style="width:35%"></i></span><span class="m">2 of 5 · 14 / 40 MB</span></div></div></div></div>
+        <div class="st"><div><span class="who">You · gitgud</span><span class="cap">The pull's summary names it <span class="tag t-prop">proposal</span>: today a pull says nothing about it.</span>
+          <div class="app"><div class="card"><div><b>Pulled 3 commits from Sam.</b> <span class="ok">40 MB downloaded</span>: the textures Offline.unity now uses (Trolley03_Shabby).</div></div></div></div></div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>M2 · You want a prop</h3>
+      <p>As drawn in V2 above: browse in Unity (shapes), drag, save, the textures follow. Two variations:</p>
+      <div class="flow">
+        <div class="st"><div><span class="who">In a scene you don't save</span><span class="cap">You drop a trolley into an unsaved test. It stays clay: unsaved work lives in Unity's memory, and gitgud
+          only sees files. Save the test scene once (it then counts as edited, B2) and the textures come.</span></div></div>
+        <div class="st"><div><span class="who">A big one</span><span class="cap">You place something that needs more than the limit (B6): it asks, in gitgud and as a notification.</span>
+          <div class="desk"><div class="toast"><div class="t"><i></i>gitgud · mission-z-2</div><div><b>Offline.unity now uses 1.2 GB that isn't downloaded</b></div><div>212 files from _Manufactory</div><div class="acts"><span>Download</span><span>Later</span></div></div></div></div></div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>M3 · You open a scene you don't follow</h3>
+      <div class="flow">
+        <div class="st"><div><span class="who">Unity</span><span class="cap">You open Sam's <code>DEV_Sam/Sam_TestRoom.unity</code>. Layout in clay at once (V2); textures missing.</span></div></div>
+        <div class="st"><div><span class="who">gitgud</span><span class="cap">B4 sees the open scene in <code>LastSceneManagerSetup.txt</code>, plans it, and offers what's missing (a notification when gitgud isn't in front).</span>
+          <div class="app"><div class="card"><div class="warn"><b>You opened Sam_TestRoom.unity in Unity.</b> It uses 212 MB that isn't downloaded (38 files).</div>
+            <div class="acts"><button class="pri">Follow Sam_TestRoom</button><button>Only these 38 files</button><button class="sm">Show them</button></div>
+            <div class="hint">Follow: it joins your scenes, so later pulls keep it complete. Numbers are placeholders.</div></div></div></div></div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>M4 · A new pack lands</h3>
+      <div class="flow">
+        <div class="st"><div><span class="who">Sam</span><span class="cap">Imports Zombie_27 from the Asset Store, commits the whole pack, pushes. Nothing uses it yet.</span></div></div>
+        <div class="st"><div><span class="who">You · gitgud</span><span class="cap">Pull. With V2 the meshes come (791 MB, more than the limit: it asks). The summary says a pack arrived, and that its textures were skipped.</span>
+          <div class="app"><div class="card"><div><b>Pulled 1 commit from Sam.</b> It adds <b>Assets/EXTERNAL_PACKS/Zombie_27</b> (523 files, 0.78 GiB). No scene you follow uses it.</div>
+            <div class="acts"><button class="pri">Download its shapes · 791 MB</button><button>Skip it</button><button class="sm">Download all of it</button></div>
+            <div class="hint">Shapes of new packs ask above 500 MB; smaller packs' shapes just come.</div></div></div></div></div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>M5 · You add a pack yourself</h3>
+      <div class="flow">
+        <div class="st"><div><span class="who">You · Unity</span><span class="cap">Import BitGem's new pack. Its files are real on your disk; git sees them as new.</span></div></div>
+        <div class="st"><div><span class="who">gitgud</span><span class="cap">B3: new and changed LFS files are never planned as skipped. After the push they join "Kept by you", so nothing you brought turns into a pointer.</span>
+          <div class="app"><div class="dlg" style="max-width:640px"><div class="sub">Kept by you</div>
+            <div class="li"><span class="cb on">✓</span><span class="nm m">Assets/EXTERNAL_PACKS/BitGem_Dungeon/ <span class="chip ok">you added it</span></span><span class="sz">0.31 GiB</span></div>
+            <div class="li" style="padding-bottom:10px"><span class="cb on">✓</span><span class="nm m">Assets/DEBUG/DEV_JG/Audio/BossRoar.wav</span><span class="sz">40 MB</span></div></div></div></div></div>
+      </div>
+    </div>
+
+    <div class="state">
+      <h3>M6 · You stop needing something</h3>
+      <div class="flow">
+        <div class="st"><div><span class="who">gitgud</span><span class="cap">The dialog lists downloads nothing followed has used for 30 days. Freeing them is one click, with Unity closed (B5). Never automatic.</span>
+          <div class="app"><div class="card"><div><b>2.1 GiB downloaded that nothing you follow uses.</b> <span class="mu">_Manufactory textures (kept 6 weeks ago), Sam_TestRoom.unity (followed 5 weeks ago).</span></div>
+            <div class="acts"><button>Free 2.1 GiB…</button><span class="hint">Needs Unity closed. The shapes stay.</span></div></div></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== states ===================== -->
+  <section class="sec" id="states">
+    <div class="fh"><h2>States and edges</h2><span class="tag t-prop">proposal</span></div>
+    <div class="states">
+      <div class="state">
+        <h3>The first Unity open of a partial clone</h3>
+        <p>V2 keeps the console quieter: meshes import, only textures and audio log a failure. gitgud says what to expect before Unity opens.</p>
+        <div class="app"><div class="card"><div><b>mission-z-2 is ready</b>: 4.10 GiB on disk, 12.32 GiB skipped.</div>
+          <div class="hint">Unity will log "Could not create asset… File could not be read" once for each skipped texture or sound
+            (4,719 here: 8,055 skipped minus 3,336 meshes). That's expected: they arrive when a scene you work on uses them.</div></div></div>
+      </div>
+      <div class="state">
+        <h3>Offline, or the server refuses</h3>
+        <p>An automatic download that fails is never silent: the strip turns red with git-lfs's message; the files stay pointers and the next save or pull retries.</p>
+        <div class="app"><div class="strip" style="color:var(--a-bad-ink)"><span>Couldn't download 4 files Offline.unity uses: batch request: missing protocol (offline?)</span><span class="r"><button class="sm">Retry</button></span></div></div>
+      </div>
+      <div class="state">
+        <h3>Saving while a download runs</h3>
+        <p>A second save while the first scene's files download queues one more plan; nothing runs twice. Pull, plan and download share the repo's one network slot (as today).</p>
+      </div>
+      <div class="state">
+        <h3>A teammate's sandbox</h3>
+        <p><code>Assets/DEBUG/DEV_Lucas</code> holds 0.78 GiB, <code>DEV_Sylvain</code> 0.39 (measured). No build scene uses them, so they're skipped,
+          shapes included? <span class="tag t-dec">decided</span>: like packs (question 5).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== questions ===================== -->
+  <section class="sec" id="questions">
+    <div class="fh"><h2>Questions</h2><span class="tag t-dec">decided 2026-12-05</span></div>
+    <p>Questions 2–8: <span class="tag t-dec">decided 2026-12-05</span> Claude's picks (Max: "use you picks"); <span class="tag t-dec">built</span> 2026-12-05.</p>
+    <ol class="q">
+      <li><s>V1, V2, V3 or V4?</s> <span class="tag t-dec">decided 2026-12-05</span> V2, shapes always (Max: "V2 Shapes always").</li>
+      <li><b>B2, follow what you edit:</b> automatic when you save a scene in Unity? Claude's pick: yes, it's the step that makes V2 seamless.
+        The alternative is an offer each time ("Offline.unity uses 4 files that aren't here · Download").</li>
+      <li><b>Mesh-heavy packs:</b> Zombie_27's shapes are 791 MB. Always shapes, or skip meshes above a size (say 20 MB per file) and
+        treat those like textures? Claude's pick: ask above 500 MB per pull (B6), no per-file cap.</li>
+      <li><b>The automatic limit</b> (B6): 500 MB per download before asking? A number for your connection and disks.</li>
+      <li><b>Sandboxes</b> (<code>Assets/DEBUG/DEV_*</code>): treat like packs (shapes come, textures follow scenes), or skip them
+        entirely? Claude's pick: like packs, no special case.</li>
+      <li><b>B4, watching which scene Unity has open:</b> offer what it uses when you open one you don't follow? Or stay quiet and let
+        you notice the clay? Claude's pick: offer, once per scene.</li>
+      <li><b>Checkout, merge and rebase</b> follow the scenes like pull (B1)? Claude's pick: yes, same add-only step.</li>
+      <li><b>Before building, two tests in the open editor:</b> does it pick up downloaded files on focus, and what does a prefab with a pointer
+        mesh look like? Can I run them on the throwaway project (batch mode can't show the editor), or will you try it on mission-z-2?</li>
+    </ol>
+  </section>
+</div>

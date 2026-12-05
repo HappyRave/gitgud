@@ -1,32 +1,53 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { listenWhileMounted } from "$lib/listen";
   import {
+    cancelTask,
     lfsPartialApply,
-    lfsPartialDownload,
     lfsPartialPlan,
+    lfsPartialUpdate,
     onTaskProgress,
+    type Level,
     type LfsPlan,
+    type Pack,
+    type Part,
     type PartialState,
+    type PlanFile,
     type Progress,
+    type SceneShare,
   } from "$lib/api";
   import { formatBytes } from "$lib/text";
-  import { SvelteSet } from "svelte/reactivity";
   import {
-    applyEffect,
-    byFolder,
+    FILTER_LABEL,
+    LEVELS,
+    LEVEL_LABEL,
+    PARTS,
+    PART_ABOUT,
+    PART_LABEL,
     childrenOf,
-    sameState,
-    segments,
+    donut,
+    freeing,
+    gauge,
+    levelHint,
+    matchesFilter,
+    packName,
+    raises,
+    sceneChips,
+    shelf,
+    stem,
     under,
+    why,
+    withKept,
+    withLevel,
     withScene,
-    withoutKept,
+    withSeen,
     withoutScene,
-    type Segment,
+    type Filter,
   } from "$lib/lfs/partial";
-  import type { SkippedFile } from "$lib/api";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
+  import ClayPicture from "./ClayPicture.svelte";
   import SuggestInput from "./SuggestInput.svelte";
 
   let {
@@ -39,29 +60,45 @@
     oncancel: () => void;
   } = $props();
 
-  // Raw: every skipped LFS file of the repo, replaced whole, never edited in place.
+  // Raw: every LFS file of the repo, replaced whole, never edited in place.
   let plan = $state.raw<LfsPlan | null>(null);
-  /** The state being edited; `null` until the first plan arrives. */
+  /** The state as chosen; ahead of `plan` while a download or a preview is on its way. */
   let draft = $state<PartialState | null>(null);
   let planning = $state(true);
-  let working = $state<string | null>(null);
+  /** The download under way, and the pack it's for (null: the whole dialog's). */
+  let working = $state<{ label: string; pack: string | null } | null>(null);
   let progress = $state<Progress | null>(null);
   let error = $state<string | null>(null);
-  let adding = $state("");
+  let filter = $state<Filter>("all");
+  let query = $state("");
+  /** The opened card, by pack path, and its expanded folders. */
+  let opened = $state<string | null>(null);
+  const folders = new SvelteSet<string>();
+  let details = $state(false);
+  let adding = $state<string | null>(null);
+  /** A change made while a download runs: sent when it ends. */
+  let queued: { label: string; pack: string | null } | null = null;
   let seq = 0;
 
-  const effect = $derived(plan ? applyEffect(plan) : null);
-  const bar = $derived(plan ? segments(plan, formatBytes) : []);
-  /** The bar segment under the pointer, for its hover box. */
-  let hovered = $state<{ seg: Segment; at: number } | null>(null);
-  const folderFiles = $derived(plan ? byFolder(plan.skippedFiles) : new Map<string, SkippedFile[]>());
-  /** Expanded rows of the not-used list, by path. */
-  const open = new SvelteSet<string>();
-  const toggle = (path: string) => (open.has(path) ? open.delete(path) : open.add(path));
-  const changed = $derived(!!plan && !!draft && (!plan.partial || !sameState(plan.state, draft)));
-  const sceneChoices = $derived(
-    plan && draft ? plan.allScenes.filter((s) => !draft!.scenes.includes(s) && !plan!.buildScenes.includes(s)) : [],
+  const partial = $derived(!!plan?.partial);
+  const cards = $derived(plan ? shelf(plan, filter, query) : []);
+  const counts = $derived(
+    plan
+      ? (Object.keys(FILTER_LABEL) as Filter[]).map((f) => [f, plan!.packs.filter((p) => matchesFilter(p, f)).length] as const)
+      : [],
   );
+  const chips = $derived(plan ? sceneChips(plan) : { chips: [], offers: [] });
+  const sceneChoices = $derived(plan ? plan.allScenes.filter((s) => !plan!.scenes.some((x) => x.path === s)) : []);
+  const giveBack = $derived(plan ? freeing(plan) : []);
+  /** Files still in the cloud: a picture is drawn only from what is on disk. */
+  const inCloud = $derived(new Set(plan ? plan.files.filter((f) => !f.onDisk).map((f) => f.path) : []));
+  const drawable = (pack: Pack, slot: number) => {
+    const p = pack.prefabs[slot];
+    return p && pack.level !== "lean" && !inCloud.has(p) ? p : null;
+  };
+  const pictures = new AbortController();
+  onDestroy(() => pictures.abort());
+  const openIndex = $derived(plan && opened ? plan.packs.findIndex((p) => p.path === opened) : -1);
 
   function replan(state: PartialState | null) {
     const mine = ++seq;
@@ -86,16 +123,8 @@
   }
   replan(null);
 
-  // A plan walks the scenes' references: ticking a few boxes in a row plans once, for the last.
+  // A whole repo previews: a plan walks the scenes' references, so a few clicks in a row plan once.
   let editTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function edit(next: PartialState) {
-    draft = next;
-    planning = true;
-    clearTimeout(editTimer);
-    editTimer = setTimeout(() => replan(next), 250);
-  }
-
   onDestroy(() => clearTimeout(editTimer));
 
   listenWhileMounted(
@@ -106,276 +135,763 @@
     }),
   );
 
-  async function run(label: string, job: () => Promise<LfsPlan>) {
-    // A plan still on its way predates this download: its numbers mustn't overwrite the result.
+  /** A partial repo gets a change at once (downloading what it adds); a whole one previews it. */
+  function choose(next: PartialState, label: string, pack: string | null = null) {
+    draft = next;
+    if (!partial) {
+      planning = true;
+      clearTimeout(editTimer);
+      editTimer = setTimeout(() => replan(next), 250);
+      return;
+    }
+    if (working) {
+      queued = { label, pack };
+      return;
+    }
+    void send(label, pack);
+  }
+
+  async function send(label: string, pack: string | null) {
     seq++;
-    clearTimeout(editTimer);
-    working = label;
+    working = { label, pack };
     progress = null;
     error = null;
     try {
-      const p = await job();
-      plan = p;
-      draft = p.state;
+      const followed = await lfsPartialUpdate(repoId, draft, null);
+      if (followed.plan) {
+        plan = followed.plan;
+      }
     } catch (e) {
-      error = String(e);
+      error = String(e) === "cancelled" ? null : String(e);
+    } finally {
+      working = null;
+      planning = false;
+    }
+    const next = queued;
+    queued = null;
+    if (next) {
+      await send(next.label, next.pack);
+    }
+  }
+
+  async function run(label: string, job: () => Promise<LfsPlan>) {
+    seq++;
+    clearTimeout(editTimer);
+    working = { label, pack: null };
+    progress = null;
+    error = null;
+    try {
+      plan = await job();
+      draft = plan.state;
+    } catch (e) {
+      error = String(e) === "cancelled" ? null : String(e);
     } finally {
       working = null;
       planning = false;
     }
   }
 
-  const apply = () => draft && run("Downloading what the scenes use…", () => lfsPartialApply(repoId, draft));
+  function setLevel(pack: Pack, level: Level) {
+    if (!draft || pack.level === level) {
+      return;
+    }
+    const verb = raises(pack.level, level) ? "Downloading" : "Saving";
+    choose(withLevel(draft, pack.path, level), `${verb} ${packName(pack)}…`, pack.path);
+  }
+
+  const switchScene = (s: SceneShare, on: boolean) =>
+    draft && choose(withScene(draft, s.path, on, s.build), on ? `Downloading what ${stem(s.path)} uses…` : "Saving…");
+  const keep = (path: string) => draft && choose(withKept(draft, path), `Downloading ${path}…`, opened);
+  const free = () => draft && run("Freeing space…", () => lfsPartialApply(repoId, draft));
+  const makePartial = () => draft && run("Keeping only what you use…", () => lfsPartialApply(repoId, draft));
   const whole = () => run("Downloading every LFS file…", () => lfsPartialApply(repoId, null));
-  const download = (folder: string) => run(`Downloading ${folder}…`, () => lfsPartialDownload(repoId, [folder]));
 
   function addScene(event: SubmitEvent) {
     event.preventDefault();
-    if (draft && adding.trim()) {
-      edit(withScene(draft, adding));
-      adding = "";
+    const path = adding?.trim();
+    if (draft && path) {
+      choose(withScene(draft, path, true), `Downloading what ${stem(path)} uses…`);
     }
+    adding = null;
   }
+
+  function close() {
+    if (working) {
+      return;
+    }
+    // Packs shown now are no longer new next time.
+    if (plan?.partial && draft) {
+      const seen = withSeen(draft, plan);
+      if (seen !== draft) {
+        lfsPartialUpdate(repoId, seen, 0).catch((e) => console.error("LFS downloads: saving seen packs:", e));
+      }
+    }
+    oncancel();
+  }
+
+  const share = (bytes: number) => formatBytes(bytes);
 </script>
 
-{#snippet tree(files: SkippedFile[], base: string, depth: number)}
+{#snippet bar(parts: Record<Part, { bytes: number }>, total: number, freeable: number, thin = false)}
+  <div class="g" class:thin>
+    {#each gauge(parts, total, freeable) as piece (piece.part)}
+      <i class={piece.part} style:width="{piece.pct}%"></i>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet control(pack: Pack, index: number)}
+  <div class="acts">
+    <span class="seg3" role="radiogroup" aria-label="How much of {packName(pack)} to download">
+      {#each LEVELS as level (level)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={pack.level === level}
+          class:on={pack.level === level}
+          disabled={!draft}
+          onclick={(e) => {
+            e.stopPropagation();
+            setLevel(pack, level);
+          }}>{LEVEL_LABEL[level]}</button
+        >
+      {/each}
+    </span>
+    {#if working?.pack === pack.path}
+      <button
+        type="button"
+        class="sm"
+        onclick={(e) => {
+          e.stopPropagation();
+          cancelTask(repoId);
+        }}>Cancel</button
+      >
+    {:else if plan}
+      <span class="hint">{levelHint(plan, index, share)}</span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet tree(files: PlanFile[], base: string, depth: number)}
   {#each childrenOf(files, base) as n (n.path)}
-    <div class="li" style:padding-left="{10 + depth * 14}px">
+    {@const whole = n.parts.cloud.bytes === 0}
+    <div class="row" style:padding-left="{8 + depth * 14}px">
       {#if n.folder}
         <button
           type="button"
           class="caret"
-          aria-label="{open.has(n.path) ? 'Collapse' : 'Expand'} {n.path}"
-          aria-expanded={open.has(n.path)}
-          onclick={() => toggle(n.path)}
+          aria-label="{folders.has(n.path) ? 'Collapse' : 'Expand'} {n.path}"
+          aria-expanded={folders.has(n.path)}
+          onclick={() => (folders.has(n.path) ? folders.delete(n.path) : folders.add(n.path))}
         >
-          <Icon name={open.has(n.path) ? "folderOpen" : "folder"} />
+          <Icon name={folders.has(n.path) ? "folderOpen" : "folder"} />
         </button>
       {:else}
-        <span class="cloud" title={n.onDiskBytes ? "On disk now" : "Not downloaded"}>{#if !n.onDiskBytes}<Icon name="cloud" />{/if}</span>
+        <span class="ic" title={n.onDiskBytes ? "On this PC" : "In the cloud"}>{#if !n.onDiskBytes}<Icon name="cloud" />{/if}</span>
       {/if}
       <span class="nm" class:mono={!n.folder} title={n.path}>{n.name}{n.folder ? "/" : ""}</span>
-      <span class="sz">{formatBytes(n.bytes)}{n.folder ? ` · ${n.files.toLocaleString()} files` : ""}</span>
-      {#if plan?.partial}
-        <button type="button" class="sm" disabled={!!working} aria-label="Download {n.path}" onclick={() => download(n.path)}>Download</button>
+      {@render bar(n.parts, n.bytes, 0, true)}
+      <span class="sz">{share(n.bytes)}{n.folder ? ` · ${n.files.toLocaleString()}` : ""}</span>
+      {#if partial && !whole}
+        <button type="button" class="sm" aria-label="Keep {n.path}" onclick={() => keep(n.path)}>Keep</button>
+      {:else}
+        <span></span>
       {/if}
     </div>
-    {#if n.folder && open.has(n.path)}
+    {#if n.folder && folders.has(n.path)}
       {@render tree(under(files, n.path), n.path, depth + 1)}
     {/if}
   {/each}
 {/snippet}
 
-<Dialog title="LFS downloads · {repoName}" width={860} oncancel={() => !working && oncancel()}>
-  {#if !plan}
-    <p class="muted">{error ?? "Reading the scenes and what they use…"}</p>
-  {:else if draft}
-    <section class="sum" aria-label="Summary">
-      <div class="big">
-        <b>{formatBytes(plan.used.bytes + plan.always.bytes + plan.kept.bytes)}</b>
-        <span class="muted">
-          of {formatBytes(plan.total.bytes)} on disk{changed ? " after Apply" : ""} · {formatBytes(plan.skipped.bytes)} not used by these scenes
-        </span>
-        {#if planning}<span class="muted">· updating…</span>{/if}
-      </div>
-      <div class="barwrap">
-        <div class="bar">
-          {#each bar as seg, i (seg.kind)}
-            {#if seg.pct > 0}
-              {@const start = bar.slice(0, i).reduce((n, s) => n + s.pct, 0)}
-              <i
-                class={seg.kind}
-                style:width="{seg.pct}%"
-                role="img"
-                aria-label={seg.label}
-                onmouseenter={() => (hovered = { seg, at: Math.min(85, Math.max(15, start + seg.pct / 2)) })}
-                onmouseleave={() => (hovered = null)}
-              ></i>
-            {/if}
-          {/each}
-        </div>
-        {#if hovered}
-          <div class="tip" role="tooltip" style:left="{hovered.at}%">
-            <b><i class={hovered.seg.kind}></i>{hovered.seg.label}</b>
-            <span class="mono">{formatBytes(hovered.seg.bytes)} · {hovered.seg.files.toLocaleString()} files</span>
-            <p>{hovered.seg.about}</p>
-          </div>
-        {/if}
-      </div>
-      <div class="legend">
-        <span><i class="used"></i>used by the scenes · {formatBytes(plan.used.bytes)}</span>
-        <span><i class="always"></i>always kept · {formatBytes(plan.always.bytes)}</span>
-        {#if plan.kept.files}<span><i class="kept"></i>kept by you · {formatBytes(plan.kept.bytes)}</span>{/if}
-        <span>
-          <i class="skipped"></i>not used · {formatBytes(plan.skipped.bytes)}{#if plan.skippedOnDisk.bytes}, {formatBytes(plan.skippedOnDisk.bytes)} of it on disk now: Apply removes it{:else}, not downloaded{/if}
-        </span>
-        <span class="muted">now on disk: {formatBytes(plan.onDisk.bytes)}</span>
-      </div>
-    </section>
-
-    <div class="cols">
-      <div class="col">
-        <h3>Scenes and prefabs to keep working</h3>
-        <label class="li">
-          <input type="checkbox" checked={draft.buildScenes} onchange={(e) => edit({ ...draft!, buildScenes: e.currentTarget.checked })} />
-          <span class="nm">Every scene in Build Settings <span class="chip">{plan.buildScenes.length}</span></span>
-        </label>
-        {#each draft.scenes as scene (scene)}
-          <div class="li">
-            <span class="dot"><Icon name="check" /></span>
-            <span class="nm mono" title={scene}>{scene}</span>
-            <button type="button" class="x" aria-label="Remove {scene}" onclick={() => edit(withoutScene(draft!, scene))}><Icon name="close" /></button>
-          </div>
-        {/each}
-        <form class="add" onsubmit={addScene}>
-          <span class="grow">
-            <SuggestInput bind:value={adding} suggestions={sceneChoices} label="Add a scene or prefab" placeholder="Add a scene or prefab path…" />
+<Dialog title="LFS downloads · {repoName}" width={940} oncancel={close}>
+  {#snippet heading()}
+    LFS downloads <span class="mu">· {repoName}</span>
+    {#if partial}<span class="chip">partial</span>{/if}
+  {/snippet}
+  {#if !plan || !draft}
+    <p class="mu">{error ?? "Reading the scenes and what they use…"}</p>
+  {:else}
+    <div class="lfs">
+      <section class="sum" aria-label="Summary">
+        <div class="donut" style:background={donut(plan, "var(--lfs-cloud)")}>
+          <span>
+            <b>{share(plan.onDisk.bytes)}</b>
+            <small class="mu">on this PC<br />of {share(plan.total.bytes)}</small>
           </span>
-          <button type="submit" disabled={!adding.trim()}>Add</button>
-        </form>
-        {#if draft.kept.length}
-          <h3>Kept by you</h3>
-          {#each draft.kept as path (path)}
-            <div class="li">
-              <span class="dot"><Icon name="check" /></span>
-              <span class="nm mono" title={path}>{path}</span>
-              <button type="button" class="x" aria-label="Stop keeping {path}" onclick={() => edit(withoutKept(draft!, path))}><Icon name="close" /></button>
+        </div>
+        <div class="big">
+          {#if partial}
+            <div class="title">
+              <b>{share(plan.parts.cloud.bytes)} stays in the cloud</b>
+              <span class="mu">· it comes down by itself when a scene you work on uses it</span>
+              {#if planning && !working}<span class="mu">· updating…</span>{/if}
             </div>
+          {:else}
+            <div class="title">
+              <b>{share(plan.freeable.bytes)} here isn't used by your scenes</b>
+              {#if planning}<span class="mu">· updating…</span>{/if}
+            </div>
+            <p class="mu lead">Keep your scenes, Unity's must-haves and every model's shape; leave the rest in the cloud until a scene needs it.</p>
+          {/if}
+          <div class="legend">
+            {#each PARTS as part (part)}
+              {#if plan.parts[part].bytes || part === "scenes" || part === "cloud"}
+                <div title={PART_ABOUT[part]}><i class={part}></i><span>{PART_LABEL[part]}</span><span class="v">{share(plan.parts[part].bytes)}</span></div>
+              {/if}
+            {/each}
+          </div>
+          {#if partial && plan.toDownload.files > 0 && !working}
+            <div class="todo">
+              <span>Your scenes use {share(plan.toDownload.bytes)} that isn't here yet.</span>
+              <button type="button" class="sm pri" onclick={() => choose(draft!, "Downloading what your scenes use…")}>Download {share(plan.toDownload.bytes)}</button>
+            </div>
+          {/if}
+          {#if !partial}
+            <div><button type="button" class="pri" disabled={!!working || planning} onclick={makePartial}>Keep only what I use · free {share(plan.freeable.bytes)}</button></div>
+          {/if}
+        </div>
+      </section>
+
+      <section class="scenes" aria-label="Your scenes">
+        <div class="hd">Your scenes<span class="r mu">switch one off to stop following it</span></div>
+        <div class="sc">
+          {#each chips.chips as s (s.path)}
+            <span class="scn" class:off={!s.on} title={s.path}>
+              <button type="button" class="tg" role="switch" aria-checked={s.on} aria-label="Follow {stem(s.path)}" onclick={() => switchScene(s, !s.on)}></button>
+              {stem(s.path)}
+              {#if s.edited}<span class="chip w">edited</span>{/if}
+              <span class="s">{s.on ? "" : "+"}{share(s.alone.bytes)}</span>
+              {#if !s.on && !s.build && !s.open}
+                <button type="button" class="x" aria-label="Remove {stem(s.path)}" onclick={() => choose(withoutScene(draft!, s.path), "Saving…")}><Icon name="close" /></button>
+              {/if}
+            </span>
           {/each}
-        {/if}
-        <h3>Always kept</h3>
-        <div class="li">
-          <span class="dot"><Icon name="check" /></span>
-          <span class="nm" title="Code, DLLs, Resources, Editor, StreamingAssets, and everything outside Assets/">Code, DLLs, Resources, Editor, StreamingAssets, outside Assets/</span>
-          <span class="sz">{formatBytes(plan.always.bytes)}</span>
+          {#each chips.offers as s (s.path)}
+            <button type="button" class="scn offer" title={s.path} onclick={() => switchScene(s, true)}>
+              Open in Unity: {stem(s.path)} · follow? <span class="s">+{share(s.alone.bytes)}</span>
+            </button>
+          {/each}
+          {#if adding === null}
+            <button type="button" class="scn add" onclick={() => (adding = "")}>+ Add a scene</button>
+          {:else}
+            <form class="addf" onsubmit={addScene}>
+              <SuggestInput bind:value={adding} suggestions={sceneChoices} label="Add a scene or prefab" placeholder="Scene or prefab path…" />
+              <button type="submit" class="sm" disabled={!adding.trim()}>Add</button>
+              <button type="button" class="sm" onclick={() => (adding = null)}>Cancel</button>
+            </form>
+          {/if}
         </div>
         {#if plan.missing.length}
           <p class="warn">Not in the repo: {plan.missing.join(", ")}</p>
         {/if}
+      </section>
+
+      <div class="filter">
+        <input class="find" type="search" placeholder="Find a pack, prop or file…" aria-label="Find a pack, prop or file" bind:value={query} />
+        {#each counts as [f, n] (f)}
+          <button type="button" class="pill" class:on={filter === f} aria-pressed={filter === f} onclick={() => (filter = f)}>{FILTER_LABEL[f]} {n}</button>
+        {/each}
+        <span class="sp"></span>
+        <span class="mu">by size</span>
       </div>
 
-      <div class="col">
-        <h3>Not used by these scenes, by folder · {plan.skipped.files.toLocaleString()} files</h3>
-        <div class="folders">
-          {#each plan.skippedFolders as f (f.folder)}
-            {@const files = folderFiles.get(f.folder) ?? []}
-            <div class="li">
-              <button type="button" class="caret" aria-label="{open.has(f.folder) ? 'Collapse' : 'Expand'} {f.folder}" aria-expanded={open.has(f.folder)} onclick={() => toggle(f.folder)}>
-                <Icon name={open.has(f.folder) ? "folderOpen" : "folder"} />
-              </button>
-              <span class="nm" title={f.folder}>{f.folder}</span>
-              <span class="sz" title="Not used, of every LFS file in the folder">{formatBytes(f.skipped.bytes)} of {formatBytes(f.total.bytes)}</span>
-              {#if plan.partial}
-                <button type="button" class="sm" disabled={!!working} onclick={() => download(f.folder)}>Download</button>
-              {/if}
+      <div class="shelf">
+        <div class="cards">
+          {#each cards as i (plan.packs[i].path)}
+            {@const pack = plan.packs[i]}
+            {@const busy = working?.pack === pack.path}
+            <div
+              class="card"
+              class:busy
+              role="button"
+              tabindex="0"
+              aria-label="Open {packName(pack)}"
+              onclick={() => (opened = pack.path)}
+              onkeydown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (opened = pack.path)}
+            >
+              <div class="pics" aria-hidden="true">
+                {#each [0, 1, 2] as slot (slot)}
+                  <div title={pack.prefabs[slot] ? stem(pack.prefabs[slot]) : ""}>
+                    <ClayPicture {repoId} path={drawable(pack, slot)} signal={pictures.signal} />
+                  </div>
+                {/each}
+              </div>
+              <div class="body">
+                <div class="t">
+                  <b title={pack.path}>{packName(pack)}</b>
+                  {#if pack.new}<span class="chip w">new</span>{/if}
+                  {#if pack.sandbox}<span class="chip">sandbox</span>{/if}
+                  <span class="m">{share(pack.total.bytes)}</span>
+                </div>
+                {@render bar(pack.parts, pack.total.bytes, pack.freeable.bytes)}
+                <div class="why">
+                  {#if busy}
+                    {working?.label}{progress ? ` ${progress.percent}%` : ""}
+                  {:else}
+                    {why(pack, share)}
+                  {/if}
+                </div>
+                {@render control(pack, i)}
+              </div>
             </div>
-            {#if open.has(f.folder)}
-              {@render tree(files, f.folder, 1)}
-            {/if}
           {:else}
-            <p class="muted">Everything is used.</p>
+            <p class="mu">No pack matches.</p>
           {/each}
         </div>
-        {#if !plan.partial}
-          <p class="muted hint">Apply first; then any folder here can be downloaded and kept.</p>
+
+        {#if openIndex >= 0}
+          {@const pack = plan.packs[openIndex]}
+          <div class="panel" role="region" aria-label="{packName(pack)} files">
+            <div class="phead">
+              <button type="button" class="sm" aria-label="Back to the packs" onclick={() => (opened = null)}><Icon name="caret" /></button>
+              <b>{packName(pack)}</b>
+              <span class="mu">{share(pack.total.bytes)} · {pack.path}</span>
+              <span class="sp"></span>
+              {@render control(pack, openIndex)}
+            </div>
+            <div class="rows">
+              {@render tree(plan.files.filter((f) => f.pack === openIndex), pack.path, 0)}
+            </div>
+          </div>
         {/if}
       </div>
-    </div>
 
-    {#if working}
-      <p class="status" role="status">{working}{progress ? ` ${progress.phase} ${progress.percent}% (${progress.done}/${progress.total})` : ""}</p>
-    {/if}
-    {#if error}
-      <p class="err" role="alert">{error}</p>
-    {/if}
+      {#if working && !working.pack}
+        <p class="status" role="status">
+          {working.label}{progress ? ` ${progress.phase} ${progress.percent}%` : ""}
+          <button type="button" class="sm" onclick={() => cancelTask(repoId)}>Cancel</button>
+        </p>
+      {/if}
+      {#if error}
+        <p class="err" role="alert">{error}</p>
+      {/if}
+      {#if details}
+        <div class="details">
+          <p class="mu">
+            {plan.total.files.toLocaleString()} LFS files · {plan.onDisk.files.toLocaleString()} on this PC · {plan.parts.cloud.files.toLocaleString()} in the cloud.
+            Saved as <code>lfs.fetchinclude</code> in .git/gitgud/lfs-include.config, included from .git/config: Sourcetree and the terminal follow it.
+          </p>
+          {#if partial}
+            <button type="button" class="sm" disabled={!!working} onclick={whole}>Download everything and stop choosing</button>
+          {/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   {#snippet footer()}
-    <span class="muted foot">Saved as <code>lfs.fetchinclude</code> in .git/gitgud/lfs-include.config, included from .git/config; Sourcetree and the terminal follow it.</span>
-    <span class="sp"></span>
-    {#if plan?.partial}
-      <button type="button" disabled={!!working} onclick={whole}>Download everything</button>
+    {#if plan && partial && plan.freeable.bytes > 0}
+      <span class="free">
+        <b>Free {share(plan.freeable.bytes)}</b>
+        <span class="mu">· {giveBack.slice(0, 3).map((g) => `${g.name} ${share(g.bytes)}`).join(", ")}{giveBack.length > 3 ? ", …" : ""}</span>
+        {#if plan.unityOpen}<span class="warn">Unity has {repoName} open: close it to free space. Downloads still work.</span>{/if}
+      </span>
+    {:else}
+      <span class="mu foot">Sizes in GB = GiB.</span>
     {/if}
-    <button type="button" disabled={!!working} onclick={oncancel}>Close</button>
-    <button type="button" class="pri" disabled={!plan || !changed || planning || !!working} onclick={apply}>
-      {#if !changed}Apply{:else if effect?.kind === "free"}Apply · free {formatBytes(effect.bytes)}{:else if effect?.kind === "download"}Apply · download {formatBytes(effect.bytes)}{:else}Apply{/if}
-    </button>
+    <span class="sp"></span>
+    <button type="button" class="sm ghost" aria-expanded={details} onclick={() => (details = !details)}>Details</button>
+    <button type="button" disabled={!!working} onclick={close}>Close</button>
+    {#if plan && partial && plan.freeable.bytes > 0}
+      <button type="button" class="pri" disabled={!!working || plan.unityOpen} onclick={free}>Free {share(plan.freeable.bytes)}</button>
+    {/if}
   {/snippet}
 </Dialog>
 
 <style>
-  .muted {
+  .lfs {
+    --lfs-scenes: #56b4e9;
+    --lfs-always: #2fd3a0;
+    --lfs-kept: #f0c040;
+    --lfs-shapes: #e59bc8;
+    --lfs-cloud: var(--hover);
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+  .mu {
     color: var(--muted);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    font: 600 10px var(--mono);
+    padding: 1px 6px;
+    border-radius: 9px;
+    white-space: nowrap;
+    background: var(--hover);
+    color: var(--muted);
+    vertical-align: middle;
+  }
+  .chip.w {
+    background: var(--warn);
+    color: var(--warn-ink);
   }
   .sum {
     display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 18px;
+    align-items: center;
+  }
+  .donut {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+  .donut > span {
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    background: var(--panel);
+    display: grid;
+    place-content: center;
+    text-align: center;
+    line-height: 1.2;
+  }
+  .donut b {
+    font-size: 16px;
+  }
+  .donut small {
+    font-size: 10.5px;
+  }
+  .big {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .title b {
+    font-size: 15px;
+  }
+  .lead {
+    margin: 0;
+    font-size: 12px;
+  }
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 4px 14px;
+    font-size: 12px;
+  }
+  .legend div {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+    gap: 7px;
+    align-items: center;
+  }
+  .legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+  }
+  .legend .v {
+    font: 11px var(--mono);
+    color: var(--muted);
+  }
+  .legend i.cloud {
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .scenes {
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    min-width: 0;
+  }
+  .todo {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+  }
+  .hd {
+    display: flex;
+    font: 600 10px var(--mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .hd .r {
+    margin-left: auto;
+    text-transform: none;
+    letter-spacing: 0;
+    font: 11.5px var(--body);
+  }
+  .sc {
+    display: flex;
+    flex-wrap: wrap;
     gap: 6px;
   }
-  .big b {
-    font-size: 18px;
+  .scn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    padding: 3px 8px 3px 4px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    font-size: 12px;
+    background: var(--bg);
+    color: var(--fg);
   }
-  .bar {
+  .scn .s {
+    font: 11px var(--mono);
+    color: var(--muted);
+  }
+  .scn.off {
+    color: var(--muted);
+  }
+  .scn.add {
+    border-style: dashed;
+    color: var(--muted);
+    padding-left: 8px;
+    cursor: pointer;
+  }
+  .scn.offer {
+    border-color: var(--warn-ink);
+    background: var(--warn);
+    color: var(--warn-ink);
+    padding-left: 8px;
+    cursor: pointer;
+  }
+  .tg {
+    width: 24px;
+    height: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: var(--lfs-scenes);
+    position: relative;
+    cursor: pointer;
+  }
+  .tg::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--panel);
+  }
+  .scn.off .tg {
+    background: var(--line);
+  }
+  .scn.off .tg::after {
+    right: auto;
+    left: 2px;
+    background: var(--muted);
+  }
+  .x {
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+  }
+  .addf {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 320px;
+  }
+  .filter {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .find {
+    flex: 1;
+    max-width: 260px;
+    min-width: 140px;
+  }
+  .pill {
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 11px;
+    font-size: 11.5px;
+  }
+  .pill.on {
+    background: var(--sel);
+    border-color: var(--accent);
+  }
+  .sp {
+    flex: 1;
+  }
+  .shelf {
+    position: relative;
+    max-height: min(46vh, 520px);
+    min-height: 200px;
+    overflow: auto;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 10px;
+  }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    overflow: hidden;
+    cursor: pointer;
+    text-align: left;
+    display: grid;
+  }
+  .card:hover,
+  .card:focus-visible {
+    border-color: var(--accent);
+  }
+  .pics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--line);
+  }
+  .pics div {
+    height: 58px;
+    display: grid;
+    place-items: center;
+    background: var(--hover);
+    color: var(--muted);
+  }
+  .body {
+    display: grid;
+    gap: 6px;
+    padding: 8px 10px 9px;
+  }
+  .t {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+  .t b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .t .m {
+    margin-left: auto;
+    font: 11px var(--mono);
+    color: var(--muted);
+  }
+  .why {
+    font-size: 11.5px;
+    color: var(--muted);
+    min-height: 16px;
+  }
+  .card.busy .why {
+    color: var(--fg);
+  }
+  .g {
     height: 8px;
     border-radius: 4px;
-    background: var(--hover);
+    background: var(--lfs-cloud);
+    box-shadow: inset 0 0 0 1px var(--line);
     overflow: hidden;
     display: flex;
   }
-  .bar i,
+  .g.thin {
+    height: 5px;
+  }
+  .g i,
   .legend i {
     display: block;
     height: 100%;
   }
-  .used {
-    background: var(--l0);
+  i.scenes {
+    background: var(--lfs-scenes);
   }
-  .always {
-    background: var(--l2);
+  i.always {
+    background: var(--lfs-always);
   }
-  .kept {
-    background: var(--l4);
+  i.kept {
+    background: var(--lfs-kept);
   }
-  .bar .skipped {
-    background: transparent;
+  i.shapes {
+    background: var(--lfs-shapes);
   }
-  .bar i:hover {
-    filter: brightness(1.25);
+  i.cloud {
+    background: var(--lfs-cloud);
   }
-  .bar .skipped:hover {
-    background: var(--line);
+  i.freeable {
+    background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px);
   }
-  .barwrap {
-    position: relative;
+  .acts {
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
-  .tip {
-    position: absolute;
-    top: 14px;
-    z-index: 5;
-    transform: translateX(-50%);
-    width: 280px;
-    display: grid;
-    gap: 2px;
-    padding: 7px 9px;
-    border-radius: 6px;
+  .seg3 {
+    display: inline-flex;
     border: 1px solid var(--line);
-    background: var(--panel);
-    box-shadow: 0 6px 20px #0006;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .seg3 button {
+    height: 22px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 0;
     font-size: 11.5px;
-    pointer-events: none;
+    background: none;
   }
-  .tip b i {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    margin-right: 5px;
+  .seg3 button + button {
+    border-left: 1px solid var(--line);
   }
-  .tip .mono {
+  .seg3 button.on {
+    background: var(--sel);
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .hint {
+    margin-left: auto;
+    font-size: 11px;
     color: var(--muted);
+    white-space: nowrap;
   }
-  .tip p {
-    margin: 2px 0 0;
-    color: var(--muted);
+  .acts .sm {
+    margin-left: auto;
+  }
+  .panel {
+    position: absolute;
+    inset: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .phead {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  .phead .mu {
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .phead .acts {
+    flex: none;
+  }
+  .rows {
+    overflow: auto;
+    padding: 4px 0;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 120px 110px 54px;
+    gap: 8px;
+    align-items: center;
+    padding-block: 2px;
+    padding-right: 10px;
   }
   .caret {
     width: 18px;
@@ -386,55 +902,9 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .caret:hover {
-    color: var(--fg);
-  }
-  .tip .skipped {
-    background: var(--hover);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    font-size: 11.5px;
-  }
-  .legend i {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    margin-right: 4px;
-    background: var(--hover);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .cols {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-  }
-  .col {
-    min-width: 0;
-    padding-bottom: 6px;
-  }
-  .col + .col {
-    border-left: 1px solid var(--line);
-  }
-  h3 {
-    margin: 0;
-    padding: 8px 10px 3px;
-    font: 600 10px var(--mono);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+  .ic {
     color: var(--muted);
-  }
-  .li {
-    display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) auto auto;
-    gap: 6px;
-    align-items: center;
-    padding: 2px 10px;
+    text-align: center;
   }
   .nm {
     overflow: hidden;
@@ -447,66 +917,51 @@
   .sz {
     font: 11px var(--mono);
     color: var(--muted);
+    text-align: right;
     white-space: nowrap;
   }
-  .dot {
-    color: var(--muted);
-    text-align: center;
-  }
-  .cloud {
-    color: var(--l0);
-    text-align: center;
-  }
-  .chip {
-    font: 600 10px var(--mono);
-    padding: 0 5px;
-    border-radius: 8px;
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .x {
-    padding: 0 6px;
-  }
   .sm {
-    height: 20px;
-    padding: 0 7px;
-    font-size: 11px;
-  }
-  .folders {
-    max-height: 300px;
-    overflow: auto;
-  }
-  .add {
-    display: flex;
-    gap: 6px;
-    padding: 4px 10px;
-  }
-  .add .grow {
-    flex: 1;
-    min-width: 0;
-  }
-  .hint {
-    padding: 4px 10px;
-    margin: 0;
+    height: 22px;
+    padding: 0 8px;
     font-size: 11.5px;
+  }
+  .ghost {
+    background: none;
   }
   .warn {
-    margin: 6px 10px 0;
+    margin: 4px 0 0;
     color: var(--warn-ink);
     font-size: 11.5px;
+  }
+  .free {
+    display: grid;
+    font-size: 12px;
+    min-width: 0;
+  }
+  .free .warn {
+    margin: 0;
   }
   .status,
   .err {
     margin: 0;
     font-size: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
   .err {
     color: var(--bad-ink);
   }
+  .details p {
+    margin: 0 0 6px;
+    font-size: 11.5px;
+  }
   .foot {
     font-size: 11px;
   }
-  .sp {
-    flex: 1;
+  @media (max-width: 760px) {
+    .sum {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

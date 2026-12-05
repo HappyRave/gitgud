@@ -1,0 +1,500 @@
+<meta charset="utf-8">
+<title>R18 LFS downloads, redrawn</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --dec-bg: #ddf3e6; --dec-ink: #1d6b3f; --fact-bg: #e3edf9; --fact-ink: #1f4f86;
+  --a-bg: #14181f; --a-panel: #1a1f28; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-hover: #20262f;
+  --a-sel: #22324b; --a-warn: #3a2b12; --a-warn-ink: #f2c46a; --a-add: #173326; --a-add-ink: #7fd9a6; --a-acc: #2f6fd6;
+  /* the app's lane colours, as the current dialog uses them */
+  --used: #56b4e9; --always: #2fd3a0; --kept: #f0c040; --shape: #e59bc8; --none: #2a313c;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --dec-bg: #173326; --dec-ink: #7fd9a6; --fact-bg: #1a2b40; --fact-ink: #9cc6f2; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --dec-bg: #173326; --dec-ink: #7fd9a6; --fact-bg: #1a2b40; --fact-ink: #9cc6f2; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2 { text-wrap: balance; }
+h1 { font-size: 34px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 22px; margin: 0; } h3 { font-size: 15px; margin: 0; } h4 { margin: 0 0 4px; font-size: 13px; }
+p { margin: 0; max-width: 86ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: var(--dec-bg); color: var(--dec-ink); }
+.t-fact { background: var(--fact-bg); color: var(--fact-ink); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.brief q { font-style: italic; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.toc a { font-size: 13px; text-decoration: none; color: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 2px 10px; }
+.toc a.pick { border-color: var(--pick-ink); color: var(--pick-ink); }
+.sec { padding-top: 44px; display: grid; gap: 14px; }
+.sec > * { min-width: 0; }
+.sec > .fh { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: 8px; }
+.lab { font: 700 14px var(--mono); color: var(--accent); }
+.idea { color: var(--muted); font-size: 14px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; font-size: 14px; }
+.cols ul, ul.notes { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+.pickline { font-size: 14px; padding: 10px 12px; border-left: 3px solid var(--pick-ink); background: var(--panel); border-radius: 0 6px 6px 0; }
+ol.q { margin: 0; padding-left: 22px; display: grid; gap: 10px; font-size: 14.5px; max-width: 96ch; }
+.states { display: grid; gap: 26px; }
+.state { display: grid; gap: 8px; }
+.state > p { font-size: 14px; color: var(--muted); }
+.before { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 18px; align-items: start; }
+.before img { width: 100%; height: 440px; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--line); }
+table.voc { border-collapse: collapse; font-size: 13.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: block; overflow-x: auto; }
+table.voc td, table.voc th { padding: 5px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.voc th { font-size: 12px; color: var(--muted); }
+table.voc i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+@media (max-width: 900px) { .before, .cols { grid-template-columns: 1fr; } h1 { font-size: 28px; } }
+
+/* ---------- the app, dark ---------- */
+.app { background: var(--a-bg); color: var(--a-fg); border: 1px solid var(--a-line); border-radius: 8px; overflow-x: auto; overflow-y: hidden; font: 12.5px/1.4 var(--body); padding: 18px 0; }
+.app .m { font-family: var(--mono); font-size: 11.5px; }
+.app button { all: unset; box-sizing: border-box; cursor: default; font: 12px var(--body); padding: 3px 9px; border-radius: 4px;
+  border: 1px solid var(--a-line); background: var(--a-panel); color: var(--a-fg); white-space: nowrap; }
+.app button.pri { background: var(--a-acc); border-color: var(--a-acc); color: #fff; font-weight: 600; }
+.app button.sm { padding: 1px 7px; font-size: 11.5px; }
+.app button.ghost { border-color: transparent; background: none; color: var(--a-muted); }
+.mu { color: var(--a-muted); } .ok { color: var(--a-add-ink); } .warn { color: var(--a-warn-ink); }
+.chip { display: inline-flex; align-items: center; gap: 4px; font: 600 10px var(--mono); padding: 1px 6px; border-radius: 9px; white-space: nowrap; background: var(--a-hover); color: var(--a-muted); }
+.chip.w { background: var(--a-warn); color: var(--a-warn-ink); } .chip.ok { background: var(--a-add); color: var(--a-add-ink); }
+.chip.u { background: #1c3446; color: var(--used); }
+.dlg { width: 940px; margin: 0 auto; border: 1px solid var(--a-line); border-radius: 10px; background: var(--a-panel); box-shadow: 0 14px 50px #000a; overflow: hidden; }
+.dlg .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--a-line); }
+.dlg .head .r { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.dlg .foot { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--a-line); background: var(--a-bg); }
+.dlg .foot .sp { flex: 1; }
+.dlg.narrow { width: 560px; }
+
+/* the summary, shared */
+.sum { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--a-line); }
+.donut { width: 128px; height: 128px; border-radius: 50%; display: grid; place-items: center; position: relative; }
+.donut::after { content: ""; position: absolute; inset: 18px; border-radius: 50%; background: var(--a-panel); }
+.donut span { position: relative; z-index: 1; text-align: center; line-height: 1.15; }
+.donut b { font-size: 20px; display: block; }
+.legend2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; }
+.legend2 div { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 7px; align-items: baseline; }
+.legend2 i { width: 10px; height: 10px; border-radius: 3px; display: block; transform: translateY(1px); }
+.legend2 .v { font: 11.5px var(--mono); color: var(--a-muted); }
+.legend2 .d { grid-column: 2 / -1; font-size: 11px; color: var(--a-muted); margin-top: -3px; }
+.legend2 .hov { background: var(--a-hover); border-radius: 5px; outline: 4px solid var(--a-hover); }
+.sumtitle { font-size: 14px; } .sumtitle b { font-size: 16px; }
+.big { display: grid; gap: 10px; }
+
+/* scenes strip */
+.scenes { padding: 10px 16px 12px; border-bottom: 1px solid var(--a-line); display: grid; gap: 7px; }
+.hd { font: 600 10px var(--mono); color: var(--a-muted); text-transform: uppercase; letter-spacing: .06em; display: flex; gap: 8px; align-items: center; }
+.hd .r { margin-left: auto; text-transform: none; letter-spacing: 0; font: 11.5px var(--body); }
+.sc { display: flex; flex-wrap: wrap; gap: 6px; }
+.scn { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px 4px 6px; border-radius: 6px; border: 1px solid var(--a-line); background: var(--a-bg); font-size: 12px; }
+.scn .tg { width: 24px; height: 14px; border-radius: 7px; background: var(--a-acc); position: relative; flex: none; }
+.scn .tg::after { content: ""; position: absolute; right: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+.scn.off .tg { background: var(--a-line); } .scn.off .tg::after { right: auto; left: 2px; background: var(--a-muted); }
+.scn.off { color: var(--a-muted); }
+.scn .s { font: 10.5px var(--mono); color: var(--a-muted); }
+.scn.add { border-style: dashed; color: var(--a-muted); padding-left: 9px; }
+.scn.offer { border-color: #6b5a26; background: var(--a-warn); color: var(--a-warn-ink); }
+
+/* gauges */
+.g { height: 8px; border-radius: 4px; background: var(--none); display: flex; overflow: hidden; }
+.g i { display: block; height: 100%; }
+.g .u { background: var(--used); } .g .a { background: var(--always); } .g .k { background: var(--kept); } .g .s { background: var(--shape); }
+.g.thin { height: 5px; }
+
+/* D2 cards */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 16px; max-height: 470px; overflow: hidden; }
+.cardp { border: 1px solid var(--a-line); border-radius: 8px; background: var(--a-bg); display: grid; grid-template-rows: auto auto auto; overflow: hidden; }
+.cardp .pics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--a-line); }
+.cardp .pics div { aspect-ratio: 4 / 3; background: radial-gradient(circle at 50% 38%, #2f3744, #181c23); display: grid; place-items: center; }
+.cardp .body { padding: 8px 10px 9px; display: grid; gap: 6px; }
+.cardp .t { display: flex; gap: 6px; align-items: baseline; }
+.cardp .t b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardp .t .m { margin-left: auto; color: var(--a-muted); }
+.cardp .why { font-size: 11.5px; color: var(--a-muted); min-height: 16px; }
+.cardp .acts { display: flex; gap: 6px; align-items: center; }
+.cardp.sel { border-color: var(--a-acc); box-shadow: 0 0 0 1px var(--a-acc); }
+.cardp.busy .why { color: var(--a-fg); }
+.seg3 { display: inline-flex; border: 1px solid var(--a-line); border-radius: 5px; overflow: hidden; font-size: 11px; }
+.seg3 span { padding: 2px 8px; color: var(--a-muted); border-left: 1px solid var(--a-line); }
+.seg3 span:first-child { border-left: 0; }
+.seg3 span.on { background: var(--a-sel); color: var(--a-fg); font-weight: 600; }
+.filter { display: flex; gap: 6px; align-items: center; padding: 10px 16px 0; }
+.filter .in { flex: 1; max-width: 280px; border: 1px solid var(--a-line); border-radius: 5px; padding: 3px 8px; background: var(--a-bg); color: var(--a-muted); }
+.pill { font-size: 11.5px; padding: 2px 9px; border-radius: 10px; border: 1px solid var(--a-line); color: var(--a-muted); }
+.pill.on { background: var(--a-sel); color: var(--a-fg); border-color: var(--a-sel); }
+
+/* D1 map */
+.mapw { display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
+.map { display: grid; gap: 3px; padding: 12px 16px; height: 400px;
+  grid-template-columns: 2.03fr 2.84fr 1.83fr 1.4fr; grid-template-rows: 1fr 1fr 1fr; }
+.tile { border-radius: 5px; position: relative; overflow: hidden; padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; font-size: 11.5px; background: var(--none); }
+.tile .fill { position: absolute; left: 0; right: 0; bottom: 0; }
+.tile > span { position: relative; z-index: 1; }
+.tile b { font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .m { font-size: 10.5px; opacity: .8; }
+.tile.sel { outline: 2px solid #fff; outline-offset: -2px; }
+.tile.small { padding: 4px 6px; font-size: 10.5px; }
+.tile.small b { font-size: 11px; }
+.panel { border-left: 1px solid var(--a-line); padding: 12px 14px; display: grid; gap: 8px; align-content: start; font-size: 12px; }
+.panel .pics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.panel .pics div { aspect-ratio: 1; border-radius: 4px; background: radial-gradient(circle at 50% 38%, #2f3744, #181c23); display: grid; place-items: center; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 11.5px; }
+.kv span:nth-child(odd) { color: var(--a-muted); }
+
+/* D3 list */
+.rows { padding: 4px 0 8px; }
+.row { display: grid; grid-template-columns: 22px minmax(0, 1.3fr) minmax(0, 1fr) 74px 176px; gap: 12px; align-items: center; padding: 5px 16px; border-bottom: 1px solid #222832; }
+.row.h { font: 600 10px var(--mono); color: var(--a-muted); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--a-line); }
+.row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .nm small { color: var(--a-muted); margin-left: 6px; }
+.row .sz { font: 11.5px var(--mono); color: var(--a-muted); text-align: right; }
+.row.grp { background: var(--a-hover); font-weight: 600; font-size: 11.5px; }
+.row .ic { color: var(--a-muted); text-align: center; }
+.row.sel { background: var(--a-sel); }
+.row.child { padding-left: 34px; color: var(--a-muted); }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="trolley" viewBox="0 0 80 60"><polygon points="14,18 66,18 60,42 20,42" fill="#b9b9b9"/><polygon points="14,18 66,18 62,14 18,14" fill="#d2d2d2"/><rect x="10" y="42" width="60" height="4" fill="#777"/><circle cx="24" cy="49" r="6" fill="#555" stroke="#999" stroke-width="1.5"/><circle cx="56" cy="49" r="6" fill="#555" stroke="#999" stroke-width="1.5"/></symbol>
+    <symbol id="loco" viewBox="0 0 80 60"><rect x="10" y="22" width="44" height="20" rx="2" fill="#b9b9b9"/><rect x="44" y="10" width="22" height="32" rx="2" fill="#d2d2d2"/><rect x="48" y="14" width="14" height="9" fill="#555"/><rect x="6" y="42" width="64" height="4" fill="#777"/><circle cx="20" cy="49" r="6" fill="#555" stroke="#999" stroke-width="1.5"/><circle cx="40" cy="49" r="6" fill="#555" stroke="#999" stroke-width="1.5"/><circle cx="60" cy="49" r="6" fill="#555" stroke="#999" stroke-width="1.5"/></symbol>
+    <symbol id="rails" viewBox="0 0 80 60"><rect x="6" y="38" width="68" height="3" fill="#aaa"/><rect x="6" y="46" width="68" height="3" fill="#aaa"/><g fill="#8a8a8a"><rect x="10" y="36" width="5" height="16"/><rect x="26" y="36" width="5" height="16"/><rect x="42" y="36" width="5" height="16"/><rect x="58" y="36" width="5" height="16"/></g></symbol>
+    <symbol id="zombie" viewBox="0 0 80 60"><circle cx="40" cy="12" r="7" fill="#c8c8c8"/><rect x="31" y="20" width="18" height="20" rx="4" fill="#b5b5b5"/><rect x="20" y="22" width="22" height="5" rx="2.5" fill="#a8a8a8" transform="rotate(-8 31 24)"/><rect x="40" y="24" width="20" height="5" rx="2.5" fill="#a8a8a8" transform="rotate(12 50 26)"/><rect x="32" y="39" width="6" height="18" rx="3" fill="#9d9d9d"/><rect x="42" y="39" width="6" height="18" rx="3" fill="#9d9d9d" transform="rotate(8 45 40)"/></symbol>
+    <symbol id="tank" viewBox="0 0 80 60"><rect x="16" y="14" width="26" height="36" rx="12" fill="#c2c2c2"/><rect x="44" y="26" width="22" height="24" rx="2" fill="#a9a9a9"/><rect x="40" y="20" width="18" height="4" fill="#8f8f8f"/><rect x="56" y="10" width="4" height="16" fill="#8f8f8f"/><rect x="10" y="50" width="60" height="4" fill="#777"/></symbol>
+    <symbol id="crate" viewBox="0 0 80 60"><polygon points="22,22 46,14 64,22 40,30" fill="#d0d0d0"/><polygon points="22,22 40,30 40,54 22,46" fill="#adadad"/><polygon points="40,30 64,22 64,46 40,54" fill="#bdbdbd"/><path d="M22 34 L40 42 L64 34" stroke="#8a8a8a" stroke-width="1.5" fill="none"/></symbol>
+    <symbol id="barrel" viewBox="0 0 80 60"><ellipse cx="40" cy="14" rx="13" ry="4" fill="#d6d6d6"/><path d="M27 14 Q24 32 27 50 L53 50 Q56 32 53 14 Z" fill="#b8b8b8"/><ellipse cx="40" cy="50" rx="13" ry="4" fill="#9e9e9e"/><path d="M26 24 Q40 28 54 24 M26 40 Q40 44 54 40" stroke="#8a8a8a" stroke-width="2" fill="none"/></symbol>
+    <symbol id="rock" viewBox="0 0 80 60"><polygon points="12,50 20,28 34,18 52,20 66,34 70,50" fill="#b3b3b3"/><polygon points="34,18 52,20 46,34 30,32" fill="#cdcdcd"/><polygon points="20,28 30,32 26,50 12,50" fill="#a1a1a1"/></symbol>
+    <symbol id="lamp" viewBox="0 0 80 60"><rect x="38" y="16" width="4" height="36" fill="#9b9b9b"/><polygon points="30,10 50,10 46,18 34,18" fill="#cfcfcf"/><rect x="30" y="52" width="20" height="4" fill="#888"/></symbol>
+    <symbol id="tree" viewBox="0 0 80 60"><polygon points="40,6 58,40 22,40" fill="#bcbcbc"/><polygon points="40,16 54,46 26,46" fill="#a9a9a9"/><rect x="37" y="46" width="6" height="8" fill="#8a8a8a"/></symbol>
+    <symbol id="folderic" viewBox="0 0 16 16"><path d="M1.5 3.5h5l1.5 1.5h6.5v8h-13z" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="sceneic" viewBox="0 0 16 16"><path d="M2 12 L6 6 L9 10 L11 7.5 L14 12 Z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="11.5" cy="4" r="1.5" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="eyebrow">Round 18 · 2026-12-05 · decided: D2, pack shelf · built 2026-12-05 · the LFS downloads dialog, after R17-V2</div>
+  <h1>R18 · LFS downloads, redrawn</h1>
+  <div class="brief">
+    <div><b>Brief</b> (Max, 2026-12-05): <q>the redownload interface in gitgud should have a rework. Be more visual, more intuitive,
+      and easy to use</q></div>
+    <div>Context: R17 decided V2, shapes always, and the follow rules B1–B6 (Max: <q>use you picks</q>). Most downloads now happen
+      by themselves, on pull, checkout and save. So this dialog is where you <b>see where the gigabytes are</b> and occasionally
+      <b>take a whole pack</b> or <b>give space back</b>.</div>
+    <div class="idea">Labels: <span class="tag t-fact">fact</span> · <span class="tag t-dec">decided</span> · <span class="tag t-pick">Claude's pick</span> ·
+      <span class="tag t-prop">proposal</span>. Totals and per-folder sizes are mission-z-2's, measured today; per-scene sizes,
+      "shapes" shares per pack and thumbnails are placeholders.</div>
+    <nav class="toc"><a href="#before">Today</a><a href="#shared">Shared</a><a href="#d1">D1 Map</a><a href="#d2" class="pick">D2 Pack shelf · pick</a><a href="#d3">D3 One list</a><a href="#states">States</a><a href="#questions">Open questions</a></nav>
+  </div>
+
+  <!-- ===================== before ===================== -->
+  <section class="sec" id="before">
+    <div class="fh"><h2>Today</h2><span class="tag t-fact">screenshot, browser mock, 2026-12-05</span></div>
+    <div class="before">
+      <img src="r18-before.jpg" alt="The current LFS downloads dialog: a thin bar, scene checkboxes on the left, a list of skipped folder paths on the right, Apply in the footer">
+      <ul class="notes">
+        <li><b>It reads like a config file.</b> Paths, "not used by these scenes", <code>lfs.fetchinclude</code> in the footer. You have to
+          read every line to know what's on your disk.</li>
+        <li><b>One thin bar</b> carries the whole story. Its colours are explained in a sentence below it.</li>
+        <li><b>The right column only lists what's missing</b>, never what you have, so you can't see which packs are half there.</li>
+        <li><b>Two steps for everything</b>: edit, then Apply. Download buttons don't show until the repo has been applied once.</li>
+        <li><b>Folders are paths, not things.</b> <code>Assets/Plugins/LeartesStudios</code> doesn't tell you what's in it.</li>
+        <li><b>Scenes are one checkbox</b> ("Every scene in Build Settings · 12"): you can't see which scene costs what, or drop one.</li>
+        <li>Nothing on it knows about R17 yet: shapes, edited scenes, the scene open in Unity, packs that just arrived.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== shared ===================== -->
+  <section class="sec" id="shared">
+    <div class="fh"><h2>Shared by every variant</h2><span class="tag t-prop">proposal</span></div>
+    <ul class="notes">
+      <li><b>S1 · Plain words, five colours.</b> Every byte is one of these, everywhere in the dialog (the bar, a pack, a file):</li>
+    </ul>
+    <table class="voc">
+      <tr><th>name</th><th>means</th><th>mission-z-2</th></tr>
+      <tr><td><i style="background:var(--used)"></i><b>Your scenes</b></td><td>what the scenes you work on use: Build Settings, scenes you added, scenes you edited</td><td>2.03 GiB</td></tr>
+      <tr><td><i style="background:var(--always)"></i><b>Always needed</b></td><td>what Unity loads anyway: code, DLLs, Resources, Editor, outside Assets/</td><td>0.51 GiB</td></tr>
+      <tr><td><i style="background:var(--shape)"></i><b>Shapes</b></td><td>every model's mesh, so every prop shows in Unity (R17-V2)</td><td>1.56 GiB</td></tr>
+      <tr><td><i style="background:var(--kept)"></i><b>Kept</b></td><td>packs, folders and files you chose to have whole, and what you added yourself</td><td>0 today</td></tr>
+      <tr><td><i style="background:var(--none);box-shadow:inset 0 0 0 1px #556"></i><b>In the cloud</b></td><td>not downloaded; comes down when a scene you work on uses it</td><td>12.32 GiB</td></tr>
+    </table>
+    <ul class="notes">
+      <li><b>S2 · Folders become packs.</b> The unit is the first folder that holds a pack (<code>EXTERNAL_PACKS/BitGem</code>,
+        <code>Plugins/_Manufactory</code>, <code>DEBUG/DEV_Lucas</code>): the level where people say "the zombie pack". Inside, the usual folder tree.</li>
+      <li><b>S3 · One control per pack, three levels:</b> <b>Lean</b> (only what your scenes use) · <b>Auto</b> (that plus its shapes, the default)
+        · <b>All</b> (the whole pack, kept). Lean is how you say no to Zombie_27's 791 MB of meshes.</li>
+      <li><b>S4 · Getting is instant, giving back is gathered.</b> Raising a level downloads at once, with progress on that pack. Lowering one
+        never deletes on the spot: the footer collects it as "Free 1.2 GiB", applied in one go with Unity closed (R17-B5). No more Apply for
+        downloads.</li>
+      <li><b>S5 · Scenes are chips with a switch and a size</b> (what that scene alone brings), on top. Edited scenes and the one open in
+        Unity show up there by themselves (R17-B2, B4).</li>
+      <li><b>S6 · Opened from</b> Ctrl+K › LFS downloads (as today), the Library's right-click on a repo, and the strip's LFS figure. A
+        whole repo opens the same dialog with "Keep only what I use" as its main button.</li>
+      <li><b>S7 · Nothing technical up front.</b> <code>lfs.fetchinclude</code>, file counts and paths live behind a "Details" disclosure.</li>
+    </ul>
+  </section>
+
+  <!-- ===================== D1 ===================== -->
+  <section class="sec" id="d1">
+    <div class="fh"><span class="lab">D1</span><h2>Map</h2><span class="tag t-prop">proposal</span><span class="idea">the repo as a treemap: area is size, colour is what's on your disk</span></div>
+    <div class="app"><div class="dlg">
+      <div class="head"><b>LFS downloads</b><span class="mu">mission-z-2</span><span class="r"><span class="chip">partial</span><button class="sm ghost">Details</button></span></div>
+      <div class="scenes">
+        <div class="hd">Your scenes<span class="r mu">their files are always here</span></div>
+        <div class="sc">
+          <span class="scn"><span class="tg"></span>Mission Z II 0 - Network <span class="s">0.9 GB</span></span>
+          <span class="scn"><span class="tg"></span>Mission Z II 1 - Offline <span class="s">1.2 GB</span></span>
+          <span class="scn"><span class="tg"></span>Cemetery WeaponsTest <span class="s">0.4 GB</span></span>
+          <span class="scn add">+ Add a scene</span>
+        </div>
+      </div>
+      <div class="mapw">
+        <div class="map">
+          <div class="tile" style="grid-row:1 / 4;grid-column:1"><span class="fill" style="height:100%;background:var(--used);opacity:.85"></span><span><b>Your scenes' files</b><span class="m">2.03 GiB · spread over 40 folders</span></span><span class="m">all here</span></div>
+          <div class="tile sel" style="grid-row:1 / 3;grid-column:2"><span class="fill" style="height:100%;background:linear-gradient(to top, var(--used) 0 40%, var(--shape) 40% 55%, transparent 55%)"></span><span><b>MissionZ1</b><span class="m">2.84 GiB</span></span><span class="m">1.15 used · shapes · 1.29 in the cloud</span></div>
+          <div class="tile" style="grid-row:1 / 3;grid-column:3"><span class="fill" style="height:4%;background:var(--used)"></span><span><b>_Manufactory</b><span class="m">1.83 GiB</span></span><span class="m">97% in the cloud</span></div>
+          <div class="tile" style="grid-row:1;grid-column:4"><span class="fill" style="height:98%;background:var(--shape)"></span><span><b>Zombie_27</b> <span class="chip w">new</span><span class="m">0.78 GiB</span></span><span class="m">shapes: almost all of it</span></div>
+          <div class="tile" style="grid-row:2;grid-column:4"><span class="fill" style="height:10%;background:var(--used)"></span><span><b>74Creations</b><span class="m">0.83 GiB</span></span></div>
+          <div class="tile small" style="grid-row:3;grid-column:2;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:0;background:none">
+            <div class="tile small"><span class="fill" style="height:3%;background:var(--shape)"></span><span><b>MiningTrolleys</b><span class="m">0.60</span></span></div>
+            <div class="tile small"><span class="fill" style="height:3%;background:var(--shape)"></span><span><b>BitGem</b><span class="m">0.47</span></span></div>
+          </div>
+          <div class="tile small" style="grid-row:3;grid-column:3"><span class="fill" style="height:0"></span><span><b>DEBUG/DEV_Lucas</b><span class="m">0.78 · sandbox</span></span></div>
+          <div class="tile small" style="grid-row:3;grid-column:4;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:0;background:none">
+            <div class="tile small"><span class="fill" style="height:100%;background:var(--always)"></span><span><b>Always</b><span class="m">0.51</span></span></div>
+            <div class="tile small"><span><b>+ 31 more</b><span class="m">~5 GiB</span></span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <b style="font-size:14px">MissionZ1</b>
+          <span class="m mu">Assets/EXTERNAL_PACKS/MissionZ1</span>
+          <div class="pics"><div><svg width="60" height="45"><use href="#barrel"/></svg></div><div><svg width="60" height="45"><use href="#crate"/></svg></div><div><svg width="60" height="45"><use href="#lamp"/></svg></div></div>
+          <div class="g"><i class="u" style="width:40%"></i><i class="s" style="width:15%"></i></div>
+          <div class="kv"><span>your scenes use</span><span>1.15 GiB</span><span>shapes</span><span>~0.4 GiB</span><span>in the cloud</span><span>1.29 GiB</span><span>used by</span><span>Network, Offline</span></div>
+          <span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All · +1.29 GiB</span></span>
+          <button class="sm ghost" style="justify-self:start">Show its files</button>
+        </div>
+      </div>
+      <div class="foot"><span class="mu">4.10 GiB of 16.42 on this PC</span><span class="sp"></span><button>Close</button></div>
+    </div></div>
+    <p class="idea">Tile fill rises from the bottom with what's on disk: blue your scenes, pink shapes, empty = in the cloud. Click a tile for the side panel.</p>
+    <div class="cols">
+      <div><h4>Good at</h4><ul><li><b>The answer to "where are my 16 GB" at a glance</b>: big empty tiles are what you're saving.</li>
+        <li>Packs show their real weight next to each other; a new 0.8 GiB pack is impossible to miss.</li></ul></div>
+      <div><h4>Weak at</h4><ul><li>Small packs become slivers (<code>Kamikaze</code>, 20 MB, would be 1 px): a "+31 more" tile hides most of the list.</li>
+        <li>Names clip in small tiles; acting needs a click, then the panel.</li>
+        <li>A treemap re-flows when sizes change: things move under the cursor as downloads finish.</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ===================== D2 ===================== -->
+  <section class="sec" id="d2">
+    <div class="fh"><span class="lab">D2</span><h2>Pack shelf</h2><span class="tag t-dec">decided 2026-12-05 · "D2 Pack shelf"</span><span class="idea">each pack a card you recognise by its props, with a gauge and one control</span></div>
+    <div class="app"><div class="dlg">
+      <div class="head"><b>LFS downloads</b><span class="mu">mission-z-2</span><span class="r"><span class="chip">partial</span><button class="sm ghost">Details</button></span></div>
+      <div class="sum">
+        <div class="donut" style="background:conic-gradient(var(--used) 0 12.4%, var(--always) 12.4% 15.5%, var(--shape) 15.5% 25%, var(--none) 25% 100%)"><span><b>4.1 GB</b><span class="mu" style="font-size:11px">on this PC<br>of 16.4 GB</span></span></div>
+        <div class="big">
+          <div class="sumtitle"><b>12.3 GB stays in the cloud</b> <span class="mu">· it comes down by itself when a scene you work on uses it</span></div>
+          <div class="legend2">
+            <div><i style="background:var(--used)"></i><span>Your scenes</span><span class="v">2.03 GB</span></div>
+            <div><i style="background:var(--always)"></i><span>Always needed</span><span class="v">0.51 GB</span></div>
+            <div><i style="background:var(--shape)"></i><span>Shapes of every model</span><span class="v">1.56 GB</span></div>
+            <div><i style="background:var(--none);box-shadow:inset 0 0 0 1px #556"></i><span>In the cloud</span><span class="v">12.32 GB</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="scenes">
+        <div class="hd">Your scenes<span class="r mu">switch one off to stop following it</span></div>
+        <div class="sc">
+          <span class="scn"><span class="tg"></span>Mission Z II 0 - Network <span class="s">0.9 GB</span></span>
+          <span class="scn"><span class="tg"></span>Mission Z II 1 - Offline <span class="s">1.2 GB</span></span>
+          <span class="scn"><span class="tg"></span>Cemetery WeaponsTest <span class="s">0.4 GB</span></span>
+          <span class="scn"><span class="tg"></span>Cemetery FogTest <span class="chip w">edited</span><span class="s">+18 MB</span></span>
+          <span class="scn add">+ Add a scene</span>
+        </div>
+      </div>
+      <div class="filter"><span class="in">Find a pack, prop or file…</span><span class="pill on">All 41</span><span class="pill">Partly here 6</span><span class="pill">In the cloud 31</span><span class="pill">Kept 0</span><span class="pill">New 1</span><span style="margin-left:auto" class="mu">by size ▾</span></div>
+      <div class="cards">
+        <div class="cardp sel">
+          <div class="pics"><div><svg width="64" height="48"><use href="#barrel"/></svg></div><div><svg width="64" height="48"><use href="#crate"/></svg></div><div><svg width="64" height="48"><use href="#lamp"/></svg></div></div>
+          <div class="body"><div class="t"><b>MissionZ1</b><span class="m">2.84 GB</span></div>
+            <div class="g"><i class="u" style="width:40%"></i><i class="s" style="width:15%"></i></div>
+            <div class="why">Network and Offline use 1.15 GB of it</div>
+            <div class="acts"><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span><span class="mu" style="margin-left:auto">+1.29 GB for All</span></div></div>
+        </div>
+        <div class="cardp">
+          <div class="pics"><div><svg width="64" height="48"><use href="#tank"/></svg></div><div><svg width="64" height="48"><use href="#crate"/></svg></div><div><svg width="64" height="48"><use href="#barrel"/></svg></div></div>
+          <div class="body"><div class="t"><b>_Manufactory</b><span class="m">1.83 GB</span></div>
+            <div class="g"><i class="u" style="width:3%"></i><i class="s" style="width:1.3%"></i></div>
+            <div class="why">Offline uses 60 MB · shapes 24 MB</div>
+            <div class="acts"><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span><span class="mu" style="margin-left:auto">+1.75 GB for All</span></div></div>
+        </div>
+        <div class="cardp">
+          <div class="pics"><div><svg width="64" height="48"><use href="#zombie"/></svg></div><div><svg width="64" height="48"><use href="#zombie"/></svg></div><div><svg width="64" height="48"><use href="#zombie"/></svg></div></div>
+          <div class="body"><div class="t"><b>Zombie_27</b> <span class="chip w">new</span><span class="m">0.78 GB</span></div>
+            <div class="g"><i class="s" style="width:98%"></i></div>
+            <div class="why">Nothing uses it yet · its shapes are 791 MB</div>
+            <div class="acts"><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span><span class="mu" style="margin-left:auto">Lean frees 791 MB</span></div></div>
+        </div>
+        <div class="cardp">
+          <div class="pics"><div><svg width="64" height="48"><use href="#rock"/></svg></div><div><svg width="64" height="48"><use href="#tree"/></svg></div><div><svg width="64" height="48"><use href="#rock"/></svg></div></div>
+          <div class="body"><div class="t"><b>74Creations</b><span class="m">0.83 GB</span></div>
+            <div class="g"><i class="u" style="width:9%"></i><i class="s" style="width:1%"></i></div>
+            <div class="why">Network uses 80 MB</div>
+            <div class="acts"><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span><span class="mu" style="margin-left:auto">+0.75 GB for All</span></div></div>
+        </div>
+        <div class="cardp busy">
+          <div class="pics"><div><svg width="64" height="48"><use href="#trolley"/></svg></div><div><svg width="64" height="48"><use href="#loco"/></svg></div><div><svg width="64" height="48"><use href="#rails"/></svg></div></div>
+          <div class="body"><div class="t"><b>MiningTrolleysPack</b><span class="m">0.60 GB</span></div>
+            <div class="g"><i class="k" style="width:46%"></i><i class="s" style="width:3%"></i></div>
+            <div class="why">Downloading · 280 of 595 MB · 40 s left</div>
+            <div class="acts"><span class="seg3"><span>Lean</span><span>Auto</span><span class="on">All</span></span><button class="sm ghost" style="margin-left:auto">Cancel</button></div></div>
+        </div>
+        <div class="cardp">
+          <div class="pics"><div><svg width="64" height="48"><use href="#crate"/></svg></div><div><svg width="64" height="48"><use href="#barrel"/></svg></div><div><svg width="64" height="48"><use href="#lamp"/></svg></div></div>
+          <div class="body"><div class="t"><b>DEBUG/DEV_Lucas</b> <span class="chip">sandbox</span><span class="m">0.78 GB</span></div>
+            <div class="g"><i class="s" style="width:2%"></i></div>
+            <div class="why">Nothing you follow uses it</div>
+            <div class="acts"><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span><span class="mu" style="margin-left:auto">+0.76 GB for All</span></div></div>
+        </div>
+      </div>
+      <div class="foot"><span class="mu">Sizes in GB = GiB. Card pictures: clay renders of the pack's first prefabs (from its shapes).</span><span class="sp"></span><button>Close</button></div>
+    </div></div>
+    <ul class="notes">
+      <li><b>The cards' pictures</b> are three of the pack's prefabs, rendered in clay by gitgud's 3D viewer. V2 put every mesh on disk, so they cost
+        no download; rendered once and cached. A pack without prefabs shows its biggest textures if they're here, else a kind icon
+        (audio, textures).</li>
+      <li><b>The gauge</b> is the pack's own bar in the five colours. <b>The line under it</b> says why it's there in a sentence: who uses it, or
+        "nothing uses it yet".</li>
+      <li><b>The control</b> is S3. Its hint says what the next level costs or frees. Clicking a card (anywhere but the control) opens it:
+        the folder tree with the same colours and per-file sizes, as a panel over the shelf.</li>
+      <li>Sorted by size, biggest first. Filters double as a status: "Partly here 6", "New 1".</li>
+    </ul>
+    <div class="cols">
+      <div><h4>Good at</h4><ul><li><b>You recognise packs by what's in them</b>, not by their path.</li>
+        <li>Each card answers what it is, how much of it is here, why, and what one click does.</li>
+        <li>Progress lives on the card being downloaded; the rest of the dialog stays usable.</li>
+        <li>Scales: 41 packs is a scroll; the filters find the odd one.</li></ul></div>
+      <div><h4>Weak at</h4><ul><li>Less dense than a list: about 6 packs visible at once at 940 px.</li>
+        <li>Thumbnails need rendering on first open (a second or two per pack, placeholders meanwhile).</li>
+        <li>Odd folders (<code>BakeryLightmaps</code>, one big texture folder) have no props to show.</li></ul></div>
+    </div>
+    <div class="pickline"><b>Claude's pick: D2.</b> "More visual and intuitive" mostly means you see what a pack <i>is</i>. The cards do that, and give
+      each pack one sentence and one control. D1 answers "where's the space" better, so D2 keeps its donut on top. D3 is the densest, and it's
+      what D2's "open a card" panel looks like inside.</div>
+  </section>
+
+  <!-- ===================== D3 ===================== -->
+  <section class="sec" id="d3">
+    <div class="fh"><span class="lab">D3</span><h2>One list</h2><span class="tag t-prop">proposal</span><span class="idea">today's dialog made honest: one tree, every row with its gauge and its control</span></div>
+    <div class="app"><div class="dlg">
+      <div class="head"><b>LFS downloads</b><span class="mu">mission-z-2</span><span class="r"><span class="chip">partial</span><button class="sm ghost">Details</button></span></div>
+      <div class="sum" style="grid-template-columns:minmax(0,1fr);gap:6px">
+        <div class="sumtitle"><b>4.1 GB on this PC</b> <span class="mu">of 16.4 GB · 12.3 GB in the cloud, comes down when a scene you work on uses it</span></div>
+        <div class="g" style="height:12px;border-radius:6px"><i class="u" style="width:12.4%"></i><i class="a" style="width:3.1%"></i><i class="s" style="width:9.5%"></i></div>
+      </div>
+      <div class="rows">
+        <div class="row h"><span></span><span>name</span><span>on this PC</span><span style="text-align:right">size</span><span>level</span></div>
+        <div class="row grp"><span class="ic"><svg width="14" height="14"><use href="#sceneic"/></svg></span><span>Your scenes · 4</span><span><div class="g thin"><i class="u" style="width:100%"></i></div></span><span class="sz">2.03 GB</span><span class="mu">all here</span></div>
+        <div class="row child"><span></span><span class="nm">Mission Z II 1 - Offline</span><span></span><span class="sz">1.2 GB</span><span><span class="seg3"><span class="on">Following</span><span>Off</span></span></span></div>
+        <div class="row child"><span></span><span class="nm">Cemetery FogTest <span class="chip w">edited</span></span><span></span><span class="sz">+18 MB</span><span><span class="seg3"><span class="on">Following</span><span>Off</span></span></span></div>
+        <div class="row grp"><span class="ic"><svg width="14" height="14"><use href="#folderic"/></svg></span><span>Packs and folders · 41</span><span></span><span class="sz">13.88 GB</span><span></span></div>
+        <div class="row sel"><span class="ic">▸</span><span class="nm">MissionZ1 <small>EXTERNAL_PACKS</small></span><span><div class="g thin"><i class="u" style="width:40%"></i><i class="s" style="width:15%"></i></div></span><span class="sz">2.84 GB</span><span><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+        <div class="row"><span class="ic">▸</span><span class="nm">_Manufactory <small>EXTERNAL_PACKS</small></span><span><div class="g thin"><i class="u" style="width:3%"></i><i class="s" style="width:1.3%"></i></div></span><span class="sz">1.83 GB</span><span><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+        <div class="row"><span class="ic">▸</span><span class="nm">74Creations <small>EXTERNAL_PACKS</small></span><span><div class="g thin"><i class="u" style="width:9%"></i><i class="s" style="width:1%"></i></div></span><span class="sz">0.83 GB</span><span><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+        <div class="row"><span class="ic">▸</span><span class="nm">Zombie_27 <span class="chip w">new</span> <small>EXTERNAL_PACKS</small></span><span><div class="g thin"><i class="s" style="width:98%"></i></div></span><span class="sz">0.78 GB</span><span><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+        <div class="row"><span class="ic">▸</span><span class="nm">DEV_Lucas <span class="chip">sandbox</span> <small>DEBUG</small></span><span><div class="g thin"><i class="s" style="width:2%"></i></div></span><span class="sz">0.78 GB</span><span><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+        <div class="row"><span class="ic">▾</span><span class="nm">MiningTrolleysPack <small>EXTERNAL_PACKS</small></span><span><div class="g thin"><i class="k" style="width:46%"></i><i class="s" style="width:3%"></i></div></span><span class="sz">0.60 GB</span><span><span class="seg3"><span>Lean</span><span>Auto</span><span class="on">All</span></span></span></div>
+        <div class="row child"><span></span><span class="nm">Textures/Trolleys <span class="mu">· downloading 280 / 595 MB</span></span><span><div class="g thin"><i class="k" style="width:47%"></i></div></span><span class="sz">595 MB</span><span></span></div>
+        <div class="row child"><span></span><span class="nm">Meshes</span><span><div class="g thin"><i class="s" style="width:100%"></i></div></span><span class="sz">20 MB</span><span></span></div>
+        <div class="row"><span class="ic">▸</span><span class="nm">BitGem <small>EXTERNAL_PACKS</small></span><span><div class="g thin"><i class="s" style="width:3%"></i></div></span><span class="sz">0.47 GB</span><span><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+        <div class="row grp"><span class="ic">✓</span><span>Always needed · code, DLLs, Resources, Editor</span><span><div class="g thin"><i class="a" style="width:100%"></i></div></span><span class="sz">0.51 GB</span><span class="mu">always</span></div>
+      </div>
+      <div class="foot"><span class="mu">Scenes, packs and the always-needed group in one tree.</span><span class="sp"></span><button>Close</button></div>
+    </div></div>
+    <div class="cols">
+      <div><h4>Good at</h4><ul><li><b>Densest</b>: 15 rows where D2 shows 6 cards; sizes line up for comparing.</li>
+        <li>Closest to today's code (one tree, one control per row): the cheapest to build.</li></ul></div>
+      <div><h4>Weak at</h4><ul><li>Still a list of names: you have to know what <code>74Creations</code> is.</li>
+        <li>Less "visual" than the brief asks: gauges are thin, nothing shows the content.</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ===================== states ===================== -->
+  <section class="sec" id="states">
+    <div class="fh"><h2>States, drawn on D2</h2><span class="tag t-prop">proposal</span></div>
+    <div class="states">
+      <div class="state">
+        <h3>Lowering a level gathers "Free…" in the footer</h3>
+        <p>Zombie_27 set to Lean and Cemetery WeaponsTest switched off: nothing is deleted yet. The footer says what will go and needs Unity closed.</p>
+        <div class="app"><div class="dlg narrow">
+          <div class="foot" style="border-top:0"><span><b>Free 1.2 GB</b> <span class="mu">· Zombie_27's shapes 791 MB, WeaponsTest's files 0.4 GB</span></span><span class="sp"></span><button class="ghost">Undo</button><button class="pri">Free 1.2 GB</button></div>
+          <div class="foot"><span class="warn">Unity has mission-z-2 open: close it to free space. Downloads still work.</span></div>
+        </div></div>
+      </div>
+      <div class="state">
+        <h3>A repo that isn't partial yet</h3>
+        <p>Same donut, everything blue-ish; the main button is the switch to partial, with what it frees.</p>
+        <div class="app"><div class="dlg narrow">
+          <div class="sum"><div class="donut" style="width:96px;height:96px;background:conic-gradient(var(--used) 0 12.4%, var(--always) 12.4% 15.5%, var(--shape) 15.5% 25%, #46566e 25% 100%)"><span><b style="font-size:15px">16.4 GB</b><span class="mu" style="font-size:10px">on this PC</span></span></div>
+            <div class="big"><div class="sumtitle"><b>12.3 GB here isn't used by your scenes</b></div><div class="mu">Keep your scenes, Unity's must-haves and every model's shape; leave the rest in the cloud until a scene needs it.</div>
+              <div style="display:flex;gap:6px"><button class="pri">Keep only what I use · free 12.3 GB</button></div></div></div>
+        </div></div>
+      </div>
+      <div class="state">
+        <h3>Unity has a scene open you don't follow</h3>
+        <p>R17-B4, inside the dialog: an amber chip in the scenes row, one click to follow.</p>
+        <div class="app"><div class="dlg narrow"><div class="scenes" style="border:0">
+          <div class="hd">Your scenes</div>
+          <div class="sc"><span class="scn"><span class="tg"></span>Mission Z II 1 - Offline <span class="s">1.2 GB</span></span><span class="scn offer">Open in Unity: Sam_TestRoom · follow? <span class="s" style="color:inherit">+212 MB</span></span></div>
+        </div></div></div>
+      </div>
+      <div class="state">
+        <h3>Opening a card</h3>
+        <p>The tree inside, coloured by state; each folder and file can be kept (All) on its own.</p>
+        <div class="app"><div class="dlg narrow">
+          <div class="head"><b>MiningTrolleysPack</b><span class="mu">0.60 GB</span><span class="r"><span class="seg3"><span>Lean</span><span class="on">Auto</span><span>All</span></span></span></div>
+          <div class="rows">
+            <div class="row" style="grid-template-columns:22px minmax(0,1fr) 120px 70px 60px"><span class="ic">▸</span><span class="nm">Textures/Trolleys</span><span><div class="g thin"></div></span><span class="sz">410 MB</span><span><button class="sm">Keep</button></span></div>
+            <div class="row" style="grid-template-columns:22px minmax(0,1fr) 120px 70px 60px"><span class="ic">▸</span><span class="nm">Textures/Locomotives</span><span><div class="g thin"></div></span><span class="sz">185 MB</span><span><button class="sm">Keep</button></span></div>
+            <div class="row" style="grid-template-columns:22px minmax(0,1fr) 120px 70px 60px"><span class="ic">▸</span><span class="nm">Meshes</span><span><div class="g thin"><i class="s" style="width:100%"></i></div></span><span class="sz">20 MB</span><span class="mu">shapes</span></div>
+            <div class="row" style="grid-template-columns:22px minmax(0,1fr) 120px 70px 60px"><span class="ic"></span><span class="nm">Prefabs <span class="mu">· 13, not in LFS</span></span><span></span><span class="sz">–</span><span></span></div>
+          </div>
+        </div></div>
+      </div>
+      <div class="state">
+        <h3>Narrow window (R14)</h3>
+        <p>Below 760 px the donut and the legend stack, the cards go to two columns, then one; the scenes row scrolls sideways.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== questions ===================== -->
+  <section class="sec" id="questions">
+    <div class="fh"><h2>Questions</h2><span class="tag t-dec">decided 2026-12-05</span></div>
+    <ol class="q">
+      <li><s>D1, D2 or D3?</s> <span class="tag t-dec">decided 2026-12-05</span> D2, pack shelf (Max: "D2 Pack shelf").</li>
+      <li><span class="tag t-dec">decided 2026-12-05</span> <b>Levels</b>: Lean · Auto · All.</li>
+      <li><span class="tag t-dec">decided 2026-12-05</span> <b>Getting is instant, giving back is gathered</b> into "Free…".</li>
+      <li><span class="tag t-dec">decided 2026-12-05</span> <b>A pack starts</b> at the first folder under <code>EXTERNAL_PACKS</code> / <code>Plugins</code> /
+        <code>DEBUG</code>, else at <code>Assets/X/Y</code>.</li>
+      <li><span class="tag t-dec">decided 2026-12-05</span> <b>Card pictures</b>: three clay 3D renders, cached, built last.</li>
+      <li><span class="tag t-dec">decided 2026-12-05</span> <b>"GB" for GiB</b>, as the rest of the app.</li>
+    </ol>
+  </section>
+</div>

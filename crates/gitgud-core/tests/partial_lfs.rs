@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use gitgud_core::partial_lfs::PartialState;
+use gitgud_core::partial_lfs::{Level, LfsPlan, Part, PartialState};
+use gitgud_core::remote::{PullOutcome, PullStrategy};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -34,12 +35,13 @@ fn refs(ids: &[u8]) -> String {
 ///
 /// Main.unity (LFS) → Ship.prefab (LFS) → Hull.mat (text) → Hull.png, and Ship.prefab →
 /// Pack/Used.png. Old.unity is disabled in Build Settings and alone uses Old.png.
-/// Pack/Unused.png nothing uses. A DLL and a Resources texture Unity loads anyway.
+/// Pack/Unused.png nothing uses; Pack/Crate.fbx is a model nothing uses (a shape).
+/// A DLL and a Resources texture Unity loads anyway.
 fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
     let origin = TestRepo::init();
     origin.git(&["lfs", "install", "--local"]);
     origin
-        .write(".gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n*.unity filter=lfs diff=lfs merge=lfs -text\n*.prefab filter=lfs diff=lfs merge=lfs -text\n*.dll filter=lfs diff=lfs merge=lfs -text\n")
+        .write(".gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n*.unity filter=lfs diff=lfs merge=lfs -text\n*.prefab filter=lfs diff=lfs merge=lfs -text\n*.dll filter=lfs diff=lfs merge=lfs -text\n*.fbx filter=lfs diff=lfs merge=lfs -text\n")
         .write("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 2022.3.0f1\n")
         .write(
             "ProjectSettings/EditorBuildSettings.asset",
@@ -52,6 +54,7 @@ fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
         .write("Assets/Hull.png", "hull pixels")
         .write("Assets/Pack/Used.png", "used pixels")
         .write("Assets/Pack/Unused.png", "unused pixels")
+        .write("Assets/Pack/Crate.fbx", "crate mesh")
         .write("Assets/Old.png", "old pixels")
         .write("Assets/Plugins/native.dll", "native code")
         .write("Assets/UI/Resources/Logo.png", "logo pixels");
@@ -66,6 +69,7 @@ fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
         ("Assets/Pack/Unused.png", 8),
         ("Assets/Plugins/native.dll", 9),
         ("Assets/UI/Resources/Logo.png", 10),
+        ("Assets/Pack/Crate.fbx", 13),
     ] {
         meta(&origin, path, n);
     }
@@ -95,6 +99,7 @@ fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
         "main",
         "origin/main",
     ]);
+    clone.git(&["branch", "-q", "--set-upstream-to", "origin/main"]);
     let session = Session::default();
     let id = session.open(clone.path()).unwrap().id;
     (origin, bare_dir, clone, session, id)
@@ -108,47 +113,66 @@ fn is_pointer(repo: &TestRepo, path: &str) -> bool {
     read(repo, path).starts_with(POINTER)
 }
 
+fn part(plan: &LfsPlan, path: &str) -> Part {
+    plan.files.iter().find(|f| f.path == path).unwrap().part
+}
+
+fn made_partial() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
+    let (origin, bare, clone, session, id) = partial_clone();
+    session
+        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .unwrap();
+    (origin, bare, clone, session, id)
+}
+
 #[test]
-fn downloads_what_the_build_scenes_use_and_what_unity_always_loads() {
+fn downloads_what_the_build_scenes_use_what_unity_always_loads_and_every_shape() {
     let (_origin, _bare, clone, session, id) = partial_clone();
     assert!(is_pointer(&clone, "Assets/Hull.png"));
 
     let plan = session.lfs_partial_plan(id, None).unwrap();
     assert!(!plan.partial);
     assert_eq!(plan.build_scenes, ["Assets/Scenes/Main.unity"]);
-    assert_eq!(plan.total.files, 9);
+    assert_eq!(plan.total.files, 10);
     // Main.unity, Ship.prefab, Hull.png, Used.png.
-    assert_eq!(plan.used.files, 4);
+    assert_eq!(plan.parts.scenes.files, 4);
     // native.dll, Logo.png.
-    assert_eq!(plan.always.files, 2);
-    // Old.unity, Old.png, Unused.png.
-    assert_eq!(plan.skipped.files, 3);
-    assert_eq!(plan.on_disk.files, 0);
-    assert_eq!(plan.skipped_on_disk.files, 0);
-    let mut skipped: Vec<&str> = plan.skipped_files.iter().map(|f| f.path.as_str()).collect();
-    skipped.sort_unstable();
+    assert_eq!(plan.parts.always.files, 2);
+    assert_eq!(part(&plan, "Assets/Pack/Crate.fbx"), Part::Shapes);
+    let mut cloud: Vec<&str> = plan
+        .files
+        .iter()
+        .filter(|f| f.part == Part::Cloud)
+        .map(|f| f.path.as_str())
+        .collect();
+    cloud.sort_unstable();
     assert_eq!(
-        skipped,
+        cloud,
         [
             "Assets/Old.png",
             "Assets/Pack/Unused.png",
             "Assets/Scenes/Old.unity"
         ]
     );
-    assert!(plan.skipped_files.iter().all(|f| !f.on_disk));
+    assert_eq!(plan.on_disk.files, 0);
+    assert_eq!(plan.freeable.files, 0);
+    assert_eq!(plan.to_download.files, 7);
     assert_eq!(
         plan.fetched_to_read, 2,
         "Main.unity and Ship.prefab are read to follow them"
     );
-    let folders: Vec<&str> = plan
-        .skipped_folders
-        .iter()
-        .map(|f| f.folder.as_str())
-        .collect();
-    assert!(
-        folders.contains(&"Assets/Pack") && folders.contains(&"Assets"),
-        "{folders:?}"
+    let pack = plan.packs.iter().find(|p| p.path == "Assets/Pack").unwrap();
+    assert_eq!(pack.level, Level::Auto);
+    assert_eq!(pack.used_by, ["Assets/Scenes/Main.unity"]);
+    assert_eq!(
+        (
+            pack.parts.scenes.files,
+            pack.parts.shapes.files,
+            pack.parts.cloud.files
+        ),
+        (1, 1, 1)
     );
+    assert_eq!(pack.meshes.files, 1);
     assert!(
         is_pointer(&clone, "Assets/Scenes/Main.unity"),
         "planning leaves the work tree alone"
@@ -158,9 +182,10 @@ fn downloads_what_the_build_scenes_use_and_what_unity_always_loads() {
         .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
         .unwrap();
     assert!(applied.partial);
-    assert_eq!(applied.on_disk.files, 6);
+    assert_eq!(applied.on_disk.files, 7);
     assert_eq!(read(&clone, "Assets/Hull.png"), "hull pixels");
     assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
+    assert_eq!(read(&clone, "Assets/Pack/Crate.fbx"), "crate mesh");
     assert_eq!(read(&clone, "Assets/Plugins/native.dll"), "native code");
     assert_eq!(read(&clone, "Assets/UI/Resources/Logo.png"), "logo pixels");
     assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
@@ -176,31 +201,50 @@ fn a_whole_repo_plans_to_free_what_the_scenes_dont_use() {
     let plan = session
         .lfs_partial_plan(id, Some(PartialState::build()))
         .unwrap();
-    assert_eq!(plan.on_disk.files, 9);
-    assert_eq!(plan.skipped_on_disk, plan.skipped);
-    assert_eq!(plan.skipped_files.len(), 3);
-    assert!(plan.skipped_files.iter().all(|f| f.on_disk && f.bytes > 0));
+    assert_eq!(plan.on_disk.files, 10);
+    assert_eq!(plan.freeable, plan.parts.cloud);
+    assert_eq!(plan.freeable.files, 3);
 }
 
 #[test]
-fn a_downloaded_folder_is_kept_and_dropping_it_turns_its_files_back_into_pointers() {
-    let (_origin, _bare, clone, session, id) = partial_clone();
-    assert!(matches!(
-        session.lfs_partial_download(id, &["Assets/Pack".into()], |_| {}),
-        Err(Error::Refused(_))
-    ));
-    session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+fn a_pack_at_all_is_kept_and_lowering_it_frees_only_through_apply() {
+    let (_origin, _bare, clone, session, id) = made_partial();
+    let all = PartialState {
+        kept: vec!["Assets/Pack".into()],
+        ..PartialState::build()
+    };
+    let followed = session
+        .lfs_partial_update(id, Some(all), None, |_| {})
         .unwrap();
-
-    let plan = session
-        .lfs_partial_download(id, &["Assets/Pack/".into()], |_| {})
-        .unwrap();
+    assert_eq!(followed.downloaded.files, 1);
+    let plan = followed.plan.unwrap();
     assert_eq!(plan.state.kept, ["Assets/Pack"]);
     assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
-    assert_eq!(plan.kept.files, 1);
+    // Unused.png, and Crate.fbx: a kept pack's mesh counts as kept, not as a shape.
+    assert_eq!(plan.parts.kept.files, 2);
+    assert_eq!(plan.on_disk.files, 8, "counted as downloaded at once");
+    let pack = plan.packs.iter().find(|p| p.path == "Assets/Pack").unwrap();
+    assert_eq!(pack.level, Level::All);
     let include = clone.git(&["config", "lfs.fetchinclude"]);
     assert!(include.contains("Assets/Pack"), "{include}");
+
+    // Back to Auto: nothing is turned into a pointer yet, it waits for Free.
+    let lowered = session
+        .lfs_partial_update(id, Some(PartialState::build()), None, |_| {})
+        .unwrap()
+        .plan
+        .unwrap();
+    assert_eq!(
+        lowered.freeable.files,
+        1,
+        "{:?}",
+        lowered
+            .files
+            .iter()
+            .filter(|f| f.on_disk && f.part == Part::Cloud)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
 
     // A local edit is never turned into a pointer.
     clone.write("Assets/Old.png", "my edit");
@@ -213,6 +257,190 @@ fn a_downloaded_folder_is_kept_and_dropping_it_turns_its_files_back_into_pointer
     assert_eq!(
         clone.git(&["status", "--porcelain"]).trim(),
         "M Assets/Old.png"
+    );
+}
+
+#[test]
+fn a_lean_pack_leaves_its_shapes_in_the_cloud() {
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    let lean = PartialState {
+        lean: vec!["Assets/Pack".into()],
+        ..PartialState::build()
+    };
+    let plan = session.lfs_partial_apply(id, Some(lean), |_| {}).unwrap();
+    assert_eq!(part(&plan, "Assets/Pack/Crate.fbx"), Part::Cloud);
+    assert!(is_pointer(&clone, "Assets/Pack/Crate.fbx"));
+    let pack = plan.packs.iter().find(|p| p.path == "Assets/Pack").unwrap();
+    assert_eq!(pack.level, Level::Lean);
+    assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
+}
+
+#[test]
+fn each_scene_says_what_it_alone_brings_and_a_switched_off_one_what_it_would_add() {
+    let (_origin, _bare, _clone, session, id) = partial_clone();
+    let state = PartialState {
+        scenes: vec!["Assets/Scenes/Old.unity".into()],
+        off: vec!["Assets/Scenes/Old.unity".into()],
+        ..PartialState::build()
+    };
+    let plan = session.lfs_partial_plan(id, Some(state)).unwrap();
+    let main = &plan.scenes[0];
+    assert_eq!(main.path, "Assets/Scenes/Main.unity");
+    assert!(main.on && main.build);
+    // Main.unity, Ship.prefab, Hull.png, Used.png.
+    assert_eq!(main.alone.files, 4);
+    let old = &plan.scenes[1];
+    assert!(!old.on && !old.build);
+    // Old.unity and Old.png.
+    assert_eq!(old.alone.files, 2);
+    assert_eq!(part(&plan, "Assets/Old.png"), Part::Cloud);
+}
+
+#[test]
+fn a_pull_downloads_what_followed_scenes_now_use() {
+    let (origin, _bare, clone, session, id) = made_partial();
+
+    // Someone else uses a new file from the pack, and adds one nothing uses.
+    origin
+        .write("Assets/Hull.mat", &refs(&[5, 11]))
+        .write("Assets/Pack/New.png", "new pixels")
+        .write("Assets/Pack/Spare.png", "spare pixels");
+    meta(&origin, "Assets/Pack/New.png", 11);
+    meta(&origin, "Assets/Pack/Spare.png", 12);
+    origin.commit_all("use a new prop");
+    origin.git(&["push", "-q", "origin", "main"]);
+
+    let pulled = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    assert_eq!(pulled.outcome, PullOutcome::FastForwarded);
+    let lfs = pulled.lfs.unwrap();
+    assert_eq!(lfs.downloaded.files, 1);
+    assert!(lfs.plan.is_none(), "the pull result stays small");
+    assert_eq!(read(&clone, "Assets/Pack/New.png"), "new pixels");
+    assert!(is_pointer(&clone, "Assets/Pack/Spare.png"));
+    assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
+    let include = clone.git(&["config", "lfs.fetchinclude"]);
+    assert!(include.contains("Assets/Pack/New.png"), "{include}");
+    assert_eq!(clone.git(&["status", "--porcelain"]).trim(), "");
+}
+
+#[test]
+fn a_pull_never_turns_files_into_pointers() {
+    let (origin, _bare, clone, session, id) = made_partial();
+
+    // Main no longer uses Pack/Used.png, while Unity has the project open.
+    origin.write("Assets/Ship.prefab", &refs(&[4]));
+    origin.commit_all("drop a prop");
+    origin.git(&["push", "-q", "origin", "main"]);
+    clone.write("Temp/UnityLockfile", "");
+
+    session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
+}
+
+#[test]
+fn a_checkout_is_followed_through_the_check_and_big_downloads_wait() {
+    let (origin, _bare, clone, session, id) = made_partial();
+    assert_eq!(session.lfs_follow_check(id).unwrap().to_download.files, 0);
+
+    origin.write("Assets/Hull.mat", &refs(&[5, 8]));
+    origin.commit_all("use Unused.png");
+    origin.git(&["push", "-q", "origin", "main"]);
+    clone.git(&["fetch", "-q", "origin"]);
+    clone.git(&[
+        "-c",
+        "filter.lfs.process=git-lfs filter-process --skip",
+        "-c",
+        "filter.lfs.smudge=git-lfs smudge --skip -- %f",
+        "merge",
+        "-q",
+        "--ff-only",
+        "origin/main",
+    ]);
+
+    let check = session.lfs_follow_check(id).unwrap();
+    assert!(check.partial);
+    assert_eq!(check.to_download.files, 1);
+    assert_eq!(session.lfs_follow_check(id).unwrap(), check, "cached");
+
+    let waited = session
+        .lfs_partial_update(id, None, Some(1), |_| {})
+        .unwrap();
+    assert_eq!(waited.waiting.files, 1);
+    assert_eq!(waited.downloaded.files, 0);
+    assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
+
+    let followed = session.lfs_partial_update(id, None, None, |_| {}).unwrap();
+    assert_eq!(followed.downloaded.files, 1);
+    assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
+    assert_eq!(session.lfs_follow_check(id).unwrap().to_download.files, 0);
+}
+
+#[test]
+fn an_edited_scene_is_followed_and_kept_on_the_list() {
+    let (_origin, _bare, clone, session, id) = made_partial();
+    // Old.unity is downloaded to be edited, then saved using Unused.png.
+    clone.write("Assets/Scenes/Old.unity", &refs(&[7, 8]));
+
+    let check = session.lfs_follow_check(id).unwrap();
+    assert_eq!(check.to_download.files, 2, "Old.png and Unused.png");
+    let plan = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(plan.state.scenes, ["Assets/Scenes/Old.unity"], "adopted");
+    let old = plan
+        .scenes
+        .iter()
+        .find(|s| s.path.ends_with("Old.unity"))
+        .unwrap();
+    assert!(old.on && old.edited);
+
+    session.lfs_partial_update(id, None, None, |_| {}).unwrap();
+    assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
+}
+
+#[test]
+fn an_lfs_file_you_commit_is_kept_after_you_push_it() {
+    let (_origin, _bare, clone, session, id) = made_partial();
+    clone.write("Assets/Pack/Unused.png", "my pixels");
+    clone.commit_all("paint");
+    session.lfs_follow_check(id).unwrap();
+    clone.git(&["push", "-q", "origin", "main"]);
+
+    let plan = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(plan.state.kept, ["Assets/Pack/Unused.png"]);
+    assert_eq!(part(&plan, "Assets/Pack/Unused.png"), Part::Kept);
+    assert_eq!(plan.freeable.files, 0);
+}
+
+#[test]
+fn a_scene_open_in_unity_is_offered_with_what_it_brings() {
+    let (_origin, _bare, clone, session, id) = made_partial();
+    clone.write(
+        "Library/LastSceneManagerSetup.txt",
+        "sceneSetups:\n- path: Assets/Scenes/Old.unity\n  isLoaded: 1\n  isActive: 1\n",
+    );
+    let check = session.lfs_follow_check(id).unwrap();
+    assert_eq!(check.offers.len(), 1);
+    assert_eq!(check.offers[0].path, "Assets/Scenes/Old.unity");
+    assert_eq!(check.offers[0].alone.files, 2);
+    assert_eq!(check.to_download.files, 0, "an offer downloads nothing");
+}
+
+#[test]
+fn a_pack_unseen_in_the_dialog_is_new() {
+    let (_origin, _bare, _clone, session, id) = made_partial();
+    let state = PartialState {
+        seen: vec!["Assets".into()],
+        ..PartialState::build()
+    };
+    let plan = session.lfs_partial_plan(id, Some(state)).unwrap();
+    let new: Vec<&str> = plan
+        .packs
+        .iter()
+        .filter(|p| p.new)
+        .map(|p| p.path.as_str())
+        .collect();
+    assert!(
+        new.contains(&"Assets/Pack") && !new.contains(&"Assets"),
+        "{new:?}"
     );
 }
 
@@ -263,14 +491,23 @@ fn an_edit_status_doesnt_see_is_never_turned_into_a_pointer() {
 }
 
 #[test]
-fn whole_again_downloads_everything_and_forgets_the_choice() {
+fn freeing_with_unity_open_is_refused() {
     let (_origin, _bare, clone, session, id) = partial_clone();
-    session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
-        .unwrap();
+    session.lfs_partial_apply(id, None, |_| {}).unwrap();
+    clone.write("Temp/UnityLockfile", "");
+    assert!(matches!(
+        session.lfs_partial_apply(id, Some(PartialState::build()), |_| {}),
+        Err(Error::Refused(_))
+    ));
+    assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
+}
+
+#[test]
+fn whole_again_downloads_everything_and_forgets_the_choice() {
+    let (_origin, _bare, clone, session, id) = made_partial();
     let plan = session.lfs_partial_apply(id, None, |_| {}).unwrap();
     assert!(!plan.partial);
-    assert_eq!(plan.on_disk.files, 9);
+    assert_eq!(plan.on_disk.files, 10);
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
     assert!(!clone.git_ok(&["config", "lfs.fetchinclude"]));
     assert!(!Path::new(&clone.path().join(".git/gitgud/lfs-partial.json")).exists());
@@ -287,31 +524,38 @@ fn plans_a_real_project() {
     let started = std::time::Instant::now();
     let plan = session.lfs_partial_plan(id, None).unwrap();
     let gib = |b: u64| b as f64 / f64::from(1u32 << 30);
+    let p = &plan.parts;
     println!(
-        "{root}: {} build scenes · total {:.2} GiB / {} · used {:.2} / {} · always {:.2} / {} · skipped {:.2} / {} · read {} from LFS · {:?}",
-        plan.build_scenes.len(),
+        "{root}: {} scenes · total {:.2} GiB / {} · scenes {:.2} · always {:.2} · shapes {:.2} / {} · cloud {:.2} / {} · {} packs · read {} from LFS · {:?}",
+        plan.scenes.len(),
         gib(plan.total.bytes),
         plan.total.files,
-        gib(plan.used.bytes),
-        plan.used.files,
-        gib(plan.always.bytes),
-        plan.always.files,
-        gib(plan.skipped.bytes),
-        plan.skipped.files,
+        gib(p.scenes.bytes),
+        gib(p.always.bytes),
+        gib(p.shapes.bytes),
+        p.shapes.files,
+        gib(p.cloud.bytes),
+        p.cloud.files,
+        plan.packs.len(),
         plan.fetched_to_read,
         started.elapsed()
     );
-    for f in plan.skipped_folders.iter().take(8) {
+    for s in &plan.scenes {
+        println!("  scene {:.2} alone  {}", gib(s.alone.bytes), s.path);
+    }
+    for pack in plan.packs.iter().take(10) {
         println!(
-            "  {:.2} of {:.2}  {}",
-            gib(f.skipped.bytes),
-            gib(f.total.bytes),
-            f.folder
+            "  {:.2} GiB (shapes {:.2}, cloud {:.2}) {} prefabs  {}",
+            gib(pack.total.bytes),
+            gib(pack.parts.shapes.bytes),
+            gib(pack.parts.cloud.bytes),
+            pack.prefabs.len(),
+            pack.path
         );
     }
     let again = std::time::Instant::now();
     let second = session.lfs_partial_plan(id, None).unwrap();
-    assert_eq!(second.used, plan.used);
+    assert_eq!(second.parts, plan.parts);
     println!("  planned again in {:?}", again.elapsed());
 }
 
@@ -329,19 +573,18 @@ fn a_cancelled_plan_stops_and_the_next_one_still_plans() {
     assert!(is_pointer(&clone, "Assets/Scenes/Main.unity"));
 
     let plan = session.lfs_partial_plan(id, None).unwrap();
-    assert_eq!(plan.used.files, 4);
+    assert_eq!(plan.parts.scenes.files, 4);
 }
 
 #[test]
 fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
     let (_origin, _bare, clone, session, id) = partial_clone();
     let state = PartialState {
-        build_scenes: true,
         scenes: vec!["Assets/Scenes/Old.unity".into(), "Assets/Gone.unity".into()],
-        kept: Vec::new(),
+        ..PartialState::build()
     };
     let plan = session.lfs_partial_apply(id, Some(state), |_| {}).unwrap();
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
     assert_eq!(plan.missing, ["Assets/Gone.unity"]);
-    assert_eq!(plan.skipped.files, 1);
+    assert_eq!(plan.parts.cloud.files, 1);
 }

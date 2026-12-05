@@ -141,6 +141,7 @@ function app(extra: Handlers & StateParts = {}) {
       locksUnsupportedReason: null,
     }),
     lfs_locks: () => [],
+    lfs_follow_check: () => ({ partial: false, toDownload: { bytes: 0, files: 0 }, offers: [] }),
     lfs_lock: () => null,
     lfs_unlock: () => null,
     lfs_locks_in_push: () => [],

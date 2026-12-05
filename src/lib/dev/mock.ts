@@ -1228,16 +1228,31 @@ export function installMock(scenario: string) {
       ],
     }),
     notify: () => null,
-    lfs_partial_plan: ({ state }) => mockLfsPlan(state ?? mockLfsState ?? { buildScenes: true, scenes: [], kept: [] }, !!mockLfsState),
-    lfs_partial_apply: ({ state }) => {
+    lfs_partial_plan: ({ state }) => mockLfsPlan(state ?? mockLfsState ?? MOCK_LFS_BUILD),
+    lfs_partial_apply: async ({ state }) => {
+      await sleep(600);
       mockLfsState = state;
-      mockLfsOnDisk = state ? null : MOCK_LFS_TOTAL;
-      return mockLfsPlan(state ?? { buildScenes: true, scenes: [], kept: [] }, !!state);
+      const plan = mockLfsPlan(state ?? MOCK_LFS_BUILD);
+      mockLfsDisk = new Set(plan.files.filter((f) => !state || f.part !== "cloud").map((f) => f.path));
+      return mockLfsPlan(state ?? MOCK_LFS_BUILD);
     },
-    lfs_partial_download: ({ paths }) => {
-      const state = mockLfsState ?? { buildScenes: true, scenes: [], kept: [] };
-      mockLfsState = { ...state, kept: [...new Set([...state.kept, ...paths])] };
-      return mockLfsPlan(mockLfsState, true);
+    lfs_partial_update: async ({ state, limit }) => {
+      mockLfsState = state ?? mockLfsState;
+      const before = mockLfsPlan(mockLfsState ?? MOCK_LFS_BUILD);
+      const newPacks = before.packs.filter((p) => p.new).map((p) => p.path);
+      if (limit !== null && before.toDownload.bytes > limit) {
+        return { downloaded: share(0), waiting: before.toDownload, newPacks, plan: before };
+      }
+      await sleep(before.toDownload.files ? 1200 : 150);
+      before.files.filter((f) => f.part !== "cloud").forEach((f) => mockLfsDisk.add(f.path));
+      return { downloaded: before.toDownload, waiting: share(0), newPacks, plan: mockLfsPlan(mockLfsState ?? MOCK_LFS_BUILD) };
+    },
+    lfs_follow_check: () => {
+      if (!mockLfsState) {
+        return { partial: false, toDownload: share(0), offers: [] };
+      }
+      const plan = mockLfsPlan(mockLfsState);
+      return { partial: true, toDownload: plan.toDownload, offers: plan.scenes.filter((s) => s.open && !s.on) };
     },
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
@@ -1277,56 +1292,148 @@ export function installMock(scenario: string) {
   );
 }
 
-// R10 partial LFS: horrorescape's measured sizes (2026-11-26), as an example.
+// R10 / R18 partial LFS: mission-z-2's measured packs (2026-12-05), as an example.
 const GIB = 1024 ** 3;
-const MOCK_LFS_TOTAL = 33.64 * GIB;
+const MOCK_LFS_BUILD: PartialState = { buildScenes: true, scenes: [], kept: [], off: [], lean: [], seen: [] };
 let mockLfsState: PartialState | null = null;
-/** On disk now; `null` once partial (then what the state wants). */
-let mockLfsOnDisk: number | null = MOCK_LFS_TOTAL;
-const MOCK_LFS_FOLDERS: [string, number, number][] = [
-  ["Assets/Plugins/TheThinWoman", 4.16, 4.9],
-  ["Assets/Plugins/Abandoned_Psychiatric_Hospitals", 2.36, 6.47],
-  ["Assets/Plugins/_Manufactory", 1.84, 1.85],
-  ["Assets/Plugins/LeartesStudios", 1.76, 1.83],
-  ["Assets/Scenes/Horror 2 - GameplayScene - Merged", 1.69, 1.69],
-  ["Assets/BakeryLightmaps", 1.05, 1.05],
-  ["Assets/Scenes/HorrorScenes", 1.02, 2.35],
-  ["Assets/_DEBUG/DEV_Sam", 0.93, 2.58],
+const MZ = "Assets/SCENES/Mission Z II";
+const MOCK_SCENES = {
+  network: `${MZ} 0 - Network.unity`,
+  offline: `${MZ} 1 - Offline.unity`,
+  weapons: "Assets/DEBUG/DEV_Max/WeaponsTest/Scenes/Mission Z II 5 - Cemetery WeaponsTest.unity",
+  fog: "Assets/DEBUG/DEV_Max/FogTest/Scenes/Mission Z II 5 - Cemetery FogTest.unity",
+  sam: "Assets/DEBUG/DEV_Sam/Sam_TestRoom.unity",
+};
+/** Pack, then GiB its scenes use (by which), Unity always loads, its meshes, the rest; prefabs. */
+const MOCK_PACKS: [string, [number, string[]], number, number, number, string[]][] = [
+  ["Assets/EXTERNAL_PACKS/MissionZ1", [1.15, [MOCK_SCENES.network, MOCK_SCENES.offline]], 0, 0.41, 1.28, ["Barrel", "Crate", "Lamp"]],
+  ["Assets/EXTERNAL_PACKS/_Manufactory", [0.06, [MOCK_SCENES.offline]], 0, 0.02, 1.75, ["Tank", "Pipe", "Valve"]],
+  ["Assets/EXTERNAL_PACKS/74Creations", [0.08, [MOCK_SCENES.network]], 0, 0.01, 0.74, ["Rock_A", "Tree_B", "Rock_C"]],
+  ["Assets/EXTERNAL_PACKS/Zombie_27", [0, []], 0, 0.77, 0.01, []],
+  ["Assets/DEBUG/DEV_Lucas", [0.2, [MOCK_SCENES.sam]], 0, 0.02, 0.56, ["Crate", "Barrel", "Lamp"]],
+  ["Assets/EXTERNAL_PACKS/MiningTrolleysPack", [0, []], 0, 0.02, 0.58, ["Trolley_01", "Locomotive", "Rails_Straight"]],
+  ["Assets/SCENES/Mission Z II 5", [0.71, [MOCK_SCENES.weapons]], 0, 0, 0.12, []],
+  ["Assets/Plugins/x64", [0, []], 0.51, 0, 0, []],
+  ["Assets/EXTERNAL_PACKS/BitGem", [0, []], 0, 0.01, 0.45, ["Slime", "Bat", "Golem"]],
+  ["Assets/Locale/HI", [0, []], 0, 0, 0.36, []],
 ];
+const share = (bytes: number, files = 0) => ({ bytes: Math.round(bytes), files });
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Every mock LFS file: path, bytes, scenes using it, always needed. */
+const MOCK_LFS_FILES = MOCK_PACKS.flatMap(([pack, [used, users], always, meshes, rest]) => {
+  const split = (gib: number, n: number, name: (i: number) => string, by: string[] = [], always = false) =>
+    gib > 0 ? Array.from({ length: n }, (_, i) => ({ path: `${pack}/${name(i)}`, bytes: (gib * GIB) / n, users: by, always })) : [];
+  return [
+    ...split(used, 3, (i) => `Textures/Used_${i}.png`, users),
+    ...split(always, 2, (i) => `native_${i}.dll`, [], true),
+    ...split(meshes, 3, (i) => `Meshes/Model_${i}.fbx`),
+    ...split(rest * 0.8, 4, (i) => `Textures/Tex_${i}.png`),
+    ...split(rest * 0.2, 2, (i) => `Audio/Sound_${i}.wav`),
+  ];
+});
+/** On disk now: everything until the repo is made partial. */
+let mockLfsDisk = new Set(MOCK_LFS_FILES.map((f) => f.path));
 
-function mockLfsPlan(state: PartialState, partial: boolean): LfsPlan {
-  const share = (gib: number, files: number) => ({ bytes: Math.round(gib * GIB), files });
-  const kept = MOCK_LFS_FOLDERS.filter(([f]) => state.kept.includes(f));
-  const keptGib = kept.reduce((n, [, s]) => n + s, 0);
-  const used = (state.buildScenes ? 13.14 : 0) + state.scenes.length * 0.21;
-  const wanted = used + 0.68 + keptGib;
-  return {
+function mockLfsPlan(state: PartialState): LfsPlan {
+  const partial = !!mockLfsState;
+  const build = [MOCK_SCENES.network, MOCK_SCENES.offline, MOCK_SCENES.weapons];
+  const edited = [MOCK_SCENES.fog];
+  const candidates: [string, boolean][] = [
+    ...build.map((s) => [s, true] as [string, boolean]),
+    ...[...state.scenes, ...edited, MOCK_SCENES.sam].map((s) => [s, false] as [string, boolean]),
+  ];
+  const scenes: LfsPlan["scenes"] = [];
+  for (const [path, isBuild] of candidates) {
+    if (scenes.some((s) => s.path === path)) {
+      continue;
+    }
+    const chosen = state.scenes.includes(path) || edited.includes(path);
+    const on = !state.off.includes(path) && (isBuild ? state.buildScenes : chosen);
+    scenes.push({ path, build: isBuild, on, edited: edited.includes(path), open: path === MOCK_SCENES.sam, alone: share(0) });
+  }
+  const on = new Set(scenes.filter((s) => s.on).map((s) => s.path));
+  const under = (p: string, t: string) => p === t || p.startsWith(`${t}/`);
+  const packs: LfsPlan["packs"] = MOCK_PACKS.map(([path, , , , , prefabs]) => ({
+    path,
+    level: state.kept.some((k) => under(path, k)) ? "all" : state.lean.includes(path) ? "lean" : "auto",
+    total: share(0),
+    parts: { scenes: share(0), always: share(0), kept: share(0), shapes: share(0), cloud: share(0) },
+    onDisk: share(0),
+    freeable: share(0),
+    meshes: share(0),
+    usedBy: [],
+    new: path.endsWith("Zombie_27") && state.seen.length > 0 && !state.seen.includes(path),
+    sandbox: path.includes("/DEBUG/"),
+    prefabs: prefabs.map((p) => `${path}/Prefabs/${p}.prefab`),
+  }));
+  const files: LfsPlan["files"] = MOCK_LFS_FILES.map((f) => {
+    const pack = MOCK_PACKS.findIndex(([p]) => f.path.startsWith(`${p}/`));
+    const users = f.users.filter((u) => on.has(u));
+    const part =
+      users.length > 0
+        ? "scenes"
+        : f.always
+          ? "always"
+          : state.kept.some((k) => under(f.path, k))
+            ? "kept"
+            : f.path.endsWith(".fbx") && !state.lean.includes(MOCK_PACKS[pack][0])
+              ? "shapes"
+              : "cloud";
+    for (const u of users) {
+      if (!packs[pack].usedBy.includes(u)) {
+        packs[pack].usedBy.push(u);
+      }
+    }
+    for (const s of scenes) {
+      if (f.users.includes(s.path) && f.users.filter((u) => u !== s.path && on.has(u)).length === 0) {
+        s.alone.bytes += Math.round(f.bytes);
+        s.alone.files++;
+      }
+    }
+    return { path: f.path, bytes: Math.round(f.bytes), part, onDisk: mockLfsDisk.has(f.path), edited: false, pack };
+  });
+  const plan: LfsPlan = {
     partial,
     state,
-    buildScenes: Array.from({ length: 12 }, (_, i) => `Assets/Scenes/HorrorScenes/Horror ${i + 1}.unity`),
-    allScenes: ["Assets/_DEBUG/DEV_Max/Test_Lighting.unity", "Assets/Plugins/Horror_Pack_1/Scenes/Demo_Hall_And_Office.unity"],
-    total: share(33.64, 8246),
-    used: share(used, 2142),
-    always: share(0.68, 275),
-    kept: share(keptGib, kept.length * 120),
-    skipped: share(33.64 - wanted, 5825),
-    skippedOnDisk: mockLfsOnDisk === null ? share(0, 0) : share(33.64 - wanted, 5825),
-    skippedFolders: MOCK_LFS_FOLDERS.filter(([f]) => !state.kept.includes(f)).map(([folder, s, t]) => ({
-      folder,
-      skipped: share(s, 400),
-      total: share(t, 500),
-    })),
-    skippedFiles: MOCK_LFS_FOLDERS.filter(([f]) => !state.kept.includes(f)).flatMap(([folder, s]) =>
-      ["Textures/Albedo.png", "Textures/Normal.png", "Models/Mesh.fbx", "Audio/Loop.wav"].map((name, i) => ({
-        path: `${folder}/${name}`,
-        bytes: Math.round((s * GIB) / (i + 2)),
-        onDisk: mockLfsOnDisk !== null,
-      })),
-    ),
-    onDisk: { bytes: mockLfsOnDisk ?? Math.round(wanted * GIB), files: 0 },
+    buildScenes: build,
+    allScenes: [...build, MOCK_SCENES.fog, MOCK_SCENES.sam, "Assets/SCENES/Mission Z II 2 - Hospital.unity"],
+    total: share(0),
+    parts: { scenes: share(0), always: share(0), kept: share(0), shapes: share(0), cloud: share(0) },
+    onDisk: share(0),
+    freeable: share(0),
+    toDownload: share(0),
+    scenes,
+    packs,
+    files,
     missing: [],
     fetchedToRead: 0,
+    unityOpen: false,
   };
+  const add = (s: { bytes: number; files: number }, bytes: number) => {
+    s.bytes += bytes;
+    s.files++;
+  };
+  for (const f of files) {
+    const p = packs[f.pack];
+    add(plan.total, f.bytes);
+    add(p.total, f.bytes);
+    add(plan.parts[f.part], f.bytes);
+    add(p.parts[f.part], f.bytes);
+    if (f.path.endsWith(".fbx")) {
+      add(p.meshes, f.bytes);
+    }
+    if (f.onDisk) {
+      add(plan.onDisk, f.bytes);
+      add(p.onDisk, f.bytes);
+      if (f.part === "cloud") {
+        add(plan.freeable, f.bytes);
+        add(p.freeable, f.bytes);
+      }
+    } else if (f.part !== "cloud") {
+      add(plan.toDownload, f.bytes);
+    }
+  }
+  return plan;
 }
 
 function mergeRow(over: Partial<MergeRow> & Pick<MergeRow, "id" | "source" | "objectPath" | "component" | "property">): MergeRow {

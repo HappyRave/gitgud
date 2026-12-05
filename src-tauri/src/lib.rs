@@ -26,7 +26,7 @@ use gitgud_core::merge::{ConflictSides, ConflictText, Side as MergeSide};
 use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
 use gitgud_core::ops::{CommitOptions, ResetMode};
 use gitgud_core::overlap::Overlap;
-use gitgud_core::partial_lfs::{self, LfsPlan, PartialState};
+use gitgud_core::partial_lfs::{self, FollowCheck, Followed, LfsPlan, PartialState};
 use gitgud_core::proposals::{ProposalSummary, WorktreeInfo};
 use gitgud_core::rebase::{RebasePlan, RebaseStep};
 use gitgud_core::remote::{PullStrategy, PushInfo};
@@ -2185,18 +2185,24 @@ async fn lfs_partial_apply<R: Runtime>(
 }
 
 #[tauri::command]
-async fn lfs_partial_download<R: Runtime>(
+async fn lfs_partial_update<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
-    paths: Vec<String>,
-) -> Result<LfsPlan, Error> {
+    state: Option<PartialState>,
+    limit: Option<u64>,
+) -> Result<Followed, Error> {
     blocking(app, move |app| {
         app.state::<Session>()
-            .lfs_partial_download(id, &paths, |progress| {
+            .lfs_partial_update(id, state, limit, |progress| {
                 emit_task_progress(app, id, "lfs", progress);
             })
     })
     .await
+}
+
+#[tauri::command]
+async fn lfs_follow_check<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<FollowCheck, Error> {
+    blocking(app, move |app| app.state::<Session>().lfs_follow_check(id)).await
 }
 
 #[tauri::command]
@@ -2537,7 +2543,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             compare_unity_diff,
             take_version,
             lfs_partial_apply,
-            lfs_partial_download,
+            lfs_partial_update,
+            lfs_follow_check,
             lfs_fetch_object,
             ai_providers,
             ai_draft_commit_message,
@@ -4632,11 +4639,14 @@ mod tests {
         assert_eq!(plan["partial"], false);
         assert_eq!(
             plan["state"],
-            json!({ "buildScenes": true, "scenes": [], "kept": [] })
+            json!({ "buildScenes": true, "scenes": [], "kept": [], "off": [], "lean": [], "seen": [] })
         );
         assert_eq!(plan["total"], json!({ "bytes": 4, "files": 1 }));
-        assert_eq!(plan["skippedFolders"][0]["folder"], "Assets/Pack");
+        assert_eq!(plan["packs"][0]["path"], "Assets/Pack");
+        assert_eq!(plan["packs"][0]["level"], "auto");
+        assert_eq!(plan["files"][0]["part"], "cloud");
 
+        // An older gitgud's state, without the R18 fields.
         let state = json!({ "buildScenes": true, "scenes": [], "kept": [] });
         let applied = ipc
             .call("lfs_partial_apply", json!({ "id": id, "state": state }))
@@ -4648,13 +4658,22 @@ mod tests {
                 .starts_with("version https://git-lfs")
         );
 
+        let check = ipc.call("lfs_follow_check", json!({ "id": id })).unwrap();
+        assert_eq!(
+            check,
+            json!({ "partial": true, "toDownload": { "bytes": 0, "files": 0 }, "offers": [] })
+        );
+
+        let state = json!({ "buildScenes": true, "kept": ["Assets/Pack"] });
         let kept = ipc
             .call(
-                "lfs_partial_download",
-                json!({ "id": id, "paths": ["Assets/Pack"] }),
+                "lfs_partial_update",
+                json!({ "id": id, "state": state, "limit": null }),
             )
             .unwrap();
-        assert_eq!(kept["state"]["kept"], json!(["Assets/Pack"]));
+        assert_eq!(kept["downloaded"], json!({ "bytes": 4, "files": 1 }));
+        assert_eq!(kept["plan"]["state"]["kept"], json!(["Assets/Pack"]));
+        assert_eq!(kept["plan"]["packs"][0]["level"], "all");
         assert_eq!(
             std::fs::read_to_string(repo.path().join("Assets/Pack/Rock.png")).unwrap(),
             "rock"

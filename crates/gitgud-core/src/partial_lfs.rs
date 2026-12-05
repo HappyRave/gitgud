@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use crate::task::{Cancel, Progress};
 use crate::unity::find_unity_root;
 use crate::unity_yaml::repo_guid_index;
 
-/// What a partial repo keeps downloaded (R10-B), saved in `.git/gitgud/lfs-partial.json`.
+/// What a partial repo keeps downloaded (R10-B, R17, R18), saved in `.git/gitgud/lfs-partial.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PartialState {
@@ -18,8 +18,14 @@ pub struct PartialState {
     pub build_scenes: bool,
     /// More scenes or prefabs to keep working on, repo paths.
     pub scenes: Vec<String>,
-    /// Files and folders downloaded on request, kept until removed.
+    /// Packs, folders and files downloaded whole, kept until removed.
     pub kept: Vec<String>,
+    /// Scenes switched off: build scenes, added ones, edited ones.
+    pub off: Vec<String>,
+    /// Packs set to Lean: their models' meshes come down only when a scene uses them.
+    pub lean: Vec<String>,
+    /// Packs the user has seen in the dialog; one that isn't here is new.
+    pub seen: Vec<String>,
 }
 
 impl PartialState {
@@ -48,24 +54,111 @@ impl Share {
     }
 }
 
-/// An LFS file the plan doesn't download.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Why an LFS file is downloaded, or that it isn't (R18's five colours).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SkippedFile {
-    pub path: String,
-    pub bytes: u64,
-    /// Downloaded in the work tree now (applying turns it back into a pointer).
-    pub on_disk: bool,
+pub enum Part {
+    /// Used by a followed scene.
+    Scenes,
+    /// Loaded by Unity without a reference: code, plugins, `Resources`, `Editor`, outside `Assets/`.
+    Always,
+    /// Kept whole on request, or changed by you.
+    Kept,
+    /// A model's mesh, so every prop keeps its shape in Unity (R17-V2).
+    Shapes,
+    /// Not downloaded.
+    Cloud,
 }
 
-/// A folder holding LFS files the plan doesn't download.
+/// The LFS content split by [`Part`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Parts {
+    pub scenes: Share,
+    pub always: Share,
+    pub kept: Share,
+    pub shapes: Share,
+    pub cloud: Share,
+}
+
+impl Parts {
+    fn add(&mut self, part: Part, bytes: u64) {
+        match part {
+            Part::Scenes => &mut self.scenes,
+            Part::Always => &mut self.always,
+            Part::Kept => &mut self.kept,
+            Part::Shapes => &mut self.shapes,
+            Part::Cloud => &mut self.cloud,
+        }
+        .add(bytes);
+    }
+}
+
+/// How much of a pack comes down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Level {
+    /// Only what the scenes use.
+    Lean,
+    /// That plus its models' meshes (the default).
+    Auto,
+    /// The whole pack, kept.
+    All,
+}
+
+/// One LFS file at HEAD in a plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SkippedFolder {
-    pub folder: String,
-    pub skipped: Share,
-    /// Every LFS file in the folder, downloaded or not.
+pub struct PlanFile {
+    pub path: String,
+    pub bytes: u64,
+    pub part: Part,
+    /// Downloaded in the work tree now.
+    pub on_disk: bool,
+    /// Changed in the working copy or in a commit not pushed yet.
+    pub edited: bool,
+    /// Index into [`LfsPlan::packs`].
+    pub pack: usize,
+}
+
+/// A scene the dialog shows as a chip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneShare {
+    pub path: String,
+    /// Enabled in Build Settings.
+    pub build: bool,
+    /// Followed.
+    pub on: bool,
+    /// Changed in the working copy or in a commit not pushed yet.
+    pub edited: bool,
+    /// Open in Unity now (`Library/LastSceneManagerSetup.txt`).
+    pub open: bool,
+    /// LFS bytes only this scene brings (for one that's off: what switching it on adds).
+    pub alone: Share,
+}
+
+/// The first folder that holds a pack (R18 question 4), with its numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pack {
+    pub path: String,
+    pub level: Level,
     pub total: Share,
+    pub parts: Parts,
+    pub on_disk: Share,
+    /// Downloaded but not wanted: what "Free" gives back.
+    pub freeable: Share,
+    /// Every model file in the pack, downloaded or not.
+    pub meshes: Share,
+    /// Followed scenes that use something in it.
+    pub used_by: Vec<String>,
+    /// Not seen in the dialog before.
+    pub new: bool,
+    /// Under a `DEBUG` folder: someone's sandbox.
+    pub sandbox: bool,
+    /// Up to three of its prefabs, for the card's pictures.
+    pub prefabs: Vec<String>,
 }
 
 /// What a [`PartialState`] downloads in a repo, and what it leaves out.
@@ -81,25 +174,103 @@ pub struct LfsPlan {
     pub all_scenes: Vec<String>,
     /// LFS files at HEAD.
     pub total: Share,
-    /// Reached from the scenes.
-    pub used: Share,
-    /// Loaded by Unity without a reference: code, plugins, `Resources`, `Editor`, outside `Assets/`.
-    pub always: Share,
-    /// Kept on request, beyond the above.
-    pub kept: Share,
-    pub skipped: Share,
-    /// The part of `skipped` downloaded in the work tree now: what applying frees.
-    pub skipped_on_disk: Share,
-    /// Largest first.
-    pub skipped_folders: Vec<SkippedFolder>,
-    /// Every skipped file, by path, for browsing inside [`Self::skipped_folders`].
-    pub skipped_files: Vec<SkippedFile>,
+    pub parts: Parts,
     /// Downloaded in the work tree now.
     pub on_disk: Share,
+    /// Downloaded but not wanted: what "Free" gives back.
+    pub freeable: Share,
+    /// Wanted but not downloaded yet.
+    pub to_download: Share,
+    pub scenes: Vec<SceneShare>,
+    /// Largest first.
+    pub packs: Vec<Pack>,
+    pub files: Vec<PlanFile>,
     /// Chosen scenes or kept paths that aren't in the repo.
     pub missing: Vec<String>,
     /// LFS-stored scenes and prefabs downloaded to follow their references.
     pub fetched_to_read: usize,
+    /// Unity has the project open: "Free" waits until it closes.
+    pub unity_open: bool,
+}
+
+impl LfsPlan {
+    /// Recounts every total from [`Self::files`].
+    fn tally(&mut self) {
+        self.total = Share::default();
+        self.parts = Parts::default();
+        self.on_disk = Share::default();
+        self.freeable = Share::default();
+        self.to_download = Share::default();
+        for p in &mut self.packs {
+            p.total = Share::default();
+            p.parts = Parts::default();
+            p.on_disk = Share::default();
+            p.freeable = Share::default();
+            p.meshes = Share::default();
+        }
+        for f in &self.files {
+            let pack = &mut self.packs[f.pack];
+            self.total.add(f.bytes);
+            pack.total.add(f.bytes);
+            self.parts.add(f.part, f.bytes);
+            pack.parts.add(f.part, f.bytes);
+            if is_mesh(&f.path) {
+                pack.meshes.add(f.bytes);
+            }
+            if f.on_disk {
+                self.on_disk.add(f.bytes);
+                pack.on_disk.add(f.bytes);
+            }
+            match (f.part, f.on_disk) {
+                (Part::Cloud, true) => {
+                    self.freeable.add(f.bytes);
+                    pack.freeable.add(f.bytes);
+                }
+                (Part::Cloud, false) | (_, true) => {}
+                (_, false) => self.to_download.add(f.bytes),
+            }
+        }
+    }
+}
+
+/// What [`update`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Followed {
+    pub downloaded: Share,
+    /// Wanted but left for the user to confirm: above the limit.
+    pub waiting: Share,
+    /// Packs new since the dialog last showed them.
+    pub new_packs: Vec<String>,
+    /// `None` for a repo that isn't partial.
+    pub plan: Option<LfsPlan>,
+}
+
+/// What a partial repo's follow would do now, for the frontend to run or ask about.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowCheck {
+    pub partial: bool,
+    /// What the followed scenes use that isn't downloaded yet.
+    pub to_download: Share,
+    /// Scenes open in Unity that aren't followed, with what following them brings (R17-B4).
+    pub offers: Vec<SceneShare>,
+}
+
+impl FollowCheck {
+    #[must_use]
+    pub fn of(plan: &LfsPlan) -> Self {
+        Self {
+            partial: plan.partial,
+            to_download: plan.to_download,
+            offers: plan
+                .scenes
+                .iter()
+                .filter(|s| s.open && !s.on)
+                .cloned()
+                .collect(),
+        }
+    }
 }
 
 /// One LFS file at HEAD, from `git lfs ls-files --json`.
@@ -117,6 +288,8 @@ struct LsFiles {
 }
 
 const STATE_FILE: &str = "gitgud/lfs-partial.json";
+/// Automatic downloads above this ask first (R17-B6).
+pub const ASK_ABOVE: u64 = 500 << 20;
 /// Unity YAML and JSON assets whose GUID references are followed.
 const REFERENCING: &[&str] = &[
     "unity",
@@ -151,6 +324,10 @@ const REFERENCING: &[&str] = &[
     "inputactions",
     "asmdef",
 ];
+/// Model files Unity imports a mesh from.
+const MESH_EXTS: &[&str] = &[
+    "fbx", "obj", "blend", "dae", "3ds", "dxf", "max", "ma", "mb",
+];
 /// Loaded by Unity without a GUID reference.
 const ALWAYS_DIRS: &[&str] = &[
     "Resources",
@@ -161,8 +338,10 @@ const ALWAYS_DIRS: &[&str] = &[
     "AddressableAssetsData",
 ];
 const ALWAYS_EXTS: &[&str] = &["dll", "so", "bundle", "jar", "aar", "a", "dylib", "cs"];
-/// Folders listed in [`LfsPlan::skipped_folders`].
-const SKIPPED_LISTED: usize = 60;
+/// Folders whose children are packs.
+const PACK_PARENTS: &[&str] = &["EXTERNAL_PACKS", "Plugins", "DEBUG"];
+/// Prefabs named per pack for its pictures.
+const PICTURES: usize = 3;
 /// Longest pattern list passed on one command line (Windows caps it near 32k).
 const ARG_BUDGET: usize = 24_000;
 
@@ -179,6 +358,14 @@ pub fn load_state(repo: &Repo) -> Result<Option<PartialState>, Error> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(read_err(e)),
     }
+}
+
+/// Saves `state` without downloading anything.
+///
+/// # Errors
+/// [`Error::Read`] when the file can't be written.
+pub fn save(repo: &Repo, state: &PartialState) -> Result<(), Error> {
+    save_state(repo, Some(state))
 }
 
 fn save_state(repo: &Repo, state: Option<&PartialState>) -> Result<(), Error> {
@@ -243,6 +430,28 @@ fn build_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
     out
 }
 
+const OPEN_SCENES: &str = "Library/LastSceneManagerSetup.txt";
+
+/// The scenes Unity has open, as repo paths: Unity rewrites the file on every scene open.
+fn open_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
+    let Some(project) = find_unity_root(repo.root()) else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(project.join(OPEN_SCENES)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|l| {
+            l.trim_start()
+                .trim_start_matches("- ")
+                .strip_prefix("path:")
+        })
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("{prefix}{p}"))
+        .collect()
+}
+
 /// The Unity project's folder inside the repo, as a path prefix (`""` or `"Game/"`).
 fn project_prefix(repo: &Repo) -> Option<String> {
     let project = find_unity_root(repo.root())?;
@@ -263,6 +472,10 @@ fn extension(path: &str) -> String {
         .to_ascii_lowercase()
 }
 
+fn is_mesh(path: &str) -> bool {
+    MESH_EXTS.contains(&extension(path).as_str())
+}
+
 /// Whether Unity loads `path` without anything referencing it.
 fn always_needed(path: &str, prefix: &str) -> bool {
     let Some(in_assets) = path
@@ -277,6 +490,25 @@ fn always_needed(path: &str, prefix: &str) -> bool {
             .rev()
             .skip(1)
             .any(|dir| ALWAYS_DIRS.iter().any(|d| d.eq_ignore_ascii_case(dir)))
+}
+
+/// The pack `path` belongs to: the first folder under `EXTERNAL_PACKS`, `Plugins` or
+/// `DEBUG`, else `Assets/X/Y` (fewer levels for a file higher up).
+fn pack_of(path: &str, prefix: &str) -> String {
+    let dirs: Vec<&str> = path.split('/').collect();
+    let dirs = &dirs[..dirs.len() - 1];
+    if let Some(i) = dirs
+        .iter()
+        .position(|d| PACK_PARENTS.iter().any(|p| p.eq_ignore_ascii_case(d)))
+        && i + 1 < dirs.len()
+    {
+        return dirs[..=i + 1].join("/");
+    }
+    let depth = (prefix.split('/').filter(|s| !s.is_empty()).count() + 3).min(dirs.len());
+    if depth == 0 {
+        return "(top level)".into();
+    }
+    dirs[..depth].join("/")
 }
 
 /// Every GUID written in `text`: `guid: …` in YAML, `"guid": "…"` / `m_GUID` in JSON.
@@ -359,12 +591,39 @@ fn pattern(path: &str) -> String {
         .collect()
 }
 
+/// Paths changed in the working copy or in local commits no remote has.
+fn edited_paths(git: &GitCli, repo: &Repo) -> Result<BTreeSet<String>, Error> {
+    let mut out: BTreeSet<String> = repo.status()?.entries.into_iter().map(|e| e.path).collect();
+    // Without a remote, every commit would count as not pushed.
+    if repo.primary_remote_url().is_some() && repo.gix().head_commit().is_ok() {
+        let log = git.run(
+            repo.root(),
+            &[
+                "log",
+                "--branches",
+                "--not",
+                "--remotes",
+                "--format=",
+                "--name-only",
+                "--no-renames",
+            ],
+            None,
+        )?;
+        out.extend(log.lines().filter(|l| !l.is_empty()).map(str::to_owned));
+    }
+    Ok(out)
+}
+
+/// Follows GUID references, remembering each file's so several walks share the reads.
 struct Walk<'a> {
     git: &'a GitCli,
     repo: &'a Repo,
     lfs: &'a HashMap<&'a str, u64>,
     cancel: &'a Cancel,
-    reached: BTreeSet<String>,
+    resolve: &'a dyn Fn(&str) -> Option<String>,
+    edges: HashMap<String, Vec<String>>,
+    /// LFS sources already downloaded once to be read.
+    tried: HashSet<String>,
     fetched: usize,
 }
 
@@ -382,60 +641,77 @@ impl Walk<'_> {
         }
     }
 
-    /// Follows every reference from `roots`, downloading LFS-stored referencing files
-    /// (scenes, prefabs, materials...) as they're reached so their references count too.
-    fn run(
-        &mut self,
-        roots: Vec<String>,
-        resolve: &dyn Fn(&str) -> Option<String>,
-    ) -> Result<(), Error> {
+    /// Reads what `path` references into [`Self::edges`], or returns the LFS sources
+    /// to download first.
+    fn read_edges(&mut self, path: &str) -> Vec<String> {
+        if self.edges.contains_key(path) {
+            return Vec::new();
+        }
+        let mut sources = vec![format!("{path}.meta")];
+        if REFERENCING.contains(&extension(path).as_str()) {
+            sources.push(path.to_owned());
+        }
+        let mut out = Vec::new();
+        let mut waiting = Vec::new();
+        for source in sources {
+            match self.read(&source) {
+                Some(text) if !readable(&text) => {}
+                Some(text) => out.extend(guids(&text).into_iter().filter_map(self.resolve)),
+                None if self.lfs.contains_key(source.as_str()) && !self.tried.contains(&source) => {
+                    waiting.push(source);
+                }
+                None => {}
+            }
+        }
+        if waiting.is_empty() {
+            out.sort_unstable();
+            out.dedup();
+            self.edges.insert(path.to_owned(), out);
+        }
+        waiting
+    }
+
+    /// Every file reached from `roots`, downloading LFS-stored referencing files (scenes,
+    /// prefabs, materials...) into the store as they're reached so their references count too.
+    fn reach(&mut self, roots: Vec<String>) -> Result<BTreeSet<String>, Error> {
+        let mut reached = BTreeSet::new();
         let mut todo = roots;
-        while !todo.is_empty() {
+        loop {
             let mut waiting = Vec::new();
+            let mut blocked = Vec::new();
             while let Some(path) = todo.pop() {
                 if self.cancel.is_cancelled() {
                     return Err(Error::Cancelled);
                 }
-                if !self.reached.insert(path.clone()) {
+                if !reached.insert(path.clone()) {
                     continue;
                 }
-                let meta = format!("{path}.meta");
-                let mut sources = vec![meta];
-                if REFERENCING.contains(&extension(&path).as_str()) {
-                    sources.push(path.clone());
-                }
-                for source in sources {
-                    match self.read(&source) {
-                        Some(text) if !readable(&text) => {}
-                        Some(text) => {
-                            for g in guids(&text) {
-                                if let Some(p) = resolve(g)
-                                    && !self.reached.contains(&p)
-                                {
-                                    todo.push(p);
-                                }
-                            }
-                        }
-                        None if self.lfs.contains_key(source.as_str()) => waiting.push(source),
-                        None => {}
-                    }
+                let wait = self.read_edges(&path);
+                if wait.is_empty() {
+                    todo.extend(
+                        self.edges[&path]
+                            .iter()
+                            .filter(|p| !reached.contains(*p))
+                            .cloned(),
+                    );
+                } else {
+                    waiting.extend(wait);
+                    blocked.push(path);
                 }
             }
-            if waiting.is_empty() {
-                break;
+            if blocked.is_empty() {
+                return Ok(reached);
             }
+            waiting.sort_unstable();
+            waiting.dedup();
             fetch_objects(self.git, self.repo, &waiting, self.cancel)?;
             self.fetched += waiting.len();
-            // Read again now that the objects are here; one that still isn't stays unread.
-            for w in waiting {
-                if self.read(&w).is_some() {
-                    let path = w.strip_suffix(".meta").unwrap_or(&w).to_owned();
-                    self.reached.remove(&path);
-                    todo.push(path);
-                }
+            self.tried.extend(waiting);
+            for path in blocked {
+                reached.remove(&path);
+                todo.push(path);
             }
         }
-        Ok(())
     }
 }
 
@@ -459,148 +735,242 @@ pub fn plan(
     let index = repo_guid_index(repo);
     let resolve = |g: &str| index.resolve_guid(g).map(|p| format!("{prefix}{p}"));
     let exists = |p: &str| repo.root().join(p).exists();
+    let edited = edited_paths(git, repo)?;
+    let open = open_scenes(repo, &prefix);
 
     let mut missing = Vec::new();
-    let mut roots: Vec<String> = Vec::new();
-    let chosen = state
-        .build_scenes
-        .then_some(build.iter())
-        .into_iter()
-        .flatten()
-        .chain(state.scenes.iter());
-    for s in chosen {
-        if exists(s) {
-            roots.push(s.clone());
-        } else {
-            missing.push(s.clone());
+    let mut scenes: Vec<SceneShare> = Vec::new();
+    let edited_scenes = edited
+        .iter()
+        .filter(|p| matches!(extension(p).as_str(), "unity" | "prefab"));
+    let candidates = build
+        .iter()
+        .map(|s| (s, true))
+        .chain(state.scenes.iter().map(|s| (s, false)))
+        .chain(edited_scenes.map(|s| (s, false)))
+        .chain(open.iter().map(|s| (s, false)));
+    for (path, build) in candidates {
+        if scenes.iter().any(|s| s.path == *path) {
+            continue;
         }
+        let chosen = state.scenes.contains(path) || edited.contains(path);
+        let on = !state.off.contains(path) && if build { state.build_scenes } else { chosen };
+        if !exists(path) {
+            if on {
+                missing.push(path.clone());
+            }
+            continue;
+        }
+        scenes.push(SceneShare {
+            path: path.clone(),
+            build,
+            on,
+            edited: edited.contains(path),
+            open: open.contains(path),
+            alone: Share::default(),
+        });
     }
-    let used_roots = roots.clone();
+
     let mut walk = Walk {
         git,
         repo,
         lfs: &lfs,
         cancel,
-        reached: BTreeSet::new(),
+        resolve: &resolve,
+        edges: HashMap::new(),
+        tried: HashSet::new(),
         fetched: 0,
     };
-    walk.run(used_roots, &resolve)?;
-    let used_set = std::mem::take(&mut walk.reached);
+    let reaches: Vec<BTreeSet<String>> = scenes
+        .iter()
+        .map(|s| walk.reach(vec![s.path.clone()]))
+        .collect::<Result<_, _>>()?;
+    let used: BTreeSet<&String> = scenes
+        .iter()
+        .zip(&reaches)
+        .filter(|(s, _)| s.on)
+        .flat_map(|(_, r)| r)
+        .collect();
 
-    // What Unity loads anyway, and what was kept, pull in their own references too.
-    let kept_paths: Vec<&String> = state.kept.iter().collect();
-    for k in &kept_paths {
+    // What Unity loads anyway, and what was kept or changed, pull in their own references too.
+    for k in &state.kept {
         if !exists(k) && !lfs.keys().any(|p| under(p, k)) {
-            missing.push((*k).clone());
+            missing.push(k.clone());
         }
     }
-    let always_roots: BTreeSet<String> = files
-        .iter()
-        .filter(|f| always_needed(&f.name, &prefix))
-        .map(|f| f.name.clone())
-        .collect();
-    let kept_roots: Vec<String> = files
-        .iter()
-        .filter(|f| kept_paths.iter().any(|k| under(&f.name, k)))
-        .map(|f| f.name.clone())
-        .collect();
-    walk.reached = used_set.clone();
-    walk.run(
-        always_roots.iter().chain(&kept_roots).cloned().collect(),
-        &resolve,
+    let always = walk.reach(
+        files
+            .iter()
+            .filter(|f| always_needed(&f.name, &prefix))
+            .map(|f| f.name.clone())
+            .collect(),
     )?;
-    let all = walk.reached;
+    let kept = walk.reach(
+        files
+            .iter()
+            .filter(|f| edited.contains(&f.name) || state.kept.iter().any(|k| under(&f.name, k)))
+            .map(|f| f.name.clone())
+            .collect(),
+    )?;
 
+    let on: Vec<bool> = scenes.iter().map(|s| s.on).collect();
+    for (i, scene) in scenes.iter_mut().enumerate() {
+        for path in &reaches[i] {
+            let Some(&bytes) = lfs.get(path.as_str()) else {
+                continue;
+            };
+            let shared = (0..reaches.len()).any(|j| j != i && on[j] && reaches[j].contains(path))
+                || always.contains(path)
+                || kept.contains(path);
+            if !shared {
+                scene.alone.add(bytes);
+            }
+        }
+    }
+
+    let part_of = |path: &String| {
+        if used.contains(path) {
+            Part::Scenes
+        } else if always.contains(path) {
+            Part::Always
+        } else if kept.contains(path) {
+            Part::Kept
+        } else if is_mesh(path) && !state.lean.iter().any(|l| under(path, l)) {
+            Part::Shapes
+        } else {
+            Part::Cloud
+        }
+    };
+
+    // Packs, largest first.
+    let mut sizes: BTreeMap<String, u64> = BTreeMap::new();
+    for f in &files {
+        *sizes.entry(pack_of(&f.name, &prefix)).or_default() += f.size;
+    }
+    let mut order: Vec<(String, u64)> = sizes.into_iter().collect();
+    order.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let at: HashMap<String, usize> = order
+        .iter()
+        .enumerate()
+        .map(|(i, (p, _))| (p.clone(), i))
+        .collect();
+    let level = |pack: &str| {
+        if state.kept.iter().any(|k| under(pack, k)) {
+            Level::All
+        } else if state.lean.iter().any(|l| l == pack) {
+            Level::Lean
+        } else {
+            Level::Auto
+        }
+    };
+    let mut packs: Vec<Pack> = order
+        .into_iter()
+        .map(|(path, _)| Pack {
+            level: level(&path),
+            total: Share::default(),
+            parts: Parts::default(),
+            on_disk: Share::default(),
+            freeable: Share::default(),
+            meshes: Share::default(),
+            used_by: Vec::new(),
+            new: !state.seen.is_empty() && !state.seen.contains(&path),
+            sandbox: path
+                .rsplit('/')
+                .nth(1)
+                .is_some_and(|d| d.eq_ignore_ascii_case("DEBUG")),
+            prefabs: Vec::new(),
+            path,
+        })
+        .collect();
+    for (scene, reach) in scenes.iter().zip(&reaches).filter(|(s, _)| s.on) {
+        for path in reach.iter().filter(|p| lfs.contains_key(p.as_str())) {
+            let users = &mut packs[at[&pack_of(path, &prefix)]].used_by;
+            if users.last() != Some(&scene.path) {
+                users.push(scene.path.clone());
+            }
+        }
+    }
+    let (all_scenes, prefabs) = scenes_and_prefabs(repo)?;
+    let mut per_pack: HashMap<usize, Vec<String>> = HashMap::new();
+    for p in prefabs {
+        if let Some(&i) = at.get(&pack_of(&p, &prefix)) {
+            per_pack.entry(i).or_default().push(p);
+        }
+    }
+    for (i, list) in per_pack {
+        packs[i].prefabs = spread(list, PICTURES);
+    }
+
+    let plan_files: Vec<PlanFile> = files
+        .iter()
+        .map(|f| PlanFile {
+            part: part_of(&f.name),
+            // A changed file has its content here whatever git-lfs says.
+            on_disk: f.checkout || edited.contains(&f.name),
+            edited: edited.contains(&f.name),
+            pack: at[&pack_of(&f.name, &prefix)],
+            bytes: f.size,
+            path: f.name.clone(),
+        })
+        .collect();
+    let wanted = plan_files
+        .iter()
+        .filter(|f| f.part != Part::Cloud)
+        .map(|f| f.path.clone())
+        .collect();
     let mut p = LfsPlan {
         partial: load_state(repo)?.is_some(),
         state: state.clone(),
         build_scenes: build,
-        all_scenes: scenes_in_index(repo)?,
+        all_scenes,
         total: Share::default(),
-        used: Share::default(),
-        always: Share::default(),
-        kept: Share::default(),
-        skipped: Share::default(),
-        skipped_on_disk: Share::default(),
-        skipped_folders: Vec::new(),
-        skipped_files: Vec::new(),
+        parts: Parts::default(),
         on_disk: Share::default(),
+        freeable: Share::default(),
+        to_download: Share::default(),
+        scenes,
+        packs,
+        files: plan_files,
         missing,
         fetched_to_read: walk.fetched,
+        unity_open: unity_open(repo),
     };
-    let mut folders: BTreeMap<String, (Share, Share)> = BTreeMap::new();
-    let mut wanted = BTreeSet::new();
-    for f in &files {
-        p.total.add(f.size);
-        if f.checkout {
-            p.on_disk.add(f.size);
-        }
-        let folder = folder_of(&f.name);
-        let entry = folders.entry(folder).or_default();
-        entry.1.add(f.size);
-        if used_set.contains(&f.name) {
-            p.used.add(f.size);
-        } else if always_roots.contains(&f.name) {
-            p.always.add(f.size);
-        } else if all.contains(&f.name) {
-            p.kept.add(f.size);
-        } else {
-            p.skipped.add(f.size);
-            if f.checkout {
-                p.skipped_on_disk.add(f.size);
-            }
-            p.skipped_files.push(SkippedFile {
-                path: f.name.clone(),
-                bytes: f.size,
-                on_disk: f.checkout,
-            });
-            entry.0.add(f.size);
-            continue;
-        }
-        wanted.insert(f.name.clone());
-    }
-    let mut listed: Vec<SkippedFolder> = folders
-        .into_iter()
-        .filter(|(_, (s, _))| s.files > 0)
-        .map(|(folder, (skipped, total))| SkippedFolder {
-            folder,
-            skipped,
-            total,
-        })
-        .collect();
-    listed.sort_by_key(|f| std::cmp::Reverse(f.skipped.bytes));
-    listed.truncate(SKIPPED_LISTED);
-    p.skipped_folders = listed;
+    p.tally();
     Ok((p, wanted))
 }
 
-fn scenes_in_index(repo: &Repo) -> Result<Vec<String>, Error> {
+/// `n` items spread over sorted `list`: first, middle, last for three.
+fn spread(mut list: Vec<String>, n: usize) -> Vec<String> {
+    list.sort_unstable();
+    if list.len() <= n {
+        return list;
+    }
+    let last = list.len() - 1;
+    (0..n).map(|i| list[i * last / (n - 1)].clone()).collect()
+}
+
+fn scenes_and_prefabs(repo: &Repo) -> Result<(Vec<String>, Vec<String>), Error> {
     let gix = repo.gix();
     let index = gix.index_or_empty().map_err(read_err)?;
-    let mut out: Vec<String> = index
-        .entries()
-        .iter()
-        .map(|e| e.path(&index).to_string())
-        .filter(|p| extension(p) == "unity")
-        .collect();
-    out.dedup();
-    Ok(out)
+    let mut scenes = Vec::new();
+    let mut prefabs = Vec::new();
+    for e in index.entries() {
+        let path = e.path(&index).to_string();
+        match extension(&path).as_str() {
+            "unity" => scenes.push(path),
+            "prefab" => prefabs.push(path),
+            _ => {}
+        }
+    }
+    scenes.dedup();
+    prefabs.dedup();
+    Ok((scenes, prefabs))
 }
 
 /// Whether `path` is `target` or inside folder `target`.
 fn under(path: &str, target: &str) -> bool {
     let t = target.trim_end_matches('/');
     path == t || path.strip_prefix(t).is_some_and(|r| r.starts_with('/'))
-}
-
-/// The folder a skipped file is counted under: up to three levels (`Assets/Plugins/Pack`).
-fn folder_of(path: &str) -> String {
-    let parts: Vec<&str> = path.split('/').collect();
-    let depth = (parts.len() - 1).min(3);
-    if depth == 0 {
-        return "(top level)".into();
-    }
-    parts[..depth].join("/")
 }
 
 /// The include patterns for `wanted`: a folder whose every LFS file is wanted becomes one
@@ -641,6 +1011,19 @@ fn include_patterns(wanted: &BTreeSet<String>, all: &[String]) -> Vec<String> {
     out
 }
 
+/// Points git-lfs at `wanted`.
+fn want(git: &GitCli, repo: &Repo, plan: &LfsPlan, wanted: &BTreeSet<String>) -> Result<(), Error> {
+    let names: Vec<String> = plan.files.iter().map(|f| f.path.clone()).collect();
+    let include = include_patterns(wanted, &names).join(",");
+    // An empty include list would mean "everything" to git-lfs.
+    let value = if include.is_empty() {
+        "gitgud-nothing-wanted"
+    } else {
+        &include
+    };
+    set_fetchinclude(git, repo, Some(value))
+}
+
 /// Saves `state`, points git-lfs at what it downloads, downloads it, and turns files it no
 /// longer needs back into pointers where that loses nothing (unmodified, object kept in
 /// `.git/lfs`). `None` makes the repo whole again: every LFS file downloaded.
@@ -662,36 +1045,153 @@ pub fn apply(
         return Ok(plan(git, repo, &PartialState::build(), cancel)?.0);
     };
     let (planned, wanted) = plan(git, repo, state, cancel)?;
-    let files = lfs_files(git, repo)?;
-    if files.is_empty() {
+    if planned.files.is_empty() {
         // Nothing in LFS: nothing to choose, and no config to leave behind.
         return Ok(planned);
     }
-    let names: Vec<String> = files.iter().map(|f| f.name.clone()).collect();
-    let dehydrate: Vec<&LfsFile> = files
+    let dehydrate: Vec<&PlanFile> = planned
+        .files
         .iter()
-        .filter(|f| f.checkout && !wanted.contains(&f.name))
+        .filter(|f| f.on_disk && f.part == Part::Cloud)
         .collect();
-    if !dehydrate.is_empty()
-        && find_unity_root(repo.root()).is_some_and(|p| p.join("Temp/UnityLockfile").exists())
-    {
+    if !dehydrate.is_empty() && unity_open(repo) {
         return Err(Error::Refused(format!(
             "close Unity first: {} downloaded files would turn back into pointers under it",
             dehydrate.len()
         )));
     }
-    let include = include_patterns(&wanted, &names).join(",");
     save_state(repo, Some(state))?;
-    // An empty include list would mean "everything" to git-lfs.
-    let value = if include.is_empty() {
-        "gitgud-nothing-wanted"
-    } else {
-        &include
-    };
-    set_fetchinclude(git, repo, Some(value))?;
+    want(git, repo, &planned, &wanted)?;
     git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
     to_pointers(git, repo, &dehydrate)?;
     Ok(plan(git, repo, state, cancel)?.0)
+}
+
+fn unity_open(repo: &Repo) -> bool {
+    find_unity_root(repo.root()).is_some_and(|p| p.join("Temp/UnityLockfile").exists())
+}
+
+/// Adds the scenes, prefabs and LFS files you changed to `state` for good, so they stay
+/// followed and kept once pushed (R17-B2, B3). Returns whether `state` changed.
+pub fn adopt(state: &mut PartialState, plan: &LfsPlan) -> bool {
+    let before = state.clone();
+    for s in &plan.scenes {
+        if s.edited && !s.build && !state.scenes.contains(&s.path) {
+            state.scenes.push(s.path.clone());
+        }
+    }
+    for f in &plan.files {
+        if f.edited && !state.kept.iter().any(|k| under(&f.path, k)) {
+            state.kept.push(f.path.clone());
+        }
+    }
+    *state != before
+}
+
+/// Saves `state` (`None`: keeps the saved one, adopting your edits into it) and downloads
+/// what it wants that isn't here yet. Only adds: nothing turns back into a pointer, so it
+/// runs with Unity open (R17-B5). Above `limit` bytes it downloads nothing and says what
+/// waits (R17-B6). A whole repo is left alone.
+///
+/// # Errors
+/// [`Error::Cancelled`]; git's or git-lfs's error.
+pub fn update(
+    git: &GitCli,
+    repo: &Repo,
+    state: Option<&PartialState>,
+    limit: Option<u64>,
+    on_progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<Followed, Error> {
+    let none = Followed {
+        downloaded: Share::default(),
+        waiting: Share::default(),
+        new_packs: Vec::new(),
+        plan: None,
+    };
+    let (mut state, chosen) = match state {
+        Some(s) => (s.clone(), true),
+        None => match load_state(repo)? {
+            Some(s) => (s, false),
+            None => return Ok(none),
+        },
+    };
+    on_progress(Progress::step("Checking what your scenes use"));
+    let (mut planned, wanted) = plan(git, repo, &state, cancel)?;
+    if (chosen | adopt(&mut state, &planned)) && !planned.files.is_empty() {
+        save_state(repo, Some(&state))?;
+        planned.state = state;
+        planned.partial = true;
+    }
+    let waiting = planned.to_download;
+    let none = Followed {
+        new_packs: planned
+            .packs
+            .iter()
+            .filter(|p| p.new)
+            .map(|p| p.path.clone())
+            .collect(),
+        ..none
+    };
+    if limit.is_some_and(|l| waiting.bytes > l) {
+        return Ok(Followed {
+            waiting,
+            plan: Some(planned),
+            ..none
+        });
+    }
+    if planned.files.is_empty() {
+        return Ok(Followed {
+            plan: Some(planned),
+            ..none
+        });
+    }
+    want(git, repo, &planned, &wanted)?;
+    if waiting.files > 0 {
+        git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
+        for f in &mut planned.files {
+            f.on_disk |= f.part != Part::Cloud;
+        }
+        planned.tally();
+    }
+    Ok(Followed {
+        downloaded: waiting,
+        plan: Some(planned),
+        ..none
+    })
+}
+
+/// What decides [`update`]'s plan besides the saved state: HEAD, your edits, and the
+/// scenes open in Unity. Cheap next to a plan, so a caller can skip planning when it is
+/// unchanged.
+///
+/// # Errors
+/// Git's error reading the status or the log.
+pub fn follow_key(git: &GitCli, repo: &Repo) -> Result<String, Error> {
+    let stamp = |p: &Path| {
+        std::fs::metadata(p)
+            .and_then(|m| m.modified())
+            .map(|t| format!("{t:?}"))
+            .unwrap_or_default()
+    };
+    let mut key = repo
+        .gix()
+        .head_id()
+        .map(|id| id.to_string())
+        .unwrap_or_default();
+    key.push('|');
+    key.push_str(&stamp(&repo.git_dir().join(STATE_FILE)));
+    if let Some(project) = find_unity_root(repo.root()) {
+        key.push('|');
+        key.push_str(&stamp(&project.join(OPEN_SCENES)));
+    }
+    for path in edited_paths(git, repo)? {
+        key.push('|');
+        key.push_str(&path);
+        key.push('@');
+        key.push_str(&stamp(&repo.root().join(&path)));
+    }
+    Ok(key)
 }
 
 /// Where `lfs.fetchinclude` lives, relative to the folder of `.git/config` that
@@ -751,7 +1251,7 @@ fn config_unset(git: &GitCli, root: &Path, args: &[&str]) -> Result<(), Error> {
 
 /// Writes the pointer back over each of `files` whose object is in the store and that
 /// has no change, staged or not, then refreshes their index entries (same blob).
-fn to_pointers(git: &GitCli, repo: &Repo, files: &[&LfsFile]) -> Result<(), Error> {
+fn to_pointers(git: &GitCli, repo: &Repo, files: &[&PlanFile]) -> Result<(), Error> {
     if files.is_empty() {
         return Ok(());
     }
@@ -760,10 +1260,10 @@ fn to_pointers(git: &GitCli, repo: &Repo, files: &[&LfsFile]) -> Result<(), Erro
     let index = gix.index_or_empty().map_err(read_err)?;
     let mut done = Vec::new();
     for f in files {
-        if changed.contains(&f.name) {
+        if changed.contains(&f.path) {
             continue;
         }
-        let Some(entry) = index.entry_by_path(f.name.as_str().into()) else {
+        let Some(entry) = index.entry_by_path(f.path.as_str().into()) else {
             continue;
         };
         let pointer = gix.find_blob(entry.id).map_err(read_err)?.data.clone();
@@ -773,8 +1273,8 @@ fn to_pointers(git: &GitCli, repo: &Repo, files: &[&LfsFile]) -> Result<(), Erro
         if !lfs_is_hydrated(repo, &oid) {
             continue;
         }
-        std::fs::write(repo.root().join(&f.name), &pointer).map_err(read_err)?;
-        done.push(f.name.clone());
+        std::fs::write(repo.root().join(&f.path), &pointer).map_err(read_err)?;
+        done.push(f.path.clone());
     }
     if done.is_empty() {
         return Ok(());
@@ -863,12 +1363,89 @@ mod tests {
     }
 
     #[test]
-    fn counts_skipped_files_by_folder_up_to_three_levels() {
+    fn a_pack_starts_below_a_known_parent_else_at_assets_x_y() {
         assert_eq!(
-            folder_of("Assets/Plugins/Pack/Tex/a.png"),
-            "Assets/Plugins/Pack"
+            pack_of("Assets/EXTERNAL_PACKS/BitGem/Tex/a.png", ""),
+            "Assets/EXTERNAL_PACKS/BitGem"
         );
-        assert_eq!(folder_of("Assets/a.png"), "Assets");
-        assert_eq!(folder_of("a.png"), "(top level)");
+        assert_eq!(
+            pack_of("Assets/Art/plugins/_Manufactory/a.fbx", ""),
+            "Assets/Art/plugins/_Manufactory"
+        );
+        assert_eq!(
+            pack_of("Assets/DEBUG/DEV_Lucas/Scenes/a.unity", ""),
+            "Assets/DEBUG/DEV_Lucas"
+        );
+        assert_eq!(pack_of("Assets/Plugins/a.dll", ""), "Assets/Plugins");
+        assert_eq!(
+            pack_of("Assets/MissionZ1/Props/Barrels/a.png", ""),
+            "Assets/MissionZ1/Props"
+        );
+        assert_eq!(
+            pack_of("Game/Assets/MissionZ1/Props/a.png", "Game/"),
+            "Game/Assets/MissionZ1/Props"
+        );
+        assert_eq!(pack_of("Assets/a.png", ""), "Assets");
+        assert_eq!(pack_of("a.png", ""), "(top level)");
+    }
+
+    #[test]
+    fn pictures_spread_over_the_pack() {
+        let list: Vec<String> = ["e", "a", "c", "b", "d"].map(String::from).to_vec();
+        assert_eq!(spread(list, 3), ["a", "c", "e"]);
+        assert_eq!(spread(vec!["b".into(), "a".into()], 3), ["a", "b"]);
+    }
+
+    #[test]
+    fn adopting_edits_keeps_them_for_good() {
+        let scene = |path: &str, build: bool, edited: bool| SceneShare {
+            path: path.into(),
+            build,
+            on: true,
+            edited,
+            open: false,
+            alone: Share::default(),
+        };
+        let file = |path: &str, edited: bool| PlanFile {
+            path: path.into(),
+            bytes: 1,
+            part: Part::Kept,
+            on_disk: true,
+            edited,
+            pack: 0,
+        };
+        let plan = LfsPlan {
+            partial: true,
+            state: PartialState::build(),
+            build_scenes: Vec::new(),
+            all_scenes: Vec::new(),
+            total: Share::default(),
+            parts: Parts::default(),
+            on_disk: Share::default(),
+            freeable: Share::default(),
+            to_download: Share::default(),
+            scenes: vec![
+                scene("Assets/Main.unity", true, true),
+                scene("Assets/Test.unity", false, true),
+                scene("Assets/Old.unity", false, false),
+            ],
+            packs: Vec::new(),
+            files: vec![
+                file("Assets/Pack/Mine.png", true),
+                file("Assets/Kept/Mine.png", true),
+                file("Assets/Pack/Theirs.png", false),
+            ],
+            missing: Vec::new(),
+            fetched_to_read: 0,
+            unity_open: false,
+        };
+        let mut state = PartialState {
+            kept: vec!["Assets/Kept".into()],
+            ..PartialState::build()
+        };
+        assert!(adopt(&mut state, &plan));
+        assert_eq!(state.scenes, ["Assets/Test.unity"]);
+        assert_eq!(state.kept, ["Assets/Kept", "Assets/Pack/Mine.png"]);
+        assert!(!adopt(&mut state, &plan), "once is enough");
     }
 }

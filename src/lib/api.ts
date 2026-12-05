@@ -793,6 +793,8 @@ export type PullOutcome =
 export interface PullResult {
   opened: Opened;
   outcome: PullOutcome;
+  /** What a partial repo downloaded for its scenes, or left waiting. */
+  lfs?: Followed | null;
 }
 
 export interface PushCommit {
@@ -1014,14 +1016,20 @@ export interface BranchStack {
   levels: StackLevel[];
 }
 
-/** What a partial repo keeps downloaded (R10-B). */
+/** What a partial repo keeps downloaded (R10-B, R17, R18). */
 export interface PartialState {
   /** Follow the scenes enabled in Build Settings. */
   buildScenes: boolean;
   /** More scenes or prefabs, repo paths. */
   scenes: string[];
-  /** Files and folders downloaded on request, kept until removed. */
+  /** Packs, folders and files downloaded whole, kept until removed. */
   kept: string[];
+  /** Scenes switched off. */
+  off: string[];
+  /** Packs set to Lean: their meshes come down only when a scene uses them. */
+  lean: string[];
+  /** Packs seen in the dialog; any other is new. */
+  seen: string[];
 }
 
 export interface Share {
@@ -1029,11 +1037,49 @@ export interface Share {
   files: number;
 }
 
-export interface SkippedFile {
+/** Why an LFS file is downloaded, or that it isn't (R18's five colours). */
+export type Part = "scenes" | "always" | "kept" | "shapes" | "cloud";
+export type Parts = Record<Part, Share>;
+/** How much of a pack comes down. */
+export type Level = "lean" | "auto" | "all";
+
+export interface PlanFile {
   path: string;
   bytes: number;
-  /** Downloaded now: applying turns it back into a pointer. */
+  part: Part;
   onDisk: boolean;
+  /** Changed in the working copy or in a commit not pushed yet. */
+  edited: boolean;
+  /** Index into `LfsPlan.packs`. */
+  pack: number;
+}
+
+export interface SceneShare {
+  path: string;
+  build: boolean;
+  on: boolean;
+  edited: boolean;
+  /** Open in Unity now. */
+  open: boolean;
+  /** LFS bytes only this scene brings (switched off: what it would add). */
+  alone: Share;
+}
+
+export interface Pack {
+  path: string;
+  level: Level;
+  total: Share;
+  parts: Parts;
+  onDisk: Share;
+  /** Downloaded but not wanted: what "Free" gives back. */
+  freeable: Share;
+  /** Every model file in the pack. */
+  meshes: Share;
+  usedBy: string[];
+  new: boolean;
+  sandbox: boolean;
+  /** Up to three prefabs, for the card's pictures. */
+  prefabs: string[];
 }
 
 export interface LfsPlan {
@@ -1043,20 +1089,40 @@ export interface LfsPlan {
   buildScenes: string[];
   allScenes: string[];
   total: Share;
-  used: Share;
-  /** Code, plugins, Resources, Editor, outside Assets/. */
-  always: Share;
-  kept: Share;
-  skipped: Share;
-  /** The part of `skipped` downloaded now: what applying frees. */
-  skippedOnDisk: Share;
-  skippedFolders: { folder: string; skipped: Share; total: Share }[];
-  /** Every skipped file, to browse inside `skippedFolders`. */
-  skippedFiles: SkippedFile[];
+  parts: Parts;
   onDisk: Share;
+  /** Downloaded but not wanted: what "Free" gives back. */
+  freeable: Share;
+  /** Wanted but not downloaded yet. */
+  toDownload: Share;
+  scenes: SceneShare[];
+  /** Largest first. */
+  packs: Pack[];
+  files: PlanFile[];
   missing: string[];
   fetchedToRead: number;
+  /** Unity has the project open: "Free" waits until it closes. */
+  unityOpen: boolean;
 }
+
+/** What a follow downloaded, or left waiting above its limit. */
+export interface Followed {
+  downloaded: Share;
+  waiting: Share;
+  newPacks: string[];
+  plan: LfsPlan | null;
+}
+
+/** What following a partial repo's scenes would do now. */
+export interface FollowCheck {
+  partial: boolean;
+  toDownload: Share;
+  /** Unfollowed scenes open in Unity, with what following them brings. */
+  offers: SceneShare[];
+}
+
+/** Automatic downloads above this ask first (R17-B6). */
+export const LFS_ASK_ABOVE = 500 * 2 ** 20;
 
 /** The terminal "Open terminal here" starts. */
 export type Terminal = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
@@ -1528,7 +1594,8 @@ export interface Commands {
   lfs_prune: { args: { id: number }; result: LfsCacheStats };
   lfs_partial_plan: { args: { id: number; state: PartialState | null }; result: LfsPlan };
   lfs_partial_apply: { args: { id: number; state: PartialState | null }; result: LfsPlan };
-  lfs_partial_download: { args: { id: number; paths: string[] }; result: LfsPlan };
+  lfs_partial_update: { args: { id: number; state: PartialState | null; limit: number | null }; result: Followed };
+  lfs_follow_check: { args: { id: number }; result: FollowCheck };
   launch_tools: { args: Record<string, never>; result: LaunchTools };
   reveal_path: { args: { root: string; path: string | null }; result: null };
   open_terminal: { args: { root: string; path: string | null; terminal: Terminal }; result: null };
@@ -1953,8 +2020,11 @@ export const lfsPrune = (id: number) => call("lfs_prune", { id });
 export const lfsPartialPlan = (id: number, state: PartialState | null) => call("lfs_partial_plan", { id, state });
 /** Makes the repo partial with `state`, or whole again with null. */
 export const lfsPartialApply = (id: number, state: PartialState | null) => call("lfs_partial_apply", { id, state });
-/** Downloads files or folders and keeps them in the partial repo's list. */
-export const lfsPartialDownload = (id: number, paths: string[]) => call("lfs_partial_download", { id, paths });
+/** Saves `state` (null: the saved one) and downloads what it wants; only adds. Above `limit` bytes it waits. */
+export const lfsPartialUpdate = (id: number, state: PartialState | null, limit: number | null) =>
+  call("lfs_partial_update", { id, state, limit });
+/** What following the scenes would download now, and the unfollowed scenes open in Unity. */
+export const lfsFollowCheck = (id: number) => call("lfs_follow_check", { id });
 export const launchTools = () => call("launch_tools", {});
 /** Explorer with repo-relative `path` selected (null: the repo folder). */
 export const revealPath = (root: string, path: string | null) => call("reveal_path", { root, path });

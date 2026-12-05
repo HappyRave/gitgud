@@ -22,7 +22,7 @@ use crate::merge::{MergeOutcome, MergeState, Side};
 use crate::oplog::{OpEntry, OpLog, OpLogStats, ReflogEntry, label_amend, label_commit};
 use crate::ops::{CommitOptions, ResetMode};
 use crate::overlap::{self, Overlap};
-use crate::partial_lfs::{self, LfsPlan, PartialState};
+use crate::partial_lfs::{self, FollowCheck, Followed, LfsPlan, PartialState};
 use crate::proposals::{self, ProposalSummary, WorktreeInfo};
 use crate::rebase::{RebaseOutcome, RebaseState, RebaseStep};
 use crate::remote::{PullOutcome, PullStrategy};
@@ -61,6 +61,8 @@ pub struct Session {
     tasks: Mutex<HashMap<u32, Task>>,
     /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
     lfs_plans: Mutex<HashMap<u32, Cancel>>,
+    /// The last follow check of each repo, by [`partial_lfs::follow_key`].
+    lfs_follow: Mutex<HashMap<u32, (String, FollowCheck)>>,
     /// The graph of each repo with its history plan drawn in.
     previews: Mutex<HashMap<u32, Arc<Graph>>>,
     /// Last silent background refresh timestamp per repo id.
@@ -154,6 +156,8 @@ pub struct Reverted {
 pub struct PullResult {
     pub opened: Opened,
     pub outcome: PullOutcome,
+    /// What a partial repo downloaded for its scenes, or left waiting (no plan).
+    pub lfs: Option<partial_lfs::Followed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -420,6 +424,7 @@ impl Session {
         if let Some(plan) = lock(&self.lfs_plans).remove(&id) {
             plan.cancel();
         }
+        lock(&self.lfs_follow).remove(&id);
         self.lfs_fetches
             .lock()
             .expect("lfs fetches lock poisoned")
@@ -1181,10 +1186,33 @@ impl Session {
             other => other,
         };
         // The fetch moved remote refs whatever happens next: the view follows either way.
-        match self.integrate(id, &open.repo, git, &target, effective, &mut on_progress) {
-            Ok(outcome) => Ok(PullResult {
+        let integrated = self
+            .integrate(id, &open.repo, git, &target, effective, &mut on_progress)
+            .and_then(|outcome| {
+                if !matches!(
+                    outcome,
+                    PullOutcome::FastForwarded | PullOutcome::Merged | PullOutcome::Rebased
+                ) {
+                    return Ok((outcome, None));
+                }
+                let mut followed = self.run_task(id, |cancel| {
+                    partial_lfs::update(
+                        git,
+                        &open.repo,
+                        None,
+                        Some(partial_lfs::ASK_ABOVE),
+                        &mut on_progress,
+                        cancel,
+                    )
+                })?;
+                lock(&self.lfs_follow).remove(&id);
+                Ok((outcome, followed.plan.take().map(|_| followed)))
+            });
+        match integrated {
+            Ok((outcome, lfs)) => Ok(PullResult {
                 opened: self.refresh(id)?,
                 outcome,
+                lfs,
             }),
             Err(e) => {
                 let _ = self.refresh(id);
@@ -2395,34 +2423,69 @@ impl Session {
                 partial_lfs::apply(git, &open.repo, state.as_ref(), &mut on_progress, cancel)
             })
         })?;
+        lock(&self.lfs_follow).remove(&id);
         self.refresh(id)?;
         Ok(plan)
     }
 
-    /// Downloads `paths` (files or folders) of partial repo `id` and keeps them in its
-    /// list, so later pulls keep them up to date.
+    /// Saves `state` for partial repo `id` (`None`: the saved one, adopting your edits) and
+    /// downloads what it wants that isn't here; only adds, so it runs with Unity open.
+    /// Above `limit` bytes it downloads nothing and says what waits.
     ///
     /// # Errors
-    /// [`Error::Refused`] when the repo isn't partial; as [`Session::lfs_partial_apply`].
-    pub fn lfs_partial_download(
+    /// [`Error::Refused`] while another remote operation runs; [`Error::Cancelled`]; git's error.
+    pub fn lfs_partial_update(
         &self,
         id: u32,
-        paths: &[String],
-        on_progress: impl FnMut(Progress),
-    ) -> Result<LfsPlan, Error> {
+        state: Option<PartialState>,
+        limit: Option<u64>,
+        mut on_progress: impl FnMut(Progress),
+    ) -> Result<Followed, Error> {
+        let followed = self.run_task(id, |cancel| {
+            self.exclusive(id, |open, git| {
+                partial_lfs::update(
+                    git,
+                    &open.repo,
+                    state.as_ref(),
+                    limit,
+                    &mut on_progress,
+                    cancel,
+                )
+            })
+        })?;
+        lock(&self.lfs_follow).remove(&id);
+        self.refresh(id)?;
+        Ok(followed)
+    }
+
+    /// What following repo `id`'s scenes would download now, and the unfollowed scenes
+    /// Unity has open (R17-B1, B2, B4). Plans only when HEAD, your edits, the open scenes
+    /// or the saved state changed since the last check; adopts your edits into the state.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`]; as [`Session::lfs_partial_plan`].
+    pub fn lfs_follow_check(&self, id: u32) -> Result<FollowCheck, Error> {
         let repo = self.get(id)?.repo;
         let Some(mut state) = partial_lfs::load_state(&repo)? else {
-            return Err(Error::Refused(
-                "this repo already downloads every LFS file".into(),
-            ));
+            return Ok(FollowCheck::default());
         };
-        for p in paths {
-            let p = p.trim_end_matches('/').to_owned();
-            if !state.kept.contains(&p) {
-                state.kept.push(p);
-            }
+        let git = self.git()?;
+        let key = partial_lfs::follow_key(&git, &repo)?;
+        if let Some((k, check)) = lock(&self.lfs_follow).get(&id)
+            && *k == key
+        {
+            return Ok(check.clone());
         }
-        self.lfs_partial_apply(id, Some(state), on_progress)
+        let plan = self.lfs_partial_plan(id, Some(state.clone()))?;
+        let check = FollowCheck::of(&plan);
+        let key = if partial_lfs::adopt(&mut state, &plan) {
+            partial_lfs::save(&repo, &state)?;
+            partial_lfs::follow_key(&git, &repo)?
+        } else {
+            key
+        };
+        lock(&self.lfs_follow).insert(id, (key, check.clone()));
+        Ok(check)
     }
 
     /// Prunes unreferenced local Git LFS objects in repo `id` and returns updated cache stats.

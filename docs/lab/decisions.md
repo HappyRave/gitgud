@@ -37,6 +37,58 @@ find also matches the message body and changed file names. Round: `docs/lab/find
   with that").
 - **Applied** (`Graph.svelte`, `FindBar.svelte`, `Graph::find_in_files`).
 
+## R18 · LFS downloads, redrawn (2026-12-05)
+
+Brief (Max): "the redownload interface in gitgud should have a rework. Be more visual, more
+intuitive, and easy to use". Round: `docs/lab/downloads.html`.
+
+- **Decided (2026-12-05):** D2, pack shelf (Max: "D2 Pack shelf"): a card per pack with three clay
+  renders of its prefabs, a gauge in the five colours, one line on why it's there and the
+  Lean / Auto / All control; D1's donut on top, scenes as chips with a switch and a size, D3's tree
+  inside an opened card. D1 (map) and D3 (one list) not taken.
+- **Decided (2026-12-05), questions 2–6, each Max's pick of the recommended option:** levels named
+  Lean / Auto / All; getting is instant (a raised level downloads at once, progress on the card),
+  giving back is gathered into a "Free…" footer button run with Unity closed; a pack starts at the
+  first folder under `EXTERNAL_PACKS`, `Plugins` or `DEBUG`, else at `Assets/X/Y`; card pictures
+  are three clay 3D renders of the pack's prefabs, cached, built last; sizes keep "GB" for GiB.
+  The editor tests (R17 question 8) are Claude's, on the throwaway project.
+- **Applied (2026-12-05)** (`LfsDownloadsDialog.svelte`, `$lib/lfs/partial.ts`, `ClayPicture.svelte`,
+  `$lib/lfs/clay.ts`). Clay pictures are drawn only from prefabs whose meshes are on disk (not a Lean
+  pack, the prefab not in the cloud), since model files are served with LFS's small-file auto-fetch;
+  kept in memory for the session, not on disk.
+
+## R17 · Living with a partial repo (2026-12-05)
+
+Brief (Max): "What if I need to use a prop from a pack I hadn't downloaded? How do I know this prop
+even exists?" … "I want to really, really flesh out this scenario". Round: `docs/lab/skipped.html`.
+
+- **Decided (2026-12-05):** V2, shapes always (Max: "V2 Shapes always"). A partial repo also
+  downloads every model's mesh (`.fbx` / `.obj` / `.blend` / `.dae`, LFS-stored mesh `.asset`;
+  +1.56 GiB / 3,336 files on mission-z-2); textures, audio and video still follow the scenes. In
+  Unity every prop of every pack keeps its shape, so discovery stays in Unity's Project window.
+  V1 (Unity as it is), V3 (prop shelf in gitgud) and V4 (Unity bridge) not taken; V3 stays possible
+  later on top.
+- **Decided (2026-12-05):** Claude's picks for the base and questions 2–8 (Max: "use you picks"):
+  B1 follow on pull, checkout, merge and rebase (add-only); B2 a scene or prefab you save follows
+  automatically; B3 LFS files you add or change are never skipped and join "Kept by you" once
+  pushed; B4 a scene Unity has open that isn't followed gets one offer per scene
+  (`Library/LastSceneManagerSetup.txt`); B5 never turn files into pointers by itself; B6 automatic
+  downloads ask above 500 MB, no per-file cap for meshes; sandboxes (`Assets/DEBUG/DEV_*`) are
+  treated like packs; the two editor tests (focus refresh, a prefab with a pointer mesh) run before
+  building.
+- **Asked with it (Max, 2026-12-05):** "the redownload interface in gitgud should have a rework. Be
+  more visual, more intuitive, and easy to use". Round R18.
+- **Facts the round rests on (2026-12-05):** prefabs and `.mat` are never in LFS in the four VEX
+  repos; Unity 2021.3 logs one line per pointer file at import and rewrites no `.meta` / `.mat`.
+- **Editor tests (2026-12-05, Unity 2021.3.39, throwaway project):** the open editor re-imports a
+  file swapped under it when it regains focus (pointer ⇄ real FBX took the cube away and brought it
+  back); an object whose mesh is a pointer stays in the scene with its references and draws nothing;
+  `Library/LastSceneManagerSetup.txt` is rewritten on every scene open, so B4 holds.
+- **Applied (2026-12-05)** (`partial_lfs.rs`: `update`, `follow_key`, `adopt`; `Session::lfs_follow_check`;
+  `$lib/lfs/follow.svelte.ts`, `LfsHeadsUp.svelte`). B1 runs on every HEAD move through the tab's
+  follow check (after each settled status read and on the 2-min tick), not inside checkout / merge /
+  rebase themselves; a pull follows in its own run and its strip line says what came down.
+
 ## R14 · Small windows (2026-12-03)
 
 Brief (Max): the window's minimum "remain quite big. I want it to be resizable to the size I want."
@@ -290,6 +342,13 @@ Round: `docs/lab/lfs.html`, built on sizes measured in the VEX repos.
 - **Not built / open:** reading Unity's `Editor.log` for skipped files Unity asked for; the Library's
   LFS column and the pull summary; ☁ marks on file rows. The Unity pointer-file test (question 5) has
   not been run: nobody has opened a partial project in Unity yet.
+- **Decided (2026-12-05):** a pull follows the scenes. Max: "The first scenario (sam adds
+  something) seems easy and logical. So let's add that". The file list was frozen at apply, so a
+  teammate's new file from a skipped pack came down as a pointer. Built: after a pull, re-plan and
+  download what the followed scenes now use; add-only (never turns files into pointers).
+- **Open (2026-12-05):** getting a skipped prop you want yourself. Max on a Unity-side Download
+  button: "a bit out of scope from a git client … This needs more reflexion". Round R17,
+  `docs/lab/skipped.html`.
 
 ## R9 · Merge by property (2026-11-26)
 

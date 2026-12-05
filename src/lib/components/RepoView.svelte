@@ -20,6 +20,9 @@
     hunkHeader,
     lfsInfo,
     lfsLock,
+    lfsPartialPlan,
+    lfsPartialUpdate,
+    LFS_ASK_ABOVE,
     lfsLocks,
     lfsUnlock,
     merge,
@@ -64,7 +67,9 @@
     type OpEntry,
     type OpLogStats,
     type ProposalSummary,
+    type PartialState,
     type PullStrategy,
+    type SceneShare,
     type RepoState,
     type ReflogEntry,
     type ResetMode,
@@ -106,6 +111,9 @@
     type OverlapFile,
   } from "$lib/api";
   import OverlapHeadsUp from "$lib/components/OverlapHeadsUp.svelte";
+  import LfsHeadsUp from "$lib/components/LfsHeadsUp.svelte";
+  import { LfsFollow, followedNotice } from "$lib/lfs/follow.svelte";
+  import { withScene } from "$lib/lfs/partial";
   import CompareView from "$lib/components/CompareView.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { launchItems } from "$lib/launch";
@@ -306,6 +314,7 @@
     focusGraph: () => tick().then(() => graph?.focus()),
   });
   const watch = new OverlapWatch();
+  const follow = new LfsFollow();
 
   const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
@@ -568,6 +577,7 @@
     // Every 2 min for the active tab (R11 Q3, Max: "2 minutes"), so the overlap radar is fresh.
     const timer = setInterval(() => {
       if (active && session.current(id) && !session.fetching && !conflicted && !session.busy) {
+        checkLfsFollow(id);
         backgroundRefresh(id, 110)
           .then((ok) => {
             if (ok && session.current(id)) {
@@ -595,6 +605,50 @@
     }
     return watch.schedule(id, () => session.opened?.root ?? null);
   });
+
+  // R17: a partial repo follows its scenes after every HEAD move or edit; the 2-min tick also
+  // catches a scene opened in Unity, which writes only under the ignored Library/.
+  $effect(() => {
+    const id = repoId;
+    if (id === null || extrasRevision === 0) {
+      return;
+    }
+    return checkLfsFollow(id);
+  });
+
+  function checkLfsFollow(id: number) {
+    return follow.check(
+      id,
+      () => session.opened?.root ?? null,
+      () => {
+        if (!session.fetching && !conflicted) {
+          followLfs(null, LFS_ASK_ABOVE);
+        }
+      },
+    );
+  }
+
+  /** Downloads what the followed scenes miss (with `state` saved first, when given). */
+  function followLfs(state: PartialState | null, limit: number | null) {
+    return session.network("lfs", async (id) => {
+      const followed = await lfsPartialUpdate(id, state, limit);
+      if (!session.current(id)) {
+        return null;
+      }
+      follow.dismissWaiting();
+      follow.pulled(followed);
+      return followedNotice(followed) ?? "LFS files are up to date";
+    });
+  }
+
+  function followScene(scene: SceneShare) {
+    follow.dismissOffer();
+    return session.network("lfs", async (id) => {
+      const plan = await lfsPartialPlan(id, null);
+      const followed = await lfsPartialUpdate(id, withScene(plan.state, scene.path, true), null);
+      return session.current(id) ? (followedNotice(followed) ?? `Following ${scene.path}`) : null;
+    });
+  }
 
   function commitThenPull() {
     pullAfterCommit = true;
@@ -913,7 +967,7 @@
 
   function startPull(strategy: PullStrategy, remember: boolean) {
     return session.network("pull", async (id) => {
-      const { opened: next, outcome } = await pull(id, strategy, remember);
+      const { opened: next, outcome, lfs: followed } = await pull(id, strategy, remember);
       if (!session.current(id)) {
         return null;
       }
@@ -922,7 +976,11 @@
         ask = { kind: "pull", ahead: outcome.ahead, behind: outcome.behind, upstream: outcome.upstream };
         return null;
       }
-      return pulled[outcome.kind];
+      const lfsLine = followed ? followedNotice(followed) : null;
+      if (followed) {
+        follow.pulled(followed);
+      }
+      return lfsLine ? `${pulled[outcome.kind]} · ${lfsLine}` : pulled[outcome.kind];
     });
   }
 
@@ -1803,6 +1861,16 @@
           }}
           onsee={seeTheirChange}
           ondismiss={() => watch.dismiss()}
+        />
+      {:else if (follow.waiting || follow.offers.length) && !conflicted && !comparing}
+        <LfsHeadsUp
+          waiting={follow.waiting}
+          offer={follow.offers[0] ?? null}
+          busy={busy || !!fetching}
+          ondownload={() => followLfs(null, null)}
+          onfollow={followScene}
+          onshow={() => (ask = { kind: "lfs" })}
+          ondismiss={() => (follow.waiting ? follow.dismissWaiting() : follow.dismissOffer())}
         />
       {/if}
     </div>
