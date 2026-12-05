@@ -45,9 +45,11 @@ describe("kept pictures", () => {
     vi.stubGlobal("fetch", fetch);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await keepPicture(7, "clay|x|1", new Blob(["png"]));
+    await keepPicture(7, "clay|x|1", new Blob(["png"], { type: "image/png" }));
 
     expect(fetch.mock.calls[0][1]?.method).toBe("POST");
+    // No content type, so no CORS preflight.
+    expect(fetch.mock.calls[0][1]?.body).toBeInstanceOf(ArrayBuffer);
     expect(error).toHaveBeenCalledWith(expect.stringContaining("can't keep clay picture"));
   });
 });

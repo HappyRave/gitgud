@@ -161,7 +161,13 @@ strip says "Downloaded …". Then raise the download above the limit (a lower li
 configurable; use a big file or add a test-only env override, and ask Max first): the heads-up
 shows. `GITGUD_OPEN` opens the repo; files run one at a time.
 
-### 5 · Check pictures load as the shelf scrolls
+### 5 · Check pictures load as the shelf scrolls (done 2026-12-05)
+
+On mission-z-2 (291 slots), scrolling `.shelf` a screen every 6 s: 15 pictures at the top, 72 by the
+bottom (the rest have no prefab to draw, or one with no mesh). The run found the disk cache never
+stored anything: a POST typed `image/png` drew a CORS preflight the protocol refuses; it now sends
+bare bytes. After that: first run 72 kept, next run 72 read back. The 44 prefabs that draw no mesh
+aren't kept, so they're tried again each session.
 
 `ClayPicture` uses an `IntersectionObserver` per card. On mission-z-2 the first 15 pictures drew,
 but the scripted wheel scroll likely missed the shelf, so the count didn't change. Scroll the

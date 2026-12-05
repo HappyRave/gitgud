@@ -38,7 +38,8 @@ export async function keptPicture(repoId: number, key: string): Promise<Blob | n
 /** Keeps `png` under `key`; a failure is logged, never thrown. */
 export async function keepPicture(repoId: number, key: string, png: Blob): Promise<void> {
   try {
-    const r = await fetch(url(repoId, key), { method: "POST", body: png });
+    // Bare bytes: a typed body (image/png) makes the webview send a CORS preflight the protocol refuses.
+    const r = await fetch(url(repoId, key), { method: "POST", body: await png.arrayBuffer() });
     if (!r.ok) {
       console.error(`gitgud: can't keep clay picture ${key}: ${r.status} ${await r.text()}`);
     }
