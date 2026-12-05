@@ -166,8 +166,9 @@ shows. `GITGUD_OPEN` opens the repo; files run one at a time.
 On mission-z-2 (291 slots), scrolling `.shelf` a screen every 6 s: 15 pictures at the top, 72 by the
 bottom (the rest have no prefab to draw, or one with no mesh). The run found the disk cache never
 stored anything: a POST typed `image/png` drew a CORS preflight the protocol refuses; it now sends
-bare bytes. After that: first run 72 kept, next run 72 read back. The 44 prefabs that draw no mesh
-aren't kept, so they're tried again each session.
+bare bytes. After that: first run 72 kept, next run 72 read back. A prefab with no mesh to draw is
+kept as an empty picture (2026-12-05): on mission-z-2 43 of 44 come back empty; the last has a mesh
+that fails to load, so it isn't kept and is tried again each session.
 
 `ClayPicture` uses an `IntersectionObserver` per card. On mission-z-2 the first 15 pictures drew,
 but the scripted wheel scroll likely missed the shelf, so the count didn't change. Scroll the
@@ -196,9 +197,10 @@ R18 question 5 said "cached". Today the pictures live in memory for the session 
   run.
 - **Overlap heads-up over dialogs.** Fixed 2026-12-05: both heads-ups sit at z-index 19, under
   dialogs (20).
-- **The clone dialog's partial clone** (`clone_repo(.., skip_lfs)`) applies the build's scenes. It
-  hasn't been re-run since the R17 / R18 state fields (`off`, `lean`, `seen`) and shapes were added.
-  It should be fine (serde defaults), but nobody has checked.
+- **The clone dialog's partial clone** checked 2026-12-05: the IPC test
+  `a_partial_clone_downloads_the_build_scenes_and_every_shape` clones with `lfsPartial`; the build
+  scene's texture and every model come down, the rest stays a pointer, the state has every field, and
+  the clone opens partial with nothing to download.
 - **The mock has no 3D**, so clay pictures stay placeholders there. Use the real app.
 
 ## Working notes

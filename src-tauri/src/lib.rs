@@ -4629,6 +4629,91 @@ mod tests {
     }
 
     #[test]
+    fn a_partial_clone_downloads_the_build_scenes_and_every_shape() {
+        let guid = |n: u8| format!("{n:032x}");
+        let origin = TestRepo::init();
+        origin.git(&["lfs", "install", "--local"]);
+        origin
+            .write(
+                ".gitattributes",
+                "*.png filter=lfs diff=lfs merge=lfs -text\n*.fbx filter=lfs diff=lfs merge=lfs -text\n",
+            )
+            .write("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 2022.3.0f1\n")
+            .write(
+                "ProjectSettings/EditorBuildSettings.asset",
+                &format!(
+                    "EditorBuildSettings:\n  m_Scenes:\n  - enabled: 1\n    path: Assets/Main.unity\n    guid: {}\n",
+                    guid(1)
+                ),
+            )
+            .write(
+                "Assets/Main.unity",
+                &format!(
+                    "%YAML 1.1\n--- !u!1 &1\nGameObject:\n  m_Ref: {{fileID: 2800000, guid: {}, type: 3}}\n",
+                    guid(2)
+                ),
+            )
+            .write("Assets/Main.unity.meta", &format!("guid: {}\n", guid(1)))
+            .write("Assets/Hull.png", "hull pixels")
+            .write("Assets/Hull.png.meta", &format!("guid: {}\n", guid(2)))
+            .write("Assets/Pack/Unused.png", "unused pixels")
+            .write("Assets/Pack/Unused.png.meta", &format!("guid: {}\n", guid(3)))
+            .write("Assets/Pack/Crate.fbx", "crate mesh")
+            .write("Assets/Pack/Crate.fbx.meta", &format!("guid: {}\n", guid(4)))
+            .commit_all("project");
+        let bare_dir = tempfile::tempdir().unwrap();
+        let bare = bare_dir.path().join("origin.git");
+        origin.git(&["init", "-q", "--bare", bare.to_str().unwrap()]);
+        origin.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+        origin.git(&["push", "-q", "origin", "main"]);
+
+        let ipc = Ipc::new();
+        let dest_root = tempfile::tempdir().unwrap();
+        let dest = dest_root.path().join("partial");
+        ipc.call(
+            "clone_repo",
+            json!({
+                "url": bare.to_str().unwrap(),
+                "dest": dest.to_str().unwrap(),
+                "longPaths": false,
+                "lfsPartial": true,
+            }),
+        )
+        .unwrap();
+
+        let read = |p: &str| std::fs::read_to_string(dest.join(p)).unwrap();
+        assert_eq!(
+            read("Assets/Hull.png"),
+            "hull pixels",
+            "the build scene's texture"
+        );
+        assert_eq!(
+            read("Assets/Pack/Crate.fbx"),
+            "crate mesh",
+            "every model's shape"
+        );
+        assert!(read("Assets/Pack/Unused.png").starts_with("version https://git-lfs"));
+        let state: Value = serde_json::from_str(&read(".git/gitgud/lfs-partial.json")).unwrap();
+        assert_eq!(
+            state,
+            json!({ "buildScenes": true, "scenes": [], "kept": [], "off": [], "lean": [], "seen": [] })
+        );
+
+        let id = ipc
+            .call("open_repo", json!({ "path": dest.to_str().unwrap() }))
+            .unwrap()["id"]
+            .clone();
+        let plan = ipc
+            .call("lfs_partial_plan", json!({ "id": id, "state": null }))
+            .unwrap();
+        assert_eq!(plan["partial"], true);
+        assert_eq!(plan["toDownload"], json!({ "bytes": 0, "files": 0 }));
+        assert_eq!(plan["parts"]["cloud"]["files"], 1);
+        let check = ipc.call("lfs_follow_check", json!({ "id": id })).unwrap();
+        assert_eq!(check["toDownload"], json!({ "bytes": 0, "files": 0 }));
+    }
+
+    #[test]
     fn partial_lfs_plans_applies_and_keeps_downloads_through_ipc() {
         let ipc = Ipc::new();
         let repo = TestRepo::init();

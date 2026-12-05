@@ -40,6 +40,17 @@ describe("kept pictures", () => {
     expect(await keptPicture(7, "clay|miss|1")).toBeNull();
   });
 
+  it("keeps and reads back an empty picture: a prefab with no mesh to draw", async () => {
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST" ? new Response("") : new Response(new Uint8Array()),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await keepPicture(7, "clay|empty|1", new Blob());
+    expect((fetch.mock.calls[0][1]?.body as ArrayBuffer).byteLength).toBe(0);
+    expect((await keptPicture(7, "clay|empty|1"))?.size).toBe(0);
+  });
+
   it("posts a picture to keep, and only logs a failure", async () => {
     const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response("full", { status: 500 }));
     vi.stubGlobal("fetch", fetch);

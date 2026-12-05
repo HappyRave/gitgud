@@ -46,27 +46,21 @@ async function picture(repoId: number, path: string, signal?: AbortSignal): Prom
   const key = await clayKey(info);
   const kept = await keptPicture(repoId, key);
   if (kept) {
-    return URL.createObjectURL(kept);
+    // Kept empty: the prefab has no mesh to draw.
+    return kept.size ? URL.createObjectURL(kept) : null;
   }
   const drawn = queue.then(() => (signal?.aborted ? Promise.reject(signal.reason) : draw(repoId, path, info, signal)));
   queue = drawn.catch(() => {});
-  const result = await drawn;
-  if (!result) {
-    return null;
-  }
+  const { png, whole } = await drawn;
   // A picture with meshes not downloaded yet is drawn again once they are.
-  if (result.whole) {
-    void keepPicture(repoId, key, result.png);
+  if (whole) {
+    void keepPicture(repoId, key, png ?? new Blob());
   }
-  return URL.createObjectURL(result.png);
+  return png ? URL.createObjectURL(png) : null;
 }
 
-async function draw(
-  repoId: number,
-  path: string,
-  info: ModelInfo,
-  signal?: AbortSignal,
-): Promise<{ png: Blob; whole: boolean } | null> {
+/** The picture, null when there's no mesh to draw; `whole` when no mesh failed to load. */
+async function draw(repoId: number, path: string, info: ModelInfo, signal?: AbortSignal): Promise<{ png: Blob | null; whole: boolean }> {
   const prefab = info.scene!;
   const local = (p: string) => `${modelUrl(repoId, p, WORKTREE)}&fetch=0`;
   const model = await assemblePrefab(prefab, info.materials, {
@@ -110,9 +104,10 @@ async function draw(
   for (const box of boxes) {
     box.removeFromParent();
   }
+  const whole = model.missing.length === prefab.missing.length;
   try {
     if (!meshes) {
-      return null;
+      return { png: null, whole };
     }
     const scene = new Scene().add(model.root);
     model.root.updateMatrixWorld(true);
@@ -129,7 +124,7 @@ async function draw(
     if (!png) {
       throw new Error(`clay picture of ${path}: the canvas gave no image`);
     }
-    return { png, whole: model.missing.length === prefab.missing.length };
+    return { png, whole };
   } finally {
     for (const d of owned) {
       d.dispose();
