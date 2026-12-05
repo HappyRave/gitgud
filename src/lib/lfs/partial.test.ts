@@ -110,6 +110,14 @@ describe("partial LFS levels and scenes (R18)", () => {
     expect(chips.map((s) => s.path)).toEqual(["Main", "Old"]);
     expect(offers.map((s) => s.path)).toEqual(["Sam"]);
   });
+
+  it("offers nothing in a whole repo, nor a scene that brings nothing", () => {
+    const sam = { path: "Sam", build: false, on: false, edited: false, open: true, alone: share(1) };
+    const whole = sceneChips(plan({ partial: false, scenes: [sam] }));
+    expect(whole).toEqual({ chips: [], offers: [] });
+    const empty = sceneChips(plan({ scenes: [{ ...sam, alone: { bytes: 0, files: 0 } }] }));
+    expect(empty).toEqual({ chips: [], offers: [] });
+  });
 });
 
 describe("pack cards", () => {

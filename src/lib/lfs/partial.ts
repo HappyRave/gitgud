@@ -272,8 +272,12 @@ export function freeing(plan: LfsPlan): { name: string; bytes: number }[] {
     .sort((a, b) => b.bytes - a.bytes);
 }
 
-/** The scenes row: followed and switched-off scenes, then Unity's open ones on offer. */
+/**
+ * The scenes row: followed and switched-off scenes, then Unity's open ones on offer. Only a
+ * partial repo offers, and only a scene that would bring something; the rest aren't shown.
+ */
 export function sceneChips(plan: LfsPlan): { chips: SceneShare[]; offers: SceneShare[] } {
-  const offered = (s: SceneShare) => s.open && !s.on && !s.build && !plan.state.scenes.includes(s.path);
-  return { chips: plan.scenes.filter((s) => !offered(s)), offers: plan.scenes.filter(offered) };
+  const open = (s: SceneShare) => s.open && !s.on && !s.build && !plan.state.scenes.includes(s.path);
+  const offered = (s: SceneShare) => open(s) && plan.partial && s.alone.files > 0;
+  return { chips: plan.scenes.filter((s) => !open(s)), offers: plan.scenes.filter(offered) };
 }
