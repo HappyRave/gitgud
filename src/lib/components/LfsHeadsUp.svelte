@@ -52,7 +52,8 @@
     position: absolute;
     right: calc(var(--insp-w) + 19px);
     bottom: 12px;
-    z-index: 30;
+    /* Under dialogs (20). */
+    z-index: 19;
     width: min(440px, calc(100% - var(--insp-w) - 40px));
     display: grid;
     gap: 6px;

@@ -186,7 +186,7 @@ fn reopening_a_repo_keeps_its_caches_until_its_config_changes() {
     let session = Session::default();
     let first = session.open(repo.path()).unwrap().id;
     session
-        .model_info(first, "Assets/boat.prefab", &Version::Head)
+        .model_info(first, "Assets/boat.prefab", &Version::Head, true)
         .unwrap();
 
     let again = session.open(repo.path()).unwrap().id;

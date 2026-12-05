@@ -308,6 +308,25 @@ impl Repo {
         path: &str,
         version: &Version,
     ) -> Result<ModelInfo, Error> {
+        self.model_info_kept(git, path, version, true)
+    }
+
+    /// As [`Repo::model_info`], downloading nothing. A kept result is used, but one
+    /// read here isn't kept: files not downloaded may be missing from it.
+    ///
+    /// # Errors
+    /// As [`Repo::model_info`].
+    pub fn model_info_unfetched(&self, path: &str, version: &Version) -> Result<ModelInfo, Error> {
+        self.model_info_kept(None, path, version, false)
+    }
+
+    fn model_info_kept(
+        &self,
+        git: Option<&GitCli>,
+        path: &str,
+        version: &Version,
+        keep: bool,
+    ) -> Result<ModelInfo, Error> {
         let kind =
             model_kind(path).ok_or_else(|| Error::Refused(format!("{path} is not a 3D model")))?;
         let origin = tree::origin(self, version)?;
@@ -329,6 +348,9 @@ impl Repo {
             Some(hit) => hit,
             None => {
                 let info = self.read_model_info(git, path, version, kind)?;
+                if !keep {
+                    return Ok(info);
+                }
                 // Gitignored files read from disk aren't fixed by the commit.
                 if let Some((d, tree)) = &disk
                     && info.from_disk == 0

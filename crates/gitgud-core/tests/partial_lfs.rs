@@ -117,6 +117,62 @@ fn part(plan: &LfsPlan, path: &str) -> Part {
     plan.files.iter().find(|f| f.path == path).unwrap().part
 }
 
+fn lfs_objects(repo: &TestRepo) -> usize {
+    fn count(dir: &Path) -> usize {
+        std::fs::read_dir(dir).map_or(0, |entries| {
+            entries
+                .flatten()
+                .map(|e| {
+                    if e.path().is_dir() {
+                        count(&e.path())
+                    } else {
+                        1
+                    }
+                })
+                .sum()
+        })
+    }
+    count(&repo.path().join(".git/lfs/objects"))
+}
+
+#[test]
+fn model_reads_without_fetch_download_nothing() {
+    use gitgud_core::image::Version;
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    let fbx = "Assets/Pack/Crate.fbx";
+    let prefab = "Assets/Ship.prefab";
+
+    let refused = session.model_bytes(id, fbx, &Version::Worktree, false);
+    assert!(
+        matches!(&refused, Err(Error::Refused(m)) if m.contains("isn't downloaded")),
+        "{refused:?}"
+    );
+    assert!(
+        session
+            .model_info(id, prefab, &Version::Worktree, false)
+            .is_err()
+    );
+    assert!(
+        session
+            .inline_meshes(id, prefab, &Version::Worktree, &["1"], false)
+            .is_err()
+    );
+    assert!(
+        session
+            .terrain_glb(id, prefab, &Version::Worktree, 64, false)
+            .is_err()
+    );
+    assert_eq!(lfs_objects(&clone), 0, "nothing downloaded");
+
+    session
+        .model_bytes(id, fbx, &Version::Worktree, true)
+        .unwrap();
+    session
+        .model_info(id, prefab, &Version::Worktree, true)
+        .unwrap();
+    assert_eq!(lfs_objects(&clone), 2, "with fetch, both came down");
+}
+
 fn made_partial() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
     let (origin, bare, clone, session, id) = partial_clone();
     session

@@ -1738,8 +1738,9 @@ async fn model_info(
     id: u32,
     path: String,
     version: gitgud_core::image::Version,
+    fetch: Option<bool>,
 ) -> Result<gitgud_core::model::ModelInfo, Error> {
-    session.model_info(id, &path, &version)
+    session.model_info(id, &path, &version, fetch.unwrap_or(true))
 }
 
 #[tauri::command]
@@ -2749,6 +2750,13 @@ mod tests {
             assert_eq!(info["materials"][0]["baseMap"], Value::Null);
             assert!(info["key"].is_string());
         }
+        let unfetched = ipc
+            .call(
+                "model_info",
+                json!({ "id": id, "path": "Assets/boat.fbx", "version": "worktree", "fetch": false }),
+            )
+            .unwrap();
+        assert_eq!(unfetched["remaps"]["HullMat"], 0);
         let asset = ipc
             .call(
                 "unity_asset_info",
@@ -4669,7 +4677,12 @@ mod tests {
         let check = ipc.call("lfs_follow_check", json!({ "id": id })).unwrap();
         assert_eq!(
             check,
-            json!({ "partial": true, "toDownload": { "bytes": 0, "files": 0 }, "offers": [] })
+            json!({
+                "partial": true,
+                "toDownload": { "bytes": 0, "files": 0 },
+                "offers": [],
+                "askAbove": gitgud_core::partial_lfs::ask_above()
+            })
         );
 
         let state = json!({ "buildScenes": true, "kept": ["Assets/Pack"] });

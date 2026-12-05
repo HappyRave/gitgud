@@ -255,6 +255,8 @@ pub struct FollowCheck {
     pub to_download: Share,
     /// Scenes open in Unity that aren't followed, with what following them brings (R17-B4).
     pub offers: Vec<SceneShare>,
+    /// Automatic downloads above this many bytes ask first ([`ask_above`]).
+    pub ask_above: u64,
 }
 
 impl FollowCheck {
@@ -269,6 +271,7 @@ impl FollowCheck {
                 .filter(|s| s.open && !s.on)
                 .cloned()
                 .collect(),
+            ask_above: ask_above(),
         }
     }
 }
@@ -290,6 +293,20 @@ struct LsFiles {
 const STATE_FILE: &str = "gitgud/lfs-partial.json";
 /// Automatic downloads above this ask first (R17-B6).
 pub const ASK_ABOVE: u64 = 500 << 20;
+
+/// [`ASK_ABOVE`], or in debug builds `GITGUD_LFS_ASK_ABOVE` (bytes), so e2e tests can
+/// reach the limit with small files.
+#[must_use]
+pub fn ask_above() -> u64 {
+    #[cfg(debug_assertions)]
+    if let Some(bytes) = std::env::var("GITGUD_LFS_ASK_ABOVE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return bytes;
+    }
+    ASK_ABOVE
+}
 /// Unity YAML and JSON assets whose GUID references are followed.
 const REFERENCING: &[&str] = &[
     "unity",

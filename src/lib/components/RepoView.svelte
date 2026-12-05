@@ -22,7 +22,6 @@
     lfsLock,
     lfsPartialPlan,
     lfsPartialUpdate,
-    LFS_ASK_ABOVE,
     lfsLocks,
     lfsUnlock,
     merge,
@@ -621,9 +620,9 @@
     return follow.check(
       id,
       () => session.opened?.root ?? null,
-      () => {
+      (limit) => {
         if (!session.fetching && !conflicted) {
-          followLfs(null, LFS_ASK_ABOVE);
+          followLfs(null, limit);
         }
       },
     );

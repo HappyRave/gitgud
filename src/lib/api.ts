@@ -1119,10 +1119,9 @@ export interface FollowCheck {
   toDownload: Share;
   /** Unfollowed scenes open in Unity, with what following them brings. */
   offers: SceneShare[];
+  /** Automatic downloads above this many bytes ask first (R17-B6: 500 MiB). */
+  askAbove: number;
 }
-
-/** Automatic downloads above this ask first (R17-B6). */
-export const LFS_ASK_ABOVE = 500 * 2 ** 20;
 
 /** The terminal "Open terminal here" starts. */
 export type Terminal = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
@@ -1553,7 +1552,7 @@ export interface Commands {
   write_commit_graph: { args: { id: number }; result: null };
   worktree_unity_diff: { args: { id: number; path: string; side: Side }; result: UnityYamlDiff };
   commit_unity_diff: { args: { id: number; commit: string; path: string }; result: UnityYamlDiff };
-  model_info: { args: { id: number; path: string; version: FileVersion }; result: ModelInfo };
+  model_info: { args: { id: number; path: string; version: FileVersion; fetch?: boolean }; result: ModelInfo };
   unity_asset_info: { args: { id: number; path: string; version: FileVersion }; result: UnityAssetInfo };
   open_version: { args: { id: number; path: string; version: FileVersion; label: string }; result: string };
   clip_curves: { args: { id: number; path: string; before?: FileVersion | null; after: FileVersion }; result: ClipCurves };
@@ -1965,7 +1964,9 @@ export const writeCommitGraph = (id: number) => call("write_commit_graph", { id 
 export const worktreeUnityDiff = (id: number, path: string, side: Side) => call("worktree_unity_diff", { id, path, side });
 export const commitUnityDiff = (id: number, commit: string, path: string) =>
   call("commit_unity_diff", { id, commit, path });
-export const modelInfo = (id: number, path: string, version: FileVersion) => call("model_info", { id, path, version });
+/** With `fetch` false, LFS objects aren't downloaded: files not here are left out. */
+export const modelInfo = (id: number, path: string, version: FileVersion, fetch?: boolean) =>
+  call("model_info", { id, path, version, ...(fetch === undefined ? {} : { fetch }) });
 export const unityAssetInfo = (id: number, path: string, version: FileVersion) => call("unity_asset_info", { id, path, version });
 /** Writes `path` at `version` to a temp copy, opens it in its default app, and returns where. */
 export const openVersion = (id: number, path: string, version: FileVersion, label: string) =>

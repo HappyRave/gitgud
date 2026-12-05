@@ -224,7 +224,7 @@ replaying at most 255 rows (spike 4.3).
 - **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs, debounced 150 ms (max 1 s in a storm), and the app emits
   `repo-changed` with the repo id (spike 4.4). `scene_watch::UnityScenesWatcher` watches a Unity
-  project's `Library/` (top level, when it exists at open) for `LastSceneManagerSetup.txt` alone and
+  project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
   emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.
 - **Images** (`image.rs`, `src-tauri/src/images.rs`): the webview loads image versions from the
   custom protocol `gitgud` (`http://gitgud.localhost/image?repo=&path=&at=` on WebView2; `at` is
@@ -428,19 +428,23 @@ replaying at most 255 rows (spike 4.3).
   alone need (`SceneShare.alone`); edited or unpushed scenes / prefabs become roots and edited LFS
   files Kept, both `adopt`ed into the state. `update(state?, limit)` only adds: saves the state,
   sets the include list, runs `git lfs pull`, and above `limit` waits (`Followed.waiting`); only
-  `apply` (Free) makes pointers. A pull follows with `ASK_ABOVE` (500 MiB) and returns
+  `apply` (Free) makes pointers. A pull follows with `ask_above()` (`ASK_ABOVE`, 500 MiB; debug builds
+  take `GITGUD_LFS_ASK_ABOVE` bytes for e2e, and `FollowCheck.askAbove` hands it to the frontend) and returns
   `PullResult.lfs`; any other HEAD move, an edit, or a scene Unity opened (`Library/LastSceneManagerSetup.txt`,
   unfollowed ones become `offers`) is caught by `Session::lfs_follow_check`, cached by `follow_key`
   (HEAD, the state file's and Unity's mtimes, edited paths), which the tab (`$lib/lfs/follow.svelte.ts`)
-  calls after each settled status read and on the 2-min tick: under the limit it downloads at
+  calls after each settled status read, on `unity-scenes` and on the 2-min tick: under the limit it downloads at
   once on the strip, above it or for an offer it shows `LfsHeadsUp` (and a notification when the
   window isn't focused), each amount / scene once. The dialog is R18's D2 pack shelf: donut and
   legend, scene chips with switches and Unity's offers, filter pills and search (a pack, prop or
   file), a card per pack (three clay pictures, gauge in the five colours, why line, Lean / Auto / All;
   raising downloads at once through `update`), an opened card's tree, and the gathered "Free…" footer.
   Clay pictures (`$lib/lfs/clay.ts`, `ClayPicture.svelte`) assemble a prefab without textures on one
-  shared renderer, one at a time once the card is in view, kept for the session; only prefabs whose
-  meshes are on disk, since `/model` auto-fetches small LFS files. `?mock` has a file-level
+  shared renderer, one at a time once the card is in view, kept for the session and, when no mesh was
+  missing, in the disk cache (`$lib/lfs/clayCache.ts`: `/geometry` under `clay|<sha256 of the scene and
+  its model files' keys>|CLAY_VERSION`). They download nothing: `model_info`'s `fetch: false`
+  (`Repo::model_info_unfetched`, never kept) and `/model`'s `fetch=0`; meshes not here are left out
+  of the picture. `?mock` has a file-level
   mission-z-2 (`mockLfsPlan`; no 3D, so the pictures stay placeholders there).
   `clone_repo(.., skip_lfs)` clones pointers first (`GIT_LFS_SKIP_SMUDGE`), then applies the build's
   scenes. Real projects: `GITGUD_LFS_CORPUS=<repo>` runs the ignored `plans_a_real_project`.

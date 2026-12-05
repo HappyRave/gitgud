@@ -455,7 +455,7 @@ impl Session {
     }
 
     /// Calls `on_scenes` when Unity opens a scene in the repo's project. Does
-    /// nothing for a repo without a Unity project or its `Library/` yet.
+    /// nothing for a repo without a Unity project.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], or [`Error::Read`] when the watch can't be set up.
@@ -1220,7 +1220,7 @@ impl Session {
                         git,
                         &open.repo,
                         None,
-                        Some(partial_lfs::ASK_ABOVE),
+                        Some(partial_lfs::ask_above()),
                         &mut on_progress,
                         cancel,
                     )
@@ -2065,7 +2065,7 @@ impl Session {
     }
 
     /// The TerrainData asset `path` at `version` as GLB ([`Repo::terrain_glb`]), its LFS
-    /// object fetched first when it is small enough.
+    /// object fetched first when it is small enough and `fetch` allows.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], or as [`Repo::terrain_glb`].
@@ -2075,9 +2075,12 @@ impl Session {
         path: &str,
         version: &crate::image::Version,
         max: u32,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
-        self.fetch_pointed(id, &repo, path, &repo.file_at(path, version)?)?;
+        if fetch {
+            self.fetch_pointed(id, &repo, path, &repo.file_at(path, version)?)?;
+        }
         repo.terrain_glb(path, version, max)
     }
 
@@ -2487,7 +2490,10 @@ impl Session {
     pub fn lfs_follow_check(&self, id: u32) -> Result<FollowCheck, Error> {
         let repo = self.get(id)?.repo;
         let Some(mut state) = partial_lfs::load_state(&repo)? else {
-            return Ok(FollowCheck::default());
+            return Ok(FollowCheck {
+                ask_above: partial_lfs::ask_above(),
+                ..FollowCheck::default()
+            });
         };
         let git = self.git()?;
         let key = partial_lfs::follow_key(&git, &repo)?;
@@ -2591,7 +2597,8 @@ impl Session {
         crate::image::decode_image(path, self.resolve_stored(id, &repo, path, stored)?)
     }
 
-    /// Model `path` at `version`, LFS objects up to the auto-fetch limit fetched first.
+    /// Model `path` at `version`, LFS objects up to the auto-fetch limit fetched first
+    /// when `fetch` allows (else one not downloaded is refused).
     ///
     /// # Errors
     /// As [`Repo::model_bytes`].
@@ -2600,13 +2607,19 @@ impl Session {
         id: u32,
         path: &str,
         version: &crate::image::Version,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
         if crate::model::model_kind(path).is_none() {
             return Err(Error::Refused(format!("{path} is not a 3D model")));
         }
         let repo = self.get(id)?.repo.clone();
         let stored = repo.file_at(path, version)?;
-        crate::model::served_model(path, self.resolve_stored(id, &repo, path, stored)?)
+        let bytes = if fetch {
+            self.resolve_stored(id, &repo, path, stored)?
+        } else {
+            repo.lfs_resolve_with_fetch(None, path, stored, 0)?
+        };
+        crate::model::served_model(path, bytes)
     }
 
     /// `path` at `version` as stored, LFS objects up to the auto-fetch limit fetched first.
@@ -2691,7 +2704,7 @@ impl Session {
         self.file_bytes(id, &path, version)
     }
 
-    /// See [`Repo::model_info`].
+    /// See [`Repo::model_info`]; without `fetch`, [`Repo::model_info_unfetched`].
     ///
     /// # Errors
     /// As [`Repo::model_info`].
@@ -2700,8 +2713,12 @@ impl Session {
         id: u32,
         path: &str,
         version: &crate::image::Version,
+        fetch: bool,
     ) -> Result<crate::model::ModelInfo, Error> {
         let repo = self.get(id)?.repo.clone();
+        if !fetch {
+            return repo.model_info_unfetched(path, version);
+        }
         let git = self.git().ok();
         repo.model_info(git.as_deref(), path, version)
     }
@@ -2758,7 +2775,7 @@ impl Session {
             .map_err(|e| Error::Refused(format!("{path}: {e}")))
     }
 
-    /// See [`Repo::inline_mesh`].
+    /// See [`Repo::inline_mesh`]; LFS objects are fetched only with `fetch`.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], or as [`Repo::inline_mesh`].
@@ -2768,12 +2785,14 @@ impl Session {
         path: &str,
         version: &crate::image::Version,
         mesh: &str,
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.inline_mesh(self.git().ok().as_deref(), path, version, mesh)
+        let git = self.git().ok().filter(|_| fetch);
+        repo.inline_mesh(git.as_deref(), path, version, mesh)
     }
 
-    /// See [`Repo::inline_meshes`].
+    /// See [`Repo::inline_meshes`]; LFS objects are fetched only with `fetch`.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], or as [`Repo::inline_meshes`].
@@ -2783,9 +2802,11 @@ impl Session {
         path: &str,
         version: &crate::image::Version,
         meshes: &[&str],
+        fetch: bool,
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.inline_meshes(self.git().ok().as_deref(), path, version, meshes)
+        let git = self.git().ok().filter(|_| fetch);
+        repo.inline_meshes(git.as_deref(), path, version, meshes)
     }
 
     /// See [`Repo::clip_curves`].

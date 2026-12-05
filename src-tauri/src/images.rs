@@ -184,19 +184,21 @@ fn read(
     };
     let max = param("max").and_then(|m| m.parse::<u32>().ok());
     let bc = param("gpu").as_deref() == Some("bc");
+    // `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
+    let fetch = param("fetch").as_deref() != Some("0");
     match url.path() {
         "/model" if param("meshes").is_some() => {
             let ids = param("meshes").unwrap_or_default();
             let ids: Vec<&str> = ids.split(',').filter(|s| !s.is_empty()).collect();
             let bytes = timed(&mut steps.read, || {
-                session.inline_meshes(repo, &path, &version, &ids)
+                session.inline_meshes(repo, &path, &version, &ids, fetch)
             })
             .map_err(fail)?;
             Ok((bytes, "application/octet-stream"))
         }
         "/model" if param("terrain").is_some() => {
             let bytes = timed(&mut steps.read, || {
-                session.terrain_glb(repo, &path, &version, max.unwrap_or(0))
+                session.terrain_glb(repo, &path, &version, max.unwrap_or(0), fetch)
             })
             .map_err(fail)?;
             Ok((bytes, "model/gltf-binary"))
@@ -204,7 +206,7 @@ fn read(
         "/model" if param("mesh").is_some() => {
             let mesh = param("mesh").unwrap_or_default();
             let bytes = timed(&mut steps.read, || {
-                session.inline_mesh(repo, &path, &version, &mesh)
+                session.inline_mesh(repo, &path, &version, &mesh, fetch)
             })
             .map_err(fail)?;
             Ok((bytes, "model/gltf-binary"))
@@ -212,7 +214,7 @@ fn read(
         "/model" => {
             let kind = model_kind(&path).ok_or_else(|| bad("not a 3D model"))?;
             let bytes = timed(&mut steps.read, || {
-                session.model_bytes(repo, &path, &version)
+                session.model_bytes(repo, &path, &version, fetch)
             })
             .map_err(fail)?;
             Ok((bytes, model_mime(kind)))
@@ -355,6 +357,30 @@ mod tests {
     }
 
     #[test]
+    fn a_model_asked_with_fetch_0_is_refused_when_its_lfs_object_isnt_here() {
+        let repo = TestRepo::init();
+        repo.write(
+            "Art/crate.fbx",
+            &format!(
+                "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 10\n",
+                "a".repeat(64)
+            ),
+        )
+        .commit_all("one");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+
+        let r = respond(
+            &session,
+            &format!(
+                "http://gitgud.localhost/model?repo={id}&path=Art%2Fcrate.fbx&at=head&fetch=0"
+            ),
+        );
+        assert_ne!(r.status(), StatusCode::OK);
+        assert!(String::from_utf8_lossy(r.body()).contains("isn't downloaded"));
+    }
+
+    #[test]
     fn serves_models_and_the_textures_they_refer_to() {
         let repo = TestRepo::init();
         repo.write("Art/boat.gltf", "{\"asset\":{}}")
@@ -378,6 +404,13 @@ mod tests {
             &format!("http://gitgud.localhost/model?repo={id}&path=Art%2Fboat.gltf&at=worktree"),
         );
         assert_eq!(r.body(), b"{\"asset\":{\"v\":2}}");
+        let r = respond(
+            &session,
+            &format!(
+                "http://gitgud.localhost/model?repo={id}&path=Art%2Fboat.gltf&at=head&fetch=0"
+            ),
+        );
+        assert_eq!(r.body(), b"{\"asset\":{}}");
 
         let r = respond(
             &session,

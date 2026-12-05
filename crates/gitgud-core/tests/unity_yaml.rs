@@ -497,7 +497,7 @@ fn a_drafted_merge_is_read_in_3d_and_redrafting_replaces_it() {
     let draft = gitgud_core::image::Version::Draft;
     let height = || {
         session
-            .model_info(id, path, &draft)
+            .model_info(id, path, &draft, true)
             .unwrap()
             .scene
             .unwrap()

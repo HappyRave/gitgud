@@ -1,0 +1,53 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ModelInfo, ModelScene } from "$lib/api";
+import { CLAY_VERSION, clayKey, keepPicture, keptPicture } from "./clayCache";
+
+const SCENE = { nodes: [], missing: [], clips: [] } as unknown as ModelScene;
+
+function info(over: Partial<ModelInfo> = {}): ModelInfo {
+  return { kind: "prefab", key: "abc", materials: [], remaps: {}, scale: 1, scene: SCENE, fromDisk: 0, ...over } as ModelInfo;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("clayKey", () => {
+  it("is the same for the same prefab, versioned, and changes with its scene or its model files", async () => {
+    const key = await clayKey(info({ models: { "A.fbx": info({ key: "1" }), "B.fbx": info({ key: "2" }) } }));
+
+    expect(key).toMatch(new RegExp(`^clay\\|[0-9a-f]{64}\\|${CLAY_VERSION}$`));
+    expect(await clayKey(info({ models: { "B.fbx": info({ key: "2" }), "A.fbx": info({ key: "1" }) } }))).toBe(key);
+    expect(await clayKey(info({ models: { "A.fbx": info({ key: "1" }), "B.fbx": info({ key: "3" }) } }))).not.toBe(key);
+    expect(await clayKey(info({ scene: { ...SCENE, missing: ["gone"] } }))).not.toBe(await clayKey(info()));
+    expect(await clayKey(info({ key: "def" }))).not.toBe(await clayKey(info()));
+  });
+});
+
+describe("kept pictures", () => {
+  it("reads a kept picture as a PNG, and none on 404", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("hit") ? new Response(new Uint8Array([1, 2, 3])) : new Response("no", { status: 404 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const png = await keptPicture(7, "clay|hit|1");
+    expect(png?.type).toBe("image/png");
+    expect(png?.size).toBe(3);
+    expect(String(fetch.mock.calls[0][0])).toContain("geometry");
+    expect(String(fetch.mock.calls[0][0])).toContain("repo=7");
+    expect(await keptPicture(7, "clay|miss|1")).toBeNull();
+  });
+
+  it("posts a picture to keep, and only logs a failure", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response("full", { status: 500 }));
+    vi.stubGlobal("fetch", fetch);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await keepPicture(7, "clay|x|1", new Blob(["png"]));
+
+    expect(fetch.mock.calls[0][1]?.method).toBe("POST");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("can't keep clay picture"));
+  });
+});

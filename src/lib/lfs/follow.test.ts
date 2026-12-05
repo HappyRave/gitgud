@@ -1,17 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { LFS_ASK_ABOVE, type FollowCheck, type SceneShare } from "$lib/api";
+import type { FollowCheck, SceneShare } from "$lib/api";
 import { followStep, followedNotice } from "./follow.svelte";
 
 const share = (bytes: number, files = 1) => ({ bytes, files });
 const scene = (path: string, bytes = 10): SceneShare => ({ path, build: false, on: false, edited: false, open: true, alone: share(bytes) });
-const check = (over: Partial<FollowCheck> = {}): FollowCheck => ({ partial: true, toDownload: share(0, 0), offers: [], ...over });
+const ASK_ABOVE = 500 * 2 ** 20;
+const check = (over: Partial<FollowCheck> = {}): FollowCheck => ({
+  partial: true,
+  toDownload: share(0, 0),
+  offers: [],
+  askAbove: ASK_ABOVE,
+  ...over,
+});
 
 describe("following a partial repo's scenes (R17)", () => {
   it("downloads under the limit, asks above it, each amount once", () => {
     const told = new Set<string>();
     expect(followStep(check({ toDownload: share(100) }), told).download).toBe("auto");
     expect(followStep(check({ toDownload: share(100) }), told).download).toBe(null);
-    expect(followStep(check({ toDownload: share(LFS_ASK_ABOVE + 1, 9) }), told).download).toBe("ask");
+    expect(followStep(check({ toDownload: share(ASK_ABOVE + 1, 9) }), told).download).toBe("ask");
+    expect(followStep(check({ toDownload: share(2000, 2), askAbove: 1000 }), told).download).toBe("ask");
     expect(followStep(check({ partial: false, toDownload: share(5) }), new Set()).download).toBe(null);
   });
 

@@ -141,7 +141,7 @@ function app(extra: Handlers & StateParts = {}) {
       locksUnsupportedReason: null,
     }),
     lfs_locks: () => [],
-    lfs_follow_check: () => ({ partial: false, toDownload: { bytes: 0, files: 0 }, offers: [] }),
+    lfs_follow_check: () => ({ partial: false, toDownload: { bytes: 0, files: 0 }, offers: [], askAbove: 500 * 2 ** 20 }),
     lfs_lock: () => null,
     lfs_unlock: () => null,
     lfs_locks_in_push: () => [],
@@ -1160,7 +1160,7 @@ describe("start page: working-copy diffs and hunks", () => {
       launch_path: () => "C:/work/repo",
       lfs_follow_check: ({ id }) => {
         checks.push(id);
-        return { partial: false, toDownload: { bytes: 0, files: 0 }, offers: [] };
+        return { partial: false, toDownload: { bytes: 0, files: 0 }, offers: [], askAbove: 500 * 2 ** 20 };
       },
     });
     render(Page);

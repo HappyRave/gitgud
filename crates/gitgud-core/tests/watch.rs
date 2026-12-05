@@ -107,15 +107,27 @@ fn other_library_files_do_not_fire_the_scenes_callback() {
 }
 
 #[test]
-fn no_scenes_watch_without_a_unity_library() {
+fn a_library_created_later_is_watched_from_then_on() {
     let repo = TestRepo::init();
     repo.write("ProjectSettings/ProjectVersion.txt", "6000.0")
         .commit_all("init");
-    assert!(watch_scenes(&repo).0.is_none(), "no Library/ yet");
+    let (w, rx) = watch_scenes(&repo);
+    assert!(w.is_some());
 
+    std::fs::create_dir(repo.path().join("Library")).unwrap();
+    // Unity fills Library/ for a while before it opens a scene.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(stays_quiet(&rx), "a new Library/ is not a scene open");
+    repo.write("Library/LastSceneManagerSetup.txt", "x");
+
+    assert!(fires(&rx));
+}
+
+#[test]
+fn no_scenes_watch_outside_a_unity_project() {
     let plain = TestRepo::init();
     plain.write("Library/LastSceneManagerSetup.txt", "x");
-    assert!(watch_scenes(&plain).0.is_none(), "not a Unity project");
+    assert!(watch_scenes(&plain).0.is_none());
 }
 
 #[test]

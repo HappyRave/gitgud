@@ -78,9 +78,9 @@ R17 and R18 (both 2026-12-05) made this something you can live with day to day.
 
 ### 1 · See a scene opened in Unity right away (done 2026-12-05)
 
-Landed as `scene_watch::UnityScenesWatcher` + the `unity-scenes` event, as planned below; the
-`Library/`-created watch for fresh clones was not added (open question). Not yet seen in the real
-app with Unity.
+Landed as `scene_watch::UnityScenesWatcher` + the `unity-scenes` event, as planned below. A
+`Library/` created later is watched too (Max, 2026-12-05: "Yes, watch for it"). Not yet seen in the
+real app with Unity.
 
 Before: an open scene was only noticed by the 2-min check. Unity rewrites only
 `Library/LastSceneManagerSetup.txt`, and the watcher ignores `Library/`.
@@ -101,7 +101,10 @@ Before: an open scene was only noticed by the 2-min check. Unity rewrites only
     `Library/` file fires nothing;
   - vitest: the event leads to `lfs_follow_check`.
 
-### 2 · Clay pictures must never download (planned; Claude's pick A, not yet confirmed by Max)
+### 2 · Clay pictures must never download (done 2026-12-05; Max picked A)
+
+Landed as planned below. Meshes that couldn't load are removed from the picture (they'd draw as
+wire boxes). `Repo::model_info_unfetched` uses kept results but never keeps its own.
 
 Model reads go through `Repo::lfs_resolve_with_fetch(git, …, AUTO_FETCH_MAX_BYTES)`, which
 downloads LFS objects under 25 MiB. A clay picture of a prefab whose mesh is in a Lean pack (or one
@@ -134,7 +137,7 @@ The dialog already skips Lean packs and prefabs still in the cloud
 whose GUID reach is all on disk. That gives better picture choice, but it's a choice, not a
 guarantee, and it costs one walk per prefab. It could come later on top of A.
 
-### 3 · A real trial on a partial repo (Max's call; it changes his working copy)
+### 3 · A real trial on a partial repo (Max drives it in daily work, 2026-12-05)
 
 Make mission-z-2 partial ("Keep only what I use · free 12 GB", Unity closed). Then pull, check out a
 branch, edit a scene in Unity, open an unfollowed scene, and raise a pack to All. Watch:
@@ -147,7 +150,10 @@ branch, edit a scene in Unity, open an unfollowed scene, and raise a pack to All
 
 Ask Max before doing any of it.
 
-### 4 · A real-app test for follow
+### 4 · A real-app test for follow (done 2026-12-05: `e2e/lfs-follow.test.ts`)
+
+The limit comes from the backend (`FollowCheck.askAbove`); debug builds read
+`GITGUD_LFS_ASK_ABOVE` (Max picked the test-only override).
 
 Add an `e2e/` spec on a `TestRepo` with LFS (the core fixture in `tests/partial_lfs.rs` shows how).
 Make the repo partial, push a commit with a new scene reference from a second clone, then pull: the
@@ -161,7 +167,10 @@ shows. `GITGUD_OPEN` opens the repo; files run one at a time.
 but the scripted wheel scroll likely missed the shelf, so the count didn't change. Scroll the
 `.shelf` element itself and confirm more pictures arrive.
 
-### 6 · Keep the pictures between sessions
+### 6 · Keep the pictures between sessions (done 2026-12-05; Max: "Yes, cache to disk")
+
+`$lib/lfs/clayCache.ts`: stored through `/geometry` under a SHA-256 of the assembled scene and its
+model files' keys; a picture with meshes missing isn't stored, so it's drawn again once they're here.
 
 R18 question 5 said "cached". Today the pictures live in memory for the session (`pictures` map in
 `clay.ts`), so a restart draws them again.
@@ -178,9 +187,8 @@ R18 question 5 said "cached". Today the pictures live in memory for the session 
 - **Checkout / merge / rebase** don't follow inside the operation. The tab's follow check catches the
   HEAD move right after, which meets B1 (recorded in `decisions.md`). Pull follows inside its own
   run.
-- **Overlap heads-up over dialogs.** `OverlapHeadsUp` has z-index 30 and dialogs have 20, so it
-  covers the LFS dialog (and others). This predates R17 and isn't partial-LFS work: mention it, don't
-  fix it unasked. `LfsHeadsUp` uses the same z-index, but RepoView never shows the two together.
+- **Overlap heads-up over dialogs.** Fixed 2026-12-05: both heads-ups sit at z-index 19, under
+  dialogs (20).
 - **The clone dialog's partial clone** (`clone_repo(.., skip_lfs)`) applies the build's scenes. It
   hasn't been re-run since the R17 / R18 state fields (`off`, `lean`, `seen`) and shapes were added.
   It should be fine (serde defaults), but nobody has checked.

@@ -1249,10 +1249,10 @@ export function installMock(scenario: string) {
     },
     lfs_follow_check: () => {
       if (!mockLfsState) {
-        return { partial: false, toDownload: share(0), offers: [] };
+        return { partial: false, toDownload: share(0), offers: [], askAbove: MOCK_ASK_ABOVE };
       }
       const plan = mockLfsPlan(mockLfsState);
-      return { partial: true, toDownload: plan.toDownload, offers: plan.scenes.filter((s) => s.open && !s.on) };
+      return { partial: true, toDownload: plan.toDownload, offers: plan.scenes.filter((s) => s.open && !s.on), askAbove: MOCK_ASK_ABOVE };
     },
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
@@ -1296,6 +1296,8 @@ export function installMock(scenario: string) {
 const GIB = 1024 ** 3;
 const MOCK_LFS_BUILD: PartialState = { buildScenes: true, scenes: [], kept: [], off: [], lean: [], seen: [] };
 let mockLfsState: PartialState | null = null;
+/** The backend's R17-B6 limit. */
+const MOCK_ASK_ABOVE = 500 * 2 ** 20;
 const MZ = "Assets/SCENES/Mission Z II";
 const MOCK_SCENES = {
   network: `${MZ} 0 - Network.unity`,

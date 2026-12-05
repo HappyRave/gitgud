@@ -1,4 +1,4 @@
-import { LFS_ASK_ABOVE, lfsFollowCheck, notify, type Followed, type FollowCheck, type SceneShare, type Share } from "$lib/api";
+import { lfsFollowCheck, notify, type Followed, type FollowCheck, type SceneShare, type Share } from "$lib/api";
 import { formatBytes, repoName } from "$lib/text";
 import { stem } from "./partial";
 
@@ -17,7 +17,7 @@ export function followStep(check: FollowCheck, told: Set<string>): FollowStep {
   let download: FollowStep["download"] = null;
   if (check.partial && check.toDownload.files > 0 && !told.has(downloadKey(check.toDownload))) {
     told.add(downloadKey(check.toDownload));
-    download = check.toDownload.bytes <= LFS_ASK_ABOVE ? "auto" : "ask";
+    download = check.toDownload.bytes <= check.askAbove ? "auto" : "ask";
   }
   const offers = check.offers.filter((o) => !told.has(offerKey(o)) && o.alone.files > 0);
   for (const o of offers) {
@@ -55,8 +55,8 @@ export class LfsFollow {
   #told = new Set<string>();
   #repo: number | null = null;
 
-  /** Checks repo `id`; `download` runs an automatic download under the limit. Returns the cancel. */
-  check(id: number, root: () => string | null, download: () => void): () => void {
+  /** Checks repo `id`; `download` runs an automatic download under the limit it's given. Returns the cancel. */
+  check(id: number, root: () => string | null, download: (limit: number) => void): () => void {
     if (this.#repo !== id) {
       this.#repo = id;
       this.#told = new Set();
@@ -94,7 +94,7 @@ export class LfsFollow {
     this.offers = this.offers.slice(1);
   }
 
-  #take(check: FollowCheck, root: string | null, download: () => void) {
+  #take(check: FollowCheck, root: string | null, download: (limit: number) => void) {
     if (!check.partial) {
       this.waiting = null;
       this.offers = [];
@@ -105,7 +105,7 @@ export class LfsFollow {
       this.waiting = null;
     }
     if (step.download === "auto") {
-      download();
+      download(check.askAbove);
     } else if (step.download === "ask") {
       this.waiting = check.toDownload;
       this.#notify(root, `Your scenes now use ${formatBytes(check.toDownload.bytes)} that isn't downloaded`);
