@@ -1453,7 +1453,6 @@ export interface Commands {
   checkout: { args: { id: number; branch: string }; result: Opened };
   restore_to: { args: { id: number; entry: number }; result: Reverted };
   restore_files: { args: { id: number; entry: number }; result: Opened };
-  cancel_fetch: { args: { id: number }; result: boolean };
   cancel_task: { args: { id: number }; result: boolean };
   pull: { args: { id: number; strategy: PullStrategy; remember?: boolean }; result: PullResult };
   push_info: { args: { id: number; remote?: string | null }; result: PushInfo };
@@ -1719,7 +1718,6 @@ export const branches = (id: number) => call("branches", { id });
 export const checkout = (id: number, branch: string) => call("checkout", { id, branch });
 export const restoreTo = (id: number, entry: number) => call("restore_to", { id, entry });
 export const restoreFiles = (id: number, entry: number) => call("restore_files", { id, entry });
-export const cancelFetch = (id: number) => call("cancel_fetch", { id });
 export const cancelTask = (id: number) => call("cancel_task", { id });
 export const pull = (id: number, strategy: PullStrategy, remember = false) => call("pull", { id, strategy, remember });
 export const pushInfo = (id: number, remote?: string | null) => call("push_info", { id, remote: remote ?? null });
@@ -1846,10 +1844,6 @@ export const onTaskProgress = (handler: (id: number, op: TaskOp, progress: Progr
   listen<{ id: number; op: TaskOp; progress: Progress }>("task-progress", (e) =>
     handler(e.payload.id, e.payload.op, e.payload.progress),
   );
-
-/** Calls `handler` with each progress line of a running fetch. Resolves to an unsubscribe. */
-export const onFetchProgress = (handler: (id: number, progress: Progress) => void) =>
-  listen<{ id: number; progress: Progress }>("fetch-progress", (e) => handler(e.payload.id, e.payload.progress));
 export const stage = (id: number, paths: string[]) => call("stage", { id, paths });
 export const unstage = (id: number, paths: string[]) => call("unstage", { id, paths });
 export const commit = (id: number, message: string, options: CommitOptions = {}) =>
@@ -1857,6 +1851,9 @@ export const commit = (id: number, message: string, options: CommitOptions = {})
 
 /** Calls `handler` with a repo id when its files or refs change outside gitgud. Resolves to an unsubscribe. */
 export const onRepoChanged = (handler: (id: number) => void) => listen<number>("repo-changed", (e) => handler(e.payload));
+/** Calls `handler` with a repo id when its overlap settings change. Resolves to an unsubscribe. */
+export const onOverlapChanged = (handler: (id: number) => void) =>
+  listen<number>("overlap-changed", (e) => handler(e.payload));
 /** Calls `handler` with a repo id when Unity opens a scene in its project. Resolves to an unsubscribe. */
 export const onUnityScenes = (handler: (id: number) => void) => listen<number>("unity-scenes", (e) => handler(e.payload));
 

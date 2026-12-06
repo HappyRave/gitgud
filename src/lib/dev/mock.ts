@@ -488,7 +488,6 @@ export function installMock(scenario: string) {
     restore_to: () => ({ opened: opened(), action: log[1].action }),
     restore_files: () => opened(),
     fetch: () => new Promise<Opened>((r) => setTimeout(() => r(opened()), 1500)),
-    cancel_fetch: () => true,
     cancel_task: () => true,
     pull: () => ({ opened: opened(), outcome: { kind: "fastForwarded" } }),
     push_info: () => ({

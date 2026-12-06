@@ -124,9 +124,35 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] on failure.
     pub fn push_tag(&self, git: &GitCli, remote: &str, name: &str) -> Result<(), Error> {
+        self.push_tag_with_progress(
+            git,
+            remote,
+            name,
+            &mut |_| {},
+            &crate::task::Cancel::default(),
+        )
+    }
+
+    /// Pushes `name` to `remote` with progress and cancellation.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`] or [`Error::Command`] on failure.
+    pub fn push_tag_with_progress(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        name: &str,
+        on_progress: &mut dyn FnMut(crate::task::Progress),
+        cancel: &crate::task::Cancel,
+    ) -> Result<(), Error> {
         let refspec = format!("refs/tags/{}", name.trim());
-        git.run(self.root(), &["push", remote, &refspec], None)
-            .map(drop)
+        git.run_with_progress(
+            self.root(),
+            &["push", "--progress", remote, &refspec],
+            on_progress,
+            cancel,
+        )
+        .map(drop)
     }
 
     /// Deletes tag `name` from `remote`.
@@ -134,8 +160,34 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] on failure.
     pub fn delete_remote_tag(&self, git: &GitCli, remote: &str, name: &str) -> Result<(), Error> {
+        self.delete_remote_tag_with_progress(
+            git,
+            remote,
+            name,
+            &mut |_| {},
+            &crate::task::Cancel::default(),
+        )
+    }
+
+    /// Deletes tag `name` from `remote` with progress and cancellation.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`] or [`Error::Command`] on failure.
+    pub fn delete_remote_tag_with_progress(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        name: &str,
+        on_progress: &mut dyn FnMut(crate::task::Progress),
+        cancel: &crate::task::Cancel,
+    ) -> Result<(), Error> {
         let refspec = format!(":refs/tags/{}", name.trim());
-        git.run(self.root(), &["push", remote, &refspec], None)
-            .map(drop)
+        git.run_with_progress(
+            self.root(),
+            &["push", "--progress", remote, &refspec],
+            on_progress,
+            cancel,
+        )
+        .map(drop)
     }
 }

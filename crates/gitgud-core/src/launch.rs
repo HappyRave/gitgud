@@ -52,7 +52,7 @@ pub struct LaunchTools {
 }
 
 /// Finds an executable on `PATH` by file name.
-pub type OnPath = Box<dyn Fn(&str) -> Option<PathBuf>>;
+pub type OnPath = Box<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
 /// Where tools are found; [`Finder::system`] looks on this machine, tests pass their own.
 pub struct Finder {
@@ -246,6 +246,129 @@ pub fn editor(
             launch(program.into(), vec![file.unwrap_or(folder)])
         }
     })
+}
+
+/// Validates that `url` is an http/https URL free of control/whitespace/quote characters.
+///
+/// # Errors
+/// [`Error::Refused`] for other schemes or invalid characters.
+pub fn validate_external_url(url: &str) -> Result<&str, Error> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err(Error::Refused(
+            "only http and https URLs can be opened".into(),
+        ));
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '`'))
+    {
+        return Err(Error::Refused("URL contains invalid characters".into()));
+    }
+    Ok(trimmed)
+}
+
+fn spawn_os_open(arg: &std::ffi::OsStr, kind: &str, url_handler: bool) -> Result<(), Error> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = if url_handler {
+        let mut c = Command::new("rundll32.exe");
+        c.arg("url.dll,FileProtocolHandler").arg(arg);
+        c
+    } else {
+        let mut c = Command::new("explorer");
+        c.arg(arg);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let _ = url_handler;
+        let mut c = Command::new("open");
+        c.arg(arg);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let _ = url_handler;
+        let mut c = Command::new("xdg-open");
+        c.arg(arg);
+        c
+    };
+    cmd.spawn()
+        .map(drop)
+        .map_err(|e| Error::Refused(format!("cannot open {kind}: {e}")))
+}
+
+/// Opens an http/https URL in the system browser.
+///
+/// # Errors
+/// [`Error::Refused`] if `url` is invalid or cannot be launched.
+pub fn open_external_url(url: &str) -> Result<(), Error> {
+    let valid = validate_external_url(url)?;
+    spawn_os_open(std::ffi::OsStr::new(valid), "browser", true)
+}
+
+/// Opens `file` in the OS default application.
+///
+/// # Errors
+/// [`Error::Refused`] when the file cannot be opened.
+pub fn open_in_default_app(file: &Path) -> Result<(), Error> {
+    spawn_os_open(file.as_os_str(), &file.display().to_string(), false)
+}
+
+/// Validates a repository root path sent from the UI as an existing directory on disk.
+///
+/// # Errors
+/// [`Error::Refused`] when `root` is not an existing directory.
+pub fn launch_root(root: &str) -> Result<PathBuf, Error> {
+    let root = PathBuf::from(root);
+    if root.is_dir() {
+        Ok(root)
+    } else {
+        Err(Error::Refused(format!(
+            "{} isn't a folder on disk",
+            root.display()
+        )))
+    }
+}
+
+/// Opens `path` (or `root`) in the OS file explorer.
+///
+/// # Errors
+/// [`Error::Refused`] if `root` is invalid, `path` escapes it, or spawning fails.
+pub fn reveal_in_repo(root: &str, path: Option<&str>) -> Result<(), Error> {
+    let root = launch_root(root)?;
+    let target = inside(&root, path)?;
+    spawn(&reveal(&root, &target))
+}
+
+/// Opens `terminal` in `path` (or `root`).
+///
+/// # Errors
+/// [`Error::Refused`] if `root` is invalid, `path` escapes it, the terminal is missing, or spawning fails.
+pub fn open_terminal_in_repo(
+    finder: &Finder,
+    terminal_kind: Terminal,
+    root: &str,
+    path: Option<&str>,
+) -> Result<(), Error> {
+    let root = launch_root(root)?;
+    let target = inside(&root, path)?;
+    spawn(&terminal(finder, terminal_kind, &root, &target)?)
+}
+
+/// Opens `path` (or `root`) in `editor_kind`.
+///
+/// # Errors
+/// [`Error::Refused`] if `root` is invalid, `path` escapes it, the editor is missing, or spawning fails.
+pub fn open_editor_in_repo(
+    finder: &Finder,
+    editor_kind: &Editor,
+    root: &str,
+    path: Option<&str>,
+) -> Result<(), Error> {
+    let root = launch_root(root)?;
+    let target = inside(&root, path)?;
+    spawn(&editor(finder, editor_kind, &root, &target)?)
 }
 
 /// Starts `launch`, without waiting for it.
@@ -519,6 +642,22 @@ mod tests {
                 visual_studio: false
             }
         );
+    }
+
+    #[test]
+    fn validates_external_urls() {
+        assert_eq!(
+            validate_external_url(" https://github.com/a/b ").unwrap(),
+            "https://github.com/a/b"
+        );
+        assert_eq!(
+            validate_external_url("http://example.com").unwrap(),
+            "http://example.com"
+        );
+        assert!(validate_external_url("file:///c:/windows/win.ini").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://example.com/a b").is_err());
+        assert!(validate_external_url("https://example.com/\"quote\"").is_err());
     }
 
     /// Prints what this machine has: `cargo test -p gitgud-core --lib detects_tools_here -- --ignored --nocapture`.

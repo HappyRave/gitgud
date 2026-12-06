@@ -1,12 +1,13 @@
-use gitgud_core::image::{PreviewTexture, Version, image_type};
+use gitgud_core::image::{PreviewTexture, Version, image_type, preview_permit};
 use gitgud_core::model::{model_kind, model_mime};
 use gitgud_core::preview::file_mime;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
-use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Url;
 use tauri::http::{Response, StatusCode, header};
+
+const MAX_UPLOAD_BYTES: usize = 128 * 1024 * 1024;
 
 /// Answers `gitgud://localhost/image?repo=1&path=a.png&at=index` (on Windows
 /// `http://gitgud.localhost/image?...`) with the image bytes, so the webview can
@@ -31,13 +32,25 @@ pub fn respond_timed(
     body: &[u8],
     arrived: Instant,
 ) -> Response<Vec<u8>> {
-    let _turn = Turn::take();
+    if method == "OPTIONS" {
+        return Response::builder()
+            .status(StatusCode::NO_CONTENT)
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS")
+            .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type")
+            .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
+            .body(Vec::new())
+            .expect("static headers are valid");
+    }
     let started = Instant::now();
-    let mut steps = Steps::default();
+    let mut steps = Steps {
+        queue: started - arrived,
+        ..Default::default()
+    };
     let answer = guarded(|| read(session, method, uri, body, &mut steps));
     let timing = format!(
         "queue;dur={:.1}, read;dur={:.1}, shrink;dur={:.1}, total;dur={:.1}",
-        ms(started - arrived),
+        ms(steps.queue),
         ms(steps.read),
         ms(steps.shrink),
         ms(started.elapsed()),
@@ -89,36 +102,9 @@ pub fn respond(session: &Session, uri: &str) -> Response<Vec<u8>> {
     respond_timed(session, "GET", uri, &[], Instant::now())
 }
 
-/// Requests answered at once: a scene asks for hundreds of textures together, and each
-/// can decode a full image, so the rest wait their turn.
-static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
-
-/// One request's turn to run, given back when dropped.
-struct Turn;
-
-impl Turn {
-    fn take() -> Self {
-        let most = std::thread::available_parallelism().map_or(4, |n| n.get().max(4));
-        let (count, freed) = &RUNNING;
-        let mut running = count.lock().expect("request count poisoned");
-        while *running >= most {
-            running = freed.wait(running).expect("request count poisoned");
-        }
-        *running += 1;
-        Turn
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        let (count, freed) = &RUNNING;
-        *count.lock().expect("request count poisoned") -= 1;
-        freed.notify_one();
-    }
-}
-
 #[derive(Default)]
 struct Steps {
+    queue: Duration,
     read: Duration,
     shrink: Duration,
 }
@@ -155,6 +141,15 @@ fn read(
     if url.path() == "/geometry" {
         let key = param("key").ok_or_else(|| bad("missing key"))?;
         if method == "POST" {
+            if body.len() > MAX_UPLOAD_BYTES {
+                return Err((
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!(
+                        "upload exceeds {} MiB limit",
+                        MAX_UPLOAD_BYTES / (1024 * 1024)
+                    ),
+                ));
+            }
             session.keep_geometry(repo, &key, body).map_err(fail)?;
             return Ok((Vec::new(), "text/plain"));
         }
@@ -186,6 +181,14 @@ fn read(
     let bc = param("gpu").as_deref() == Some("bc");
     // `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
     let fetch = param("fetch").as_deref() != Some("0");
+    if url.path() == "/file" {
+        let bytes = timed(&mut steps.read, || {
+            session.file_bytes(repo, &path, &version)
+        })
+        .map_err(fail)?;
+        return Ok((bytes, file_mime(&path)));
+    }
+    let _permit = timed(&mut steps.queue, preview_permit);
     match url.path() {
         "/model" if param("meshes").is_some() => {
             let ids = param("meshes").unwrap_or_default();
@@ -219,78 +222,64 @@ fn read(
             .map_err(fail)?;
             Ok((bytes, model_mime(kind)))
         }
-        "/file" => {
-            let bytes = session.file_bytes(repo, &path, &version).map_err(fail)?;
-            Ok((bytes, file_mime(&path)))
-        }
         "/audio" => {
-            let bytes = session.audio_wav(repo, &path, &version).map_err(fail)?;
+            let bytes = timed(&mut steps.read, || session.audio_wav(repo, &path, &version))
+                .map_err(fail)?;
             Ok((bytes, "audio/wav"))
         }
         "/ref" => {
             let reference = param("ref").ok_or_else(|| bad("missing ref"))?;
-            let mime = image_type(&reference).unwrap_or("application/octet-stream");
-            let bytes = timed(&mut steps.read, || {
-                session.model_ref_bytes(repo, &path, &reference, &version)
+            let ref_path = timed(&mut steps.read, || {
+                session.resolve_model_ref(repo, &path, &reference, &version)
             })
             .map_err(fail)?;
-            timed(&mut steps.shrink, || {
-                shrunk(session, repo, bytes, mime, max, bc)
-            })
+            if let Some(mime) = image_type(&ref_path) {
+                serve_image(session, repo, &ref_path, &version, mime, max, bc, steps)
+            } else {
+                let bytes = timed(&mut steps.read, || {
+                    session.file_bytes(repo, &ref_path, &version)
+                })
+                .map_err(fail)?;
+                Ok((bytes, "application/octet-stream"))
+            }
         }
         _ => {
             let mime = image_type(&path).ok_or_else(|| bad("not an image"))?;
-            let Some(max) = max else {
-                let bytes = timed(&mut steps.read, || {
-                    session.image_bytes(repo, &path, &version)
-                })
-                .map_err(fail)?;
-                return Ok((bytes, mime));
-            };
-            // Kept textures are found by the file as stored, so a hit decodes nothing.
-            let stored = timed(&mut steps.read, || {
-                session.stored_image(repo, &path, &version)
-            })
-            .map_err(fail)?;
-            let texture = timed(&mut steps.shrink, || {
-                session.preview_texture(repo, &path, &stored, max, bc)
-            })
-            .map_err(fail)?;
-            Ok(match texture {
-                PreviewTexture::Dds(dds) => (dds, "image/vnd-ms.dds"),
-                PreviewTexture::Png(png) => (png, "image/png"),
-                PreviewTexture::Original(bytes) => (bytes, mime),
-            })
+            serve_image(session, repo, &path, &version, mime, max, bc, steps)
         }
     }
 }
 
-/// With `max=<px>` (3D previews), an image bigger than that comes back shrunk, as PNG;
-/// with `gpu=bc` too, GPU-compressed as DDS when it can be.
-fn shrunk(
+#[allow(clippy::too_many_arguments)]
+fn serve_image(
     session: &Session,
     repo: u32,
-    bytes: Vec<u8>,
+    path: &str,
+    version: &Version,
     mime: &'static str,
     max: Option<u32>,
     bc: bool,
-) -> Result<(Vec<u8>, &'static str), (StatusCode, String)> {
+    steps: &mut Steps,
+) -> Answer {
     let Some(max) = max else {
+        let bytes =
+            timed(&mut steps.read, || session.image_bytes(repo, path, version)).map_err(fail)?;
         return Ok((bytes, mime));
     };
-    if bc
-        && let Some(dds) = session
-            .compressed_texture(repo, &bytes, max)
-            .map_err(fail)?
-    {
-        return Ok((dds, "image/vnd-ms.dds"));
-    }
-    Ok(
-        match session.shrink_texture(repo, &bytes, max).map_err(fail)? {
-            Some(small) => (small, "image/png"),
-            None => (bytes, mime),
-        },
-    )
+    // Kept textures are found by the file as stored, so a hit decodes nothing.
+    let stored = timed(&mut steps.read, || {
+        session.stored_image(repo, path, version)
+    })
+    .map_err(fail)?;
+    let texture = timed(&mut steps.shrink, || {
+        session.preview_texture(repo, path, stored, max, bc)
+    })
+    .map_err(fail)?;
+    Ok(match texture {
+        PreviewTexture::Dds(dds) => (dds, "image/vnd-ms.dds"),
+        PreviewTexture::Png(png) => (png, "image/png"),
+        PreviewTexture::Original(bytes) => (bytes, mime),
+    })
 }
 
 fn fail(e: Error) -> (StatusCode, String) {
@@ -642,5 +631,48 @@ mod tests {
         );
         assert_eq!(bad.status(), StatusCode::NOT_FOUND);
         assert!(body(&bad).contains("not a sound file"));
+    }
+
+    #[test]
+    fn options_preflight_answers_with_cors_headers() {
+        let session = Session::default();
+        let r = respond_timed(
+            &session,
+            "OPTIONS",
+            "http://gitgud.localhost/geometry?repo=1&key=k",
+            &[],
+            Instant::now(),
+        );
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert!(
+            r.headers()[header::ACCESS_CONTROL_ALLOW_METHODS]
+                .to_str()
+                .unwrap()
+                .contains("POST")
+        );
+    }
+
+    #[test]
+    fn model_ref_with_max_and_bc_serves_shrunk_and_compressed_from_cache() {
+        let repo = TestRepo::init();
+        let img = image::RgbaImage::new(2048, 1024);
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        repo.write("Art/boat.gltf", "{\"asset\":{}}");
+        std::fs::create_dir_all(repo.path().join("Art")).unwrap();
+        std::fs::write(repo.path().join("Art/hull.png"), png.get_ref()).unwrap();
+        repo.commit_all("one");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        let r = respond(
+            &session,
+            &format!(
+                "http://gitgud.localhost/ref?repo={id}&path=Art%2Fboat.gltf&ref=hull.png&at=head&max=512&gpu=bc"
+            ),
+        );
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/vnd-ms.dds");
+        assert_eq!(&r.body()[0..4], b"DDS ");
     }
 }

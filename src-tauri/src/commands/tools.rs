@@ -1,0 +1,144 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use gitgud_core::ai::AiProviderStatus;
+use gitgud_core::app_stats::{AppStats, ProcessMonitor};
+use gitgud_core::caches::{CacheStats, RepoCache};
+use gitgud_core::launch::{self, Editor, Finder, LaunchTools, Terminal};
+use gitgud_core::repo::Error;
+use gitgud_core::session::{Session, TimingSample};
+use tauri::{AppHandle, Manager, Runtime, State};
+
+#[derive(Default)]
+pub struct Monitor(pub(crate) Mutex<Option<ProcessMonitor>>);
+
+/// Cached machine-level terminal/editor discovery (`Finder::system`), refreshed on demand by `launch_tools`.
+#[derive(Default)]
+pub struct ToolsCache(Mutex<Option<Arc<Finder>>>);
+
+impl ToolsCache {
+    fn get(&self) -> Arc<Finder> {
+        let mut slot = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slot.get_or_insert_with(|| Arc::new(Finder::system()))
+            .clone()
+    }
+
+    fn refresh(&self) -> Arc<Finder> {
+        let fresh = Arc::new(Finder::system());
+        let mut slot = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(fresh.clone());
+        fresh
+    }
+}
+
+/// The repository to open at start-up, from `GITGUD_OPEN`.
+#[tauri::command]
+pub async fn launch_path() -> Option<String> {
+    std::env::var("GITGUD_OPEN").ok().filter(|p| !p.is_empty())
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), Error> {
+    launch::open_external_url(&url)
+}
+
+/// A Windows notification, for the overlap radar's heads-up while gitgud is in the background.
+#[tauri::command]
+pub async fn notify<R: Runtime>(
+    app: AppHandle<R>,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn recent_timings(session: State<'_, Session>) -> Result<Vec<TimingSample>, Error> {
+    Ok(session.recent_timings())
+}
+
+#[tauri::command]
+pub async fn app_stats<R: Runtime>(app: AppHandle<R>) -> Result<AppStats, Error> {
+    crate::blocking(app, |app| {
+        let monitor = app.state::<Monitor>();
+        let mut slot = monitor
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.is_none() {
+            *slot = Some(ProcessMonitor::new(std::process::id()).map_err(Error::Read)?);
+        }
+        Ok(slot.as_mut().expect("set above").sample())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn launch_tools<R: Runtime>(app: AppHandle<R>) -> Result<LaunchTools, Error> {
+    crate::blocking(app, |app| Ok(app.state::<ToolsCache>().refresh().tools())).await
+}
+
+#[tauri::command]
+pub async fn reveal_path<R: Runtime>(
+    app: AppHandle<R>,
+    root: String,
+    path: Option<String>,
+) -> Result<(), Error> {
+    crate::blocking(app, move |_| launch::reveal_in_repo(&root, path.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn open_terminal<R: Runtime>(
+    app: AppHandle<R>,
+    root: String,
+    path: Option<String>,
+    terminal: Terminal,
+) -> Result<(), Error> {
+    crate::blocking(app, move |app| {
+        let finder = app.state::<ToolsCache>().get();
+        launch::open_terminal_in_repo(&finder, terminal, &root, path.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn open_in_editor<R: Runtime>(
+    app: AppHandle<R>,
+    root: String,
+    path: Option<String>,
+    editor: Editor,
+) -> Result<(), Error> {
+    crate::blocking(app, move |app| {
+        let finder = app.state::<ToolsCache>().get();
+        launch::open_editor_in_repo(&finder, &editor, &root, path.as_deref())
+    })
+    .await
+}
+
+session_cmd!(cache_stats(id: u32) -> CacheStats => |s| s.cache_stats(id));
+session_cmd!(clear_unity_caches(id: u32) -> CacheStats => |s| s.clear_unity_caches(id));
+session_cmd!(clear_preview_cache(id: u32) -> CacheStats => |s| s.clear_preview_cache(id));
+session_cmd!(repo_caches(roots: Vec<String>) -> Vec<RepoCache> => |s| {
+    let roots: Vec<_> = roots.into_iter().map(std::path::PathBuf::from).collect();
+    Ok(s.repo_caches(&roots))
+});
+session_cmd!(clear_repo_caches(root: String) -> RepoCache => |s| s.clear_caches_at(Path::new(&root)));
+session_cmd!(ai_providers() -> AiProviderStatus => |s| Ok(s.ai_providers()));
+session_cmd!(ai_draft_commit_message(id: u32, provider: Option<String>) -> String => |s| {
+    s.ai_draft_commit_message(id, provider.as_deref())
+});
+session_cmd!(agent_setup(id: u32, target: String, with_hooks: Option<bool>) -> String => |s| {
+    s.agent_setup(id, &target, with_hooks.unwrap_or(false))
+});

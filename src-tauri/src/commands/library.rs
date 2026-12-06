@@ -1,0 +1,159 @@
+use std::path::Path;
+use std::sync::Mutex;
+
+use gitgud_core::clone::clone_into_library;
+use gitgud_core::library::{
+    AddRepoEntry, DEFAULT_SCAN_DEPTH, LibrarySnapshot, LibraryStore, OpenTabState, RepoSummary,
+    ScanResult, scan_folder as core_scan_folder,
+};
+use gitgud_core::repo::Error;
+use gitgud_core::session::Session;
+use gitgud_core::task::{Cancel, Progress};
+use tauri::{AppHandle, Manager, Runtime, State};
+
+#[derive(Default)]
+pub struct ActiveClone(pub(crate) Mutex<Option<Cancel>>);
+
+#[derive(Default)]
+pub struct ActiveFetchMany(pub(crate) Mutex<Option<Cancel>>);
+
+struct ClearCancel<'a>(&'a Mutex<Option<Cancel>>);
+
+impl Drop for ClearCancel<'_> {
+    fn drop(&mut self) {
+        let mut g = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *g = None;
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FetchManyProgress {
+    done: usize,
+    total: usize,
+    path: String,
+    error: Option<String>,
+}
+
+fn claim_cancel(slot: &Mutex<Option<Cancel>>, busy_msg: &str) -> Result<Cancel, Error> {
+    let mut g = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if g.is_some() {
+        return Err(Error::Refused(busy_msg.into()));
+    }
+    let cancel = Cancel::default();
+    *g = Some(cancel.clone());
+    Ok(cancel)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn clone_repo<R: Runtime>(
+    app: AppHandle<R>,
+    url: String,
+    dest: String,
+    folder_path: Option<String>,
+    long_paths: bool,
+    lfs_partial: Option<bool>,
+) -> Result<String, Error> {
+    crate::blocking(app, move |app| {
+        let (session, library, active) = (
+            app.state::<Session>(),
+            app.state::<LibraryStore>(),
+            app.state::<ActiveClone>(),
+        );
+        let cancel = claim_cancel(&active.0, "a clone is already in progress")?;
+        let _clear = ClearCancel(&active.0);
+        let git = &*session.git()?;
+        clone_into_library(
+            git,
+            &library,
+            &url,
+            Path::new(&dest),
+            folder_path,
+            long_paths,
+            lfs_partial.unwrap_or(false),
+            &cancel,
+            &mut |p: Progress| crate::emit(app, crate::CLONE_PROGRESS, p),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cancel_clone(active: State<'_, ActiveClone>) -> Result<bool, Error> {
+    let guard = active
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(cancel) = guard.as_ref() {
+        cancel.cancel();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub async fn fetch_many<R: Runtime>(
+    app: AppHandle<R>,
+    paths: Vec<String>,
+) -> Result<Vec<RepoSummary>, Error> {
+    crate::blocking(app, move |app| {
+        let (session, library, active) = (
+            app.state::<Session>(),
+            app.state::<LibraryStore>(),
+            app.state::<ActiveFetchMany>(),
+        );
+        let cancel = claim_cancel(&active.0, "a multi-repo fetch is already in progress")?;
+        let _clear = ClearCancel(&active.0);
+        session.fetch_paths(&library, &paths, &cancel, |u| {
+            crate::emit(
+                app,
+                crate::FETCH_MANY_PROGRESS,
+                FetchManyProgress {
+                    done: u.done,
+                    total: u.total,
+                    path: u.path,
+                    error: u.error,
+                },
+            );
+        })
+    })
+    .await
+}
+
+library_cmd!(library_load() -> LibrarySnapshot => |l| l.snapshot());
+library_cmd!(library_summaries(paths: Vec<String>) -> Vec<RepoSummary> => |l| l.refresh_summaries(&paths));
+library_cmd!(library_add_repos(entries: Vec<AddRepoEntry>) -> LibrarySnapshot => |l| l.add_repos(&entries));
+library_cmd!(library_remove_repo(id: String) -> LibrarySnapshot => |l| l.remove_repo(&id));
+library_cmd!(library_locate_repo(id: String, new_path: String) -> LibrarySnapshot => |l| l.locate_repo(&id, &new_path));
+library_cmd!(library_move_repo(id: String, folder_id: Option<String>, order: usize) -> LibrarySnapshot => |l| {
+    l.move_repo(&id, folder_id, order)
+});
+library_cmd!(library_pin_repo(id: String, pinned: bool) -> LibrarySnapshot => |l| l.pin_repo(&id, pinned));
+library_cmd!(library_create_folder(name: String, parent_id: Option<String>) -> LibrarySnapshot => |l| {
+    l.create_folder(&name, parent_id)
+});
+library_cmd!(library_rename_folder(id: String, name: String) -> LibrarySnapshot => |l| l.rename_folder(&id, &name));
+library_cmd!(library_delete_folder(id: String) -> LibrarySnapshot => |l| l.delete_folder(&id));
+library_cmd!(library_move_folder(id: String, parent_id: Option<String>, order: usize) -> LibrarySnapshot => |l| {
+    l.move_folder(&id, parent_id, order)
+});
+library_cmd!(library_save_tabs(tabs: OpenTabState) -> LibrarySnapshot => |l| l.save_tabs(tabs));
+library_cmd!(library_undo() -> LibrarySnapshot => |l| l.undo());
+library_cmd!(library_redo() -> LibrarySnapshot => |l| l.redo());
+library_cmd!(scan_folder(root: String) -> ScanResult => |l| {
+    let existing = l.existing_paths()?;
+    core_scan_folder(Path::new(&root), &existing, DEFAULT_SCAN_DEPTH)
+});
+library_cmd!(library_rescan_folder(folder_id: String) -> ScanResult => |l| {
+    l.rescan_folder(&folder_id, DEFAULT_SCAN_DEPTH)
+});
+library_cmd!(library_apply_scan(entries: Vec<AddRepoEntry>, remove_ids: Vec<String>) -> LibrarySnapshot => |l| {
+    l.apply_scan(&entries, &remove_ids)
+});

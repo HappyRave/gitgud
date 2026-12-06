@@ -790,6 +790,18 @@ impl LibraryStore {
         Ok(())
     }
 
+    /// Counts locks held by this user in `locks` and persists the check timestamp.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when writing fails.
+    pub fn record_locks(&self, root: &Path, locks: &[crate::lfs::LfsLock]) -> Result<(), Error> {
+        let ours_count = locks.iter().filter(|l| l.ours).count();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        self.update_cached_locks(root.to_string_lossy().as_ref(), ours_count, Some(now))
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, StoreInner>, Error> {
         self.inner
             .lock()

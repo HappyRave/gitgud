@@ -1,0 +1,163 @@
+use std::path::Path;
+
+use gitgud_core::blame::{BlameLine, FileCommit};
+use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
+use gitgud_core::diff::{CommitDetail, FileDiff};
+use gitgud_core::graph::{GraphOrder, Row};
+use gitgud_core::library::LibraryStore;
+use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
+use gitgud_core::ops::{CommitOptions, ResetMode};
+use gitgud_core::overlap::Overlap;
+use gitgud_core::proposals::{ProposalSummary, WorktreeInfo};
+use gitgud_core::repo::Error;
+use gitgud_core::repo_state::RepoState;
+use gitgud_core::session::{Opened, Reverted, Session};
+use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
+use tauri::{AppHandle, Manager, Runtime, State};
+
+#[tauri::command]
+pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, Error> {
+    crate::blocking(app, move |app| {
+        let session = app.state::<Session>();
+        let library = app.state::<LibraryStore>();
+        let opened = session.open(&path)?;
+        if let Err(e) = library.touch_repo(opened.root.to_string_lossy().as_ref()) {
+            eprintln!("gitgud: cannot update library last_opened: {e}");
+        }
+        let id = opened.id;
+        let change_app = app.clone();
+        if let Err(e) = session.watch(id, move || {
+            crate::emit(&change_app, crate::REPO_CHANGED, id);
+        }) {
+            let _ = session.close(id);
+            return Err(e);
+        }
+        let scenes_app = app.clone();
+        if let Err(e) = session.watch_unity_scenes(id, move || {
+            crate::emit(&scenes_app, crate::UNITY_SCENES, id);
+        }) {
+            let _ = session.close(id);
+            return Err(e);
+        }
+        Ok(opened)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn close_repo(session: State<'_, Session>, id: u32) -> Result<(), Error> {
+    session.close(id)
+}
+
+#[tauri::command]
+pub async fn graph_row_of(
+    session: State<'_, Session>,
+    id: u32,
+    commit: String,
+) -> Result<Option<usize>, Error> {
+    Ok(session.get(id)?.graph.row_of(&commit))
+}
+
+/// Re-sorts every open graph in `order`; open repos get `repo-changed` so their
+/// views refresh into it.
+#[tauri::command]
+pub async fn set_graph_order<R: Runtime>(
+    app: AppHandle<R>,
+    order: GraphOrder,
+) -> Result<(), Error> {
+    crate::blocking(app, move |app| {
+        for id in app.state::<Session>().set_graph_order(order) {
+            crate::emit(app, crate::REPO_CHANGED, id);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Emits `overlap-changed` so the active view refreshes its radar without rebuilding the graph.
+#[tauri::command]
+pub async fn set_overlap_main_check<R: Runtime>(
+    app: AppHandle<R>,
+    id: u32,
+    on: bool,
+) -> Result<(), Error> {
+    crate::blocking(app, move |app| {
+        app.state::<Session>().set_overlap_main_check(id, on)?;
+        crate::emit(app, crate::OVERLAP_CHANGED, id);
+        Ok(())
+    })
+    .await
+}
+
+session_cmd!(repo_state(id: u32) -> RepoState => |s| s.repo_state(id));
+session_cmd!(refresh_repo(id: u32) -> Opened => |s| s.refresh(id));
+session_cmd!(refresh_index(id: u32) -> Opened => |s| s.refresh_index(id));
+session_cmd!(graph_rows(id: u32, start: usize, count: usize) -> Vec<Row> => |s| s.graph_rows(id, start, count));
+session_cmd!(graph_find(id: u32, query: String) -> Vec<usize> => |s| {
+    let open = s.get(id)?;
+    open.graph.find(&open.repo, &query)
+});
+session_cmd!(graph_find_files(id: u32, query: String) -> Vec<usize> => |s| {
+    let open = s.get(id)?;
+    open.graph.find_in_files(&open.repo, &query)
+});
+session_cmd!(commit_detail(id: u32, commit: String) -> CommitDetail => |s| s.get(id)?.repo.commit_detail(&commit));
+session_cmd!(commit_file_diff(id: u32, commit: String, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
+    s.get(id)?.repo.commit_file_diff_with(&commit, &path, ignore_whitespace.unwrap_or(false))
+});
+session_cmd!(worktree_file_diff(id: u32, path: String, side: Side, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
+    s.get(id)?.repo.worktree_file_diff_with(&path, side, ignore_whitespace.unwrap_or(false))
+});
+session_cmd!(stage(id: u32, paths: Vec<String>) -> Opened => |s| s.stage(id, &paths));
+session_cmd!(unstage(id: u32, paths: Vec<String>) -> Opened => |s| s.unstage(id, &paths));
+session_cmd!(stage_hunk(id: u32, path: String, hunk: HunkHeader) -> Opened => |s| s.stage_hunk(id, &path, hunk));
+session_cmd!(unstage_hunk(id: u32, path: String, hunk: HunkHeader) -> Opened => |s| s.unstage_hunk(id, &path, hunk));
+session_cmd!(discard_hunk(id: u32, path: String, hunk: HunkHeader) -> Opened => |s| s.discard_hunk(id, &path, hunk));
+session_cmd!(stage_lines(id: u32, path: String, select: LineSelect) -> Opened => |s| s.stage_lines(id, &path, &select));
+session_cmd!(unstage_lines(id: u32, path: String, select: LineSelect) -> Opened => |s| s.unstage_lines(id, &path, &select));
+session_cmd!(discard_lines(id: u32, path: String, select: LineSelect) -> Opened => |s| s.discard_lines(id, &path, &select));
+session_cmd!(discard(id: u32, paths: Vec<String>) -> Opened => |s| s.discard(id, &paths));
+session_cmd!(commit(id: u32, message: String, amend: Option<bool>, signoff: Option<bool>, no_verify: Option<bool>) -> Opened => |s| {
+    s.commit_with(id, &message, CommitOptions {
+        amend: amend.unwrap_or(false),
+        signoff: signoff.unwrap_or(false),
+        no_verify: no_verify.unwrap_or(false),
+    })
+});
+session_cmd!(head_commit_message(id: u32) -> Option<String> => |s| s.get(id)?.repo.head_commit_message());
+session_cmd!(reset(id: u32, target: String, mode: ResetMode) -> Opened => |s| s.reset(id, &target, mode));
+session_cmd!(undo(id: u32) -> Reverted => |s| s.undo(id));
+session_cmd!(redo(id: u32) -> Reverted => |s| s.redo(id));
+session_cmd!(op_log(id: u32) -> Vec<OpEntry> => |s| s.op_log(id));
+session_cmd!(op_log_stats(id: u32) -> OpLogStats => |s| s.op_log_stats(id));
+session_cmd!(op_log_prune(id: u32) -> OpLogStats => |s| s.op_log_prune(id));
+session_cmd!(restore_to(id: u32, entry: u64) -> Reverted => |s| s.restore_to(id, entry));
+session_cmd!(restore_files(id: u32, entry: u64) -> Opened => |s| s.restore_files(id, entry));
+session_cmd!(outside_reflog(id: u32, limit: Option<usize>) -> Vec<ReflogEntry> => |s| s.outside_reflog(id, limit));
+session_cmd!(has_commit_graph(id: u32) -> bool => |s| s.has_commit_graph(id));
+session_cmd!(write_commit_graph(id: u32) -> () => |s| s.write_commit_graph(id));
+session_cmd!(compare(id: u32, a: Point, b: Point, mode: CompareMode) -> Comparison => |s| s.compare(id, &a, &b, mode));
+session_cmd!(compare_file_diff(id: u32, from: Point, to: Point, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
+    s.compare_file_diff(id, &from, &to, &path, ignore_whitespace.unwrap_or(false))
+});
+session_cmd!(take_version(id: u32, rev: String, path: String) -> Opened => |s| s.take_version(id, &rev, &path));
+session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<FileCommit> => |s| s.file_history(id, &path, limit));
+session_cmd!(blame_file(id: u32, path: String, rev: Option<String>) -> Vec<BlameLine> => |s| s.blame_file(id, &path, rev.as_deref()));
+session_cmd!(overlap(id: u32) -> Option<Overlap> => |s| s.overlap(id));
+session_cmd!(overlap_main_check(id: u32) -> bool => |s| s.overlap_main_check(id));
+session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
+session_cmd!(proposals_list(id: u32) -> Vec<ProposalSummary> => |s| s.proposals_list(id));
+session_cmd!(proposal_file_diff(id: u32, proposal_id: String, path: String) -> FileDiff => |s| s.proposal_file_diff(id, &proposal_id, &path));
+session_cmd!(proposal_approve(id: u32, proposal_id: String, message: Option<String>, selected_paths: Vec<String>) -> Opened => |s| {
+    s.proposal_approve(id, &proposal_id, message.as_deref(), &selected_paths)
+});
+session_cmd!(proposal_request_changes(id: u32, proposal_id: String, comment: String, path: Option<String>) -> ProposalSummary => |s| {
+    s.proposal_request_changes(id, &proposal_id, &comment, path.as_deref())
+});
+session_cmd!(proposal_reject(id: u32, proposal_ids: Vec<String>, reason: Option<String>) -> Opened => |s| {
+    s.proposal_reject(id, &proposal_ids, reason.as_deref())
+});
+session_cmd!(worktrees_list(id: u32) -> Vec<WorktreeInfo> => |s| s.worktrees_list(id));
+session_cmd!(propose_from_worktree(id: u32, worktree_path: String, message: String, why: Option<String>, agent: Option<String>) -> ProposalSummary => |s| {
+    s.propose_from_worktree(id, Path::new(&worktree_path), &message, why.as_deref(), agent.as_deref())
+});

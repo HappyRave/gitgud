@@ -1,6 +1,6 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -63,6 +63,10 @@ pub struct Session {
     tasks: Mutex<HashMap<u32, Task>>,
     /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
     lfs_plans: Mutex<HashMap<u32, Cancel>>,
+    /// Cancels background texture warming when newer warming starts or the repo closes.
+    warm_cancels: Mutex<HashMap<u32, Arc<AtomicBool>>>,
+    /// Repo roots currently being fetched by `fetch_paths`, preventing duplicate concurrent fetches.
+    active_fetches: Mutex<HashSet<PathBuf>>,
     /// The last follow check of each repo, by [`partial_lfs::follow_key`].
     lfs_follow: Mutex<HashMap<u32, (String, FollowCheck)>>,
     /// The graph of each repo with its history plan drawn in.
@@ -426,6 +430,12 @@ impl Session {
             .remove(&id);
         if let Some(plan) = lock(&self.lfs_plans).remove(&id) {
             plan.cancel();
+        }
+        if let Some(warm) = lock(&self.warm_cancels).remove(&id) {
+            warm.store(true, Ordering::Relaxed);
+        }
+        if let Some(task) = lock(&self.tasks).get(&id) {
+            task.cancel.cancel();
         }
         lock(&self.lfs_follow).remove(&id);
         self.lfs_fetches
@@ -1415,6 +1425,262 @@ impl Session {
         }
     }
 
+    /// Stages `hunk` of `path` in repo `id`, undoable via Ctrl+Z.
+    ///
+    /// # Errors
+    /// As [`Session::write`] / [`Repo::stage_hunk`].
+    pub fn stage_hunk(
+        &self,
+        id: u32,
+        path: &str,
+        hunk: crate::worktree::HunkHeader,
+    ) -> Result<Opened, Error> {
+        let action = format!("Stage hunk in {path}");
+        self.write(id, &action, |repo, git| repo.stage_hunk(git, path, hunk))
+    }
+
+    /// Unstages `hunk` of `path` in repo `id`, undoable via Ctrl+Z.
+    ///
+    /// # Errors
+    /// As [`Session::write`] / [`Repo::unstage_hunk`].
+    pub fn unstage_hunk(
+        &self,
+        id: u32,
+        path: &str,
+        hunk: crate::worktree::HunkHeader,
+    ) -> Result<Opened, Error> {
+        let action = format!("Unstage hunk in {path}");
+        self.write(id, &action, |repo, git| repo.unstage_hunk(git, path, hunk))
+    }
+
+    /// Discards `hunk` of `path` in repo `id`, snapshotting first for Ctrl+Z.
+    ///
+    /// # Errors
+    /// As [`Session::write_destructive`] / [`Repo::discard_hunk`].
+    pub fn discard_hunk(
+        &self,
+        id: u32,
+        path: &str,
+        hunk: crate::worktree::HunkHeader,
+    ) -> Result<Opened, Error> {
+        let action = format!("Discard hunk in {path}");
+        let paths = [path.to_owned()];
+        self.write_destructive(id, &action, &paths, |repo, git| {
+            repo.discard_hunk(git, path, hunk)
+        })
+    }
+
+    /// Lists configured remotes for repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    pub fn remote_list(&self, id: u32) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
+        crate::remotes::list(&*self.git()?, self.get(id)?.repo.root())
+    }
+
+    /// Updates a remote URL (or push URL) and returns the refreshed remote list.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    pub fn remote_set_url(
+        &self,
+        id: u32,
+        name: &str,
+        url: &str,
+        push: bool,
+    ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
+        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
+        crate::remotes::set_url(&git, &root, name, url, push)?;
+        crate::remotes::list(&git, &root)
+    }
+
+    /// Adds a remote and returns the refreshed remote list.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    pub fn remote_add(
+        &self,
+        id: u32,
+        name: &str,
+        url: &str,
+    ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
+        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
+        crate::remotes::add(&git, &root, name, url)?;
+        crate::remotes::list(&git, &root)
+    }
+
+    /// Renames a remote and returns the refreshed remote list.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    pub fn remote_rename(
+        &self,
+        id: u32,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
+        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
+        crate::remotes::rename(&git, &root, from, to)?;
+        crate::remotes::list(&git, &root)
+    }
+
+    /// Removes a remote and returns the refreshed remote list.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    pub fn remote_remove(
+        &self,
+        id: u32,
+        name: &str,
+    ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
+        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
+        crate::remotes::remove(&git, &root, name)?;
+        crate::remotes::list(&git, &root)
+    }
+
+    /// Reads SSH overview for git's SSH binary, optionally matching remotes of repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Refused`] / [`Error::Command`].
+    pub fn ssh_overview(&self, id: Option<u32>) -> Result<crate::ssh::SshOverview, Error> {
+        let git = self.git()?;
+        let targets = if let Some(id) = id {
+            let remotes = crate::remotes::list(&git, self.get(id)?.repo.root())?;
+            crate::remotes::ssh_targets(&remotes)
+        } else {
+            Vec::new()
+        };
+        crate::ssh::Ssh::for_git(&git)?.overview(&targets)
+    }
+
+    /// Fetches LFS locks for repo `id` and records the held count in `library`.
+    ///
+    /// # Errors
+    /// As [`Session::lfs_locks`] or [`crate::library::LibraryStore::record_locks`].
+    pub fn lfs_locks_and_record(
+        &self,
+        id: u32,
+        library: &crate::library::LibraryStore,
+    ) -> Result<Vec<LfsLock>, Error> {
+        let locks = self.lfs_locks(id)?;
+        let root = self.get(id)?.repo.root().to_path_buf();
+        library.record_locks(&root, &locks)?;
+        Ok(locks)
+    }
+
+    /// Fetches all remotes in parallel across `paths`, coordinating with active repo tasks,
+    /// reporting each completed repo through `on_progress`, and refreshing `library` summaries.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`] if cancelled before finishing, or [`Error::Read`] / [`Error::Git`].
+    pub fn fetch_paths(
+        &self,
+        library: &crate::library::LibraryStore,
+        paths: &[String],
+        cancel: &Cancel,
+        on_progress: impl Fn(FetchManyUpdate) + Send + Sync,
+    ) -> Result<Vec<crate::library::RepoSummary>, Error> {
+        let total = paths.len();
+        if total == 0 {
+            return Ok(Vec::new());
+        }
+        let git = &*self.git()?;
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let workers = total.clamp(1, 4);
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|| {
+                    loop {
+                        if cancel.is_cancelled() {
+                            break;
+                        }
+                        let idx = next.fetch_add(1, Ordering::Relaxed);
+                        if idx >= total {
+                            break;
+                        }
+                        let path = &paths[idx];
+                        let err = match repo::open(path) {
+                            Ok(r) => {
+                                let root = r.root().to_path_buf();
+                                let canonical =
+                                    std::fs::canonicalize(&root).unwrap_or(root.clone());
+                                let _root_guard = match self.try_claim_fetch(canonical) {
+                                    Some(g) => g,
+                                    None => {
+                                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                                        on_progress(FetchManyUpdate {
+                                            done: n,
+                                            total,
+                                            path: path.clone(),
+                                            error: Some("already fetching this repository".into()),
+                                        });
+                                        continue;
+                                    }
+                                };
+                                let open_id = self
+                                    .lock()
+                                    .iter()
+                                    .find(|(_, o)| o.repo.root() == root)
+                                    .map(|(&id, _)| id);
+                                let res = if let Some(id) = open_id {
+                                    match self.start_task(id, false) {
+                                        Ok((_slot, task_cancel)) => git
+                                            .run_with_progress(
+                                                r.root(),
+                                                &["fetch", "--all", "--prune"],
+                                                &mut |_| {},
+                                                if cancel.is_cancelled() {
+                                                    cancel
+                                                } else {
+                                                    &task_cancel
+                                                },
+                                            )
+                                            .map(drop),
+                                        Err(e) => Err(e),
+                                    }
+                                } else {
+                                    git.run_with_progress(
+                                        r.root(),
+                                        &["fetch", "--all", "--prune"],
+                                        &mut |_| {},
+                                        cancel,
+                                    )
+                                    .map(drop)
+                                };
+                                res.err().map(|e| e.to_string())
+                            }
+                            Err(e) => Some(e.to_string()),
+                        };
+                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        on_progress(FetchManyUpdate {
+                            done: n,
+                            total,
+                            path: path.clone(),
+                            error: err,
+                        });
+                    }
+                });
+            }
+        });
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        library.refresh_summaries(paths)
+    }
+
+    fn try_claim_fetch(&self, root: PathBuf) -> Option<FetchRootGuard<'_>> {
+        let mut active = lock(&self.active_fetches);
+        if active.insert(root.clone()) {
+            Some(FetchRootGuard {
+                active: &self.active_fetches,
+                root,
+            })
+        } else {
+            None
+        }
+    }
+
     /// Stages selected line indices within one hunk of `path`, undoable via Ctrl+Z.
     ///
     /// # Errors
@@ -1828,19 +2094,55 @@ impl Session {
     /// Pushes tag `name` to `remote`.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
     pub fn push_tag(&self, id: u32, remote: &str, name: &str) -> Result<(), Error> {
+        self.push_tag_with_progress(id, remote, name, |_| {})
+    }
+
+    /// Pushes tag `name` to `remote`, reporting progress and supporting cancellation.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
+    pub fn push_tag_with_progress(
+        &self,
+        id: u32,
+        remote: &str,
+        name: &str,
+        mut on_progress: impl FnMut(Progress),
+    ) -> Result<(), Error> {
         let open = self.get(id)?;
-        open.repo.push_tag(&*self.git()?, remote, name)
+        let git = &*self.git()?;
+        self.run_task(id, |cancel| {
+            open.repo
+                .push_tag_with_progress(git, remote, name, &mut on_progress, cancel)
+        })
     }
 
     /// Deletes tag `name` from `remote`.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
     pub fn delete_remote_tag(&self, id: u32, remote: &str, name: &str) -> Result<(), Error> {
+        self.delete_remote_tag_with_progress(id, remote, name, |_| {})
+    }
+
+    /// Deletes tag `name` from `remote`, reporting progress and supporting cancellation.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
+    pub fn delete_remote_tag_with_progress(
+        &self,
+        id: u32,
+        remote: &str,
+        name: &str,
+        mut on_progress: impl FnMut(Progress),
+    ) -> Result<(), Error> {
         let open = self.get(id)?;
-        open.repo.delete_remote_tag(&*self.git()?, remote, name)
+        let git = &*self.git()?;
+        self.run_task(id, |cancel| {
+            open.repo
+                .delete_remote_tag_with_progress(git, remote, name, &mut on_progress, cancel)
+        })
     }
 
     /// Lists recent commits touching `path` (following renames).
@@ -2007,21 +2309,37 @@ impl Session {
         bc: bool,
     ) -> Result<(), Error> {
         let repo = self.get(id)?.repo.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        {
+            let mut cancels = lock(&self.warm_cancels);
+            if let Some(prev) = cancels.insert(id, cancelled.clone()) {
+                prev.store(true, Ordering::Relaxed);
+            }
+        }
         std::thread::spawn(move || {
             let threads = std::thread::available_parallelism()
                 .map_or(1, std::num::NonZero::get)
-                .min(4);
+                .min(2);
             let chunk = paths.len().div_ceil(threads).max(1);
             std::thread::scope(|s| {
                 for part in paths.chunks(chunk) {
-                    let (repo, version) = (&repo, &version);
+                    let (repo, version, cancelled) = (&repo, &version, &cancelled);
                     s.spawn(move || {
                         for p in part {
-                            if let Ok(stored) = repo.stored_image(p, version) {
-                                let _ = repo.preview_texture(&stored, max, bc, || {
-                                    repo.image_bytes(p, version)
-                                });
+                            if cancelled.load(Ordering::Relaxed) {
+                                break;
                             }
+                            let Ok(stored) = repo.stored_image(p, version) else {
+                                continue;
+                            };
+                            let _permit = crate::image::preview_permit();
+                            if cancelled.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let _ = repo.preview_texture_owned(stored, max, bc, |stored| {
+                                let resolved = repo.lfs_resolve_with_fetch(None, p, stored, 0)?;
+                                crate::image::decode_image(p, resolved)
+                            });
                         }
                     });
                 }
@@ -2043,7 +2361,7 @@ impl Session {
         self.get(id)?.repo.stored_image(path, version)
     }
 
-    /// Image `path` for 3D previews ([`Repo::preview_texture`]), `stored` being what
+    /// Image `path` for 3D previews ([`Repo::preview_texture_owned`]), `stored` being what
     /// [`Session::stored_image`] read; on a miss it is decoded as [`Session::image_bytes`]
     /// does.
     ///
@@ -2053,13 +2371,13 @@ impl Session {
         &self,
         id: u32,
         path: &str,
-        stored: &[u8],
+        stored: Vec<u8>,
         max: u32,
         bc: bool,
     ) -> Result<crate::image::PreviewTexture, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.preview_texture(stored, max, bc, || {
-            let bytes = self.resolve_stored(id, &repo, path, stored.to_vec())?;
+        repo.preview_texture_owned(stored, max, bc, |stored| {
+            let bytes = self.resolve_stored(id, &repo, path, stored)?;
             crate::image::decode_image(path, bytes)
         })
     }
@@ -2681,6 +2999,22 @@ impl Session {
         crate::preview::write_open_copy(path, label, &bytes)
     }
 
+    /// Resolves the repo-relative path of `reference` referred to by model `near` at `version`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`] when not in that version, or [`Error::Read`].
+    pub fn resolve_model_ref(
+        &self,
+        id: u32,
+        near: &str,
+        reference: &str,
+        version: &crate::image::Version,
+    ) -> Result<String, Error> {
+        let repo = self.get(id)?.repo;
+        repo.model_reference(near, reference, version)?
+            .ok_or_else(|| Error::Refused(format!("{reference} is not in that version")))
+    }
+
     /// The file model `near` refers to as `reference` at `version`, found by
     /// [`Repo::model_reference`]: images decoded as [`Session::image_bytes`]
     /// does, anything else (a glTF `.bin`) as [`Session::file_bytes`] reads it.
@@ -2694,10 +3028,7 @@ impl Session {
         reference: &str,
         version: &crate::image::Version,
     ) -> Result<Vec<u8>, Error> {
-        let repo = self.get(id)?.repo.clone();
-        let path = repo
-            .model_reference(near, reference, version)?
-            .ok_or_else(|| Error::Refused(format!("{reference} is not in that version")))?;
+        let path = self.resolve_model_ref(id, near, reference, version)?;
         if crate::image::image_type(&path).is_some() {
             return self.image_bytes(id, &path, version);
         }
@@ -3116,6 +3447,27 @@ fn prune_disk_cache(repo: &Arc<repo::Repo>) {
     std::thread::spawn(move || {
         crate::disk_cache::DiskCache::new(&repo).prune(crate::disk_cache::BUDGET);
     });
+}
+
+/// Progress emitted per completed repository during [`Session::fetch_paths`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchManyUpdate {
+    pub done: usize,
+    pub total: usize,
+    pub path: String,
+    pub error: Option<String>,
+}
+
+struct FetchRootGuard<'a> {
+    active: &'a Mutex<HashSet<PathBuf>>,
+    root: PathBuf,
+}
+
+impl Drop for FetchRootGuard<'_> {
+    fn drop(&mut self) {
+        lock(self.active).remove(&self.root);
+    }
 }
 
 fn opened(id: u32, open: &OpenRepo) -> Opened {

@@ -6,8 +6,66 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
+use crate::library::{AddRepoEntry, LibraryStore, display_path};
+use crate::partial_lfs::{self, PartialState};
 use crate::repo::Error;
 use crate::task::{Cancel, Progress, run_progress};
+
+/// Clones `url` into `dest`, adds it to `library`, optionally downloads partial-LFS build scenes,
+/// and refreshes its summary.
+///
+/// # Errors
+/// [`Error::Refused`] on invalid input, library registration failure, or partial-LFS download failure;
+/// [`Error::Cancelled`] on cancel; [`Error::Command`] when git or git-lfs fails.
+#[allow(clippy::too_many_arguments)]
+pub fn clone_into_library(
+    git: &GitCli,
+    library: &LibraryStore,
+    url: &str,
+    dest: &Path,
+    folder_path: Option<String>,
+    long_paths: bool,
+    lfs_partial: bool,
+    cancel: &Cancel,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<String, Error> {
+    let cloned = clone_repo(git, url, dest, long_paths, lfs_partial, cancel, on_progress)?;
+    let path_str = display_path(&cloned);
+    library
+        .add_repos(&[AddRepoEntry {
+            path: path_str.clone(),
+            folder_path,
+            name: None,
+        }])
+        .map_err(|e| {
+            Error::Refused(format!(
+                "Cloned to {path_str}, but adding it to the Library failed: {e}"
+            ))
+        })?;
+    if lfs_partial {
+        // Pointers came down; now what the build's scenes use (R10-B).
+        let repo = crate::repo::open(&cloned)?;
+        partial_lfs::apply(
+            git,
+            &repo,
+            Some(&PartialState::build()),
+            &mut |p: Progress| {
+                on_progress(Progress {
+                    phase: format!("LFS: {}", p.phase),
+                    ..p
+                });
+            },
+            cancel,
+        )
+        .map_err(|e| {
+            Error::Refused(format!(
+                "Cloned with every LFS file as a pointer, but downloading what the build uses failed: {e}"
+            ))
+        })?;
+    }
+    library.refresh_summaries(std::slice::from_ref(&path_str))?;
+    Ok(path_str)
+}
 
 static LFS_COUNTER: AtomicU64 = AtomicU64::new(0);
 

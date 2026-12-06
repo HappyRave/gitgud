@@ -85,6 +85,42 @@ pub enum PreviewTexture {
     Original(Vec<u8>),
 }
 
+static DECODE_GATE: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+static MAX_DECODES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// Limits concurrent heavy image/3D decodes across the protocol and texture warming.
+pub struct DecodePermit;
+
+/// Acquires one decode slot, capped at 4–8 based on host parallelism.
+#[must_use]
+pub fn preview_permit() -> DecodePermit {
+    let max = *MAX_DECODES
+        .get_or_init(|| std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8)));
+    let (count, freed) = &DECODE_GATE;
+    let mut running = count
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    while *running >= max {
+        running = freed
+            .wait(running)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
+    *running += 1;
+    DecodePermit
+}
+
+impl Drop for DecodePermit {
+    fn drop(&mut self) {
+        let (count, freed) = &DECODE_GATE;
+        let mut running = count
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *running = running.saturating_sub(1);
+        freed.notify_one();
+    }
+}
+
 /// What a 3D preview texture is turned into.
 #[derive(Clone, Copy)]
 enum Prepared {
@@ -128,7 +164,16 @@ fn prepare<'b>(
     disk: Option<&crate::disk_cache::DiskCache>,
     bytes: &mut dyn FnMut() -> Result<&'b [u8], Error>,
 ) -> Result<Option<Vec<u8>>, Error> {
-    let key = texture_key(source, max, kind);
+    prepare_keyed(texture_key(source, max, kind), max, kind, disk, bytes)
+}
+
+fn prepare_keyed<'b>(
+    key: u64,
+    max: u32,
+    kind: Prepared,
+    disk: Option<&crate::disk_cache::DiskCache>,
+    bytes: &mut dyn FnMut() -> Result<&'b [u8], Error>,
+) -> Result<Option<Vec<u8>>, Error> {
     let slot = slot(key);
     let mut held = slot.lock().expect("texture slot poisoned");
     if let Some(out) = held.as_ref() {
@@ -238,6 +283,51 @@ impl Repo {
         };
         for &kind in kinds {
             if let Some(out) = prepare(stored, max, kind, Some(&disk), &mut bytes)? {
+                return Ok(wrap(kind, out));
+            }
+        }
+        bytes()?;
+        Ok(PreviewTexture::Original(
+            decoded.into_inner().expect("just decoded"),
+        ))
+    }
+
+    /// As [`Repo::preview_texture`], taking ownership of `stored` so a cache miss avoids copying it.
+    ///
+    /// # Errors
+    /// What `decode` returns, when it has to run.
+    pub fn preview_texture_owned(
+        &self,
+        stored: Vec<u8>,
+        max: u32,
+        bc: bool,
+        decode: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, Error>,
+    ) -> Result<PreviewTexture, Error> {
+        let disk = crate::disk_cache::DiskCache::new(self);
+        let kinds: &[Prepared] = if bc {
+            &[Prepared::Bc, Prepared::Png]
+        } else {
+            &[Prepared::Png]
+        };
+        let keys: Vec<(Prepared, u64)> = kinds
+            .iter()
+            .map(|&k| (k, texture_key(&stored, max, k)))
+            .collect();
+        let wrap = |kind: Prepared, out: Vec<u8>| match kind {
+            Prepared::Bc => PreviewTexture::Dds(out),
+            Prepared::Png => PreviewTexture::Png(out),
+        };
+        let decoded = std::cell::OnceCell::new();
+        let mut state = Some((stored, decode));
+        let mut bytes = || -> Result<&[u8], Error> {
+            if decoded.get().is_none() {
+                let (stored, run) = state.take().expect("decoded once");
+                let _ = decoded.set(run(stored)?);
+            }
+            Ok(decoded.get().expect("just decoded").as_slice())
+        };
+        for &(kind, key) in &keys {
+            if let Some(out) = prepare_keyed(key, max, kind, Some(&disk), &mut bytes)? {
                 return Ok(wrap(kind, out));
             }
         }

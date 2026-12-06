@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const UPDATE_PROGRESS: &str = "update-progress";
@@ -11,6 +11,13 @@ const RELEASES: &str = "https://github.com/HappyRave/gitgud/releases/tag/v";
 /// The update found by the last check, kept for `update_install`.
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<Update>>);
+
+fn lock_pending(pending: &PendingUpdate) -> std::sync::MutexGuard<'_, Option<Update>> {
+    pending
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -70,7 +77,7 @@ pub async fn update_check<R: Runtime>(
         .map(Path::to_path_buf)
         .ok_or("gitgud's own folder is unknown")?;
     let found = update.as_ref().map(|u| info(u, is_portable(&exe_dir)));
-    *pending.0.lock().unwrap() = update;
+    *lock_pending(&pending) = update;
     Ok(found)
 }
 
@@ -81,25 +88,26 @@ pub async fn update_install<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
 ) -> Result<(), String> {
-    let update = pending
-        .0
-        .lock()
-        .unwrap()
+    let update = lock_pending(&pending)
         .take()
         .ok_or("no update to install; check again")?;
     let mut downloaded = 0u64;
-    update
+    if let Err(e) = update
         .download_and_install(
             |chunk, total| {
                 downloaded += chunk as u64;
-                if let Err(e) = app.emit(UPDATE_PROGRESS, Progress { downloaded, total }) {
-                    eprintln!("gitgud: cannot emit {UPDATE_PROGRESS}: {e}");
-                }
+                crate::emit(&app, UPDATE_PROGRESS, Progress { downloaded, total });
             },
             || {},
         )
         .await
-        .map_err(|e| format!("cannot install the update: {e}"))?;
+    {
+        let mut slot = lock_pending(&pending);
+        if slot.is_none() {
+            *slot = Some(update);
+        }
+        return Err(format!("cannot install the update: {e}"));
+    }
     app.restart()
 }
 

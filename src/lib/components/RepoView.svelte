@@ -25,7 +25,7 @@
     lfsLocks,
     lfsUnlock,
     merge,
-    onFetchProgress,
+    onOverlapChanged,
     onRepoChanged,
     onTaskProgress,
     onUnityScenes,
@@ -455,6 +455,7 @@
    * tab catches up when it is shown.
    */
   let extrasRevision = $state(0);
+  let overlapBump = $state(0);
 
   $effect(() => {
     const rev = revision;
@@ -600,6 +601,7 @@
   // The overlap radar, read again after the visible tab's status reads (refresh, fetch, outside edit).
   $effect(() => {
     const id = repoId;
+    void overlapBump;
     if (id === null || extrasRevision === 0) {
       return;
     }
@@ -1446,13 +1448,19 @@
 
   listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
   listenWhileMounted(
+    onOverlapChanged((id) => {
+      if (id === repoId) {
+        overlapBump++;
+      }
+    }),
+  );
+  listenWhileMounted(
     onUnityScenes((id) => {
       if (active && id === repoId) {
         checkLfsFollow(id);
       }
     }),
   );
-  listenWhileMounted(onFetchProgress((id, progress) => session.progress(id, null, progress)));
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 
   onMount(() => session.load(path, onopenfail));

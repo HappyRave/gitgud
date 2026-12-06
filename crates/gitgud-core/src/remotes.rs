@@ -3,8 +3,22 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::cli::GitCli;
-use crate::remote_url::{Transport, swap_protocol, transport};
+use crate::remote_url::{SshTarget, Transport, ssh_target, swap_protocol, transport};
 use crate::repo::Error;
+
+/// Extracts `(target, remote_name)` pairs for every SSH URL and push URL in `remotes`.
+#[must_use]
+pub fn ssh_targets(remotes: &[RemoteInfo]) -> Vec<(SshTarget, String)> {
+    let mut targets = Vec::new();
+    for remote in remotes {
+        for url in std::iter::once(&remote.url).chain(remote.push_url.as_ref()) {
+            if let Some(target) = ssh_target(url) {
+                targets.push((target, remote.name.clone()));
+            }
+        }
+    }
+    targets
+}
 
 /// Where `set_url` keeps the HTTPS URL a remote had before it moved to SSH, so switching back
 /// restores it exactly (a user name in it picks the credential manager's account).
