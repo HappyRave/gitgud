@@ -70,31 +70,41 @@ pub fn read_font(bytes: &[u8], face: u32) -> Result<FontInfo, String> {
     if faces > 1 {
         format.push_str(" · collection");
     }
-    let mut points = Vec::new();
+    // 139 KB bitset covers all Unicode scalar values (0..=0x10_FFFF) so duplicate
+    // cmap subtables cannot blow up memory.
+    let mut seen = vec![0u64; 17_408];
     if let Some(cmap) = f.tables().cmap {
         for sub in cmap.subtables {
             if sub.is_unicode() {
-                sub.codepoints(|c| points.push(c));
+                sub.codepoints(|c| {
+                    if c <= 0x10_FFFF {
+                        seen[(c >> 6) as usize] |= 1u64 << (c & 63);
+                    }
+                });
             }
         }
     }
-    points.sort_unstable();
-    points.dedup();
-    let mut codepoints = Vec::with_capacity(points.len());
-    let mut outlines = Vec::with_capacity(points.len());
+    let count: usize = seen.iter().map(|w| w.count_ones() as usize).sum();
+    let mut codepoints = Vec::with_capacity(count);
+    let mut outlines = Vec::with_capacity(count);
     // Many code points can share a glyph (a cmap group may map whole planes to one).
     let mut hashes: HashMap<u16, u32> = HashMap::new();
-    for c in points {
-        let Some(gid) = char::from_u32(c).and_then(|ch| f.glyph_index(ch)) else {
-            continue;
-        };
-        let hashed = *hashes.entry(gid.0).or_insert_with(|| {
-            let mut hash = OutlineHash(Xxh64::new(0));
-            f.outline_glyph(gid, &mut hash)
-                .map_or(0, |_| (hash.0.finish() as u32).max(1))
-        });
-        codepoints.push(c);
-        outlines.push(hashed);
+    for (word_ix, mut word) in seen.into_iter().enumerate() {
+        while word != 0 {
+            let bit = word.trailing_zeros() as usize;
+            word &= word - 1;
+            let c = ((word_ix << 6) | bit) as u32;
+            let Some(gid) = char::from_u32(c).and_then(|ch| f.glyph_index(ch)) else {
+                continue;
+            };
+            let hashed = *hashes.entry(gid.0).or_insert_with(|| {
+                let mut hash = OutlineHash(Xxh64::new(0));
+                f.outline_glyph(gid, &mut hash)
+                    .map_or(0, |_| (hash.0.finish() as u32).max(1))
+            });
+            codepoints.push(c);
+            outlines.push(hashed);
+        }
     }
     let axes = f
         .variation_axes()
@@ -134,7 +144,7 @@ fn unwrap_web_font(
 ) -> Result<(std::borrow::Cow<'_, [u8]>, Option<&'static str>), String> {
     if bytes.starts_with(b"wOF2") {
         // The decoder reserves what the header claims before reading anything.
-        let total = be32(bytes, 16).ok_or("this WOFF2 file is damaged")? as usize;
+        let total = crate::bin_io::be32(bytes, 16).ok_or("this WOFF2 file is damaged")? as usize;
         if total > MAX_SFNT_BYTES {
             return Err(format!(
                 "this WOFF2 file unpacks to over {} MiB",
@@ -154,14 +164,6 @@ fn unwrap_web_font(
     Ok((std::borrow::Cow::Borrowed(bytes), None))
 }
 
-fn be16(b: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?))
-}
-
-fn be32(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
-}
-
 /// More tables than any font has: past it the header is damaged.
 const MAX_TABLES: usize = 1024;
 /// The most a WOFF file may unpack to, so a tiny file can't claim gigabytes.
@@ -170,14 +172,16 @@ const MAX_SFNT_BYTES: usize = 64 << 20;
 /// Rebuilds the sfnt a WOFF 1.0 file wraps: each table is stored zlib-compressed
 /// unless compressing didn't shrink it.
 fn woff1_to_sfnt(b: &[u8]) -> Result<Vec<u8>, String> {
+    use crate::bin_io::{be16, be32};
     let bad = || "this WOFF file is damaged".to_owned();
     let flavor = be32(b, 4).ok_or_else(bad)?;
     let num = usize::from(be16(b, 12).ok_or_else(bad)?);
-    if num > MAX_TABLES {
+    if num == 0 || num > MAX_TABLES {
         return Err(bad());
     }
     let mut tables = Vec::with_capacity(num);
-    let mut total = 0usize;
+    let mut total_orig = 0usize;
+    let mut total_comp = 0usize;
     for i in 0..num {
         let e = 44 + i * 20;
         let tag = be32(b, e).ok_or_else(bad)?;
@@ -185,8 +189,12 @@ fn woff1_to_sfnt(b: &[u8]) -> Result<Vec<u8>, String> {
         let comp = be32(b, e + 8).ok_or_else(bad)? as usize;
         let orig = be32(b, e + 12).ok_or_else(bad)? as usize;
         let checksum = be32(b, e + 16).ok_or_else(bad)?;
-        total += orig;
-        if total > MAX_SFNT_BYTES {
+        if comp > orig {
+            return Err(bad());
+        }
+        total_orig = total_orig.checked_add(orig).ok_or_else(bad)?;
+        total_comp = total_comp.checked_add(comp).ok_or_else(bad)?;
+        if total_orig > MAX_SFNT_BYTES || total_comp > MAX_SFNT_BYTES {
             return Err(format!(
                 "this WOFF file unpacks to over {} MiB",
                 MAX_SFNT_BYTES >> 20
@@ -196,7 +204,7 @@ fn woff1_to_sfnt(b: &[u8]) -> Result<Vec<u8>, String> {
             .get(offset..offset.checked_add(comp).ok_or_else(bad)?)
             .ok_or_else(bad)?;
         let data = if comp < orig {
-            let mut out = Vec::with_capacity(orig);
+            let mut out = Vec::with_capacity(orig.min(64 * 1024));
             flate2::read::ZlibDecoder::new(raw)
                 .take(orig as u64 + 1)
                 .read_to_end(&mut out)
@@ -214,23 +222,34 @@ fn woff1_to_sfnt(b: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     out.extend_from_slice(&flavor.to_be_bytes());
     let n = u16::try_from(num).map_err(|_| bad())?;
-    let pow = 1u16 << (15 - n.max(1).leading_zeros());
+    let pow = 1u16 << (15 - n.leading_zeros());
+    let dir_size = num
+        .checked_mul(16)
+        .and_then(|d| 12usize.checked_add(d))
+        .ok_or_else(bad)?;
+    let search_range = pow.checked_mul(16).ok_or_else(bad)?;
+    let range_shift = n
+        .checked_mul(16)
+        .and_then(|t| t.checked_sub(search_range))
+        .ok_or_else(bad)?;
     out.extend_from_slice(&n.to_be_bytes());
-    out.extend_from_slice(&(pow * 16).to_be_bytes());
+    out.extend_from_slice(&search_range.to_be_bytes());
     out.extend_from_slice(&(pow.trailing_zeros() as u16).to_be_bytes());
-    out.extend_from_slice(&(n * 16 - pow * 16).to_be_bytes());
-    let mut offset = 12 + num * 16;
+    out.extend_from_slice(&range_shift.to_be_bytes());
+    let mut offset = dir_size;
     let mut body = Vec::new();
     for (tag, checksum, data) in &tables {
+        let offset_u32 = u32::try_from(offset).map_err(|_| bad())?;
+        let data_len_u32 = u32::try_from(data.len()).map_err(|_| bad())?;
         out.extend_from_slice(&tag.to_be_bytes());
         out.extend_from_slice(&checksum.to_be_bytes());
-        out.extend_from_slice(&(offset as u32).to_be_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(&offset_u32.to_be_bytes());
+        out.extend_from_slice(&data_len_u32.to_be_bytes());
         body.extend_from_slice(data);
         while body.len() % 4 != 0 {
             body.push(0);
         }
-        offset = 12 + num * 16 + body.len();
+        offset = dir_size.checked_add(body.len()).ok_or_else(bad)?;
     }
     out.extend_from_slice(&body);
     Ok(out)
@@ -373,6 +392,7 @@ pub mod fixture {
 mod tests {
     use super::fixture::tiny_ttf;
     use super::*;
+    use crate::bin_io::{be16, be32};
 
     /// Wraps an sfnt in WOFF 1.0, compressing each table.
     fn to_woff1(sfnt: &[u8]) -> Vec<u8> {
@@ -480,5 +500,22 @@ mod tests {
         // The same table, claiming less than it unpacks to.
         woff[56..60].copy_from_slice(&1000u32.to_be_bytes());
         assert!(read_font(&woff, 0).is_err());
+    }
+
+    #[test]
+    fn refuses_zero_table_woff_and_truncated_orig_claim() {
+        let mut zero = b"wOFF\0\x01\0\0".to_vec();
+        zero.resize(44, 0);
+        assert!(read_font(&zero, 0).is_err());
+
+        let mut bomb = b"wOFF\0\x01\0\0".to_vec();
+        bomb.resize(12, 0);
+        bomb.extend_from_slice(&1u16.to_be_bytes());
+        bomb.resize(44, 0);
+        for v in [u32::from_be_bytes(*b"glyf"), 64, 2, 64 << 20, 0] {
+            bomb.extend_from_slice(&v.to_be_bytes());
+        }
+        bomb.extend_from_slice(&[0x78, 0x9c]);
+        assert!(read_font(&bomb, 0).is_err());
     }
 }

@@ -1491,44 +1491,7 @@ pub fn apply(
 }
 
 fn unity_open(repo: &Repo) -> bool {
-    let Some(project) = find_unity_root(repo.root()) else {
-        return false;
-    };
-    let lock = project.join("Temp/UnityLockfile");
-    if !lock.exists() {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(&lock)
-        {
-            Ok(_) => false,
-            Err(e)
-                if e.raw_os_error() == Some(32)
-                    || e.kind() == std::io::ErrorKind::PermissionDenied =>
-            {
-                true
-            }
-            Err(_) => false,
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        if let Ok(f) = std::fs::File::open(&lock)
-            && f.try_lock().is_err()
-        {
-            return true;
-        }
-        let mut sys = sysinfo::System::new();
-        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        sys.processes()
-            .values()
-            .any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("unity"))
-    }
+    crate::unity::find_unity_root(repo.root()).is_some_and(|p| crate::unity::is_editor_open(&p))
 }
 
 /// Adds the scenes, prefabs and LFS files you changed to `state` for good, so they stay

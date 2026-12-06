@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use serde_json::json;
 
-use super::yaml::{docs, num, scalar};
+use super::yaml::{docs, scalar, uint};
 use crate::repo::Error;
 
 pub(crate) const MESH_CLASS: u32 = 43;
@@ -150,21 +150,21 @@ pub(crate) fn mesh_asset_to_glb(text: &str) -> Result<Vec<u8>, Error> {
         .ok_or_else(|| Error::Read("the Mesh document doesn't parse".into()))?;
     let m = &doc.body;
     let vd = &m["m_VertexData"];
-    let count = num(&vd["m_VertexCount"]).unwrap_or(0.0) as usize;
+    let count = uint(&vd["m_VertexCount"]).unwrap_or(0);
     let channels: Vec<Channel> = vd["m_Channels"]
         .as_vec()
         .into_iter()
         .flatten()
         .map(|c| Channel {
-            stream: num(&c["stream"]).unwrap_or(0.0) as usize,
-            offset: num(&c["offset"]).unwrap_or(0.0) as usize,
-            format: num(&c["format"]).unwrap_or(0.0) as u32,
-            dimension: num(&c["dimension"]).unwrap_or(0.0) as usize & 0xf,
+            stream: uint(&c["stream"]).unwrap_or(0),
+            offset: uint(&c["offset"]).unwrap_or(0),
+            format: u32::try_from(uint(&c["format"]).unwrap_or(0)).unwrap_or(u32::MAX),
+            dimension: uint(&c["dimension"]).unwrap_or(0) & 0xf,
         })
         .collect();
     let data = hex(typelessdata_raw);
     let indices_raw = hex(index_buffer_raw);
-    let wide = num(&m["m_IndexFormat"]).unwrap_or(0.0) as u32 == 1;
+    let wide = uint(&m["m_IndexFormat"]) == Some(1);
 
     if let Some(c) = channels.iter().find(|c| c.stream >= MAX_STREAMS) {
         return Err(Error::Read(format!(
@@ -177,7 +177,11 @@ pub(crate) fn mesh_asset_to_glb(text: &str) -> Result<Vec<u8>, Error> {
     for c in channels.iter().filter(|c| c.dimension > 0) {
         let size = format_size(c.format)
             .ok_or_else(|| Error::Read(format!("vertex format {} isn't supported", c.format)))?;
-        strides[c.stream] = strides[c.stream].max(c.offset.saturating_add(size * c.dimension));
+        let end = size
+            .checked_mul(c.dimension)
+            .and_then(|bytes| c.offset.checked_add(bytes))
+            .ok_or_else(|| Error::Read("vertex channel stride overflows".into()))?;
+        strides[c.stream] = strides[c.stream].max(end);
     }
     let mut starts = vec![0usize; streams];
     let mut at = 0usize;
@@ -186,13 +190,17 @@ pub(crate) fn mesh_asset_to_glb(text: &str) -> Result<Vec<u8>, Error> {
         at = strides[s]
             .checked_mul(count)
             .and_then(|n| n.checked_add(at))
+            .and_then(|n| n.checked_add(15))
+            .map(|n| (n / 16) * 16)
             .ok_or_else(|| Error::Read(format!("{count} vertices don't fit in memory")))?;
-        at = at.div_ceil(16) * 16;
     }
     // The last stream needn't be padded.
-    let needed = starts
-        .last()
-        .map_or(0, |&s| s + strides[streams - 1] * count);
+    let needed = starts.last().map_or(Ok(0), |&s| {
+        strides[streams - 1]
+            .checked_mul(count)
+            .and_then(|n| n.checked_add(s))
+            .ok_or_else(|| Error::Read(format!("{count} vertices don't fit in memory")))
+    })?;
     if data.len() < needed {
         return Err(Error::Read(format!(
             "the vertex data holds {} bytes, {needed} expected (a compressed mesh?)",
@@ -269,10 +277,10 @@ pub(crate) fn mesh_asset_to_glb(text: &str) -> Result<Vec<u8>, Error> {
     let width = if wide { 4 } else { 2 };
     let mut primitives = Vec::new();
     for sm in m["m_SubMeshes"].as_vec().into_iter().flatten() {
-        let first = num(&sm["firstByte"]).unwrap_or(0.0) as usize / width;
-        let n = num(&sm["indexCount"]).unwrap_or(0.0) as usize;
-        let base = num(&sm["baseVertex"]).unwrap_or(0.0) as u32;
-        let topology = num(&sm["topology"]).unwrap_or(0.0) as u32;
+        let first = uint(&sm["firstByte"]).unwrap_or(0) / width;
+        let n = uint(&sm["indexCount"]).unwrap_or(0);
+        let base = u32::try_from(uint(&sm["baseVertex"]).unwrap_or(0)).unwrap_or(0);
+        let topology = u32::try_from(uint(&sm["topology"]).unwrap_or(0)).unwrap_or(u32::MAX);
         let Some(slice) = first
             .checked_add(n)
             .and_then(|end| all_indices.get(first..end))
@@ -372,13 +380,18 @@ impl GlbBuffers {
     /// A float VEC3 accessor of `positions` (x, y, z, ...), with the bounds glTF
     /// requires of positions.
     pub(crate) fn positions(&mut self, positions: &[f32]) -> usize {
-        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in positions.as_chunks::<3>().0 {
-            for k in 0..3 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
+        let (lo, hi) = if positions.is_empty() {
+            ([0.0f32; 3], [0.0f32; 3])
+        } else {
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for p in positions.as_chunks::<3>().0 {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
             }
-        }
+            (lo, hi)
+        };
         let count = positions.len() / 3;
         self.accessor(
             f32_bytes(positions),
@@ -466,6 +479,7 @@ pub(crate) fn tri_mesh(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::yaml::num;
     use super::*;
 
     #[test]
@@ -556,5 +570,22 @@ mod tests {
         assert_eq!(hex(" 00ffA5c3 "), vec![0x00, 0xff, 0xa5, 0xc3]);
         assert_eq!(hex("0a1b2"), vec![0x0a, 0x1b]);
         assert_eq!(hex(""), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn handles_zero_vertices_non_finite_yaml_and_large_uint_offsets() {
+        let empty = tri_mesh("1")
+            .replace("m_VertexCount: 3", "m_VertexCount: 0")
+            .replace("indexCount: 3", "indexCount: 0");
+        let gltf = gltf_of(&mesh_asset_to_glb(&empty).unwrap());
+        assert_eq!(gltf["accessors"][0]["min"], json!([0.0, 0.0, 0.0]));
+        assert_eq!(gltf["accessors"][0]["max"], json!([0.0, 0.0, 0.0]));
+
+        assert_eq!(num(&yaml_rust2::Yaml::String("NaN".into())), None);
+        assert_eq!(num(&yaml_rust2::Yaml::String("inf".into())), None);
+        assert_eq!(
+            uint(&yaml_rust2::Yaml::String("16777217".into())),
+            Some(16_777_217)
+        );
     }
 }

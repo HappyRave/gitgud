@@ -431,6 +431,47 @@ fn keeps_crlf_line_ends() {
     assert_eq!(merged(&crlf, &crlf, &theirs, &[]).text, theirs);
 }
 
+#[test]
+fn rejects_cr_custom_value_quotes_concat_scalars_and_bounds_depth() {
+    let theirs = edit(SCENE, "m_Range: 24", "m_Range: 30");
+    let err = merge(
+        "a.unity",
+        SCENE,
+        SCENE,
+        &theirs,
+        &[RowPick {
+            id: "102/m_Range".into(),
+            choice: PickChoice::Custom,
+            value: Some("1\r2".into()),
+        }],
+        &GuidIndex::default(),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("can't be edited"), "{err}");
+
+    let ours = edit(SCENE, "m_Range: 24", "m_Range: 25");
+    let m = merged(
+        SCENE,
+        &ours,
+        &theirs,
+        &[RowPick {
+            id: "102/m_Range".into(),
+            choice: PickChoice::Custom,
+            value: Some("'a' 'b'".into()),
+        }],
+    );
+    assert!(m.text.contains("'''a'' ''b'''"), "{}", m.text);
+
+    let mut deep = "%YAML 1.1\n--- !u!114 &1\nMonoBehaviour:\n".to_owned();
+    for depth in 0..70 {
+        deep.push_str(&"  ".repeat(depth + 1));
+        deep.push_str("n:\n");
+    }
+    deep.push_str(&"  ".repeat(71));
+    deep.push_str("v: 1\n");
+    assert!(parse_exact(&deep).is_err());
+}
+
 /// Round-trips every Unity YAML file under `GITGUD_UNITY_CORPUS` (a Unity project).
 #[test]
 #[ignore = "needs GITGUD_UNITY_CORPUS"]

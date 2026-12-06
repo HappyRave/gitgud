@@ -1,3 +1,4 @@
+use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
 use std::path::Path;
 
@@ -54,18 +55,19 @@ pub fn image_type(path: &str) -> Option<&'static str> {
 /// same texture (both sides of a compare, a warm-up) wait for one result.
 type Slot = std::sync::Arc<std::sync::Mutex<Option<Option<Vec<u8>>>>>;
 
-/// Bytes held, and each texture's slot by content hash, size limit and kind.
-type ShrunkCache = (usize, std::collections::HashMap<u64, Slot>);
+/// Bytes held, insertion order for eviction, and each texture's slot by content hash, size limit and kind.
+type ShrunkCache = (usize, VecDeque<u64>, HashMap<u64, Slot>);
 
 /// How many times each texture was actually prepared (not found in a cache), for tests.
 #[cfg(test)]
 static PREPARED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u64, usize>>> =
     std::sync::LazyLock::new(Default::default);
 
-/// Dropped as a whole past [`SHRUNK_BUDGET`].
+/// Evicts oldest idle slots past [`SHRUNK_BUDGET`] or [`SHRUNK_MAX_ENTRIES`].
 static SHRUNK: std::sync::LazyLock<std::sync::Mutex<ShrunkCache>> =
     std::sync::LazyLock::new(Default::default);
 const SHRUNK_BUDGET: usize = 256 * 1024 * 1024;
+const SHRUNK_MAX_ENTRIES: usize = 2048;
 
 /// An encoded image shrunk so its longer side is at most `max` px, as fast-compressed
 /// PNG, for 3D previews: big textures cost gigabytes and seconds of GPU upload there.
@@ -137,21 +139,60 @@ fn texture_key(source: &[u8], max: u32, kind: Prepared) -> u64 {
 
 /// The memory cache's slot for `key`, made when there is none.
 fn slot(key: u64) -> Slot {
-    SHRUNK
-        .lock()
-        .expect("shrunk lock poisoned")
-        .1
-        .entry(key)
-        .or_default()
-        .clone()
+    let mut cache = SHRUNK.lock().expect("shrunk lock poisoned");
+    if let Some(s) = cache.2.get(&key) {
+        return s.clone();
+    }
+    let s = Slot::default();
+    cache.1.push_back(key);
+    cache.2.insert(key, s.clone());
+    s
 }
 
-/// Counts a just-filled slot's texture against the memory budget.
+/// Counts a just-filled slot's texture against the memory budget and evicts oldest idle entries.
 fn account(out: Option<&Vec<u8>>) {
     let mut cache = SHRUNK.lock().expect("shrunk lock poisoned");
     cache.0 += out.map_or(0, Vec::len);
-    if cache.0 > SHRUNK_BUDGET {
-        *cache = Default::default();
+    let mut checked = cache.1.len();
+    while (cache.0 > SHRUNK_BUDGET || cache.2.len() > SHRUNK_MAX_ENTRIES) && checked > 0 {
+        checked -= 1;
+        let Some(old_key) = cache.1.pop_front() else {
+            break;
+        };
+        let Some(slot) = cache.2.get(&old_key) else {
+            continue;
+        };
+        if std::sync::Arc::strong_count(slot) > 1 {
+            cache.1.push_back(old_key);
+            continue;
+        }
+        let evicted_len = {
+            match slot.try_lock() {
+                Ok(guard) => Some(match guard.as_ref() {
+                    Some(Some(bytes)) => bytes.len(),
+                    _ => 0,
+                }),
+                Err(_) => None,
+            }
+        };
+        let Some(evicted_len) = evicted_len else {
+            cache.1.push_back(old_key);
+            continue;
+        };
+        cache.0 = cache.0.saturating_sub(evicted_len);
+        cache.2.remove(&old_key);
+    }
+}
+
+/// Removes an empty slot after a failed load so future calls retry cleanly.
+fn drop_empty_slot(key: u64, slot: &Slot) {
+    let mut cache = SHRUNK.lock().expect("shrunk lock poisoned");
+    if cache
+        .2
+        .get(&key)
+        .is_some_and(|existing| std::sync::Arc::ptr_eq(existing, slot))
+    {
+        cache.2.remove(&key);
     }
 }
 
@@ -183,7 +224,13 @@ fn prepare_keyed<'b>(
     let out = match disk.and_then(|d| d.texture(key)) {
         Some(hit) => hit,
         None => {
-            let bytes = bytes()?;
+            let bytes = match bytes() {
+                Ok(b) => b,
+                Err(e) => {
+                    drop_empty_slot(key, &slot);
+                    return Err(e);
+                }
+            };
             #[cfg(test)]
             {
                 *PREPARED.lock().unwrap().entry(key).or_default() += 1;
@@ -208,7 +255,23 @@ pub(crate) fn forget_shrunk() {
     *SHRUNK.lock().expect("shrunk lock poisoned") = Default::default();
 }
 
+pub(crate) fn check_memory_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
+    let reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let (w, h) = reader.into_dimensions().map_err(|e| e.to_string())?;
+    let pixels = (w as usize).checked_mul(h as usize);
+    if w == 0 || h == 0 || pixels.is_none_or(|p| p > MAX_PIXELS) {
+        return Err("invalid image dimensions".into());
+    }
+    Ok((w, h))
+}
+
 fn shrink_uncached(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
+    if max == 0 {
+        return None;
+    }
+    check_memory_dimensions(bytes).ok()?;
     image::load_from_memory(bytes).ok().and_then(|img| {
         let (w, h) = (img.width(), img.height());
         if w.max(h) <= max {
@@ -220,15 +283,7 @@ fn shrink_uncached(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
             ((f64::from(h) * scale).round() as u32).max(1),
         );
         let small = image::imageops::thumbnail(&img, sw, sh);
-        let mut png = Vec::new();
-        image::codecs::png::PngEncoder::new_with_quality(
-            &mut png,
-            image::codecs::png::CompressionType::Fast,
-            image::codecs::png::FilterType::Adaptive,
-        )
-        .write_image(small.as_raw(), sw, sh, image::ExtendedColorType::Rgba8)
-        .ok()
-        .map(|()| png)
+        encode_rgba_png(sw, sh, small.as_raw()).ok()
     })
 }
 
@@ -436,7 +491,11 @@ impl Repo {
                 return k;
             }
             if ancestors().any(|dir| known.get(&dir) == Some(&true)) {
-                return self.root().join(path).is_file();
+                let tracked = self
+                    .cached_index()
+                    .ok()
+                    .is_some_and(|ix| ix.entry_by_path(BStr::new(path)).is_some());
+                return !tracked && self.root().join(path).is_file();
             }
         }
         let mut ignored_dir = None;
@@ -456,9 +515,12 @@ impl Repo {
                 if !excluded(path, gix::index::entry::Mode::FILE) {
                     return false;
                 }
-                // Remember the outermost ignored folder, so its other files skip this check.
-                ignored_dir = ancestors()
-                    .find(|dir| excluded(dir.trim_end_matches('/'), gix::index::entry::Mode::DIR));
+                if !has_negation_ignores(self.root(), ancestors()) {
+                    // Remember the outermost ignored folder, so its other files skip this check.
+                    ignored_dir = ancestors().find(|dir| {
+                        excluded(dir.trim_end_matches('/'), gix::index::entry::Mode::DIR)
+                    });
+                }
                 true
             })
         };
@@ -638,8 +700,6 @@ fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if color_map_type != 0 {
         return Err("color-mapped TGA is unsupported".into());
     }
-    let cmap_len = u16::from_le_bytes([data[5], data[6]]) as usize;
-    let cmap_entry_bytes = (data[7] as usize).div_ceil(8);
     let width = u16::from_le_bytes([data[12], data[13]]) as u32;
     let height = u16::from_le_bytes([data[14], data[15]]) as u32;
     let bpp = data[16];
@@ -659,14 +719,17 @@ fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if pixel_count > data.len().saturating_mul(128) {
         return Err("truncated: too little data for its dimensions".into());
     }
-    let mut offset = 18 + id_len + cmap_len * cmap_entry_bytes;
+    let mut offset = 18 + id_len;
     if offset > data.len() {
         return Err("truncated pixel offset".into());
     }
 
     let rle = matches!(image_type, 10 | 11);
     let gray = matches!(image_type, 3 | 11);
-    if !matches!(image_type, 2 | 3 | 10 | 11) || (gray && bytes_per_pixel != 1) {
+    if !matches!(image_type, 2 | 3 | 10 | 11)
+        || (gray && bytes_per_pixel != 1)
+        || (!gray && bytes_per_pixel == 1)
+    {
         return Err(format!("unsupported TGA image type {image_type}"));
     }
 
@@ -889,7 +952,11 @@ fn decode_dds_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     let dds = Dds::read(&mut cursor).map_err(|e| e.to_string())?;
     let surface = Surface::from_dds(&dds).map_err(|e| e.to_string())?;
     let pixels = (surface.width as usize).checked_mul(surface.height as usize);
-    if surface.width == 0 || surface.height == 0 || pixels.is_none_or(|p| p > MAX_PIXELS) {
+    if surface.width == 0
+        || surface.height == 0
+        || surface.depth > 1
+        || pixels.is_none_or(|p| p > MAX_PIXELS)
+    {
         return Err("invalid DDS dimensions".into());
     }
     if is_float_dds_format(surface.image_format) {
@@ -1037,7 +1104,7 @@ fn unpack_bits(src: &[u8], dst: &mut [u8]) -> Result<(), String> {
 }
 
 /// `rgba` as fast-compressed PNG.
-fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new_with_quality(
         &mut png,
@@ -1047,6 +1114,21 @@ fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Stri
     .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
     .map_err(|e| e.to_string())?;
     Ok(png)
+}
+
+fn has_negation_ignores(root: &Path, ancestors: impl Iterator<Item = String>) -> bool {
+    let has_bang = |path: std::path::PathBuf| {
+        std::fs::read_to_string(path).is_ok_and(|text| {
+            text.lines()
+                .any(|line| line.trim_start_matches([' ', '\t']).starts_with('!'))
+        })
+    };
+    if has_bang(root.join(".git/info/exclude")) || has_bang(root.join(".gitignore")) {
+        return true;
+    }
+    ancestors
+        .map(|dir| root.join(dir).join(".gitignore"))
+        .any(has_bang)
 }
 
 #[cfg(test)]
@@ -1421,5 +1503,19 @@ mod tests {
         let decoded_tiff = image::load_from_memory(&tiff_png).unwrap().to_rgba8();
         assert_eq!(decoded_tiff.dimensions(), (3, 2));
         assert_eq!(decoded_tiff.get_pixel(0, 0).0, [12, 34, 56, 255]);
+    }
+
+    #[test]
+    fn tga_rejects_rgb_8bpp_and_shrunk_rejects_max_zero() {
+        let mut tga = vec![0u8; 19];
+        tga[2] = 2; // uncompressed true-color
+        tga[12] = 1;
+        tga[14] = 1;
+        tga[16] = 8; // invalid 8bpp for type 2
+        assert!(decode_tga_to_rgba(&tga).is_err());
+
+        let img = RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]));
+        let png = encode_rgba_png(4, 4, img.as_raw()).unwrap();
+        assert!(shrink_uncached(&png, 0).is_none());
     }
 }

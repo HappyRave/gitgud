@@ -48,9 +48,15 @@ fn unity_detection_lockfile_meta_guard_and_smart_merge_setup() {
     assert!(!before.editor_open);
     assert!(!before.smart_merge_configured);
 
-    // Lockfile flips editor_open to true.
+    // Active lockfile held by an open editor flips editor_open to true.
     repo.write("Temp/UnityLockfile", "");
-    assert!(detect_unity(&git, &opened).unwrap().editor_open);
+    assert!(!detect_unity(&git, &opened).unwrap().editor_open);
+    {
+        let _lock = fs::File::open(repo.path().join("Temp/UnityLockfile")).unwrap();
+        #[cfg(not(windows))]
+        let _ = _lock.try_lock();
+        assert!(detect_unity(&git, &opened).unwrap().editor_open);
+    }
 
     // Smart Merge configures .git/config + .git/info/attributes ONLY.
     let configured =

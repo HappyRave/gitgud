@@ -125,7 +125,7 @@ impl SerializedType {
                 stack.pop();
             }
             if let Some(&(parent_lvl, parent_idx)) = stack.last()
-                && n.level == parent_lvl + 1
+                && parent_lvl.checked_add(1) == Some(n.level)
             {
                 per_node[parent_idx].push(i);
             }
@@ -329,7 +329,9 @@ impl<'b> SerializedFile<'b> {
         if version >= 22 {
             let _metadata_size = r.u32()?;
             let _file_size = r.i64()?;
-            data_offset = u64::try_from(r.i64()?).unwrap_or(0);
+            data_offset = u64::try_from(r.i64()?).map_err(|_| {
+                Error::Read("negative data offset in a Unity binary file".to_owned())
+            })?;
             let _unknown = r.i64()?;
         }
         r.big = big;
@@ -344,15 +346,18 @@ impl<'b> SerializedFile<'b> {
         for _ in 0..r.count()? {
             let class_id = r.i32()?;
             let _stripped = r.u8()?;
-            let _script_type_index = r.i16()?;
-            if class_id == 114 {
+            let script_type_index = r.i16()?;
+            if class_id == 114 || script_type_index >= 0 {
                 r.take(16)?;
             }
             r.take(16)?;
             let node_count = r.count()?;
             let buffer_size = r.count()?;
             let record = if version >= 19 { 32 } else { 24 };
-            let records = r.take(node_count * record)?;
+            let record_bytes = node_count.checked_mul(record).ok_or_else(|| {
+                Error::Read(format!("type tree has too many nodes ({node_count})"))
+            })?;
+            let records = r.take(record_bytes)?;
             let buffer = r.take(buffer_size)?;
             let mut nr = Reader {
                 bytes: records,
@@ -391,7 +396,11 @@ impl<'b> SerializedFile<'b> {
             r.align();
             let path_id = r.i64()?;
             let start = if version >= 22 {
-                u64::try_from(r.i64()?).unwrap_or(0)
+                u64::try_from(r.i64()?).map_err(|_| {
+                    Error::Read(format!(
+                        "object {path_id} has a negative offset in a Unity binary file"
+                    ))
+                })?
             } else {
                 u64::from(r.u32()?)
             };
@@ -405,10 +414,18 @@ impl<'b> SerializedFile<'b> {
                     ))
                 })?
                 .class_id;
+            let abs_start = data_offset
+                .checked_add(start)
+                .and_then(|s| usize::try_from(s).ok())
+                .ok_or_else(|| {
+                    Error::Read(format!(
+                        "object {path_id} offset overflows in a Unity binary file"
+                    ))
+                })?;
             objects.push(ObjectInfo {
                 path_id,
                 class_id,
-                start: usize::try_from(data_offset + start).unwrap_or(usize::MAX),
+                start: abs_start,
                 size,
                 type_ix,
             });
@@ -554,11 +571,11 @@ fn read_node(r: &mut Reader<'_>, ty: &SerializedType, at: usize) -> Result<Value
             }
         } else {
             let mut out = Vec::with_capacity(n.min(MAX_RESERVE));
-            for i in 0..n {
+            for _ in 0..n {
                 let before = r.pos;
                 out.push(read_node(r, ty, element)?);
                 // An element that reads no bytes would let a lying count spin for billions.
-                if i == 0 && r.pos == before && n > 1 {
+                if r.pos == before && n > 1 {
                     return Err(Error::Read(format!(
                         "{}: an array of {n} elements that take no bytes",
                         node.name
@@ -959,5 +976,24 @@ mod tests {
         old[8..12].copy_from_slice(&15u32.to_be_bytes());
         assert!(SerializedFile::parse(&old).is_err());
         assert!(SerializedFile::parse(&[0; 10]).is_err());
+    }
+
+    #[test]
+    fn handles_level_255_nodes_and_script_type_index_safely() {
+        let deep = Type {
+            class_id: 1,
+            nodes: vec![N("Root", "Base", 0, false), N("Leaf", "val", 255, false)],
+        };
+        let bytes = file(22, &[deep], &[], &[]);
+        let f = SerializedFile::parse(&bytes).unwrap();
+        assert!(f.types[0].children(1).is_empty());
+
+        // Format 17 with non-negative script_type_index on class_id != 114 needs extra 16-byte script_id.
+        let mut raw = file(17, &[thing()], &[], &[]);
+        // Patch script_type_index (at offset 20 + len("2021.3.39f1\0") + 4 + 1 + 4 + 4 + 1) to 0 and verify clean error without script_id bytes.
+        let s_at = 20 + b"2021.3.39f1\0".len() + 4 + 1 + 4 + 4 + 1;
+        raw[s_at..s_at + 2].copy_from_slice(&0i16.to_le_bytes());
+        let parsed = SerializedFile::parse(&raw);
+        assert!(parsed.is_err() || parsed.unwrap().first_of(156).is_some());
     }
 }

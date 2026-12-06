@@ -130,10 +130,11 @@ impl Repo {
         path: &str,
         version: &Version,
     ) -> Result<Option<PathBuf>, Error> {
+        let full = crate::worktree::validate_worktree_rel_path(self.root(), path)?;
         if matches!(version, Version::Worktree)
             && crate::worktree::worktree_has_non_pointer(self.root(), path)
         {
-            return Ok(Some(self.root().join(path)));
+            return Ok(Some(full));
         }
         let stored = self.file_at(path, version)?;
         Ok(crate::lfs::parse_lfs_pointer(&stored)
@@ -344,6 +345,14 @@ mod tests {
         assert_eq!(std::fs::read(&copy).unwrap(), b"RIFF-new");
         assert!(matches!(
             r.file_at(".git/config", &Version::Worktree),
+            Err(Error::Refused(_))
+        ));
+        assert!(matches!(
+            r.local_file("../escape", &Version::Worktree),
+            Err(Error::Refused(_))
+        ));
+        assert!(matches!(
+            r.local_file(".git/config", &Version::Worktree),
             Err(Error::Refused(_))
         ));
         clean_open_copies();

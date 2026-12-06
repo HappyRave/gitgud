@@ -109,6 +109,41 @@ pub fn find_unity_root(repo_root: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Whether a running Unity Editor holds `Temp/UnityLockfile` inside `project`.
+pub(crate) fn is_editor_open(project: &Path) -> bool {
+    let lock = project.join("Temp/UnityLockfile");
+    if !lock.exists() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        match fs::OpenOptions::new().read(true).share_mode(0).open(&lock) {
+            Ok(_) => false,
+            Err(e)
+                if e.raw_os_error() == Some(32)
+                    || e.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                true
+            }
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(f) = fs::File::open(&lock)
+            && f.try_lock().is_err()
+        {
+            return true;
+        }
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        sys.processes()
+            .values()
+            .any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("unity"))
+    }
+}
+
 /// Detects Unity project metadata, lockfile state, Hub `UnityYAMLMerge` tools, and Smart Merge config.
 pub fn detect_unity(git: &GitCli, repo: &Repo) -> Result<UnityInfo, Error> {
     let root = repo.root();
@@ -124,7 +159,7 @@ pub fn detect_unity(git: &GitCli, repo: &Repo) -> Result<UnityInfo, Error> {
         });
     };
 
-    let editor_open = project.join("Temp/UnityLockfile").exists();
+    let editor_open = is_editor_open(&project);
     let editor_version = read_editor_version(&project);
     let detected_editors = find_yaml_merge_tools(editor_version.as_deref());
     let configured_driver = read_smart_merge_driver(git, root)?;
@@ -331,8 +366,29 @@ pub fn check_meta_issues(repo: &Repo, status: &Status) -> Vec<MetaIssue> {
 
     let mut issues = Vec::new();
     let mut changed_meta_guids: Vec<(String, String)> = Vec::new();
-    // Per folder: the lowercased names more than one file shares.
+    // Per folder: the lowercased names more than one file shares on disk or in the git index.
     let mut clashing_in: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+    let mut index_siblings: HashMap<String, HashSet<String>> = HashMap::new();
+    if let Ok(index) = repo.cached_index() {
+        let mut seen_by_dir: HashMap<String, HashSet<String>> = HashMap::new();
+        for ie in index.entries() {
+            let p = String::from_utf8_lossy(ie.path(&index));
+            if !p.starts_with(&assets_prefix) {
+                continue;
+            }
+            let (dir, fname) = match p.rsplit_once('/') {
+                Some((d, f)) => (d.to_owned(), f.to_ascii_lowercase()),
+                None => (String::new(), p.to_ascii_lowercase()),
+            };
+            if !seen_by_dir
+                .entry(dir.clone())
+                .or_default()
+                .insert(fname.clone())
+            {
+                index_siblings.entry(dir).or_default().insert(fname);
+            }
+        }
+    }
 
     for entry in &status.entries {
         let p = &entry.path;
@@ -349,7 +405,7 @@ pub fn check_meta_issues(repo: &Repo, status: &Status) -> Vec<MetaIssue> {
         let full = root.join(p);
         if p.ends_with(".meta") {
             if full.is_file() {
-                let asset_rel = p.trim_end_matches(".meta");
+                let asset_rel = p.strip_suffix(".meta").unwrap_or(p);
                 if !root.join(asset_rel).exists() {
                     issues.push(MetaIssue {
                         kind: MetaIssueKind::OrphanMeta,
@@ -392,7 +448,11 @@ pub fn check_meta_issues(repo: &Repo, status: &Status) -> Vec<MetaIssue> {
                     }
                     twice
                 });
-                if clashing.contains(&fname.to_ascii_lowercase()) {
+                let parent_rel = p.rsplit_once('/').map_or("", |(d, _)| d);
+                let in_index_clash = index_siblings
+                    .get(parent_rel)
+                    .is_some_and(|s| s.contains(&fname.to_ascii_lowercase()));
+                if clashing.contains(&fname.to_ascii_lowercase()) || in_index_clash {
                     issues.push(MetaIssue {
                         kind: MetaIssueKind::CaseMismatch,
                         path: p.clone(),
@@ -451,25 +511,37 @@ pub(crate) fn run_smart_merge_on_conflict(
     let Some(driver) = read_smart_merge_driver(git, repo.root())? else {
         return Ok(None);
     };
-    let dir = repo.git_dir().join("gitgud").join("smart-merge");
-    fs::create_dir_all(&dir).map_err(read_err)?;
-    let p_base = dir.join("base");
-    let p_ours = dir.join("ours");
-    let p_theirs = dir.join("theirs");
-    let p_merged = dir.join("merged");
-    fs::write(&p_base, base).map_err(read_err)?;
-    fs::write(&p_ours, ours).map_err(read_err)?;
-    fs::write(&p_theirs, theirs).map_err(read_err)?;
-    fs::write(&p_merged, ours).map_err(read_err)?;
+    let resolve = |bytes: &[u8]| -> Result<Option<Vec<u8>>, Error> {
+        let Some((oid, _)) = crate::lfs::parse_lfs_pointer(bytes) else {
+            return Ok(Some(bytes.to_vec()));
+        };
+        if !crate::lfs::lfs_is_hydrated(repo, &oid) {
+            return Ok(None);
+        }
+        Ok(Some(
+            fs::read(crate::lfs::lfs_object_path(repo, &oid)).map_err(read_err)?,
+        ))
+    };
+    let (Some(base), Some(ours), Some(theirs)) = (resolve(base)?, resolve(ours)?, resolve(theirs)?)
+    else {
+        return Ok(None);
+    };
+    let dir = tempfile::tempdir().map_err(read_err)?;
+    let p_base = dir.path().join("base");
+    let p_theirs = dir.path().join("theirs");
+    let p_merged = dir.path().join("merged");
+    fs::write(&p_base, &base).map_err(read_err)?;
+    fs::write(&p_theirs, &theirs).map_err(read_err)?;
+    fs::write(&p_merged, &ours).map_err(read_err)?;
 
     let ok = invoke_merge_driver(&driver, repo.root(), &p_base, &p_merged, &p_theirs)?;
     if !ok {
         return Ok(None);
     }
     let merged_bytes = fs::read(&p_merged).map_err(read_err)?;
-    let base_s = String::from_utf8_lossy(base);
-    let ours_s = String::from_utf8_lossy(ours);
-    let theirs_s = String::from_utf8_lossy(theirs);
+    let base_s = String::from_utf8_lossy(&base);
+    let ours_s = String::from_utf8_lossy(&ours);
+    let theirs_s = String::from_utf8_lossy(&theirs);
     let merged_s = String::from_utf8_lossy(&merged_bytes);
     if merged_s.contains("<<<<<<<") || merged_s.contains(">>>>>>>") {
         return Ok(None);
@@ -696,6 +768,13 @@ fn has_unity_merge_attributes(repo: &Repo) -> bool {
             .unwrap_or(false)
 }
 
+fn unity_version_key(ver: &str) -> Vec<u64> {
+    ver.split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect()
+}
+
 fn find_yaml_merge_tools(preferred: Option<&str>) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     if let Ok(env_path) = std::env::var("UNITY_YAML_MERGE") {
@@ -704,31 +783,73 @@ fn find_yaml_merge_tools(preferred: Option<&str>) -> Vec<String> {
             found.push(p.to_string_lossy().into_owned());
         }
     }
-    for base in [
-        r"C:\Program Files\Unity\Hub\Editor",
-        r"C:\Program Files (x86)\Unity\Hub\Editor",
-    ] {
-        let Ok(entries) = fs::read_dir(base) else {
+    let mut hub_bases: Vec<PathBuf> = vec![
+        PathBuf::from(r"C:\Program Files\Unity\Hub\Editor"),
+        PathBuf::from(r"C:\Program Files (x86)\Unity\Hub\Editor"),
+        PathBuf::from("/Applications/Unity/Hub/Editor"),
+    ];
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        hub_bases.push(PathBuf::from(home).join("Unity/Hub/Editor"));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        let secondary = PathBuf::from(appdata).join("UnityHub/secondaryInstallPath.json");
+        if let Ok(text) = fs::read_to_string(secondary)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&text)
+        {
+            match val {
+                serde_json::Value::String(s) if !s.trim().is_empty() => {
+                    hub_bases.push(PathBuf::from(s));
+                }
+                serde_json::Value::Array(arr) => {
+                    for item in arr {
+                        if let Some(s) = item.as_str().filter(|s| !s.trim().is_empty()) {
+                            hub_bases.push(PathBuf::from(s));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut versions: Vec<(String, PathBuf)> = Vec::new();
+    for base in hub_bases {
+        let Ok(entries) = fs::read_dir(&base) else {
             continue;
         };
-        let mut versions: Vec<(String, PathBuf)> = entries
-            .flatten()
-            .filter_map(|e| {
-                let ver = e.file_name().into_string().ok()?;
-                let exe = e.path().join(r"Editor\Data\Tools\UnityYAMLMerge.exe");
-                exe.is_file().then_some((ver, exe))
-            })
-            .collect();
-        versions.sort_by(|a, b| {
-            let a_pref = preferred == Some(a.0.as_str());
-            let b_pref = preferred == Some(b.0.as_str());
-            b_pref.cmp(&a_pref).then_with(|| b.0.cmp(&a.0))
-        });
-        for (_, exe) in versions {
-            let s = exe.to_string_lossy().into_owned();
-            if !found.contains(&s) {
-                found.push(s);
+        for e in entries.flatten() {
+            let Ok(ver) = e.file_name().into_string() else {
+                continue;
+            };
+            for rel in [
+                r"Editor\Data\Tools\UnityYAMLMerge.exe",
+                "Unity.app/Contents/Tools/UnityYAMLMerge",
+                "Editor/Data/Tools/UnityYAMLMerge",
+            ] {
+                let exe = e.path().join(rel);
+                if exe.is_file() {
+                    versions.push((ver.clone(), exe));
+                    break;
+                }
             }
+        }
+    }
+    let standalone = PathBuf::from("/opt/unity/Editor/Data/Tools/UnityYAMLMerge");
+    if standalone.is_file() {
+        versions.push((String::new(), standalone));
+    }
+    versions.sort_by(|a, b| {
+        let a_pref = preferred == Some(a.0.as_str());
+        let b_pref = preferred == Some(b.0.as_str());
+        b_pref
+            .cmp(&a_pref)
+            .then_with(|| unity_version_key(&b.0).cmp(&unity_version_key(&a.0)))
+            .then_with(|| b.0.cmp(&a.0))
+    });
+    for (_, exe) in versions {
+        let s = exe.to_string_lossy().into_owned();
+        if !found.contains(&s) {
+            found.push(s);
         }
     }
     found
@@ -823,6 +944,9 @@ mod tests {
         let file = compare_unity_merge("Assets/A.prefab", &base, &ours, &theirs, &merged);
         let flagged: Vec<&str> = file.verify.iter().map(|v| v.property.as_str()).collect();
         assert!(flagged.contains(&"m_Children[0]"), "{flagged:?}");
-        assert!(flagged.contains(&"override:m_IsActive @7"), "{flagged:?}");
+        assert!(
+            flagged.contains(&"override:m_IsActive @7:aa"),
+            "{flagged:?}"
+        );
     }
 }

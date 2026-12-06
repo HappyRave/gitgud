@@ -13,6 +13,9 @@ use symphonia::core::meta::MetadataOptions;
 pub const WAVE_BUCKETS: usize = 1600;
 /// Frames folded into one min / max pair while decoding, before the final buckets.
 const BLOCK: usize = 256;
+const MAX_CHANNELS: usize = 64;
+const MAX_AUDIO_FRAMES: u64 = 100_000_000;
+const MAX_WAV_SAMPLES: usize = 64 * 1024 * 1024;
 
 /// What the audio viewer shows about one version of a sound file.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -56,24 +59,39 @@ pub fn read_audio(bytes: Vec<u8>, ext: &str) -> Result<AudioInfo, String> {
 pub fn to_wav(bytes: Vec<u8>, ext: &str) -> Result<Vec<u8>, String> {
     let d = decode(bytes, ext, true)?;
     let samples = d.samples.unwrap_or_default();
-    let ch = d.info.channels.max(1);
-    let data_len =
-        u32::try_from(samples.len() * 2).map_err(|_| "too long to convert".to_owned())?;
-    let mut out = Vec::with_capacity(44 + samples.len() * 2);
+    let ch = d.info.channels;
+    if ch == 0 {
+        return Err("this file has no audio channels".into());
+    }
+    let byte_len = samples
+        .len()
+        .checked_mul(2)
+        .ok_or_else(|| "too long to convert".to_owned())?;
+    let data_len = u32::try_from(byte_len).map_err(|_| "too long to convert".to_owned())?;
+    let riff_len = data_len
+        .checked_add(36)
+        .ok_or_else(|| "too long to convert".to_owned())?;
+    let block_align = ch
+        .checked_mul(2)
+        .ok_or_else(|| "too many audio channels".to_owned())?;
+    let byte_rate = d
+        .info
+        .sample_rate
+        .checked_mul(u32::from(block_align))
+        .ok_or_else(|| format!("a sample rate of {} Hz can't be right", d.info.sample_rate))?;
+    let total_len = 44usize
+        .checked_add(byte_len)
+        .ok_or_else(|| "too long to convert".to_owned())?;
+    let mut out = Vec::with_capacity(total_len);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(&riff_len.to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&ch.to_le_bytes());
     out.extend_from_slice(&d.info.sample_rate.to_le_bytes());
-    let byte_rate = d
-        .info
-        .sample_rate
-        .checked_mul(u32::from(ch) * 2)
-        .ok_or_else(|| format!("a sample rate of {} Hz can't be right", d.info.sample_rate))?;
     out.extend_from_slice(&byte_rate.to_le_bytes());
-    out.extend_from_slice(&(ch * 2).to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data_len.to_le_bytes());
@@ -118,10 +136,12 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
 
     let mut rate = params.sample_rate.unwrap_or(0);
     let mut channels = params.channels.as_ref().map_or(0, |c| c.count());
+    let mut initialized = false;
     let mut meter: Option<EbuR128> = None;
     let mut blocks: Vec<Vec<[f32; 2]>> = Vec::new();
     let mut in_block = 0usize;
     let mut frames = 0u64;
+    let mut raw_peak = 0.0f64;
     let mut scratch: Vec<f32> = Vec::new();
     let mut kept = keep.then(Vec::new);
     loop {
@@ -139,11 +159,17 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
             Err(DecodeError::DecodeError(_)) => continue,
             Err(e) => return Err(unreadable(e)),
         };
-        if meter.is_none() {
+        if !initialized {
             rate = buf.spec().rate();
             channels = buf.spec().channels().count();
-            meter = EbuR128::new(channels as u32, rate, Mode::I | Mode::SAMPLE_PEAK).ok();
+            if rate == 0 || channels == 0 || channels > MAX_CHANNELS {
+                return Err("this file has unsupported audio parameters".into());
+            }
             blocks = vec![Vec::new(); channels];
+            meter = EbuR128::new(channels as u32, rate, Mode::I | Mode::SAMPLE_PEAK).ok();
+            initialized = true;
+        } else if buf.spec().channels().count() != channels {
+            continue;
         }
         scratch.resize(buf.samples_interleaved(), 0.0);
         buf.copy_to_slice_interleaved(&mut scratch);
@@ -151,7 +177,12 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
             m.add_frames_f32(&scratch)
                 .map_err(|e| format!("can't measure loudness ({e})"))?;
         }
-        for frame in scratch.chunks_exact(channels.max(1)) {
+        for &s in &scratch {
+            if s.is_finite() {
+                raw_peak = raw_peak.max(f64::from(s).abs());
+            }
+        }
+        for frame in scratch.chunks_exact(channels) {
             if in_block == 0 {
                 for b in &mut blocks {
                     b.push([f32::MAX, f32::MIN]);
@@ -164,19 +195,28 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
             }
             in_block = (in_block + 1) % BLOCK;
         }
-        frames += (scratch.len() / channels.max(1)) as u64;
+        let packet_frames = (scratch.len() / channels) as u64;
+        frames = frames
+            .checked_add(packet_frames)
+            .filter(|&f| f <= MAX_AUDIO_FRAMES)
+            .ok_or_else(|| "this sound file is too long to decode".to_owned())?;
         if let Some(k) = kept.as_mut() {
+            if k.len().saturating_add(scratch.len()) > MAX_WAV_SAMPLES {
+                return Err("this sound file is too long to convert".into());
+            }
             k.extend_from_slice(&scratch);
         }
     }
-    if rate == 0 {
+    if rate == 0 || channels == 0 {
         return Err("this file has no sound in it".into());
     }
-    let peak = meter.as_ref().map_or(0.0, |m| {
+    let ch_u16 = u16::try_from(channels).map_err(|_| "too many audio channels".to_owned())?;
+    let meter_peak = meter.as_ref().map_or(0.0, |m| {
         (0..channels as u32)
             .filter_map(|c| m.sample_peak(c).ok())
             .fold(0.0, f64::max)
     });
+    let peak = meter_peak.max(raw_peak);
     let loudness = meter
         .as_ref()
         .and_then(|m| m.loudness_global().ok())
@@ -186,7 +226,7 @@ fn decode(bytes: Vec<u8>, ext: &str, keep: bool) -> Result<Decoded, String> {
             format: container,
             codec,
             sample_rate: rate,
-            channels: channels as u16,
+            channels: ch_u16,
             bits_per_sample: params.bits_per_sample,
             frames,
             duration: frames as f64 / f64::from(rate),
@@ -328,5 +368,15 @@ mod tests {
         let back = read_audio(wav, "wav").unwrap();
         assert_eq!((back.sample_rate, back.frames), (44_100, 44_100));
         assert!((back.peak_dbfs.unwrap() - info.peak_dbfs.unwrap()).abs() < 0.01);
+    }
+
+    #[test]
+    fn high_sample_rate_keeps_blocks_and_computes_peak_when_ebur128_declines() {
+        // 4_000_000 Hz is valid in WAV and rejected by EbuR128's rate limit.
+        let wav = sine_wav(4_000_000, 1, 0.002, 0.5);
+        let info = read_audio(wav, "wav").unwrap();
+        assert_eq!(info.frames, 8_000);
+        assert!(!info.peaks[0].is_empty());
+        assert!(info.peak_dbfs.is_some());
     }
 }

@@ -145,7 +145,9 @@ impl<'a> Engine<'a> {
                     match (p.choice, &p.value) {
                         (PickChoice::Yours, _) => Some(Decision::Yours),
                         (PickChoice::Theirs, _) => Some(Decision::Theirs),
-                        (PickChoice::Custom, Some(v)) if row.editable && !v.contains('\n') => {
+                        (PickChoice::Custom, Some(v))
+                            if row.editable && !v.contains(['\n', '\r']) =>
+                        {
                             Some(Decision::Custom(super::yaml_scalar(v)))
                         }
                         (PickChoice::Custom, _) => {
@@ -487,28 +489,32 @@ impl<'a> Engine<'a> {
         o: &Map,
         t: &Map,
     ) -> Map {
-        let mut keys: Vec<&str> = o.entries.iter().map(|(k, _)| k.as_str()).collect();
-        let mut prev: Option<&str> = None;
-        for (k, _) in &t.entries {
-            if !keys.contains(&k.as_str()) {
+        let (o_keys, o_map) = index_entries(&o.entries);
+        let (t_keys, t_map) = index_entries(&t.entries);
+        let b_map = b.map(|m| index_entries(&m.entries).1);
+
+        let mut keys = o_keys;
+        let mut prev: Option<(&str, usize)> = None;
+        for key in t_keys {
+            if !keys.contains(&key) {
                 let at = prev
                     .and_then(|p| keys.iter().position(|x| *x == p))
                     .map_or(0, |i| i + 1);
-                keys.insert(at, k);
+                keys.insert(at, key);
             }
-            prev = Some(k);
+            prev = Some(key);
         }
         let mut entries = Vec::new();
-        for k in keys {
+        for key @ (k, _) in keys {
             let p = join(path, k);
             let l = join(label, k);
             let v = self.val(
                 fid,
                 &p,
                 &l,
-                b.and_then(|m| m.get(k)),
-                o.get(k),
-                t.get(k),
+                b_map.as_ref().and_then(|m| m.get(&key).copied()),
+                o_map.get(&key).copied(),
+                t_map.get(&key).copied(),
                 o.indent,
             );
             if let Some(v) = v {
@@ -555,10 +561,17 @@ impl<'a> Engine<'a> {
                 Some(&sv(&tf)),
             );
             let text = match v {
-                Some(Val::Scalar(s)) => s.head,
-                _ => of[i].1.clone(),
+                Some(Val::Scalar(s)) => {
+                    let t = s.head.trim();
+                    if t.is_empty() {
+                        "\"\"".to_owned()
+                    } else {
+                        t.to_owned()
+                    }
+                }
+                _ => of[i].1.trim().to_owned(),
             };
-            parts.push(format!("{k}: {}", text.trim()));
+            parts.push(format!("{k}: {text}"));
         }
         Some(Val::Scalar(Scalar {
             head: format!("{bl}{{{}}}", parts.join(", ")),
@@ -657,10 +670,18 @@ impl<'a> Engine<'a> {
         for k in all {
             let (bi, oi, ti) = (bk.get(k).copied(), ok.get(k).copied(), tk.get(k).copied());
             if let Some(doc) = item_doc(oi.or(ti).or(bi)).filter(|d| self.version.contains_key(d)) {
-                if self.version[&doc].is_some()
-                    && let Some(v) = oi.or(ti).or(bi)
-                {
-                    included.insert(k.clone(), v.clone());
+                match self.version[&doc] {
+                    Some(Side::Yours) => {
+                        if let Some(v) = oi.or(bi) {
+                            included.insert(k.clone(), v.clone());
+                        }
+                    }
+                    Some(Side::Theirs) => {
+                        if let Some(v) = ti.or(bi) {
+                            included.insert(k.clone(), v.clone());
+                        }
+                    }
+                    None => {}
                 }
                 continue;
             }
@@ -786,6 +807,22 @@ impl<'a> Engine<'a> {
     }
 }
 
+type IndexedEntries<'a> = (Vec<(&'a str, usize)>, HashMap<(&'a str, usize), &'a Val>);
+
+fn index_entries(entries: &[(String, Val)]) -> IndexedEntries<'_> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut ordered = Vec::with_capacity(entries.len());
+    let mut by_key: HashMap<(&str, usize), &Val> = HashMap::with_capacity(entries.len());
+    for (k, v) in entries {
+        let ix = counts.entry(k.as_str()).or_default();
+        let key = (k.as_str(), *ix);
+        *ix += 1;
+        ordered.push(key);
+        by_key.insert(key, v);
+    }
+    (ordered, by_key)
+}
+
 fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
         key.to_owned()
@@ -830,10 +867,20 @@ fn keys_of(s: &Seq) -> Option<Keys<'_>> {
 }
 
 fn item_key(item: &Val) -> String {
-    if let Val::Map(m) = item
-        && let (Some(target), Some(prop)) = (m.get("target"), m.get("propertyPath"))
-    {
-        return format!("{}|{}", target.summary(), prop.summary());
+    if let Val::Map(m) = item {
+        if let (Some(target), Some(prop)) = (m.get("target"), m.get("propertyPath")) {
+            return format!("{}|{}", target.summary(), prop.summary());
+        }
+        if let Some(id) = ["addedObject", "component"]
+            .iter()
+            .find_map(|k| m.get(k))
+            .and_then(|v| match v {
+                Val::Scalar(s) => ref_in(&s.head),
+                _ => None,
+            })
+        {
+            return format!("added|{id}");
+        }
     }
     item.summary()
 }

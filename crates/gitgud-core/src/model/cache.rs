@@ -40,7 +40,9 @@ impl InfoCache {
 
     /// Keeps `info`, unless live results were dropped since `generation` was read.
     pub fn put(&mut self, path: &str, origin: Origin, info: Arc<ModelInfo>, generation: u64) {
-        if matches!(origin, Origin::Live(_)) && generation != self.generation {
+        if (matches!(origin, Origin::Live(_)) || info.from_disk > 0)
+            && generation != self.generation
+        {
             return;
         }
         let key = (path.to_owned(), origin);
@@ -90,6 +92,7 @@ impl InfoCache {
     }
 
     pub fn clear(&mut self) {
+        self.generation += 1;
         self.entries.clear();
         self.lru.clear();
     }

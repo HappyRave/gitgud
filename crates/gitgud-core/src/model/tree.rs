@@ -166,6 +166,30 @@ impl<'a> Files<'a> {
                 let index = self.repo.cached_index().ok()?;
                 index.entry_by_path(path.into()).map(|e| e.id.to_string())
             }
+            Version::Draft => {
+                if let Some(bytes) = self.repo.draft(path) {
+                    return Some(format!(
+                        "draft:{:016x}",
+                        xxhash_rust::xxh64::xxh64(&bytes, 0)
+                    ));
+                }
+                let index = self.repo.cached_index().ok()?;
+                index.entry_by_path(path.into()).map(|e| e.id.to_string())
+            }
+            Version::Yours | Version::Theirs => {
+                if let Ok(stages) = self.repo.stage_oids(path) {
+                    let stage_ix = if matches!(self.version, Version::Yours) {
+                        1
+                    } else {
+                        2
+                    };
+                    if let Some(oid) = stages[stage_ix] {
+                        return Some(oid.to_string());
+                    }
+                }
+                let index = self.repo.cached_index().ok()?;
+                index.entry_by_path(path.into()).map(|e| e.id.to_string())
+            }
             _ => None,
         }
     }

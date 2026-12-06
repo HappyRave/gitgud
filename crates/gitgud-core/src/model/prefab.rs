@@ -284,6 +284,8 @@ fn drop_lower_lods(docs: &[Doc], tree: &mut Tree, alias: &HashMap<i64, i64>) {
 
 pub(crate) type BuiltPrefab = (ModelScene, Vec<Material>, HashMap<String, Arc<Meta>>);
 
+const MAX_NODES: usize = 100_000;
+
 pub(crate) struct PrefabBuilder<'a, 'g> {
     guids: &'g Guids<'a>,
     pub materials: Vec<Material>,
@@ -300,6 +302,9 @@ pub(crate) struct PrefabBuilder<'a, 'g> {
     unloaded: Vec<(usize, String)>,
     /// Nested prefabs read and parsed ahead of the walk, by path: text and documents.
     parsed: HashMap<String, (String, Vec<Doc>)>,
+    /// Total nodes emitted across the prefab and expanded instances so DAGs stay bounded.
+    total_nodes: usize,
+    max_nodes: usize,
 }
 
 impl<'a, 'g> PrefabBuilder<'a, 'g> {
@@ -314,6 +319,8 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             metas: HashMap::new(),
             unloaded: Vec::new(),
             parsed: HashMap::new(),
+            total_nodes: 0,
+            max_nodes: MAX_NODES,
         }
     }
 
@@ -440,12 +447,36 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
         let mut tree = Tree {
             nodes: game_object_nodes(&docs, &by_id),
         };
+        if self.total_nodes + tree.nodes.len() > self.max_nodes {
+            let keep = self.max_nodes.saturating_sub(self.total_nodes);
+            self.total_nodes = self.max_nodes;
+            tree.nodes.truncate(keep);
+            let len = tree.nodes.len();
+            for n in &mut tree.nodes {
+                if n.out.parent.is_some_and(|p| p >= len) {
+                    n.out.parent = None;
+                }
+            }
+            self.missing.push(format!(
+                "{path}: prefab exceeds {} nodes; truncated",
+                self.max_nodes
+            ));
+            return Ok(tree);
+        }
+        self.total_nodes += tree.nodes.len();
 
         let mut instance_roots: Vec<(usize, i64)> = Vec::new();
         for d in docs
             .iter()
             .filter(|d| d.class_id == PREFAB_INSTANCE && !d.stripped)
         {
+            if self.total_nodes >= self.max_nodes {
+                self.missing.push(format!(
+                    "{path}: prefab exceeds {} nodes; truncated",
+                    self.max_nodes
+                ));
+                break;
+            }
             let instance = id(&d.file_id);
             let m = &d.body["m_Modification"];
             let parent = obj_ref(&m["m_TransformParent"]).map(|r| id(&r.file_id));
@@ -639,6 +670,24 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
     /// places itself or nests too deep, or isn't in this version.
     fn nested_tree(&mut self, src: &str, depth: usize) -> Result<Option<Tree>, Error> {
         if let Some(tree) = self.nested.get(src) {
+            if self.total_nodes + tree.nodes.len() > self.max_nodes {
+                let keep = self.max_nodes.saturating_sub(self.total_nodes);
+                self.total_nodes = self.max_nodes;
+                let mut partial = tree.clone();
+                partial.nodes.truncate(keep);
+                let len = partial.nodes.len();
+                for n in &mut partial.nodes {
+                    if n.out.parent.is_some_and(|p| p >= len) {
+                        n.out.parent = None;
+                    }
+                }
+                self.missing.push(format!(
+                    "{src}: prefab exceeds {} nodes; truncated",
+                    self.max_nodes
+                ));
+                return Ok(Some(partial));
+            }
+            self.total_nodes += tree.nodes.len();
             return Ok(Some(tree.clone()));
         }
         if self.building.iter().any(|b| b == src) {
@@ -726,7 +775,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             } else {
                 &mut tree.nodes[t].out.scale
             };
-            if let (Some(i), Some(x)) = (axis_ix(axis), value()) {
+            if let (Some(i), Some(x)) = (axis_ix(axis).filter(|&i| i < v.len()), value()) {
                 v[i] = x;
             }
         } else if let Some(axis) = p.strip_prefix("m_LocalRotation.") {
@@ -1477,5 +1526,80 @@ mod tests {
     fn nested_ids_match_unitys_scheme() {
         assert_eq!(nested_id(7000, 401), 7000 ^ 401);
         assert!(nested_id(-5, 3) >= 0);
+    }
+
+    #[test]
+    fn ignores_out_of_bounds_vec3_axis_and_bounds_exponential_prefab_dags() {
+        let repo = TestRepo::init();
+        let leaf = format!(
+            "{HEADER}{}{}",
+            go(100, "Leaf", &[400]),
+            tf(
+                400,
+                100,
+                0,
+                "{x: 1, y: 2, z: 3}",
+                "{x: 0, y: 0, z: 0, w: 1}"
+            )
+        );
+        let override_w = format!(
+            "{HEADER}--- !u!1001 &7000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: 0}}\n    m_Modifications:\n    - target: {{fileID: 400, guid: a0000000000000000000000000000001, type: 3}}\n      propertyPath: m_LocalPosition.w\n      value: 99\n      objectReference: {{fileID: 0}}\n  m_SourcePrefab: {{fileID: 100100000, guid: a0000000000000000000000000000001, type: 3}}\n"
+        );
+
+        let mut d_body = HEADER.to_owned();
+        for i in 1..=120u32 {
+            d_body.push_str(&go(i, "D", &[1000 + i]));
+            d_body.push_str(&tf(
+                1000 + i,
+                i,
+                0,
+                "{x: 0, y: 0, z: 0}",
+                "{x: 0, y: 0, z: 0, w: 1}",
+            ));
+        }
+        let make_fan = |child_guid: &str| {
+            let mut s = HEADER.to_owned();
+            for i in 1..=10u32 {
+                s.push_str(&format!(
+                    "--- !u!1001 &{}\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: 0}}\n  m_SourcePrefab: {{fileID: 100100000, guid: {child_guid}, type: 3}}\n",
+                    2000 + i
+                ));
+            }
+            s
+        };
+        let c_body = make_fan("d0000000000000000000000000000004");
+        let b_body = make_fan("c0000000000000000000000000000003");
+        let a_body = make_fan("b0000000000000000000000000000002");
+
+        repo.write("Assets/Leaf.prefab", &leaf)
+            .write(
+                "Assets/Leaf.prefab.meta",
+                "guid: a0000000000000000000000000000001\n",
+            )
+            .write("Assets/OverrideW.prefab", &override_w)
+            .write("Assets/D.prefab", &d_body)
+            .write(
+                "Assets/D.prefab.meta",
+                "guid: d0000000000000000000000000000004\n",
+            )
+            .write("Assets/C.prefab", &c_body)
+            .write(
+                "Assets/C.prefab.meta",
+                "guid: c0000000000000000000000000000003\n",
+            )
+            .write("Assets/B.prefab", &b_body)
+            .write(
+                "Assets/B.prefab.meta",
+                "guid: b0000000000000000000000000000002\n",
+            )
+            .write("Assets/A.prefab", &a_body)
+            .commit_all("prefab checks");
+
+        let (scene, _) = build(&repo, "Assets/OverrideW.prefab");
+        assert_eq!(named(&scene, "Leaf").1.position, [-1.0, 2.0, 3.0]);
+
+        let (dag_scene, _) = build(&repo, "Assets/A.prefab");
+        assert_eq!(dag_scene.nodes.len(), MAX_NODES);
+        assert!(!dag_scene.missing.is_empty());
     }
 }

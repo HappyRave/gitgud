@@ -94,10 +94,19 @@ pub(crate) fn scalar(y: &Yaml) -> Option<String> {
 }
 
 pub(crate) fn num(y: &Yaml) -> Option<f32> {
-    match y {
+    let val = match y {
         Yaml::Integer(i) => Some(*i as f32),
         Yaml::Real(_) => y.as_f64().map(|f| f as f32),
-        Yaml::String(s) => s.trim().parse().ok(),
+        Yaml::String(s) => s.trim().parse::<f32>().ok(),
+        _ => None,
+    };
+    val.filter(|f| f.is_finite())
+}
+
+pub(crate) fn uint(y: &Yaml) -> Option<usize> {
+    match y {
+        Yaml::Integer(i) => usize::try_from(*i).ok(),
+        Yaml::Real(s) | Yaml::String(s) => s.trim().parse().ok(),
         _ => None,
     }
 }

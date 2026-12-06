@@ -8,12 +8,21 @@ use image_dds::{ImageFormat, Mipmaps, Quality, SurfaceRgba8};
 /// flipped on upload. `None` when the image can't be decoded or encoded.
 #[must_use]
 pub fn bc_dds(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
+    crate::image::check_memory_dimensions(bytes).ok()?;
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
-    let scale = (f64::from(max) / f64::from(w.max(h))).min(1.0);
+    let scale = if max == 0 {
+        1.0
+    } else {
+        (f64::from(max) / f64::from(w.max(h))).min(1.0)
+    };
     // Blocks are 4×4 pixels; WebGL wants the top level to be whole blocks.
-    let fit = |n: u32| (((f64::from(n) * scale) / 4.0).round() as u32).max(1) * 4;
-    let (tw, th) = (fit(w), fit(h));
+    let fit = |n: u32| {
+        (((f64::from(n) * scale) / 4.0).round() as u32)
+            .max(1)
+            .checked_mul(4)
+    };
+    let (tw, th) = (fit(w)?, fit(h)?);
     let img = if (tw, th) == (w, h) {
         img
     } else {
@@ -58,7 +67,10 @@ fn dds(width: u32, height: u32, mips: u32, alpha: bool, data: &[u8]) -> Vec<u8> 
     h[2] = CAPS | HEIGHT | WIDTH | PIXEL_FORMAT | MIPMAP_COUNT | LINEAR_SIZE;
     h[3] = height;
     h[4] = width;
-    h[5] = width.div_ceil(4) * height.div_ceil(4) * block;
+    h[5] = width
+        .div_ceil(4)
+        .saturating_mul(height.div_ceil(4))
+        .saturating_mul(block);
     h[7] = mips;
     h[19] = 32;
     h[20] = FOURCC;

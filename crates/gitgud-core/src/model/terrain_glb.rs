@@ -35,8 +35,16 @@ pub(crate) fn terrain_glb(t: &TerrainData, name: &str, texture: Option<&[u8]>) -
             positions.extend([-(x as f32 * cell[0]), h(x, z), z as f32 * cell[1]]);
             let (x0, x1) = (x.saturating_sub(1), (x + 1).min(t.width - 1));
             let (z0, z1) = (z.saturating_sub(1), (z + 1).min(t.depth - 1));
-            let dx = (h(x1, z) - h(x0, z)) / ((x1 - x0) as f32 * cell[0]);
-            let dz = (h(x, z1) - h(x, z0)) / ((z1 - z0) as f32 * cell[1]);
+            let dx = if x1 > x0 && cell[0].is_finite() && cell[0] > 0.0 {
+                (h(x1, z) - h(x0, z)) / ((x1 - x0) as f32 * cell[0])
+            } else {
+                0.0
+            };
+            let dz = if z1 > z0 && cell[1].is_finite() && cell[1] > 0.0 {
+                (h(x, z1) - h(x, z0)) / ((z1 - z0) as f32 * cell[1])
+            } else {
+                0.0
+            };
             // Unity's normal is (-dx, 1, -dz); mirroring x flips its x.
             let len = (dx * dx + 1.0 + dz * dz).sqrt();
             normals.extend([dx / len, 1.0 / len, -dz / len]);

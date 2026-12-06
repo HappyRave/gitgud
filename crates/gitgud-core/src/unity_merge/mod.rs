@@ -123,13 +123,7 @@ pub(crate) fn parse(path: &str, base: &str, ours: &str, theirs: &str) -> Result<
 /// else (`Boss: Phase 2`, `#2`, `a, b` inside `{x: …}`). A value typed already
 /// quoted stays as it is; numbers like `-1.5` stay plain.
 fn yaml_scalar(typed: &str) -> String {
-    let quoted = |q: char| {
-        typed.len() >= 2
-            && typed.starts_with(q)
-            && typed.ends_with(q)
-            && !tree::still_open(&typed[1..], q, true)
-    };
-    if quoted('\'') || quoted('"') {
+    if tree::is_balanced_quoted(typed, '\'') || tree::is_balanced_quoted(typed, '"') {
         return typed.to_owned();
     }
     let indicator_then_space = |c: char| {
@@ -363,7 +357,7 @@ impl<'a> Names<'a> {
                         }
                     }
                 }
-                let is_ref_list = r.id.contains("[{");
+                let is_ref_list = r.id.contains("[{") && !r.id.contains("m_Modifications[");
                 if is_ref_list {
                     row.base = r.base.as_deref().map(|v| self.item(v));
                     row.yours = r.yours.as_deref().map(|v| self.item(v));

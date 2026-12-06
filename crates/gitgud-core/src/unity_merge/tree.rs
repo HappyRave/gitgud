@@ -172,6 +172,7 @@ fn parse(text: &str) -> Result<File, String> {
     let mut p = Parser {
         lines: &lines,
         pos: 0,
+        depth: 0,
     };
     let mut preamble = Vec::new();
     while p.pos < lines.len() && !lines[p.pos].starts_with("--- ") {
@@ -249,13 +250,29 @@ fn looks_like_entry(s: &str) -> bool {
     split_entry(s).is_some_and(|(k, _)| !k.is_empty() && !k.contains(' '))
 }
 
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     lines: &'a [&'a str],
     pos: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
     fn map(&mut self, n: usize, first: Option<&str>) -> Result<Map, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err(format!(
+                "line {}: YAML nesting exceeds {MAX_DEPTH} levels",
+                self.pos + 1
+            ));
+        }
+        self.depth += 1;
+        let res = self.map_inner(n, first);
+        self.depth -= 1;
+        res
+    }
+
+    fn map_inner(&mut self, n: usize, first: Option<&str>) -> Result<Map, String> {
         let mut entries = Vec::new();
         if let Some(content) = first {
             entries.push(self.entry(n, content)?);
@@ -305,6 +322,19 @@ impl Parser<'_> {
     }
 
     fn seq(&mut self, n: usize) -> Result<Seq, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err(format!(
+                "line {}: YAML nesting exceeds {MAX_DEPTH} levels",
+                self.pos + 1
+            ));
+        }
+        self.depth += 1;
+        let res = self.seq_inner(n);
+        self.depth -= 1;
+        res
+    }
+
+    fn seq_inner(&mut self, n: usize) -> Result<Seq, String> {
         let mut items = Vec::new();
         while self.pos < self.lines.len() {
             let line = self.lines[self.pos];
@@ -360,6 +390,26 @@ impl Parser<'_> {
         }
         out
     }
+}
+
+/// Whether `text` is one complete scalar wrapped cleanly in matching `quote`s.
+pub(crate) fn is_balanced_quoted(text: &str, quote: char) -> bool {
+    let mut chars = text.chars().peekable();
+    if chars.next() != Some(quote) {
+        return false;
+    }
+    while let Some(c) = chars.next() {
+        if quote == '"' && c == '\\' {
+            chars.next();
+        } else if c == quote {
+            if quote == '\'' && chars.peek() == Some(&'\'') {
+                chars.next();
+            } else {
+                return chars.peek().is_none();
+            }
+        }
+    }
+    false
 }
 
 /// Whether a quoted scalar is still open after `text`, read from inside the quotes.

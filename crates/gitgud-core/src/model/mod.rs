@@ -481,6 +481,23 @@ impl Repo {
         else {
             return Ok(Vec::new());
         };
+        if matches!(version, Version::Yours | Version::Theirs | Version::Draft) {
+            let mut hits = Vec::new();
+            for p in files.paths() {
+                let matches_glob = globs.iter().any(|g| {
+                    let ext = g.strip_prefix('*').unwrap_or(g);
+                    p.ends_with(ext)
+                });
+                if matches_glob
+                    && files
+                        .read_text(p)?
+                        .is_some_and(|t| t.contains(guid.as_str()))
+                {
+                    hits.push(p.clone());
+                }
+            }
+            return Ok(hits);
+        }
         let rev = match version {
             Version::Head => Some("HEAD".to_owned()),
             Version::Commit(id) => Some(id.clone()),
@@ -555,10 +572,15 @@ impl Repo {
         before: Option<&Version>,
         after: &Version,
     ) -> Result<DataTables, Error> {
-        let read = |version: &Version| -> Result<(String, Vec<Table>), Error> {
+        let read_with = |files: Option<Files<'_>>,
+                         version: &Version|
+         -> Result<(String, Vec<Table>), Error> {
             let lower = path.to_ascii_lowercase();
             if lower.ends_with(".asset") || lower.ends_with(".spriteatlas") {
-                let files = Files::new(self, version)?.with_git(git);
+                let files = match files {
+                    Some(f) => f.with_git(git),
+                    None => Files::new(self, version)?.with_git(git),
+                };
                 let text = files
                     .read_text(path)?
                     .ok_or_else(|| Error::Refused(format!("{path} isn't in that version")))?;
@@ -570,10 +592,13 @@ impl Repo {
             let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
             Ok((ext.to_ascii_uppercase(), tables))
         };
-        let (kind, after_tables) = read(after)?;
+        let (kind, after_tables) = read_with(None, after)?;
         let before_tables = match before {
-            Some(v) if Files::new(self, v).is_ok_and(|f| f.contains(path)) => Some(read(v)?.1),
-            _ => None,
+            Some(v) => match Files::new(self, v) {
+                Ok(f) if f.contains(path) => Some(read_with(Some(f), v)?.1),
+                _ => None,
+            },
+            None => None,
         };
         Ok(DataTables {
             kind,

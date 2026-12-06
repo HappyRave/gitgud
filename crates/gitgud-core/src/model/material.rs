@@ -115,13 +115,18 @@ impl Material {
         };
         match doc {
             Some(body) => Self::read(path, &body, guids),
-            None => Ok(Self::missing(base_name(path).trim_end_matches(".mat"))),
+            None => Ok(Self::missing(
+                base_name(path)
+                    .strip_suffix(".mat")
+                    .unwrap_or(base_name(path)),
+            )),
         }
     }
 
     /// The material `b` (the body of the `.mat` at `path`) describes.
     fn read(path: &str, b: &yaml_rust2::Yaml, guids: &Guids<'_>) -> Result<Self, Error> {
-        let stem = base_name(path).trim_end_matches(".mat").to_owned();
+        let base = base_name(path);
+        let stem = base.strip_suffix(".mat").unwrap_or(base).to_owned();
         let (shader, approximated) = shader_name(b, guids)?;
         let props = &b["m_SavedProperties"];
         let mut m = Self {
@@ -167,6 +172,7 @@ impl Material {
                 }
                 "_BumpMap" | "_NormalMap" if m.normal_map.is_none() => {
                     m.normal_map = Some(slot.path.clone());
+                    m.normal_map_key.clone_from(&slot.key);
                 }
                 _ => {}
             }
@@ -208,7 +214,6 @@ impl Material {
                 break;
             }
         }
-        m.normal_map_key = m.normal_map.as_deref().and_then(|p| guids.files.key(p));
         Ok(m)
     }
 
@@ -434,7 +439,7 @@ fn material_doc(text: &str) -> Option<yaml_rust2::Yaml> {
 
 /// `#RRGGBB`, or `#RRGGBBAA` when not opaque; HDR values above 1 show as floats.
 fn hex(c: [f32; 4]) -> String {
-    if c.iter().any(|v| *v > 1.0 || *v < 0.0) {
+    if c.iter().any(|v| !v.is_finite() || *v > 1.0 || *v < 0.0) {
         return format!("({}, {}, {}, {})", c[0], c[1], c[2], c[3]);
     }
     let byte = |v: f32| (v * 255.0).round() as u8;
@@ -466,14 +471,65 @@ fn render_queue(b: &yaml_rust2::Yaml, guids: &Guids<'_>) -> Result<i32, Error> {
         .unwrap_or(GEOMETRY_QUEUE))
 }
 
+/// Removes `//` and `/* ... */` shader comments while preserving quoted string literals.
+fn strip_shader_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    let mut in_string = false;
+    while i < bytes.len() {
+        if in_string {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                let end = text[i..]
+                    .chars()
+                    .nth(1)
+                    .map_or(i + 2, |c| i + 1 + c.len_utf8());
+                out.push_str(&text[i..end]);
+                i = end;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                in_string = false;
+            }
+            let ch = text[i..].chars().next().expect("valid utf8");
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        if bytes[i..].starts_with(b"//") {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(b"/*") {
+            i += 2;
+            while i < bytes.len() && !bytes[i..].starts_with(b"*/") {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            out.push(' ');
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_string = true;
+        }
+        let ch = text[i..].chars().next().expect("valid utf8");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// The value of a shader's `"Queue"="Transparent+1"`-style tag.
 fn source_queue(text: &str) -> Option<i32> {
-    let at = text.find("\"Queue\"")?;
-    let rest = text[at + 7..].trim_start().strip_prefix('=')?.trim_start();
+    let clean = strip_shader_comments(text);
+    let at = clean.find("\"Queue\"")?;
+    let rest = clean[at + 7..].trim_start().strip_prefix('=')?.trim_start();
     let value = rest.strip_prefix('"')?.split('"').next()?;
     let split = value.find(['+', '-']).unwrap_or(value.len());
     let (name, offset) = value.split_at(split);
-    let base = match name.trim() {
+    let base: i32 = match name.trim() {
         "Background" => 1000,
         "Geometry" => GEOMETRY_QUEUE,
         "AlphaTest" => 2450,
@@ -483,7 +539,7 @@ fn source_queue(text: &str) -> Option<i32> {
         n => n.parse().ok()?,
     };
     let offset: i32 = offset.trim().trim_start_matches('+').parse().unwrap_or(0);
-    Some(base + offset)
+    base.checked_add(offset)
 }
 
 /// The source of a custom shader material `b` uses, when it's in the repo.
@@ -846,5 +902,12 @@ mod tests {
         assert_eq!(v.render_queue, Some(2450));
         assert_eq!(v.material.shader, "BoatAttack/Hull");
         assert!(MaterialView::load("Assets/M/gone.mat", &Guids::new(&files)).is_err());
+    }
+
+    #[test]
+    fn ignores_commented_queue_tags_and_checked_overflow() {
+        let shader = "// Tags { \"Queue\"=\"Transparent\" }\n/* \"Queue\"=\"Overlay\" */\nTags { \"Queue\"=\"AlphaTest+5\" }";
+        assert_eq!(source_queue(shader), Some(2455));
+        assert_eq!(source_queue("Tags { \"Queue\"=\"2147483647+1\" }"), None);
     }
 }

@@ -104,7 +104,9 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         let bytes = read_blob(oid)?;
         let bytes = match parse_lfs_pointer(&bytes) {
             Some((oid, size)) if !lfs_is_hydrated(repo, &oid) => {
-                lfs = true;
+                if side != "base" {
+                    lfs = true;
+                }
                 missing.push(MissingObject {
                     side: side.into(),
                     oid,
@@ -113,7 +115,9 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
                 continue;
             }
             Some((oid, _)) => {
-                lfs = true;
+                if side != "base" {
+                    lfs = true;
+                }
                 std::fs::read(lfs_object_path(repo, &oid)).map_err(read_err)?
             }
             None => bytes,

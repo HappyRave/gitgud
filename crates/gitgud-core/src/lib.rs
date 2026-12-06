@@ -3,6 +3,7 @@ pub mod ai;
 pub mod app_stats;
 mod atomic_file;
 pub mod audio;
+mod bin_io;
 pub mod blame;
 pub mod branches;
 pub mod caches;

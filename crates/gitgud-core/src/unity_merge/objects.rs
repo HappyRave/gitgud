@@ -35,6 +35,9 @@ pub(crate) fn ref_id(v: Option<&Val>) -> Option<String> {
 }
 
 pub(crate) fn ref_in(text: &str) -> Option<String> {
+    if text.contains("guid:") {
+        return None;
+    }
     let at = text.find("fileID: ")? + "fileID: ".len();
     let id: String = text[at..]
         .chars()

@@ -5,6 +5,8 @@ use serde_json::Value;
 
 /// Rows sent for one table; a bigger table is cut with a note.
 pub const MAX_ROWS: usize = 20_000;
+pub const MAX_COLS: usize = 512;
+pub(crate) const MAX_FLATTEN_DEPTH: usize = 32;
 
 /// One grid read from a file: CSV / TSV, a JSON list, or a ScriptableObject list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -110,10 +112,14 @@ fn sniff_delimiter(text: &str) -> u8 {
             })
             .count()
     };
-    [(',', b','), (';', b';'), ('\t', b'\t')]
-        .into_iter()
-        .max_by_key(|(c, _)| count(*c))
-        .map_or(b',', |(_, d)| d)
+    let mut best = (b',', count(','));
+    for (ch, delim) in [(';', b';'), ('\t', b'\t')] {
+        let n = count(ch);
+        if n > best.1 {
+            best = (delim, n);
+        }
+    }
+    best.0
 }
 
 fn csv_table(text: &str, delimiter: u8) -> Result<Vec<Table>, String> {
@@ -126,12 +132,16 @@ fn csv_table(text: &str, delimiter: u8) -> Result<Vec<Table>, String> {
         .headers()
         .map_err(|e| format!("not a table this viewer can read ({e})"))?
         .iter()
+        .take(MAX_COLS)
         .map(str::to_owned)
         .collect();
     let mut rows = Vec::new();
     for record in reader.records() {
+        if rows.len() > MAX_ROWS {
+            break;
+        }
         let record = record.map_err(|e| format!("not a table this viewer can read ({e})"))?;
-        rows.push(record.iter().map(str::to_owned).collect());
+        rows.push(record.iter().take(MAX_COLS).map(str::to_owned).collect());
     }
     Ok(vec![Table {
         name: "rows".into(),
@@ -157,7 +167,8 @@ fn json_tables(text: &str) -> Result<Vec<Table>, String> {
                     {
                         tables.push(records(k, items.iter().map(Record::Json)));
                     }
-                    _ => flatten_json(k, v, &mut fields),
+                    _ if fields.len() <= MAX_ROWS => flatten_json(k, v, 0, &mut fields),
+                    _ => {}
                 }
             }
             if !fields.is_empty() {
@@ -166,7 +177,7 @@ fn json_tables(text: &str) -> Result<Vec<Table>, String> {
         }
         other => {
             let mut fields = Vec::new();
-            flatten_json("value", other, &mut fields);
+            flatten_json("value", other, 0, &mut fields);
             tables.push(key_values(fields));
         }
     }
@@ -185,35 +196,46 @@ pub(crate) fn records<'a>(name: &str, items: impl Iterator<Item = Record<'a>>) -
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut flat_rows = Vec::new();
     for item in items {
+        if flat_rows.len() > MAX_ROWS {
+            break;
+        }
         let fields = match item {
             Record::Json(Value::Object(map)) => {
                 let mut f = Vec::new();
                 for (k, v) in map {
-                    flatten_json(k, v, &mut f);
+                    flatten_json(k, v, 0, &mut f);
+                    if f.len() >= MAX_COLS * 2 {
+                        break;
+                    }
                 }
                 f
             }
             Record::Json(v) => {
                 let mut f = Vec::new();
-                flatten_json("value", v, &mut f);
+                flatten_json("value", v, 0, &mut f);
                 f
             }
             Record::Flat(f) => f,
         };
-        for (k, _) in &fields {
-            if !index.contains_key(k) {
-                index.insert(k.clone(), columns.len());
-                columns.push(k.clone());
+        let mut admitted = Vec::with_capacity(fields.len().min(MAX_COLS));
+        for (k, v) in fields {
+            if let Some(&col) = index.get(&k) {
+                admitted.push((col, v));
+            } else if columns.len() < MAX_COLS {
+                let col = columns.len();
+                index.insert(k.clone(), col);
+                columns.push(k);
+                admitted.push((col, v));
             }
         }
-        flat_rows.push(fields);
+        flat_rows.push(admitted);
     }
     let rows = flat_rows
         .into_iter()
         .map(|fields| {
             let mut row = vec![String::new(); columns.len()];
-            for (k, v) in fields {
-                row[index[&k]] = v;
+            for (col, v) in fields {
+                row[col] = v;
             }
             row
         })
@@ -229,20 +251,37 @@ pub(crate) fn key_values(fields: Vec<(String, String)>) -> Table {
     Table {
         name: "fields".into(),
         columns: vec!["field".into(), "value".into()],
-        rows: fields.into_iter().map(|(k, v)| vec![k, v]).collect(),
+        rows: fields
+            .into_iter()
+            .take(MAX_ROWS + 1)
+            .map(|(k, v)| vec![k, v])
+            .collect(),
     }
 }
 
-fn flatten_json(prefix: &str, v: &Value, out: &mut Vec<(String, String)>) {
+fn flatten_json(prefix: &str, v: &Value, depth: usize, out: &mut Vec<(String, String)>) {
+    if out.len() >= MAX_COLS * 2 {
+        return;
+    }
+    if depth >= MAX_FLATTEN_DEPTH {
+        out.push((prefix.to_owned(), v.to_string()));
+        return;
+    }
     match v {
         Value::Object(map) if !map.is_empty() => {
             for (k, v) in map {
-                flatten_json(&format!("{prefix}.{k}"), v, out);
+                if out.len() >= MAX_COLS * 2 {
+                    break;
+                }
+                flatten_json(&format!("{prefix}.{k}"), v, depth + 1, out);
             }
         }
         Value::Array(items) if !items.is_empty() => {
             for (i, v) in items.iter().enumerate() {
-                flatten_json(&format!("{prefix}[{i}]"), v, out);
+                if out.len() >= MAX_COLS * 2 {
+                    break;
+                }
+                flatten_json(&format!("{prefix}[{i}]"), v, depth + 1, out);
             }
         }
         Value::String(s) => out.push((prefix.to_owned(), s.clone())),
@@ -557,5 +596,17 @@ mod tests {
         let d = diff_tables(Some(&before), &after);
         assert_eq!(d.len(), 2);
         assert_eq!((d[1].name.as_str(), d[1].removed), ("b", 1));
+    }
+
+    #[test]
+    fn prefers_comma_on_delimiter_tie_and_bounds_sparse_json_columns() {
+        assert_eq!(sniff_delimiter("a,b;c\t1\n1,2;3\t4\n"), b',');
+        let objs: Vec<String> = (0..(MAX_COLS + 50))
+            .map(|i| format!(r#"{{"c{i}": {i}}}"#))
+            .collect();
+        let json = format!("[{}]", objs.join(","));
+        let tables = read_tables(json.as_bytes(), "sparse.json").unwrap();
+        assert_eq!(tables[0].columns.len(), MAX_COLS);
+        assert_eq!(tables[0].rows.len(), MAX_COLS + 50);
     }
 }

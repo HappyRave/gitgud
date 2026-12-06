@@ -4,7 +4,7 @@ use super::guids::Guids;
 use super::tree::base_name;
 use super::yaml::{docs, scalar};
 use crate::repo::Error;
-use crate::table::{Record, Table, key_values, records};
+use crate::table::{MAX_COLS, MAX_FLATTEN_DEPTH, MAX_ROWS, Record, Table, key_values, records};
 
 const MONO_BEHAVIOUR: u32 = 114;
 const SPRITE_ATLAS: u32 = 687_078_895;
@@ -49,10 +49,8 @@ pub(crate) fn scriptable_tables(
             Some(g) => guids.path(&g)?.map_or_else(
                 || "ScriptableObject".to_owned(),
                 |p| {
-                    format!(
-                        "ScriptableObject · {}",
-                        base_name(&p).trim_end_matches(".cs")
-                    )
+                    let b = base_name(&p);
+                    format!("ScriptableObject · {}", b.strip_suffix(".cs").unwrap_or(b))
                 },
             ),
             None => "ScriptableObject".to_owned(),
@@ -71,10 +69,10 @@ pub(crate) fn scriptable_tables(
         }
         match v.as_vec() {
             Some(items) if !items.is_empty() && items.iter().all(is_ref) => {
-                let mut rows = Vec::with_capacity(items.len());
-                for (i, item) in items.iter().enumerate() {
+                let mut rows = Vec::with_capacity(items.len().min(MAX_ROWS + 1));
+                for (i, item) in items.iter().take(MAX_ROWS + 1).enumerate() {
                     let mut flat = Vec::new();
-                    flatten(&format!("{i}"), item, guids, &mut flat)?;
+                    flatten(&format!("{i}"), item, guids, 0, &mut flat)?;
                     let value = flat.pop().map(|(_, v)| v).unwrap_or_default();
                     rows.push(Record::Flat(vec![("asset".to_owned(), value)]));
                 }
@@ -84,19 +82,26 @@ pub(crate) fn scriptable_tables(
                 if !items.is_empty()
                     && items.iter().all(|i| i.as_hash().is_some() && !is_ref(i)) =>
             {
-                let mut rows = Vec::with_capacity(items.len());
-                for item in items {
+                let mut rows = Vec::with_capacity(items.len().min(MAX_ROWS + 1));
+                for item in items.iter().take(MAX_ROWS + 1) {
                     let mut flat = Vec::new();
                     for (ik, iv) in item.as_hash().expect("checked above") {
+                        if flat.len() >= MAX_COLS * 2 {
+                            break;
+                        }
                         if let Some(ik) = scalar(ik) {
-                            flatten(&ik, iv, guids, &mut flat)?;
+                            flatten(&ik, iv, guids, 0, &mut flat)?;
                         }
                     }
                     rows.push(Record::Flat(flat));
                 }
                 tables.push(records(&key, rows.into_iter()));
             }
-            _ => flatten(&key, v, guids, &mut fields)?,
+            _ => {
+                if fields.len() <= MAX_ROWS {
+                    flatten(&key, v, guids, 0, &mut fields)?;
+                }
+            }
         }
     }
     if !fields.is_empty() {
@@ -118,23 +123,37 @@ fn flatten(
     prefix: &str,
     y: &Yaml,
     guids: &Guids<'_>,
+    depth: usize,
     out: &mut Vec<(String, String)>,
 ) -> Result<(), Error> {
+    if out.len() >= MAX_COLS * 2 {
+        return Ok(());
+    }
     if is_ref(y) {
         out.push((prefix.to_owned(), guids.ref_label(y)?));
+        return Ok(());
+    }
+    if depth >= MAX_FLATTEN_DEPTH {
+        out.push((prefix.to_owned(), scalar(y).unwrap_or_default()));
         return Ok(());
     }
     match y {
         Yaml::Hash(h) if !h.is_empty() => {
             for (k, v) in h {
+                if out.len() >= MAX_COLS * 2 {
+                    break;
+                }
                 if let Some(k) = scalar(k) {
-                    flatten(&format!("{prefix}.{k}"), v, guids, out)?;
+                    flatten(&format!("{prefix}.{k}"), v, guids, depth + 1, out)?;
                 }
             }
         }
         Yaml::Array(items) if !items.is_empty() => {
             for (i, v) in items.iter().enumerate() {
-                flatten(&format!("{prefix}[{i}]"), v, guids, out)?;
+                if out.len() >= MAX_COLS * 2 {
+                    break;
+                }
+                flatten(&format!("{prefix}[{i}]"), v, guids, depth + 1, out)?;
             }
         }
         Yaml::Hash(_) | Yaml::Array(_) => out.push((prefix.to_owned(), String::new())),

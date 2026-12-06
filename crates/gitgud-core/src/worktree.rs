@@ -468,7 +468,9 @@ pub(crate) fn validate_worktree_rel_path(
             Component::Normal(seg) => {
                 let s = seg.to_string_lossy();
                 let is_git = if cfg!(windows) {
-                    s.eq_ignore_ascii_case(".git")
+                    let trimmed = s.trim_end_matches(['.', ' ']);
+                    trimmed.eq_ignore_ascii_case(".git")
+                        || trimmed.to_ascii_uppercase().starts_with("GIT~")
                 } else {
                     s == ".git"
                 };
@@ -506,7 +508,9 @@ pub(crate) fn validate_worktree_rel_path(
 }
 
 pub(crate) fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {
-    let full = root.join(path);
+    let Ok(full) = validate_worktree_rel_path(root, path) else {
+        return false;
+    };
     let Ok(meta) = std::fs::symlink_metadata(&full) else {
         return false;
     };

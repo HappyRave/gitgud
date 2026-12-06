@@ -1782,7 +1782,12 @@ fn unity_lfs_tga_and_background_refresh_through_ipc() {
 
     let id = open(&ipc, &repo)["id"].clone();
 
-    let uinfo = ipc.call("unity_info", json!({ "id": id })).unwrap();
+    let uinfo = {
+        let _lock = std::fs::File::open(repo.path().join("Temp/UnityLockfile")).unwrap();
+        #[cfg(not(windows))]
+        let _ = _lock.try_lock();
+        ipc.call("unity_info", json!({ "id": id })).unwrap()
+    };
     assert_eq!(uinfo["isUnity"], true);
     assert_eq!(uinfo["editorOpen"], true);
     assert_eq!(uinfo["editorVersion"], "6000.0.12f1");

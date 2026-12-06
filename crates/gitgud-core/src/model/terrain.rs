@@ -1,4 +1,4 @@
-use image::{ImageEncoder, RgbaImage};
+use image::RgbaImage;
 
 use super::guids::Guids;
 use super::serialized::{SerializedFile, Value};
@@ -111,15 +111,11 @@ impl Repo {
             .zip(&textures)
             .all(|(l, img)| l.texture.is_none() || img.is_some());
         let baked = bake(&t, &textures, size);
-        let mut png = Vec::new();
-        image::codecs::png::PngEncoder::new_with_quality(
-            &mut png,
-            image::codecs::png::CompressionType::Fast,
-            image::codecs::png::FilterType::Adaptive,
-        )
-        .write_image(baked.as_raw(), size, size, image::ExtendedColorType::Rgba8)
-        .map_err(|e| Error::Read(format!("{path}: can't encode the baked layers: {e}")))?;
-        let name = super::tree::base_name(path).trim_end_matches(".asset");
+        let png = crate::image::encode_rgba_png(size, size, baked.as_raw())
+            .map_err(|e| Error::Read(format!("{path}: can't encode the baked layers: {e}")))?;
+        let name = super::tree::base_name(path)
+            .strip_suffix(".asset")
+            .unwrap_or_else(|| super::tree::base_name(path));
         let out = terrain_glb(&t, name, Some(&png));
         if let Some(k) = key.as_deref()
             && complete
@@ -170,7 +166,7 @@ fn read_terrain_from(file: &SerializedFile<'_>, guids: &Guids<'_>) -> Result<Ter
         .iter()
         .map(|h| *h / MAX_HEIGHT)
         .collect();
-    if width < 2 || depth < 2 || heights.len() != width * depth {
+    if width < 2 || depth < 2 || width.checked_mul(depth) != Some(heights.len()) {
         return Err(Error::Read(format!(
             "the heightmap is {width} × {depth} but holds {} heights",
             heights.len()
@@ -180,6 +176,9 @@ fn read_terrain_from(file: &SerializedFile<'_>, guids: &Guids<'_>) -> Result<Ter
         .get("m_Scale")
         .vec3()
         .ok_or_else(|| Error::Read("the heightmap has no scale".into()))?;
+    if !scale.iter().all(|v| v.is_finite()) || scale[0] <= 0.0 || scale[2] <= 0.0 {
+        return Err(Error::Read("the heightmap has an invalid scale".into()));
+    }
     let size = [
         scale[0] * (width - 1) as f32,
         scale[1],
@@ -371,6 +370,10 @@ mod tests {
     /// A 2 × 2 TerrainData (20 m × 10 m × 20 m) with one TerrainLayer (external 1) and
     /// one 1 × 1 alpha map showing that layer everywhere.
     fn terrain_data(layer_guid: &[u8; 16]) -> Vec<u8> {
+        terrain_data_with_scale(layer_guid, [20.0, 10.0, 20.0])
+    }
+
+    fn terrain_data_with_scale(layer_guid: &[u8; 16], scale: [f32; 3]) -> Vec<u8> {
         let data_type = Type {
             class_id: TERRAIN_DATA,
             nodes: vec![
@@ -429,9 +432,9 @@ mod tests {
             .i16s(&[0, 0, 32766, 32766])
             .align()
             .i32(2)
-            .f32(20.0)
-            .f32(10.0)
-            .f32(20.0)
+            .f32(scale[0])
+            .f32(scale[1])
+            .f32(scale[2])
             .0;
         let alpha = Bytes::default()
             .string("SplatAlpha 0")
@@ -540,6 +543,41 @@ mod tests {
         r.terrain_glb("Island.asset", &Version::Head, 64).unwrap();
 
         assert_eq!(DiskCache::new(&r).stats().geometry, 0);
+    }
+
+    #[test]
+    fn rejects_invalid_or_zero_heightmap_scale() {
+        let raw = [0u8; 16];
+        let repo = crate::testing::TestRepo::init();
+        std::fs::write(
+            repo.path().join("Zero.asset"),
+            terrain_data_with_scale(&raw, [0.0, 10.0, 20.0]),
+        )
+        .unwrap();
+        std::fs::write(
+            repo.path().join("Nan.asset"),
+            terrain_data_with_scale(&raw, [20.0, f32::NAN, 20.0]),
+        )
+        .unwrap();
+        repo.commit_all("bad scales");
+        let r = crate::repo::open(repo.path()).unwrap();
+        assert!(r.terrain_glb("Zero.asset", &Version::Head, 64).is_err());
+        assert!(r.terrain_glb("Nan.asset", &Version::Head, 64).is_err());
+
+        let glb = super::super::terrain_glb::terrain_glb(
+            &TerrainData {
+                width: 2,
+                depth: 2,
+                size: [0.0, 1.0, 10.0],
+                heights: vec![0.0; 4],
+                layers: vec![],
+                alpha: vec![],
+                missing: vec![],
+            },
+            "t",
+            None,
+        );
+        assert!(glb.starts_with(b"glTF"));
     }
 
     /// Writes the baked texture of `GITGUD_TERRAIN_PATH` in repo `GITGUD_TERRAIN_REPO`

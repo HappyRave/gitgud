@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
@@ -77,15 +77,22 @@ impl GuidIndex {
     pub(crate) fn update(project_root: &Path, previous: Option<&GuidIndex>) -> Self {
         let mut metas = HashMap::new();
         let mut reread = 0;
-        let assets = project_root.join("Assets");
-        if assets.is_dir() {
-            walk_metas(
-                project_root,
-                &assets,
-                previous.map(|p| &p.metas),
-                &mut metas,
-                &mut reread,
-            );
+        for folder in ["Assets", "Packages"] {
+            let dir = project_root.join(folder);
+            if dir.is_dir() {
+                let mut ancestors = Vec::new();
+                if let Ok(c) = fs::canonicalize(&dir) {
+                    ancestors.push(c);
+                }
+                walk_metas(
+                    project_root,
+                    &dir,
+                    previous.map(|p| &p.metas),
+                    &ancestors,
+                    &mut metas,
+                    &mut reread,
+                );
+            }
         }
         let mut raw: HashMap<&str, Vec<&str>> = HashMap::new();
         for (path, stamp) in &metas {
@@ -214,6 +221,7 @@ fn walk_metas(
     root: &Path,
     dir: &Path,
     previous: Option<&HashMap<String, MetaStamp>>,
+    ancestors: &[PathBuf],
     out: &mut HashMap<String, MetaStamp>,
     reread: &mut usize,
 ) {
@@ -233,7 +241,13 @@ fn walk_metas(
             continue;
         };
         if kind.is_dir() || (kind.is_symlink() && path.is_dir()) {
-            dirs.push(path);
+            if let Ok(canon) = fs::canonicalize(&path)
+                && !ancestors.contains(&canon)
+            {
+                let mut next = ancestors.to_vec();
+                next.push(canon);
+                dirs.push((path, next));
+            }
             continue;
         }
         if !name.ends_with(".meta") {
@@ -266,10 +280,10 @@ fn walk_metas(
     }
     let found: Vec<_> = dirs
         .par_iter()
-        .map(|d| {
+        .map(|(d, next)| {
             let mut out = HashMap::new();
             let mut reread = 0;
-            walk_metas(root, d, previous, &mut out, &mut reread);
+            walk_metas(root, d, previous, next, &mut out, &mut reread);
             (out, reread)
         })
         .collect();
@@ -684,30 +698,7 @@ pub fn worktree_unity_diff(
     if !is_unity_yaml_path(path) {
         return Err(Error::Refused(format!("{path} is not a Unity YAML file")));
     }
-    let versions = repo.versions(path, side)?;
-    let old = resolve_lfs(repo, path, versions.old)?;
-    let new = resolve_lfs(repo, path, versions.new)?;
-    let old_bytes = old.as_deref().unwrap_or(&[]);
-    let new_bytes = new.as_deref().unwrap_or(&[]);
-    if is_binary(old_bytes) || is_binary(new_bytes) {
-        return Err(Error::Refused(format!("{path} is binary")));
-    }
-    let old_s = old.map(|b| String::from_utf8_lossy(&b).into_owned());
-    let new_s = new.map(|b| String::from_utf8_lossy(&b).into_owned());
-    if !old_s.as_deref().is_some_and(|s| s.contains("--- !u!"))
-        && !new_s.as_deref().is_some_and(|s| s.contains("--- !u!"))
-    {
-        return Err(Error::Refused(format!(
-            "{path} does not contain Unity YAML documents"
-        )));
-    }
-    let guids = repo_guid_index(repo);
-    Ok(diff_unity_yaml(
-        path,
-        old_s.as_deref(),
-        new_s.as_deref(),
-        &guids,
-    ))
+    unity_diff_of(repo, path, repo.versions(path, side)?)
 }
 
 /// Builds the structural diff for a Unity YAML file inside a historical commit.
@@ -795,43 +786,78 @@ pub fn check_file_integrity(
         if line.starts_with("--- !u!") || line.trim_start().starts_with('#') {
             continue;
         }
-        let mut cursor = line;
-        while let Some(open) = cursor.find('{') {
-            let after = &cursor[open..];
-            let Some(close) = after.find('}') else {
-                break;
-            };
-            let snippet = &after[..=close];
-            if let Some((fid, guid)) = parse_inline_ref(snippet) {
-                if let Some(g) = guid {
-                    let gl = g.to_ascii_lowercase();
-                    if !guids.is_empty()
-                        && !BUILTIN_GUIDS.contains(&gl.as_str())
-                        && guids.resolve_guid(&gl).is_none()
-                        && reported_missing_guid.insert(gl.clone())
-                    {
-                        issues.push(UnityIntegrityIssue {
-                            path: path.to_owned(),
-                            kind: "missingGuid".into(),
-                            file_id: Some(fid),
-                            detail: format!(
-                                "Missing external asset GUID {gl} referenced in {path}"
-                            ),
-                        });
-                    }
-                } else if fid != "0"
-                    && !defined_counts.contains_key(&fid)
-                    && reported_missing_fid.insert(fid.clone())
-                {
-                    issues.push(UnityIntegrityIssue {
-                        path: path.to_owned(),
-                        kind: "missingFileId".into(),
-                        file_id: Some(fid.clone()),
-                        detail: format!("Missing internal reference {{fileID: {fid}}} in {path}"),
-                    });
+        let mut brace_start: Option<usize> = None;
+        let mut depth = 0usize;
+        let mut in_single = false;
+        let mut in_double = false;
+        let mut escaped = false;
+        for (idx, ch) in line.char_indices() {
+            if in_double {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_double = false;
                 }
+                continue;
             }
-            cursor = &after[close + 1..];
+            if in_single {
+                if ch == '\'' {
+                    in_single = false;
+                }
+                continue;
+            }
+            match ch {
+                '\'' => in_single = true,
+                '"' => in_double = true,
+                '{' => {
+                    if depth == 0 {
+                        brace_start = Some(idx);
+                    }
+                    depth += 1;
+                }
+                '}' if depth > 0 => {
+                    depth -= 1;
+                    if depth == 0
+                        && let Some(start) = brace_start.take()
+                    {
+                        let snippet = &line[start..=idx];
+                        if let Some((fid, guid)) = parse_inline_ref(snippet) {
+                            if let Some(g) = guid {
+                                let gl = g.to_ascii_lowercase();
+                                if !guids.is_empty()
+                                    && !BUILTIN_GUIDS.contains(&gl.as_str())
+                                    && guids.resolve_guid(&gl).is_none()
+                                    && reported_missing_guid.insert(gl.clone())
+                                {
+                                    issues.push(UnityIntegrityIssue {
+                                        path: path.to_owned(),
+                                        kind: "missingGuid".into(),
+                                        file_id: Some(fid),
+                                        detail: format!(
+                                            "Missing external asset GUID {gl} referenced in {path}"
+                                        ),
+                                    });
+                                }
+                            } else if fid != "0"
+                                && !defined_counts.contains_key(&fid)
+                                && reported_missing_fid.insert(fid.clone())
+                            {
+                                issues.push(UnityIntegrityIssue {
+                                    path: path.to_owned(),
+                                    kind: "missingFileId".into(),
+                                    file_id: Some(fid.clone()),
+                                    detail: format!(
+                                        "Missing internal reference {{fileID: {fid}}} in {path}"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1238,6 +1264,7 @@ fn parse_single_doc(
 #[derive(Default)]
 struct Modification {
     target: Option<String>,
+    guid: Option<String>,
     path: Option<String>,
     value: Option<(String, usize)>,
     object: Option<(String, usize)>,
@@ -1246,7 +1273,12 @@ struct Modification {
 impl Modification {
     fn feed(&mut self, key: &str, value: String, line_idx: usize) {
         match key {
-            "target" => self.target = parse_inline_ref(&value).map(|(fid, _)| fid),
+            "target" => {
+                if let Some((fid, guid)) = parse_inline_ref(&value) {
+                    self.target = Some(fid);
+                    self.guid = guid;
+                }
+            }
             "propertyPath" => self.path = Some(value),
             "value" => self.value = Some((value, line_idx)),
             "objectReference" => self.object = Some((value, line_idx)),
@@ -1277,8 +1309,12 @@ impl Modification {
             *name_hint = Some(value.clone());
         }
         let target = self.target.as_deref().unwrap_or("?");
+        let prop_key = match &self.guid {
+            Some(g) => format!("override:{path} @{target}:{g}"),
+            None => format!("override:{path} @{target}"),
+        };
         props.insert(
-            format!("override:{path} @{target}"),
+            prop_key,
             UnityProp {
                 value,
                 line_idx,
@@ -1568,7 +1604,10 @@ MonoBehaviour:
 "
         );
         let scene = UnityScene::parse(&yaml);
-        assert_eq!(scene.docs["50"].props["override:m_Name @1"].value, "Boss");
+        assert_eq!(
+            scene.docs["50"].props[&format!("override:m_Name @1:{valid_guid}")].value,
+            "Boss"
+        );
 
         let issues = check_file_integrity("Assets/Arena.unity", &yaml, &guids);
         assert!(issues.iter().any(|i| i.kind == "duplicateFileId"));
@@ -1618,7 +1657,7 @@ MonoBehaviour:
         assert_eq!(
             changed_props(&doc("1"), &doc("0")),
             vec![(
-                "override:m_IsActive @1".into(),
+                "override:m_IsActive @1:aa".into(),
                 Some("1".into()),
                 Some("0".into())
             )]
@@ -1665,5 +1704,26 @@ MonoBehaviour:
             "\"Line \\\"one\\\" and \\\"two\\\" end\""
         );
         assert_eq!(s2.docs["2"].props["m_after"].value, "2");
+    }
+
+    #[test]
+    fn check_file_integrity_ignores_braces_in_quotes_and_scans_packages() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Assets")).unwrap();
+        fs::create_dir_all(dir.path().join("Packages/MyPkg")).unwrap();
+        let pkg_guid = "abcd0000000000000000000000000001";
+        fs::write(
+            dir.path().join("Packages/MyPkg/Shader.shader.meta"),
+            format!("fileFormatVersion: 2\nguid: {pkg_guid}\n"),
+        )
+        .unwrap();
+        let index = GuidIndex::build(dir.path());
+        assert!(index.resolve_guid(pkg_guid).is_some());
+
+        let yaml = format!(
+            "--- !u!114 &1\nMonoBehaviour:\n  m_Note: \"{{fileID: 99999}}\"\n  m_Ref: {{fileID: 1, guid: {pkg_guid}, type: 3}}\n"
+        );
+        let issues = check_file_integrity("Assets/A.prefab", &yaml, &index);
+        assert!(issues.is_empty(), "{issues:?}");
     }
 }

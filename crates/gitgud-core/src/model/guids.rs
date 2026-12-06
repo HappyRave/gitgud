@@ -89,7 +89,18 @@ impl<'a> Guids<'a> {
         if let Some(p) = self.index.resolve_guid(&guid) {
             let p = format!("{}{p}", self.prefix);
             if self.files.has(&p) {
-                return Ok(Some(p));
+                let verify_against_meta = self.files.tree.is_some()
+                    || !matches!(self.files.version, crate::image::Version::Worktree);
+                if !verify_against_meta
+                    || self
+                        .read_kept(&format!("{p}.meta"))?
+                        .as_deref()
+                        .and_then(Meta::guid_only)
+                        .as_deref()
+                        == Some(guid.as_str())
+                {
+                    return Ok(Some(p));
+                }
             }
         }
         if self.at_version.get().is_none() {

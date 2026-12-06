@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::bin_io::{be32, be64};
+
 /// What the video viewer shows about one version of an MP4 / MOV file, read from
 /// its boxes without decoding.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,20 +55,23 @@ pub fn read_video_file(path: &std::path::Path) -> Result<VideoInfo, String> {
     let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     let mut pos = 0u64;
-    while pos + 8 <= len {
+    while pos.checked_add(8).is_some_and(|e| e <= len) {
         file.seek(SeekFrom::Start(pos)).map_err(|e| e.to_string())?;
         let mut head = [0u8; 16];
         file.read_exact(&mut head[..8]).map_err(|e| e.to_string())?;
         let (size, header) = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
             0 => (len - pos, 8),
             1 => {
+                if pos.checked_add(16).is_none_or(|e| e > len) {
+                    return Err(NO_MOOV.into());
+                }
                 file.read_exact(&mut head[8..]).map_err(|e| e.to_string())?;
                 let large = u64::from_be_bytes(head[8..16].try_into().map_err(|_| NO_MOOV)?);
                 (large, 16)
             }
             n => (u64::from(n), 8),
         };
-        if size < header || pos + size > len {
+        if size < header || pos.checked_add(size).is_none_or(|end| end > len) {
             return Err(NO_MOOV.into());
         }
         if &head[4..8] == b"moov" {
@@ -78,7 +83,7 @@ pub fn read_video_file(path: &std::path::Path) -> Result<VideoInfo, String> {
             file.read_exact(&mut moov).map_err(|e| e.to_string())?;
             return read_moov(&moov, len);
         }
-        pos += size;
+        pos = pos.checked_add(size).ok_or(NO_MOOV)?;
     }
     Err(NO_MOOV.into())
 }
@@ -132,10 +137,14 @@ fn track(body: &[u8]) -> Track {
     let mut t = Track::default();
     for (kind, b) in boxes(body) {
         match &kind {
-            b"tkhd" if b.len() >= 8 => {
-                let n = b.len();
-                t.width = be32(b, n - 8).unwrap_or(0) >> 16;
-                t.height = be32(b, n - 4).unwrap_or(0) >> 16;
+            b"tkhd" => {
+                let (wo, ho) = match b.first() {
+                    Some(&0) if b.len() >= 84 => (76, 80),
+                    Some(&1) if b.len() >= 96 => (88, 92),
+                    _ => continue,
+                };
+                t.width = be32(b, wo).unwrap_or(0) >> 16;
+                t.height = be32(b, ho).unwrap_or(0) >> 16;
             }
             b"mdia" => {
                 for (k, m) in boxes(b) {
@@ -208,29 +217,25 @@ fn codec_name(fourcc: &[u8; 4]) -> String {
     }
 }
 
-fn be32(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
-}
-
-fn be64(b: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_be_bytes(b.get(at..at + 8)?.try_into().ok()?))
-}
-
 /// The boxes directly inside `b`: `(type, body)`, stopping at the first broken one.
 fn boxes(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     let mut at = 0usize;
     std::iter::from_fn(move || {
         let size = be32(b, at)? as usize;
-        let kind: [u8; 4] = b.get(at + 4..at + 8)?.try_into().ok()?;
+        let hdr_end = at.checked_add(8)?;
+        let kind: [u8; 4] = b.get(at + 4..hdr_end)?.try_into().ok()?;
         let (start, end) = match size {
-            0 => (at + 8, b.len()),
+            0 => (hdr_end, b.len()),
             1 => (
-                at + 16,
-                at.checked_add(usize::try_from(be64(b, at + 8)?).ok()?)?,
+                at.checked_add(16)?,
+                at.checked_add(usize::try_from(be64(b, hdr_end)?).ok()?)?,
             ),
-            n if n >= 8 => (at + 8, at.checked_add(n)?),
+            n if n >= 8 => (hdr_end, at.checked_add(n)?),
             _ => return None,
         };
+        if end <= at || start > end || end > b.len() {
+            return None;
+        }
         let body = b.get(start..end)?;
         at = end;
         Some((kind, body))
@@ -334,5 +339,54 @@ mod tests {
     fn refuses_what_isnt_an_mp4() {
         assert!(read_video(b"not a video").is_err());
         assert!(read_video(&[0, 0, 0, 4, b'm', b'o', b'o', b'v']).is_err());
+    }
+
+    #[test]
+    fn rejects_overflow_boxes_and_reads_tkhd_v1() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad_64 = dir.path().join("overflow.mp4");
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&1u32.to_be_bytes());
+        raw.extend_from_slice(b"free");
+        raw.extend_from_slice(&u64::MAX.to_be_bytes());
+        std::fs::write(&bad_64, &raw).unwrap();
+        assert!(read_video_file(&bad_64).is_err());
+
+        // Version 1 tkhd (96 bytes body: width at 88, height at 92).
+        let bx = |kind: &[u8; 4], body: &[u8]| {
+            let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        };
+        let mut tkhd1 = vec![0u8; 96];
+        tkhd1[0] = 1;
+        tkhd1[88..92].copy_from_slice(&(800u32 << 16).to_be_bytes());
+        tkhd1[92..96].copy_from_slice(&(600u32 << 16).to_be_bytes());
+        let mut hdlr = vec![0u8; 24];
+        hdlr[8..12].copy_from_slice(b"vide");
+        let mut stsd = vec![0u8; 16];
+        stsd[12..16].copy_from_slice(b"avc1");
+        let mdia = bx(
+            b"mdia",
+            &[hdlr, bx(b"minf", &bx(b"stbl", &bx(b"stsd", &stsd)))]
+                .iter()
+                .enumerate()
+                .flat_map(|(i, d)| bx(if i == 0 { b"hdlr" } else { b"minf" }, d))
+                .collect::<Vec<_>>(),
+        );
+        let mut mvhd = vec![0u8; 100];
+        mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd[16..20].copy_from_slice(&1000u32.to_be_bytes());
+        let moov = bx(
+            b"moov",
+            &[
+                bx(b"mvhd", &mvhd),
+                bx(b"trak", &[bx(b"tkhd", &tkhd1), mdia].concat()),
+            ]
+            .concat(),
+        );
+        let info = read_video(&moov).unwrap();
+        assert_eq!((info.width, info.height), (800, 600));
     }
 }
