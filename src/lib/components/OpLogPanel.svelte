@@ -190,17 +190,18 @@
     text-decoration: line-through;
   }
   .row {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    height: auto;
     display: grid;
     grid-template-columns: 40px minmax(0, 1fr);
     gap: 6px;
     padding: 0 10px;
     cursor: default;
     white-space: nowrap;
-  }
-  .row:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
   }
   .tm {
     color: var(--muted);
@@ -212,7 +213,9 @@
     line-height: var(--row-h, 24px);
   }
   .lk {
-    all: unset;
+    border: 0;
+    background: transparent;
+    height: auto;
     color: var(--l0);
     font-size: 11px;
     padding: 0 6px;

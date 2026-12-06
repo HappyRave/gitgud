@@ -84,7 +84,7 @@
     margin-top: 3px;
   }
   .raw summary {
-    cursor: pointer;
+    cursor: default;
     font: 11px var(--mono);
     opacity: 0.85;
   }

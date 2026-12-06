@@ -231,20 +231,6 @@
     display: grid;
     gap: 3px;
   }
-  .grow {
-    flex: 1;
-  }
-  select {
-    font: inherit;
-    color: var(--fg);
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    padding: 5px 8px;
-  }
-  p {
-    margin: 0;
-  }
   .commits {
     margin: 0;
     padding-left: 16px;
@@ -260,13 +246,5 @@
   .checks {
     display: grid;
     gap: 4px;
-  }
-  .chk {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

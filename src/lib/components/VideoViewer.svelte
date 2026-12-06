@@ -435,35 +435,11 @@
     display: none;
   }
   .swipe-line {
-    position: absolute;
     top: 8px;
     bottom: 8px;
-    width: 0;
-    z-index: 2;
   }
   .swipe-line::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 -1px;
-    width: 2px;
     background: #fff;
-  }
-  .handle {
-    all: unset;
-    position: absolute;
-    top: 50%;
-    left: -14px;
-    width: 28px;
-    height: 28px;
-    margin-top: -14px;
-    border-radius: 50%;
-    background: #fff;
-    color: #333;
-    display: grid;
-    place-items: center;
-    font: 700 12px var(--mono);
-    cursor: ew-resize;
-    touch-action: none;
   }
   .transport {
     display: flex;
@@ -491,21 +467,6 @@
     border-radius: 2px;
     pointer-events: none;
   }
-  .play {
-    all: unset;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: var(--l0);
-    color: #fff;
-    font-size: 10px;
-    cursor: default;
-  }
-  .play:focus-visible {
-    outline: 2px solid var(--fg);
-  }
   .time {
     font: 10.5px var(--mono);
     color: var(--muted);
@@ -513,18 +474,5 @@
   }
   .vol {
     width: 70px;
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .d-mod {
-    color: var(--warn-ink);
   }
 </style>

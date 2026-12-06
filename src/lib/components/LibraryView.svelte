@@ -434,13 +434,13 @@
       <div class="hd" aria-hidden="true">
         <span></span>
         <span>Repository</span>
-        <span>Location</span>
-        <span>Branch</span>
+        <span class="col-loc">Location</span>
+        <span class="col-branch">Branch</span>
         <span>Changes</span>
         <span><Icon name="kUpDown" /></span>
-        <span>Locks</span>
-        <span>Active</span>
-        <span></span>
+        <span class="col-meta">Locks</span>
+        <span class="col-meta">Active</span>
+        <span class="col-meta"></span>
       </div>
 
       <div class="rows">
@@ -568,7 +568,6 @@
     grid-template-columns: var(--lib-side-w) 5px minmax(0, 1fr);
   }
   .main {
-    --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
     /* Every level keeps nine tracks, so the columns ease between them (R15). Widths include each
        cell's 8 px padding. */
     --lib-cols: 20px minmax(188px, 0fr) minmax(148px, 1.2fr) 158px 93px 104px 68px 88px 46px;
@@ -588,6 +587,7 @@
   }
   .search {
     flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -597,8 +597,13 @@
     border-radius: 5px;
     background: var(--bg);
   }
+  .search:focus-within {
+    border-color: var(--l0);
+    background: var(--panel);
+  }
   .search input {
     flex: 1;
+    min-width: 0;
     border: 0;
     padding: 0;
     background: transparent;
@@ -639,12 +644,6 @@
     border-bottom: 1px solid var(--line);
     font-size: 11.5px;
   }
-  .link {
-    color: var(--l0);
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
   .start {
     flex: 1;
   }
@@ -660,6 +659,7 @@
     color: var(--muted);
     font-size: 11.5px;
     white-space: nowrap;
+    overflow: hidden;
   }
   .task {
     display: inline-flex;
@@ -672,23 +672,6 @@
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .link:disabled {
-    opacity: 0.6;
-  }
-  .link {
-    all: unset;
-    color: var(--l0);
-    cursor: default;
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
-  .sp {
-    flex: 1;
-  }
-  .bad {
-    color: var(--bad-ink);
   }
   /* R14: columns give way as the list narrows: location, then locks / activity / host, then branch. */
   .main :global(:is(.hd, .lr)) {
@@ -711,15 +694,10 @@
   .main.cols3 {
     --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 0px 78px 88px 0px 0px 0px;
   }
-  .main:not(.cols0) :global(:is(.hd, .lr) > :nth-child(3)),
-  .main:is(.cols2, .cols3) :global(:is(.hd, .lr) > :nth-child(n + 7)),
-  .main.cols3 :global(:is(.hd, .lr) > :nth-child(4)) {
+  .main:not(.cols0) :global(:is(.hd, .lr) > .col-loc),
+  .main:is(.cols2, .cols3) :global(:is(.hd, .lr) > .col-meta),
+  .main.cols3 :global(:is(.hd, .lr) > .col-branch) {
     opacity: 0;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .main {
-      --fold: 0s;
-    }
   }
   .sidebtn.on {
     background: var(--sel);
@@ -727,8 +705,8 @@
   .scrim {
     position: absolute;
     inset: 0;
-    z-index: 19;
-    background: color-mix(in srgb, #000 30%, transparent);
+    z-index: var(--z-drawer-scrim);
+    background: var(--scrim-soft);
   }
   /* R14: a narrow window opens folders and filters as a drawer over the list; R15 glides between the two. */
   .body.narrow {
@@ -742,39 +720,29 @@
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 20;
+    z-index: var(--z-drawer);
     width: min(280px, calc(100% - 48px));
-    box-shadow: 0 10px 40px color-mix(in srgb, #000 28%, transparent);
+    box-shadow: var(--shadow-drawer);
     transform: translateX(-105%);
     visibility: hidden;
     transition:
-      transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
-      visibility 0s 0.26s;
+      transform var(--fold),
+      visibility 0s var(--fold);
   }
   .body.narrow.side-open > :global(.side) {
     transform: none;
     visibility: visible;
-    transition: transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-  .strip {
-    overflow: hidden;
-    interpolate-size: allow-keywords;
+    transition: transform var(--fold);
   }
   .strip > :global(.stats) {
     width: auto;
     overflow: hidden;
     transition:
-      width 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
-      opacity 0.26s;
+      width var(--fold),
+      opacity var(--fold);
   }
   .strip.narrow > :global(.stats) {
     width: 0;
     opacity: 0;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .body > :global(.side),
-    .strip > :global(.stats) {
-      transition: none !important;
-    }
   }
 </style>

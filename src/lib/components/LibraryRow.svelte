@@ -86,7 +86,7 @@
     <span class="rname">{repo.name}</span>
     {#if c?.isUnity}<span class="unity"><UnityIcon size={10} title="Unity project" /></span>{/if}
   </span>
-  <span class="pa" title={repo.path}>
+  <span class="pa col-loc" title={repo.path}>
     {#if missing}
       <b class="bad">Not found at {repo.path}</b>
       ·
@@ -116,7 +116,7 @@
       {repo.path}
     {/if}
   </span>
-  <span class="br">{c?.branch ?? "—"}</span>
+  <span class="br col-branch">{c?.branch ?? "—"}</span>
   <span class="ch" title={c && c.dirtyCount > 0 ? changesTitle(c) : undefined}>
     {#if c && c.dirtyCount > c.untrackedCount}
       {c.dirtyCount} changed
@@ -130,9 +130,9 @@
       {/if}{#if c.behind}<Icon name="kDown" />{c.behind}{/if}{#if c.behind && c.fetchedAt} · {age(c.fetchedAt)}{/if}
     {/if}
   </span>
-  <span class="lk">{#if c && c.locksHeld > 0}<LockIcon size={10} /> {c.locksHeld}{/if}</span>
-  <span class="la">{c?.lastActivity ? age(c.lastActivity) : ""}</span>
-  <span class="host">{#if c}<HostIcon host={c.host} />{/if}</span>
+  <span class="lk col-meta">{#if c && c.locksHeld > 0}<LockIcon size={10} /> {c.locksHeld}{/if}</span>
+  <span class="la col-meta">{c?.lastActivity ? age(c.lastActivity) : ""}</span>
+  <span class="host col-meta">{#if c}<HostIcon host={c.host} />{/if}</span>
 </div>
 
 <style>
@@ -220,14 +220,5 @@
   .host {
     display: flex;
     justify-content: flex-end;
-  }
-  .link {
-    color: var(--l0);
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
-  .bad {
-    color: var(--bad-ink);
   }
 </style>

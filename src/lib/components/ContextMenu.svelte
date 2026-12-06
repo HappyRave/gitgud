@@ -100,17 +100,16 @@
 <style>
   .menu {
     position: fixed;
-    z-index: 30;
+    z-index: var(--z-menu);
     min-width: 200px;
     padding: 4px;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 7px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+    box-shadow: var(--shadow-pop);
     display: grid;
   }
   button {
-    all: unset;
     display: flex;
     gap: 12px;
     align-items: center;

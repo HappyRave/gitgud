@@ -51,13 +51,6 @@
 </Dialog>
 
 <style>
-  p {
-    margin: 0;
-  }
-  .field {
-    display: grid;
-    gap: 4px;
-  }
   textarea {
     resize: vertical;
     font: inherit;

@@ -125,7 +125,7 @@
     border: 0;
     background: none;
     color: var(--l0);
-    cursor: pointer;
+    cursor: default;
     font: inherit;
   }
   .link:hover {
@@ -154,7 +154,7 @@
     color: inherit;
     text-align: left;
     font-size: 12px;
-    cursor: pointer;
+    cursor: default;
   }
   .row:hover:not(:disabled) {
     background: var(--hover);

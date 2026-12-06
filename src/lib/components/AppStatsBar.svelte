@@ -292,7 +292,10 @@
     display: inline-flex;
   }
   .cache {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    height: auto;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -300,20 +303,17 @@
     margin: 0 -6px;
     border-radius: 4px;
     color: var(--muted);
-    cursor: pointer;
+    cursor: default;
   }
   .cache:hover,
   .cache.on {
     background: var(--hover);
   }
-  .cache:focus-visible {
-    outline: 2px solid var(--l0);
-  }
   .pop {
     position: fixed;
     right: 8px;
     bottom: 30px;
-    z-index: 50;
+    z-index: var(--z-toast);
     width: 300px;
     display: grid;
     gap: 8px;
@@ -321,7 +321,7 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 8px;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+    box-shadow: var(--shadow-pop);
     color: var(--fg);
     font: 12px var(--body);
     white-space: normal;
@@ -340,7 +340,7 @@
   }
   .rows {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 3px 10px;
     align-items: baseline;
   }
@@ -415,7 +415,7 @@
     border: 1px solid var(--line);
     border-radius: 5px;
     padding: 3px 10px;
-    cursor: pointer;
+    cursor: default;
   }
   .pop button:disabled {
     opacity: 0.5;
@@ -429,11 +429,10 @@
     padding: 0 7px;
   }
   .pop button.link {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
     color: var(--l0);
-    cursor: pointer;
-  }
-  .pop button.link:hover {
-    text-decoration: underline;
   }
 </style>

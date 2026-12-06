@@ -200,21 +200,12 @@
     display: grid;
     gap: 10px;
   }
-  .field {
-    display: grid;
-    gap: 4px;
-  }
   .row {
     display: flex;
     gap: 6px;
   }
   .row input {
     flex: 1;
-  }
-  .chk {
-    display: flex;
-    gap: 6px;
-    align-items: center;
   }
   .prog {
     display: flex;
@@ -227,11 +218,5 @@
     display: flex;
     gap: 6px;
     align-items: center;
-  }
-  .sp {
-    flex: 1;
-  }
-  p {
-    margin: 0;
   }
 </style>

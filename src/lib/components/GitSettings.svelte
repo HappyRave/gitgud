@@ -356,31 +356,6 @@
     justify-content: space-between;
     margin-bottom: 8px;
   }
-  h3 {
-    margin: 0;
-    font: 600 11px var(--mono);
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .segb {
-    border: 0;
-    border-radius: 0;
-    height: 22px;
-    padding: 0 9px;
-    font-size: 11px;
-  }
-  .segb.on {
-    background: var(--sel);
-    color: var(--l0);
-    font-weight: 600;
-  }
   .running {
     display: flex;
     align-items: baseline;
@@ -523,9 +498,6 @@
     background: var(--hover);
   }
   .chk {
-    display: flex;
-    align-items: center;
-    gap: 6px;
     margin-top: 6px;
   }
   .hint {
@@ -533,16 +505,8 @@
     font-size: 11px;
     color: var(--muted);
   }
-  .muted {
-    color: var(--muted);
-  }
-  .mono {
-    font-family: var(--mono);
-    font-size: 11px;
-  }
   .ok {
     margin: 8px 0 0;
-    color: var(--add-ink);
     font-size: 11.5px;
   }
   .warn-line {

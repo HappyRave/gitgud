@@ -52,7 +52,7 @@
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div
     bind:this={sheetEl}
-    class="sheet"
+    class="sheet modal-card"
     role="dialog"
     aria-modal="true"
     aria-label="Keyboard shortcuts"
@@ -110,24 +110,16 @@
 
 <style>
   .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 20, 28, 0.42);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 40;
+    place-items: center;
+    padding-top: 0;
+    z-index: var(--z-modal);
   }
   .sheet {
     width: min(760px, 94vw);
     max-height: 85vh;
     display: flex;
     flex-direction: column;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
     padding: 16px 18px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.28);
   }
   .hdr {
     display: flex;
@@ -196,7 +188,7 @@
   }
   dl {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 6px 12px;
     margin: 0;
     align-items: center;

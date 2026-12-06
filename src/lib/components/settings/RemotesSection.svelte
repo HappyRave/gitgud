@@ -192,9 +192,6 @@
     color: var(--muted);
     font-size: 11px;
   }
-  .grow {
-    flex: 1;
-  }
   .ask {
     font-size: 11.5px;
     color: var(--bad-ink);

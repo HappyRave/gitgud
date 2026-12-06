@@ -646,8 +646,6 @@
     flex: none;
   }
   .sm {
-    height: 22px;
-    padding: 0 8px;
     font-size: 11px;
   }
   .pills {
@@ -660,10 +658,8 @@
   .pill {
     height: 22px;
     padding: 0 9px;
-    border-radius: 11px;
     font-size: 11.5px;
     color: var(--muted);
-    white-space: nowrap;
   }
   .pill.on {
     color: var(--fg);
@@ -710,9 +706,6 @@
     color: var(--warn-ink);
     font-size: 11.5px;
   }
-  .grow {
-    flex: 1;
-  }
   .legend {
     display: flex;
     flex-wrap: wrap;
@@ -738,7 +731,7 @@
   .tbl th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: var(--z-sticky);
     background: var(--panel);
     text-align: left;
     padding: 5px 8px;
@@ -805,7 +798,7 @@
     opacity: 0.6;
   }
   button.v {
-    cursor: pointer;
+    cursor: default;
     height: auto;
   }
   button.v:hover {
@@ -877,7 +870,7 @@
   }
   .sides {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
   .card {
@@ -889,7 +882,7 @@
     border-radius: 5px;
     background: var(--panel);
     height: auto;
-    cursor: pointer;
+    cursor: default;
   }
   .card.yours {
     border-top: 2px solid var(--yours);
@@ -919,18 +912,6 @@
   .summary ul {
     margin: 0;
     padding-left: 18px;
-  }
-  .ok {
-    color: var(--add-ink);
-  }
-  .bad {
-    color: var(--bad-ink);
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .mono {
-    font-family: var(--mono);
   }
   .note {
     margin: 10px;

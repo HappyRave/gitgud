@@ -397,15 +397,37 @@ export function setDensity(density: Density) {
   applyDensity(density);
 }
 
+let themeQuery: MediaQueryList | null = null;
+
+function resolveTheme(theme: ThemeMode): "light" | "dark" {
+  if (theme === "light" || theme === "dark") {
+    return theme;
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "light";
+}
+
+function onSystemThemeChange() {
+  if (typeof document !== "undefined" && prefs.theme === "system") {
+    document.documentElement.dataset.theme = resolveTheme("system");
+  }
+}
+
 export function applyTheme(theme: ThemeMode = prefs.theme) {
   if (typeof document === "undefined") {
     return;
   }
-  const root = document.documentElement;
-  if (theme === "light" || theme === "dark") {
-    root.dataset.theme = theme;
-  } else {
-    delete root.dataset.theme;
+  document.documentElement.dataset.theme = resolveTheme(theme);
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    if (theme === "system") {
+      themeQuery ??= window.matchMedia("(prefers-color-scheme: dark)");
+      themeQuery.removeEventListener("change", onSystemThemeChange);
+      themeQuery.addEventListener("change", onSystemThemeChange);
+    } else if (themeQuery) {
+      themeQuery.removeEventListener("change", onSystemThemeChange);
+    }
   }
 }
 

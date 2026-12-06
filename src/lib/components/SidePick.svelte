@@ -386,16 +386,6 @@
     align-items: center;
     gap: 6px;
   }
-  .offer .muted {
-    color: var(--muted);
-  }
-  .chip {
-    font: 600 10px var(--mono);
-    padding: 1px 7px;
-    border-radius: 9px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .chip.yours {
     background: var(--yours-bg);
     color: var(--yours);
@@ -485,39 +475,9 @@
     font: 600 11px var(--mono);
     color: var(--muted);
   }
-  .badge.lfs {
-    font: 700 10px var(--mono);
-    padding: 1px 5px;
-    border-radius: 3px;
-    background: var(--sel);
-    color: var(--l0);
-  }
-  .pill {
-    font: 600 10px var(--mono);
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .pill.ok {
-    background: var(--add);
-    color: var(--add-ink);
-  }
-  .pill.ptr {
-    background: var(--warn);
-    color: var(--warn-ink);
-  }
   .oid {
     font-size: 11px;
     color: var(--muted);
-  }
-  .mono {
-    font-family: var(--mono);
-  }
-  .fetchbtn {
-    height: 24px;
-    padding: 0 9px;
-    font-size: 11.5px;
   }
   .ferr {
     color: var(--bad-ink);

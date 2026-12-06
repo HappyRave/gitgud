@@ -39,7 +39,11 @@
     font: 500 10.5px var(--body);
   }
   button {
-    all: unset;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    height: auto;
+    font: inherit;
     padding: 1px 8px;
     color: var(--muted);
     border-right: 1px solid var(--line);

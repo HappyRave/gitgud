@@ -565,45 +565,20 @@
   .tools {
     margin-left: auto;
   }
-  .seg {
-    display: inline-flex;
-    align-items: center;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
   .tbtn {
-    all: unset;
-    font-size: 10.5px;
     padding: 1px 6px;
-    color: var(--muted);
-    cursor: default;
-    border-right: 1px solid var(--line);
-  }
-  .tbtn:last-child {
-    border-right: 0;
-  }
-  .tbtn:hover {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .tbtn.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
   }
   .chip {
-    all: unset;
+    background: transparent;
     font-size: 11px;
+    font-weight: 400;
+    font-family: inherit;
     padding: 1px 9px;
     border-radius: 999px;
     border: 1px solid var(--line);
-    color: var(--muted);
     cursor: default;
   }
   .chip.on {
-    background: var(--sel);
-    color: var(--fg);
     border-color: transparent;
   }
   .chip:disabled {
@@ -615,25 +590,6 @@
     border-radius: 3px;
     background: var(--hover);
     color: var(--fg);
-  }
-  .badge.lfs {
-    background: var(--sel);
-    color: var(--l0);
-  }
-  .pill {
-    font: 600 10px var(--mono);
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .pill.ok {
-    background: var(--add);
-    color: var(--add-ink);
-  }
-  .pill.ptr {
-    background: var(--warn);
-    color: var(--warn-ink);
   }
   .side {
     display: grid;
@@ -711,11 +667,6 @@
     color: var(--muted);
     font-size: 11.5px;
   }
-  .fetchbtn {
-    height: 24px;
-    padding: 0 9px;
-    font-size: 11.5px;
-  }
   .ferr {
     color: var(--bad-ink);
     font-size: 11px;
@@ -724,9 +675,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
-  }
-  .mono {
-    font-family: var(--mono);
   }
   .stack {
     position: relative;

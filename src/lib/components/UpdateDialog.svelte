@@ -78,9 +78,6 @@
 </Dialog>
 
 <style>
-  p {
-    margin: 0;
-  }
   .notes {
     max-height: 240px;
     overflow: auto;
@@ -90,8 +87,5 @@
     border-radius: 7px;
     background: var(--bg);
     font-size: 12px;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

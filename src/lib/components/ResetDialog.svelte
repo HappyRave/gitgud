@@ -58,28 +58,8 @@
 </Dialog>
 
 <style>
-  p {
-    margin: 0;
-  }
-  .opt {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--bg);
-  }
-  .opt.sel {
-    border-color: var(--l0);
-    background: var(--sel);
-  }
   .opt.warn {
     border-color: var(--bad-ink);
     background: var(--bad);
-  }
-  .opt div {
-    display: grid;
-    gap: 2px;
   }
 </style>

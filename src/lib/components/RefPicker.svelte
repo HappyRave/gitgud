@@ -174,20 +174,21 @@
     height: 16px;
     border-radius: 4px;
     font: 800 10px var(--mono);
-    color: #10141b;
     flex: none;
   }
   .ab.a {
     background: var(--yours);
+    color: var(--on-l0);
   }
   .ab.b {
     background: var(--theirs);
+    color: var(--on-l1);
   }
   .menu {
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
-    z-index: 40;
+    z-index: var(--z-expanded);
     width: 340px;
     max-height: 420px;
     display: flex;
@@ -195,7 +196,7 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 6px;
-    box-shadow: 0 10px 30px #0008;
+    box-shadow: var(--shadow-pop);
   }
   input {
     margin: 6px;
@@ -214,13 +215,17 @@
     color: var(--muted);
   }
   li button {
-    all: unset;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    height: auto;
+    border-radius: 0;
     box-sizing: border-box;
     display: flex;
     gap: 8px;
     width: 100%;
     padding: 2px 10px;
-    cursor: pointer;
+    cursor: default;
     font: 12px var(--mono);
   }
   li button:hover,

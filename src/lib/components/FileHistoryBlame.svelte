@@ -263,7 +263,13 @@
     padding: 2px 0;
   }
   .hrow {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    height: auto;
+    border-radius: 0;
     box-sizing: border-box;
     width: 100%;
     display: grid;
@@ -276,12 +282,11 @@
   .hrow:hover {
     background: var(--hover);
   }
-  .hrow:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
-  }
   .badge {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
     font: 600 10.5px var(--mono);
     width: 16px;
     text-align: center;

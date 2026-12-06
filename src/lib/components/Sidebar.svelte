@@ -765,7 +765,9 @@
     font-weight: 400;
   }
   .add {
-    all: unset;
+    border: 0;
+    background: transparent;
+    height: auto;
     cursor: default;
     padding: 0 4px;
     border-radius: 3px;
@@ -783,7 +785,11 @@
     padding: 0;
   }
   .it {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -801,10 +807,6 @@
   }
   .it:hover {
     background: var(--hover);
-  }
-  .it:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
   }
   .it:disabled {
     color: var(--muted);
@@ -845,7 +847,8 @@
     color: var(--muted);
   }
   .sact {
-    all: unset;
+    background: transparent;
+    height: auto;
     margin-left: auto;
     padding: 0 5px;
     border: 1px solid var(--line);

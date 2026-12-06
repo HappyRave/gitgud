@@ -252,22 +252,4 @@
     content: " •";
     color: var(--warn-ink);
   }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .d-mod {
-    color: var(--warn-ink);
-  }
-  .d-add {
-    color: var(--add-ink);
-  }
-  .d-del {
-    color: var(--bad-ink);
-  }
 </style>

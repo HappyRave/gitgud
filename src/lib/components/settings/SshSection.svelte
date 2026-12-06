@@ -327,7 +327,6 @@
     min-width: 0;
   }
   .grow {
-    flex: 1;
     min-width: 0;
   }
   .strong {
@@ -336,7 +335,6 @@
   .note,
   .muted {
     font-size: 11px;
-    color: var(--muted);
     overflow-wrap: anywhere;
   }
   .warn-ink {
@@ -380,13 +378,7 @@
     justify-self: start;
   }
   .link {
-    all: unset;
-    cursor: pointer;
-    color: var(--l0);
     margin-left: 6px;
-  }
-  .link:hover {
-    text-decoration: underline;
   }
   .gen {
     margin-top: 10px;

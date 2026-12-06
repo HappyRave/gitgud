@@ -54,7 +54,12 @@
     flex: none;
   }
   button {
-    all: unset;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    height: auto;
+    font: inherit;
+    color: inherit;
     padding: 0 6px;
     line-height: 16px;
     cursor: default;

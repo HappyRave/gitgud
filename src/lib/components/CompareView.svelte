@@ -438,15 +438,13 @@
   .sp {
     flex: 1;
   }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    overflow: hidden;
-  }
   .seg button {
-    all: unset;
-    cursor: pointer;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    height: auto;
+    font-family: inherit;
+    cursor: default;
     padding: 1px 8px;
     font-size: 11.5px;
     color: var(--muted);
@@ -594,13 +592,14 @@
     height: 13px;
     border-radius: 3px;
     font: 800 8px var(--mono);
-    color: #10141b;
   }
   .ab.a {
     background: var(--yours);
+    color: var(--on-l0);
   }
   .ab.b {
     background: var(--theirs);
+    color: var(--on-l1);
   }
   .kinds {
     display: flex;
@@ -608,19 +607,16 @@
     flex-wrap: wrap;
     padding: 0 10px 6px;
   }
-  .chip {
-    font: 600 10px var(--mono);
-    padding: 1px 6px;
-    border-radius: 9px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .tree {
     flex: 1;
     overflow-y: auto;
   }
   .row {
-    all: unset;
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    color: inherit;
+    text-align: left;
     box-sizing: border-box;
     display: flex;
     gap: 6px;
@@ -628,7 +624,7 @@
     width: 100%;
     height: var(--row-h-sm, 20px);
     padding: 0 10px 0 8px;
-    cursor: pointer;
+    cursor: default;
     font: 12px var(--mono);
   }
   .row:hover {

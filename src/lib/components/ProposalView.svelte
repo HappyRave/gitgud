@@ -136,7 +136,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<section class="detail" bind:this={sectionEl} aria-label="Proposal review">
+<section class="detail insp-wide" bind:this={sectionEl} aria-label="Proposal review">
   <div class="ph">
     Proposal
     <span class="ct">· {proposal.agent} · {proposal.shortCommit}</span>
@@ -265,12 +265,6 @@
     padding: 1px 6px;
     border-radius: 3px;
     font: 600 10.5px var(--mono);
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .pill.warn {
-    background: var(--warn);
-    color: var(--warn-ink);
   }
   .cbd {
     display: flex;
@@ -429,23 +423,6 @@
     color: var(--bad-ink);
   }
   @media (min-width: 2400px) {
-    .detail {
-      display: grid;
-      grid-template-columns: minmax(320px, 2fr) 3fr;
-      grid-template-rows: auto minmax(0, 1fr) auto;
-    }
-    .ph {
-      grid-column: 1 / -1;
-    }
-    .meta-col {
-      grid-area: 2 / 1;
-      overflow-y: auto;
-    }
-    .meta-col .files {
-      max-height: none;
-      flex: 1;
-      border-bottom: 0;
-    }
     .actions {
       grid-area: 3 / 1;
     }

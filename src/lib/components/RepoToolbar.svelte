@@ -181,6 +181,8 @@
     border-bottom: 1px solid var(--line);
     flex: none;
     min-width: 0;
+    /* R14 / R15: labels give way to icons (counts stay), repo picker goes, then Fetch/Stash fold into ⋯. */
+    transition: height var(--fold);
   }
   .pill {
     display: inline-flex;
@@ -228,31 +230,10 @@
     padding: 0 4px;
     background: var(--panel);
   }
-  .sp {
-    flex: 1;
-  }
   .side.on {
     background: var(--sel);
   }
-  /* R14 / R15: labels give way to icons (counts stay), the repo picker goes (its tab names it), then
-     Fetch and Stash fold into ⋯; each piece closes up as it goes. A short window lowers the bar. */
-  .tb {
-    transition: height 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
   .tb.short {
     height: 32px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .tb {
-      transition: none;
-    }
-  }
-  .link {
-    all: unset;
-    color: var(--l0);
-    cursor: default;
-  }
-  .link:hover {
-    text-decoration: underline;
   }
 </style>

@@ -154,7 +154,7 @@
   }
 </script>
 
-<section class="detail" bind:this={detailEl} aria-label={kind}>
+<section class="detail insp-wide" bind:this={detailEl} aria-label={kind}>
   <div class="ph">
     {kind} <span class="ct">· {tag}</span>
     <span class="r">
@@ -307,7 +307,11 @@
     min-height: 0;
   }
   .files button {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    border-radius: 0;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -326,10 +330,6 @@
   .files button.current {
     background: var(--sel);
   }
-  .files button:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
-  }
   .fp {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -345,30 +345,15 @@
     border-radius: 2px;
   }
   @media (min-width: 2400px) {
-    .detail {
-      display: grid;
-      grid-template-columns: minmax(320px, 2fr) 3fr;
-      grid-template-rows: auto minmax(0, 1fr) auto;
-    }
     .acts {
       grid-area: 3 / 1;
     }
     :global(.cd-split) {
       display: none;
     }
-    .ph {
-      grid-column: 1 / -1;
-    }
-    .meta-col {
-      grid-area: 2 / 1;
-      overflow-y: auto;
-    }
     .meta-col .files {
       grid-area: auto;
       height: auto !important;
-      max-height: none;
-      flex: 1;
-      border-bottom: 0;
     }
     .diff-col {
       grid-area: 2 / 2 / 4 / 3;

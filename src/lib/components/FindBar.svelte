@@ -236,13 +236,19 @@
     border-color: var(--l0);
   }
   input {
-    all: unset;
+    border: 0;
+    background: transparent;
+    outline: none;
     flex: 1 1 auto;
     min-width: 0;
     height: 100%;
     padding: 0 6px;
     font: 12px var(--body);
     color: var(--fg);
+  }
+  input:focus {
+    background: transparent;
+    border: 0;
   }
   input::placeholder {
     color: var(--muted);
@@ -276,7 +282,8 @@
     .count {
       transition: none;
     }
-    .roll {
+    .roll,
+    .scan {
       animation: none;
     }
   }
@@ -296,7 +303,12 @@
     }
   }
   .nav {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
+    color: inherit;
+    font: inherit;
     width: 20px;
     text-align: center;
     border-radius: 3px;

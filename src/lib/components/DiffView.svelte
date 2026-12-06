@@ -327,7 +327,7 @@
     color: var(--bad-ink);
   }
   .selectable {
-    cursor: pointer;
+    cursor: default;
   }
   tr.linesel > td,
   td.linesel {

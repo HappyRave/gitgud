@@ -125,7 +125,7 @@
   }
   dl {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 1px 10px;
     margin: 0;
     font-size: 11.5px;
@@ -136,8 +136,5 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .mono {
-    font-family: var(--mono);
   }
 </style>

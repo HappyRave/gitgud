@@ -259,9 +259,6 @@
     text-align: center;
     color: var(--muted);
   }
-  .mono {
-    font-family: var(--mono);
-  }
   .note {
     margin: 12px 10px;
     color: var(--muted);

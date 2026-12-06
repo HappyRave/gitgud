@@ -410,7 +410,10 @@
     font-weight: 400;
   }
   .all {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
     margin-left: auto;
     text-transform: none;
     letter-spacing: 0;
@@ -476,7 +479,10 @@
     font: 11px var(--body);
   }
   .badge {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
     font: 600 10.5px var(--mono);
     width: 14px;
     text-align: center;
@@ -502,17 +508,19 @@
     white-space: nowrap;
   }
   button.path {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
+    font: inherit;
+    color: inherit;
+    text-align: left;
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: default;
-  }
-  button.path:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
   }
   .dir {
     color: var(--muted);

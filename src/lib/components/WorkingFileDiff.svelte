@@ -178,7 +178,12 @@
     margin-left: auto;
   }
   .mode {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
+    font: inherit;
+    color: inherit;
     cursor: default;
   }
   .mode:hover {

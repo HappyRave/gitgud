@@ -107,7 +107,7 @@
     top: calc(100% + 4px);
     left: 0;
     right: 0;
-    z-index: 40;
+    z-index: var(--z-expanded);
     max-height: 220px;
     overflow-y: auto;
     list-style: none;
@@ -116,10 +116,13 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 7px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+    box-shadow: var(--shadow-pop);
   }
   button {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
     box-sizing: border-box;
     display: flex;
     align-items: center;

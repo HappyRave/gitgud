@@ -474,7 +474,8 @@
   }
   /* Sits in the empty line-number gutter of the yours / theirs columns. */
   .arrow {
-    all: unset;
+    border: 0;
+    padding: 0;
     position: absolute;
     top: 2px;
     left: 6px;
@@ -499,9 +500,8 @@
     font: 11.5px/18px var(--body);
   }
   .link {
-    all: unset;
     text-decoration: underline;
-    cursor: pointer;
+    color: inherit;
   }
   .gone {
     padding-left: 38px;
@@ -509,7 +509,10 @@
     font: italic 11px var(--body);
   }
   .fold {
-    all: unset;
+    border: 0;
+    padding: 0;
+    height: auto;
+    border-radius: 0;
     display: block;
     width: 100%;
     text-align: center;

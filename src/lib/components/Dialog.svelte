@@ -6,7 +6,7 @@
     title,
     heading,
     width = 460,
-    layer = 20,
+    layer = 40,
     hint,
     suspended = false,
     oncancel,
@@ -78,11 +78,6 @@
 
 <style>
   .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: grid;
-    place-items: start center;
     padding-top: 12vh;
   }
   .dlg {
@@ -90,7 +85,7 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 10px;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-modal);
     padding: 14px 16px 12px;
     display: grid;
     gap: 10px;
@@ -116,8 +111,5 @@
     display: flex;
     gap: 6px;
     align-items: center;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

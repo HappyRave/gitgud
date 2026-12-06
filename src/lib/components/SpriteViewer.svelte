@@ -337,52 +337,8 @@
     background: rgb(10 14 20 / 0.7);
     color: #f2f4f7;
   }
-  .swipe-line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 0;
-    z-index: 2;
-  }
-  .swipe-line::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 -1px;
-    width: 2px;
-    background: var(--l0);
-  }
   .handle {
-    all: unset;
-    position: absolute;
     top: 40px;
-    left: -14px;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #fff;
-    color: #333;
-    display: grid;
-    place-items: center;
-    font: 700 12px var(--mono);
-    cursor: ew-resize;
-    touch-action: none;
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .d-mod {
-    color: var(--warn-ink);
-  }
-  .d-add {
-    color: var(--add-ink);
-  }
-  .d-del {
-    color: var(--bad-ink);
+    margin-top: 0;
   }
 </style>

@@ -302,10 +302,11 @@
 
 {#snippet control(pack: Pack, index: number)}
   <div class="acts">
-    <span class="seg3" role="radiogroup" aria-label="How much of {packName(pack)} to download">
+    <span class="seg" role="radiogroup" aria-label="How much of {packName(pack)} to download">
       {#each LEVELS as level (level)}
         <button
           type="button"
+          class="tbtn"
           role="radio"
           aria-checked={pack.level === level}
           class:on={pack.level === level}
@@ -587,10 +588,10 @@
 
 <style>
   .lfs {
-    --lfs-scenes: #56b4e9;
-    --lfs-always: #2fd3a0;
-    --lfs-kept: #f0c040;
-    --lfs-shapes: #e59bc8;
+    --lfs-scenes: var(--l0);
+    --lfs-always: var(--l2);
+    --lfs-kept: var(--l4);
+    --lfs-shapes: var(--l3);
     --lfs-cloud: var(--hover);
     display: grid;
     gap: 12px;
@@ -598,21 +599,6 @@
   }
   .mu {
     color: var(--muted);
-  }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    font: 600 10px var(--mono);
-    padding: 1px 6px;
-    border-radius: 9px;
-    white-space: nowrap;
-    background: var(--hover);
-    color: var(--muted);
-    vertical-align: middle;
-  }
-  .chip.w {
-    background: var(--warn);
-    color: var(--warn-ink);
   }
   .sum {
     display: grid;
@@ -731,14 +717,14 @@
     border-style: dashed;
     color: var(--muted);
     padding-left: 8px;
-    cursor: pointer;
+    cursor: default;
   }
   .scn.offer {
     border-color: var(--warn-ink);
     background: var(--warn);
     color: var(--warn-ink);
     padding-left: 8px;
-    cursor: pointer;
+    cursor: default;
   }
   .tg {
     width: 24px;
@@ -748,7 +734,7 @@
     border-radius: 7px;
     background: var(--lfs-scenes);
     position: relative;
-    cursor: pointer;
+    cursor: default;
   }
   .tg::after {
     content: "";
@@ -799,10 +785,7 @@
   }
   .pill.on {
     background: var(--sel);
-    border-color: var(--accent);
-  }
-  .sp {
-    flex: 1;
+    border-color: var(--l0);
   }
   .shelf {
     position: relative;
@@ -820,13 +803,13 @@
     border-radius: 8px;
     background: var(--bg);
     overflow: hidden;
-    cursor: pointer;
+    cursor: default;
     text-align: left;
     display: grid;
   }
   .card:hover,
   .card:focus-visible {
-    border-color: var(--accent);
+    border-color: var(--l0);
   }
   .pics {
     display: grid;
@@ -909,27 +892,10 @@
     gap: 8px;
     align-items: center;
   }
-  .seg3 {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .seg3 button {
+  .seg .tbtn {
     height: 22px;
     padding: 0 9px;
-    border: 0;
-    border-radius: 0;
     font-size: 11.5px;
-    background: none;
-  }
-  .seg3 button + button {
-    border-left: 1px solid var(--line);
-  }
-  .seg3 button.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
   }
   .hint {
     margin-left: auto;
@@ -986,7 +952,7 @@
     border: 0;
     background: none;
     color: var(--muted);
-    cursor: pointer;
+    cursor: default;
   }
   .ic {
     color: var(--muted);
@@ -997,19 +963,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .mono {
-    font: 11.5px var(--mono);
-  }
   .sz {
     font: 11px var(--mono);
     color: var(--muted);
     text-align: right;
     white-space: nowrap;
-  }
-  .sm {
-    height: 22px;
-    padding: 0 8px;
-    font-size: 11.5px;
   }
   .ghost {
     background: none;

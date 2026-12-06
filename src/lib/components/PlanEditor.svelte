@@ -574,7 +574,12 @@
     margin-top: 6px;
   }
   .files .r {
-    all: unset;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
+    font: inherit;
+    color: inherit;
     margin-left: auto;
     cursor: default;
   }

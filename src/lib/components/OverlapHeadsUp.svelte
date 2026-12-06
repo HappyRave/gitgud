@@ -51,41 +51,15 @@
 
 <style>
   .headsup {
-    /* Over the bottom of the history, clear of the working copy and its commit box. */
-    position: absolute;
-    right: calc(var(--insp-w) + 19px);
-    bottom: 12px;
-    /* Under dialogs (20). */
-    z-index: 19;
-    width: min(440px, calc(100% - var(--insp-w) - 40px));
-    display: grid;
-    gap: 6px;
-    padding: 10px 12px;
-    border-radius: 6px;
     border: 1px solid var(--warn-ink);
-    background: var(--panel);
-    box-shadow: 0 8px 28px #0008;
-    font-size: 12.5px;
   }
   .h {
     display: flex;
     gap: 6px;
     align-items: center;
   }
-  .h b {
-    overflow-wrap: anywhere;
-  }
-  p {
-    margin: 0;
-    color: var(--muted);
-  }
   .more {
     font-size: 11.5px;
-  }
-  .acts {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
   }
   .who {
     flex: none;

@@ -112,7 +112,4 @@
     gap: 8px;
     align-items: center;
   }
-  .sp {
-    flex: 1;
-  }
 </style>

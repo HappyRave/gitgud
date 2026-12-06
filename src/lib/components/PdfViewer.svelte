@@ -313,33 +313,12 @@
     background: var(--hover);
     color: var(--muted);
   }
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
-  }
-  .body {
-    display: grid;
-    grid-template-columns: 46px minmax(0, 1fr);
-    min-height: 0;
-  }
-  .rail {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px 6px;
-    overflow-y: auto;
-    border-right: 1px solid var(--line);
-  }
   .page {
-    all: unset;
     flex: none;
     height: 40px;
     display: grid;
     place-items: end center;
-    padding-bottom: 2px;
+    padding: 0 0 2px;
     border-radius: 3px;
     border: 1px solid var(--line);
     background: var(--bg);
@@ -426,47 +405,8 @@
     outline: 1px solid rgb(214 140 0 / 0.7);
     pointer-events: none;
   }
-  .swipe-line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 0;
-    z-index: 2;
-  }
-  .swipe-line::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 -1px;
-    width: 2px;
-    background: var(--l0);
-  }
   .handle {
-    all: unset;
-    position: absolute;
     top: 40px;
-    left: -14px;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #fff;
-    color: #333;
-    display: grid;
-    place-items: center;
-    font: 700 12px var(--mono);
-    cursor: ew-resize;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
-    touch-action: none;
-  }
-  .page:focus-visible {
-    outline: 2px solid var(--l0);
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
+    margin-top: 0;
   }
 </style>

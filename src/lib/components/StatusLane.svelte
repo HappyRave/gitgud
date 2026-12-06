@@ -131,7 +131,9 @@
     font: 11px var(--body);
   }
   .more {
-    all: unset;
+    border: 0;
+    height: auto;
+    color: inherit;
     flex: none;
     padding: 0 6px;
     border-radius: 9px;
@@ -139,22 +141,19 @@
     background: color-mix(in srgb, currentColor 16%, transparent);
     cursor: default;
   }
-  .more:focus-visible {
-    outline: 2px solid var(--l0);
-  }
   .list {
     position: absolute;
     left: 6px;
     right: 6px;
     bottom: calc(100% + 4px);
-    z-index: 5;
+    z-index: var(--z-local-pop);
     display: grid;
     gap: 1px;
     border: 1px solid var(--line);
     border-radius: 6px;
     overflow: hidden;
     background: var(--line);
-    box-shadow: 0 8px 22px color-mix(in srgb, #000 20%, transparent);
+    box-shadow: var(--shadow-pop);
   }
   .row {
     display: flex;

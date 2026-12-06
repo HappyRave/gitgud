@@ -258,21 +258,6 @@
     background: var(--hover);
     color: var(--muted);
   }
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
-  }
-  .view {
-    position: relative;
-    display: grid;
-    min-height: 0;
-  }
-  .view > :global(*) {
-    min-height: 0;
-  }
   .chrome {
     position: absolute;
     top: 6px;
@@ -283,7 +268,7 @@
     padding: 3px;
     border-radius: 7px;
     background: var(--panel);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+    box-shadow: var(--shadow-xs);
   }
   .chrome select {
     font-size: 10.5px;
@@ -416,23 +401,5 @@
     justify-content: space-between;
     font: 9.5px var(--mono);
     color: var(--muted);
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .d-mod {
-    color: var(--warn-ink);
-  }
-  .d-add {
-    color: var(--add-ink);
-  }
-  .d-del {
-    color: var(--bad-ink);
   }
 </style>

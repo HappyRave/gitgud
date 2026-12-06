@@ -67,7 +67,7 @@
   .viewer.expanded {
     position: fixed;
     inset: 0;
-    z-index: 50;
+    z-index: var(--z-expanded);
   }
   .bar {
     display: flex;
@@ -78,44 +78,5 @@
   }
   .expand {
     margin-left: auto;
-  }
-
-  /* The toolbar buttons every viewer uses; a viewer's own rules for them still win. */
-  :where(.viewer) :global(.seg) {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  :where(.viewer) :global(.tbtn) {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 7px;
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
-    white-space: nowrap;
-  }
-  :where(.viewer) :global(.tbtn:last-child) {
-    border-right: 0;
-  }
-  :where(.viewer) :global(.tbtn.solo) {
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-  :where(.viewer) :global(.tbtn:hover:not(:disabled)) {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  :where(.viewer) :global(.tbtn.on) {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  :where(.viewer) :global(.tbtn:disabled) {
-    opacity: 0.4;
-  }
-  :where(.viewer) :global(.tbtn:focus-visible) {
-    outline: 2px solid var(--l0);
   }
 </style>

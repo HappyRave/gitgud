@@ -160,11 +160,10 @@
 
 <style>
   .slot {
-    --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
     position: relative;
     flex: none;
     height: 24px;
-    z-index: 30;
+    z-index: var(--z-strip);
     transition: height var(--fold);
   }
   .slot.floating {
@@ -188,7 +187,6 @@
     font-size: 11.5px;
     white-space: nowrap;
     overflow: hidden;
-    interpolate-size: allow-keywords;
     transition:
       left var(--fold),
       bottom var(--fold),
@@ -205,7 +203,7 @@
     max-width: calc(100% - 16px);
     border: 1px solid var(--line);
     border-radius: 6px;
-    box-shadow: 0 6px 20px color-mix(in srgb, #000 22%, transparent);
+    box-shadow: var(--shadow-pop);
   }
   .floating .strip.idle {
     transform: translateY(calc(100% + 12px));
@@ -225,20 +223,12 @@
     width: 0;
     opacity: 0;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .slot {
-      --fold: 0s;
-    }
-  }
   .strip [role="status"] {
     color: var(--fg);
   }
   .strip .muted {
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .sp {
-    flex: 1;
   }
   .radar {
     font: 600 10.5px var(--mono);
@@ -270,19 +260,5 @@
     color: var(--muted);
     border-left: 1px solid var(--line);
     padding-left: 10px;
-  }
-  .link:disabled {
-    opacity: 0.6;
-  }
-  .link {
-    all: unset;
-    color: var(--l0);
-    cursor: default;
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
-  .bad {
-    color: var(--bad-ink);
   }
 </style>

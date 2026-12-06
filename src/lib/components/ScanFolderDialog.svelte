@@ -201,7 +201,7 @@
   }
   .row.gone {
     grid-template-columns: auto auto minmax(0, 1fr);
-    cursor: pointer;
+    cursor: default;
   }
   .path {
     overflow: hidden;
@@ -214,11 +214,5 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--muted);
-  }
-  p {
-    margin: 0;
-  }
-  .sp {
-    flex: 1;
   }
 </style>

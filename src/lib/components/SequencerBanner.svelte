@@ -28,31 +28,3 @@
   <button class:pri={left === 0} disabled={left > 0 || busy} onclick={oncontinue}>Continue</button>
   <button class="bad" disabled={busy} title="Undoable with Ctrl+Z" onclick={onabort}>Abort, back to before</button>
 </div>
-
-<style>
-  .banner {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 5px 12px;
-    background: var(--warn);
-    color: var(--warn-ink);
-    border-bottom: 1px solid var(--line);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  .banner.done {
-    background: var(--add);
-    color: var(--add-ink);
-  }
-  .what {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .sp {
-    flex: 1;
-  }
-  button {
-    height: 22px;
-  }
-</style>

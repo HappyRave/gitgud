@@ -324,7 +324,7 @@
     position: absolute;
     top: 3px;
     left: 8px;
-    z-index: 1;
+    z-index: var(--z-sticky);
     font: 10.5px var(--mono);
     padding: 1px 6px;
     border-radius: 4px;
@@ -362,21 +362,6 @@
   .transport input[aria-label="Position"] {
     flex: 1;
   }
-  .play {
-    all: unset;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: var(--l0);
-    color: #fff;
-    font-size: 10px;
-    cursor: default;
-  }
-  .play:focus-visible {
-    outline: 2px solid var(--fg);
-  }
   .time,
   .vol {
     font: 10.5px var(--mono);
@@ -390,17 +375,5 @@
   }
   .vol input {
     width: 70px;
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .d-mod {
-    color: var(--warn-ink);
   }
 </style>

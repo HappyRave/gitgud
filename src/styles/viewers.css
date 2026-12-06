@@ -1,0 +1,82 @@
+:where(.vp > .chrome, .view > .chrome) {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
+}
+
+:where(.model .chrome) {
+  padding: 4px;
+  border-radius: 8px;
+  background: rgb(16 19 24 / 0.82);
+}
+
+:where(.viewer .cap, .cap) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+:where(.transport .play) {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--l0);
+  color: var(--on-l0);
+  font-size: 10px;
+  cursor: default;
+  flex: none;
+}
+
+:where(.transport .play):focus-visible {
+  outline: 2px solid var(--fg);
+}
+
+:where(.swipe-line) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 2;
+}
+
+:where(.swipe-line)::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -1px;
+  width: 2px;
+  background: var(--l0);
+}
+
+:where(.swipe-line .handle, .swipe .handle) {
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 50%;
+  background: #fff;
+  color: #333;
+  border: 1px solid rgb(0 0 0 / 0.15);
+  box-shadow: var(--shadow-xs);
+  display: grid;
+  place-items: center;
+  font: 700 12px var(--mono);
+  cursor: ew-resize;
+  touch-action: none;
+}

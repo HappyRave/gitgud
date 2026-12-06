@@ -536,8 +536,6 @@
     position: relative;
     height: 100%;
     min-height: 0;
-    interpolate-size: allow-keywords;
-    --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   /* Every row keeps four tracks; a folded column's track closes to 0 (the 10 px before each column is
      its own padding, so nothing is left behind) and the long date cross-fades into the short one. */
@@ -579,22 +577,17 @@
   .tiny .short {
     opacity: 1;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .graph {
-      --fold: 0s;
-    }
-  }
   canvas {
     position: absolute;
     top: 0;
     left: 0;
     pointer-events: none;
-    z-index: 1;
+    z-index: var(--z-sticky);
   }
   canvas.marks {
     left: auto;
     right: 0;
-    z-index: 2;
+    z-index: calc(var(--z-sticky) + 1);
   }
   .viewport {
     height: 100%;

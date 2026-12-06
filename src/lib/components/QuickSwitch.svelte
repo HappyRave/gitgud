@@ -92,8 +92,8 @@
 </script>
 
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="pal" bind:this={palEl} role="dialog" aria-modal="true" aria-label="Go to repository" tabindex="-1" onkeydown={onKeydown}>
-    <div class="search">
+  <div class="pal modal-card" bind:this={palEl} role="dialog" aria-modal="true" aria-label="Go to repository" tabindex="-1" onkeydown={onKeydown}>
+    <div class="search search-box">
       <Icon name="search" />
       <input bind:this={input} type="text" bind:value={query} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
       <span class="ab"><Icon name="kEnter" /> open</span>
@@ -141,41 +141,12 @@
 
 <style>
   .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    display: grid;
-    place-items: start center;
     padding-top: 10vh;
-    z-index: 30;
+    z-index: var(--z-modal);
   }
   .pal {
     width: min(580px, 92vw);
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: 0 20px 64px rgba(0, 0, 0, 0.35);
     overflow: hidden;
-  }
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
-  }
-  .search input {
-    flex: 1;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: var(--fg);
-    font: 13px var(--body);
-    outline: none;
-  }
-  .search input:focus {
-    background: transparent;
-    border: 0;
   }
   .list {
     list-style: none;
@@ -208,9 +179,6 @@
     color: var(--muted);
     font-size: 11.5px;
     margin-right: 4px;
-  }
-  .sp {
-    flex: 1;
   }
   .acts {
     display: flex;

@@ -408,9 +408,6 @@
     border-bottom: 1px solid var(--line);
     min-height: 32px;
     user-select: none;
-    /* Lets a folding tab and the chip animate between their own width and 0. */
-    interpolate-size: allow-keywords;
-    --fold: 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .brand {
     display: inline-flex;
@@ -651,7 +648,6 @@
     overflow-x: clip;
     min-width: 0;
     width: auto;
-    interpolate-size: allow-keywords;
     transition:
       width var(--fold),
       opacity var(--fold),
@@ -660,11 +656,6 @@
   .shed.off {
     width: 0;
     opacity: 0;
-  }
-  /* A drag can outrun the 260 ms: closing pieces give way first, then the selected tab's name ends in
-     … for a moment, so its edge is never cut. Only while shedding: an unfolding tab still wipes in
-     under the list's clip. */
-  .shed.off {
     flex-shrink: 1000;
     min-width: 0;
   }
@@ -745,11 +736,6 @@
     margin-right: 2px;
   }
   @media (prefers-reduced-motion: reduce) {
-    .tabs .hints,
-    .tabs .brand,
-    .tabs .shed {
-      transition: none !important;
-    }
     .digits.roll {
       animation: none;
     }
@@ -767,9 +753,9 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 7px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+    box-shadow: var(--shadow-pop);
     padding: 4px;
-    z-index: 25;
+    z-index: var(--z-strip);
     display: grid;
     gap: 1px;
   }
@@ -786,7 +772,6 @@
     background: var(--hover);
   }
   .sp {
-    flex: 1;
     align-self: stretch;
   }
   .quick {

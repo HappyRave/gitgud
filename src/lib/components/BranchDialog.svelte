@@ -70,18 +70,3 @@
     </button>
   {/snippet}
 </Dialog>
-
-<style>
-  p {
-    margin: 0;
-  }
-  .field {
-    display: grid;
-    gap: 4px;
-  }
-  .chk {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-</style>

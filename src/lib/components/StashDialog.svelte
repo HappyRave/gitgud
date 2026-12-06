@@ -50,15 +50,3 @@
     <button type="submit" class="pri" disabled={busy}>Stash changes <span class="k"><Icon name="kEnter" /></span></button>
   {/snippet}
 </Dialog>
-
-<style>
-  .field {
-    display: grid;
-    gap: 4px;
-  }
-  .chk {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-</style>

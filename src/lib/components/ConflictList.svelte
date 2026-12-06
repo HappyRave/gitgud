@@ -92,7 +92,12 @@
     border-top: 0;
   }
   .it {
-    all: unset;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    border-radius: 0;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -109,10 +114,6 @@
   }
   .it.sel {
     background: var(--sel);
-  }
-  .it:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
   }
   .st {
     font: 600 10.5px var(--mono);

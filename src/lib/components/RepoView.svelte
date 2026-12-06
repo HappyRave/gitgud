@@ -437,6 +437,12 @@
   const dialogOpen = $derived(!!ask || !!rowMenu || !!checkoutMenu);
   const tabSuspended = $derived(!active || suspended || dialogOpen);
 
+  $effect(() => {
+    if (dialogOpen || comparing) {
+      sideOpen = false;
+    }
+  });
+
   const branchName = $derived(
     !status ? "" : status.head.kind === "detached" ? status.head.id.slice(0, 7) : status.head.name,
   );
@@ -2113,9 +2119,6 @@
     flex-direction: column;
     background: var(--bg);
   }
-  .sp {
-    flex: 1;
-  }
   .banner.plan {
     display: flex;
     align-items: center;
@@ -2149,30 +2152,25 @@
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 40;
+    z-index: var(--z-drawer);
     width: min(280px, calc(100% - 48px));
-    box-shadow: 0 10px 40px color-mix(in srgb, #000 28%, transparent);
+    box-shadow: var(--shadow-drawer);
     transform: translateX(-105%);
     visibility: hidden;
     transition:
-      transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
-      visibility 0s 0.26s;
+      transform var(--fold),
+      visibility 0s var(--fold);
   }
   .body.side-open > .contents > :global(.side) {
     transform: none;
     visibility: visible;
-    transition: transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .body > .contents > :global(.side) {
-      transition: none !important;
-    }
+    transition: transform var(--fold);
   }
   .scrim {
     position: absolute;
     inset: 0;
-    z-index: 39;
-    background: color-mix(in srgb, #000 30%, transparent);
+    z-index: var(--z-drawer-scrim);
+    background: var(--scrim-soft);
   }
   .body[data-layout="drawer"] {
     grid-template-columns: minmax(200px, 1fr) 5px minmax(280px, var(--insp-w));
@@ -2267,14 +2265,13 @@
     align-items: center;
     justify-content: flex-end;
     overflow: hidden;
-    interpolate-size: allow-keywords;
   }
   .findctl.easing {
-    transition: width 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition: width var(--fold);
   }
   /* foldBack: closing plays the opening's curve backwards. */
   .findctl.easing.back {
-    transition-timing-function: cubic-bezier(0.8, 0, 0.8, 0.3);
+    transition-timing-function: var(--fold-back);
   }
   .findctl.open {
     width: var(--find-w);
@@ -2289,11 +2286,6 @@
     display: flex;
     align-items: center;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .findctl.easing {
-      transition: none;
-    }
-  }
   .findbtn .k {
     display: inline-block;
   }
@@ -2301,7 +2293,11 @@
     display: contents;
   }
   .findbtn {
-    all: unset;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    height: auto;
     text-transform: none;
     letter-spacing: 0;
     cursor: default;

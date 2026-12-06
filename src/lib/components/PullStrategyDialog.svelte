@@ -57,32 +57,3 @@
     </button>
   {/snippet}
 </Dialog>
-
-<style>
-  .desc {
-    margin: 0;
-  }
-  .opt {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--bg);
-  }
-  .opt.sel {
-    border-color: var(--l0);
-    background: var(--sel);
-  }
-  .opt div {
-    display: grid;
-    gap: 2px;
-  }
-  .chk {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    font-size: 12px;
-  }
-</style>

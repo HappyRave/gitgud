@@ -147,7 +147,7 @@
 <div class="overlay" class:shut={!open} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div
     bind:this={modalEl}
-    class="modal"
+    class="modal modal-card"
     role="dialog"
     aria-modal="true"
     aria-label="Settings"
@@ -252,13 +252,9 @@
 
 <style>
   .overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 20, 28, 0.42);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 40;
+    place-items: center;
+    padding-top: 0;
+    z-index: var(--z-modal);
   }
   .overlay.shut {
     display: none;
@@ -269,10 +265,6 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.28);
   }
   .hdr {
     display: flex;
@@ -355,7 +347,7 @@
   .group-h {
     position: sticky;
     top: -14px;
-    z-index: 1;
+    z-index: var(--z-sticky);
     margin: 24px -18px 14px;
     padding: 7px 18px;
     background: var(--bg);
@@ -407,16 +399,12 @@
   }
   .kit :global(.prefs label:not(.chk)) {
     display: grid;
-    grid-template-columns: 96px 1fr;
+    grid-template-columns: 96px minmax(0, 1fr);
     gap: 8px;
     align-items: center;
     font-size: 12px;
   }
   .kit :global(.chk) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
     padding-top: 2px;
   }
   .kit :global(input[type="text"]),
@@ -424,19 +412,13 @@
   .kit :global(select) {
     height: 26px;
     padding: 0 8px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
   }
   .kit :global(.ok) {
-    color: var(--add-ink);
     font-size: 11.5px;
   }
   .kit :global(.diag) {
     display: grid;
-    grid-template-columns: 96px 1fr;
+    grid-template-columns: 96px minmax(0, 1fr);
     gap: 6px 10px;
     margin: 0;
     font-size: 12px;
@@ -450,7 +432,6 @@
     overflow-wrap: anywhere;
   }
   .kit :global(.mono) {
-    font-family: var(--mono);
     font-size: 11px;
   }
   .kit :global(.gcache) {
@@ -461,7 +442,7 @@
   }
   @media (max-width: 560px) {
     .layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .rail {
       flex-direction: row;

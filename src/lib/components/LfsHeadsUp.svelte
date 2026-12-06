@@ -48,32 +48,6 @@
 
 <style>
   .headsup {
-    /* Where the overlap heads-up sits; the two never show together. */
-    position: absolute;
-    right: calc(var(--insp-w) + 19px);
-    bottom: 12px;
-    /* Under dialogs (20). */
-    z-index: 19;
-    width: min(440px, calc(100% - var(--insp-w) - 40px));
-    display: grid;
-    gap: 6px;
-    padding: 10px 12px;
-    border-radius: 6px;
-    border: 1px solid #56b4e9;
-    background: var(--panel);
-    box-shadow: 0 8px 28px #0008;
-    font-size: 12.5px;
-  }
-  b {
-    overflow-wrap: anywhere;
-  }
-  p {
-    margin: 0;
-    color: var(--muted);
-  }
-  .acts {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
+    border: 1px solid var(--l0);
   }
 </style>

@@ -92,35 +92,6 @@
   .sec-h h3 {
     margin: 0;
   }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .segb {
-    border: 0;
-    border-radius: 0;
-    height: 22px;
-    padding: 0 9px;
-    font-size: 11px;
-  }
-  .segb.on {
-    background: var(--sel);
-    color: var(--l0);
-    font-weight: 600;
-  }
-  .idform {
-    display: grid;
-    gap: 8px;
-  }
-  .idform label {
-    display: grid;
-    grid-template-columns: 96px 1fr;
-    gap: 8px;
-    align-items: center;
-    font-size: 12px;
-  }
   .idact {
     display: flex;
     align-items: center;

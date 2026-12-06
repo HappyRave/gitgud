@@ -274,11 +274,7 @@
 
 <style>
   .pill {
-    font: 10.5px var(--mono);
     padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
   }
   .vp {
     position: relative;
@@ -290,18 +286,13 @@
     position: absolute;
     top: 8px;
     right: 8px;
-    z-index: 1;
+    z-index: var(--z-sticky);
     padding: 3px;
     border-radius: 7px;
     background: var(--panel);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
-  }
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
+    box-shadow: var(--shadow-xs);
   }
   .err {
-    color: var(--bad-ink);
     font-size: 11.5px;
   }
   .sample-input {
@@ -315,7 +306,8 @@
   .sample-input input {
     flex: 1;
     max-width: 420px;
-    font: 12px inherit;
+    font-size: 12px;
+    font-family: inherit;
     padding: 2px 6px;
     border: 1px solid var(--line);
     border-radius: 4px;
@@ -324,10 +316,10 @@
   }
   .split {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .split.single {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .col {
     position: relative;

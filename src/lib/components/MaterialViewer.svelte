@@ -301,55 +301,24 @@
     font-size: 11px;
     color: var(--muted);
   }
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-  }
-  .d-add {
-    color: var(--add-ink);
-  }
-  .d-del {
-    color: var(--bad-ink);
-  }
   .seg {
-    display: inline-flex;
-    border: 1px solid rgb(255 255 255 / 0.16);
-    border-radius: 5px;
-    overflow: hidden;
+    border-color: rgb(255 255 255 / 0.16);
   }
   .tbtn {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 7px;
     color: #c9d0da;
-    border-right: 1px solid rgb(255 255 255 / 0.16);
-    cursor: default;
-    white-space: nowrap;
-  }
-  .tbtn:last-child {
-    border-right: 0;
+    border-right-color: rgb(255 255 255 / 0.16);
   }
   .tbtn.on {
     background: rgb(255 255 255 / 0.18);
     color: #fff;
-    font-weight: 600;
   }
   .tbtn:hover:not(:disabled) {
     background: rgb(255 255 255 / 0.1);
     color: #fff;
   }
-  .tbtn:disabled {
-    opacity: 0.4;
-  }
-  .tbtn:focus-visible {
-    outline: 2px solid var(--l0);
-  }
   .cap .tbtn.solo {
     color: var(--muted);
-    border: 1px solid var(--line);
-    border-radius: 5px;
+    border-color: var(--line);
   }
   .cap .tbtn.solo:hover {
     background: var(--hover);

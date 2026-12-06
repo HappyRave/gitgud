@@ -170,27 +170,9 @@
     font-family: var(--mono);
     font-size: 13px;
   }
-  .pill {
-    font: 600 10px var(--mono);
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .pill.ok {
-    background: var(--add);
-    color: var(--add-ink);
-  }
-  .pill.ptr {
-    background: var(--warn);
-    color: var(--warn-ink);
-  }
   .oid {
     font-size: 10.5px;
     color: var(--muted);
-  }
-  .mono {
-    font-family: var(--mono);
   }
   .cempty {
     font-style: italic;
@@ -199,9 +181,6 @@
   }
   .fetchbtn {
     justify-self: start;
-    height: 24px;
-    padding: 0 9px;
-    font-size: 11.5px;
   }
   .ferr {
     margin: 0;

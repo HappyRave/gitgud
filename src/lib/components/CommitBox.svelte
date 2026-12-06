@@ -274,14 +274,14 @@
     position: absolute;
     right: 10px;
     bottom: calc(100% + 4px);
-    z-index: 5;
+    z-index: var(--z-local-pop);
     display: grid;
     gap: 5px;
     padding: 8px 10px;
     border-radius: 6px;
     background: var(--panel);
     border: 1px solid var(--line);
-    box-shadow: 0 8px 22px color-mix(in srgb, #000 20%, transparent);
+    box-shadow: var(--shadow-pop);
     font-size: 11.5px;
   }
   .opts label {
@@ -299,9 +299,6 @@
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-  .sp {
-    flex: 1;
   }
   form.compact {
     height: auto;

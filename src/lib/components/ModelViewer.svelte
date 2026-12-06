@@ -559,7 +559,7 @@
   .model.expanded {
     position: fixed;
     inset: 0;
-    z-index: 50;
+    z-index: var(--z-expanded);
   }
   .bar {
     display: flex;
@@ -571,44 +571,6 @@
   }
   .bar .solo {
     margin-left: auto;
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .tbtn {
-    all: unset;
-    font-size: 10.5px;
-    padding: 1px 7px;
-    color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
-    white-space: nowrap;
-  }
-  .tbtn:last-child {
-    border-right: 0;
-  }
-  .tbtn.solo {
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-  .tbtn:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .tbtn.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .tbtn:disabled {
-    opacity: 0.4;
-  }
-  .tbtn:focus-visible,
-  .play:focus-visible {
-    outline: 2px solid var(--l0);
   }
   .vp {
     position: relative;
@@ -635,7 +597,7 @@
   }
   .lbl.ghost {
     background: var(--l1);
-    color: #fff;
+    color: var(--on-l1);
   }
   .divider {
     position: absolute;
@@ -659,7 +621,6 @@
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
   }
   .handle {
-    all: unset;
     position: absolute;
     top: 50%;
     left: -14px;
@@ -669,11 +630,12 @@
     border-radius: 50%;
     background: #fff;
     color: #333;
+    border: 1px solid rgb(0 0 0 / 0.15);
     display: grid;
     place-items: center;
     font: 700 12px var(--mono);
     cursor: ew-resize;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    box-shadow: var(--shadow-xs);
     touch-action: none;
   }
   .chrome {
@@ -684,8 +646,7 @@
     gap: 6px;
     padding: 4px;
     border-radius: 8px;
-    background: rgb(16 19 24 / 0.55);
-    backdrop-filter: blur(6px);
+    background: rgb(16 19 24 / 0.82);
   }
   .chrome .seg,
   .chrome .tbtn.solo {
@@ -724,8 +685,10 @@
     color: var(--fg);
   }
   .legend button {
-    all: unset;
-    cursor: pointer;
+    cursor: default;
+    height: auto;
+    color: inherit;
+    font: inherit;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -746,8 +709,6 @@
   .dot {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
-    flex: none;
   }
   .why {
     color: var(--muted);
@@ -771,7 +732,8 @@
     color: #ffc533;
   }
   .warn-btn {
-    all: unset;
+    border: 0;
+    height: auto;
     position: absolute;
     right: 10px;
     bottom: 46px;
@@ -783,7 +745,7 @@
     font: 600 10.5px var(--mono);
     color: #ffb020;
     background: rgb(10 12 16 / 0.55);
-    cursor: pointer;
+    cursor: default;
   }
   .warn-btn:hover,
   .warn-btn:focus-visible,
@@ -815,9 +777,9 @@
     margin-left: 3px;
     padding: 0 2px;
     font: 10.5px var(--mono);
-    color: inherit;
-    background: rgb(255 255 255 / 0.35);
-    border: 1px solid currentColor;
+    color: var(--fg);
+    background: var(--panel);
+    border: 1px solid var(--line);
     border-radius: 3px;
   }
   .transport {
@@ -832,7 +794,6 @@
     background: linear-gradient(transparent, rgb(8 10 14 / 0.7));
   }
   .play {
-    all: unset;
     width: 22px;
     height: 22px;
     border-radius: 50%;
@@ -841,7 +802,7 @@
     font-size: 9px;
     background: #fff;
     color: #1b1f25;
-    cursor: pointer;
+    cursor: default;
     flex: none;
   }
   .transport select {
@@ -853,7 +814,8 @@
     border-radius: 4px;
   }
   .transport select option {
-    color: #111;
+    background: var(--panel);
+    color: var(--fg);
   }
   .transport input {
     flex: 1;
