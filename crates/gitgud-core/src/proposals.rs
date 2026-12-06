@@ -1,19 +1,31 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gix::ObjectId;
+use gix::bstr::BStr;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::diff::{FileDiff, Hunk, LineKind, is_binary};
 use crate::lfs;
-use crate::repo::{self, EntryKind, Error, Head, Repo, Status, read_err};
+use crate::repo::{self, EntryKind, Error, Head, Repo, Scratch, Status, read_err};
 use crate::unity::{MetaIssueKind, check_meta_issues, expand_meta_pairs, find_unity_root};
-use crate::worktree::{HunkHeader, Side};
+use crate::worktree::{HunkHeader, Side, remove_worktree_path, validate_worktree_rel_path};
+
+pub use crate::agent_setup::{
+    agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
+    write_agent_setup, write_claude_stop_hook,
+};
+pub use crate::worktrees::{
+    WorktreeInfo, list_worktrees, parse_worktree_porcelain, propose_from_worktree,
+};
 
 const PROPOSAL_REF_PREFIX: &str = "refs/gitgud/proposals/";
+static PROPOSAL_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Current review state of an agent proposal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,7 +124,13 @@ pub struct CreateProposalInput {
     pub hunk_ids: Vec<String>,
 }
 
-struct TempIndexGuard(PathBuf);
+pub(crate) struct TempIndexGuard(PathBuf);
+
+impl TempIndexGuard {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+}
 
 impl Drop for TempIndexGuard {
     fn drop(&mut self) {
@@ -122,10 +140,65 @@ impl Drop for TempIndexGuard {
     }
 }
 
-/// Deterministic 12-hex-char hunk identifier derived from `path`, changed lines (line-shift
-/// invariant), and zero-based duplicate-content `occurrence` index within the same file.
-#[must_use]
-pub fn stable_hunk_id_at(path: &str, hunk: &Hunk, occurrence: usize) -> String {
+pub(crate) struct ReservedProposal(Option<PathBuf>);
+
+impl ReservedProposal {
+    pub(crate) fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for ReservedProposal {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+struct ProposalLock(PathBuf);
+
+impl ProposalLock {
+    fn acquire(repo: &Repo, proposal_id: &str) -> Result<Self, Error> {
+        let dir = proposals_dir(repo);
+        fs::create_dir_all(&dir).map_err(read_err)?;
+        let lock_path = dir.join(format!(".{proposal_id}.lock"));
+        let start = Instant::now();
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock_path)
+            {
+                Ok(_) => return Ok(Self(lock_path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if let Ok(meta) = fs::metadata(&lock_path)
+                        && let Ok(modified) = meta.modified()
+                        && modified.elapsed().unwrap_or_default() > Duration::from_secs(120)
+                    {
+                        let _ = fs::remove_file(&lock_path);
+                        continue;
+                    }
+                    if start.elapsed() >= Duration::from_secs(5) {
+                        return Err(Error::Refused(format!(
+                            "Proposal '{proposal_id}' is busy; try again"
+                        )));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => return Err(read_err(e)),
+            }
+        }
+    }
+}
+
+impl Drop for ProposalLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn hash_hunk_id(prefix: Option<&[u8]>, path: &str, hunk: &Hunk, occurrence: usize) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for &b in bytes {
@@ -133,6 +206,10 @@ pub fn stable_hunk_id_at(path: &str, hunk: &Hunk, occurrence: usize) -> String {
             hash = hash.wrapping_mul(0x0100_0000_01b3);
         }
     };
+    if let Some(tag) = prefix {
+        feed(tag);
+        feed(b"\0");
+    }
     feed(path.as_bytes());
     feed(b"\0");
     for line in &hunk.lines {
@@ -158,27 +235,53 @@ pub fn stable_hunk_id_at(path: &str, hunk: &Hunk, occurrence: usize) -> String {
     format!("{hash:012x}").chars().take(12).collect()
 }
 
+/// Deterministic 12-hex-char hunk identifier derived from `path`, changed lines (line-shift
+/// invariant), and zero-based duplicate-content `occurrence` index within the same file.
+#[must_use]
+pub fn stable_hunk_id_at(path: &str, hunk: &Hunk, occurrence: usize) -> String {
+    hash_hunk_id(None, path, hunk, occurrence)
+}
+
 /// Deterministic 12-hex-char hunk identifier derived from `path` and changed lines.
 #[must_use]
 pub fn stable_hunk_id(path: &str, hunk: &Hunk) -> String {
     stable_hunk_id_at(path, hunk, 0)
 }
 
-fn assign_hunk_ids<'a>(path: &str, hunks: impl IntoIterator<Item = &'a Hunk>) -> Vec<String> {
+fn side_tag(side: Side) -> &'static [u8] {
+    match side {
+        Side::Staged => b"staged",
+        Side::Unstaged => b"unstaged",
+    }
+}
+
+fn assign_hunk_ids<'a>(
+    path: &str,
+    side: Side,
+    hunks: impl IntoIterator<Item = &'a Hunk>,
+) -> Vec<String> {
+    let tag = Some(side_tag(side));
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut ids = Vec::new();
     for hunk in hunks {
-        let base = stable_hunk_id_at(path, hunk, 0);
+        let base = hash_hunk_id(tag, path, hunk, 0);
         let occ = seen.entry(base.clone()).or_insert(0);
         let id = if *occ == 0 {
             base
         } else {
-            stable_hunk_id_at(path, hunk, *occ)
+            hash_hunk_id(tag, path, hunk, *occ)
         };
         *occ += 1;
         ids.push(id);
     }
     ids
+}
+
+fn has_proposal_side(entry: &crate::repo::Entry, side: Side) -> bool {
+    match side {
+        Side::Staged => entry.index.is_some(),
+        Side::Unstaged => entry.worktree.is_some() || entry.kind == EntryKind::Untracked,
+    }
 }
 
 /// Inspects working copy & staged changes with stable hunk IDs and automatic Unity/LFS risk flags.
@@ -192,16 +295,12 @@ pub fn agent_status(repo: &Repo, git: &GitCli) -> Result<AgentStatus, Error> {
         let mut hunks = Vec::new();
         let mut binary = false;
         for side in [Side::Staged, Side::Unstaged] {
-            let has_side = match side {
-                Side::Staged => entry.index.is_some(),
-                Side::Unstaged => entry.worktree.is_some(),
-            };
-            if !has_side || entry.kind == EntryKind::Conflicted {
+            if !has_proposal_side(entry, side) || entry.kind == EntryKind::Conflicted {
                 continue;
             }
             if let Ok(diff) = repo.worktree_file_diff(&entry.path, side) {
                 binary |= diff.binary;
-                let ids = assign_hunk_ids(&entry.path, &diff.hunks);
+                let ids = assign_hunk_ids(&entry.path, side, &diff.hunks);
                 for (h, hid) in diff.hunks.iter().zip(ids) {
                     hunks.push(to_agent_hunk(side, h, hid));
                 }
@@ -223,15 +322,208 @@ pub fn agent_status(repo: &Repo, git: &GitCli) -> Result<AgentStatus, Error> {
     })
 }
 
-struct PreparedTree {
-    tree_oid: String,
+pub(crate) struct PreparedTree {
+    pub(crate) tree_oid: String,
     base_id: String,
     head_oid: Option<ObjectId>,
-    head_tree_id: Option<ObjectId>,
+    pub(crate) head_tree_id: Option<ObjectId>,
     selected_paths: Vec<String>,
 }
 
-fn build_proposal_tree(
+struct MatchedSidePatches<'a> {
+    entry: &'a crate::repo::Entry,
+    staged: Vec<Vec<u8>>,
+    unstaged: Vec<Vec<u8>>,
+}
+
+fn staged_entry_state(
+    git: &GitCli,
+    root: &Path,
+    idx_env: &[(&str, &Path)],
+    gix_repo: &gix::Repository,
+    path: &str,
+) -> Result<Option<(String, String, Vec<u8>)>, Error> {
+    let out = if idx_env.is_empty() {
+        git.run(
+            root,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "--stage",
+                "-z",
+                "--",
+                path,
+            ],
+            None,
+        )?
+    } else {
+        git.run_env(
+            root,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "--stage",
+                "-z",
+                "--",
+                path,
+            ],
+            None,
+            idx_env,
+        )?
+    };
+    let Some(rec) = out.split('\0').find(|r| !r.is_empty()) else {
+        return Ok(None);
+    };
+    let Some((meta, _)) = rec.split_once('\t') else {
+        return Err(Error::Read(format!("unexpected ls-files record: {rec:?}")));
+    };
+    let mut parts = meta.split_whitespace();
+    let (Some(mode), Some(oid_hex)) = (parts.next(), parts.next()) else {
+        return Err(Error::Read(format!("unexpected ls-files meta: {meta:?}")));
+    };
+    let oid = ObjectId::from_hex(oid_hex.as_bytes()).map_err(read_err)?;
+    let blob = gix_repo.find_blob(oid).map_err(read_err)?;
+    Ok(Some((
+        mode.to_owned(),
+        oid_hex.to_owned(),
+        blob.data.clone(),
+    )))
+}
+
+fn merge_three_way_bytes(
+    git: &GitCli,
+    repo: &Repo,
+    ours: &[u8],
+    base: &[u8],
+    theirs: &[u8],
+    conflict_msg: &str,
+) -> Result<Vec<u8>, Error> {
+    if is_binary(ours) || is_binary(base) || is_binary(theirs) {
+        return Err(Error::Refused(conflict_msg.to_owned()));
+    }
+    let scratch = Scratch::new(repo, "proposal-merge")?;
+    let o = scratch.write("ours", ours)?;
+    let b = scratch.write("base", base)?;
+    let t = scratch.write("theirs", theirs)?;
+    let (code, out, err) = git.run_status_bytes(
+        repo.root(),
+        &["merge-file", "-p", "--quiet", &o, &b, &t],
+        None,
+    )?;
+    if code == 0 {
+        Ok(out)
+    } else if code > 0 && code <= 127 {
+        Err(Error::Refused(conflict_msg.to_owned()))
+    } else {
+        Err(crate::cli::command_error(
+            &["merge-file", "-p", "--quiet"],
+            err.trim().to_owned(),
+        ))
+    }
+}
+
+fn apply_unstaged_on_partial_index(
+    repo: &Repo,
+    git: &GitCli,
+    gix_repo: &gix::Repository,
+    tmp_idx: &Path,
+    path: &str,
+    unstaged_patches: &[u8],
+) -> Result<(), Error> {
+    let root = repo.root();
+    let tmp_env = [("GIT_INDEX_FILE", tmp_idx)];
+    let real_state = staged_entry_state(git, root, &[], gix_repo, path)?;
+    let scratch = Scratch::new(repo, "proposal-hunk")?;
+    let sub_idx = scratch.path("sub.index");
+    let sub_env = [("GIT_INDEX_FILE", sub_idx.as_path())];
+
+    if let Some((mode, oid, _)) = &real_state {
+        let cacheinfo = format!("{mode},{oid},{path}");
+        git.run_env(
+            root,
+            &["update-index", "--add", "--cacheinfo", &cacheinfo],
+            None,
+            &sub_env,
+        )?;
+    } else {
+        git.run_env(root, &["read-tree", "--empty"], None, &sub_env)?;
+    }
+    git.run_env(
+        root,
+        &["apply", "--cached", "--whitespace=nowarn", "-"],
+        Some(unstaged_patches),
+        &sub_env,
+    )?;
+
+    let unstaged_state = staged_entry_state(git, root, &sub_env, gix_repo, path)?;
+    let tmp_state = staged_entry_state(git, root, &tmp_env, gix_repo, path)?;
+
+    let tmp_bytes = tmp_state.as_ref().map(|(_, _, b)| b.as_slice());
+    let real_bytes = real_state.as_ref().map(|(_, _, b)| b.as_slice());
+    let final_result: Option<(String, Vec<u8>)> = if tmp_bytes == real_bytes {
+        unstaged_state.map(|(m, _, b)| (m, b))
+    } else {
+        let conflict_msg =
+            format!("Selected unstaged hunk conflicts with unselected staged changes in {path}");
+        match (
+            tmp_state.as_ref(),
+            real_state.as_ref(),
+            unstaged_state.as_ref(),
+        ) {
+            (Some((_, _, tb)), Some((_, _, rb)), Some((um, _, ub))) => {
+                let merged = merge_three_way_bytes(git, repo, tb, rb, ub, &conflict_msg)?;
+                Some((um.clone(), merged))
+            }
+            (None, Some((_, _, rb)), Some((um, _, ub))) => {
+                let merged = merge_three_way_bytes(git, repo, &[], rb, ub, &conflict_msg)?;
+                if merged.is_empty() {
+                    None
+                } else {
+                    Some((um.clone(), merged))
+                }
+            }
+            (Some(_), Some(_), None) => return Err(Error::Refused(conflict_msg)),
+            _ => {
+                return Err(Error::Refused(format!(
+                    "Cannot isolate unstaged hunk in {path} independently of staged changes"
+                )));
+            }
+        }
+    };
+
+    match final_result {
+        Some((mode, bytes)) => {
+            let new_oid = git
+                .run(root, &["hash-object", "-w", "--stdin"], Some(&bytes))?
+                .trim()
+                .to_owned();
+            let cacheinfo = format!("{mode},{new_oid},{path}");
+            git.run_env(
+                root,
+                &["update-index", "--add", "--cacheinfo", &cacheinfo],
+                None,
+                &tmp_env,
+            )?;
+        }
+        None => {
+            git.run_env(
+                root,
+                &[
+                    "--literal-pathspecs",
+                    "update-index",
+                    "--force-remove",
+                    "--",
+                    path,
+                ],
+                None,
+                &tmp_env,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn build_proposal_tree(
     repo: &Repo,
     git: &GitCli,
     status: &Status,
@@ -259,27 +551,31 @@ fn build_proposal_tree(
     let selected_paths: Vec<String>;
     if !input.hunk_ids.is_empty() {
         let wanted: HashSet<&str> = input.hunk_ids.iter().map(String::as_str).collect();
-        let mut patch_bundle = Vec::new();
-        let mut matched_paths = BTreeSet::new();
+        let mut by_file: BTreeMap<String, MatchedSidePatches<'_>> = BTreeMap::new();
         let mut matched_ids = HashSet::new();
         for entry in &status.entries {
             if !input.paths.is_empty() && !input.paths.iter().any(|p| p == &entry.path) {
                 continue;
             }
             for side in [Side::Staged, Side::Unstaged] {
-                let has_side = match side {
-                    Side::Staged => entry.index.is_some(),
-                    Side::Unstaged => entry.worktree.is_some(),
-                };
-                if !has_side || entry.kind == EntryKind::Conflicted {
+                if !has_proposal_side(entry, side) || entry.kind == EntryKind::Conflicted {
                     continue;
                 }
                 if let Ok(hunks) = repo.side_hunks_with_patches(&entry.path, side) {
-                    let ids = assign_hunk_ids(&entry.path, hunks.iter().map(|(h, _)| h));
+                    let ids = assign_hunk_ids(&entry.path, side, hunks.iter().map(|(h, _)| h));
                     for ((_, raw_patch), hid) in hunks.into_iter().zip(ids) {
                         if wanted.contains(hid.as_str()) {
-                            patch_bundle.extend_from_slice(&raw_patch);
-                            matched_paths.insert(entry.path.clone());
+                            let bucket = by_file.entry(entry.path.clone()).or_insert_with(|| {
+                                MatchedSidePatches {
+                                    entry,
+                                    staged: Vec::new(),
+                                    unstaged: Vec::new(),
+                                }
+                            });
+                            match side {
+                                Side::Staged => bucket.staged.push(raw_patch),
+                                Side::Unstaged => bucket.unstaged.push(raw_patch),
+                            }
                             matched_ids.insert(hid);
                         }
                     }
@@ -299,22 +595,52 @@ fn build_proposal_tree(
                 missing.join(", ")
             )));
         }
-        if patch_bundle.is_empty() {
+        if by_file.is_empty() {
             return Err(Error::Refused(
                 "None of the requested hunk IDs matched current changes".into(),
             ));
         }
-        git.run_env(
-            root,
-            &["apply", "--cached", "--whitespace=nowarn", "-"],
-            Some(&patch_bundle),
-            &idx_env,
-        )?;
-        selected_paths = matched_paths.into_iter().collect();
+
+        let mut direct_bundle = Vec::new();
+        let mut deferred_partial: Vec<(&str, Vec<u8>)> = Vec::new();
+        for (path, patches) in &by_file {
+            for p in &patches.staged {
+                direct_bundle.extend_from_slice(p);
+            }
+            if !patches.unstaged.is_empty() {
+                if patches.entry.index.is_none() {
+                    for p in &patches.unstaged {
+                        direct_bundle.extend_from_slice(p);
+                    }
+                } else {
+                    let mut combined = Vec::new();
+                    for p in &patches.unstaged {
+                        combined.extend_from_slice(p);
+                    }
+                    deferred_partial.push((path.as_str(), combined));
+                }
+            }
+        }
+
+        if !direct_bundle.is_empty() {
+            git.run_env(
+                root,
+                &["apply", "--cached", "--whitespace=nowarn", "-"],
+                Some(&direct_bundle),
+                &idx_env,
+            )?;
+        }
+        for (path, unstaged_bundle) in deferred_partial {
+            apply_unstaged_on_partial_index(repo, git, &gix_repo, tmp_idx, path, &unstaged_bundle)?;
+        }
+        selected_paths = by_file.into_keys().collect();
     } else {
         let raw_paths: Vec<String> = if input.paths.is_empty() {
             status.entries.iter().map(|e| e.path.clone()).collect()
         } else {
+            for p in &input.paths {
+                validate_worktree_rel_path(root, p)?;
+            }
             input.paths.clone()
         };
         if raw_paths.is_empty() {
@@ -357,7 +683,7 @@ fn build_proposal_tree(
     })
 }
 
-fn commit_prepared_proposal(
+pub(crate) fn commit_prepared_proposal(
     repo: &Repo,
     git: &GitCli,
     status: &Status,
@@ -427,14 +753,30 @@ pub fn create_proposal(
     }
 
     let status = repo.status()?;
+    create_proposal_with_status(repo, git, &status, input)
+}
+
+pub(crate) fn create_proposal_with_status(
+    repo: &Repo,
+    git: &GitCli,
+    status: &Status,
+    input: &CreateProposalInput,
+) -> Result<ProposalSummary, Error> {
+    let message = input.message.trim();
+    if message.is_empty() {
+        return Err(Error::Refused(
+            "Proposal commit message cannot be empty".into(),
+        ));
+    }
+
     let now = now_secs();
-    let id = unique_proposal_id(repo, now);
     let prop_dir = proposals_dir(repo);
     fs::create_dir_all(&prop_dir).map_err(read_err)?;
+    let (id, reservation) = reserve_proposal_id(repo, now)?;
 
     let tmp_idx = prop_dir.join(format!("tmp-{id}.index"));
     let _guard = TempIndexGuard(tmp_idx.clone());
-    let prepared = build_proposal_tree(repo, git, &status, input, &tmp_idx)?;
+    let prepared = build_proposal_tree(repo, git, status, input, &tmp_idx)?;
     if let (Some(head_tid), Ok(tid)) = (
         prepared.head_tree_id,
         ObjectId::from_hex(prepared.tree_oid.as_bytes()),
@@ -445,7 +787,9 @@ pub fn create_proposal(
         ));
     }
 
-    commit_prepared_proposal(repo, git, &status, &id, now, input, prepared)
+    let summary = commit_prepared_proposal(repo, git, status, &id, now, input, prepared)?;
+    reservation.disarm();
+    Ok(summary)
 }
 
 /// Lists all recorded proposals in `.git/gitgud/proposals/`, newest first.
@@ -471,6 +815,9 @@ pub fn list_proposals(repo: &Repo) -> Result<Vec<ProposalSummary>, Error> {
             continue;
         }
         let body = fs::read_to_string(&p).map_err(read_err)?;
+        if body.trim().is_empty() {
+            continue;
+        }
         let Ok(mut item) = serde_json::from_str::<ProposalSummary>(&body) else {
             continue;
         };
@@ -506,9 +853,27 @@ pub fn wait_for_proposal(
     timeout_secs: u64,
     poll_interval: Duration,
 ) -> Result<WaitProposalResult, Error> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(timeout_secs);
+    let never = AtomicBool::new(false);
+    wait_for_proposal_cancel(repo, id, timeout_secs, poll_interval, &never)
+}
+
+/// Polls until proposal `id` leaves [`ProposalStatus::Pending`], `timeout_secs` elapses, or `cancel` is set.
+///
+/// # Errors
+/// [`Error::Cancelled`] if cancelled, [`Error::Refused`] if the proposal doesn't exist, or [`Error::Read`].
+pub fn wait_for_proposal_cancel(
+    repo: &Repo,
+    id: &str,
+    timeout_secs: u64,
+    poll_interval: Duration,
+    cancel: &AtomicBool,
+) -> Result<WaitProposalResult, Error> {
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
     let interval = poll_interval.max(Duration::from_millis(20));
     loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(Error::Cancelled);
+        }
         let proposal = get_proposal(repo, id)?;
         if proposal.status != ProposalStatus::Pending {
             return Ok(WaitProposalResult {
@@ -516,14 +881,22 @@ pub fn wait_for_proposal(
                 timed_out: false,
             });
         }
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         if now >= deadline {
             return Ok(WaitProposalResult {
                 proposal,
                 timed_out: true,
             });
         }
-        std::thread::sleep(interval.min(deadline - now));
+        let mut remaining = interval.min(deadline - now);
+        while !remaining.is_zero() {
+            if cancel.load(Ordering::Acquire) {
+                return Err(Error::Cancelled);
+            }
+            let slice = remaining.min(Duration::from_millis(50));
+            std::thread::sleep(slice);
+            remaining = remaining.saturating_sub(slice);
+        }
     }
 }
 
@@ -532,7 +905,7 @@ pub fn wait_for_proposal(
 /// # Errors
 /// [`Error::Refused`] if not found.
 pub fn get_proposal(repo: &Repo, proposal_id: &str) -> Result<ProposalSummary, Error> {
-    // Ids come from agents and become file names: only what `unique_proposal_id` makes.
+    // Ids come from agents and become file names: only what `reserve_proposal_id` makes.
     if proposal_id.is_empty()
         || !proposal_id
             .bytes()
@@ -586,6 +959,7 @@ pub fn request_changes(
     if text.is_empty() {
         return Err(Error::Refused("Feedback comment cannot be empty".into()));
     }
+    let _lock = ProposalLock::acquire(repo, proposal_id)?;
     let mut prop = get_proposal(repo, proposal_id)?;
     if !matches!(
         prop.status,
@@ -637,12 +1011,77 @@ pub fn withdraw_proposal(
     finalize_close(repo, git, proposal_id, ProposalStatus::Withdrawn, None)
 }
 
+enum WorktreeSync {
+    Keep,
+    CheckoutIndex,
+    RemoveFile,
+    WriteMerged(Vec<u8>),
+}
+
+fn reset_index_to_head(root: &Path, git: &GitCli, has_head: bool) -> Result<(), Error> {
+    if has_head {
+        git.run(root, &["reset", "-q", "HEAD"], None).map(drop)
+    } else {
+        git.run(root, &["read-tree", "--empty"], None).map(drop)
+    }
+}
+
+fn blob_in_tree(
+    repo: &gix::Repository,
+    tree: Option<&gix::Tree<'_>>,
+    path: &str,
+) -> Result<Option<Vec<u8>>, Error> {
+    let Some(tree) = tree else {
+        return Ok(None);
+    };
+    let Some(entry) = tree.lookup_entry_by_path(path).map_err(read_err)? else {
+        return Ok(None);
+    };
+    let mode = entry.mode();
+    if mode.is_blob_or_symlink() {
+        let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
+        return Ok(Some(blob.data.clone()));
+    }
+    if mode.is_commit() {
+        return Ok(Some(
+            format!("Subproject commit {}\n", entry.object_id()).into_bytes(),
+        ));
+    }
+    Ok(None)
+}
+
+fn write_worktree_filtered(
+    root: &Path,
+    gix_repo: &gix::Repository,
+    path: &str,
+    git_bytes: &[u8],
+) -> Result<(), Error> {
+    use gix::filter::plumbing::driver::apply::Delay;
+    use gix::filter::plumbing::pipeline::convert::to_worktree::Options;
+
+    let (mut pipeline, _index) = gix_repo.filter_pipeline(None).map_err(read_err)?;
+    let options = Options {
+        can_delay: Delay::Forbid,
+        ..Options::default()
+    };
+    let mut converted = pipeline
+        .convert_to_worktree(git_bytes, BStr::new(path), options)
+        .map_err(read_err)?;
+    let mut out = Vec::new();
+    converted.read_to_end(&mut out).map_err(read_err)?;
+    let dest = root.join(path);
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(read_err)?;
+    }
+    fs::write(dest, out).map_err(read_err)
+}
+
 /// Approves a proposal: replays its selected files/patch onto current HEAD using `--3way` if
-/// HEAD moved, syncs approved paths, commits via real `git commit` (so hooks/signing run),
-/// and cleans up the hidden ref.
+/// HEAD moved, preserves non-conflicting unstaged changes, commits via real `git commit` (so
+/// hooks/signing run), updates proposal status, and cleans up the hidden ref.
 ///
 /// # Errors
-/// [`Error::Refused`] or [`Error::Command`] on conflict/empty message.
+/// [`Error::Refused`] or [`Error::Command`] on conflict/empty message/invalid path.
 pub fn approve_proposal(
     repo: &Repo,
     git: &GitCli,
@@ -650,6 +1089,7 @@ pub fn approve_proposal(
     message_override: Option<&str>,
     selected_paths: &[String],
 ) -> Result<ProposalSummary, Error> {
+    let _lock = ProposalLock::acquire(repo, proposal_id)?;
     let mut prop = get_proposal(repo, proposal_id)?;
     if !matches!(
         prop.status,
@@ -665,36 +1105,77 @@ pub fn approve_proposal(
         .unwrap_or(&prop.message)
         .to_owned();
 
+    let allowed: HashSet<&str> = prop.files.iter().map(String::as_str).collect();
     let paths: Vec<String> = if selected_paths.is_empty() {
         prop.files.clone()
     } else {
-        selected_paths.to_vec()
+        let mut seen = HashSet::new();
+        let mut filtered = Vec::with_capacity(selected_paths.len());
+        for p in selected_paths {
+            if !allowed.contains(p.as_str()) {
+                return Err(Error::Refused(format!(
+                    "Path '{p}' is not part of proposal '{proposal_id}'"
+                )));
+            }
+            if seen.insert(p.clone()) {
+                filtered.push(p.clone());
+            }
+        }
+        filtered
     };
     if paths.is_empty() {
         return Err(Error::Refused("Select at least one file to approve".into()));
     }
 
     let root = repo.root();
-    // The commit below takes the whole index, so anything already staged would go in too.
-    match git.run_status(root, &["diff", "--cached", "--quiet"], None)? {
-        (0, ..) => {}
-        (1, ..) => {
-            return Err(Error::Refused(
-                "Unstage your staged changes first: approving commits everything staged".into(),
-            ));
-        }
-        (_, stdout, stderr) => {
-            return Err(crate::cli::command_error(
-                &["diff", "--cached", "--quiet"],
-                crate::cli::failure_message(&stdout, &stderr),
-            ));
-        }
+    for p in &paths {
+        validate_worktree_rel_path(root, p)?;
     }
+
+    let gix_repo = repo.gix();
+    let has_head = gix_repo.head_id().is_ok();
+    // The commit below takes the whole index, so anything already staged would go in too.
+    if has_head {
+        match git.run_status(root, &["diff", "--cached", "--quiet"], None)? {
+            (0, ..) => {}
+            (1, ..) => {
+                return Err(Error::Refused(
+                    "Unstage your staged changes first: approving commits everything staged".into(),
+                ));
+            }
+            (_, stdout, stderr) => {
+                return Err(crate::cli::command_error(
+                    &["diff", "--cached", "--quiet"],
+                    crate::cli::failure_message(&stdout, &stderr),
+                ));
+            }
+        }
+    } else if !gix_repo
+        .index_or_empty()
+        .map_err(read_err)?
+        .entries()
+        .is_empty()
+    {
+        return Err(Error::Refused(
+            "Unstage your staged changes first: approving commits everything staged".into(),
+        ));
+    }
+
     let patch_bytes = diff_bytes_for_proposal(repo, git, &prop, &paths)?;
     if patch_bytes.is_empty() {
         return Err(Error::Refused(
             "Selected proposal files already match current HEAD".into(),
         ));
+    }
+
+    let head_tree = if has_head {
+        Some(gix_repo.head_tree().map_err(read_err)?)
+    } else {
+        None
+    };
+    let mut old_head_blobs: Vec<Option<Vec<u8>>> = Vec::with_capacity(paths.len());
+    for path in &paths {
+        old_head_blobs.push(blob_in_tree(&gix_repo, head_tree.as_ref(), path)?);
     }
 
     // Apply onto the real index via 3-way merge so moved-HEAD changes replay cleanly.
@@ -704,43 +1185,83 @@ pub fn approve_proposal(
         Some(&patch_bytes),
     )?;
     if code != 0 {
-        // The index matched HEAD before, so this drops exactly what the failed apply left.
-        git.run(root, &["reset", "-q"], None)?;
+        reset_index_to_head(root, git, has_head)?;
         return Err(Error::Refused(format!(
             "Cannot replay proposal onto current HEAD without conflicts:\n{}",
             crate::cli::failure_message(&stdout, &stderr)
         )));
     }
 
-    // Sync worktree files for the approved paths so committed tree and disk match cleanly.
-    let gix_repo = repo.gix();
-    let commit_oid = ObjectId::from_hex(prop.commit_id.as_bytes()).map_err(read_err)?;
-    let commit_obj = gix_repo.find_commit(commit_oid).map_err(read_err)?;
-    let prop_tree = commit_obj.tree().map_err(read_err)?;
-
-    for path in &paths {
-        let in_prop = prop_tree
-            .lookup_entry_by_path(path)
-            .map_err(read_err)?
-            .is_some();
-        let disk = root.join(path);
-        if in_prop {
-            git.run(root, &["checkout-index", "-f", "--", path], None)?;
-        } else if disk.exists() {
-            let _ = fs::remove_file(&disk);
-        }
+    let fresh_gix = gix::open(root).map_err(read_err)?;
+    let mut sync_plan: Vec<(&str, WorktreeSync)> = Vec::with_capacity(paths.len());
+    for (path, old_head) in paths.iter().zip(old_head_blobs.iter()) {
+        let new_index = staged_entry_state(git, root, &[], &fresh_gix, path)?.map(|(_, _, b)| b);
+        let worktree = repo.worktree_as_git(&fresh_gix, path)?;
+        let action = if worktree == new_index {
+            WorktreeSync::Keep
+        } else if worktree == *old_head {
+            if new_index.is_some() {
+                WorktreeSync::CheckoutIndex
+            } else {
+                WorktreeSync::RemoveFile
+            }
+        } else if let (Some(base), Some(new_b), Some(wt)) = (old_head, &new_index, &worktree)
+            && !is_binary(base)
+            && !is_binary(new_b)
+            && !is_binary(wt)
+        {
+            let conflict_msg = format!(
+                "Working copy has conflicting uncommitted changes in {path}; commit, stash, or discard them before approving"
+            );
+            match merge_three_way_bytes(git, repo, new_b, base, wt, &conflict_msg) {
+                Ok(merged) if merged == *wt => WorktreeSync::Keep,
+                Ok(merged) => WorktreeSync::WriteMerged(merged),
+                Err(e) => {
+                    let _ = reset_index_to_head(root, git, has_head);
+                    return Err(e);
+                }
+            }
+        } else {
+            let _ = reset_index_to_head(root, git, has_head);
+            return Err(Error::Refused(format!(
+                "Working copy has uncommitted changes in {path}; commit, stash, or discard them before approving"
+            )));
+        };
+        sync_plan.push((path.as_str(), action));
     }
 
-    git.run(root, &["commit", "-m", &final_msg], None)?;
+    if let Err(e) = git.run(root, &["commit", "-m", &final_msg], None) {
+        let _ = reset_index_to_head(root, git, has_head);
+        return Err(e);
+    }
 
-    let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
-    git.run(root, &["update-ref", "-d", &ref_name], None)?;
+    for (path, action) in sync_plan {
+        match action {
+            WorktreeSync::Keep => {}
+            WorktreeSync::CheckoutIndex => {
+                git.run(
+                    root,
+                    &["--literal-pathspecs", "checkout-index", "-f", "--", path],
+                    None,
+                )?;
+            }
+            WorktreeSync::RemoveFile => {
+                remove_worktree_path(&root.join(path)).map_err(read_err)?;
+            }
+            WorktreeSync::WriteMerged(bytes) => {
+                write_worktree_filtered(root, &fresh_gix, path, &bytes)?;
+            }
+        }
+    }
 
     prop.status = ProposalStatus::Approved;
     prop.message = final_msg;
     prop.updated_at = now_secs();
     prop.head_moved = false;
     save_summary(repo, &prop)?;
+
+    let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
+    git.run(root, &["update-ref", "-d", &ref_name], None)?;
     Ok(prop)
 }
 
@@ -779,6 +1300,7 @@ fn finalize_close(
     status: ProposalStatus,
     reason: Option<&str>,
 ) -> Result<ProposalSummary, Error> {
+    let _lock = ProposalLock::acquire(repo, proposal_id)?;
     let mut prop = get_proposal(repo, proposal_id)?;
     if !matches!(
         prop.status,
@@ -823,7 +1345,6 @@ fn diff_bytes_for_proposal(
 ) -> Result<Vec<u8>, Error> {
     let mut args = vec!["diff", "--binary"];
     if prop.base_id == "unborn" {
-        // Diff empty tree against commit.
         args = vec![
             "diff-tree",
             "-p",
@@ -869,17 +1390,23 @@ fn compute_risk_flags(
         });
     }
 
-    let lfs_info = lfs::lfs_info(git, repo).ok();
+    let scoped_paths: Vec<String> = status
+        .entries
+        .iter()
+        .filter(|e| in_scope(&e.path))
+        .map(|e| e.path.clone())
+        .collect();
+    let lfs_set = repo.lfs_paths(git, &scoped_paths).unwrap_or_default();
+    let lfs_info = if lfs_set.is_empty() {
+        None
+    } else {
+        lfs::lfs_info(git, repo).ok()
+    };
     // Asking the server is a network round trip: only when a changed file is in
     // LFS. When it can't answer, no file is called unlocked.
     let held_locks: Option<HashSet<String>> = lfs_info
         .as_ref()
-        .filter(|info| {
-            info.supports_locks
-                && status.entries.iter().any(|e| {
-                    in_scope(&e.path) && lfs_pattern_matches(&e.path, &info.tracked_patterns)
-                })
-        })
+        .filter(|info| info.supports_locks && !lfs_set.is_empty())
         .and_then(|_| lfs::lfs_locks_list(git, repo).ok())
         .map(|list| list.into_iter().map(|l| l.path).collect());
 
@@ -908,9 +1435,7 @@ fn compute_risk_flags(
                 detail: format!("Binary file changed ({len} bytes)"),
             });
         }
-        if let Some(info) = &lfs_info
-            && lfs_pattern_matches(&entry.path, &info.tracked_patterns)
-        {
+        if lfs_set.contains(&entry.path) {
             if let Some((bytes, _)) = &disk_bytes
                 && lfs::is_lfs_pointer(bytes)
             {
@@ -938,24 +1463,11 @@ fn compute_risk_flags(
 
 /// The first 8 KiB of `path` and its full size, `None` when it can't be read.
 fn read_head(path: &Path) -> Option<(Vec<u8>, u64)> {
-    use std::io::Read;
     let file = fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut head = Vec::with_capacity(8192);
     file.take(8192).read_to_end(&mut head).ok()?;
     Some((head, len))
-}
-
-fn lfs_pattern_matches(path: &str, patterns: &[String]) -> bool {
-    let lower = path.replace('\\', "/").to_ascii_lowercase();
-    patterns.iter().any(|p| {
-        let pat = p.trim().to_ascii_lowercase();
-        if let Some(suffix) = pat.strip_prefix('*') {
-            lower.ends_with(suffix)
-        } else {
-            lower == pat
-        }
-    })
 }
 
 fn to_agent_hunk(side: Side, hunk: &Hunk, id: String) -> AgentHunk {
@@ -998,7 +1510,7 @@ fn nul_pathspec(paths: &[String]) -> Vec<u8> {
     out
 }
 
-fn proposals_dir(repo: &Repo) -> PathBuf {
+pub(crate) fn proposals_dir(repo: &Repo) -> PathBuf {
     repo.gix().common_dir().join("gitgud").join("proposals")
 }
 
@@ -1012,25 +1524,35 @@ fn save_summary(repo: &Repo, summary: &ProposalSummary) -> Result<(), Error> {
         .map_err(read_err)
 }
 
-fn unique_proposal_id(repo: &Repo, now: i64) -> String {
+pub(crate) fn reserve_proposal_id(
+    repo: &Repo,
+    now: i64,
+) -> Result<(String, ReservedProposal), Error> {
+    let pid = std::process::id();
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let base = format!("p-{now}-{:04x}", millis & 0xffff);
-    if !summary_path(repo, &base).exists() {
-        return base;
-    }
-    for n in 1..1000u32 {
-        let candidate = format!("{base}-{n}");
-        if !summary_path(repo, &candidate).exists() {
-            return candidate;
+    loop {
+        let seq = PROPOSAL_SEQ.fetch_add(1, Ordering::Relaxed);
+        let id = format!("p-{now}-{:04x}-{pid:x}-{seq:x}", millis & 0xffff);
+        let path = summary_path(repo, &id);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => {
+                drop(file);
+                return Ok((id, ReservedProposal(Some(path))));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(read_err(e)),
         }
     }
-    base
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     i64::try_from(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1038,330 +1560,4 @@ fn now_secs() -> i64 {
             .unwrap_or(0),
     )
     .unwrap_or(0)
-}
-
-/// Relative file path for writing coding agent instructions for `target`.
-#[must_use]
-pub fn agent_setup_rel_path(target: &str) -> &'static str {
-    match target {
-        "claude" => ".claude/skills/gitgud/SKILL.md",
-        "codex" => ".codex/skills/gitgud/SKILL.md",
-        "cursor" => ".cursor/rules/gitgud.mdc",
-        _ => "GITGUD_AGENT.md",
-    }
-}
-
-/// Canonical instructions teaching external coding agents the safe gitgud proposal workflow.
-#[must_use]
-pub fn agent_setup_text() -> &'static str {
-    "\
-# gitgud Agent Workflow Instructions
-
-Never commit, checkout, merge, rebase, or push directly with `git` when working in a `gitgud` repository.
-Instead, stage and propose changes cleanly for human review inside gitgud:
-
-1. Inspect status & stable hunk IDs: `gitgud-cli status --json` (or MCP `status`).
-2. Propose logical commits without modifying the user's index:
-   `gitgud-cli propose -m \"<commit message>\" --why \"<why & test evidence>\" --agent <name> --json`
-3. Wait for human review feedback or approval:
-   `gitgud-cli proposal <id> --wait --json` (or MCP `proposal_wait` / `proposal`).
-4. For Unity binary/LFS assets, acquire locks via `gitgud-cli locks lock <path>`.
-"
-}
-
-const HOOK_COMMAND: &str = "gitgud-cli agent hook --event stop --agent claude --json";
-
-/// JSON snippet for `.claude/settings.local.json` configuring the opt-in Stop hook helper.
-#[must_use]
-pub fn claude_stop_hook_snippet() -> serde_json::Value {
-    serde_json::json!({
-        "hooks": {
-            "Stop": [
-                {
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": HOOK_COMMAND
-                        }
-                    ]
-                }
-            ]
-        }
-    })
-}
-
-fn contains_gitgud_hook(val: &serde_json::Value) -> bool {
-    match val {
-        serde_json::Value::String(s) => s.contains("gitgud-cli agent hook"),
-        serde_json::Value::Array(arr) => arr.iter().any(contains_gitgud_hook),
-        serde_json::Value::Object(map) => map.values().any(contains_gitgud_hook),
-        _ => false,
-    }
-}
-
-/// Idempotently writes or updates `.claude/settings.local.json` with gitgud's opt-in Stop hook.
-///
-/// # Errors
-/// [`Error::Read`] if reading, parsing, or writing `.claude/settings.local.json` fails.
-pub fn write_claude_stop_hook(repo_root: &Path) -> Result<String, Error> {
-    let rel = ".claude/settings.local.json";
-    let dest = repo_root.join(rel);
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(read_err)?;
-    }
-
-    let mut root = match fs::read_to_string(&dest) {
-        Ok(raw) if !raw.trim().is_empty() => serde_json::from_str::<serde_json::Value>(&raw)
-            .map_err(|e| Error::Read(format!("invalid JSON in {rel}: {e}")))?,
-        Ok(_) => serde_json::json!({}),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
-        Err(e) => return Err(read_err(e)),
-    };
-
-    let root_obj = root
-        .as_object_mut()
-        .ok_or_else(|| Error::Read(format!("{rel} must contain a JSON object")))?;
-    let hooks_val = root_obj
-        .entry("hooks")
-        .or_insert_with(|| serde_json::json!({}));
-    let hooks_obj = hooks_val
-        .as_object_mut()
-        .ok_or_else(|| Error::Read(format!("{rel} hooks field must be an object")))?;
-    let stop_val = hooks_obj
-        .entry("Stop")
-        .or_insert_with(|| serde_json::json!([]));
-    let stop_arr = stop_val
-        .as_array_mut()
-        .ok_or_else(|| Error::Read(format!("{rel} hooks.Stop must be an array")))?;
-
-    if !stop_arr.iter().any(contains_gitgud_hook) {
-        stop_arr.push(serde_json::json!({
-            "hooks": [{ "type": "command", "command": HOOK_COMMAND }]
-        }));
-    }
-
-    let rendered = serde_json::to_string_pretty(&root).map_err(read_err)?;
-    fs::write(&dest, format!("{rendered}\n")).map_err(read_err)?;
-    Ok(rel.to_owned())
-}
-
-/// Creates a WIP proposal for uncommitted changes unless the worktree is clean or an active
-/// `Pending` proposal from `agent` already captures the exact same tree state.
-///
-/// # Errors
-/// [`Error::Read`] or [`Error::Command`] on git failure.
-pub fn run_agent_hook(
-    repo: &Repo,
-    git: &GitCli,
-    agent: &str,
-    message: Option<&str>,
-) -> Result<Option<ProposalSummary>, Error> {
-    let agent = agent.trim();
-    let agent = if agent.is_empty() { "agent" } else { agent };
-    let status = repo.status()?;
-    if status.entries.is_empty() {
-        return Ok(None);
-    }
-
-    let now = now_secs();
-    let id = unique_proposal_id(repo, now);
-    let prop_dir = proposals_dir(repo);
-    fs::create_dir_all(&prop_dir).map_err(read_err)?;
-    let tmp_idx = prop_dir.join(format!("tmp-{id}.index"));
-    let _guard = TempIndexGuard(tmp_idx.clone());
-
-    let input = CreateProposalInput {
-        message: String::new(),
-        why: Some("Auto-proposed via gitgud agent Stop hook".into()),
-        agent: Some(agent.to_owned()),
-        paths: Vec::new(),
-        hunk_ids: Vec::new(),
-    };
-    let prepared = build_proposal_tree(repo, git, &status, &input, &tmp_idx)?;
-    let Ok(tid) = ObjectId::from_hex(prepared.tree_oid.as_bytes()) else {
-        return Ok(None);
-    };
-    if prepared.head_tree_id == Some(tid) {
-        return Ok(None);
-    }
-
-    let gix_repo = repo.gix();
-    let already_pending = list_proposals(repo)?.into_iter().any(|p| {
-        p.status == ProposalStatus::Pending
-            && p.agent == agent
-            && ObjectId::from_hex(p.commit_id.as_bytes())
-                .ok()
-                .and_then(|cid| gix_repo.find_commit(cid).ok())
-                .and_then(|c| c.tree_id().ok())
-                .is_some_and(|existing_tid| existing_tid == tid)
-    });
-    if already_pending {
-        return Ok(None);
-    }
-
-    let default_msg = format!("wip({agent}): auto-proposed session changes");
-    let msg = message
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&default_msg)
-        .to_owned();
-    let final_input = CreateProposalInput {
-        message: msg,
-        ..input
-    };
-    let summary = commit_prepared_proposal(repo, git, &status, &id, now, &final_input, prepared)?;
-    Ok(Some(summary))
-}
-
-/// Writes coding agent instructions for `target` inside `repo_root` and returns the relative path written.
-///
-/// # Errors
-/// [`Error::Read`] if creating parent folders or writing the file fails.
-pub fn write_agent_setup(repo_root: &Path, target: &str) -> Result<String, Error> {
-    let rel = agent_setup_rel_path(target);
-    let dest = repo_root.join(rel);
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(read_err)?;
-    }
-    fs::write(&dest, agent_setup_text()).map_err(read_err)?;
-    Ok(rel.to_owned())
-}
-
-/// A git worktree attached to the repository (including the main working tree).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorktreeInfo {
-    pub path: String,
-    pub branch: Option<String>,
-    pub head: String,
-    pub dirty_count: usize,
-    pub is_main: bool,
-}
-
-/// Parses `git worktree list --porcelain` blocks into `(path, branch, head)` tuples.
-#[must_use]
-pub fn parse_worktree_porcelain(stdout: &str) -> Vec<(String, Option<String>, String)> {
-    let mut out = Vec::new();
-    let mut path: Option<String> = None;
-    let mut branch: Option<String> = None;
-    let mut head = String::new();
-
-    for raw in stdout.lines().chain(std::iter::once("")) {
-        let line = raw.trim();
-        if line.is_empty() {
-            if let Some(p) = path.take() {
-                out.push((p, branch.take(), std::mem::take(&mut head)));
-            }
-            branch = None;
-            head.clear();
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("worktree ") {
-            path = Some(rest.replace('\\', "/"));
-        } else if let Some(rest) = line.strip_prefix("HEAD ") {
-            head = rest.to_owned();
-        } else if let Some(rest) = line.strip_prefix("branch ") {
-            let short = rest.strip_prefix("refs/heads/").unwrap_or(rest);
-            branch = Some(short.to_owned());
-        }
-    }
-    out
-}
-
-/// Lists all git worktrees attached to `repo`, computing dirty file counts.
-///
-/// # Errors
-/// [`Error::Command`] if `git worktree list` fails.
-pub fn list_worktrees(git: &GitCli, repo: &Repo) -> Result<Vec<WorktreeInfo>, Error> {
-    let out = git.run(repo.root(), &["worktree", "list", "--porcelain"], None)?;
-    let main_canon = fs::canonicalize(repo.root()).unwrap_or_else(|_| repo.root().to_path_buf());
-    let mut infos = Vec::new();
-    for (path, branch, head) in parse_worktree_porcelain(&out) {
-        let wt_path = Path::new(&path);
-        let wt_canon = fs::canonicalize(wt_path).unwrap_or_else(|_| wt_path.to_path_buf());
-        let is_main = wt_canon == main_canon;
-        let dirty_count = repo::open(wt_path)
-            .and_then(|r| r.status())
-            .map(|s| s.entries.len())
-            .unwrap_or(0);
-        infos.push(WorktreeInfo {
-            path,
-            branch,
-            head,
-            dirty_count,
-            is_main,
-        });
-    }
-    Ok(infos)
-}
-
-/// Captures uncommitted changes inside linked `worktree_path` into a shared proposal on `main_repo`.
-///
-/// # Errors
-/// [`Error::Refused`] if the worktree is clean or message empty; [`Error::Command`] / [`Error::Read`] on git failure.
-pub fn propose_from_worktree(
-    main_repo: &Repo,
-    git: &GitCli,
-    worktree_path: &Path,
-    message: &str,
-    why: Option<&str>,
-    agent: Option<&str>,
-) -> Result<ProposalSummary, Error> {
-    let wt_repo = repo::open(worktree_path)?;
-    if wt_repo.status()?.entries.is_empty() {
-        return Err(Error::Refused(
-            "Selected worktree has no uncommitted changes to propose".into(),
-        ));
-    }
-    let input = CreateProposalInput {
-        message: message.to_owned(),
-        why: why.map(str::to_owned),
-        agent: Some(
-            agent
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("worktree")
-                .to_owned(),
-        ),
-        paths: Vec::new(),
-        hunk_ids: Vec::new(),
-    };
-    let summary = create_proposal(&wt_repo, git, &input)?;
-    // Verify it is readable via main_repo immediately.
-    let _ = get_proposal(main_repo, &summary.id)?;
-    Ok(summary)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_worktree_porcelain_output() {
-        let raw = "\
-worktree C:\\repos\\boat
-HEAD 1111111111111111111111111111111111111111
-branch refs/heads/main
-
-worktree C:\\repos\\boat-agent
-HEAD 2222222222222222222222222222222222222222
-branch refs/heads/agent/physics
-
-worktree C:\\repos\\boat-detached
-HEAD 3333333333333333333333333333333333333333
-detached
-";
-        let parsed = parse_worktree_porcelain(raw);
-        assert_eq!(parsed.len(), 3);
-        assert_eq!(
-            parsed[0],
-            (
-                "C:/repos/boat".into(),
-                Some("main".into()),
-                "1111111111111111111111111111111111111111".into()
-            )
-        );
-        assert_eq!(parsed[1].1.as_deref(), Some("agent/physics"));
-        assert_eq!(parsed[2].1, None);
-    }
 }

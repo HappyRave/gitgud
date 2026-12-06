@@ -251,9 +251,20 @@ pub(crate) fn find_commit<'r>(
     repo: &'r gix::Repository,
     id: &str,
 ) -> Result<gix::Commit<'r>, Error> {
-    let oid = ObjectId::from_hex(id.as_bytes())
-        .map_err(|_| Error::Read(format!("{id:?} is not a commit id")))?;
-    repo.find_commit(oid).map_err(read_err)
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Refused("commit reference cannot be empty".into()));
+    }
+    if let Ok(oid) = ObjectId::from_hex(trimmed.as_bytes()) {
+        return repo.find_commit(oid).map_err(read_err);
+    }
+    let spec = repo
+        .rev_parse_single(trimmed)
+        .map_err(|_| Error::Read(format!("{trimmed:?} is not a commit")))?;
+    spec.object()
+        .map_err(read_err)?
+        .peel_to_commit()
+        .map_err(read_err)
 }
 
 fn person(sig: &gix::actor::SignatureRef<'_>) -> Result<Person, Error> {

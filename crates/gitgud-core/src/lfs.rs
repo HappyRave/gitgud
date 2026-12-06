@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::remote_url::HostKind;
 use crate::repo::{Error, Repo};
@@ -202,28 +203,20 @@ pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
     let mut tracked_patterns = BTreeSet::new();
     for file in [
         repo.root().join(".gitattributes"),
-        repo.git_dir().join("info/attributes"),
+        repo.gix().common_dir().join("info/attributes"),
     ] {
         collect_lfs_patterns(&file, &mut tracked_patterns);
     }
 
-    let (supports_locks, locks_unsupported_reason) = match repo.primary_host() {
-        HostKind::Bitbucket => (
-            false,
-            Some("Bitbucket Cloud does not support Git LFS file locking".into()),
-        ),
-        HostKind::None => (
-            false,
-            Some("Add a GitHub or self-hosted LFS remote to use file locks".into()),
-        ),
-        HostKind::AzureDevOps => (
-            false,
-            Some("Azure Repos does not support Git LFS file locking".into()),
-        ),
-        HostKind::GitHub | HostKind::GitLab | HostKind::Codeberg | HostKind::Other => {
-            (installed, None)
-        }
-    };
+    let (supports_locks, locks_unsupported_reason) =
+        match locks_unsupported_reason(repo.primary_host()) {
+            Some(reason) => (false, Some(reason.to_owned())),
+            None if repo.primary_host() == HostKind::None => (
+                false,
+                Some("Add a GitHub or self-hosted LFS remote to use file locks".into()),
+            ),
+            None => (installed, None),
+        };
 
     Ok(LfsInfo {
         installed,
@@ -240,7 +233,9 @@ pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
 /// # Errors
 /// [`Error::Command`] when `git lfs locks` fails unexpectedly.
 pub fn lfs_locks_list(git: &GitCli, repo: &Repo) -> Result<Vec<LfsLock>, Error> {
-    if repo.primary_host() == HostKind::Bitbucket || repo.primary_remote_url().is_none() {
+    if locks_unsupported_reason(repo.primary_host()).is_some()
+        || repo.primary_remote_url().is_none()
+    {
         return Ok(Vec::new());
     }
     // The server says which locks are ours: lock owners are host logins, which
@@ -329,24 +324,22 @@ pub fn parse_locks_json(json_str: &str, current_user: Option<&str>) -> Result<Ve
 /// # Errors
 /// [`Error::Refused`] on Bitbucket Cloud or [`Error::Command`] on failure.
 pub fn lfs_lock(git: &GitCli, repo: &Repo, path: &str) -> Result<(), Error> {
-    if repo.primary_host() == HostKind::Bitbucket {
-        return Err(Error::Refused(
-            "Bitbucket Cloud does not support Git LFS file locking".into(),
-        ));
+    if let Some(reason) = locks_unsupported_reason(repo.primary_host()) {
+        return Err(Error::Refused(reason.into()));
     }
+    let path = reject_option_like(path, "path")?;
     git.run(repo.root(), &["lfs", "lock", path], None).map(drop)
 }
 
 /// Unlocks `path` via `git lfs unlock [--force]`.
 ///
 /// # Errors
-/// [`Error::Refused`] on Bitbucket Cloud or [`Error::Command`] on failure.
+/// [`Error::Refused`] on Bitbucket Cloud or Azure DevOps, or [`Error::Command`] on failure.
 pub fn lfs_unlock(git: &GitCli, repo: &Repo, path: &str, force: bool) -> Result<(), Error> {
-    if repo.primary_host() == HostKind::Bitbucket {
-        return Err(Error::Refused(
-            "Bitbucket Cloud does not support Git LFS file locking".into(),
-        ));
+    if let Some(reason) = locks_unsupported_reason(repo.primary_host()) {
+        return Err(Error::Refused(reason.into()));
     }
+    let path = reject_option_like(path, "path")?;
     let args: &[&str] = if force {
         &["lfs", "unlock", "--force", path]
     } else {
@@ -366,7 +359,7 @@ pub fn locks_in_push(
     remote_branch: &str,
     branch: &str,
 ) -> Result<Vec<LfsLock>, Error> {
-    if repo.primary_host() == HostKind::Bitbucket {
+    if locks_unsupported_reason(repo.primary_host()).is_some() {
         return Ok(Vec::new());
     }
     let locks = lfs_locks_list(git, repo)?;
@@ -388,10 +381,10 @@ pub fn locks_in_push(
         return Ok(ours);
     }
 
-    let range = format!("{remote_ref}..{branch}");
+    let range = format!("{remote_ref}...{branch}");
     let changed = git.run(
         repo.root(),
-        &["diff", "--name-only", "--no-renames", "-z", &range],
+        &["diff", "--name-only", "--no-renames", "-z", &range, "--"],
         None,
     )?;
     let touched: BTreeSet<&str> = changed.split('\0').filter(|p| !p.is_empty()).collect();
@@ -407,7 +400,7 @@ pub fn locks_in_push(
 /// [`Error::Read`] or [`Error::Command`] if inspecting the LFS cache fails.
 pub fn lfs_cache_stats(git: &GitCli, repo: &Repo) -> Result<LfsCacheStats, Error> {
     let mut oid_sizes = HashMap::new();
-    collect_lfs_objects(&repo.git_dir().join("lfs/objects"), &mut oid_sizes);
+    collect_lfs_objects(&repo.gix().common_dir().join("lfs/objects"), &mut oid_sizes);
     let object_count = oid_sizes.len() as u64;
     let total_bytes: u64 = oid_sizes.values().copied().sum();
     if object_count == 0 {
@@ -459,6 +452,14 @@ fn collect_lfs_objects(dir: &Path, oid_sizes: &mut HashMap<String, u64>) {
     }
 }
 
+fn locks_unsupported_reason(host: HostKind) -> Option<&'static str> {
+    match host {
+        HostKind::Bitbucket => Some("Bitbucket Cloud does not support Git LFS file locking"),
+        HostKind::AzureDevOps => Some("Azure Repos does not support Git LFS file locking"),
+        _ => None,
+    }
+}
+
 fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -475,25 +476,12 @@ pub fn parse_lfs_prune_dry_run(stdout: &str, oid_sizes: &HashMap<String, u64>) -
             }
         }
     }
-    if !matched_oids.is_empty() {
-        let bytes: u64 = matched_oids
-            .iter()
-            .filter_map(|k| oid_sizes.get(k))
-            .copied()
-            .sum();
-        return (matched_oids.len() as u64, bytes);
-    }
-
-    for line in stdout.lines() {
-        let lower = line.to_ascii_lowercase();
-        if let Some(rest) = lower.split("local object").next()
-            && let Some(num) = rest.split_whitespace().last()
-            && let Ok(n) = num.parse::<u64>()
-        {
-            return (n, 0);
-        }
-    }
-    (0, 0)
+    let bytes: u64 = matched_oids
+        .iter()
+        .filter_map(|k| oid_sizes.get(k))
+        .copied()
+        .sum();
+    (matched_oids.len() as u64, bytes)
 }
 
 fn collect_lfs_patterns(attr_file: &Path, out: &mut BTreeSet<String>) {
@@ -600,8 +588,8 @@ mod tests {
         let dry_run = format!("prune: 1 local objects, 1 retained, done.\n* {oid_b} (800 B)\n");
         assert_eq!(parse_lfs_prune_dry_run(&dry_run, &map), (1, 800));
         assert_eq!(
-            parse_lfs_prune_dry_run("prune: 3 local objects, 1 retained", &map),
-            (3, 0)
+            parse_lfs_prune_dry_run("prune: 3 local objects, 3 retained, done.", &map),
+            (0, 0)
         );
     }
 

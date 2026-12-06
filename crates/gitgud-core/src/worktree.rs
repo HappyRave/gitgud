@@ -399,7 +399,7 @@ impl Repo {
         repo: &gix::Repository,
         path: &str,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let full = self.root().join(path);
+        let full = validate_worktree_rel_path(self.root(), path)?;
         let meta = match std::fs::symlink_metadata(&full) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -441,6 +441,57 @@ impl Repo {
         .map_err(read_err)?;
         Ok(Some(out))
     }
+}
+
+pub(crate) fn validate_worktree_rel_path(
+    root: &Path,
+    path: &str,
+) -> Result<std::path::PathBuf, Error> {
+    use std::path::Component;
+    if path.is_empty() || path.contains('\0') {
+        return Err(Error::Refused("path cannot be empty".into()));
+    }
+    let rel = Path::new(path);
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(seg) => {
+                let s = seg.to_string_lossy();
+                let is_git = if cfg!(windows) {
+                    s.eq_ignore_ascii_case(".git")
+                } else {
+                    s == ".git"
+                };
+                if is_git {
+                    return Err(Error::Refused(format!("{path} isn't inside the work tree")));
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(Error::Refused(format!(
+                    "{path} isn't inside the repository"
+                )));
+            }
+        }
+    }
+    let joined = root.join(rel);
+    if let Ok(canon_root) = std::fs::canonicalize(root) {
+        let mut probe = joined.parent().unwrap_or(root);
+        while !probe.exists() {
+            let Some(parent) = probe.parent() else {
+                break;
+            };
+            probe = parent;
+        }
+        if probe.exists() {
+            let canon_probe = std::fs::canonicalize(probe).map_err(read_err)?;
+            if !canon_probe.starts_with(&canon_root) {
+                return Err(Error::Refused(format!(
+                    "{path} resolves outside the repository"
+                )));
+            }
+        }
+    }
+    Ok(joined)
 }
 
 pub(crate) fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {

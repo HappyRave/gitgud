@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
-use crate::library::is_unity_project;
 use crate::repo::{EntryKind, Error, Repo, Status, read_err};
 use crate::unity_yaml::repo_guid_index;
 
@@ -91,9 +90,6 @@ pub struct UnityMergeFile {
 /// Finds the Unity project folder inside `repo_root` (either `repo_root` or one level down).
 #[must_use]
 pub fn find_unity_root(repo_root: &Path) -> Option<PathBuf> {
-    if !is_unity_project(repo_root) {
-        return None;
-    }
     if repo_root
         .join("ProjectSettings/ProjectVersion.txt")
         .is_file()

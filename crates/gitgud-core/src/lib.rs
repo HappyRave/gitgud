@@ -1,3 +1,4 @@
+pub mod agent_setup;
 pub mod ai;
 pub mod app_stats;
 mod atomic_file;
@@ -59,3 +60,4 @@ pub mod unity_yaml;
 pub mod video;
 pub mod watch;
 pub mod worktree;
+pub mod worktrees;

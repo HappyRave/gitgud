@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use gix::bstr::BStr;
 use serde::{Deserialize, Serialize};
 
+use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
 use crate::diff::is_binary;
 use crate::lfs::{lfs_is_hydrated, parse_lfs_pointer};
@@ -140,6 +141,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] when git can't compute the merge.
     pub fn predict_merge(&self, git: &GitCli, branch: &str) -> Result<Vec<String>, Error> {
+        let branch = reject_option_like(branch, "branch")?;
         Ok(self.merge_tree(git, None, "HEAD", branch)?.conflicts)
     }
 
@@ -156,7 +158,15 @@ impl Repo {
         ours: &str,
         theirs: &str,
     ) -> Result<MergeTree, Error> {
-        let base_arg = base.map(|b| format!("--merge-base={b}"));
+        let ours = reject_option_like(ours, "revision")?;
+        let theirs = reject_option_like(theirs, "revision")?;
+        let base_arg = match base {
+            Some(b) => Some(format!(
+                "--merge-base={}",
+                reject_option_like(b, "merge base")?
+            )),
+            None => None,
+        };
         let mut args = vec![
             "merge-tree",
             "--write-tree",
@@ -165,7 +175,7 @@ impl Repo {
             "-z",
         ];
         args.extend(base_arg.as_deref());
-        args.extend([ours, theirs]);
+        args.extend(["--end-of-options", ours, theirs]);
         let (code, out, err) = git.run_status(self.root(), &args, None)?;
         // First record is the tree id; then the conflicted paths.
         let mut records = out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned);
@@ -189,10 +199,11 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] for an unknown branch or unrelated histories.
     pub fn merge_paths(&self, git: &GitCli, branch: &str) -> Result<Vec<String>, Error> {
+        let branch = reject_option_like(branch, "branch")?;
         let range = format!("HEAD...{branch}");
         let out = git.run(
             self.root(),
-            &["diff", "--name-only", "--no-renames", "-z", &range],
+            &["diff", "--name-only", "--no-renames", "-z", &range, "--"],
             None,
         )?;
         Ok(out
@@ -210,7 +221,14 @@ impl Repo {
     /// (local changes in the way, unknown branch).
     pub fn merge(&self, git: &GitCli, branch: &str) -> Result<MergeOutcome, Error> {
         self.ensure_idle()?;
-        let args = ["merge", "--no-edit", "--no-stat", branch];
+        let branch = reject_option_like(branch, "branch")?;
+        let args = [
+            "merge",
+            "--no-edit",
+            "--no-stat",
+            "--end-of-options",
+            branch,
+        ];
         let (code, out, err) = git.run_status(self.root(), &args, None)?;
         if code == 0 {
             return Ok(MergeOutcome::Merged);
@@ -250,25 +268,12 @@ impl Repo {
             Some(s) => s.conflicts.clone(),
             None => self.classify(git, &now)?,
         };
-        for c in &mut conflicts {
-            c.resolved = !now.contains(&c.path);
-        }
+        mark_resolved(&mut conflicts, &now);
         let (theirs, unity_verify) = match started {
             Some(s) => (Some(s.theirs).filter(|t| !t.is_empty()), s.unity_verify),
             None => (None, Vec::new()),
         };
-        let msg = match fs::read_to_string(self.git_dir().join("MERGE_MSG")) {
-            Ok(msg) => msg,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(read_err(e)),
-        };
-        let message = msg
-            .lines()
-            .filter(|l| !l.starts_with('#'))
-            .collect::<Vec<_>>()
-            .join("\n")
-            .trim()
-            .to_owned();
+        let message = self.read_merge_msg()?;
         Ok(Some(MergeState {
             theirs,
             message,
@@ -292,16 +297,11 @@ impl Repo {
     /// [`Error::Refused`] while files are still conflicted or Smart Merge items
     /// wait for confirmation, or git's error.
     pub fn merge_commit(&self, git: &GitCli, message: &str) -> Result<(), Error> {
-        let left = self.conflicted_paths()?;
-        if !left.is_empty() {
-            return Err(Error::Refused(format!(
-                "{} file(s) still conflicted",
-                left.len()
-            )));
-        }
-        if let Some(merge_head) = self.merge_head()?
-            && let Some(started) = self.merge_started(&merge_head)?
-        {
+        let Some(merge_head) = self.merge_head()? else {
+            return Err(Error::Refused("no merge is in progress".into()));
+        };
+        self.ensure_no_conflicts()?;
+        if let Some(started) = self.merge_started(&merge_head)? {
             let unconfirmed: usize = started
                 .unity_verify
                 .iter()
@@ -482,7 +482,11 @@ impl Repo {
         content: &str,
     ) -> Result<(), Error> {
         self.stages(path)?;
-        fs::write(self.root().join(path), content).map_err(read_err)?;
+        let dest = self.root().join(path);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(read_err)?;
+        }
+        fs::write(dest, content).map_err(read_err)?;
         git.run(
             self.root(),
             &["--literal-pathspecs", "add", "--", path],
@@ -516,7 +520,11 @@ impl Repo {
             .map_err(read_err)?;
         let mut out = Vec::new();
         converted.read_to_end(&mut out).map_err(read_err)?;
-        fs::write(self.root().join(path), out).map_err(read_err)?;
+        let dest = self.root().join(path);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(read_err)?;
+        }
+        fs::write(dest, out).map_err(read_err)?;
         git.run(
             self.root(),
             &["--literal-pathspecs", "add", "--", path],
@@ -628,7 +636,7 @@ impl Repo {
             let unity = Path::new(path)
                 .extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|e| UNITY_YAML.contains(&e));
+                .is_some_and(|e| UNITY_YAML.iter().any(|u| u.eq_ignore_ascii_case(e)));
             let kind = if lfs.contains(path) || binary || one_side_deleted {
                 ConflictKind::Binary
             } else if unity {
@@ -649,6 +657,78 @@ impl Repo {
         });
         Ok(conflicts)
     }
+
+    pub(crate) fn read_merge_msg(&self) -> Result<String, Error> {
+        let msg = match fs::read_to_string(self.git_dir().join("MERGE_MSG")) {
+            Ok(msg) => msg,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(read_err(e)),
+        };
+        Ok(msg
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_owned())
+    }
+
+    pub(crate) fn ensure_no_conflicts(&self) -> Result<(), Error> {
+        let left = self.conflicted_paths()?;
+        if !left.is_empty() {
+            return Err(Error::Refused(format!(
+                "{} file(s) still conflicted",
+                left.len()
+            )));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn parent_or_empty_tree(&self, commit: &str) -> Result<String, Error> {
+        let repo = self.gix();
+        let oid = gix::ObjectId::from_hex(commit.trim().as_bytes())
+            .map_err(read_err)
+            .or_else(|_| {
+                repo.rev_parse_single(commit)
+                    .map_err(read_err)
+                    .map(gix::Id::detach)
+            })?;
+        let c = repo.find_commit(oid).map_err(read_err)?;
+        match c.parent_ids().next() {
+            Some(parent) => Ok(parent.detach().to_string()),
+            None => Ok(repo.empty_tree().id().to_string()),
+        }
+    }
+
+    pub(crate) fn merge_base(
+        &self,
+        git: &GitCli,
+        a: &str,
+        b: &str,
+    ) -> Result<Option<String>, Error> {
+        let a = reject_option_like(a, "revision")?;
+        let b = reject_option_like(b, "revision")?;
+        let (code, out, err) =
+            git.run_status(self.root(), &["merge-base", "--end-of-options", a, b], None)?;
+        match code {
+            0 => Ok(Some(out.trim().to_owned())),
+            1 => Ok(None),
+            _ => Err(Error::Read(format!(
+                "git merge-base failed: {}",
+                failure_message(&out, &err)
+            ))),
+        }
+    }
+}
+
+pub(crate) fn mark_resolved(conflicts: &mut [Conflict], now: &[String]) {
+    for c in conflicts {
+        c.resolved = !now.contains(&c.path);
+    }
+}
+
+pub(crate) fn short_oid(oid: &str) -> String {
+    oid.chars().take(7).collect()
 }
 
 /// Unity first, then code, then binaries (R4-A list order).

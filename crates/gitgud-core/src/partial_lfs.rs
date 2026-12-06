@@ -409,17 +409,68 @@ fn save_state(repo: &Repo, state: Option<&PartialState>) -> Result<(), Error> {
     let file = repo.git_dir().join(STATE_FILE);
     match state {
         Some(s) => {
-            if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir).map_err(read_err)?;
-            }
             let json = serde_json::to_vec_pretty(s).expect("state serializes");
-            std::fs::write(&file, json).map_err(read_err)
+            crate::atomic_file::write_atomic(&file, &json, true).map_err(read_err)
         }
         None => match std::fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(read_err(e)),
             _ => Ok(()),
         },
     }
+}
+
+fn sanitize_path_entry(raw: &str) -> Result<String, Error> {
+    let normalized = raw.trim().replace('\\', "/");
+    let stripped = normalized
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_owned();
+    if stripped.is_empty() || stripped.starts_with('-') || stripped.contains('\0') {
+        return Err(Error::Refused(format!("invalid partial-LFS path: {raw:?}")));
+    }
+    let p = Path::new(&stripped);
+    if p.is_absolute()
+        || p.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        })
+    {
+        return Err(Error::Refused(format!(
+            "partial-LFS path escapes repository: {raw:?}"
+        )));
+    }
+    Ok(stripped)
+}
+
+fn sanitize_path_list(items: &[String]) -> Result<Vec<String>, Error> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let clean = sanitize_path_entry(trimmed)?;
+        if seen.insert(clean.clone()) {
+            out.push(clean);
+        }
+    }
+    Ok(out)
+}
+
+fn sanitize_state(state: &PartialState) -> Result<PartialState, Error> {
+    Ok(PartialState {
+        build_scenes: state.build_scenes,
+        scenes: sanitize_path_list(&state.scenes)?,
+        kept: sanitize_path_list(&state.kept)?,
+        off: sanitize_path_list(&state.off)?,
+        lean: sanitize_path_list(&state.lean)?,
+        seen: state.seen.clone(),
+    })
 }
 
 /// HEAD's and the staged LFS files. `git lfs ls-files` reads every blob (2.6 s on a
@@ -498,6 +549,21 @@ fn ls_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
     Ok(parsed.files.unwrap_or_default())
 }
 
+fn unquote_yaml_scalar(raw: &str) -> String {
+    let t = raw.trim();
+    if (t.starts_with('"') && t.ends_with('"') && t.len() >= 2)
+        || (t.starts_with('\'') && t.ends_with('\'') && t.len() >= 2)
+    {
+        if let Ok(docs) = yaml_rust2::YamlLoader::load_from_str(t)
+            && let Some(yaml_rust2::Yaml::String(s)) = docs.first()
+        {
+            return s.clone();
+        }
+        return t[1..t.len() - 1].to_owned();
+    }
+    t.to_owned()
+}
+
 /// The scenes enabled in `ProjectSettings/EditorBuildSettings.asset`, as repo paths.
 fn build_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
     let Some(project) = find_unity_root(repo.root()) else {
@@ -517,7 +583,7 @@ fn build_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
         } else if let Some(p) = t.strip_prefix("path:")
             && enabled
         {
-            let p = p.trim();
+            let p = unquote_yaml_scalar(p);
             if !p.is_empty() {
                 out.push(format!("{prefix}{p}"));
             }
@@ -542,7 +608,7 @@ fn open_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
                 .trim_start_matches("- ")
                 .strip_prefix("path:")
         })
-        .map(str::trim)
+        .map(unquote_yaml_scalar)
         .filter(|p| !p.is_empty())
         .map(|p| format!("{prefix}{p}"))
         .collect()
@@ -680,8 +746,9 @@ fn pattern(path: &str) -> String {
     path.chars()
         .enumerate()
         .map(|(i, c)| match c {
-            ',' | '*' | '?' | '[' | ']' | '\\' | '!' | '#' if c != '#' || i == 0 => '?',
-            ' ' if i + 1 == n => '?',
+            ',' | '*' | '?' | '[' | ']' | '\\' | '!' | '\r' | '\t' | '\n' => '?',
+            '#' if i == 0 => '?',
+            ' ' if i == 0 || i + 1 == n => '?',
             _ => c,
         })
         .collect()
@@ -702,13 +769,19 @@ fn edited_paths(git: &GitCli, repo: &Repo) -> Result<BTreeSet<String>, Error> {
                 "--format=",
                 "--name-only",
                 "--no-renames",
+                "-m",
+                "-z",
             ],
             None,
         )?;
-        out.extend(log.lines().filter(|l| !l.is_empty()).map(str::to_owned));
+        out.extend(log.split('\0').filter(|p| !p.is_empty()).map(str::to_owned));
     }
     Ok(out)
 }
+
+const MAX_WALK_FILE_BYTES: usize = 64 * 1024 * 1024;
+const WALK_CHUNK_BYTES: usize = 64 * 1024;
+const WALK_OVERLAP_BYTES: usize = 64;
 
 /// Follows GUID references, remembering each file's so several walks share the reads.
 struct Walk<'a> {
@@ -724,17 +797,32 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// `path`'s content as the walk reads it: an LFS object from the store, `None` when
-    /// it is a pointer to an object that isn't there.
-    fn read(&self, path: &str) -> Option<Vec<u8>> {
-        let bytes = std::fs::read(self.repo.root().join(path)).ok()?;
-        match parse_lfs_pointer(&bytes) {
-            Some((oid, _)) if lfs_is_hydrated(self.repo, &oid) => {
-                std::fs::read(lfs_object_path(self.repo, &oid)).ok()
-            }
-            Some(_) => None,
-            None => Some(bytes),
+    /// Extracts referenced GUIDs from `path` using bounded streaming reads (`None` when it is
+    /// a pointer to an LFS object that is not yet hydrated).
+    fn read_guids(&self, path: &str) -> Option<Vec<String>> {
+        use std::io::Read;
+        let full = self.repo.root().join(path);
+        let mut file = std::fs::File::open(full).ok()?;
+        let mut head = [0u8; 256];
+        let n = file.read(&mut head).ok()?;
+        if n == 0 {
+            return Some(Vec::new());
         }
+        if let Some((oid, _)) = parse_lfs_pointer(&head[..n]) {
+            if !lfs_is_hydrated(self.repo, &oid) {
+                return None;
+            }
+            file = std::fs::File::open(lfs_object_path(self.repo, &oid)).ok()?;
+            let m = file.read(&mut head).ok()?;
+            if m == 0 || !readable(&head[..m]) {
+                return Some(Vec::new());
+            }
+            return Some(stream_guids(&head[..m], file));
+        }
+        if !readable(&head[..n]) {
+            return Some(Vec::new());
+        }
+        Some(stream_guids(&head[..n], file))
     }
 
     /// Reads what `path` references into [`Self::edges`], or returns the LFS sources
@@ -750,9 +838,14 @@ impl Walk<'_> {
         let mut out = Vec::new();
         let mut waiting = Vec::new();
         for source in sources {
-            match self.read(&source) {
-                Some(text) if !readable(&text) => {}
-                Some(text) => out.extend(guids(&text).into_iter().filter_map(self.resolve)),
+            match self.read_guids(&source) {
+                Some(found) => {
+                    for g in found {
+                        if let Some(target) = (self.resolve)(&g) {
+                            out.push(target);
+                        }
+                    }
+                }
                 None if self.lfs.contains_key(source.as_str()) && !self.tried.contains(&source) => {
                     waiting.push(source);
                 }
@@ -894,20 +987,27 @@ pub fn plan(
             missing.push(k.clone());
         }
     }
-    let always = walk.reach(
-        files
-            .iter()
-            .filter(|f| always_needed(&f.name, &prefix))
-            .map(|f| f.name.clone())
-            .collect(),
-    )?;
-    let kept = walk.reach(
-        files
-            .iter()
-            .filter(|f| edited.contains(&f.name) || state.kept.iter().any(|k| under(&f.name, k)))
-            .map(|f| f.name.clone())
-            .collect(),
-    )?;
+    let tracked = tracked_referencing_paths(repo)?;
+    let always_roots: Vec<String> = files
+        .iter()
+        .map(|f| f.name.as_str())
+        .chain(tracked.iter().map(String::as_str))
+        .filter(|p| always_needed(p, &prefix))
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let always = walk.reach(always_roots)?;
+    let kept_roots: Vec<String> = files
+        .iter()
+        .map(|f| f.name.as_str())
+        .chain(tracked.iter().map(String::as_str))
+        .filter(|p| edited.contains(*p) || state.kept.iter().any(|k| under(p, k)))
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let kept = walk.reach(kept_roots)?;
 
     let on: Vec<bool> = scenes.iter().map(|s| s.on).collect();
     for (i, scene) in scenes.iter_mut().enumerate() {
@@ -1037,12 +1137,67 @@ pub fn plan(
 
 /// `n` items spread over sorted `list`: first, middle, last for three.
 fn spread(mut list: Vec<String>, n: usize) -> Vec<String> {
+    if n == 0 {
+        return Vec::new();
+    }
     list.sort_unstable();
     if list.len() <= n {
         return list;
     }
+    if n == 1 {
+        return vec![list.swap_remove(0)];
+    }
     let last = list.len() - 1;
     (0..n).map(|i| list[i * last / (n - 1)].clone()).collect()
+}
+
+fn stream_guids(head: &[u8], mut file: std::fs::File) -> Vec<String> {
+    use std::io::Read;
+    let mut found = Vec::new();
+    let mut buf = head.to_vec();
+    let mut total = head.len();
+    loop {
+        for g in guids(&buf) {
+            if !found.iter().any(|existing| existing == g) {
+                found.push(g.to_owned());
+            }
+        }
+        if total >= MAX_WALK_FILE_BYTES {
+            break;
+        }
+        let overlap = buf.len().min(WALK_OVERLAP_BYTES);
+        let tail_start = buf.len() - overlap;
+        buf.copy_within(tail_start.., 0);
+        buf.truncate(overlap);
+        let old_len = buf.len();
+        let to_read = WALK_CHUNK_BYTES.min(MAX_WALK_FILE_BYTES - total);
+        buf.resize(old_len + to_read, 0);
+        match file.read(&mut buf[old_len..]) {
+            Ok(0) | Err(_) => {
+                buf.truncate(old_len);
+                break;
+            }
+            Ok(n) => {
+                buf.truncate(old_len + n);
+                total += n;
+            }
+        }
+    }
+    found
+}
+
+fn tracked_referencing_paths(repo: &Repo) -> Result<Vec<String>, Error> {
+    let gix = repo.gix();
+    let index = gix.index_or_empty().map_err(read_err)?;
+    let mut out = Vec::new();
+    for e in index.entries() {
+        let p = e.path(&index).to_string();
+        if !p.ends_with(".meta") && REFERENCING.contains(&extension(&p).as_str()) {
+            out.push(p);
+        }
+    }
+    out.dedup();
+    Ok(out)
 }
 
 fn scenes_and_prefabs(repo: &Repo) -> Result<(Vec<String>, Vec<String>), Error> {
@@ -1134,13 +1289,14 @@ pub fn apply(
     on_progress: &mut dyn FnMut(Progress),
     cancel: &Cancel,
 ) -> Result<LfsPlan, Error> {
-    let Some(state) = state else {
+    let Some(raw_state) = state else {
         set_fetchinclude(git, repo, None)?;
         save_state(repo, None)?;
         git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
         return Ok(plan(git, repo, &PartialState::build(), cancel)?.0);
     };
-    let (planned, wanted) = plan(git, repo, state, cancel)?;
+    let clean_state = sanitize_state(raw_state)?;
+    let (planned, wanted) = plan(git, repo, &clean_state, cancel)?;
     if planned.files.is_empty() {
         // Nothing in LFS: nothing to choose, and no config to leave behind.
         return Ok(planned);
@@ -1156,15 +1312,63 @@ pub fn apply(
             dehydrate.len()
         )));
     }
-    save_state(repo, Some(state))?;
+    let prev_state = load_state(repo)?;
+    let prev_include = std::fs::read_to_string(include_config_path(repo)).ok();
+    save_state(repo, Some(&clean_state))?;
     want(git, repo, &planned, &wanted)?;
-    git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
-    to_pointers(git, repo, &dehydrate)?;
-    Ok(plan(git, repo, state, cancel)?.0)
+    let pull_res = git
+        .run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)
+        .and_then(|_| to_pointers(git, repo, &dehydrate));
+    if let Err(err) = pull_res {
+        let _ = save_state(repo, prev_state.as_ref());
+        let _ = match prev_include {
+            Some(ref body) => restore_include_config(git, repo, body),
+            None => set_fetchinclude(git, repo, None),
+        };
+        return Err(err);
+    }
+    Ok(plan(git, repo, &clean_state, cancel)?.0)
 }
 
 fn unity_open(repo: &Repo) -> bool {
-    find_unity_root(repo.root()).is_some_and(|p| p.join("Temp/UnityLockfile").exists())
+    let Some(project) = find_unity_root(repo.root()) else {
+        return false;
+    };
+    let lock = project.join("Temp/UnityLockfile");
+    if !lock.exists() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&lock)
+        {
+            Ok(_) => false,
+            Err(e)
+                if e.raw_os_error() == Some(32)
+                    || e.kind() == std::io::ErrorKind::PermissionDenied =>
+            {
+                true
+            }
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(f) = std::fs::File::open(&lock)
+            && f.try_lock().is_err()
+        {
+            return true;
+        }
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        sys.processes()
+            .values()
+            .any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("unity"))
+    }
 }
 
 /// Adds the scenes, prefabs and LFS files you changed to `state` for good, so they stay
@@ -1206,9 +1410,9 @@ pub fn update(
         plan: None,
     };
     let (mut state, chosen) = match state {
-        Some(s) => (s.clone(), true),
+        Some(s) => (sanitize_state(s)?, true),
         None => match load_state(repo)? {
-            Some(s) => (s, false),
+            Some(s) => (sanitize_state(&s)?, false),
             None => return Ok(none),
         },
     };
@@ -1243,15 +1447,22 @@ pub fn update(
         });
     }
     want(git, repo, &planned, &wanted)?;
+    let mut downloaded = Share::default();
     if waiting.files > 0 {
         git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
         for f in &mut planned.files {
-            f.on_disk |= f.part != Part::Cloud;
+            if f.part != Part::Cloud && !f.on_disk {
+                let now_here = checked_out(repo, &f.path, f.bytes) || f.edited;
+                if now_here {
+                    downloaded.add(f.bytes);
+                }
+                f.on_disk = now_here;
+            }
         }
         planned.tally();
     }
     Ok(Followed {
-        downloaded: waiting,
+        downloaded,
         plan: Some(planned),
         ..none
     })
@@ -1295,36 +1506,47 @@ pub fn follow_key(git: &GitCli, repo: &Repo) -> Result<String, Error> {
 /// written to a file, never passed to `git config`.
 const INCLUDE_CONFIG: &str = "gitgud/lfs-include.config";
 
-/// Sets `lfs.fetchinclude` to `value`, or removes it for `None` (every file wanted).
-fn set_fetchinclude(git: &GitCli, repo: &Repo, value: Option<&str>) -> Result<(), Error> {
-    let root = repo.root();
-    // A value an older gitgud wrote straight into .git/config would win over the include.
-    config_unset(git, root, &["--unset-all", "lfs.fetchinclude"])?;
-    let file = repo.gix().common_dir().join(INCLUDE_CONFIG);
-    let pattern = format!("^{}$", INCLUDE_CONFIG.replace('.', "\\."));
-    let Some(value) = value else {
-        match std::fs::remove_file(&file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
-            _ => {}
-        }
-        return config_unset(git, root, &["--unset-all", "include.path", &pattern]);
-    };
-    let escaped = value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n");
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(read_err)?;
+fn is_linked_worktree(repo: &Repo) -> bool {
+    repo.git_dir() != repo.gix().common_dir()
+}
+
+fn include_config_path(repo: &Repo) -> std::path::PathBuf {
+    if is_linked_worktree(repo) {
+        repo.git_dir().join(INCLUDE_CONFIG)
+    } else {
+        repo.gix().common_dir().join(INCLUDE_CONFIG)
     }
-    std::fs::write(&file, format!("[lfs]\n\tfetchinclude = \"{escaped}\"\n")).map_err(read_err)?;
+}
+
+fn include_config_spec(repo: &Repo, file: &Path) -> (String, &'static str, bool) {
+    if is_linked_worktree(repo) {
+        (
+            file.to_string_lossy().replace('\\', "/"),
+            "--worktree",
+            true,
+        )
+    } else {
+        (INCLUDE_CONFIG.to_owned(), "--local", false)
+    }
+}
+
+fn restore_include_config(git: &GitCli, repo: &Repo, body: &str) -> Result<(), Error> {
+    let root = repo.root();
+    let file = include_config_path(repo);
+    let (spec, scope, worktree) = include_config_spec(repo, &file);
+    let pattern = format!("^{}$", escape_regex(&spec));
+    if worktree {
+        enable_worktree_config(git, root)?;
+    }
+    crate::atomic_file::write_atomic(&file, body.as_bytes(), true).map_err(read_err)?;
     git.run(
         root,
         &[
             "config",
-            "--local",
+            scope,
             "--replace-all",
             "include.path",
-            INCLUDE_CONFIG,
+            &spec,
             &pattern,
         ],
         None,
@@ -1332,9 +1554,89 @@ fn set_fetchinclude(git: &GitCli, repo: &Repo, value: Option<&str>) -> Result<()
     .map(drop)
 }
 
-/// `git config --local <args>` that removes entries; none being there is fine (exit 5).
-fn config_unset(git: &GitCli, root: &Path, args: &[&str]) -> Result<(), Error> {
-    let mut all = vec!["config", "--local"];
+fn enable_worktree_config(git: &GitCli, root: &Path) -> Result<(), Error> {
+    let (status, stdout, _) = git.run_status(
+        root,
+        &["config", "--local", "--get", "core.repositoryformatversion"],
+        None,
+    )?;
+    if status != 0 || stdout.trim() == "0" {
+        git.run(
+            root,
+            &["config", "--local", "core.repositoryformatversion", "1"],
+            None,
+        )?;
+    }
+    git.run(
+        root,
+        &["config", "--local", "extensions.worktreeConfig", "true"],
+        None,
+    )?;
+    Ok(())
+}
+
+fn escape_regex(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        if matches!(
+            c,
+            '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Sets `lfs.fetchinclude` to `value`, or removes it for `None` (every file wanted).
+fn set_fetchinclude(git: &GitCli, repo: &Repo, value: Option<&str>) -> Result<(), Error> {
+    let root = repo.root();
+    let file = include_config_path(repo);
+    let (spec, scope, worktree) = include_config_spec(repo, &file);
+    if worktree {
+        enable_worktree_config(git, root)?;
+    }
+    // A value an older gitgud wrote straight into .git/config would win over the include.
+    config_unset(git, root, scope, &["--unset-all", "lfs.fetchinclude"])?;
+    let pattern = format!("^{}$", escape_regex(&spec));
+    let Some(value) = value else {
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
+            _ => {}
+        }
+        return config_unset(git, root, scope, &["--unset-all", "include.path", &pattern]);
+    };
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\t', "\\t")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n");
+    crate::atomic_file::write_atomic(
+        &file,
+        format!("[lfs]\n\tfetchinclude = \"{escaped}\"\n").as_bytes(),
+        true,
+    )
+    .map_err(read_err)?;
+    git.run(
+        root,
+        &[
+            "config",
+            scope,
+            "--replace-all",
+            "include.path",
+            &spec,
+            &pattern,
+        ],
+        None,
+    )
+    .map(drop)
+}
+
+/// `git config <scope> <args>` that removes entries; none being there is fine (exit 5).
+fn config_unset(git: &GitCli, root: &Path, scope: &str, args: &[&str]) -> Result<(), Error> {
+    let mut all = vec!["config", scope];
     all.extend_from_slice(args);
     match git.run_status(root, &all, None)? {
         (0 | 5, ..) => Ok(()),
@@ -1488,7 +1790,9 @@ mod tests {
     #[test]
     fn pictures_spread_over_the_pack() {
         let list: Vec<String> = ["e", "a", "c", "b", "d"].map(String::from).to_vec();
-        assert_eq!(spread(list, 3), ["a", "c", "e"]);
+        assert_eq!(spread(list.clone(), 3), ["a", "c", "e"]);
+        assert_eq!(spread(list.clone(), 1), ["a"]);
+        assert!(spread(list, 0).is_empty());
         assert_eq!(spread(vec!["b".into(), "a".into()], 3), ["a", "b"]);
     }
 

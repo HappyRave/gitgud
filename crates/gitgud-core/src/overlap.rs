@@ -75,16 +75,24 @@ pub fn overlap(git: &GitCli, repo: &Repo) -> Result<Option<Overlap>, Error> {
     let mut seen = BTreeSet::new();
     let mut files = Vec::new();
     for (target, trunk) in &targets {
-        let Some(base) = merge_base(git, repo, target)? else {
+        let Some(base) = repo.merge_base(git, "HEAD", target)? else {
             continue;
         };
         let theirs = their_changes(git, repo, &base, target, *trunk)?;
         if theirs.is_empty() {
             continue;
         }
-        let mut mine: BTreeSet<String> = lines(&git.run(
+        let mut mine: BTreeSet<String> = nul_paths(&git.run(
             repo.root(),
-            &["diff", "--no-renames", "--name-only", "-z", &base, "HEAD"],
+            &[
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                &base,
+                "HEAD",
+                "--",
+            ],
             None,
         )?);
         mine.extend(dirty.iter().cloned());
@@ -187,6 +195,30 @@ pub fn set_main_check(git: &GitCli, repo: &Repo, on: bool) -> Result<(), Error> 
     Ok(())
 }
 
+fn primary_remote(repo: &Repo, upstream: Option<&str>) -> Option<String> {
+    let gix = repo.gix();
+    let remote_names: Vec<String> = gix.remote_names().iter().map(|n| n.to_string()).collect();
+    if let Some(up) = upstream
+        && let Some(matched) = remote_names
+            .iter()
+            .filter(|n| up.starts_with(n.as_str()) && up[n.len()..].starts_with('/'))
+            .max_by_key(|n| n.len())
+    {
+        return Some(matched.clone());
+    }
+    if let Ok(Some(head)) = gix.head_ref()
+        && let Some(Ok(r)) = head.remote(gix::remote::Direction::Fetch)
+        && let Some(name) = r.name()
+    {
+        return Some(name.as_bstr().to_string());
+    }
+    if remote_names.iter().any(|r| r == "origin") {
+        Some("origin".to_owned())
+    } else {
+        remote_names.into_iter().next()
+    }
+}
+
 /// The upstream, then the main branch (flagged `true`) when it's another branch and the
 /// repo hasn't turned that check off.
 fn targets(git: &GitCli, repo: &Repo) -> Result<Vec<(String, bool)>, Error> {
@@ -197,34 +229,43 @@ fn targets(git: &GitCli, repo: &Repo) -> Result<Vec<(String, bool)>, Error> {
             .filter(|s| !s.is_empty())
     };
     let mut out = Vec::new();
-    if let Some(up) = run(&[
+    let upstream = run(&[
         "rev-parse",
         "--abbrev-ref",
         "--symbolic-full-name",
         "@{upstream}",
-    ]) {
+    ]);
+    if let Some(up) = upstream.clone() {
         out.push((up, false));
     }
     if !main_check(git, repo)? {
         return Ok(out);
     }
-    let trunk = run(&["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]).or_else(|| {
-        ["origin/main", "origin/master"]
-            .into_iter()
-            .find(|b| run(&["rev-parse", "--verify", "-q", b]).is_some())
-            .map(str::to_owned)
-    });
+    let Some(remote) = primary_remote(repo, upstream.as_deref()) else {
+        return Ok(out);
+    };
+    let remote_head_ref = format!("refs/remotes/{remote}/HEAD");
+    let head_prefix = format!("refs/remotes/{remote}/");
+    let remote_main = format!("{remote}/main");
+    let remote_master = format!("{remote}/master");
+    let trunk = run(&["symbolic-ref", "-q", "--short", &remote_head_ref])
+        .or_else(|| {
+            run(&["symbolic-ref", "-q", &remote_head_ref]).and_then(|full| {
+                full.strip_prefix(&head_prefix)
+                    .map(|short| format!("{remote}/{short}"))
+            })
+        })
+        .or_else(|| {
+            [remote_main, remote_master]
+                .into_iter()
+                .find(|b| run(&["rev-parse", "--verify", "-q", b]).is_some())
+        });
     if let Some(trunk) = trunk
         && !out.iter().any(|(t, _)| *t == trunk)
     {
         out.push((trunk, true));
     }
     Ok(out)
-}
-
-fn merge_base(git: &GitCli, repo: &Repo, target: &str) -> Result<Option<String>, Error> {
-    let (code, out, _) = git.run_status(repo.root(), &["merge-base", "HEAD", target], None)?;
-    Ok((code == 0).then(|| out.trim().to_owned()))
 }
 
 /// Paths changed on `target` since `base`, with who and when.
@@ -238,6 +279,8 @@ fn their_changes(
     let range = format!("{base}..{target}");
     let mut args = vec![
         "log",
+        "-m",
+        "--first-parent",
         "--no-renames",
         "--name-only",
         "-z",
@@ -257,16 +300,17 @@ fn their_changes(
                 "unexpected git log output: {record:?}"
             )));
         };
-        // With -z the format line ends in NUL and the names follow, NUL-separated.
-        let mut fields = rest
-            .split(['\0', '\n'])
-            .map(str::trim)
-            .filter(|p| !p.is_empty());
-        let time = fields.next().unwrap_or_default();
-        let time: i64 = time
+        let (time_raw, raw_paths) = rest.split_once('\0').unwrap_or((rest, ""));
+        let time: i64 = time_raw
+            .trim()
             .parse()
-            .map_err(|_| Error::Read(format!("unexpected commit time {time:?}")))?;
-        for path in fields {
+            .map_err(|_| Error::Read(format!("unexpected commit time {time_raw:?}")))?;
+        let paths_part = raw_paths
+            .strip_prefix('\r')
+            .unwrap_or(raw_paths)
+            .strip_prefix('\n')
+            .unwrap_or(raw_paths);
+        for path in paths_part.split('\0').filter(|p| !p.is_empty()) {
             let t = map.entry(path.to_owned()).or_insert_with(|| Theirs {
                 commits: 0,
                 authors: Vec::new(),
@@ -350,9 +394,8 @@ fn asset_of(path: &str) -> &str {
     path.strip_suffix(".meta").unwrap_or(path)
 }
 
-fn lines(out: &str) -> BTreeSet<String> {
-    out.split(['\0', '\n'])
-        .map(str::trim)
+fn nul_paths(out: &str) -> BTreeSet<String> {
+    out.split('\0')
         .filter(|p| !p.is_empty())
         .map(str::to_owned)
         .collect()
@@ -377,11 +420,11 @@ mod tests {
     }
 
     #[test]
-    fn lines_split_nul_and_newline_output() {
-        let got = lines("a.cs\0b dir/c.unity\0\n");
+    fn lines_split_nul_output_preserving_whitespace() {
+        let got = nul_paths("a.cs\0b dir/c.unity\0 leadingspace.txt \0");
         assert_eq!(
             got.into_iter().collect::<Vec<_>>(),
-            ["a.cs", "b dir/c.unity"]
+            [" leadingspace.txt ", "a.cs", "b dir/c.unity"]
         );
     }
 }

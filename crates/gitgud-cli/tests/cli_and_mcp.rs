@@ -353,3 +353,144 @@ fn cli_proposal_wait_and_agent_stop_hook() {
     assert_eq!(waited["timedOut"], false);
     assert_eq!(waited["proposal"]["status"], "withdrawn");
 }
+
+#[test]
+fn cli_flags_preserve_flag_values_and_mcp_enforces_security_and_cancel() {
+    let repo = TestRepo::init();
+    std::fs::create_dir_all(repo.path().join("sub")).unwrap();
+    repo.write("a.txt", "before\n").commit_all("initial");
+    repo.write("a.txt", "after\n");
+
+    // Global `--repo` and `--json` must not steal values passed to `-m` or `--why`.
+    let prop_out = Command::new(bin())
+        .args([
+            "--repo",
+            repo.path().to_str().unwrap(),
+            "propose",
+            "-m",
+            "--json",
+            "--why",
+            "--repo",
+            "--path",
+            "a.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        prop_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&prop_out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&prop_out.stdout);
+    assert!(
+        stdout.starts_with("Created proposal "),
+        "expected plain text output: {stdout}"
+    );
+
+    // `agent setup --write` invoked inside a subdirectory must write at git root.
+    let setup_out = Command::new(bin())
+        .args(["agent", "setup", "--target", "generic", "--write"])
+        .current_dir(repo.path().join("sub"))
+        .output()
+        .unwrap();
+    assert!(
+        setup_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&setup_out.stderr)
+    );
+    assert!(repo.path().join("GITGUD_AGENT.md").is_file());
+    assert!(!repo.path().join("sub/GITGUD_AGENT.md").exists());
+
+    // Unknown `log` flag is refused.
+    let bad_log = Command::new(bin())
+        .args(["--repo", repo.path().to_str().unwrap(), "log", "--bogus"])
+        .output()
+        .unwrap();
+    assert!(!bad_log.status.success());
+
+    // MCP protocol hardening, diff traversal block, show HEAD resolution, cancel/EOF exit.
+    let mut child = Command::new(bin())
+        .args(["--repo", repo.path().to_str().unwrap(), "mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut send_raw = |raw: &[u8]| {
+        stdin.write_all(raw).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    };
+    let mut read = || -> Value {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+
+    // Missing jsonrpc must be rejected with -32600.
+    send_raw(br#"{"id":1,"method":"ping"}"#);
+    assert_eq!(read()["error"]["code"], -32600);
+
+    // `"id": null` is a request and receives a response.
+    send_raw(br#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#);
+    let null_resp = read();
+    assert!(null_resp["result"].is_object() && null_resp["id"].is_null());
+
+    // Invalid UTF-8 gets -32700 parse error without killing the server.
+    send_raw(b"\xff\xfe");
+    assert_eq!(read()["error"]["code"], -32700);
+
+    // diff blocks traversal and .git paths.
+    send_raw(
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "diff", "arguments": { "path": "../secret" } }
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    assert_eq!(read()["result"]["isError"], true);
+
+    // show resolves HEAD.
+    send_raw(
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": { "name": "show", "arguments": { "commit": "HEAD" } }
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let show_resp = read();
+    assert_eq!(
+        show_resp["result"]["structuredContent"]["subject"],
+        "initial"
+    );
+
+    // Dropping stdin while a long `proposal_wait` is running exits promptly (doesn't hang 3600s).
+    let list_out =
+        gitgud_core::proposals::list_proposals(&gitgud_core::repo::open(repo.path()).unwrap())
+            .unwrap();
+    let pid = &list_out[0].id;
+    send_raw(
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": { "name": "proposal_wait", "arguments": { "id": pid, "timeoutSecs": 3600 } }
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    drop(stdin);
+    let started = std::time::Instant::now();
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+}

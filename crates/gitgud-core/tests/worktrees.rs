@@ -55,6 +55,29 @@ fn lists_linked_worktree_proposes_from_it_and_approves_onto_main() {
 }
 
 #[test]
+fn propose_from_worktree_refuses_unrelated_repo_without_writing_into_it() {
+    let main = TestRepo::init();
+    main.write("a.txt", "a\n").commit_all("init");
+    let unrelated = TestRepo::init();
+    unrelated.write("b.txt", "b\n").commit_all("init");
+    unrelated.write("b.txt", "dirty\n");
+
+    let session = Session::default();
+    let opened = session.open(main.path()).unwrap();
+    let err = session
+        .propose_from_worktree(opened.id, unrelated.path(), "cross repo", None, None)
+        .unwrap_err();
+    assert!(
+        matches!(err, gitgud_core::repo::Error::Refused(_)),
+        "{err:?}"
+    );
+    assert!(
+        !unrelated.path().join(".git/gitgud/proposals").exists(),
+        "unrelated repo must not be mutated on refusal"
+    );
+}
+
+#[test]
 fn tracks_stale_origin_commits_refreshes_index_and_records_timings() {
     let remote = TestRepo::init();
     remote.write("f.txt", "base\n").commit_all("base");

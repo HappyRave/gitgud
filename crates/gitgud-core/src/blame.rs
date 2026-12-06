@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
+use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
 
@@ -49,6 +50,7 @@ impl Repo {
         let out = git.run(
             self.root(),
             &[
+                "--literal-pathspecs",
                 "log",
                 "--follow",
                 "--name-status",
@@ -74,13 +76,19 @@ impl Repo {
         path: &str,
         rev: Option<&str>,
     ) -> Result<Vec<BlameLine>, Error> {
-        let mut args = vec!["blame", "--porcelain"];
+        let mut args = vec!["--literal-pathspecs", "blame", "--porcelain"];
         if let Some(r) = rev.map(str::trim).filter(|r| !r.is_empty()) {
-            args.push(r);
+            args.push(reject_option_like(r, "revision")?);
         }
         args.extend(["--", path]);
-        let (code, stdout, stderr) = git.run_status(self.root(), &args, None)?;
-        if code != 0 {
+        let mut cmd = git.command(self.root(), &args);
+        cmd.env("LC_ALL", "C");
+        let output = cmd
+            .output()
+            .map_err(|e| crate::cli::command_error(&args, e.to_string()))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !output.status.success() {
             let msg = crate::cli::failure_message(&stdout, &stderr);
             if msg.contains("no such path") && rev.is_none() {
                 return Ok(Vec::new());

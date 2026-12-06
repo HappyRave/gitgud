@@ -118,3 +118,41 @@ fn conflicted_cherry_pick_resolves_continues_and_undoes() {
     assert!(session.sequencer_state(id).unwrap().is_none());
     assert_eq!(read(&repo, "a.txt"), "1\nmain\n3\n");
 }
+
+#[test]
+fn multi_commit_external_cherry_pick_updates_state_on_second_conflict() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "1\n")
+        .write("b.txt", "1\n")
+        .commit_all("base");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("a.txt", "other-a\n").commit_all("c1");
+    let c1 = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.write("b.txt", "other-b\n").commit_all("c2");
+    let c2 = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("a.txt", "main-a\n")
+        .write("b.txt", "main-b\n")
+        .commit_all("main");
+
+    let _ = std::process::Command::new("git")
+        .args(["cherry-pick", &c1, &c2])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let st1 = session.sequencer_state(id).unwrap().unwrap();
+    assert_eq!(st1.subject, "c1");
+    session
+        .resolve_with(id, "a.txt", "resolved-a\n", "keep")
+        .unwrap();
+    session.sequencer_step(id, SequencerStep::Continue).unwrap();
+
+    let st2 = session.sequencer_state(id).unwrap().unwrap();
+    assert_eq!(st2.subject, "c2");
+    assert_eq!(st2.conflicts[0].path, "b.txt");
+    session.sequencer_step(id, SequencerStep::Abort).unwrap();
+}

@@ -105,7 +105,26 @@ pub fn inside(root: &Path, path: Option<&str>) -> Result<PathBuf, Error> {
             "{path} isn't inside the repository"
         )));
     }
-    Ok(root.join(rel))
+    let joined = root.join(rel);
+    if let Ok(canon_root) = std::fs::canonicalize(root) {
+        let mut probe = joined.as_path();
+        while !probe.exists() {
+            let Some(parent) = probe.parent() else {
+                break;
+            };
+            probe = parent;
+        }
+        if probe.exists() {
+            let canon_probe =
+                std::fs::canonicalize(probe).map_err(|e| Error::Refused(format!("{path}: {e}")))?;
+            if !canon_probe.starts_with(&canon_root) {
+                return Err(Error::Refused(format!(
+                    "{path} isn't inside the repository"
+                )));
+            }
+        }
+    }
+    Ok(joined)
 }
 
 /// The nearest folder that exists at or above `target` (a deleted file shows its folder).
@@ -125,7 +144,7 @@ fn existing_dir(root: &Path, target: &Path) -> PathBuf {
 #[must_use]
 pub fn reveal(root: &Path, target: &Path) -> Launch {
     let args = if target.is_file() {
-        vec![format!("/select,{}", windows_path(target))]
+        vec!["/select,".to_owned(), windows_path(target)]
     } else {
         vec![windows_path(&existing_dir(root, target))]
     };
@@ -237,13 +256,27 @@ pub fn editor(
             }
         }
         Editor::Custom { program } => {
-            let program = program.trim().trim_matches('"');
-            if program.is_empty() {
+            let trimmed = program.trim();
+            if trimmed.is_empty() {
                 return Err(Error::Refused(
                     "set the editor's program in Settings › Tools".into(),
                 ));
             }
-            launch(program.into(), vec![file.unwrap_or(folder)])
+            let unquoted = trimmed.trim_matches('"');
+            let (exe, mut args) = if Path::new(unquoted).is_file() {
+                (PathBuf::from(unquoted), Vec::new())
+            } else {
+                let mut tokens = split_command_line(trimmed);
+                if tokens.is_empty() {
+                    return Err(Error::Refused(
+                        "set the editor's program in Settings › Tools".into(),
+                    ));
+                }
+                let exe = PathBuf::from(tokens.remove(0));
+                (exe, tokens)
+            };
+            args.push(file.unwrap_or(folder));
+            launch(exe, args)
         }
     })
 }
@@ -293,9 +326,26 @@ fn spawn_os_open(arg: &std::ffi::OsStr, kind: &str, url_handler: bool) -> Result
         c.arg(arg);
         c
     };
-    cmd.spawn()
-        .map(drop)
-        .map_err(|e| Error::Refused(format!("cannot open {kind}: {e}")))
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let child = cmd
+        .spawn()
+        .map_err(|e| Error::Refused(format!("cannot open {kind}: {e}")))?;
+    detach_reap(child);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn detach_reap(mut child: std::process::Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
+#[cfg(not(unix))]
+fn detach_reap(child: std::process::Child) {
+    drop(child);
 }
 
 /// Opens an http/https URL in the system browser.
@@ -312,7 +362,11 @@ pub fn open_external_url(url: &str) -> Result<(), Error> {
 /// # Errors
 /// [`Error::Refused`] when the file cannot be opened.
 pub fn open_in_default_app(file: &Path) -> Result<(), Error> {
-    spawn_os_open(file.as_os_str(), &file.display().to_string(), false)
+    #[cfg(windows)]
+    let arg = std::ffi::OsString::from(windows_path(file));
+    #[cfg(not(windows))]
+    let arg = file.as_os_str().to_os_string();
+    spawn_os_open(&arg, &file.display().to_string(), false)
 }
 
 /// Validates a repository root path sent from the UI as an existing directory on disk.
@@ -377,7 +431,11 @@ pub fn open_editor_in_repo(
 /// [`Error::Refused`] with the OS error when it can't start.
 pub fn spawn(launch: &Launch) -> Result<(), Error> {
     let mut cmd = Command::new(&launch.program);
-    cmd.args(&launch.args).current_dir(&launch.cwd);
+    cmd.args(&launch.args)
+        .current_dir(&launch.cwd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -386,13 +444,46 @@ pub fn spawn(launch: &Launch) -> Result<(), Error> {
             cmd.creation_flags(CREATE_NEW_CONSOLE);
         }
     }
-    cmd.spawn()
-        .map(drop)
-        .map_err(|e| Error::Refused(format!("couldn't start {}: {e}", launch.program.display())))
+    let child = cmd
+        .spawn()
+        .map_err(|e| Error::Refused(format!("couldn't start {}: {e}", launch.program.display())))?;
+    detach_reap(child);
+    Ok(())
 }
 
 fn windows_path(p: &Path) -> String {
-    p.to_string_lossy().replace('/', "\\")
+    let s = p.to_string_lossy();
+    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!("\\\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        s.into_owned()
+    };
+    stripped.replace('/', "\\")
+}
+
+fn split_command_line(raw: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for ch in raw.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => cur.push(ch),
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            None => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -452,6 +543,20 @@ fn find_rider() -> Option<PathBuf> {
                 let exe = e.path().join("bin").join("rider64.exe");
                 if exe.is_file() {
                     found.push(exe);
+                }
+                if let Ok(channels) = std::fs::read_dir(e.path()) {
+                    for ch in channels.flatten() {
+                        if ch.file_name().to_string_lossy().starts_with("ch-")
+                            && let Ok(versions) = std::fs::read_dir(ch.path())
+                        {
+                            for v in versions.flatten() {
+                                let toolbox_exe = v.path().join("bin").join("rider64.exe");
+                                if toolbox_exe.is_file() {
+                                    found.push(toolbox_exe);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -535,7 +640,7 @@ mod tests {
         let file = root.join("Assets/Scenes/Lobby.unity");
         assert_eq!(
             reveal(root, &file).args,
-            [format!("/select,{}", windows_path(&file))]
+            ["/select,".to_owned(), windows_path(&file)]
         );
         let gone = root.join("Assets/Scenes/Gone/Old.unity");
         assert_eq!(

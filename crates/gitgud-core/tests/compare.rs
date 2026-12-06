@@ -256,3 +256,41 @@ fn compares_a_real_repo() {
         );
     }
 }
+
+#[test]
+fn worktree_compare_handles_identical_untracked_and_conflicted_files() {
+    let repo = TestRepo::init();
+    repo.write("same.txt", "identical\n")
+        .write("conf.txt", "1\n2\n3\n")
+        .commit_all("base");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("conf.txt", "1\nother\n3\n").commit_all("other");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("conf.txt", "1\nmain\n3\n").commit_all("main");
+    repo.git(&["rm", "-q", "same.txt"]);
+    repo.commit_all("drop same");
+
+    // Untracked same.txt identical to HEAD~2 ("base") should not appear when comparing against base.
+    repo.write("same.txt", "identical\n");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let base_cmp = session
+        .compare(id, &rev("HEAD~1"), &Point::Worktree, Mode::Snapshot)
+        .unwrap();
+    assert!(!base_cmp.files.iter().any(|f| f.path == "same.txt"));
+
+    let _ = std::process::Command::new("git")
+        .args(["merge", "other"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let conflict_cmp = session
+        .compare(id, &rev("HEAD"), &Point::Worktree, Mode::Snapshot)
+        .unwrap();
+    assert!(
+        conflict_cmp
+            .files
+            .iter()
+            .any(|f| f.path == "conf.txt" && f.change == Change::Modified)
+    );
+}

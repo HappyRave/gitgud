@@ -123,14 +123,18 @@ fn step(lanes: &mut Lanes, row: usize, parents: &[u32], stroke: Stroke) -> RowLa
     }
 
     for (i, &parent) in parents.iter().enumerate() {
-        let lane = if i == 0 {
-            node
+        let (lane, lane_stroke) = if i == 0 {
+            (node, stroke)
         } else if let Some(lane) = lanes.iter().position(|l| waits_for(l, parent)) {
-            lane
+            let merged = match lanes[lane] {
+                Some((_, existing)) => merge_stroke(existing, stroke),
+                None => stroke,
+            };
+            (lane, merged)
         } else {
-            free_lane(lanes)
+            (free_lane(lanes), stroke)
         };
-        lanes[lane] = Some((parent, stroke));
+        lanes[lane] = Some((parent, lane_stroke));
         segments.push(seg(node, lane, Part::Bottom, stroke));
     }
 
@@ -141,6 +145,14 @@ fn step(lanes: &mut Lanes, row: usize, parents: &[u32], stroke: Stroke) -> RowLa
         node: lane_u16(node),
         segments,
         overflow: false,
+    }
+}
+
+fn merge_stroke(a: Stroke, b: Stroke) -> Stroke {
+    match (a, b) {
+        (Stroke::Solid, _) | (_, Stroke::Solid) => Stroke::Solid,
+        (Stroke::Dashed, _) | (_, Stroke::Dashed) => Stroke::Dashed,
+        (Stroke::Faded, Stroke::Faded) => Stroke::Faded,
     }
 }
 
@@ -194,6 +206,22 @@ mod tests {
     }
     fn through(lane: u16) -> Segment {
         seg(lane.into(), lane.into(), Part::Through, Stroke::Solid)
+    }
+
+    #[test]
+    fn faded_second_parent_joining_solid_lane_preserves_solid_stroke() {
+        // 0 child(2) solid / 1 merge(3, 2) faded / 2 a(3) solid / 3 root
+        let mut topology = t(&[&[2], &[3, 2], &[3], &[]]);
+        topology.set_stroke(1, Stroke::Faded);
+        let rows = all(&topology);
+        assert!(
+            rows[2]
+                .segments
+                .iter()
+                .any(|s| s.part == Part::Top && s.from == 0 && s.stroke == Stroke::Solid),
+            "{:?}",
+            rows[2].segments
+        );
     }
 
     #[test]

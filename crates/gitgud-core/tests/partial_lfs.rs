@@ -578,11 +578,19 @@ fn freeing_with_unity_open_is_refused() {
     let (_origin, _bare, clone, session, id) = partial_clone();
     session.lfs_partial_apply(id, None, |_| {}).unwrap();
     clone.write("Temp/UnityLockfile", "");
+    let lock = std::fs::File::open(clone.path().join("Temp/UnityLockfile")).unwrap();
     assert!(matches!(
         session.lfs_partial_apply(id, Some(PartialState::build()), |_| {}),
         Err(Error::Refused(_))
     ));
     assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
+    // A stale lockfile after a crash (handle closed) no longer blocks freeing.
+    drop(lock);
+    let freed = session
+        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .unwrap();
+    assert!(!freed.unity_open);
+    assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
 }
 
 #[test]
@@ -690,4 +698,55 @@ fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
     assert_eq!(plan.missing, ["Assets/Gone.unity"]);
     assert_eq!(plan.parts.cloud.files, 1);
+}
+
+#[test]
+fn non_lfs_resources_prefab_pulls_referenced_lfs_asset_as_always() {
+    let origin = TestRepo::init();
+    origin.git(&["lfs", "install", "--local"]);
+    origin
+        .write(".gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n")
+        .write("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 2022.3.0f1\n")
+        .write(
+            "ProjectSettings/EditorBuildSettings.asset",
+            "EditorBuildSettings:\n  m_Scenes:\n  - enabled: 1\n    path: \"Assets/Scenes/Main.unity\"\n",
+        )
+        .write("Assets/Scenes/Main.unity", &refs(&[]))
+        .write("Assets/Resources/Hud.prefab", &refs(&[2]))
+        .write("Assets/Pack/Icon.png", "icon pixels");
+    meta(&origin, "Assets/Scenes/Main.unity", 1);
+    meta(&origin, "Assets/Pack/Icon.png", 2);
+    meta(&origin, "Assets/Resources/Hud.prefab", 3);
+    origin.commit_all("proj");
+
+    let bare_dir = tempfile::tempdir().unwrap();
+    let bare = bare_dir.path().join("origin.git");
+    std::process::Command::new("git")
+        .args(["init", "-q", "--bare"])
+        .arg(&bare)
+        .status()
+        .unwrap();
+    origin.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    origin.git(&["push", "-q", "origin", "main"]);
+
+    let clone = TestRepo::init();
+    clone.git(&["lfs", "install", "--local"]);
+    clone.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    clone.git(&["fetch", "-q", "origin"]);
+    clone.git(&[
+        "-c",
+        "filter.lfs.process=git-lfs filter-process --skip",
+        "-c",
+        "filter.lfs.smudge=git-lfs smudge --skip -- %f",
+        "checkout",
+        "-q",
+        "-B",
+        "main",
+        "origin/main",
+    ]);
+    let session = Session::default();
+    let id = session.open(clone.path()).unwrap().id;
+    let plan = session.lfs_partial_plan(id, None).unwrap();
+    assert_eq!(plan.build_scenes, ["Assets/Scenes/Main.unity"]);
+    assert_eq!(part(&plan, "Assets/Pack/Icon.png"), Part::Always);
 }

@@ -429,6 +429,10 @@ impl Scratch {
         Ok(Self(dir))
     }
 
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
     /// Writes `name` in the folder and returns its path as a `&str` argument.
     pub(crate) fn write(&self, name: &str, data: &[u8]) -> Result<String, Error> {
         let path = self.0.join(name);

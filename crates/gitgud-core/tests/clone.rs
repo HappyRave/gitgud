@@ -169,3 +169,20 @@ fn clone_of_an_empty_repo_succeeds() {
     .unwrap();
     assert!(dest.join(".git").exists());
 }
+
+#[test]
+fn clone_rejects_option_like_url() {
+    let dest_root = tempfile::tempdir().unwrap();
+    let dest = dest_root.path().join("bad");
+    let err = clone_repo(
+        &cli(),
+        "--upload-pack=evil",
+        &dest,
+        false,
+        false,
+        &Cancel::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(err, Error::Refused(_)), "{err:?}");
+}

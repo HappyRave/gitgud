@@ -467,3 +467,123 @@ fn finalized_proposals_stay_final_and_ids_must_be_ours() {
         );
     }
 }
+
+#[test]
+fn approve_rejects_invalid_selected_paths_and_preserves_unstaged_hunks() {
+    let repo = TestRepo::init();
+    let base: String = (1..=12).map(|i| format!("line {i}\n")).collect();
+    repo.write("work.txt", &base).commit_all("base");
+    repo.write("outside.txt", "keep me\n");
+
+    let two_hunks = base
+        .replace("line 2\n", "line 2 agent\n")
+        .replace("line 11\n", "line 11 human\n");
+    repo.write("work.txt", &two_hunks);
+
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let st = agent_status(&opened, &git).unwrap();
+    let work = st.files.iter().find(|f| f.path == "work.txt").unwrap();
+    assert_eq!(work.hunks.len(), 2);
+
+    let prop = create_proposal(
+        &opened,
+        &git,
+        &CreateProposalInput {
+            message: "feat: top hunk only".into(),
+            why: None,
+            agent: Some("claude".into()),
+            paths: vec![],
+            hunk_ids: vec![work.hunks[0].id.clone()],
+        },
+    )
+    .unwrap();
+
+    // Unproposed and traversal selected_paths must be rejected without touching files.
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    assert!(
+        session
+            .proposal_approve(sid, &prop.id, None, &["outside.txt".into()])
+            .is_err()
+    );
+    assert!(
+        session
+            .proposal_approve(sid, &prop.id, None, &["../outside.txt".into()])
+            .is_err()
+    );
+    assert!(repo.path().join("outside.txt").exists());
+
+    // Approving top hunk preserves unstaged bottom hunk on work.txt.
+    session.proposal_approve(sid, &prop.id, None, &[]).unwrap();
+    let disk = std::fs::read_to_string(repo.path().join("work.txt")).unwrap();
+    assert!(disk.contains("line 2 agent\n"));
+    assert!(disk.contains("line 11 human\n"), "{disk}");
+    assert_eq!(
+        repo.git(&["show", "HEAD:work.txt"]),
+        base.replace("line 2\n", "line 2 agent\n")
+    );
+}
+
+#[test]
+fn untracked_hunks_and_partially_staged_hunks_stay_distinct_and_isolated() {
+    let repo = TestRepo::init();
+    let base: String = (1..=12).map(|i| format!("line {i}\n")).collect();
+    repo.write("mix.txt", &base).commit_all("base");
+
+    // Stage top change, leave identical/unrelated bottom change unstaged, plus an untracked file.
+    let staged_v = base.replace("line 2\n", "line 2 change\n");
+    repo.write("mix.txt", &staged_v).git(&["add", "mix.txt"]);
+    let full_v = staged_v.replace("line 11\n", "line 11 change\n");
+    repo.write("mix.txt", &full_v);
+    repo.write("new_file.txt", "alpha\nbeta\n");
+
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let st = agent_status(&opened, &git).unwrap();
+
+    let untracked = st.files.iter().find(|f| f.path == "new_file.txt").unwrap();
+    assert_eq!(untracked.hunks.len(), 1, "untracked files expose hunks");
+
+    let mix = st.files.iter().find(|f| f.path == "mix.txt").unwrap();
+    assert_eq!(mix.hunks.len(), 2);
+    assert_ne!(
+        mix.hunks[0].id, mix.hunks[1].id,
+        "staged and unstaged hunks must have distinct IDs"
+    );
+
+    let unstaged_id = mix
+        .hunks
+        .iter()
+        .find(|h| h.side == gitgud_core::worktree::Side::Unstaged)
+        .unwrap()
+        .id
+        .clone();
+
+    let prop = create_proposal(
+        &opened,
+        &git,
+        &CreateProposalInput {
+            message: "feat: unstaged + untracked hunks only".into(),
+            why: None,
+            agent: Some("claude".into()),
+            paths: vec![],
+            hunk_ids: vec![unstaged_id, untracked.hunks[0].id.clone()],
+        },
+    )
+    .unwrap();
+
+    let committed_mix = repo.git(&["show", &format!("{}:mix.txt", prop.commit_id)]);
+    assert!(
+        !committed_mix.contains("line 2 change"),
+        "unselected staged hunk must stay out: {committed_mix}"
+    );
+    assert!(
+        committed_mix.contains("line 11 change"),
+        "selected unstaged hunk must be included: {committed_mix}"
+    );
+    assert_eq!(
+        repo.git(&["show", &format!("{}:new_file.txt", prop.commit_id)]),
+        "alpha\nbeta\n"
+    );
+}

@@ -3,8 +3,10 @@ use std::fs;
 
 use serde::{Deserialize, Serialize};
 
+use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::graph::Ghost;
+use crate::merge::short_oid;
 use crate::rebase::RebaseOutcome;
 use crate::repo::{Error, Repo, read_err};
 
@@ -147,13 +149,23 @@ impl Repo {
         let root = self.root();
         let from = self.commit_id(git, from)?;
         if git
-            .run_status(root, &["merge-base", "--is-ancestor", &from, "HEAD"], None)?
+            .run_status(
+                root,
+                &[
+                    "merge-base",
+                    "--is-ancestor",
+                    "--end-of-options",
+                    &from,
+                    "HEAD",
+                ],
+                None,
+            )?
             .0
             != 0
         {
             return Err(Error::Refused(format!(
                 "{} isn't on {branch}: check out its branch to edit it",
-                &from[..7]
+                short_oid(&from)
             )));
         }
         let base = self
@@ -161,7 +173,7 @@ impl Repo {
             .map_err(|_| Error::Refused("the first commit can't be edited yet".into()))?;
         let commits = self.range_commits(git, &base)?;
         let (base_short, base_subject) = {
-            let out = git.run(root, &["log", "-1", "--format=%h%x00%s", &base], None)?;
+            let out = git.run(root, &["log", "-1", "--format=%h%x00%s", &base, "--"], None)?;
             let (h, s) = out.trim_end().split_once('\0').unwrap_or_default();
             (h.to_owned(), s.to_owned())
         };
@@ -231,6 +243,8 @@ impl Repo {
         base: &str,
         steps: &[Step],
     ) -> Result<PlanPrediction, Error> {
+        let onto = reject_option_like(onto, "onto")?;
+        let base = reject_option_like(base, "base")?;
         self.check_steps(git, base, steps)?;
         let root = self.root();
         let mut tree = git
@@ -250,7 +264,8 @@ impl Repo {
                 continue;
             }
             number += 1;
-            let merged = self.merge_tree(git, Some(&format!("{}^", step.id)), &tree, &step.id)?;
+            let parent = self.parent_or_empty_tree(&step.id)?;
+            let merged = self.merge_tree(git, Some(&parent), &tree, &step.id)?;
             let outcome = match (merged.conflicts.is_empty(), conflicted) {
                 (true, None) => Outcome::Clean,
                 (true, Some(step)) => Outcome::AfterConflict { step },
@@ -299,6 +314,7 @@ impl Repo {
     /// # Errors
     /// git's error when the tree has no such file.
     pub fn predicted_file(&self, git: &GitCli, tree: &str, path: &str) -> Result<String, Error> {
+        let tree = reject_option_like(tree, "tree")?;
         git.run(
             self.root(),
             &["cat-file", "blob", &format!("{tree}:{path}")],
@@ -374,6 +390,8 @@ impl Repo {
         update_refs: bool,
     ) -> Result<RebaseOutcome, Error> {
         self.ensure_can_edit()?;
+        let onto = reject_option_like(onto, "onto")?;
+        let base = reject_option_like(base, "base")?;
         self.check_steps(git, base, steps)?;
         let onto_oid = self.commit_id(git, onto)?;
         let dependents = if update_refs {
@@ -510,8 +528,13 @@ impl Repo {
     /// # Errors
     /// git's error for an unknown commit.
     pub fn subject(&self, git: &GitCli, commit: &str) -> Result<String, Error> {
+        let commit = reject_option_like(commit, "commit")?;
         Ok(git
-            .run(self.root(), &["log", "-1", "--format=%s", commit], None)?
+            .run(
+                self.root(),
+                &["log", "-1", "--format=%s", commit, "--"],
+                None,
+            )?
             .trim_end()
             .to_owned())
     }
@@ -535,6 +558,8 @@ impl Repo {
 
     /// `base..HEAD`, newest first, refused if it holds a merge.
     fn range_commits(&self, git: &GitCli, base: &str) -> Result<Vec<PlanCommit>, Error> {
+        let base = reject_option_like(base, "base")?;
+        let range = format!("{base}..HEAD");
         let out = git.run(
             self.root(),
             &[
@@ -542,7 +567,8 @@ impl Repo {
                 "-z",
                 "--topo-order",
                 "--format=%H%x00%h%x00%an%x00%at%x00%P%x00%B",
-                &format!("{base}..HEAD"),
+                &range,
+                "--",
             ],
             None,
         )?;
@@ -570,6 +596,9 @@ impl Repo {
 
     /// Refuses steps that aren't exactly `base..HEAD`, or that git couldn't run.
     fn check_steps(&self, git: &GitCli, base: &str, steps: &[Step]) -> Result<(), Error> {
+        for s in steps {
+            reject_option_like(&s.id, "commit")?;
+        }
         let range = self.range_commits(git, base)?;
         let want: HashSet<&str> = range.iter().map(|c| c.id.as_str()).collect();
         let got: HashSet<&str> = steps.iter().map(|s| s.id.as_str()).collect();
@@ -622,16 +651,14 @@ impl Repo {
             if let (Action::Reword, Some(m)) = (head.action, &head.message) {
                 fs::write(dir.join(&head.id), with_newline(m)).map_err(read_err)?;
             }
-            let squash = chain
+            let has_squash = chain
                 .folded
                 .iter()
                 .any(|&i| steps[i].action == Action::Squash);
-            let squash_message = chain
-                .folded
-                .iter()
-                .rev()
-                .find_map(|&i| steps[i].message.as_ref());
-            if let (true, Some(m), Some(&last)) = (squash, squash_message, chain.folded.last()) {
+            if has_squash
+                && let Some(m) = chain.message(steps)
+                && let Some(&last) = chain.folded.last()
+            {
                 fs::write(dir.join(&steps[last].id), with_newline(m)).map_err(read_err)?;
             }
         }
@@ -653,8 +680,8 @@ impl Chain {
             .folded
             .iter()
             .rev()
-            .find(|&&i| steps[i].action == Action::Squash)
-            .and_then(|&i| steps[i].message.as_deref());
+            .filter(|&&i| steps[i].action == Action::Squash)
+            .find_map(|&i| steps[i].message.as_deref());
         let head = &steps[self.head];
         squash.or(match head.action {
             Action::Reword => head.message.as_deref(),
@@ -688,21 +715,25 @@ fn chains(steps: &[Step]) -> Vec<Chain> {
 fn todo(steps: &[Step], dependents: &[(String, String)]) -> String {
     let oldest_first: Vec<&Step> = steps.iter().rev().collect();
     let mut out = String::new();
+    let mut chain_ids: Vec<&str> = Vec::new();
     for (i, step) in oldest_first.iter().enumerate() {
         out.push_str(&format!("{} {}\n", step.action.verb(), step.id));
-        let chain_ends = oldest_first
-            .get(i + 1)
-            .is_none_or(|next| !next.action.folds());
-        if !chain_ends {
+        if step.action != Action::Drop || !chain_ids.is_empty() {
+            chain_ids.push(step.id.as_str());
+        } else {
+            for (name, _) in dependents.iter().filter(|(_, tip)| *tip == step.id) {
+                out.push_str(&format!("update-ref {name}\n"));
+            }
             continue;
         }
-        // This step closes its chain: branches on any commit of the chain move here.
-        let mut start = i;
-        while start > 0 && oldest_first[start].action.folds() {
-            start -= 1;
+        let next_non_drop = oldest_first[i + 1..]
+            .iter()
+            .find(|next| next.action != Action::Drop);
+        if next_non_drop.is_some_and(|next| next.action.folds()) {
+            continue;
         }
-        for s in &oldest_first[start..=i] {
-            for (name, _) in dependents.iter().filter(|(_, tip)| *tip == s.id) {
+        for id in chain_ids.drain(..) {
+            for (name, _) in dependents.iter().filter(|(_, tip)| *tip == id) {
                 out.push_str(&format!("update-ref {name}\n"));
             }
         }
@@ -722,14 +753,14 @@ fn autosquash(mut newest_first: Vec<PlanCommit>) -> Vec<PlanCommit> {
         let target = squash_target(&c.subject).and_then(|(action, wanted)| {
             order
                 .iter()
-                .position(|&j| {
+                .rposition(|&j| {
                     commits[j].subject == wanted
                         || (wanted.len() >= 4 && commits[j].id.starts_with(wanted))
                 })
                 .or_else(|| {
                     order
                         .iter()
-                        .position(|&j| commits[j].subject.starts_with(wanted))
+                        .rposition(|&j| commits[j].subject.starts_with(wanted))
                 })
                 .map(|pos| (action, pos))
         });
@@ -755,7 +786,7 @@ fn autosquash(mut newest_first: Vec<PlanCommit>) -> Vec<PlanCommit> {
         .collect()
 }
 
-/// `fixup! X` / `squash! X` (repeated prefixes allowed): the action and X.
+/// `fixup! X` / `squash! X` (repeated prefixes allowed): the action and non-empty X.
 fn squash_target(subject: &str) -> Option<(Action, &str)> {
     let (action, mut rest) = match subject.strip_prefix("fixup! ") {
         Some(r) => (Action::Fixup, r),
@@ -766,6 +797,9 @@ fn squash_target(subject: &str) -> Option<(Action, &str)> {
         .or_else(|| rest.strip_prefix("squash! "))
     {
         rest = r;
+    }
+    if rest.trim().is_empty() {
+        return None;
     }
     Some((action, rest))
 }
@@ -900,6 +934,36 @@ mod tests {
         assert_eq!(
             Repo::plan_label("f", Some("main"), &[step("a", Action::Pick)]),
             "Rebase f onto main"
+        );
+    }
+
+    #[test]
+    fn todo_keeps_chain_open_across_drops_and_autosquash_prefers_newest_and_skips_empty() {
+        let steps = [
+            step("c", Action::Fixup),
+            step("b", Action::Drop),
+            step("a", Action::Pick),
+        ];
+        let deps = [("refs/heads/d".to_owned(), "a".to_owned())];
+        assert_eq!(
+            todo(&steps, &deps),
+            "pick a\ndrop b\nfixup c\nupdate-ref refs/heads/d\n"
+        );
+
+        let plan = autosquash(vec![
+            commit("d", "fixup! "),
+            commit("c", "fixup! dup"),
+            commit("b", "dup"),
+            commit("a", "dup"),
+        ]);
+        assert_eq!(
+            shape(&plan),
+            [
+                ("d", Action::Pick),
+                ("c", Action::Fixup),
+                ("b", Action::Pick),
+                ("a", Action::Pick),
+            ]
         );
     }
 }

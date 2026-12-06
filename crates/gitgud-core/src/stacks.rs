@@ -1,15 +1,15 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gix::ObjectId;
 use serde::Serialize;
 
-use crate::branches::count_only_in;
+use crate::branches::{count_only_in, reject_option_like};
 use crate::cli::GitCli;
 use crate::rebase::RebaseOutcome;
 use crate::repo::{Error, Repo, read_err};
 
 const TRUNK_CANDIDATES: &[&str] = &["main", "master", "develop", "trunk"];
-const MAX_ANCESTRY_WALK: usize = 2048;
+const MAX_REFLOG_ENTRIES: usize = 32;
 
 /// One branch level inside a stacked branch chain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -96,36 +96,97 @@ impl Repo {
             return Ok(Vec::new());
         }
 
+        active.sort_by(|a, b| a.name.cmp(&b.name));
         let by_name: HashMap<&str, &BranchTip> =
             active.iter().map(|b| (b.name.as_str(), *b)).collect();
-        let mut children: HashMap<String, Vec<String>> = HashMap::new();
+        let mut parent_of: HashMap<String, (String, ObjectId)> = HashMap::new();
+        let reflogs: HashMap<&str, Vec<ReflogLine>> = active
+            .iter()
+            .map(|b| (b.name.as_str(), read_branch_reflog(&gix_repo, &b.name)))
+            .collect();
 
         for b in &active {
-            let mut best_parent: Option<(&str, u32)> = None;
+            let mut best: Option<(String, u32, ObjectId)> = None;
             for p in &active {
                 if p.name == b.name || p.tip == b.tip {
                     continue;
                 }
                 if is_ancestor(&gix_repo, p.tip, b.tip)? {
                     let dist = count_only_in(&gix_repo, b.tip, p.tip)?;
-                    if dist > 0 && best_parent.is_none_or(|(_, best)| dist < best) {
-                        best_parent = Some((p.name.as_str(), dist));
+                    if dist > 0 && best.as_ref().is_none_or(|(_, d, _)| dist < *d) {
+                        best = Some((p.name.clone(), dist, p.tip));
                     }
                 }
             }
-            let parent_name = best_parent.map_or(trunk.name.as_str(), |(name, _)| name);
-            children
-                .entry(parent_name.to_owned())
-                .or_default()
-                .push(b.name.clone());
-        }
-        for list in children.values_mut() {
-            list.sort();
+
+            if best.is_none()
+                && let Some(origin_name) = reflogs
+                    .get(b.name.as_str())
+                    .and_then(|log| created_from_branch(log))
+                && let Some(p) = by_name.get(origin_name)
+                && p.tip == b.tip
+                && p.name != b.name
+                && parent_of
+                    .get(&p.name)
+                    .is_none_or(|(grand, _)| grand != &b.name)
+            {
+                best = Some((p.name.clone(), 0, p.tip));
+            }
+
+            if best.is_none() {
+                for p in &active {
+                    if p.name == b.name || p.tip == b.tip {
+                        continue;
+                    }
+                    if is_ancestor(&gix_repo, b.tip, p.tip)? {
+                        continue;
+                    }
+                    for old_oid in historical_tips(&reflogs[p.name.as_str()]) {
+                        if old_oid == trunk.tip || old_oid.is_null() {
+                            continue;
+                        }
+                        if is_ancestor(&gix_repo, old_oid, trunk.tip)? {
+                            continue;
+                        }
+                        if is_ancestor(&gix_repo, old_oid, b.tip)? {
+                            let dist = count_only_in(&gix_repo, b.tip, old_oid)?;
+                            if best.as_ref().is_none_or(|(_, d, _)| dist < *d) {
+                                best = Some((p.name.clone(), dist, old_oid));
+                            }
+                        }
+                    }
+                }
+            }
+
+            let chosen = best.filter(|(pname, _, _)| !creates_cycle(&parent_of, &b.name, pname));
+            let (parent_name, base_oid) = match chosen {
+                Some((name, _, base_oid)) => (name, base_oid),
+                None => (trunk.name.clone(), trunk.tip),
+            };
+            parent_of.insert(b.name.clone(), (parent_name, base_oid));
         }
 
-        let mut chains: Vec<Vec<(String, String)>> = Vec::new();
-        let mut path: Vec<(String, String)> = Vec::new();
-        collect_chains(&trunk.name, &children, &mut path, &mut chains);
+        let mut children: HashMap<String, Vec<(String, ObjectId)>> = HashMap::new();
+        for (branch_name, (parent_name, base_oid)) in parent_of {
+            children
+                .entry(parent_name)
+                .or_default()
+                .push((branch_name, base_oid));
+        }
+        for list in children.values_mut() {
+            list.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+
+        let mut chains: Vec<Vec<(String, String, ObjectId)>> = Vec::new();
+        let mut path: Vec<(String, String, ObjectId)> = Vec::new();
+        let mut seen_nodes: HashSet<String> = HashSet::new();
+        collect_chains(
+            &trunk.name,
+            &children,
+            &mut seen_nodes,
+            &mut path,
+            &mut chains,
+        );
 
         let mut stacks = Vec::new();
         for chain in chains {
@@ -134,14 +195,14 @@ impl Repo {
             }
             let mut levels = Vec::with_capacity(chain.len());
             let mut prev_needs_restack = false;
-            for (branch_name, base_name) in chain {
+            for (branch_name, base_name, effective_base) in chain {
                 let b_tip = by_name[branch_name.as_str()];
                 let base_tip = if base_name == trunk.name {
                     trunk.tip
                 } else {
                     by_name[base_name.as_str()].tip
                 };
-                let commits = count_only_in(&gix_repo, b_tip.tip, base_tip)?;
+                let commits = count_only_in(&gix_repo, b_tip.tip, effective_base)?;
                 let direct_stale = !is_ancestor(&gix_repo, base_tip, b_tip.tip)?;
                 let needs_restack = direct_stale || prev_needs_restack;
                 prev_needs_restack = needs_restack;
@@ -173,6 +234,8 @@ impl Repo {
         top_branch: &str,
         onto: &str,
     ) -> Result<Vec<String>, Error> {
+        let top_branch = reject_option_like(top_branch, "branch")?;
+        let onto = reject_option_like(onto, "onto")?;
         let mut paths = self.paths_between(git, "HEAD", top_branch)?;
         paths.extend(self.paths_between(git, top_branch, onto)?);
         paths.sort();
@@ -191,6 +254,8 @@ impl Repo {
         onto: &str,
     ) -> Result<RebaseOutcome, Error> {
         self.ensure_idle()?;
+        let top_branch = reject_option_like(top_branch, "branch")?;
+        let onto = reject_option_like(onto, "onto")?;
         let onto_oid = self.resolve_commit(git, onto)?;
         self.run_rebase(
             git,
@@ -235,28 +300,76 @@ fn shares_history_above_trunk(
     branch_tip: ObjectId,
     trunk_tip: ObjectId,
 ) -> Result<bool, Error> {
-    let walk = repo
-        .rev_walk([branch_tip])
-        .with_hidden([trunk_tip])
-        .all()
-        .map_err(read_err)?;
-    let mut visited = 0usize;
-    for info in walk.take(MAX_ANCESTRY_WALK) {
-        let info = info.map_err(read_err)?;
-        let commit = repo.find_commit(info.id).map_err(read_err)?;
-        if commit.parent_ids().next().is_none() {
-            return Ok(false);
+    Ok(repo
+        .merge_base(branch_tip, trunk_tip)
+        .is_ok_and(|opt| opt.is_some_and(|mb| mb.detach() != branch_tip)))
+}
+
+struct ReflogLine {
+    old_oid: ObjectId,
+    new_oid: ObjectId,
+    message: String,
+}
+
+fn read_branch_reflog(repo: &gix::Repository, branch: &str) -> Vec<ReflogLine> {
+    let Ok(bytes) = std::fs::read(repo.common_dir().join("logs/refs/heads").join(branch)) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    text.lines()
+        .filter_map(|line| {
+            let (meta, msg) = line.split_once('\t')?;
+            let mut cols = meta.split_whitespace();
+            let old_oid = ObjectId::from_hex(cols.next()?.as_bytes()).ok()?;
+            let new_oid = ObjectId::from_hex(cols.next()?.as_bytes()).ok()?;
+            Some(ReflogLine {
+                old_oid,
+                new_oid,
+                message: msg.trim().to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn created_from_branch(log: &[ReflogLine]) -> Option<&str> {
+    let first = log.first()?;
+    let target = first.message.strip_prefix("branch: Created from ")?;
+    Some(target.strip_prefix("refs/heads/").unwrap_or(target).trim())
+}
+
+fn historical_tips(log: &[ReflogLine]) -> impl Iterator<Item = ObjectId> + '_ {
+    log.iter()
+        .rev()
+        .take(MAX_REFLOG_ENTRIES)
+        .flat_map(|entry| [entry.old_oid, entry.new_oid])
+}
+
+fn creates_cycle(
+    parent_of: &HashMap<String, (String, ObjectId)>,
+    child: &str,
+    candidate_parent: &str,
+) -> bool {
+    let mut cur = candidate_parent;
+    let mut steps = 0usize;
+    while let Some((next, _)) = parent_of.get(cur) {
+        if next == child {
+            return true;
         }
-        visited += 1;
+        steps += 1;
+        if steps > parent_of.len() {
+            return true;
+        }
+        cur = next.as_str();
     }
-    Ok(visited > 0)
+    false
 }
 
 fn collect_chains(
     parent: &str,
-    children: &HashMap<String, Vec<String>>,
-    path: &mut Vec<(String, String)>,
-    out: &mut Vec<Vec<(String, String)>>,
+    children: &HashMap<String, Vec<(String, ObjectId)>>,
+    seen: &mut HashSet<String>,
+    path: &mut Vec<(String, String, ObjectId)>,
+    out: &mut Vec<Vec<(String, String, ObjectId)>>,
 ) {
     let Some(kids) = children.get(parent) else {
         if !path.is_empty() {
@@ -270,9 +383,13 @@ fn collect_chains(
         }
         return;
     }
-    for kid in kids {
-        path.push((kid.clone(), parent.to_owned()));
-        collect_chains(kid, children, path, out);
+    for (kid, base_oid) in kids {
+        if !seen.insert(kid.clone()) {
+            continue;
+        }
+        path.push((kid.clone(), parent.to_owned(), *base_oid));
+        collect_chains(kid, children, seen, path, out);
         path.pop();
+        seen.remove(kid);
     }
 }

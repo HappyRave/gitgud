@@ -501,3 +501,102 @@ fn library_refreshes_150_repos_cleanly_and_fast() {
     assert_eq!(sums.iter().filter(|s| s.dirty_count > 0).count(), 15);
     println!("perf 150-repo library refresh: {ms:.1} ms");
 }
+
+#[test]
+fn undo_preserves_cached_summary_and_delete_folder_normalizes_order_and_locate_keeps_custom_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = LibraryStore::load(dir.path().join("library.json")).unwrap();
+    let r1 = TestRepo::init();
+    r1.write("a.txt", "a\n").commit_all("init");
+    let r2 = TestRepo::init();
+    r2.write("b.txt", "b\n").commit_all("init");
+
+    store
+        .add_repos(&[
+            AddRepoEntry {
+                path: r1.path().to_string_lossy().into_owned(),
+                folder_path: Some("Parent".into()),
+                name: Some("Custom One".into()),
+            },
+            AddRepoEntry {
+                path: r2.path().to_string_lossy().into_owned(),
+                folder_path: None,
+                name: None,
+            },
+        ])
+        .unwrap();
+
+    store.refresh_summaries(&[]).unwrap();
+    store.touch_repo(&r1.path().to_string_lossy()).unwrap();
+
+    let snap_before_rename = store.snapshot().unwrap();
+    let parent_id = snap_before_rename.state.folders[0].id.clone();
+    let r1_id = snap_before_rename.state.repos[0].id.clone();
+    let r2_id = snap_before_rename.state.repos[1].id.clone();
+
+    // Moving to out-of-bounds same position is a no-op and must not push an undo step.
+    let undo_before_noop = store.snapshot().unwrap().undo_action;
+    let noop = store.move_repo(&r2_id, None, 99).unwrap();
+    assert_eq!(noop.undo_action, undo_before_noop);
+
+    // Rename folder, refresh summary afterwards, undo rename -> newer cache + last_opened survive!
+    store.rename_folder(&parent_id, "Renamed").unwrap();
+    r1.write("dirty.txt", "dirty\n");
+    store.refresh_summaries(&[]).unwrap();
+    let after_undo = store.undo().unwrap();
+    let r1_after = after_undo
+        .state
+        .repos
+        .iter()
+        .find(|r| r.id == r1_id)
+        .unwrap();
+    assert_eq!(r1_after.cached.as_ref().unwrap().dirty_count, 1);
+    assert!(r1_after.last_opened.is_some());
+
+    // delete_folder normalizes order across re-parented repos.
+    let after_del = store.delete_folder(&parent_id).unwrap();
+    let mut orders: Vec<usize> = after_del
+        .state
+        .repos
+        .iter()
+        .filter(|r| r.folder_id.is_none())
+        .map(|r| r.order)
+        .collect();
+    orders.sort_unstable();
+    assert_eq!(orders, [0, 1]);
+
+    // locate_repo preserves custom display name.
+    let relocated = TestRepo::init();
+    relocated.write("x.txt", "x\n").commit_all("init");
+    let located = store
+        .locate_repo(&r1_id, &relocated.path().to_string_lossy())
+        .unwrap();
+    assert_eq!(
+        located
+            .state
+            .repos
+            .iter()
+            .find(|r| r.id == r1_id)
+            .unwrap()
+            .name,
+        "Custom One"
+    );
+}
+
+#[test]
+fn rescan_detects_missing_repo_even_inside_a_parent_git_repo() {
+    let parent_repo = TestRepo::init();
+    parent_repo.write("root.txt", "root\n").commit_all("root");
+    let sub = parent_repo.path().join("packages/child");
+    parent_repo.git(&["init", "-q", &sub.to_string_lossy()]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = LibraryStore::load(dir.path().join("lib.json")).unwrap();
+    add(&store, &sub, "Parent");
+    std::fs::remove_dir_all(&sub).unwrap();
+
+    let scan = store
+        .rescan_folder(&folder_id(&store, "Parent"), DEFAULT_SCAN_DEPTH)
+        .unwrap();
+    assert_eq!(scan.gone.len(), 1);
+}

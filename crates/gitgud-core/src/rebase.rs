@@ -1,9 +1,11 @@
 use std::fs;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
-use crate::merge::Conflict;
+use crate::merge::{Conflict, mark_resolved, short_oid};
 use crate::repo::{Error, Repo, read_err};
 
 /// What rebasing the current branch onto another would do, worked out with
@@ -79,7 +81,9 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] for an unknown `onto`.
     pub fn predict_rebase(&self, git: &GitCli, onto: &str) -> Result<RebasePlan, Error> {
+        let onto = reject_option_like(onto, "onto")?;
         let root = self.root();
+        let range = format!("{onto}...HEAD");
         let commits: Vec<String> = git
             .run(
                 root,
@@ -89,19 +93,17 @@ impl Repo {
                     "--no-merges",
                     "--cherry-pick",
                     "--right-only",
-                    &format!("{onto}...HEAD"),
+                    &range,
+                    "--",
                 ],
                 None,
             )?
             .lines()
             .map(str::to_owned)
             .collect();
+        let behind_range = format!("HEAD..{onto}");
         let behind: usize = git
-            .run(
-                root,
-                &["rev-list", "--count", &format!("HEAD..{onto}")],
-                None,
-            )?
+            .run(root, &["rev-list", "--count", &behind_range, "--"], None)?
             .trim()
             .parse()
             .map_err(read_err)?;
@@ -110,18 +112,19 @@ impl Repo {
             .trim()
             .to_owned();
         for (i, commit) in commits.iter().enumerate() {
-            let step = self.merge_tree(git, Some(&format!("{commit}^")), &tree, commit)?;
+            let parent = self.parent_or_empty_tree(commit)?;
+            let step = self.merge_tree(git, Some(&parent), &tree, commit)?;
             if step.conflicts.is_empty() {
                 tree = step.tree;
                 continue;
             }
-            let subject = git.run(root, &["log", "-1", "--format=%s", commit], None)?;
+            let subject = git.run(root, &["log", "-1", "--format=%s", commit, "--"], None)?;
             return Ok(RebasePlan {
                 commits: commits.len(),
                 behind,
                 conflict: Some(StepConflict {
                     step: i + 1,
-                    short_id: commit[..7].to_owned(),
+                    short_id: short_oid(commit),
                     subject: subject.trim().to_owned(),
                     paths: step.conflicts,
                 }),
@@ -140,6 +143,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] for an unknown `onto`.
     pub fn rebase_paths(&self, git: &GitCli, onto: &str) -> Result<Vec<String>, Error> {
+        let onto = reject_option_like(onto, "onto")?;
         self.paths_between(git, "HEAD", onto)
     }
 
@@ -159,11 +163,13 @@ impl Repo {
         a: &str,
         b: &str,
     ) -> Result<Vec<String>, Error> {
+        let a = reject_option_like(a, "revision")?;
+        let b = reject_option_like(b, "revision")?;
         let mut paths = Vec::new();
         for range in [format!("{a}...{b}"), format!("{b}...{a}")] {
             let out = git.run(
                 self.root(),
-                &["diff", "--name-only", "--no-renames", "-z", &range],
+                &["diff", "--name-only", "--no-renames", "-z", &range, "--"],
                 None,
             )?;
             paths.extend(out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned));
@@ -180,6 +186,7 @@ impl Repo {
     /// otherwise (local changes in the way...).
     pub fn rebase(&self, git: &GitCli, onto: &str) -> Result<RebaseOutcome, Error> {
         self.ensure_idle()?;
+        let onto = reject_option_like(onto, "onto")?;
         let onto_oid = self.resolve_commit(git, onto)?;
         self.run_rebase(
             git,
@@ -195,13 +202,7 @@ impl Repo {
     /// [`Error::Refused`] while files are still conflicted; git's error (an empty
     /// commit asks for Skip).
     pub fn rebase_continue(&self, git: &GitCli) -> Result<RebaseOutcome, Error> {
-        let left = self.conflicted_paths()?;
-        if !left.is_empty() {
-            return Err(Error::Refused(format!(
-                "{} file(s) still conflicted",
-                left.len()
-            )));
-        }
+        self.ensure_no_conflicts()?;
         self.run_rebase(git, &["rebase", "--continue"], None, None)
     }
 
@@ -227,18 +228,25 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when git's rebase files can't be read.
     pub fn rebase_state(&self, git: &GitCli) -> Result<Option<RebaseState>, Error> {
-        if !self.rebasing() {
+        let Some(dir) = self.rebase_dir() else {
             return Ok(None);
-        }
-        let step: usize = self.rebase_file("msgnum")?.parse().map_err(read_err)?;
-        let total: usize = self.rebase_file("end")?.parse().map_err(read_err)?;
+        };
+        let step: usize = self
+            .rebase_file_any(&["msgnum", "next"])?
+            .parse()
+            .map_err(read_err)?;
+        let total: usize = self
+            .rebase_file_any(&["end", "last"])?
+            .parse()
+            .map_err(read_err)?;
         let onto_oid = self.rebase_file("onto")?;
         let head_name = self.rebase_file("head-name")?;
         let branch = head_name
             .strip_prefix("refs/heads/")
             .unwrap_or(&head_name)
             .to_owned();
-        let subject = fs::read_to_string(self.git_dir().join("rebase-merge/message"))
+        let subject = fs::read_to_string(dir.join("message"))
+            .or_else(|_| fs::read_to_string(dir.join("msg-clean")))
             .unwrap_or_default()
             .lines()
             .next()
@@ -253,13 +261,11 @@ impl Repo {
             Some(s) if s.step == step => s.conflicts.clone(),
             _ => self.classify(git, &now)?,
         };
-        for c in &mut conflicts {
-            c.resolved = !now.contains(&c.path);
-        }
-        let editing = now.is_empty() && self.git_dir().join("rebase-merge/amend").exists();
+        mark_resolved(&mut conflicts, &now);
+        let editing = now.is_empty() && dir.join("amend").exists();
         Ok(Some(RebaseState {
             branch,
-            onto: started.map_or_else(|| onto_oid[..7].to_owned(), |s| s.onto),
+            onto: started.map_or_else(|| short_oid(&onto_oid), |s| s.onto),
             step,
             total,
             subject,
@@ -278,8 +284,16 @@ impl Repo {
         onto: Option<(&str, &str)>,
         todo: Option<&str>,
     ) -> Result<RebaseOutcome, Error> {
+        if onto.is_some() && todo.is_none() {
+            self.forget_rebase()?;
+        }
         let mut cmd = git.command(self.root(), args);
-        cmd.env("GIT_EDITOR", self.message_editor()?);
+        let editor = if todo.is_some() || self.git_dir().join("gitgud/messages").is_dir() {
+            self.message_editor()?
+        } else {
+            "true".to_owned()
+        };
+        cmd.env("GIT_EDITOR", editor);
         if let Some(todo) = todo {
             cmd.env("GIT_SEQUENCE_EDITOR", self.todo_editor(todo)?);
         }
@@ -307,13 +321,16 @@ impl Repo {
             (None, Some(s)) => (s.onto.clone(), s.onto_oid.clone()),
             (None, None) => {
                 let oid = self.rebase_file("onto")?;
-                (oid[..7].to_owned(), oid)
+                (short_oid(&oid), oid)
             }
         };
         let started = Started {
             onto_oid,
             onto,
-            step: self.rebase_file("msgnum")?.parse().map_err(read_err)?,
+            step: self
+                .rebase_file_any(&["msgnum", "next"])?
+                .parse()
+                .map_err(read_err)?,
             conflicts: self.classify(git, &paths)?,
         };
         self.rebase_record().save(&started)?;
@@ -327,13 +344,25 @@ impl Repo {
         let dir = self.gitgud_dir()?;
         let script = format!(
             "#!/bin/sh\n\
+             cr=$(printf '\\r')\n\
              c=\n\
-             while read -r cmd id rest; do c=$id; done < {done}\n\
+             while IFS= read -r line || [ -n \"$line\" ]; do\n\
+             \x20 line=${{line%$cr}}\n\
+             \x20 case \"$line\" in\n\
+             \x20   'pick '*|'reword '*|'edit '*|'squash '*|'fixup '*)\n\
+             \x20     rest=${{line#* }}\n\
+             \x20     id=${{rest%% *}}\n\
+             \x20     case \"$id\" in\n\
+             \x20       *[!0-9a-fA-F]*|'') ;;\n\
+             \x20       *) c=$id ;;\n\
+             \x20     esac\n\
+             \x20     ;;\n\
+             \x20 esac\n\
+             done < {done}\n\
              [ -n \"$c\" ] || exit 0\n\
-             for m in {messages}/\"$c\"*; do\n\
-             \x20 [ -f \"$m\" ] || continue\n\
-             \x20 while IFS= read -r line || [ -n \"$line\" ]; do printf '%s\\n' \"$line\"; done < \"$m\" > \"$1\"\n\
-             done\n\
+             m={messages}/\"$c\"\n\
+             [ -f \"$m\" ] || exit 0\n\
+             while IFS= read -r line || [ -n \"$line\" ]; do printf '%s\\n' \"$line\"; done < \"$m\" > \"$1\"\n\
              exit 0\n",
             done = sh_quote(&self.git_dir().join("rebase-merge/done")),
             messages = sh_quote(&dir.join("messages")),
@@ -363,18 +392,39 @@ impl Repo {
         Ok(dir)
     }
 
+    fn rebase_dir(&self) -> Option<PathBuf> {
+        let git_dir = self.git_dir();
+        let merge = git_dir.join("rebase-merge");
+        if merge.is_dir() {
+            return Some(merge);
+        }
+        let apply = git_dir.join("rebase-apply");
+        if apply.is_dir() {
+            return Some(apply);
+        }
+        None
+    }
+
     pub(crate) fn rebasing(&self) -> bool {
-        self.git_dir().join("rebase-merge").is_dir()
+        self.rebase_dir().is_some()
     }
 
     fn rebase_file(&self, name: &str) -> Result<String, Error> {
-        match fs::read_to_string(self.git_dir().join("rebase-merge").join(name)) {
-            Ok(s) => Ok(s.trim().to_owned()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Err(Error::Refused("no rebase is in progress".into()))
+        self.rebase_file_any(&[name])
+    }
+
+    fn rebase_file_any(&self, names: &[&str]) -> Result<String, Error> {
+        let Some(dir) = self.rebase_dir() else {
+            return Err(Error::Refused("no rebase is in progress".into()));
+        };
+        for name in names {
+            match fs::read_to_string(dir.join(name)) {
+                Ok(s) => return Ok(s.trim().to_owned()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(read_err(e)),
             }
-            Err(e) => Err(read_err(e)),
         }
+        Err(Error::Refused("no rebase is in progress".into()))
     }
 
     fn rebase_record(&self) -> crate::state_file::StateFile {
@@ -382,9 +432,16 @@ impl Repo {
     }
 
     fn forget_rebase(&self) -> Result<(), Error> {
-        match fs::remove_dir_all(self.git_dir().join("gitgud/messages")) {
+        let dir = self.git_dir().join("gitgud");
+        match fs::remove_dir_all(dir.join("messages")) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
             _ => {}
+        }
+        for file in ["editor.sh", "sequence.sh", "todo"] {
+            match fs::remove_file(dir.join(file)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
+                _ => {}
+            }
         }
         self.rebase_record().forget()
     }

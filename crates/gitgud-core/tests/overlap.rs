@@ -235,3 +235,24 @@ fn nothing_to_compare_with_without_a_remote() {
     let id = session.open(repo.path()).unwrap().id;
     assert_eq!(session.overlap(id).unwrap(), None);
 }
+
+#[test]
+fn merged_pr_on_trunk_surfaces_its_changed_files() {
+    let (_dir, jg, max) = team();
+    jg.git(&["checkout", "-q", "-b", "pr"]);
+    jg.write("Assets/Code.cs", &CODE.replace("two", "TWO by PR"))
+        .commit_all("JG - pr edit");
+    jg.git(&["checkout", "-q", "main"]);
+    jg.git(&["merge", "--no-ff", "-q", "-m", "Merge PR #42", "pr"]);
+    jg.git(&["push", "-q", "origin", "main"]);
+
+    max.write("Assets/Code.cs", &CODE.replace("two", "two by Max"));
+    max.git(&["fetch", "-q", "origin"]);
+
+    let session = Session::default();
+    let id = session.open(max.path()).unwrap().id;
+    let got = session.overlap(id).unwrap().unwrap();
+    assert_eq!(got.files.len(), 1);
+    assert_eq!(got.files[0].path, "Assets/Code.cs");
+    assert_eq!(got.files[0].risk, Risk::MayConflict);
+}

@@ -705,3 +705,16 @@ fn a_hook_that_refuses_a_clean_merge_shows_its_message_and_changes_nothing() {
     assert_eq!(head(&repo), before);
     assert_eq!(read(&repo, "b.txt"), None);
 }
+
+#[test]
+fn merge_commit_refuses_when_no_merge_is_in_progress() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let err = session.merge_commit(id, "no merge").unwrap_err();
+    assert!(
+        matches!(err, gitgud_core::repo::Error::Refused(_)),
+        "{err:?}"
+    );
+}

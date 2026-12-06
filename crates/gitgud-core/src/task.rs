@@ -627,7 +627,7 @@ impl Repo {
     }
 
     /// Whether `info/attributes` or any `.gitattributes` in `rev`'s tree sends any path through LFS.
-    fn uses_lfs_at(&self, rev: &str) -> Result<bool, Error> {
+    pub(crate) fn uses_lfs_at(&self, rev: &str) -> Result<bool, Error> {
         let repo = self.gix();
         if let Ok(info_attrs) = std::fs::read(repo.common_dir().join("info/attributes"))
             && has_lfs_filter(&info_attrs)

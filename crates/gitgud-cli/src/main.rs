@@ -26,8 +26,18 @@ fn run() -> Result<(), String> {
 
     let mut pos = Vec::new();
     let mut i = 0;
+    let mut after_dash_dash = false;
     while i < raw.len() {
+        if after_dash_dash {
+            pos.push(std::mem::take(&mut raw[i]));
+            i += 1;
+            continue;
+        }
         match raw[i].as_str() {
+            "--" => {
+                after_dash_dash = true;
+                pos.push(std::mem::take(&mut raw[i]));
+            }
             "--repo" | "-C" => {
                 i += 1;
                 let val = raw.get(i).ok_or("--repo requires a path")?;
@@ -35,6 +45,14 @@ fn run() -> Result<(), String> {
             }
             "--json" => {
                 json_out = true;
+            }
+            "-m" | "--message" | "--why" | "--agent" | "--path" | "--hunk" | "-n" | "--limit"
+            | "--timeout" | "--target" | "--event" => {
+                pos.push(std::mem::take(&mut raw[i]));
+                if i + 1 < raw.len() {
+                    i += 1;
+                    pos.push(std::mem::take(&mut raw[i]));
+                }
             }
             _ => pos.push(std::mem::take(&mut raw[i])),
         }
@@ -105,6 +123,8 @@ fn tool_call(sub: &str, rest: &[String]) -> Result<(&'static str, Value), String
                         .parse()
                         .map_err(|_| "-n requires an integer")?;
                     idx += 1;
+                } else {
+                    return Err(format!("unknown log flag: {}", rest[idx]));
                 }
                 idx += 1;
             }
@@ -174,8 +194,20 @@ fn tool_call(sub: &str, rest: &[String]) -> Result<(&'static str, Value), String
                 Ok(("locks_lock", json!({ "path": path })))
             }
             "unlock" => {
-                let path = rest.get(1).ok_or("locks unlock requires <path>")?;
-                let force = rest.iter().any(|a| a == "--force");
+                let mut path: Option<&str> = None;
+                let mut force = false;
+                for arg in &rest[1..] {
+                    if arg == "--force" {
+                        force = true;
+                    } else if arg.starts_with('-') {
+                        return Err(format!("unknown locks unlock flag: {arg}"));
+                    } else if path.is_none() {
+                        path = Some(arg.as_str());
+                    } else {
+                        return Err(format!("unexpected locks unlock argument: {arg}"));
+                    }
+                }
+                let path = path.ok_or("locks unlock requires <path>")?;
                 Ok(("locks_unlock", json!({ "path": path, "force": force })))
             }
             other => Err(format!("unknown locks subcommand: {other}")),
@@ -273,15 +305,17 @@ fn handle_agent_setup(repo_root: &Path, args: &[String], json_out: bool) -> Resu
         return Err("--with-hooks currently supports --target claude only".into());
     }
 
+    let opened = repo::open(repo_root).map_err(|e| e.to_string())?;
+    let root = opened.root();
     let skill_text = gitgud_core::proposals::agent_setup_text();
     let rel = gitgud_core::proposals::agent_setup_rel_path(target);
-    let dest = repo_root.join(rel);
+    let dest = root.join(rel);
 
     if write_file {
-        gitgud_core::proposals::write_agent_setup(repo_root, target).map_err(|e| e.to_string())?;
+        gitgud_core::proposals::write_agent_setup(root, target).map_err(|e| e.to_string())?;
     }
     let hook_rel = if with_hooks && write_file {
-        Some(write_claude_stop_hook(repo_root).map_err(|e| e.to_string())?)
+        Some(write_claude_stop_hook(root).map_err(|e| e.to_string())?)
     } else {
         None
     };
@@ -302,7 +336,7 @@ fn handle_agent_setup(repo_root: &Path, args: &[String], json_out: bool) -> Resu
     } else if write_file {
         println!("Wrote {}", dest.display());
         if let Some(hr) = &hook_rel {
-            println!("Updated {}", repo_root.join(hr).display());
+            println!("Updated {}", root.join(hr).display());
         }
     } else {
         println!("Target: {}\n\n{skill_text}", dest.display());

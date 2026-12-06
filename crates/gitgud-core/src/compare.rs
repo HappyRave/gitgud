@@ -4,7 +4,7 @@ use crate::cli::GitCli;
 use crate::diff::{FileChange, FileDiff, blob_at, file_change, file_diff_in_repo, find_commit};
 use crate::repo::{Change, Error, Repo, read_err};
 use crate::unity_yaml::{UnityYamlDiff, unity_diff_of};
-use crate::worktree::Versions;
+use crate::worktree::{Versions, validate_worktree_rel_path};
 
 /// Commits listed per side; the count says how many there are in all.
 pub const LISTED_COMMITS: usize = 500;
@@ -79,7 +79,7 @@ pub fn compare(
 ) -> Result<Comparison, Error> {
     let a_id = commit_of(git, repo, a)?;
     let b_id = commit_of(git, repo, b)?;
-    let base = merge_base(git, repo, &a_id, &b_id)?;
+    let base = repo.merge_base(git, &a_id, &b_id)?;
     let mode = match (mode, &base, a) {
         (Mode::Brings, Some(_), Point::Rev { .. }) => Mode::Brings,
         _ => Mode::Snapshot,
@@ -152,6 +152,7 @@ pub fn unity_diff(
 /// # Errors
 /// Git's error.
 pub fn take_version(git: &GitCli, repo: &Repo, rev: &str, path: &str) -> Result<(), Error> {
+    validate_worktree_rel_path(repo.root(), path)?;
     let id = commit_of(
         git,
         repo,
@@ -161,33 +162,48 @@ pub fn take_version(git: &GitCli, repo: &Repo, rev: &str, path: &str) -> Result<
     )?;
     let gix = repo.gix();
     let commit = find_commit(&gix, &id)?;
+    let tree = commit.tree().map_err(read_err)?;
     let input = format!("{path}\0");
-    if blob_at(&gix, &commit, path)?.is_some() {
-        git.run(
-            repo.root(),
-            &[
-                "--literal-pathspecs",
-                "checkout",
-                &id,
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            Some(input.as_bytes()),
-        )?;
-    } else {
-        git.run(
-            repo.root(),
-            &[
-                "--literal-pathspecs",
-                "rm",
-                "-q",
-                "-f",
-                "--ignore-unmatch",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            Some(input.as_bytes()),
-        )?;
+    match tree.lookup_entry_by_path(path).map_err(read_err)? {
+        Some(e) if e.mode().is_tree() => {
+            return Err(Error::Refused(format!("{path} is a directory")));
+        }
+        Some(e) if e.mode().is_commit() => {
+            let cacheinfo = format!("160000,{},{path}", e.object_id());
+            git.run(
+                repo.root(),
+                &["update-index", "--add", "--cacheinfo", &cacheinfo],
+                None,
+            )?;
+        }
+        Some(_) => {
+            git.run(
+                repo.root(),
+                &[
+                    "--literal-pathspecs",
+                    "checkout",
+                    &id,
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                Some(input.as_bytes()),
+            )?;
+        }
+        None => {
+            git.run(
+                repo.root(),
+                &[
+                    "--literal-pathspecs",
+                    "rm",
+                    "-q",
+                    "-f",
+                    "--ignore-unmatch",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                Some(input.as_bytes()),
+            )?;
+        }
     }
     Ok(())
 }
@@ -225,15 +241,6 @@ fn commit_of(git: &GitCli, repo: &Repo, p: &Point) -> Result<String, Error> {
         Point::Worktree => "HEAD",
     };
     repo.resolve_commit(git, rev)
-}
-
-fn merge_base(git: &GitCli, repo: &Repo, a: &str, b: &str) -> Result<Option<String>, Error> {
-    let (code, out, err) = git.run_status(repo.root(), &["merge-base", a, b], None)?;
-    match code {
-        0 => Ok(Some(out.trim().to_owned())),
-        1 => Ok(None),
-        _ => Err(Error::Read(format!("git merge-base failed: {err}"))),
-    }
 }
 
 /// Commits on `to` that aren't on `from`, newest first.
@@ -319,7 +326,7 @@ fn worktree_changes(git: &GitCli, repo: &Repo, from: &str) -> Result<Vec<FileCha
             Some('A') => Change::Added,
             Some('D') => Change::Deleted,
             Some('T') => Change::TypeChange,
-            Some('M') => Change::Modified,
+            Some('M' | 'U') => Change::Modified,
             _ => {
                 return Err(Error::Read(format!(
                     "unexpected git diff status {status:?}"
@@ -331,12 +338,24 @@ fn worktree_changes(git: &GitCli, repo: &Repo, from: &str) -> Result<Vec<FileCha
             change,
         });
     }
+    let gix = repo.gix();
+    let from_commit = find_commit(&gix, from)?;
     for e in repo.status()?.entries {
         if e.kind == crate::repo::EntryKind::Untracked {
-            files.push(FileChange {
-                path: e.path,
-                change: Change::Added,
-            });
+            files.retain(|f| f.path != e.path);
+            let old = blob_at(&gix, &from_commit, &e.path)?;
+            let wt = repo.worktree_as_git(&gix, &e.path)?;
+            match (old.as_ref(), wt.as_ref()) {
+                (None, _) => files.push(FileChange {
+                    path: e.path,
+                    change: Change::Added,
+                }),
+                (Some(old_b), Some(wt_b)) if old_b == wt_b => {}
+                (Some(_), _) => files.push(FileChange {
+                    path: e.path,
+                    change: Change::Modified,
+                }),
+            }
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));

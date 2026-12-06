@@ -3,8 +3,9 @@ use std::fs;
 use gix::ObjectId;
 use serde::{Deserialize, Serialize};
 
+use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
-use crate::merge::Conflict;
+use crate::merge::{Conflict, mark_resolved};
 use crate::repo::{Error, Repo, read_err};
 
 /// Which single-commit sequencer operation is stopped on conflicts.
@@ -58,6 +59,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] for a merge commit, or [`Error::Command`] on git failure.
     pub fn predict_cherry_pick(&self, git: &GitCli, commit: &str) -> Result<Vec<String>, Error> {
+        let commit = reject_option_like(commit, "commit")?;
         let (oid, base) = self.commit_and_parent_tree(git, commit)?;
         self.predict_three_way(git, &base, "HEAD", &oid)
     }
@@ -67,6 +69,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] for a merge commit, or [`Error::Command`] on git failure.
     pub fn predict_revert(&self, git: &GitCli, commit: &str) -> Result<Vec<String>, Error> {
+        let commit = reject_option_like(commit, "commit")?;
         let (oid, parent_tree) = self.commit_and_parent_tree(git, commit)?;
         self.predict_three_way(git, &oid, "HEAD", &parent_tree)
     }
@@ -76,6 +79,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] with git's message.
     pub fn sequencer_paths(&self, git: &GitCli, commit: &str) -> Result<Vec<String>, Error> {
+        let commit = reject_option_like(commit, "commit")?;
         let out = git.run(
             self.root(),
             &[
@@ -86,6 +90,7 @@ impl Repo {
                 "-r",
                 "-z",
                 commit,
+                "--",
             ],
             None,
         )?;
@@ -106,6 +111,7 @@ impl Repo {
     /// [`Error::Refused`] when an operation is already in progress or `commit`
     /// is a merge commit; [`Error::Command`] with git's error.
     pub fn cherry_pick(&self, git: &GitCli, commit: &str) -> Result<SequencerOutcome, Error> {
+        let commit = reject_option_like(commit, "commit")?;
         self.run_sequencer(git, SequencerKind::CherryPick, commit)
     }
 
@@ -116,6 +122,7 @@ impl Repo {
     /// [`Error::Refused`] when an operation is already in progress or `commit`
     /// is a merge commit; [`Error::Command`] with git's error.
     pub fn revert_commit(&self, git: &GitCli, commit: &str) -> Result<SequencerOutcome, Error> {
+        let commit = reject_option_like(commit, "commit")?;
         self.run_sequencer(git, SequencerKind::Revert, commit)
     }
 
@@ -140,17 +147,8 @@ impl Repo {
                 (short, subj, self.classify(git, &now)?)
             }
         };
-        for c in &mut conflicts {
-            c.resolved = !now.contains(&c.path);
-        }
-        let msg = fs::read_to_string(self.git_dir().join("MERGE_MSG")).unwrap_or_default();
-        let message = msg
-            .lines()
-            .filter(|l| !l.starts_with('#'))
-            .collect::<Vec<_>>()
-            .join("\n")
-            .trim()
-            .to_owned();
+        mark_resolved(&mut conflicts, &now);
+        let message = self.read_merge_msg()?;
 
         Ok(Some(SequencerState {
             kind,
@@ -168,7 +166,7 @@ impl Repo {
     /// [`Error::Refused`] when no sequencer op is running or files remain
     /// conflicted; [`Error::Command`] with git's message.
     pub fn sequencer_step(&self, git: &GitCli, step: SequencerStep) -> Result<(), Error> {
-        let Some((kind, _)) = self.sequencer_head()? else {
+        let Some((kind, prev_oid)) = self.sequencer_head()? else {
             return Err(Error::Refused(
                 "no cherry-pick or revert is in progress".into(),
             ));
@@ -179,13 +177,7 @@ impl Repo {
         };
         match step {
             SequencerStep::Continue => {
-                let left = self.conflicted_paths()?;
-                if !left.is_empty() {
-                    return Err(Error::Refused(format!(
-                        "{} file(s) still conflicted",
-                        left.len()
-                    )));
-                }
+                self.ensure_no_conflicts()?;
                 let args = [sub, "--continue"];
                 let mut cmd = git.command(self.root(), &args);
                 cmd.env("GIT_EDITOR", "true");
@@ -193,6 +185,21 @@ impl Repo {
                     .output()
                     .map_err(|e| command_error(&args, e.to_string()))?;
                 if !out.status.success() {
+                    if let Some((new_kind, new_oid)) = self.sequencer_head()? {
+                        let paths = self.conflicted_paths()?;
+                        if !paths.is_empty() && new_oid != prev_oid {
+                            let (short_id, subject) = self.commit_summary(&new_oid)?;
+                            let started = Started {
+                                kind: new_kind,
+                                head_oid: new_oid,
+                                short_id,
+                                subject,
+                                conflicts: self.classify(git, &paths)?,
+                            };
+                            self.sequencer_record().save(&started)?;
+                            return Ok(());
+                        }
+                    }
                     return Err(command_error(
                         &args,
                         failure_message(
@@ -201,7 +208,10 @@ impl Repo {
                         ),
                     ));
                 }
-                self.forget_sequencer()
+                if self.sequencer_head()?.is_none() {
+                    self.forget_sequencer()?;
+                }
+                Ok(())
             }
             SequencerStep::Abort => {
                 git.run(self.root(), &[sub, "--abort"], None)?;

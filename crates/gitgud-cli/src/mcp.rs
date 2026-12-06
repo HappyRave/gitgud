@@ -1,27 +1,29 @@
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
-use std::path::Path;
+use std::path::{Component, Path};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gitgud_core::cli::GitCli;
 use gitgud_core::git;
 use gitgud_core::graph::{Graph, GraphOrder};
+use gitgud_core::launch;
 use gitgud_core::lfs;
 use gitgud_core::proposals::{
     CreateProposalInput, agent_status, create_proposal, get_proposal, list_proposals,
-    wait_for_proposal, withdraw_proposal,
+    wait_for_proposal_cancel, withdraw_proposal,
 };
 use gitgud_core::repo::{self, Repo};
 use gitgud_core::worktree::Side;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Debug, Deserialize)]
+const MAX_CONCURRENT_TOOLS: usize = 16;
+
+#[derive(Debug)]
 struct JsonRpcReq {
-    jsonrpc: Option<String>,
     id: Option<Value>,
     method: String,
-    #[serde(default)]
     params: Value,
 }
 
@@ -44,9 +46,40 @@ impl Ctx {
     }
 }
 
+struct WorkerGuard {
+    active: Arc<AtomicUsize>,
+    in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    key: Option<String>,
+}
+
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        if let Some(key) = self.key.take() {
+            let mut map = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            map.remove(&key);
+        }
+    }
+}
+
+fn id_key(id: &Value) -> String {
+    serde_json::to_string(id).unwrap_or_default()
+}
+
+fn rpc_error(id: Value, code: i32, message: impl Into<String>) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message.into() }
+    })
+}
+
 /// Runs a line-delimited JSON-RPC 2.0 MCP stdio server against `repo_root`.
 /// Exposes ONLY read + proposal + lock tools (no commit, checkout, merge, rebase, or push).
-/// Each tool call runs on its own thread, so a `proposal_wait` that blocks for
+/// Each tool call runs on its own bounded worker thread, so a `proposal_wait` that blocks for
 /// minutes doesn't stop `ping` or other calls from being answered.
 pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
     let ctx = Arc::new(Ctx::open(repo_root)?);
@@ -58,12 +91,21 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
         writeln!(out, "{msg}").map_err(|e| e.to_string())?;
         out.flush().map_err(|e| e.to_string())
     };
+    let in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let active_workers = Arc::new(AtomicUsize::new(0));
+    let shutdown = Arc::new(AtomicBool::new(false));
 
-    std::thread::scope(|s| {
+    std::thread::scope(|s| -> Result<(), String> {
         for line in io::stdin().lock().split(b'\n') {
             let line = line.map_err(|e| e.to_string())?;
-            // A line that isn't UTF-8 is a parse error, not the end of the server.
-            let text = String::from_utf8_lossy(&line);
+            let Ok(text) = std::str::from_utf8(&line) else {
+                send(
+                    &out,
+                    &rpc_error(Value::Null, -32700, "Parse error: invalid UTF-8"),
+                )?;
+                continue;
+            };
             let trimmed = text.trim();
             if trimmed.is_empty() {
                 continue;
@@ -75,18 +117,64 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
                     continue;
                 }
             };
+            if req.method == "notifications/cancelled" {
+                if let Some(rid) = req.params.get("requestId") {
+                    let key = id_key(rid);
+                    let map = in_flight
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if let Some(flag) = map.get(&key) {
+                        flag.store(true, Ordering::Release);
+                    }
+                }
+                continue;
+            }
             if req.method == "tools/call" {
-                let (ctx, out) = (ctx.clone(), out.clone());
+                let prev = active_workers.fetch_add(1, Ordering::AcqRel);
+                if prev >= MAX_CONCURRENT_TOOLS {
+                    active_workers.fetch_sub(1, Ordering::AcqRel);
+                    if let Some(id) = req.id {
+                        send(
+                            &out,
+                            &rpc_error(id, -32000, "Too many concurrent tool calls"),
+                        )?;
+                    }
+                    continue;
+                }
+                let cancel = Arc::new(AtomicBool::new(false));
+                let key = req.id.as_ref().map(|id| {
+                    let k = id_key(id);
+                    let mut map = in_flight
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    map.insert(k.clone(), cancel.clone());
+                    k
+                });
+                let guard = WorkerGuard {
+                    active: active_workers.clone(),
+                    in_flight: in_flight.clone(),
+                    key,
+                };
+                let (ctx, out, shutdown) = (ctx.clone(), out.clone(), shutdown.clone());
                 s.spawn(move || {
-                    if let Some(resp) = handle_request(&ctx, req)
+                    let _guard = guard;
+                    if let Some(resp) = handle_request(&ctx, req, &cancel)
+                        && !shutdown.load(Ordering::Acquire)
                         && let Err(e) = send(&out, &resp)
                     {
                         eprintln!("gitgud mcp: cannot answer: {e}");
                     }
                 });
-            } else if let Some(resp) = handle_request(&ctx, req) {
+            } else if let Some(resp) = handle_request(&ctx, req, &AtomicBool::new(false)) {
                 send(&out, &resp)?;
             }
+        }
+        shutdown.store(true, Ordering::Release);
+        let map = in_flight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for flag in map.values() {
+            flag.store(true, Ordering::Release);
         }
         Ok(())
     })
@@ -94,14 +182,50 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
 
 /// A request, or the JSON-RPC error to answer when it isn't one.
 fn parse_request(text: &str) -> Result<JsonRpcReq, Value> {
-    let error = |code: i32, message: String| json!({ "jsonrpc": "2.0", "id": null, "error": { "code": code, "message": message } });
-    let value: Value =
-        serde_json::from_str(text).map_err(|e| error(-32700, format!("Parse error: {e}")))?;
-    serde_json::from_value(value).map_err(|e| error(-32600, format!("Invalid request: {e}")))
+    let value: Value = serde_json::from_str(text)
+        .map_err(|e| rpc_error(Value::Null, -32700, format!("Parse error: {e}")))?;
+    let Some(obj) = value.as_object() else {
+        return Err(rpc_error(
+            Value::Null,
+            -32600,
+            "Invalid request: expected JSON object",
+        ));
+    };
+    let id_for_error = obj.get("id").cloned().unwrap_or(Value::Null);
+    if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return Err(rpc_error(
+            id_for_error,
+            -32600,
+            "Invalid request: jsonrpc must be \"2.0\"",
+        ));
+    }
+    let Some(method) = obj.get("method").and_then(Value::as_str) else {
+        return Err(rpc_error(
+            id_for_error,
+            -32600,
+            "Invalid request: method must be a string",
+        ));
+    };
+    let id = match obj.get("id") {
+        None => None,
+        Some(v @ (Value::Null | Value::String(_) | Value::Number(_))) => Some(v.clone()),
+        Some(_) => {
+            return Err(rpc_error(
+                Value::Null,
+                -32600,
+                "Invalid request: invalid id type",
+            ));
+        }
+    };
+    let params = obj.get("params").cloned().unwrap_or(Value::Null);
+    Ok(JsonRpcReq {
+        id,
+        method: method.to_owned(),
+        params,
+    })
 }
 
-fn handle_request(ctx: &Ctx, req: JsonRpcReq) -> Option<Value> {
-    let _ = req.jsonrpc;
+fn handle_request(ctx: &Ctx, req: JsonRpcReq, cancel: &AtomicBool) -> Option<Value> {
     // Notifications have no `id`.
     let id = req.id?;
 
@@ -114,7 +238,7 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq) -> Option<Value> {
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),
         "tools/call" => match req.params["name"].as_str() {
-            Some(name) => Ok(call_tool(ctx, name, &req.params["arguments"])),
+            Some(name) => Ok(call_tool(ctx, name, &req.params["arguments"], cancel)),
             None => Err((-32602, "tools/call needs a tool name".to_owned())),
         },
         other => Err((-32601, format!("Method not found: {other}"))),
@@ -128,8 +252,8 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq) -> Option<Value> {
     })
 }
 
-fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Value {
-    match execute_tool(ctx, name, args) {
+fn call_tool(ctx: &Ctx, name: &str, args: &Value, cancel: &AtomicBool) -> Value {
+    match execute_tool_with_cancel(ctx, name, args, cancel) {
         Ok(payload) => json!({
             "content": [{ "type": "text", "text": serde_json::to_string_pretty(&payload).unwrap_or_default() }],
             "structuredContent": payload
@@ -141,8 +265,54 @@ fn call_tool(ctx: &Ctx, name: &str, args: &Value) -> Value {
     }
 }
 
+fn validate_repo_file_arg(root: &Path, path: &str) -> Result<(), String> {
+    if path.trim().is_empty() {
+        return Err("missing required argument: path".to_owned());
+    }
+    let joined = launch::inside(root, Some(path)).map_err(|e| e.to_string())?;
+    let has_git_comp = Path::new(path).components().any(|c| match c {
+        Component::Normal(seg) => {
+            let s = seg.to_string_lossy();
+            if cfg!(windows) {
+                s.eq_ignore_ascii_case(".git")
+            } else {
+                s == ".git"
+            }
+        }
+        _ => false,
+    });
+    if has_git_comp {
+        return Err(format!("{path} isn't inside the work tree"));
+    }
+    if let Ok(canon_root) = std::fs::canonicalize(root)
+        && let Some(parent) = joined.parent()
+    {
+        let mut probe = parent;
+        while !probe.exists() {
+            let Some(p) = probe.parent() else { break };
+            probe = p;
+        }
+        if probe.exists()
+            && let Ok(canon_probe) = std::fs::canonicalize(probe)
+            && !canon_probe.starts_with(&canon_root)
+        {
+            return Err(format!("{path} resolves outside the repository"));
+        }
+    }
+    Ok(())
+}
+
 /// Runs tool `name` with `args` (its MCP arguments); the CLI's commands come here too.
 pub(crate) fn execute_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
+    execute_tool_with_cancel(ctx, name, args, &AtomicBool::new(false))
+}
+
+fn execute_tool_with_cancel(
+    ctx: &Ctx,
+    name: &str,
+    args: &Value,
+    cancel: &AtomicBool,
+) -> Result<Value, String> {
     let (opened, git_cli) = (&ctx.repo, &ctx.git);
     match name {
         "status" => {
@@ -153,6 +323,7 @@ pub(crate) fn execute_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value,
             let path = args["path"]
                 .as_str()
                 .ok_or_else(|| "missing required argument: path".to_owned())?;
+            validate_repo_file_arg(opened.root(), path)?;
             let side = if args["staged"].as_bool() == Some(true) {
                 Side::Staged
             } else {
@@ -164,7 +335,9 @@ pub(crate) fn execute_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value,
             serde_json::to_value(d).map_err(|e| e.to_string())
         }
         "log" => {
-            let count = usize::try_from(args["limit"].as_u64().unwrap_or(20)).unwrap_or(20);
+            let count = usize::try_from(args["limit"].as_u64().unwrap_or(20))
+                .unwrap_or(20)
+                .clamp(0, 500);
             let mut graph = ctx
                 .graph
                 .lock()
@@ -220,8 +393,14 @@ pub(crate) fn execute_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value,
                 .as_str()
                 .ok_or_else(|| "missing required argument: id".to_owned())?;
             let timeout_secs = args["timeoutSecs"].as_u64().unwrap_or(300).clamp(1, 3600);
-            let waited = wait_for_proposal(opened, id, timeout_secs, Duration::from_millis(250))
-                .map_err(|e| e.to_string())?;
+            let waited = wait_for_proposal_cancel(
+                opened,
+                id,
+                timeout_secs,
+                Duration::from_millis(250),
+                cancel,
+            )
+            .map_err(|e| e.to_string())?;
             serde_json::to_value(waited).map_err(|e| e.to_string())
         }
         "withdraw" => {

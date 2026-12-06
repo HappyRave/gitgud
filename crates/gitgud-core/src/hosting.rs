@@ -227,13 +227,122 @@ fn get_json(
     Ok(Some((json, next)))
 }
 
-/// The `rel="next"` URL of a GitHub `Link` header.
+fn split_origin(url: &str) -> Result<(&str, &str), Error> {
+    if url
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return Err(Error::Read(format!("invalid pagination URL: {url}")));
+    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(Error::Read(format!(
+            "pagination URL must be absolute: {url}"
+        )));
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(Error::Read(format!(
+            "invalid host in pagination URL: {url}"
+        )));
+    }
+    Ok((scheme, authority))
+}
+
+fn validate_pagination_url(base_api: &str, candidate: &str) -> Result<(), Error> {
+    let (base_scheme, base_auth) = split_origin(base_api)?;
+    let (cand_scheme, cand_auth) = split_origin(candidate)?;
+    if base_scheme.eq_ignore_ascii_case("https") && !cand_scheme.eq_ignore_ascii_case("https") {
+        return Err(Error::Read(format!(
+            "refusing non-HTTPS pagination URL: {candidate}"
+        )));
+    }
+    if !cand_scheme.eq_ignore_ascii_case(base_scheme) || !cand_auth.eq_ignore_ascii_case(base_auth)
+    {
+        return Err(Error::Read(format!(
+            "refusing cross-origin pagination URL: {candidate}"
+        )));
+    }
+    Ok(())
+}
+
+/// The `rel="next"` URL of a GitHub RFC 8288 `Link` header.
 fn next_link(header: &str) -> Option<String> {
-    header.split(',').find_map(|part| {
-        let (url, rel) = part.split_once(';')?;
-        rel.contains("rel=\"next\"")
-            .then(|| url.trim().trim_matches(['<', '>']).to_owned())
-    })
+    let bytes = header.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i] == b',' || bytes[i].is_ascii_whitespace()) {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let start = i;
+        while i < bytes.len() && bytes[i] != b'>' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let url = header[start..i].trim();
+        i += 1;
+
+        let param_start = i;
+        let mut in_quotes = false;
+        let mut escaped = false;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' && in_quotes {
+                escaped = true;
+            } else if b == b'"' {
+                in_quotes = !in_quotes;
+            } else if b == b',' && !in_quotes {
+                break;
+            }
+            i += 1;
+        }
+        if has_rel_next(&header[param_start..i]) {
+            return Some(url.to_owned());
+        }
+    }
+    None
+}
+
+fn has_rel_next(params: &str) -> bool {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let mut start = 0usize;
+    for (idx, ch) in params.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' && in_quotes {
+            escaped = true;
+        } else if ch == '"' {
+            in_quotes = !in_quotes;
+        } else if ch == ';' && !in_quotes {
+            if is_rel_next_param(&params[start..idx]) {
+                return true;
+            }
+            start = idx + 1;
+        }
+    }
+    is_rel_next_param(&params[start..])
+}
+
+fn is_rel_next_param(param: &str) -> bool {
+    let Some((k, v)) = param.split_once('=') else {
+        return false;
+    };
+    if !k.trim().eq_ignore_ascii_case("rel") {
+        return false;
+    }
+    let val = v.trim().trim_matches('"');
+    val.split_whitespace()
+        .any(|tok| tok.eq_ignore_ascii_case("next"))
 }
 
 fn text(v: &Value, key: &str) -> String {
@@ -249,6 +358,7 @@ fn github(api: &str, token: &str) -> Result<Option<Vec<RemoteRepo>>, Error> {
     let mut repos = Vec::new();
     for _ in 0..MAX_PAGES {
         let Some(page) = url.take() else { break };
+        validate_pagination_url(api, &page)?;
         let Some((json, next)) = get_json(&agent, &page, &auth)? else {
             return Ok(None);
         };
@@ -304,6 +414,7 @@ fn bitbucket(api: &str, user: &str, token: &str) -> Result<Option<Vec<RemoteRepo
         ));
         for _ in 0..MAX_PAGES {
             let Some(page) = url.take() else { break };
+            validate_pagination_url(api, &page)?;
             let Some((json, _)) = get_json(&agent, &page, &auth)? else {
                 return Ok(None);
             };
@@ -384,12 +495,23 @@ mod tests {
 
     #[test]
     fn reads_the_next_link_and_credential_lines() {
-        let header = r#"<https://api.github.com/user/repos?page=2>; rel="next", <https://api.github.com/user/repos?page=5>; rel="last""#;
+        let header = r#"<https://api.github.com/user/repos?affiliation=owner,collaborator&page=2>; rel="next", <https://api.github.com/user/repos?page=5>; rel="last""#;
         assert_eq!(
             next_link(header).as_deref(),
-            Some("https://api.github.com/user/repos?page=2")
+            Some("https://api.github.com/user/repos?affiliation=owner,collaborator&page=2")
         );
         assert_eq!(next_link(r#"<x>; rel="prev""#), None);
+        assert!(
+            validate_pagination_url(
+                "https://api.github.com",
+                "https://evil.example.com/user/repos"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_pagination_url("https://api.github.com", "http://api.github.com/user/repos")
+                .is_err()
+        );
 
         let cred =
             Credential::parse("protocol=https\nhost=github.com\nusername=me\npassword=a=b\n");

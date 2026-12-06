@@ -236,7 +236,7 @@ impl Ssh {
         configured: bool,
         keys: &[SshKey],
     ) -> Result<SshHost, Error> {
-        let resolved = run(self.ssh().arg("-G").args(destination(&target)))?;
+        let resolved = run(self.ssh().arg("-G").args(destination(&target)?))?;
         if !resolved.status.success() {
             return Err(Error::Read(format!(
                 "ssh -G {}: {}",
@@ -264,10 +264,11 @@ impl Ssh {
                 _ => {}
             }
         }
+        let token_host = validate_host(&hostname)?;
         let known = run(self
             .tool("ssh-keygen")
             .arg("-F")
-            .arg(host_token(&hostname, port))
+            .arg(host_token(token_host, port))
             .arg("-f")
             .arg(posix(&self.known_hosts())))?
         .status
@@ -284,7 +285,7 @@ impl Ssh {
     fn expand(&self, path: &str) -> PathBuf {
         match path.strip_prefix("~/") {
             Some(rest) => self.home.join(rest),
-            None => PathBuf::from(path),
+            None => PathBuf::from(normalize_msys_path(path)),
         }
     }
 
@@ -364,7 +365,7 @@ impl Ssh {
                 .arg(posix(&self.key_path(key)?))
                 .args(["-o", "IdentitiesOnly=yes"]);
         }
-        let out = run(cmd.args(destination(target)))?;
+        let out = run(cmd.args(destination(target)?))?;
         Ok(test_outcome(out.status.code(), &text(&out)))
     }
 
@@ -373,12 +374,13 @@ impl Ssh {
     /// # Errors
     /// [`Error::Read`] when the server can't be reached or shows no key.
     pub fn scan(&self, host: &str, port: Option<u16>) -> Result<Vec<HostKey>, Error> {
+        let host = validate_host(host)?;
         let mut cmd = self.tool("ssh-keyscan");
         cmd.args(["-T", "10"]);
         if let Some(port) = port {
             cmd.arg("-p").arg(port.to_string());
         }
-        let out = run(cmd.arg(host))?;
+        let out = run(cmd.arg("--").arg(host))?;
         let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
             .lines()
             .map(str::trim)
@@ -428,6 +430,7 @@ impl Ssh {
     /// [`Error::Refused`] for a line that isn't `host`'s key, [`Error::Read`] if the file
     /// can't be written.
     pub fn trust(&self, host: &str, port: Option<u16>, lines: &[String]) -> Result<(), Error> {
+        let host = validate_host(host)?;
         let token = host_token(host, port.unwrap_or(22));
         if lines.is_empty()
             || lines.iter().any(|l| {
@@ -441,34 +444,44 @@ impl Ssh {
             )));
         }
         let path = self.known_hosts();
-        let before = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut add = String::new();
-        if !before.is_empty() && !before.ends_with('\n') {
-            add.push('\n');
+        let before = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(Error::Read(format!("{}: {e}", path.display()))),
+        };
+        let existing: std::collections::HashSet<&str> = before
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        let new_lines: Vec<&str> = lines
+            .iter()
+            .map(|l| l.trim())
+            .filter(|l| !existing.contains(*l))
+            .collect();
+        if new_lines.is_empty() {
+            return Ok(());
         }
-        for line in lines {
-            add.push_str(line);
-            add.push('\n');
+        let mut content = before;
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
         }
-        std::fs::create_dir_all(&self.dir)
-            .and_then(|()| {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&path)
-            })
-            .and_then(|mut f| f.write_all(add.as_bytes()))
-            .map_err(|e| Error::Read(format!("{}: {e}", path.display())))
+        for line in new_lines {
+            content.push_str(line);
+            content.push('\n');
+        }
+        write_ssh_file_atomic(&self.dir, &path, content.as_bytes())
     }
 
     /// Makes ssh use only key `key` for `host`, in `~/.ssh/config`.
     ///
     /// # Errors
-    /// [`Error::Refused`] for a key that isn't there, [`Error::Read`] if the config can't be
-    /// written.
+    /// [`Error::Refused`] for a key that isn't there or an invalid host, [`Error::Read`] if
+    /// the config can't be written.
     pub fn use_key(&self, host: &str, key: &str) -> Result<(), Error> {
+        let host = validate_host(host)?;
         let path = self.key_path(key)?;
-        if !path.is_file() || host.trim().is_empty() || host.contains(char::is_whitespace) {
+        if !path.is_file() {
             return Err(Error::Refused(format!("No key \"{key}\" for \"{host}\".")));
         }
         let identity = if self.config.is_none() {
@@ -482,9 +495,8 @@ impl Ssh {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(Error::Read(format!("{}: {e}", config.display()))),
         };
-        std::fs::create_dir_all(&self.dir)
-            .and_then(|()| std::fs::write(&config, with_identity(&before, host, &identity)))
-            .map_err(|e| Error::Read(format!("{}: {e}", config.display())))
+        let updated = with_identity(&before, host, &identity);
+        write_ssh_file_atomic(&self.dir, &config, updated.as_bytes())
     }
 
     /// Creates an ed25519 key pair `name` without a passphrase.
@@ -542,23 +554,83 @@ fn text(out: &Output) -> String {
     all.trim().to_owned()
 }
 
-/// A path as msys tools take it.
-fn posix(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
+fn write_ssh_file_atomic(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    std::fs::create_dir_all(dir).map_err(|e| Error::Read(format!("{}: {e}", dir.display())))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    crate::atomic_file::write_atomic(path, bytes, true)
+        .map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
+    }
+    Ok(())
 }
 
-fn destination(target: &SshTarget) -> Vec<String> {
+fn validate_host(host: &str) -> Result<&str, Error> {
+    let trimmed = host.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed
+            .contains(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '*' | '?' | '!'))
+    {
+        return Err(Error::Refused(format!("invalid SSH host: {host:?}")));
+    }
+    Ok(trimmed)
+}
+
+/// A path as msys tools take it, stripping Windows extended-length prefixes.
+fn posix(path: &Path) -> String {
+    let s = path.display().to_string();
+    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!("\\\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        s
+    };
+    stripped.replace('\\', "/")
+}
+
+fn normalize_msys_path(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b'/' {
+        return format!("{}:{}", (bytes[1] as char).to_ascii_uppercase(), &raw[2..]);
+    }
+    if bytes.len() == 2 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() {
+        return format!("{}:/", (bytes[1] as char).to_ascii_uppercase());
+    }
+    raw.to_owned()
+}
+
+fn destination(target: &SshTarget) -> Result<Vec<String>, Error> {
+    let host = validate_host(&target.host)?;
+    let user = match target.user.as_deref() {
+        Some(u) => {
+            let u = u.trim();
+            if u.is_empty()
+                || u.starts_with('-')
+                || u.contains(|c: char| c.is_whitespace() || c.is_control() || c == '@')
+            {
+                return Err(Error::Refused(format!("invalid SSH user: {u:?}")));
+            }
+            u
+        }
+        None => "git",
+    };
     let mut args = Vec::new();
     if let Some(port) = target.port {
         args.push("-p".to_owned());
         args.push(port.to_string());
     }
-    args.push(format!(
-        "{}@{}",
-        target.user.as_deref().unwrap_or("git"),
-        target.host
-    ));
-    args
+    args.push("--".to_owned());
+    args.push(format!("{user}@{host}"));
+    Ok(args)
 }
 
 fn same_host(a: &SshTarget, b: &SshTarget) -> bool {
@@ -566,7 +638,9 @@ fn same_host(a: &SshTarget, b: &SshTarget) -> bool {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    posix(a).eq_ignore_ascii_case(&posix(b))
+    let pa = normalize_msys_path(&posix(a));
+    let pb = normalize_msys_path(&posix(b));
+    pa.eq_ignore_ascii_case(&pb)
 }
 
 /// How `known_hosts` names a host.
@@ -646,11 +720,18 @@ fn with_identity(config: &str, host: &str, identity: &str) -> String {
     };
     let lines: Vec<&str> = config.lines().collect();
     let own = lines.iter().position(|l| {
-        keyword(l)
-            .is_some_and(|(k, v)| k == "host" && v.split_whitespace().collect::<Vec<_>>() == [host])
+        keyword(l).is_some_and(|(k, v)| {
+            k == "host" && {
+                let mut words = v.split_whitespace();
+                words.next().is_some_and(|h| h.eq_ignore_ascii_case(host)) && words.next().is_none()
+            }
+        })
     });
+    let first_block = lines.iter().position(|l| starts_block(l));
     let mut out: Vec<String> = Vec::with_capacity(lines.len() + 4);
-    if let Some(start) = own {
+    if let Some(start) = own
+        && first_block.is_none_or(|first| first == start)
+    {
         let end = lines[start + 1..]
             .iter()
             .position(|l| starts_block(l))
@@ -677,12 +758,25 @@ fn with_identity(config: &str, host: &str, identity: &str) -> String {
             format!("  IdentityFile {identity}"),
             "  IdentitiesOnly yes".to_owned(),
         ];
-        match lines.iter().position(|l| starts_block(l)) {
+        match first_block {
             Some(at) => {
+                let own_range = own.map(|start| {
+                    let end = lines[start + 1..]
+                        .iter()
+                        .position(|l| starts_block(l))
+                        .map_or(lines.len(), |i| start + 1 + i);
+                    start + 1..end
+                });
                 out.extend(lines[..at].iter().map(|l| (*l).to_owned()));
                 out.extend(block);
                 out.push(String::new());
-                out.extend(lines[at..].iter().map(|l| (*l).to_owned()));
+                out.extend(lines[at..].iter().enumerate().filter_map(|(offset, l)| {
+                    let idx = at + offset;
+                    let strip_identity = own_range.as_ref().is_some_and(|r| r.contains(&idx))
+                        && keyword(l)
+                            .is_some_and(|(k, _)| k == "identityfile" || k == "identitiesonly");
+                    (!strip_identity).then(|| (*l).to_owned())
+                }));
             }
             None => {
                 out.extend(lines.iter().map(|l| (*l).to_owned()));
@@ -871,5 +965,24 @@ mod tests {
             .host(target("example.invalid"), Vec::new(), false, &[])
             .unwrap();
         assert!(host.known);
+
+        // Deduplicates known_hosts lines and promotes shadowed Host above Host *.
+        ssh.trust("example.invalid", None, &[line]).unwrap();
+        let known_after = std::fs::read_to_string(tmp.path().join("known_hosts")).unwrap();
+        assert_eq!(known_after.lines().count(), 2);
+
+        let shadowed = "Host *\n  IdentitiesOnly no\n\nHost GitHub.com\n  IdentityFile ~/.ssh/old_gh\n  IdentitiesOnly no\n  User git\n";
+        let promoted = with_identity(shadowed, "github.com", "~/.ssh/id_gh");
+        assert!(
+            promoted.find("Host github.com").unwrap() < promoted.find("Host *").unwrap(),
+            "{promoted}"
+        );
+        assert!(!promoted.contains("old_gh"), "{promoted}");
+        assert!(promoted.contains("User git"), "{promoted}");
+        assert!(same_path(
+            Path::new("/c/Users/Max/.ssh/k"),
+            Path::new(r"\\?\C:\Users\Max\.ssh\k")
+        ));
+        assert!(validate_host("-oProxyCommand=bad").is_err());
     }
 }
