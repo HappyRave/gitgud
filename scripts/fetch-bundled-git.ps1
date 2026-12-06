@@ -5,10 +5,10 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
-$minGitVersion = "2.56.1.windows.1"
-$minGitFile = "MinGit-2.56.1-64-bit.zip"
+$minGitVersion = "2.56.1.windows.2"
+$minGitFile = "MinGit-2.56.1.2-64-bit.zip"
 $minGitUrl = "https://github.com/git-for-windows/git/releases/download/v$minGitVersion/$minGitFile"
-$minGitSha256 = "4A92850B6E917DA4FD010669B614B55DCCF5B0EC333A534CC4BE4700DFEFDAFD"
+$minGitSha256 = "E9A9CAD9BE796C049D2BF709AADB728D85615011675B8E0C67548BDA66F30D28"
 
 $lfsVersion = "3.8.1"
 $lfsFile = "git-lfs-windows-amd64-v$lfsVersion.zip"

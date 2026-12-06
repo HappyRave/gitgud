@@ -6,7 +6,7 @@ import { type GeometryKind, readGeometry } from "./readGeometry";
  * Part of every kept-meshes key: bump it when the parser (the patched FBXLoader) or what
  * `packFbx` keeps changes, so meshes parsed the old way are parsed again.
  */
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 /** Hands freshly parsed meshes, packed as one buffer, to be kept at `cache`. */
 export type Keep = (cache: string, bytes: ArrayBuffer) => void;

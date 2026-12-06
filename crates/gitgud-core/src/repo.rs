@@ -225,14 +225,14 @@ impl Repo {
     fn head(&self) -> Result<Head, Error> {
         let repo = self.gix();
         let head = repo.head().map_err(read_err)?;
-        Ok(match head.kind {
-            gix::head::Kind::Symbolic(r) => Head::Branch {
+        Ok(match head.detach_repo() {
+            gix::HeadOwned::Symbolic(r) => Head::Branch {
                 name: r.name.shorten().to_string(),
             },
-            gix::head::Kind::Unborn(name) => Head::Unborn {
+            gix::HeadOwned::Unborn(name) => Head::Unborn {
                 name: name.shorten().to_string(),
             },
-            gix::head::Kind::Detached { target, .. } => Head::Detached {
+            gix::HeadOwned::Detached { target, .. } => Head::Detached {
                 id: target.to_hex_with_len(7).to_string(),
             },
         })

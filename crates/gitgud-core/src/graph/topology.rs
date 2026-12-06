@@ -655,14 +655,14 @@ fn tips(repo: &gix::Repository) -> Result<Tips, Error> {
     let mut labels: HashMap<ObjectId, Vec<RefLabel>> = HashMap::new();
 
     let head = repo.head().map_err(read_err)?;
-    let current = match &head.kind {
-        gix::head::Kind::Symbolic(r) => Some(r.name.clone()),
-        gix::head::Kind::Detached { target, .. } => {
-            tips.push(*target);
-            labels.entry(*target).or_default().push(RefLabel::Head);
+    let current = match head.detach_repo() {
+        gix::HeadOwned::Symbolic(r) => Some(r.name),
+        gix::HeadOwned::Detached { target, .. } => {
+            tips.push(target);
+            labels.entry(target).or_default().push(RefLabel::Head);
             None
         }
-        gix::head::Kind::Unborn(_) => None,
+        gix::HeadOwned::Unborn(_) => None,
     };
 
     let platform = repo.references().map_err(read_err)?;

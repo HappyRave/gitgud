@@ -142,4 +142,13 @@ describe("packScene / unpackScene", () => {
     expect(a.geometry).toBe(b.geometry);
     expect((b.material as MeshPhongMaterial[])[0]).toBe(a.material);
   });
+
+  it("ignores read-only properties when unpacking props", () => {
+    const root = new Group();
+    root.add(new Mesh(new BoxGeometry(), new MeshPhongMaterial()));
+    const { packed } = packScene(root, [], () => ({}));
+    packed.nodes[1].props = { id: 999 };
+    const { root: back } = unpackScene(packed, () => new Texture());
+    expect(back.children).toHaveLength(1);
+  });
 });

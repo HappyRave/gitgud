@@ -76,16 +76,16 @@ impl Repo {
     pub(crate) fn pull_target(&self) -> Result<PullTarget, Error> {
         let repo = self.gix();
         let head = repo.head().map_err(read_err)?;
-        let (branch_ref, branch) = match head.kind {
-            gix::head::Kind::Symbolic(r) => {
+        let (branch_ref, branch) = match head.detach_repo() {
+            gix::HeadOwned::Symbolic(r) => {
                 let short = r.name.shorten().to_string();
                 (r.name, short)
             }
-            gix::head::Kind::Unborn(name) => {
+            gix::HeadOwned::Unborn(name) => {
                 let short = name.shorten().to_string();
                 (name, short)
             }
-            gix::head::Kind::Detached { .. } => {
+            gix::HeadOwned::Detached { .. } => {
                 return Err(Error::Refused(
                     "HEAD is detached: check out a branch before pulling".into(),
                 ));
@@ -165,15 +165,14 @@ impl Repo {
             })?;
         let up_id = up_ref.peel_to_id().map_err(read_err)?.detach();
         let head = repo.head().map_err(read_err)?;
-        match head.kind {
-            gix::head::Kind::Unborn(_) => Ok((0, 1)),
-            _ => {
-                let tip = repo.head_id().map_err(read_err)?.detach();
-                Ok((
-                    count_only_in(&repo, tip, up_id)?,
-                    count_only_in(&repo, up_id, tip)?,
-                ))
-            }
+        if head.is_unborn() {
+            Ok((0, 1))
+        } else {
+            let tip = repo.head_id().map_err(read_err)?.detach();
+            Ok((
+                count_only_in(&repo, tip, up_id)?,
+                count_only_in(&repo, up_id, tip)?,
+            ))
         }
     }
 
@@ -203,8 +202,8 @@ impl Repo {
     pub fn push_info(&self, remote_override: Option<&str>) -> Result<PushInfo, Error> {
         let repo = self.gix();
         let head = repo.head().map_err(read_err)?;
-        let (branch_ref, branch, tip) = match head.kind {
-            gix::head::Kind::Symbolic(r) => {
+        let (branch_ref, branch, tip) = match head.detach_repo() {
+            gix::HeadOwned::Symbolic(r) => {
                 let short = r.name.shorten().to_string();
                 let id = repo
                     .head_id()
@@ -212,10 +211,10 @@ impl Repo {
                     .detach();
                 (r.name, short, id)
             }
-            gix::head::Kind::Unborn(_) => {
+            gix::HeadOwned::Unborn(_) => {
                 return Err(Error::Refused("make a commit before pushing".into()));
             }
-            gix::head::Kind::Detached { .. } => {
+            gix::HeadOwned::Detached { .. } => {
                 return Err(Error::Refused(
                     "HEAD is detached: create or switch to a branch before pushing".into(),
                 ));

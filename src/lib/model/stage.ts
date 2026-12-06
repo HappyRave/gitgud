@@ -9,7 +9,7 @@ import {
   type Material,
   Mesh,
   type Object3D,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
@@ -84,7 +84,7 @@ export class ModelStage {
 
   private sides: [Side | null, Side | null] = [null, null];
   private readonly kit = new ShadingKit();
-  private readonly env;
+  private readonly envTarget;
   private width = 0;
   private height = 0;
   private flight: Fly | null = null;
@@ -116,12 +116,12 @@ export class ModelStage {
     r.setClearColor(0, 0);
     r.toneMapping = ACESFilmicToneMapping;
     r.shadowMap.enabled = true;
-    r.shadowMap.type = PCFSoftShadowMap;
+    r.shadowMap.type = PCFShadowMap;
     // Shadows come from the light, not the camera: redrawn only when the models change or move.
     r.shadowMap.autoUpdate = false;
     const pmrem = new PMREMGenerator(r);
     const room = new RoomEnvironment();
-    this.env = pmrem.fromScene(room, 0.04).texture;
+    this.envTarget = pmrem.fromScene(room, 0.04);
     room.dispose();
     pmrem.dispose();
     this.controls = new OrbitControls(this.camera, canvas);
@@ -481,7 +481,7 @@ export class ModelStage {
     }
     this.controls.dispose();
     this.kit.dispose();
-    this.env.dispose();
+    this.envTarget.dispose();
     this.renderer.dispose();
     // Browsers cap live WebGL contexts; a remounted viewer would otherwise wait on GC for this one.
     this.renderer.forceContextLoss();
@@ -520,7 +520,7 @@ export class ModelStage {
   /** One version's scene; `box` spans both versions, so floor, grid and light match across sides. */
   private side(model: LoadedModel, box: Box3): Side {
     const scene = new Scene();
-    scene.environment = this.env;
+    scene.environment = this.envTarget.texture;
     scene.environmentIntensity = 0.55;
     const side: Side = { scene, rig: new Group(), helpers: new Group(), instanced: null, model, mixer: new AnimationMixer(model.root) };
     scene.add(side.rig, model.root);

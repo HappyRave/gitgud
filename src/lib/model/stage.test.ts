@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const pmremDispose = vi.hoisted(() => vi.fn());
+
 vi.mock("three", async (original) => {
   const three = await original<typeof import("three")>();
   class FakeRenderer {
@@ -25,7 +27,7 @@ vi.mock("three", async (original) => {
   }
   class FakePmrem {
     fromScene() {
-      return { texture: new three.Texture() };
+      return { texture: new three.Texture(), dispose: pmremDispose };
     }
     dispose() {}
   }
@@ -81,6 +83,7 @@ describe("ModelStage frame loop", () => {
     expect(frames).toHaveLength(0);
 
     stage.dispose();
+    expect(pmremDispose).toHaveBeenCalledTimes(1);
     canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
     expect(frames).toHaveLength(0);
   });

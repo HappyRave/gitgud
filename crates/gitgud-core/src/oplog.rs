@@ -1042,16 +1042,16 @@ fn restore_files(repo: &Repo, git: &GitCli, tree: &str, paths: &[String]) -> Res
 fn head_state(repo: &Repo) -> Result<HeadState, Error> {
     let gix = repo.gix();
     let head = gix.head().map_err(read_err)?;
-    Ok(match head.kind {
-        gix::head::Kind::Symbolic(r) => HeadState::Branch {
+    Ok(match head.detach_repo() {
+        gix::HeadOwned::Symbolic(r) => HeadState::Branch {
             name: r.name.as_bstr().to_string(),
             tip: r.target.try_id().map(|id| id.to_hex().to_string()),
         },
-        gix::head::Kind::Unborn(name) => HeadState::Branch {
+        gix::HeadOwned::Unborn(name) => HeadState::Branch {
             name: name.as_bstr().to_string(),
             tip: None,
         },
-        gix::head::Kind::Detached { target, .. } => HeadState::Detached {
+        gix::HeadOwned::Detached { target, .. } => HeadState::Detached {
             id: target.to_string(),
         },
     })

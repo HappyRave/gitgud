@@ -160,6 +160,16 @@ function settings(o: object, only?: string[]): Record<string, Value> {
   return out;
 }
 
+function isWritable(o: object, key: string): boolean {
+  for (let p: object | null = o; p; p = Object.getPrototypeOf(p)) {
+    const d = Object.getOwnPropertyDescriptor(p, key);
+    if (d) {
+      return d.writable === true || typeof d.set === "function";
+    }
+  }
+  return true;
+}
+
 function apply(o: object, props: Record<string, Value>) {
   const target = o as Record<string, unknown>;
   for (const [key, v] of Object.entries(props)) {
@@ -172,7 +182,7 @@ function apply(o: object, props: Record<string, Value>) {
       if (current instanceof Vector2) {
         current.set(v.vec2[0], v.vec2[1]);
       }
-    } else if (key in target) {
+    } else if (key in target && isWritable(target, key)) {
       target[key] = v;
     }
   }
@@ -394,7 +404,7 @@ export function unpackScene(
       g.setAttribute(name, unattribute(a));
     }
     for (const [name, list] of Object.entries(pg.morph)) {
-      g.morphAttributes[name] = list.map(unattribute);
+      (g.morphAttributes as Record<string, BufferAttribute[]>)[name] = list.map(unattribute);
     }
     g.morphTargetsRelative = pg.morphRelative;
     if (pg.index) {
