@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gix::ObjectId;
@@ -5,6 +6,48 @@ use rayon::prelude::*;
 
 use crate::diff::file_change;
 use crate::repo::{Error, Repo, read_err};
+
+const MAX_CHANGED_PATHS: usize = 10_000;
+const EVICT_TO_CHANGED_PATHS: usize = MAX_CHANGED_PATHS * 3 / 4;
+
+#[derive(Clone, Default)]
+pub(crate) struct ChangedPathsCache {
+    map: HashMap<ObjectId, (u64, Arc<str>)>,
+    tick: u64,
+}
+
+impl ChangedPathsCache {
+    pub fn get(&mut self, id: &ObjectId) -> Option<Arc<str>> {
+        let entry = self.map.get_mut(id)?;
+        self.tick += 1;
+        entry.0 = self.tick;
+        Some(entry.1.clone())
+    }
+
+    pub fn insert_batch(&mut self, items: Vec<(ObjectId, Arc<str>)>) {
+        for (id, paths) in items {
+            self.tick += 1;
+            self.map.insert(id, (self.tick, paths));
+        }
+        if self.map.len() > MAX_CHANGED_PATHS {
+            let mut order: Vec<(u64, ObjectId)> = self
+                .map
+                .iter()
+                .map(|(&id, &(tick, _))| (tick, id))
+                .collect();
+            order.sort_unstable_by_key(|&(tick, _)| tick);
+            let remove_count = self.map.len().saturating_sub(EVICT_TO_CHANGED_PATHS);
+            for (_, id) in order.into_iter().take(remove_count) {
+                self.map.remove(&id);
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.tick = 0;
+    }
+}
 
 impl Repo {
     /// The paths each commit in `ids` changed against its first parent (an empty tree
@@ -14,26 +57,45 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when a commit or tree can't be read.
     pub(crate) fn changed_paths(&self, ids: &[ObjectId]) -> Result<Vec<Arc<str>>, Error> {
-        let missing: Vec<ObjectId> = {
-            let cache = self
+        let mut out: Vec<Option<Arc<str>>> = vec![None; ids.len()];
+        let mut missing_pos: Vec<(usize, ObjectId)> = Vec::new();
+        {
+            let mut cache = self
                 .changed_paths
                 .lock()
-                .expect("changed paths lock poisoned");
-            ids.iter()
-                .filter(|id| !cache.contains_key(*id))
-                .copied()
-                .collect()
-        };
-        let computed = missing
-            .par_iter()
-            .map_init(|| self.gix(), |repo, id| Ok((*id, paths_of(repo, *id)?)))
-            .collect::<Result<Vec<_>, Error>>()?;
-        let mut cache = self
-            .changed_paths
-            .lock()
-            .expect("changed paths lock poisoned");
-        cache.extend(computed);
-        Ok(ids.iter().map(|id| cache[id].clone()).collect())
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut seen_missing = std::collections::HashSet::new();
+            for (idx, &id) in ids.iter().enumerate() {
+                if let Some(hit) = cache.get(&id) {
+                    out[idx] = Some(hit);
+                } else if seen_missing.insert(id) {
+                    missing_pos.push((idx, id));
+                }
+            }
+        }
+        if !missing_pos.is_empty() {
+            let unique_missing: Vec<ObjectId> = missing_pos.iter().map(|(_, id)| *id).collect();
+            let computed = unique_missing
+                .par_iter()
+                .map_init(|| self.gix(), |repo, id| Ok((*id, paths_of(repo, *id)?)))
+                .collect::<Result<Vec<_>, Error>>()?;
+            let lookup: HashMap<ObjectId, Arc<str>> = computed.iter().cloned().collect();
+            {
+                let mut cache = self
+                    .changed_paths
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                cache.insert_batch(computed);
+            }
+            for (idx, &id) in ids.iter().enumerate() {
+                if out[idx].is_none()
+                    && let Some(paths) = lookup.get(&id)
+                {
+                    out[idx] = Some(paths.clone());
+                }
+            }
+        }
+        Ok(out.into_iter().flatten().collect())
     }
 }
 

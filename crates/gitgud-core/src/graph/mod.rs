@@ -4,6 +4,9 @@ mod topology;
 pub use layout::{Layout, MAX_LANES, Part, RowLayout, Segment, Stroke};
 pub use topology::{Ghost, RefLabel, Topology};
 
+use std::sync::OnceLock;
+
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::repo::{Error, Repo, read_err};
@@ -19,10 +22,28 @@ pub enum GraphOrder {
     Date,
 }
 
+struct SearchRow {
+    message: String,
+    author: String,
+}
+
 /// A repository's commit graph: topology and lane checkpoints, built once.
 pub struct Graph {
     topology: Topology,
     layout: Layout,
+    search_rows: OnceLock<Vec<Option<SearchRow>>>,
+}
+
+/// Lightweight recent-commit metadata returned by [`Repo::recent_commits`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogEntry {
+    pub id: String,
+    pub short_id: String,
+    pub subject: String,
+    pub author: String,
+    pub time: i64,
+    pub labels: Vec<RefLabel>,
 }
 
 /// One graph row, ready to draw.
@@ -59,18 +80,30 @@ impl Graph {
     pub fn build(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
         let topology = Topology::walk(repo, wip, order)?;
         let layout = Layout::build(&topology);
-        Ok(Self { topology, layout })
+        Ok(Self {
+            topology,
+            layout,
+            search_rows: OnceLock::new(),
+        })
     }
 
     pub fn order(&self) -> GraphOrder {
         self.topology.order()
     }
 
+    pub fn same_refs(&self, other: &Graph) -> bool {
+        self.topology.same_refs(&other.topology)
+    }
+
     /// The same history in `order`, sorted in memory: no walk.
     pub fn reorder(&self, order: GraphOrder) -> Self {
         let topology = self.topology.reorder(order);
         let layout = Layout::build(&topology);
-        Self { topology, layout }
+        Self {
+            topology,
+            layout,
+            search_rows: OnceLock::new(),
+        }
     }
 
     /// This graph with a history plan drawn in: `ghosts` (newest first) chained
@@ -97,7 +130,11 @@ impl Graph {
             self.topology
                 .with_ghosts(tip_row.min(base_row), ghosts, Some(base_row), &faded);
         let layout = Layout::build(&topology);
-        Ok(Self { topology, layout })
+        Ok(Self {
+            topology,
+            layout,
+            search_rows: OnceLock::new(),
+        })
     }
 
     /// Whether [`Graph::build`] with `wip` and `order` would give this same graph now.
@@ -129,33 +166,75 @@ impl Graph {
     /// # Errors
     /// [`Error::Read`] when a commit can't be read.
     pub fn find(&self, repo: &Repo, query: &str) -> Result<Vec<usize>, Error> {
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
             return Ok(Vec::new());
         }
-        let repo = repo.gix();
-        let mut hits = Vec::new();
-        for row in 0..self.len() {
-            if self.topology.is_wip(row) || self.topology.ghost(row).is_some() {
-                continue;
+        let needle_ascii = trimmed.is_ascii();
+        let needle = if needle_ascii {
+            String::new()
+        } else {
+            trimmed.to_lowercase()
+        };
+        let hex_needle = trimmed.len() <= 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit());
+        let cached = match self.search_rows.get() {
+            Some(rows) => rows,
+            None => {
+                let built = (0..self.len())
+                    .into_par_iter()
+                    .map_init(
+                        || repo.gix(),
+                        |gix_repo, row| -> Result<Option<SearchRow>, Error> {
+                            if self.topology.is_wip(row) || self.topology.ghost(row).is_some() {
+                                return Ok(None);
+                            }
+                            let id = self.topology.id(row);
+                            let commit = gix_repo.find_commit(id).map_err(read_err)?;
+                            let message = commit.message_raw_sloppy().to_string();
+                            let author = commit.author().map_err(read_err)?.name.to_string();
+                            Ok(Some(SearchRow { message, author }))
+                        },
+                    )
+                    .collect::<Result<Vec<_>, Error>>()?;
+                self.search_rows.get_or_init(|| built)
             }
-            let id = self.topology.id(row);
+        };
+
+        let mut hits = Vec::new();
+        let mut hex_buf = [0u8; 64];
+        for (row, meta) in cached.iter().enumerate() {
+            let Some(meta) = meta.as_ref() else {
+                continue;
+            };
             let label_hit = self.topology.labels(row).iter().any(|l| match l {
                 RefLabel::Branch { name, .. }
                 | RefLabel::Remote { name }
                 | RefLabel::Tag { name }
                 | RefLabel::Stash { name }
-                | RefLabel::Proposal { name } => name.to_lowercase().contains(&needle),
+                | RefLabel::Proposal { name } => {
+                    contains_ignore_case(name, trimmed, &needle, needle_ascii)
+                }
                 RefLabel::Head => false,
             });
-            if label_hit || id.to_string().starts_with(&needle) {
+            if label_hit {
                 hits.push(row);
                 continue;
             }
-            let commit = repo.find_commit(id).map_err(read_err)?;
-            let message = commit.message_raw_sloppy().to_string();
-            let author = commit.author().map_err(read_err)?.name.to_string();
-            if message.to_lowercase().contains(&needle) || author.to_lowercase().contains(&needle) {
+            if hex_needle {
+                let id = self.topology.id(row);
+                let hex_len = id.kind().len_in_hex();
+                let mut slice = &mut hex_buf[..hex_len];
+                if id.write_hex_to(&mut slice).is_ok()
+                    && trimmed.len() <= hex_len
+                    && hex_buf[..trimmed.len()].eq_ignore_ascii_case(trimmed.as_bytes())
+                {
+                    hits.push(row);
+                    continue;
+                }
+            }
+            if contains_ignore_case(&meta.message, trimmed, &needle, needle_ascii)
+                || contains_ignore_case(&meta.author, trimmed, &needle, needle_ascii)
+            {
                 hits.push(row);
             }
         }
@@ -248,5 +327,63 @@ impl Graph {
                 })
             })
             .collect()
+    }
+}
+
+fn contains_ignore_case(
+    haystack: &str,
+    raw_ascii_needle: &str,
+    lower_unicode_needle: &str,
+    needle_ascii: bool,
+) -> bool {
+    if needle_ascii {
+        let nb = raw_ascii_needle.as_bytes();
+        !nb.is_empty()
+            && haystack
+                .as_bytes()
+                .windows(nb.len())
+                .any(|w| w.eq_ignore_ascii_case(nb))
+    } else {
+        haystack.to_lowercase().contains(lower_unicode_needle)
+    }
+}
+
+impl Repo {
+    /// Reads up to `limit` newest commits without walking full repository history or laying out lanes.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when refs or commits can't be read.
+    pub fn recent_commits(&self, limit: usize) -> Result<Vec<LogEntry>, Error> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let gix_repo = self.gix();
+        let (tips, labels) = topology::tip_labels(&gix_repo)?;
+        if tips.is_empty() {
+            return Ok(Vec::new());
+        }
+        let walk = gix_repo
+            .rev_walk(tips)
+            .sorting(gix::revision::walk::Sorting::ByCommitTime(
+                gix::traverse::commit::simple::CommitTimeOrder::NewestFirst,
+            ))
+            .all()
+            .map_err(read_err)?;
+        let mut out = Vec::with_capacity(limit.min(64));
+        for info in walk.take(limit) {
+            let info = info.map_err(read_err)?;
+            let commit = gix_repo.find_commit(info.id).map_err(read_err)?;
+            let message = commit.message().map_err(read_err)?;
+            let author = commit.author().map_err(read_err)?;
+            out.push(LogEntry {
+                id: info.id.to_string(),
+                short_id: info.id.to_hex_with_len(7).to_string(),
+                subject: message.summary().to_string(),
+                author: author.name.to_string(),
+                time: author.time().map_err(read_err)?.seconds,
+                labels: labels.get(&info.id).cloned().unwrap_or_default(),
+            });
+        }
+        Ok(out)
     }
 }

@@ -19,7 +19,9 @@ use crate::graph::{Graph, GraphOrder, Row};
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
 use crate::merge::{MergeOutcome, MergeState, Side};
-use crate::oplog::{OpEntry, OpLog, OpLogStats, ReflogEntry, label_amend, label_commit};
+use crate::oplog::{
+    OpEntry, OpLog, OpLogStats, ReflogEntry, label_amend, label_commit, label_paths,
+};
 use crate::ops::{CommitOptions, ResetMode};
 use crate::overlap::{self, Overlap};
 use crate::partial_lfs::{self, FollowCheck, Followed, LfsPlan, PartialState};
@@ -27,7 +29,7 @@ use crate::proposals::{self, ProposalSummary, WorktreeInfo};
 use crate::rebase::{RebaseOutcome, RebaseState, RebaseStep};
 use crate::remote::{PullOutcome, PullStrategy};
 use crate::repo::{self, Error, Repo};
-use crate::repo_state::{self, RepoState};
+use crate::repo_state::RepoState;
 use crate::scene_watch::UnityScenesWatcher;
 use crate::sequencer::{SequencerKind, SequencerState, SequencerStep};
 use crate::stacks::BranchStack;
@@ -296,7 +298,8 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn repo_state(&self, id: u32) -> Result<RepoState, Error> {
-        let (undo, redo) = repo_state::undo_redo(&self.op_log(id)?);
+        let open = self.get(id)?;
+        let (undo, redo) = OpLog::for_repo(&open.repo).undo_redo_labels()?;
         Ok(RepoState {
             status: self.repo_status(id)?,
             merge: self.merge_state(id)?,
@@ -370,6 +373,7 @@ impl Session {
         let _one_refresh = lock(&locks.refreshing);
         // Read after the lock: a refresh that just finished may have swapped it.
         let open = self.get(id)?;
+        open.repo.invalidate_index_cache();
         unity_yaml::forget_guid_index(&open.repo);
         let stamp = config_stamp(&open.repo);
         let reload = force_reload || stamp != open.config_stamp;
@@ -408,7 +412,9 @@ impl Session {
             live_repo: open.live_repo.clone(),
             locks: open.locks.clone(),
         };
-        self.keep_commit_graph(&fresh);
+        if !open.graph.same_refs(&fresh.graph) {
+            self.keep_commit_graph(&fresh);
+        }
         let opened = self.replace(id, fresh)?;
         self.record_timing("refresh", started);
         Ok(opened)
@@ -908,22 +914,7 @@ impl Session {
     /// is refused (the steps before it stay undone).
     pub fn restore_to(&self, id: u32, entry_id: u64) -> Result<Reverted, Error> {
         let action = self.exclusive(id, |open, git| {
-            let log = OpLog::for_repo(&open.repo);
-            let target = log
-                .entries()?
-                .into_iter()
-                .find(|e| e.id == entry_id)
-                .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
-            if target.undone {
-                return Err(Error::Refused(format!(
-                    "\"{}\" is already undone",
-                    target.action
-                )));
-            }
-            while log.entries()?.iter().any(|e| e.id == entry_id && !e.undone) {
-                log.undo(&open.repo, git)?;
-            }
-            Ok(target.action)
+            OpLog::for_repo(&open.repo).undo_to(&open.repo, git, entry_id)
         })?;
         Ok(Reverted {
             opened: self.refresh(id)?,
@@ -1913,10 +1904,15 @@ impl Session {
         }
         let started = Instant::now();
         let action = self.exclusive(id, |open, git| {
-            let status = open.repo.status_of(&with_meta_partners(paths))?;
-            let (expanded, paired) =
-                unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Stage);
-            let action = label_paths_meta("Stage", paths, &expanded, &paired);
+            let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
+                let status = open.repo.status_of(&with_meta_partners(paths))?;
+                let (expanded, paired) =
+                    unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Stage);
+                let action = label_paths_meta("Stage", paths, &expanded, &paired);
+                (expanded, action)
+            } else {
+                (paths.to_vec(), label_paths("Stage", paths))
+            };
             OpLog::for_repo(&open.repo)
                 .record(&open.repo, git, &action, || open.repo.stage(git, &expanded))?;
             Ok(action)
@@ -1935,10 +1931,15 @@ impl Session {
         }
         let started = Instant::now();
         let action = self.exclusive(id, |open, git| {
-            let status = open.repo.status_of(&with_meta_partners(paths))?;
-            let (expanded, paired) =
-                unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Unstage);
-            let action = label_paths_meta("Unstage", paths, &expanded, &paired);
+            let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
+                let status = open.repo.status_of(&with_meta_partners(paths))?;
+                let (expanded, paired) =
+                    unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Unstage);
+                let action = label_paths_meta("Unstage", paths, &expanded, &paired);
+                (expanded, action)
+            } else {
+                (paths.to_vec(), label_paths("Unstage", paths))
+            };
             OpLog::for_repo(&open.repo).record(&open.repo, git, &action, || {
                 open.repo.unstage(git, &expanded)
             })?;
@@ -1958,10 +1959,15 @@ impl Session {
         }
         let started = Instant::now();
         let action = self.exclusive(id, |open, git| {
-            let status = open.repo.status_of(&with_meta_partners(paths))?;
-            let (expanded, paired) =
-                unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Discard);
-            let action = label_paths_meta("Discard", paths, &expanded, &paired);
+            let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
+                let status = open.repo.status_of(&with_meta_partners(paths))?;
+                let (expanded, paired) =
+                    unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Discard);
+                let action = label_paths_meta("Discard", paths, &expanded, &paired);
+                (expanded, action)
+            } else {
+                (paths.to_vec(), label_paths("Discard", paths))
+            };
             OpLog::for_repo(&open.repo).record_destructive(
                 &open.repo,
                 git,
@@ -3068,12 +3074,19 @@ impl Session {
         let plan = self.lfs_partial_plan(id, Some(state))?;
         let check = FollowCheck::of(&plan);
         let key = self.exclusive(id, |open, git| {
-            if let Some(mut disk_state) = partial_lfs::load_state(&open.repo)?
+            let changed = if let Some(mut disk_state) = partial_lfs::load_state(&open.repo)?
                 && partial_lfs::adopt(&mut disk_state, &plan)
             {
                 partial_lfs::save(&open.repo, &disk_state)?;
+                true
+            } else {
+                false
+            };
+            if changed {
+                partial_lfs::follow_key(git, &open.repo)
+            } else {
+                Ok(key.clone())
             }
-            partial_lfs::follow_key(git, &open.repo)
         })?;
         lock(&self.lfs_follow).insert(id, (key, check.clone()));
         Ok(check)
@@ -3121,6 +3134,11 @@ impl Session {
                     .or_insert_with(|| Arc::new(Mutex::new(()))),
             )
         };
+        let _cleanup = FetchGateGuard {
+            fetches: &self.lfs_fetches,
+            key: (id, normalized.clone()),
+            gate: Arc::clone(&gate),
+        };
         let _guard = lock(&gate);
         lfs::lfs_fetch_object(git, &open.repo, &normalized, size, path)
     }
@@ -3151,6 +3169,11 @@ impl Session {
                 map.entry((id, normalized.clone()))
                     .or_insert_with(|| Arc::new(Mutex::new(()))),
             )
+        };
+        let _cleanup = FetchGateGuard {
+            fetches: &self.lfs_fetches,
+            key: (id, normalized.clone()),
+            gate: Arc::clone(&gate),
         };
         let _guard = lock(&gate);
         if lfs::lfs_is_hydrated(&open.repo, &normalized) {
@@ -3348,7 +3371,7 @@ impl Session {
         path: &str,
         version: &crate::image::Version,
         fetch: bool,
-    ) -> Result<crate::model::ModelInfo, Error> {
+    ) -> Result<Arc<crate::model::ModelInfo>, Error> {
         let repo = self.get(id)?.repo.clone();
         if !fetch {
             return repo.model_info_unfetched(path, version);
@@ -3698,6 +3721,24 @@ impl Session {
 
     fn watchers(&self) -> MutexGuard<'_, HashMap<u32, RepoWatcher>> {
         lock(&self.watchers)
+    }
+}
+
+struct FetchGateGuard<'a> {
+    fetches: &'a FetchLocks,
+    key: (u32, String),
+    gate: Arc<Mutex<()>>,
+}
+
+impl Drop for FetchGateGuard<'_> {
+    fn drop(&mut self) {
+        let mut map = lock(self.fetches);
+        if let Some(cur) = map.get(&self.key)
+            && Arc::ptr_eq(cur, &self.gate)
+            && Arc::strong_count(&self.gate) == 2
+        {
+            map.remove(&self.key);
+        }
     }
 }
 

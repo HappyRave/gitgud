@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use yaml_rust2::Yaml;
@@ -244,6 +245,9 @@ fn stripped_aliases(docs: &[Doc]) -> HashMap<i64, i64> {
 
 /// Only a LOD Group's most detailed level is drawn: the others would stack on it.
 fn drop_lower_lods(docs: &[Doc], tree: &mut Tree, alias: &HashMap<i64, i64>) {
+    if !docs.iter().any(|d| d.class_id == LOD_GROUP && !d.stripped) {
+        return;
+    }
     let resolve = |x: i64| alias.get(&x).copied().unwrap_or(x);
     let by_renderer = tree.index().renderer;
     for d in docs
@@ -278,6 +282,8 @@ fn drop_lower_lods(docs: &[Doc], tree: &mut Tree, alias: &HashMap<i64, i64>) {
     }
 }
 
+pub(crate) type BuiltPrefab = (ModelScene, Vec<Material>, HashMap<String, Arc<Meta>>);
+
 pub(crate) struct PrefabBuilder<'a, 'g> {
     guids: &'g Guids<'a>,
     pub materials: Vec<Material>,
@@ -288,7 +294,7 @@ pub(crate) struct PrefabBuilder<'a, 'g> {
     /// The prefabs being assembled, outermost first, so one that places itself is caught.
     building: Vec<String>,
     /// Model `.meta`s already read, by model path: a scene names the same few thousands of times.
-    metas: HashMap<String, std::rc::Rc<Meta>>,
+    metas: HashMap<String, Arc<Meta>>,
     /// `.mat` files to load into `materials` once the walk is done, by index: their
     /// files are then read together.
     unloaded: Vec<(usize, String)>,
@@ -312,11 +318,11 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
     }
 
     /// The `.meta` of model `path`, read once per build (empty when there is none).
-    fn model_meta(&mut self, path: &str) -> Result<std::rc::Rc<Meta>, Error> {
+    fn model_meta(&mut self, path: &str) -> Result<Arc<Meta>, Error> {
         if let Some(meta) = self.metas.get(path) {
             return Ok(meta.clone());
         }
-        let meta = std::rc::Rc::new(
+        let meta = Arc::new(
             self.guids
                 .files
                 .read_text(&format!("{path}.meta"))?
@@ -328,7 +334,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
     }
 
     /// Assembles the prefab at `path`.
-    pub fn build(mut self, path: &str) -> Result<(ModelScene, Vec<Material>), Error> {
+    pub fn build(mut self, path: &str) -> Result<BuiltPrefab, Error> {
         let text = self
             .guids
             .files
@@ -363,7 +369,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             missing: std::mem::take(&mut self.missing),
             clips: Vec::new(),
         };
-        Ok((scene, self.materials))
+        Ok((scene, self.materials, self.metas))
     }
 
     /// Reads and parses the prefabs `docs` place, all at once and in parallel, for
@@ -1087,7 +1093,8 @@ mod tests {
         let v = Version::Head;
         let files = Files::new(&r, &v).unwrap();
         let guids = Guids::new(&files);
-        PrefabBuilder::new(&guids).build(path).unwrap()
+        let (scene, materials, _) = PrefabBuilder::new(&guids).build(path).unwrap();
+        (scene, materials)
     }
 
     fn named<'s>(scene: &'s ModelScene, name: &str) -> (usize, &'s ModelNode) {

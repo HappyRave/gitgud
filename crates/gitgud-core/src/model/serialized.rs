@@ -18,7 +18,7 @@ pub(crate) enum Value {
     Str(String),
     Bytes(Vec<u8>),
     /// A vector of a primitive type (heights, colours, indices), kept flat.
-    Numbers(Vec<f64>),
+    Numbers(Vec<f32>),
     List(Vec<Value>),
     Map(Vec<(String, Value)>),
 }
@@ -69,7 +69,7 @@ impl Value {
         }
     }
 
-    pub fn numbers(&self) -> &[f64] {
+    pub fn numbers(&self) -> &[f32] {
         match self {
             Value::Numbers(n) => n,
             _ => &[],
@@ -112,6 +112,43 @@ struct TypeNode {
 struct SerializedType {
     class_id: i32,
     nodes: Vec<TypeNode>,
+    child_start: Vec<usize>,
+    child_indices: Vec<usize>,
+}
+
+impl SerializedType {
+    fn new(class_id: i32, nodes: Vec<TypeNode>) -> Self {
+        let mut per_node: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        let mut stack: Vec<(u8, usize)> = Vec::new();
+        for (i, n) in nodes.iter().enumerate() {
+            while stack.last().is_some_and(|&(lvl, _)| lvl >= n.level) {
+                stack.pop();
+            }
+            if let Some(&(parent_lvl, parent_idx)) = stack.last()
+                && n.level == parent_lvl + 1
+            {
+                per_node[parent_idx].push(i);
+            }
+            stack.push((n.level, i));
+        }
+        let mut child_start = Vec::with_capacity(nodes.len() + 1);
+        let mut child_indices = Vec::new();
+        for children in per_node {
+            child_start.push(child_indices.len());
+            child_indices.extend(children);
+        }
+        child_start.push(child_indices.len());
+        Self {
+            class_id,
+            nodes,
+            child_start,
+            child_indices,
+        }
+    }
+
+    fn children(&self, at: usize) -> &[usize] {
+        &self.child_indices[self.child_start[at]..self.child_start[at + 1]]
+    }
 }
 
 /// An object in the file: its id and where its bytes are.
@@ -347,7 +384,7 @@ impl<'b> SerializedFile<'b> {
                     r.i32()?;
                 }
             }
-            types.push(SerializedType { class_id, nodes });
+            types.push(SerializedType::new(class_id, nodes));
         }
         let mut objects = Vec::new();
         for _ in 0..r.count()? {
@@ -415,8 +452,8 @@ impl<'b> SerializedFile<'b> {
     /// # Errors
     /// [`Error::Read`] when its bytes don't follow the tree.
     pub fn read(&self, object: ObjectInfo) -> Result<Value, Error> {
-        let nodes = &self.types[object.type_ix].nodes;
-        if nodes.is_empty() {
+        let ty = &self.types[object.type_ix];
+        if ty.nodes.is_empty() {
             return Err(Error::Read(format!(
                 "object {} has an empty type tree",
                 object.path_id
@@ -431,23 +468,8 @@ impl<'b> SerializedFile<'b> {
             pos: object.start,
             big: self.big,
         };
-        read_node(&mut r, nodes, 0)
+        read_node(&mut r, ty, 0)
     }
-}
-
-/// The indices of `nodes[at]`'s direct children.
-fn children(nodes: &[TypeNode], at: usize) -> Vec<usize> {
-    let level = nodes[at].level;
-    let mut out = Vec::new();
-    for (i, n) in nodes.iter().enumerate().skip(at + 1) {
-        if n.level <= level {
-            break;
-        }
-        if n.level == level + 1 {
-            out.push(i);
-        }
-    }
-    out
 }
 
 fn is_primitive(ty: &str) -> bool {
@@ -497,10 +519,11 @@ fn primitive(r: &mut Reader<'_>, ty: &str) -> Result<Value, Error> {
 /// the file, so the bytes run out first when it lies.
 const MAX_RESERVE: usize = 1 << 20;
 
-/// Reads `nodes[at]`.
-fn read_node(r: &mut Reader<'_>, nodes: &[TypeNode], at: usize) -> Result<Value, Error> {
+/// Reads `ty.nodes[at]`.
+fn read_node(r: &mut Reader<'_>, ty: &SerializedType, at: usize) -> Result<Value, Error> {
+    let nodes = &ty.nodes;
     let node = &nodes[at];
-    let kids = children(nodes, at);
+    let kids = ty.children(at);
     let mut align = node.meta & ALIGN != 0;
     let value = if node.ty == "string" {
         let n = r.count()?;
@@ -513,7 +536,7 @@ fn read_node(r: &mut Reader<'_>, nodes: &[TypeNode], at: usize) -> Result<Value,
     } else if kids.is_empty() && is_primitive(&node.ty) {
         primitive(r, &node.ty)?
     } else if let Some(&array) = kids.first().filter(|&&k| nodes[k].ty == "Array") {
-        let parts = children(nodes, array);
+        let parts = ty.children(array);
         let Some(&element) = parts.get(1) else {
             return Err(Error::Read(format!(
                 "{} has an Array without an element type",
@@ -523,21 +546,17 @@ fn read_node(r: &mut Reader<'_>, nodes: &[TypeNode], at: usize) -> Result<Value,
         align |= nodes[array].meta & ALIGN != 0;
         let n = r.count()?;
         let el = &nodes[element];
-        if is_primitive(&el.ty) && children(nodes, element).is_empty() {
+        if is_primitive(&el.ty) && ty.children(element).is_empty() {
             if el.ty == "UInt8" || el.ty == "char" {
                 Value::Bytes(r.take(n)?.to_vec())
             } else {
-                let mut out = Vec::with_capacity(n.min(MAX_RESERVE));
-                for _ in 0..n {
-                    out.push(primitive(r, &el.ty)?.f64().unwrap_or(0.0));
-                }
-                Value::Numbers(out)
+                bulk_numbers(r, &el.ty, n)?
             }
         } else {
             let mut out = Vec::with_capacity(n.min(MAX_RESERVE));
             for i in 0..n {
                 let before = r.pos;
-                out.push(read_node(r, nodes, element)?);
+                out.push(read_node(r, ty, element)?);
                 // An element that reads no bytes would let a lying count spin for billions.
                 if i == 0 && r.pos == before && n > 1 {
                     return Err(Error::Read(format!(
@@ -550,8 +569,8 @@ fn read_node(r: &mut Reader<'_>, nodes: &[TypeNode], at: usize) -> Result<Value,
         }
     } else {
         let mut fields = Vec::with_capacity(kids.len());
-        for k in kids {
-            let v = read_node(r, nodes, k)?;
+        for &k in kids {
+            let v = read_node(r, ty, k)?;
             fields.push((nodes[k].name.clone(), v));
         }
         Value::Map(fields)
@@ -560,6 +579,89 @@ fn read_node(r: &mut Reader<'_>, nodes: &[TypeNode], at: usize) -> Result<Value,
         r.align();
     }
     Ok(value)
+}
+
+fn bulk_numbers(r: &mut Reader<'_>, ty: &str, n: usize) -> Result<Value, Error> {
+    let bytes_per = match ty {
+        "SInt8" | "UInt8" | "char" | "bool" => 1usize,
+        "short" | "SInt16" | "UInt16" | "unsigned short" => 2,
+        "int" | "SInt32" | "UInt32" | "unsigned int" | "Type*" | "float" => 4,
+        "long long" | "SInt64" | "UInt64" | "unsigned long long" | "FileSize" | "double" => 8,
+        _ => return Err(Error::Read(format!("{ty} isn't a primitive type"))),
+    };
+    let total_bytes = n
+        .checked_mul(bytes_per)
+        .ok_or_else(|| Error::Read(format!("array count {n} overflows byte size for {ty}")))?;
+    let raw = r.take(total_bytes)?;
+    let big = r.big;
+    let mut out = Vec::with_capacity(n);
+    match ty {
+        "SInt8" => out.extend(raw.iter().map(|&b| f32::from(b as i8))),
+        "UInt8" | "char" => out.extend(raw.iter().map(|&b| f32::from(b))),
+        "bool" => out.extend(raw.iter().map(|&b| if b != 0 { 1.0 } else { 0.0 })),
+        "short" | "SInt16" => out.extend(raw.as_chunks::<2>().0.iter().map(|&b| {
+            f32::from(if big {
+                i16::from_be_bytes(b)
+            } else {
+                i16::from_le_bytes(b)
+            })
+        })),
+        "UInt16" | "unsigned short" => out.extend(raw.as_chunks::<2>().0.iter().map(|&b| {
+            f32::from(if big {
+                u16::from_be_bytes(b)
+            } else {
+                u16::from_le_bytes(b)
+            })
+        })),
+        "int" | "SInt32" => out.extend(raw.as_chunks::<4>().0.iter().map(|&b| {
+            (if big {
+                i32::from_be_bytes(b)
+            } else {
+                i32::from_le_bytes(b)
+            }) as f32
+        })),
+        "UInt32" | "unsigned int" | "Type*" => {
+            out.extend(raw.as_chunks::<4>().0.iter().map(|&b| {
+                (if big {
+                    u32::from_be_bytes(b)
+                } else {
+                    u32::from_le_bytes(b)
+                }) as f32
+            }))
+        }
+        "float" => out.extend(raw.as_chunks::<4>().0.iter().map(|&b| {
+            if big {
+                f32::from_be_bytes(b)
+            } else {
+                f32::from_le_bytes(b)
+            }
+        })),
+        "long long" | "SInt64" => out.extend(raw.as_chunks::<8>().0.iter().map(|&b| {
+            (if big {
+                i64::from_be_bytes(b)
+            } else {
+                i64::from_le_bytes(b)
+            }) as f32
+        })),
+        "UInt64" | "unsigned long long" | "FileSize" => {
+            out.extend(raw.as_chunks::<8>().0.iter().map(|&b| {
+                (if big {
+                    u64::from_be_bytes(b)
+                } else {
+                    u64::from_le_bytes(b)
+                } as i64) as f32
+            }))
+        }
+        "double" => out.extend(raw.as_chunks::<8>().0.iter().map(|&b| {
+            (if big {
+                f64::from_be_bytes(b)
+            } else {
+                f64::from_le_bytes(b)
+            }) as f32
+        })),
+        _ => unreachable!(),
+    }
+    Ok(Value::Numbers(out))
 }
 
 /// Writes small binary serialized files for tests: type trees in Unity's blob format.

@@ -280,6 +280,8 @@ impl FollowCheck {
 #[derive(Debug, Clone, Deserialize)]
 struct LfsFile {
     name: String,
+    #[serde(default)]
+    oid: String,
     size: u64,
     /// Its content is in the work tree (not a pointer).
     #[serde(default)]
@@ -478,7 +480,12 @@ fn sanitize_state(state: &PartialState) -> Result<PartialState, Error> {
 /// each file's content is here is read from the work tree every time.
 fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
     let key = listing_key(repo)?;
-    let kept = match repo.lfs_listing.lock().expect("lfs listing lock").as_ref() {
+    let kept = match repo
+        .lfs_listing
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+    {
         Some((k, list)) if *k == key => Some(list.clone()),
         _ => None,
     };
@@ -488,48 +495,145 @@ fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
             let list: crate::repo::LfsListing = std::sync::Arc::new(
                 ls_files(git, repo)?
                     .into_iter()
-                    .map(|f| (f.name, f.size))
+                    .map(|f| (f.name, f.oid, f.size))
                     .collect(),
             );
-            *repo.lfs_listing.lock().expect("lfs listing lock") = Some((key, list.clone()));
+            *repo
+                .lfs_listing
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, list.clone()));
             list
         }
     };
     Ok(list
         .iter()
-        .map(|(name, size)| LfsFile {
-            checkout: checked_out(repo, name, *size),
+        .map(|(name, oid, size)| LfsFile {
+            checkout: checked_out(repo, name, oid, *size),
             name: name.clone(),
+            oid: oid.clone(),
             size: *size,
         })
         .collect())
 }
 
-/// What `git lfs ls-files` lists from: HEAD and the staged entries' blobs (not their
-/// stat data, which `git status` rewrites).
+/// What `git lfs ls-files` lists from: HEAD and staged LFS pointer differences (ignoring
+/// non-LFS index edits and stat data rewritten by `git status`).
 fn listing_key(repo: &Repo) -> Result<u64, Error> {
     use std::hash::{Hash, Hasher};
     let gix = repo.gix();
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    gix.head_id().ok().map(|id| id.detach()).hash(&mut h);
-    let index = gix.index_or_empty().map_err(read_err)?;
-    for e in index.entries() {
-        e.path(&index).hash(&mut h);
-        e.id.hash(&mut h);
+    let head_id = gix.head_id().ok().map(|id| id.detach());
+    head_id.hash(&mut h);
+    let index = repo.cached_index()?;
+    let is_lfs_blob = |oid: &gix::hash::oid| -> bool {
+        gix.find_header(oid)
+            .ok()
+            .is_some_and(|hdr| hdr.size() <= 512)
+            && gix
+                .find_blob(oid)
+                .ok()
+                .and_then(|b| parse_lfs_pointer(&b.data))
+                .is_some()
+    };
+    if let Ok(commit) = gix.head_commit()
+        && let Ok(tree) = commit.tree()
+    {
+        use gix::diff::index::ChangeRef;
+        gix.tree_index_status(
+            &tree.id,
+            &index,
+            None,
+            gix::status::tree_index::TrackRenames::Disabled,
+            |change, _, _| {
+                let (loc, old_id, new_id) = match &change {
+                    ChangeRef::Addition { location, id, .. } => {
+                        (location.as_ref(), None, Some(id.as_ref()))
+                    }
+                    ChangeRef::Deletion { location, id, .. } => {
+                        (location.as_ref(), Some(id.as_ref()), None)
+                    }
+                    ChangeRef::Modification {
+                        location,
+                        previous_id,
+                        id,
+                        ..
+                    } => (
+                        location.as_ref(),
+                        Some(previous_id.as_ref()),
+                        Some(id.as_ref()),
+                    ),
+                    ChangeRef::Rewrite { .. } => {
+                        return Ok::<_, gix::Error>(gix::diff::index::Action::Continue(()));
+                    }
+                };
+                if old_id.is_some_and(is_lfs_blob) || new_id.is_some_and(is_lfs_blob) {
+                    loc.hash(&mut h);
+                    old_id.map(gix::hash::oid::to_owned).hash(&mut h);
+                    new_id.map(gix::hash::oid::to_owned).hash(&mut h);
+                }
+                Ok::<_, gix::Error>(gix::diff::index::Action::Continue(()))
+            },
+        )
+        .map_err(read_err)?;
+    } else {
+        for e in index.entries() {
+            if is_lfs_blob(&e.id) {
+                e.path(&index).hash(&mut h);
+                e.id.hash(&mut h);
+            }
+        }
     }
     Ok(h.finish())
 }
 
-/// Whether the work tree holds `path`'s content (of `size` bytes), not its pointer.
-fn checked_out(repo: &Repo, path: &str, size: u64) -> bool {
+/// Whether the work tree holds `path`'s content (matching `size` and hydrated LFS prefix when known).
+fn checked_out(repo: &Repo, path: &str, oid: &str, size: u64) -> bool {
+    use std::io::Read;
     let file = repo.root().join(path);
-    match std::fs::metadata(&file) {
-        // Only an object about a pointer's size can be mistaken for one.
-        Ok(m) if m.len() == size => {
-            size > 1024 || std::fs::read(&file).is_ok_and(|b| parse_lfs_pointer(&b).is_none())
-        }
-        _ => false,
+    let Ok(m) = std::fs::metadata(&file) else {
+        return false;
+    };
+    if !m.is_file() || m.len() != size {
+        return false;
     }
+    if size <= 1024 {
+        let Ok(bytes) = std::fs::read(&file) else {
+            return false;
+        };
+        if parse_lfs_pointer(&bytes).is_some() {
+            return false;
+        }
+        if !oid.is_empty() && lfs_is_hydrated(repo, oid) {
+            return std::fs::read(lfs_object_path(repo, oid)).ok().as_ref() == Some(&bytes);
+        }
+        return true;
+    }
+    if !oid.is_empty() && lfs_is_hydrated(repo, oid) {
+        const PREFIX_BYTES: usize = 4096;
+        let mut wt_buf = [0u8; PREFIX_BYTES];
+        let mut obj_buf = [0u8; PREFIX_BYTES];
+        let read_prefix = |p: &Path, dst: &mut [u8]| -> Option<usize> {
+            let mut f = std::fs::File::open(p).ok()?;
+            let mut n = 0;
+            while n < dst.len() {
+                match f.read(&mut dst[n..]) {
+                    Ok(0) => break,
+                    Ok(k) => n += k,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => return None,
+                }
+            }
+            Some(n)
+        };
+        let Some(wn) = read_prefix(&file, &mut wt_buf) else {
+            return false;
+        };
+        let Some(on) = read_prefix(&lfs_object_path(repo, oid), &mut obj_buf) else {
+            return false;
+        };
+        return wn == on && wt_buf[..wn] == obj_buf[..on];
+    }
+    true
 }
 
 fn ls_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
@@ -754,27 +858,75 @@ fn pattern(path: &str) -> String {
         .collect()
 }
 
+fn branch_refs_key(gix: &gix::Repository) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let Ok(refs) = gix.references() else {
+        return 0;
+    };
+    for prefix in ["refs/heads/", "refs/remotes/"] {
+        if let Ok(iter) = refs.prefixed(prefix) {
+            let mut items: Vec<(String, Option<gix::ObjectId>)> = iter
+                .flatten()
+                .map(|r| {
+                    (
+                        r.name().as_bstr().to_string(),
+                        r.target().try_id().map(gix::hash::oid::to_owned),
+                    )
+                })
+                .collect();
+            items.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            items.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 /// Paths changed in the working copy or in local commits no remote has.
 fn edited_paths(git: &GitCli, repo: &Repo) -> Result<BTreeSet<String>, Error> {
     let mut out: BTreeSet<String> = repo.status()?.entries.into_iter().map(|e| e.path).collect();
     // Without a remote, every commit would count as not pushed.
-    if repo.primary_remote_url().is_some() && repo.gix().head_commit().is_ok() {
-        let log = git.run(
-            repo.root(),
-            &[
-                "log",
-                "--branches",
-                "--not",
-                "--remotes",
-                "--format=",
-                "--name-only",
-                "--no-renames",
-                "-m",
-                "-z",
-            ],
-            None,
-        )?;
-        out.extend(log.split('\0').filter(|p| !p.is_empty()).map(str::to_owned));
+    let gix = repo.gix();
+    if repo.primary_remote_url().is_some() && gix.head_commit().is_ok() {
+        let key = branch_refs_key(&gix);
+        let cached = repo
+            .unpushed_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(|(k, paths)| (*k == key).then(|| paths.clone()));
+        let unpushed = match cached {
+            Some(paths) => paths,
+            None => {
+                let log = git.run(
+                    repo.root(),
+                    &[
+                        "log",
+                        "--branches",
+                        "--not",
+                        "--remotes",
+                        "--format=",
+                        "--name-only",
+                        "--no-renames",
+                        "-m",
+                        "-z",
+                    ],
+                    None,
+                )?;
+                let set = std::sync::Arc::new(
+                    log.split('\0')
+                        .filter(|p| !p.is_empty())
+                        .map(str::to_owned)
+                        .collect::<BTreeSet<_>>(),
+                );
+                *repo
+                    .unpushed_paths
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, set.clone()));
+                set
+            }
+        };
+        out.extend(unpushed.iter().cloned());
     }
     Ok(out)
 }
@@ -987,7 +1139,8 @@ pub fn plan(
             missing.push(k.clone());
         }
     }
-    let tracked = tracked_referencing_paths(repo)?;
+    let index_unity = index_unity_paths(repo)?;
+    let tracked = &index_unity.referencing;
     let always_roots: Vec<String> = files
         .iter()
         .map(|f| f.name.as_str())
@@ -1009,13 +1162,19 @@ pub fn plan(
         .collect();
     let kept = walk.reach(kept_roots)?;
 
-    let on: Vec<bool> = scenes.iter().map(|s| s.on).collect();
+    let mut on_counts: HashMap<&str, usize> = HashMap::new();
+    for (s, reach) in scenes.iter().zip(&reaches).filter(|(s, _)| s.on) {
+        let _ = s;
+        for path in reach {
+            *on_counts.entry(path.as_str()).or_default() += 1;
+        }
+    }
     for (i, scene) in scenes.iter_mut().enumerate() {
         for path in &reaches[i] {
             let Some(&bytes) = lfs.get(path.as_str()) else {
                 continue;
             };
-            let shared = (0..reaches.len()).any(|j| j != i && on[j] && reaches[j].contains(path))
+            let shared = on_counts.get(path.as_str()).copied().unwrap_or(0) > usize::from(scene.on)
                 || always.contains(path)
                 || kept.contains(path);
             if !shared {
@@ -1086,7 +1245,7 @@ pub fn plan(
             }
         }
     }
-    let (all_scenes, prefabs) = scenes_and_prefabs(repo)?;
+    let (all_scenes, prefabs) = (index_unity.scenes, index_unity.prefabs);
     let mut per_pack: HashMap<usize, Vec<String>> = HashMap::new();
     for p in prefabs {
         if let Some(&i) = at.get(&pack_of(&p, &prefix)) {
@@ -1186,36 +1345,37 @@ fn stream_guids(head: &[u8], mut file: std::fs::File) -> Vec<String> {
     found
 }
 
-fn tracked_referencing_paths(repo: &Repo) -> Result<Vec<String>, Error> {
-    let gix = repo.gix();
-    let index = gix.index_or_empty().map_err(read_err)?;
-    let mut out = Vec::new();
-    for e in index.entries() {
-        let p = e.path(&index).to_string();
-        if !p.ends_with(".meta") && REFERENCING.contains(&extension(&p).as_str()) {
-            out.push(p);
-        }
-    }
-    out.dedup();
-    Ok(out)
+struct UnityIndexPaths {
+    referencing: Vec<String>,
+    scenes: Vec<String>,
+    prefabs: Vec<String>,
 }
 
-fn scenes_and_prefabs(repo: &Repo) -> Result<(Vec<String>, Vec<String>), Error> {
-    let gix = repo.gix();
-    let index = gix.index_or_empty().map_err(read_err)?;
+fn index_unity_paths(repo: &Repo) -> Result<UnityIndexPaths, Error> {
+    let index = repo.cached_index()?;
+    let mut referencing = Vec::new();
     let mut scenes = Vec::new();
     let mut prefabs = Vec::new();
     for e in index.entries() {
         let path = e.path(&index).to_string();
-        match extension(&path).as_str() {
+        let ext = extension(&path);
+        if !path.ends_with(".meta") && REFERENCING.contains(&ext.as_str()) {
+            referencing.push(path.clone());
+        }
+        match ext.as_str() {
             "unity" => scenes.push(path),
             "prefab" => prefabs.push(path),
             _ => {}
         }
     }
+    referencing.dedup();
     scenes.dedup();
     prefabs.dedup();
-    Ok((scenes, prefabs))
+    Ok(UnityIndexPaths {
+        referencing,
+        scenes,
+        prefabs,
+    })
 }
 
 /// Whether `path` is `target` or inside folder `target`.
@@ -1450,9 +1610,21 @@ pub fn update(
     let mut downloaded = Share::default();
     if waiting.files > 0 {
         git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
+        let oid_map: HashMap<String, String> = repo
+            .lfs_listing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|(_, list)| {
+                list.iter()
+                    .map(|(n, oid, _)| (n.clone(), oid.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
         for f in &mut planned.files {
             if f.part != Part::Cloud && !f.on_disk {
-                let now_here = checked_out(repo, &f.path, f.bytes) || f.edited;
+                let oid = oid_map.get(&f.path).map_or("", String::as_str);
+                let now_here = checked_out(repo, &f.path, oid, f.bytes) || f.edited;
                 if now_here {
                     downloaded.add(f.bytes);
                 }
@@ -1655,7 +1827,7 @@ fn to_pointers(git: &GitCli, repo: &Repo, files: &[&PlanFile]) -> Result<(), Err
     }
     let changed: BTreeSet<String> = repo.status()?.entries.into_iter().map(|e| e.path).collect();
     let gix = repo.gix();
-    let index = gix.index_or_empty().map_err(read_err)?;
+    let index = repo.cached_index()?;
     let mut done = Vec::new();
     for f in files {
         if changed.contains(&f.path) {
@@ -1863,5 +2035,68 @@ mod tests {
             load_state(&loaded).unwrap().unwrap().seen,
             ["PackA", "PackB"]
         );
+    }
+
+    #[test]
+    fn listing_key_ignores_non_lfs_edits_and_checked_out_verifies_hydrated_prefix() {
+        let repo = crate::testing::TestRepo::init();
+        let big_payload = vec![0x42u8; 8192];
+        let small_payload = b"hello lfs world";
+        let ptr = format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {}\n",
+            "a".repeat(64),
+            big_payload.len()
+        );
+        repo.write("plain.txt", "v1\n")
+            .write("Assets/big.bin", &ptr)
+            .commit_all("init");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let k1 = listing_key(&r).unwrap();
+
+        repo.write("plain.txt", "v2 modified\n");
+        repo.git(&["add", "plain.txt"]);
+        let k2 = listing_key(&r).unwrap();
+        assert_eq!(k1, k2, "non-LFS staged edits should not bust listing_key");
+
+        let oid_a = "b".repeat(64);
+        let obj_path = lfs_object_path(&r, &oid_a);
+        std::fs::create_dir_all(obj_path.parent().unwrap()).unwrap();
+        std::fs::write(&obj_path, &big_payload).unwrap();
+        std::fs::write(repo.path().join("Assets/big.bin"), &big_payload).unwrap();
+        assert!(checked_out(
+            &r,
+            "Assets/big.bin",
+            &oid_a,
+            big_payload.len() as u64
+        ));
+
+        let mut wrong_big = vec![0x99u8; 8192];
+        wrong_big[4095] = 0x00;
+        std::fs::write(repo.path().join("Assets/big.bin"), &wrong_big).unwrap();
+        assert!(!checked_out(
+            &r,
+            "Assets/big.bin",
+            &oid_a,
+            big_payload.len() as u64
+        ));
+
+        let oid_s = "c".repeat(64);
+        let small_obj = lfs_object_path(&r, &oid_s);
+        std::fs::create_dir_all(small_obj.parent().unwrap()).unwrap();
+        std::fs::write(&small_obj, small_payload).unwrap();
+        std::fs::write(repo.path().join("Assets/small.bin"), small_payload).unwrap();
+        assert!(checked_out(
+            &r,
+            "Assets/small.bin",
+            &oid_s,
+            small_payload.len() as u64
+        ));
+        std::fs::write(repo.path().join("Assets/small.bin"), b"wrong small lfs").unwrap();
+        assert!(!checked_out(
+            &r,
+            "Assets/small.bin",
+            &oid_s,
+            small_payload.len() as u64
+        ));
     }
 }

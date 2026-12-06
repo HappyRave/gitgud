@@ -4,6 +4,8 @@ use serde::Serialize;
 
 use super::objects::{Group, GroupKind, ref_in};
 use super::tree::{Doc, File, Map, Scalar, Seq, Val, parse_header};
+use super::{PickChoice, RowPick};
+use crate::repo::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,8 +54,19 @@ pub(crate) struct RawRow {
     pub group: Option<Group>,
 }
 
+enum PickMode<'a> {
+    None,
+    Raw {
+        path: &'a str,
+        raw: HashMap<&'a str, &'a RowPick>,
+        seen: HashSet<&'a str>,
+        first_err: Option<Error>,
+    },
+}
+
 pub(crate) struct Engine<'a> {
-    picks: &'a HashMap<String, Decision>,
+    mode: PickMode<'a>,
+    collect_only: bool,
     pub rows: Vec<RawRow>,
     pub unresolved: usize,
     /// Grouped docs: which side's version is kept (absent = dropped).
@@ -70,18 +83,88 @@ const KEYED_UNORDERED: [&str; 5] = [
 ];
 
 impl<'a> Engine<'a> {
-    pub fn new(picks: &'a HashMap<String, Decision>) -> Self {
+    pub fn collect() -> Self {
         Self {
-            picks,
+            mode: PickMode::None,
+            collect_only: true,
             rows: Vec::new(),
             unresolved: 0,
             version: HashMap::new(),
         }
     }
 
+    pub fn with_picks(path: &'a str, picks: &'a [RowPick]) -> Self {
+        Self {
+            mode: PickMode::Raw {
+                path,
+                raw: picks.iter().map(|p| (p.id.as_str(), p)).collect(),
+                seen: HashSet::with_capacity(picks.len()),
+                first_err: None,
+            },
+            collect_only: false,
+            rows: Vec::new(),
+            unresolved: 0,
+            version: HashMap::new(),
+        }
+    }
+
+    pub fn finish_picks(self, picks: &[RowPick]) -> Result<(Vec<RawRow>, usize), Error> {
+        match self.mode {
+            PickMode::Raw {
+                path,
+                seen,
+                first_err,
+                ..
+            } => {
+                if let Some(p) = picks.iter().find(|p| !seen.contains(p.id.as_str())) {
+                    let _ = p;
+                    return Err(Error::Refused(format!(
+                        "{path} changed since the merge was read: reopen it"
+                    )));
+                }
+                if let Some(err) = first_err {
+                    return Err(err);
+                }
+                Ok((self.rows, self.unresolved))
+            }
+            PickMode::None => Ok((self.rows, self.unresolved)),
+        }
+    }
+
     fn decide(&mut self, row: RawRow) -> Decision {
-        let d = match self.picks.get(&row.id) {
-            Some(d) => d.clone(),
+        let picked = match &mut self.mode {
+            PickMode::None => None,
+            PickMode::Raw {
+                raw,
+                seen,
+                first_err,
+                ..
+            } => {
+                if let Some((&key, &p)) = raw.get_key_value(row.id.as_str()) {
+                    seen.insert(key);
+                    match (p.choice, &p.value) {
+                        (PickChoice::Yours, _) => Some(Decision::Yours),
+                        (PickChoice::Theirs, _) => Some(Decision::Theirs),
+                        (PickChoice::Custom, Some(v)) if row.editable && !v.contains('\n') => {
+                            Some(Decision::Custom(super::yaml_scalar(v)))
+                        }
+                        (PickChoice::Custom, _) => {
+                            if first_err.is_none() {
+                                *first_err = Some(Error::Refused(format!(
+                                    "{}: this value can't be edited",
+                                    row.label
+                                )));
+                            }
+                            Some(Decision::Yours)
+                        }
+                    }
+                } else {
+                    None
+                }
+            }
+        };
+        let d = match picked {
+            Some(d) => d,
             None => match row.source {
                 Source::Yours => Decision::Yours,
                 Source::Theirs => Decision::Theirs,
@@ -133,15 +216,52 @@ impl<'a> Engine<'a> {
         let mut docs: Vec<Doc> = Vec::new();
         for doc in &o.docs {
             match self.version.get(&doc.id) {
-                Some(Some(Side::Yours)) => docs.push(doc.clone()),
-                Some(Some(Side::Theirs)) => docs.push((*td[doc.id.as_str()]).clone()),
+                Some(Some(Side::Yours)) => {
+                    if !self.collect_only {
+                        docs.push(doc.clone());
+                    }
+                }
+                Some(Some(Side::Theirs)) => {
+                    if !self.collect_only {
+                        docs.push((*td[doc.id.as_str()]).clone());
+                    }
+                }
                 Some(None) => {}
                 None => {
                     if let Some(theirs) = td.get(doc.id.as_str()) {
-                        docs.push(self.doc(bd.get(doc.id.as_str()).copied(), doc, theirs));
+                        if self.collect_only && doc == *theirs {
+                            continue;
+                        }
+                        let merged = self.doc(bd.get(doc.id.as_str()).copied(), doc, theirs);
+                        if !self.collect_only {
+                            docs.push(merged);
+                        }
                     }
                 }
             }
+        }
+        if self.collect_only {
+            if o.preamble != t.preamble && o.preamble != b.preamble && t.preamble != b.preamble {
+                let pv = |f: &File| {
+                    Val::Scalar(Scalar {
+                        head: f.preamble.join("\n"),
+                        cont: Vec::new(),
+                    })
+                };
+                self.leaf(
+                    "",
+                    "(file header)",
+                    Some(&pv(b)),
+                    Some(&pv(o)),
+                    Some(&pv(t)),
+                );
+            }
+            return File {
+                preamble: Vec::new(),
+                docs: Vec::new(),
+                crlf: o.crlf,
+                final_newline: o.final_newline,
+            };
         }
         // Docs only theirs has, after the doc they follow there.
         let kept: HashSet<String> = docs.iter().map(|d| d.id.clone()).collect();

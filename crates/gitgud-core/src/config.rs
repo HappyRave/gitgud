@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::git::{GitInfo, GitSource, GitVersion, MIN_GIT_LFS};
-use crate::repo::Error;
+use crate::repo::{Error, read_err};
 
 /// Git `user.name` and `user.email` configured at a scope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,16 +38,59 @@ pub enum ConfigScope {
 /// # Errors
 /// [`Error::Command`] if `git config` fails unexpectedly.
 pub fn read_identity(git: &GitCli, repo: Option<&Path>) -> Result<IdentityConfig, Error> {
+    if let Some(root) = repo {
+        let gix_repo = gix::open(root).map_err(read_err)?;
+        let cfg = gix_repo.config_snapshot();
+        let get = |key: &str| {
+            cfg.string_filter(key, |m| m.source == gix::config::Source::Local)
+                .map(|s| s.to_string().trim().to_owned())
+                .filter(|s| !s.is_empty())
+        };
+        return Ok(IdentityConfig {
+            user_name: get("user.name"),
+            user_email: get("user.email"),
+        });
+    }
     let temp = std::env::temp_dir();
-    let cwd = repo.unwrap_or(temp.as_path());
-    let scope_flag = if repo.is_some() {
-        "--local"
-    } else {
-        "--global"
-    };
+    let args = [
+        "config",
+        "--global",
+        "--null",
+        "--get-regexp",
+        r"^user\.(name|email)$",
+    ];
+    let (code, out, stderr) = git.run_status(&temp, &args, None)?;
+    if code == 1 {
+        return Ok(IdentityConfig {
+            user_name: None,
+            user_email: None,
+        });
+    }
+    if code != 0 {
+        return Err(crate::cli::command_error(
+            &args,
+            crate::cli::failure_message("", &stderr),
+        ));
+    }
+    let mut user_name = None;
+    let mut user_email = None;
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        let Some((key, value)) = entry.split_once('\n') else {
+            continue;
+        };
+        let val = value.trim();
+        if val.is_empty() {
+            continue;
+        }
+        if key.eq_ignore_ascii_case("user.name") {
+            user_name = Some(val.to_owned());
+        } else if key.eq_ignore_ascii_case("user.email") {
+            user_email = Some(val.to_owned());
+        }
+    }
     Ok(IdentityConfig {
-        user_name: read_config_key(git, cwd, scope_flag, "user.name")?,
-        user_email: read_config_key(git, cwd, scope_flag, "user.email")?,
+        user_name,
+        user_email,
     })
 }
 
@@ -95,32 +138,6 @@ pub fn tool_diagnostics(git: &GitCli, info: &GitInfo) -> ToolDiagnostics {
     }
 }
 
-fn read_config_key(
-    git: &GitCli,
-    cwd: &Path,
-    scope_flag: &str,
-    key: &str,
-) -> Result<Option<String>, Error> {
-    let (code, stdout, stderr) =
-        git.run_status(cwd, &["config", scope_flag, "--get", "--", key], None)?;
-    if code == 0 {
-        let val = stdout.trim().to_owned();
-        Ok((!val.is_empty()).then_some(val))
-    } else if code == 1 {
-        Ok(None)
-    } else {
-        let msg = stderr.trim();
-        Err(Error::Command {
-            command: format!("git config {scope_flag} --get {key}"),
-            message: if msg.is_empty() {
-                format!("git config exited with status {code}")
-            } else {
-                msg.to_owned()
-            },
-        })
-    }
-}
-
 fn write_config_key(
     git: &GitCli,
     cwd: &Path,
@@ -130,14 +147,16 @@ fn write_config_key(
 ) -> Result<(), Error> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        let (code, _, _) =
-            git.run_status(cwd, &["config", scope_flag, "--unset-all", "--", key], None)?;
+        let args = ["config", scope_flag, "--unset-all", "--", key];
+        let (code, stdout, stderr) = git.run_status(cwd, &args, None)?;
         // Exit code 5 means key was already absent.
         if code == 0 || code == 5 {
             Ok(())
         } else {
-            git.run(cwd, &["config", scope_flag, "--unset-all", "--", key], None)
-                .map(drop)
+            Err(crate::cli::command_error(
+                &args,
+                crate::cli::failure_message(&stdout, &stderr),
+            ))
         }
     } else {
         git.run(cwd, &["config", scope_flag, "--", key, trimmed], None)

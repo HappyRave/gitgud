@@ -406,39 +406,88 @@ fn bitbucket(api: &str, user: &str, token: &str) -> Result<Option<Vec<RemoteRepo
         .filter_map(|w| w["workspace"]["slug"].as_str().map(str::to_owned))
         .collect();
 
-    let mut repos = Vec::new();
-    for slug in slugs {
-        let mut url = Some(format!(
-            "{api}/repositories/{slug}?role=member&pagelen=100&fields=next,values.full_name,\
-             values.links.clone,values.description,values.is_private,values.updated_on"
-        ));
-        for _ in 0..MAX_PAGES {
-            let Some(page) = url.take() else { break };
-            validate_pagination_url(api, &page)?;
-            let Some((json, _)) = get_json(&agent, &page, &auth)? else {
-                return Ok(None);
-            };
-            repos.extend(json["values"].as_array().into_iter().flatten().map(|r| {
-                let clone = |name: &str| {
-                    r["links"]["clone"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|l| l["name"] == name)
-                        .map(|l| text(l, "href"))
-                        .unwrap_or_default()
-                };
-                RemoteRepo {
-                    full_name: text(r, "full_name"),
-                    https_url: clone("https"),
-                    ssh_url: clone("ssh"),
-                    description: text(r, "description"),
-                    private: r["is_private"].as_bool().unwrap_or(false),
-                    updated: text(r, "updated_on"),
+    if slugs.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    type WorkspaceResult = Option<Result<Option<Vec<RemoteRepo>>, Error>>;
+    const MAX_WORKSPACE_WORKERS: usize = 6;
+    let workers = slugs.len().min(MAX_WORKSPACE_WORKERS);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: std::sync::Mutex<Vec<WorkspaceResult>> =
+        std::sync::Mutex::new((0..slugs.len()).map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            let next_ref = &next;
+            let results_ref = &results;
+            let slugs_ref = &slugs;
+            let agent_ref = &agent;
+            let auth_ref = &auth;
+            s.spawn(move || {
+                loop {
+                    let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if idx >= slugs_ref.len() {
+                        break;
+                    }
+                    let res = fetch_bitbucket_workspace(agent_ref, api, auth_ref, &slugs_ref[idx]);
+                    results_ref
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)[idx] = Some(res);
                 }
-            }));
-            url = json["next"].as_str().map(str::to_owned);
+            });
         }
+    });
+    let mut repos = Vec::new();
+    for slot in results
+        .into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+    {
+        let Some(ws_repos) = slot? else {
+            return Ok(None);
+        };
+        repos.extend(ws_repos);
+    }
+    Ok(Some(repos))
+}
+
+fn fetch_bitbucket_workspace(
+    agent: &ureq::Agent,
+    api: &str,
+    auth: &str,
+    slug: &str,
+) -> Result<Option<Vec<RemoteRepo>>, Error> {
+    let mut repos = Vec::new();
+    let mut url = Some(format!(
+        "{api}/repositories/{slug}?role=member&pagelen=100&fields=next,values.full_name,\
+         values.links.clone,values.description,values.is_private,values.updated_on"
+    ));
+    for _ in 0..MAX_PAGES {
+        let Some(page) = url.take() else { break };
+        validate_pagination_url(api, &page)?;
+        let Some((json, _)) = get_json(agent, &page, auth)? else {
+            return Ok(None);
+        };
+        repos.extend(json["values"].as_array().into_iter().flatten().map(|r| {
+            let clone = |name: &str| {
+                r["links"]["clone"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|l| l["name"] == name)
+                    .map(|l| text(l, "href"))
+                    .unwrap_or_default()
+            };
+            RemoteRepo {
+                full_name: text(r, "full_name"),
+                https_url: clone("https"),
+                ssh_url: clone("ssh"),
+                description: text(r, "description"),
+                private: r["is_private"].as_bool().unwrap_or(false),
+                updated: text(r, "updated_on"),
+            }
+        }));
+        url = json["next"].as_str().map(str::to_owned);
     }
     Ok(Some(repos))
 }

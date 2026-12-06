@@ -253,19 +253,6 @@ impl Repo {
                 None => InlineSlot::default(),
             };
             kept.push((key, slot.clone()));
-            let mut bytes = 0;
-            for at in (0..kept.len()).rev() {
-                bytes += kept[at]
-                    .1
-                    .try_lock()
-                    .ok()
-                    .and_then(|s| s.as_ref().map(|s| s.text.len()))
-                    .unwrap_or(0);
-                if at + KEPT_INLINE_SOURCES < kept.len() && bytes > KEPT_INLINE_BYTES {
-                    kept.drain(..=at);
-                    break;
-                }
-            }
             slot
         };
         // Held while loading, so the burst of requests for this file reads it once.
@@ -273,11 +260,45 @@ impl Repo {
         if let Some(s) = source.as_ref() {
             return Ok(s.clone());
         }
-        let raw = self.file_at(path, version)?;
-        let bytes =
-            self.lfs_resolve_with_fetch(git, path, raw, crate::lfs::AUTO_FETCH_MAX_BYTES)?;
+        let loaded = self.file_at(path, version).and_then(|raw| {
+            self.lfs_resolve_with_fetch(git, path, raw, crate::lfs::AUTO_FETCH_MAX_BYTES)
+        });
+        let bytes = match loaded {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                drop(source);
+                let mut kept = self
+                    .inline_sources
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                kept.retain(|(_, s)| {
+                    !(Arc::ptr_eq(s, &slot) && s.try_lock().is_ok_and(|g| g.is_none()))
+                });
+                return Err(e);
+            }
+        };
         let s = Arc::new(InlineSource::new(bytes));
         *source = Some(s.clone());
+        drop(source);
+        {
+            let mut kept = self
+                .inline_sources
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut total = 0;
+            for at in (0..kept.len()).rev() {
+                total += kept[at]
+                    .1
+                    .try_lock()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|g| g.text.len()))
+                    .unwrap_or(0);
+                if at + KEPT_INLINE_SOURCES < kept.len() && total > KEPT_INLINE_BYTES {
+                    kept.drain(..=at);
+                    break;
+                }
+            }
+        }
         Ok(s)
     }
 
@@ -307,8 +328,8 @@ impl Repo {
         git: Option<&GitCli>,
         path: &str,
         version: &Version,
-    ) -> Result<ModelInfo, Error> {
-        self.model_info_kept(git, path, version, true)
+    ) -> Result<Arc<ModelInfo>, Error> {
+        self.model_info_kept(git, path, version, true, None)
     }
 
     /// As [`Repo::model_info`], downloading nothing. A kept result is used, but one
@@ -316,8 +337,12 @@ impl Repo {
     ///
     /// # Errors
     /// As [`Repo::model_info`].
-    pub fn model_info_unfetched(&self, path: &str, version: &Version) -> Result<ModelInfo, Error> {
-        self.model_info_kept(None, path, version, false)
+    pub fn model_info_unfetched(
+        &self,
+        path: &str,
+        version: &Version,
+    ) -> Result<Arc<ModelInfo>, Error> {
+        self.model_info_kept(None, path, version, false, None)
     }
 
     fn model_info_kept(
@@ -326,14 +351,15 @@ impl Repo {
         path: &str,
         version: &Version,
         keep: bool,
-    ) -> Result<ModelInfo, Error> {
+        preloaded_meta: Option<Arc<Meta>>,
+    ) -> Result<Arc<ModelInfo>, Error> {
         let kind =
             model_kind(path).ok_or_else(|| Error::Refused(format!("{path} is not a 3D model")))?;
         let origin = tree::origin(self, version)?;
         let generation = {
             let mut kept = self.model_infos.lock().expect("model info lock poisoned");
             if let Some(hit) = kept.get(path, &origin) {
-                return Ok((*hit).clone());
+                return Ok(hit);
             }
             kept.generation()
         };
@@ -347,9 +373,9 @@ impl Repo {
         let info = match disk.as_ref().and_then(|(d, tree)| d.model_info(tree, path)) {
             Some(hit) => hit,
             None => {
-                let info = self.read_model_info(git, path, version, kind)?;
+                let info = self.read_model_info(git, path, version, kind, preloaded_meta)?;
                 if !keep {
-                    return Ok(info);
+                    return Ok(Arc::new(info));
                 }
                 // Gitignored files read from disk aren't fixed by the commit.
                 if let Some((d, tree)) = &disk
@@ -360,11 +386,12 @@ impl Repo {
                 info
             }
         };
+        let arc = Arc::new(info);
         self.model_infos
             .lock()
             .expect("model info lock poisoned")
-            .put(path, origin, Arc::new(info.clone()), generation);
-        Ok(info)
+            .put(path, origin, arc.clone(), generation);
+        Ok(arc)
     }
 
     /// The curves of the `.anim` at `path`, compared between `before` (when the file
@@ -418,7 +445,7 @@ impl Repo {
     ) -> Result<Vec<String>, Error> {
         let files = Files::new(self, version)?;
         let mut users = Vec::new();
-        for controller in self.files_naming(
+        'outer: for controller in self.files_naming(
             git,
             &files,
             path,
@@ -428,10 +455,12 @@ impl Repo {
             for prefab in self.files_naming(git, &files, &controller, version, &["*.prefab"])? {
                 if !users.contains(&prefab) {
                     users.push(prefab);
+                    if users.len() >= MAX_USERS {
+                        break 'outer;
+                    }
                 }
             }
         }
-        users.truncate(MAX_USERS);
         Ok(users)
     }
 
@@ -603,6 +632,7 @@ impl Repo {
         git: Option<&GitCli>,
         scene: &ModelScene,
         version: &Version,
+        metas: &HashMap<String, Arc<Meta>>,
     ) -> BTreeMap<String, ModelInfo> {
         let mut paths: Vec<&str> = scene
             .nodes
@@ -630,7 +660,10 @@ impl Repo {
                     s.spawn(move || {
                         part.iter()
                             .filter_map(|p| {
-                                Some(((*p).to_owned(), self.model_info(git, p, version).ok()?))
+                                let arc = self
+                                    .model_info_kept(git, p, version, true, metas.get(*p).cloned())
+                                    .ok()?;
+                                Some(((*p).to_owned(), (*arc).clone()))
                             })
                             .collect::<Vec<_>>()
                     })
@@ -649,6 +682,7 @@ impl Repo {
         path: &str,
         version: &Version,
         kind: ModelKind,
+        preloaded_meta: Option<Arc<Meta>>,
     ) -> Result<ModelInfo, Error> {
         let files = Files::new(self, version)?.with_git(git);
         let guids = Guids::new(&files);
@@ -663,7 +697,8 @@ impl Repo {
             models: BTreeMap::new(),
         };
         if kind == ModelKind::Prefab {
-            let (mut scene, materials) = prefab::PrefabBuilder::new(&guids).build(path)?;
+            let (mut scene, materials, mut metas) =
+                prefab::PrefabBuilder::new(&guids).build(path)?;
             let mut clips: HashMap<String, Vec<(String, ClipSource)>> = HashMap::new();
             for (node, controller) in scene
                 .nodes
@@ -673,7 +708,7 @@ impl Repo {
                 .collect::<Vec<_>>()
             {
                 if !clips.contains_key(&controller) {
-                    let found = anim::controller_clips(&controller, &guids)?;
+                    let found = anim::controller_clips(&controller, &guids, &mut metas)?;
                     clips.insert(controller.clone(), found);
                 }
                 for (name, source) in &clips[&controller] {
@@ -684,17 +719,22 @@ impl Repo {
                     });
                 }
             }
-            info.models = self.used_model_infos(git, &scene, version);
+            info.models = self.used_model_infos(git, &scene, version, &metas);
             info.scene = Some(scene);
             info.materials = materials;
             info.from_disk = files.disk_reads();
             return Ok(info);
         }
-        if let Some(text) = files.read_text(&format!("{path}.meta"))? {
-            let meta = Meta::parse(&text);
+        let parsed_meta = match preloaded_meta {
+            Some(meta) => Some(meta),
+            None => files
+                .read_text(&format!("{path}.meta"))?
+                .map(|text| Arc::new(Meta::parse(&text))),
+        };
+        if let Some(meta) = parsed_meta {
             info.scale = meta.global_scale;
-            let mut remaps: Vec<_> = meta.material_remaps.into_iter().collect();
-            remaps.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut remaps: Vec<_> = meta.material_remaps.iter().collect();
+            remaps.sort_by(|a, b| a.0.cmp(b.0));
             for (name, r) in remaps {
                 let m = match r
                     .guid
@@ -704,9 +744,9 @@ impl Repo {
                     .flatten()
                 {
                     Some(p) => Material::load(&p, &guids)?,
-                    None => Material::missing(&name),
+                    None => Material::missing(name),
                 };
-                info.remaps.insert(name, info.materials.len());
+                info.remaps.insert(name.clone(), info.materials.len());
                 info.materials.push(m);
             }
         }
@@ -759,7 +799,7 @@ mod tests {
         let head = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
         for v in [Version::Head, Version::Commit(head), Version::Worktree] {
             let info = r.model_info(None, "Assets/Level.prefab", &v).unwrap();
-            let scene = info.scene.unwrap();
+            let scene = info.scene.as_ref().unwrap();
             assert!(scene.missing.is_empty(), "{v:?}: {:?}", scene.missing);
             let crate_node = scene.nodes.iter().find(|n| n.name == "Crate").unwrap();
             assert!(
@@ -778,10 +818,11 @@ mod tests {
         let names = |r: &crate::repo::Repo| {
             let info = r.model_info(None, "Assets/Level.prefab", &commit).unwrap();
             info.scene
+                .as_ref()
                 .unwrap()
                 .nodes
-                .into_iter()
-                .map(|n| n.name)
+                .iter()
+                .map(|n| n.name.clone())
                 .collect::<Vec<_>>()
         };
         assert!(names(&r).contains(&"Barrel".to_owned()));
@@ -792,6 +833,7 @@ mod tests {
             r.model_info(None, "Assets/Packs/crate.fbx", &v)
                 .unwrap()
                 .key
+                .clone()
         };
         let disk = key(Version::Worktree);
         assert!(
@@ -843,7 +885,7 @@ mod tests {
         let info = r
             .model_info(None, "Assets/Room.unity", &Version::Head)
             .unwrap();
-        let scene = info.scene.unwrap();
+        let scene = info.scene.as_ref().unwrap();
         assert!(scene.missing.is_empty(), "{:?}", scene.missing);
         let key = mesh_asset::mesh_key(&mesh_asset::tri_mesh("1234"));
         assert_eq!(
@@ -988,6 +1030,7 @@ mod tests {
         assert!(
             info(&Version::Worktree)
                 .key
+                .as_deref()
                 .unwrap()
                 .starts_with("wt:Assets/boat.fbx:")
         );

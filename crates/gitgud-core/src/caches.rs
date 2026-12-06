@@ -30,6 +30,7 @@ pub struct CacheStats {
     pub preview_cache_path: String,
     pub preview_models: usize,
     pub preview_textures: usize,
+    pub preview_geometry: usize,
     pub preview_bytes: u64,
 }
 
@@ -42,6 +43,7 @@ pub struct RepoCache {
     pub preview_bytes: u64,
     pub preview_models: usize,
     pub preview_textures: usize,
+    pub preview_geometry: usize,
     /// The saved GUID index.
     pub unity_bytes: u64,
     pub meta_files: usize,
@@ -81,29 +83,30 @@ impl Repo {
             preview_cache_path: preview.root().to_string_lossy().into_owned(),
             preview_models: preview_stats.models,
             preview_textures: preview_stats.textures,
+            preview_geometry: preview_stats.geometry,
             preview_bytes: preview_stats.bytes,
             guid_index_bytes: file_bytes(&index_file).unwrap_or(0),
             guid_index_file: index_file.to_string_lossy().into_owned(),
             meta_files: self
                 .guid_index
                 .lock()
-                .expect("guid index lock poisoned")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .as_ref()
                 .map_or(0, |i| i.meta_count()),
             commit_scans: self
                 .tree_guids
                 .lock()
-                .expect("tree guids lock poisoned")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .len(),
             meta_blobs: self
                 .meta_blob_guids
                 .lock()
-                .expect("meta blob guids lock poisoned")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .len(),
             model_infos: self
                 .model_infos
                 .lock()
-                .expect("model info lock poisoned")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .len(),
             commit_graph_path: graph_path.to_string_lossy().into_owned(),
             commit_graph_bytes: graph_bytes,
@@ -123,15 +126,19 @@ impl Repo {
     pub fn clear_unity_caches(&self) -> Result<(), Error> {
         self.tree_guids
             .lock()
-            .expect("tree guids lock poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         self.meta_blob_guids
             .lock()
-            .expect("meta blob guids lock poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         self.model_infos
             .lock()
-            .expect("model info lock poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.merge_stages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         clear_guid_index(self)
     }
@@ -145,6 +152,7 @@ impl Repo {
             preview_bytes: stats.preview_bytes,
             preview_models: stats.preview_models,
             preview_textures: stats.preview_textures,
+            preview_geometry: stats.preview_geometry,
             unity_bytes: stats.guid_index_bytes,
             meta_files: stats.meta_files,
         }
@@ -156,6 +164,11 @@ impl Repo {
     /// # Errors
     /// As [`Repo::clear_preview_cache`] and [`Repo::clear_unity_caches`].
     pub fn clear_caches(&self) -> Result<(), Error> {
+        self.invalidate_index_cache();
+        self.changed_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         self.clear_preview_cache()?;
         self.clear_unity_caches()
     }

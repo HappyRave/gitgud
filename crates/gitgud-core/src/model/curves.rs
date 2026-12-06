@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 use yaml_rust2::Yaml;
@@ -105,9 +105,10 @@ fn read_clip(text: &str, guids: &Guids<'_>) -> Result<Option<Clip>, Error> {
     };
     let b = &doc.body;
     let mut curves: Vec<((String, String), Vec<CurveKey>, bool)> = Vec::new();
+    let mut seen_curves: HashSet<(String, String)> = HashSet::new();
     let mut end = 0.0f32;
     let mut push = |id: (String, String), keys: Vec<CurveKey>, approx: bool| {
-        if !keys.is_empty() && !curves.iter().any(|(k, _, _)| *k == id) {
+        if !keys.is_empty() && seen_curves.insert(id.clone()) {
             curves.push((id, keys, approx));
         }
     };
@@ -142,17 +143,25 @@ fn read_clip(text: &str, guids: &Guids<'_>) -> Result<Option<Clip>, Error> {
                 .into_iter()
                 .flatten()
                 .collect();
-            for (axis, i) in [("x", 0), ("y", 1), ("z", 2)] {
-                let keys: Vec<CurveKey> = raw
-                    .iter()
-                    .map(|k| CurveKey {
-                        time: num(&k["time"]).unwrap_or(0.0),
-                        value: vec3(&k["value"], [default; 3])[i],
+            let mut per_axis = [
+                Vec::with_capacity(raw.len()),
+                Vec::with_capacity(raw.len()),
+                Vec::with_capacity(raw.len()),
+            ];
+            for k in &raw {
+                let time = num(&k["time"]).unwrap_or(0.0);
+                end = end.max(time);
+                let val = vec3(&k["value"], [default; 3]);
+                for (i, axis) in ["x", "y", "z"].into_iter().enumerate() {
+                    per_axis[i].push(CurveKey {
+                        time,
+                        value: val[i],
                         in_slope: slope(&k["inSlope"][axis]),
                         out_slope: slope(&k["outSlope"][axis]),
-                    })
-                    .collect();
-                end = keys.iter().fold(end, |e, k| e.max(k.time));
+                    });
+                }
+            }
+            for (axis, keys) in ["x", "y", "z"].into_iter().zip(per_axis) {
                 push((path.clone(), format!("{name}.{axis}")), keys, false);
             }
         }
@@ -263,11 +272,13 @@ fn unwrap_angles(keys: &[(f32, [f32; 3])]) -> Vec<(f32, [f32; 3])> {
         let mut e = *e;
         if let Some((_, prev)) = out.last() {
             for i in 0..3 {
-                while e[i] - prev[i] > 180.0 {
-                    e[i] -= 360.0;
-                }
-                while e[i] - prev[i] < -180.0 {
-                    e[i] += 360.0;
+                let diff = e[i] - prev[i];
+                if diff.is_finite() {
+                    if diff > 180.0 {
+                        e[i] -= ((diff - 180.0) / 360.0).ceil() * 360.0;
+                    } else if diff < -180.0 {
+                        e[i] += ((-diff - 180.0) / 360.0).ceil() * 360.0;
+                    }
                 }
             }
         }
@@ -300,6 +311,7 @@ pub(crate) fn clip_curves(
     };
     let compare = b.is_some();
     let mut order: Vec<(String, String)> = a.curves.iter().map(|(id, _, _)| id.clone()).collect();
+    let mut order_seen: HashSet<(String, String)> = order.iter().cloned().collect();
     let before_curves: BTreeMap<_, _> = b
         .iter()
         .flat_map(|c| {
@@ -309,7 +321,7 @@ pub(crate) fn clip_curves(
         })
         .collect();
     for id in before_curves.keys() {
-        if !order.contains(id) {
+        if order_seen.insert(id.clone()) {
             order.push(id.clone());
         }
     }
@@ -335,9 +347,10 @@ pub(crate) fn clip_curves(
         .collect();
     let mut flip_order: Vec<(String, String)> =
         a.flipbooks.iter().map(|(id, _)| id.clone()).collect();
+    let mut flip_seen: HashSet<(String, String)> = flip_order.iter().cloned().collect();
     let before_flips: BTreeMap<_, _> = b.iter().flat_map(|c| c.flipbooks.iter().cloned()).collect();
     for id in before_flips.keys() {
-        if !flip_order.contains(id) {
+        if flip_seen.insert(id.clone()) {
             flip_order.push(id.clone());
         }
     }
@@ -438,5 +451,18 @@ mod tests {
             (keys[1].value - 210.0).abs() < 0.01,
             "unwrapped past 180: {keys:?}"
         );
+    }
+
+    #[test]
+    fn unwraps_huge_angles_in_constant_time() {
+        let out = unwrap_angles(&[
+            (0.0, [10.0, -10.0, 0.0]),
+            (1.0, [10_090.0, -10_090.0, 190.0]),
+            (2.0, [10.0 + 180.0, -10.0 - 180.0, f32::NAN]),
+        ]);
+        assert!((out[1].1[0] - 10.0).abs() < 1e-3, "{:?}", out[1]);
+        assert!((out[1].1[1] - (-10.0)).abs() < 1e-3, "{:?}", out[1]);
+        assert!((out[1].1[2] - (-170.0)).abs() < 1e-3, "{:?}", out[1]);
+        assert!(out[2].1[2].is_nan());
     }
 }

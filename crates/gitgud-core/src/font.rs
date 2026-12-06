@@ -129,7 +129,9 @@ pub fn read_font(bytes: &[u8], face: u32) -> Result<FontInfo, String> {
 }
 
 /// The plain sfnt inside a WOFF or WOFF2 file, and which wrapper it came in.
-fn unwrap_web_font(bytes: &[u8]) -> Result<(Vec<u8>, Option<&'static str>), String> {
+fn unwrap_web_font(
+    bytes: &[u8],
+) -> Result<(std::borrow::Cow<'_, [u8]>, Option<&'static str>), String> {
     if bytes.starts_with(b"wOF2") {
         // The decoder reserves what the header claims before reading anything.
         let total = be32(bytes, 16).ok_or("this WOFF2 file is damaged")? as usize;
@@ -144,12 +146,12 @@ fn unwrap_web_font(bytes: &[u8]) -> Result<(Vec<u8>, Option<&'static str>), Stri
         })
         .map_err(|_| "this WOFF2 file is damaged".to_owned())?;
         let sfnt = decoded.map_err(|e| format!("this WOFF2 file can't be decoded ({e})"))?;
-        return Ok((sfnt, Some("WOFF2")));
+        return Ok((std::borrow::Cow::Owned(sfnt), Some("WOFF2")));
     }
     if bytes.starts_with(b"wOFF") {
-        return woff1_to_sfnt(bytes).map(|s| (s, Some("WOFF")));
+        return woff1_to_sfnt(bytes).map(|s| (std::borrow::Cow::Owned(s), Some("WOFF")));
     }
-    Ok((bytes.to_vec(), None))
+    Ok((std::borrow::Cow::Borrowed(bytes), None))
 }
 
 fn be16(b: &[u8], at: usize) -> Option<u16> {

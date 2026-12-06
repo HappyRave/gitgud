@@ -105,6 +105,52 @@ impl GitCli {
         )))
     }
 
+    /// Runs `git <args>` in `cwd` while streaming stdin from `writer` on a concurrent thread.
+    pub(crate) fn run_stream_stdin<F>(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        writer: F,
+    ) -> Result<String, Error>
+    where
+        F: FnOnce(&mut std::process::ChildStdin) -> Result<(), Error> + Send,
+    {
+        let fail = |message: String| command_error(args, message);
+        let mut cmd = self.command(cwd, args);
+        cmd.stdin(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
+
+        let (write_res, wait_res) = std::thread::scope(|s| {
+            let write_handle = child.stdin.take().map(|mut pipe| {
+                s.spawn(move || {
+                    let res = writer(&mut pipe);
+                    let _ = pipe.flush();
+                    drop(pipe);
+                    res
+                })
+            });
+            let wait_res = child.wait_with_output();
+            let write_res = match write_handle {
+                Some(h) => match h.join() {
+                    Ok(res) => res,
+                    Err(_) => Err(fail("stdin writer panicked".into())),
+                },
+                None => Ok(()),
+            };
+            (write_res, wait_res)
+        });
+        write_res?;
+        let output = wait_res.map_err(|e| fail(e.to_string()))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        if output.status.success() {
+            return Ok(stdout);
+        }
+        Err(fail(failure_message(
+            &stdout,
+            &String::from_utf8_lossy(&output.stderr),
+        )))
+    }
+
     /// Runs `git <args>` with stdout discarded (suitable for large streaming filters like `git lfs smudge`),
     /// feeding optional `stdin` and extra environment variables (`GIT_LFS_SKIP_SMUDGE`...).
     ///

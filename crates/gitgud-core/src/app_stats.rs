@@ -49,17 +49,48 @@ impl ProcessMonitor {
         Ok(Self { sys, root, cores })
     }
 
-    /// Refreshes the process table and sums the tree. The first sample's CPU is 0.
+    /// Refreshes PID/parent structure first, then samples CPU/memory only for gitgud's process tree.
     pub fn sample(&mut self) -> AppStats {
         self.sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
+            ProcessRefreshKind::nothing(),
+        );
+        let mut children: HashMap<u32, Vec<Pid>> = HashMap::new();
+        let all = self.sys.processes();
+        for (&pid, p) in all {
+            if let Some(parent) = p.parent().map(Pid::as_u32)
+                && parent != pid.as_u32()
+            {
+                children.entry(parent).or_default().push(pid);
+            }
+        }
+        let root_pid = Pid::from_u32(self.root);
+        let mut tree_pids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if all.contains_key(&root_pid) {
+            let mut stack = vec![root_pid];
+            while let Some(pid) = stack.pop() {
+                if !seen.insert(pid) {
+                    continue;
+                }
+                tree_pids.push(pid);
+                if let Some(kids) = children.get(&pid.as_u32()) {
+                    stack.extend(kids.iter().copied());
+                }
+            }
+        }
+        if tree_pids.is_empty() {
+            return AppStats::default();
+        }
+        self.sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&tree_pids),
+            false,
             ProcessRefreshKind::nothing().with_cpu().with_memory(),
         );
-        let procs: Vec<Proc> = self
-            .sys
-            .processes()
-            .values()
+        let procs: Vec<Proc> = tree_pids
+            .iter()
+            .filter_map(|pid| self.sys.process(*pid))
             .map(|p| Proc {
                 pid: p.pid().as_u32(),
                 parent: p.parent().map(Pid::as_u32),

@@ -32,14 +32,24 @@ pub enum RefLabel {
     },
 }
 
+#[derive(Clone, Copy)]
+enum RowSource {
+    Wip,
+    Commit(u32),
+    Extra(u32),
+    Ghost,
+}
+
 /// Every commit reachable from branches, remote branches, tags and HEAD, in
 /// `git rev-list --topo-order` or `--date-order` order, with parents as row numbers. Optionally
 /// starts with a virtual "uncommitted changes" row whose parent is HEAD.
 pub struct Topology {
-    ids: Vec<ObjectId>,
+    row_source: Vec<RowSource>,
+    commit_to_row: Vec<u32>,
+    hash: gix::hash::Kind,
     parent_start: Vec<u32>,
     parents: Vec<u32>,
-    labels: HashMap<u32, Vec<RefLabel>>,
+    extra_labels: HashMap<u32, Vec<RefLabel>>,
     wip: bool,
     asked_wip: bool,
     order: GraphOrder,
@@ -64,6 +74,7 @@ pub struct Topology {
 #[derive(Default)]
 struct History {
     ids: Vec<ObjectId>,
+    index_of: HashMap<ObjectId, u32>,
     parent_start: Vec<u32>,
     /// Parent indices, first parent first; parents cut off by a shallow clone left out.
     parents: Vec<u32>,
@@ -207,6 +218,12 @@ impl Topology {
         Ok(snapshot(&labels_by_id) == self.refs)
     }
 
+    pub fn same_refs(&self, other: &Topology) -> bool {
+        self.refs == other.refs
+            && self.stash_refs == other.stash_refs
+            && self.proposal_refs == other.proposal_refs
+    }
+
     /// Walks the whole history of `repo`, using its commit-graph file if present.
     /// With `wip`, row 0 is the working copy, on top of HEAD; it is left out when
     /// HEAD has no commit yet. Stashes sit directly above their base commit.
@@ -215,7 +232,7 @@ impl Topology {
     /// [`Error::Read`] when refs or commits can't be read.
     pub fn walk(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
         let stash_list = repo.stashes()?;
-        let active_proposals = crate::proposals::active_proposal_refs(repo.root())?;
+        let active_proposals = crate::proposals::active_proposal_refs(repo)?;
         let repo = repo.gix();
         let (tips, labels_by_id) = tips(&repo)?;
         let wip_parent = if wip {
@@ -245,6 +262,7 @@ impl Topology {
             .collect();
         let mut history = History {
             ids: Vec::with_capacity(walked.len()),
+            index_of,
             parent_start: Vec::with_capacity(walked.len() + 1),
             parents: Vec::with_capacity(walked.len() + walked.len() / 8),
             times: Vec::with_capacity(walked.len()),
@@ -253,9 +271,11 @@ impl Topology {
         for (id, parent_ids, time) in walked {
             history.parent_start.push(to_u32(history.parents.len()));
             // A parent missing from the walk is cut off by a shallow clone.
-            history
-                .parents
-                .extend(parent_ids.iter().filter_map(|p| index_of.get(p).copied()));
+            history.parents.extend(
+                parent_ids
+                    .iter()
+                    .filter_map(|p| history.index_of.get(p).copied()),
+            );
             history.ids.push(id);
             history.times.push(time);
         }
@@ -264,22 +284,22 @@ impl Topology {
         history.tips = tips
             .iter()
             .filter(|t| seen.insert(**t))
-            .filter_map(|t| index_of.get(t).copied())
+            .filter_map(|t| history.index_of.get(t).copied())
             .collect();
         history.labels = labels_by_id
             .into_iter()
             .filter_map(|(id, mut labels)| {
                 labels.sort_by_key(label_order);
-                index_of.get(&id).map(|&i| (i, labels))
+                history.index_of.get(&id).map(|&i| (i, labels))
             })
             .collect();
-        history.wip_parent = wip_parent.and_then(|h| index_of.get(&h).copied());
+        history.wip_parent = wip_parent.and_then(|h| history.index_of.get(&h).copied());
 
         let mut stash_refs = Vec::with_capacity(stash_list.len());
         let mut proposal_refs = Vec::with_capacity(active_proposals.len());
         for (pid, commit_oid, base_oid) in active_proposals {
             proposal_refs.push(commit_oid);
-            let base = index_of.get(&base_oid).copied();
+            let base = history.index_of.get(&base_oid).copied();
             history
                 .extras
                 .push((commit_oid, base, ExtraRow::Proposal(pid)));
@@ -291,7 +311,7 @@ impl Topology {
             stash_refs.push(oid);
             let base = ObjectId::from_hex(s.parent_id.as_bytes())
                 .ok()
-                .and_then(|p| index_of.get(&p).copied());
+                .and_then(|p| history.index_of.get(&p).copied());
             history.extras.push((oid, base, ExtraRow::Stash(s.index)));
         }
 
@@ -305,8 +325,7 @@ impl Topology {
 
     /// The same history in `order`, without walking it again. Drops a history plan's ghosts.
     pub fn reorder(&self, order: GraphOrder) -> Self {
-        let hash = self.ids.first().map_or(gix::hash::Kind::Sha1, |i| i.kind());
-        let mut topology = Self::assemble(self.history.clone(), order, hash);
+        let mut topology = Self::assemble(self.history.clone(), order, self.hash);
         topology.asked_wip = self.asked_wip;
         topology.refs = self.refs.clone();
         topology.stash_refs = self.stash_refs.clone();
@@ -345,19 +364,21 @@ impl Topology {
         }
 
         let offset = usize::from(history.wip_parent.is_some());
-        let mut row_of = vec![0u32; history.ids.len()];
+        let mut commit_to_row = vec![0u32; history.ids.len()];
         for (row, slot) in slots.iter().enumerate() {
             if let Slot::Commit(i) = slot {
-                row_of[*i as usize] = to_u32(row + offset);
+                commit_to_row[*i as usize] = to_u32(row + offset);
             }
         }
 
         let rows = slots.len() + offset;
         let mut topology = Self {
-            ids: Vec::with_capacity(rows),
+            row_source: Vec::with_capacity(rows),
+            commit_to_row,
+            hash,
             parent_start: Vec::with_capacity(rows + 1),
             parents: Vec::with_capacity(history.parents.len() + rows - history.ids.len() + 1),
-            labels: HashMap::with_capacity(history.labels.len() + history.extras.len()),
+            extra_labels: HashMap::with_capacity(history.extras.len()),
             wip: history.wip_parent.is_some(),
             asked_wip: false,
             order,
@@ -372,30 +393,32 @@ impl Topology {
         };
         if let Some(head) = history.wip_parent {
             topology.parent_start.push(0);
-            topology.parents.push(row_of[head as usize]);
-            topology.ids.push(ObjectId::null(hash));
+            topology.parents.push(topology.commit_to_row[head as usize]);
+            topology.row_source.push(RowSource::Wip);
         }
         for (i, slot) in slots.into_iter().enumerate() {
             let row = to_u32(i + offset);
             topology.parent_start.push(to_u32(topology.parents.len()));
             match slot {
                 Slot::Commit(c) => {
-                    topology
-                        .parents
-                        .extend(history.parents(c).iter().map(|&p| row_of[p as usize]));
-                    if let Some(labels) = history.labels.get(&c) {
-                        topology.labels.insert(row, labels.clone());
-                    }
-                    topology.ids.push(history.ids[c as usize]);
+                    topology.parents.extend(
+                        history
+                            .parents(c)
+                            .iter()
+                            .map(|&p| topology.commit_to_row[p as usize]),
+                    );
+                    topology.row_source.push(RowSource::Commit(c));
                 }
                 Slot::Extra(e) => {
-                    let (oid, base, kind) = &history.extras[e];
-                    topology.parents.extend(base.map(|b| row_of[b as usize]));
+                    let (_, base, kind) = &history.extras[e];
+                    topology
+                        .parents
+                        .extend(base.map(|b| topology.commit_to_row[b as usize]));
                     topology.strokes.insert(row, Stroke::Dashed);
                     match kind {
                         ExtraRow::Stash(idx) => {
                             topology.stashes.insert(row, *idx);
-                            topology.labels.insert(
+                            topology.extra_labels.insert(
                                 row,
                                 vec![RefLabel::Stash {
                                     name: format!("stash@{{{idx}}}"),
@@ -406,11 +429,11 @@ impl Topology {
                             let short = pid.chars().take(12).collect::<String>();
                             topology.proposals.insert(row, pid.clone());
                             topology
-                                .labels
+                                .extra_labels
                                 .insert(row, vec![RefLabel::Proposal { name: short }]);
                         }
                     }
-                    topology.ids.push(*oid);
+                    topology.row_source.push(RowSource::Extra(to_u32(e)));
                 }
             }
         }
@@ -419,7 +442,7 @@ impl Topology {
     }
 
     pub fn len(&self) -> usize {
-        self.ids.len()
+        self.row_source.len()
     }
 
     pub fn order(&self) -> GraphOrder {
@@ -427,12 +450,16 @@ impl Topology {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ids.is_empty()
+        self.row_source.is_empty()
     }
 
-    /// The commit id; a null id for the working-copy row.
+    /// The commit id; a null id for the working-copy or planned ghost rows.
     pub fn id(&self, row: usize) -> ObjectId {
-        self.ids[row]
+        match self.row_source[row] {
+            RowSource::Commit(c) => self.history.ids[c as usize],
+            RowSource::Extra(e) => self.history.extras[e as usize].0,
+            RowSource::Wip | RowSource::Ghost => ObjectId::null(self.hash),
+        }
     }
 
     /// Whether `row` is the virtual working-copy row.
@@ -448,7 +475,14 @@ impl Topology {
     }
 
     pub fn labels(&self, row: usize) -> &[RefLabel] {
-        self.labels.get(&to_u32(row)).map_or(&[], Vec::as_slice)
+        match self.row_source[row] {
+            RowSource::Commit(c) => self.history.labels.get(&c).map_or(&[], Vec::as_slice),
+            RowSource::Extra(_) => self
+                .extra_labels
+                .get(&to_u32(row))
+                .map_or(&[], Vec::as_slice),
+            RowSource::Wip | RowSource::Ghost => &[],
+        }
     }
 
     pub fn stroke(&self, row: usize) -> Stroke {
@@ -477,15 +511,10 @@ impl Topology {
 
     /// The row of commit `id`, if it is in the graph.
     pub fn row_of(&self, id: ObjectId) -> Option<usize> {
-        let first = usize::from(self.wip);
-        self.ids[first..]
-            .iter()
-            .enumerate()
-            .position(|(r, i)| {
-                let row = to_u32(r + first);
-                *i == id && !self.stashes.contains_key(&row) && !self.proposals.contains_key(&row)
-            })
-            .map(|r| r + first)
+        self.history
+            .index_of
+            .get(&id)
+            .and_then(|&c| self.commit_to_row.get(c as usize).map(|&r| r as usize))
     }
 
     /// A copy with `ghosts` (newest first) inserted as a chain before row `at`,
@@ -527,12 +556,19 @@ impl Topology {
                 (nr, pid.clone())
             })
             .collect();
+        let commit_to_row = self
+            .commit_to_row
+            .iter()
+            .map(|&r| to_u32(moved(r as usize)))
+            .collect();
         let mut t = Self {
-            ids: Vec::with_capacity(self.len() + k),
+            row_source: Vec::with_capacity(self.len() + k),
+            commit_to_row,
+            hash: self.hash,
             parent_start: Vec::with_capacity(self.len() + k + 1),
             parents: Vec::with_capacity(self.parents.len() + k),
-            labels: self
-                .labels
+            extra_labels: self
+                .extra_labels
                 .iter()
                 .map(|(r, l)| (to_u32(moved(*r as usize)), l.clone()))
                 .collect(),
@@ -548,12 +584,11 @@ impl Topology {
             proposal_refs: self.proposal_refs.clone(),
             history: self.history.clone(),
         };
-        let null = ObjectId::null(self.ids.first().map_or(gix::hash::Kind::Sha1, |i| i.kind()));
         let push_old = |t: &mut Self, row: usize| {
             t.parent_start.push(to_u32(t.parents.len()));
             t.parents
                 .extend(self.parents(row).iter().map(|&p| to_u32(moved(p as usize))));
-            t.ids.push(self.ids[row]);
+            t.row_source.push(self.row_source[row]);
         };
         for row in 0..at {
             push_old(&mut t, row);
@@ -566,7 +601,7 @@ impl Topology {
             } else if let Some(b) = base {
                 t.parents.push(to_u32(moved(b)));
             }
-            t.ids.push(null);
+            t.row_source.push(RowSource::Ghost);
             t.ghosts.insert(to_u32(row), ghost);
             t.strokes.insert(to_u32(row), Stroke::Dashed);
         }
@@ -584,10 +619,14 @@ impl Topology {
     #[cfg(any(test, feature = "test-util"))]
     pub fn from_parents(parents: &[&[u32]]) -> Self {
         let mut t = Self {
-            ids: vec![ObjectId::null(gix::hash::Kind::Sha1); parents.len()],
+            row_source: (0..parents.len())
+                .map(|i| RowSource::Commit(to_u32(i)))
+                .collect(),
+            commit_to_row: (0..parents.len()).map(to_u32).collect(),
+            hash: gix::hash::Kind::Sha1,
             parent_start: Vec::new(),
             parents: Vec::new(),
-            labels: HashMap::new(),
+            extra_labels: HashMap::new(),
             wip: false,
             asked_wip: false,
             order: GraphOrder::Ancestor,
@@ -598,7 +637,10 @@ impl Topology {
             stash_refs: Vec::new(),
             proposals: HashMap::new(),
             proposal_refs: Vec::new(),
-            history: Arc::default(),
+            history: Arc::new(History {
+                ids: vec![ObjectId::null(gix::hash::Kind::Sha1); parents.len()],
+                ..History::default()
+            }),
         };
         for (row, ps) in parents.iter().enumerate() {
             assert!(
@@ -623,10 +665,20 @@ fn current_stash_ids(repo: &Repo) -> Result<Vec<ObjectId>, Error> {
 }
 
 fn current_proposal_ids(repo: &Repo) -> Result<Vec<ObjectId>, Error> {
-    Ok(crate::proposals::active_proposal_refs(repo.root())?
+    Ok(crate::proposals::active_proposal_refs(repo)?
         .into_iter()
         .map(|(_, oid, _)| oid)
         .collect())
+}
+
+pub(crate) type TipLabels = (Vec<ObjectId>, HashMap<ObjectId, Vec<RefLabel>>);
+
+pub(crate) fn tip_labels(repo: &gix::Repository) -> Result<TipLabels, Error> {
+    let (tips, mut labels) = tips(repo)?;
+    for list in labels.values_mut() {
+        list.sort_by_key(label_order);
+    }
+    Ok((tips, labels))
 }
 
 fn to_u32(n: usize) -> u32 {
@@ -803,7 +855,8 @@ mod tests {
             let repo = crate::repo::open(test_repo.path()).unwrap();
             for (order, other) in [(GraphOrder::Date, GraphOrder::Ancestor), (GraphOrder::Ancestor, GraphOrder::Date)] {
                 let walked = Topology::walk(&repo, false, order).unwrap();
-                prop_assert_eq!(&walked.ids, &gix_order(&repo, order));
+                let walked_ids: Vec<ObjectId> = (0..walked.len()).map(|r| walked.id(r)).collect();
+                prop_assert_eq!(&walked_ids, &gix_order(&repo, order));
                 let reordered = walked.reorder(other);
                 prop_assert_eq!(reordered.order(), other);
                 prop_assert_eq!(rows(&reordered), rows(&Topology::walk(&repo, false, other).unwrap()));

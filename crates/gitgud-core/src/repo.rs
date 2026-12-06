@@ -38,20 +38,27 @@ pub struct Repo {
     pub(crate) listings: Mutex<Vec<(crate::model::cache::Origin, Arc<crate::model::tree::Listed>)>>,
     /// Property merge results not saved yet, by path; see `Version::Draft`.
     pub(crate) drafts: Mutex<HashMap<String, Arc<Vec<u8>>>>,
-    /// The op log's LFS objects no ref or the index reaches, with the key of the
-    /// refs, index and objects it was walked for; see `OpLog::stats`.
-    pub(crate) oplog_only_lfs: Mutex<Option<(u64, std::collections::HashSet<String>)>>,
+    /// The op log's LFS objects reachability from refs, keyed by non-gitgud ref tips.
+    pub(crate) oplog_only_lfs: Mutex<Option<(u64, HashMap<String, bool>)>>,
     /// Stacked branches with the [`Repo::refs_key`] they were found for.
     pub(crate) stacks: Mutex<Option<(u64, Vec<crate::stacks::BranchStack>)>>,
     /// Each commit's changed paths, for find; see `Repo::changed_paths`.
-    pub(crate) changed_paths: Mutex<HashMap<gix::ObjectId, Arc<str>>>,
-    /// `git lfs ls-files`' paths and sizes with the key of HEAD and the staged blobs it
-    /// was run for; see `partial_lfs::lfs_files`.
+    pub(crate) changed_paths: Mutex<crate::changed_paths::ChangedPathsCache>,
+    /// `git lfs ls-files`' paths, oids, and sizes with the key of HEAD and staged LFS changes;
+    /// see `partial_lfs::lfs_files`.
     pub(crate) lfs_listing: Mutex<Option<(u64, LfsListing)>>,
+    /// Cached unpushed commit paths keyed by branch/remote ref tips; see `partial_lfs::edited_paths`.
+    pub(crate) unpushed_paths: Mutex<Option<(u64, Arc<std::collections::BTreeSet<String>>)>>,
+    /// Parsed 3-way conflict stages for active property merges (LRU).
+    pub(crate) merge_stages: Mutex<Vec<crate::unity_merge::CachedMergeStages>>,
+    /// Parsed `.git/index` keyed by `(file_len, modified)`.
+    index_cache: Mutex<Option<(IndexStamp, Arc<gix::index::File>)>>,
 }
 
-/// LFS file paths and sizes.
-pub(crate) type LfsListing = Arc<Vec<(String, u64)>>;
+type IndexStamp = (u64, Option<std::time::SystemTime>);
+
+/// LFS file paths, oids, and sizes.
+pub(crate) type LfsListing = Arc<Vec<(String, String, u64)>>;
 
 /// GUID -> asset path, from one tree's `.meta` files.
 pub(crate) type TreeGuids = Arc<HashMap<String, String>>;
@@ -81,8 +88,11 @@ pub fn open(path: impl AsRef<Path>) -> Result<Repo, Error> {
         drafts: Mutex::new(HashMap::new()),
         oplog_only_lfs: Mutex::new(None),
         stacks: Mutex::new(None),
-        changed_paths: Mutex::new(HashMap::new()),
+        changed_paths: Mutex::new(crate::changed_paths::ChangedPathsCache::default()),
         lfs_listing: Mutex::new(None),
+        unpushed_paths: Mutex::new(None),
+        merge_stages: Mutex::new(Vec::new()),
+        index_cache: Mutex::new(None),
     })
 }
 
@@ -94,6 +104,50 @@ impl Repo {
 
     pub(crate) fn gix(&self) -> gix::Repository {
         self.inner.to_thread_local()
+    }
+
+    pub(crate) fn cached_index(&self) -> Result<Arc<gix::index::File>, Error> {
+        let gix = self.gix();
+        let index_path = gix.index_path();
+        let meta = match std::fs::metadata(&index_path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                *self
+                    .index_cache
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                return Ok(Arc::new(gix::index::File::from_state(
+                    gix::index::State::new(gix.object_hash()),
+                    index_path,
+                )));
+            }
+            Err(e) => return Err(read_err(e)),
+        };
+        let stamp = (meta.len(), meta.modified().ok());
+        if let Some((cached_stamp, cached)) = self
+            .index_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            && *cached_stamp == stamp
+        {
+            return Ok(cached.clone());
+        }
+        let file = gix::index::File::at(&index_path, gix.object_hash(), false, Default::default())
+            .map_err(read_err)?;
+        let arc = Arc::new(file);
+        *self
+            .index_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((stamp, arc.clone()));
+        Ok(arc)
+    }
+
+    pub(crate) fn invalidate_index_cache(&self) {
+        *self
+            .index_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     pub(crate) fn carry_over_from(&self, old: &Repo) {

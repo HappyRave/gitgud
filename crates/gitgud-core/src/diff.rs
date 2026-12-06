@@ -10,6 +10,9 @@ use crate::repo::{Change, Error, Repo, read_err};
 pub const CONTEXT: u32 = 3;
 /// Git's binary check: a NUL byte in the first 8000 bytes.
 const BINARY_SNIFF: usize = 8000;
+/// Cap histogram line diffing so huge generated/minified files don't hang the backend.
+pub const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_DIFF_LINES: usize = 50_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,7 +227,11 @@ pub(crate) fn file_diff_in_repo(
     new: Option<&[u8]>,
     ignore_whitespace: bool,
 ) -> FileDiff {
-    if old.is_some_and(is_binary_or_lfs) || new.is_some_and(is_binary_or_lfs) {
+    if old.is_some_and(is_binary_or_lfs)
+        || new.is_some_and(is_binary_or_lfs)
+        || old.is_some_and(exceeds_diff_limit)
+        || new.is_some_and(exceeds_diff_limit)
+    {
         return FileDiff {
             path: path.to_owned(),
             binary: true,
@@ -245,6 +252,14 @@ pub(crate) fn file_diff_in_repo(
         ),
         binary_meta: None,
     }
+}
+
+fn exceeds_diff_limit(bytes: &[u8]) -> bool {
+    bytes.len() > MAX_DIFF_BYTES
+        || memchr::memchr_iter(b'\n', bytes)
+            .take(MAX_DIFF_LINES + 1)
+            .count()
+            > MAX_DIFF_LINES
 }
 
 pub(crate) fn find_commit<'r>(
@@ -355,6 +370,9 @@ pub(crate) fn hunks_keeping_eol(old: &str, new: &str) -> Vec<Hunk> {
 }
 
 fn hunks(old: &str, new: &str, keep_eol: bool, ignore_whitespace: bool) -> Vec<Hunk> {
+    if old == new || exceeds_diff_limit(old.as_bytes()) || exceeds_diff_limit(new.as_bytes()) {
+        return Vec::new();
+    }
     let norm_pair = if ignore_whitespace {
         let old_raw: Vec<&str> = old.split_inclusive('\n').collect();
         let new_raw: Vec<&str> = new.split_inclusive('\n').collect();
@@ -516,5 +534,23 @@ mod tests {
         let hunks = text_hunks_with(old, mixed, true);
         assert_eq!(hunks.len(), 1);
         assert_eq!(hunks[0].lines[2].text, "        let x = 2;");
+    }
+
+    #[test]
+    fn skips_diffing_oversized_files() {
+        let old = "a\n".repeat(MAX_DIFF_LINES + 5);
+        let new = "b\n".repeat(MAX_DIFF_LINES + 5);
+        assert!(text_hunks(&old, &new).is_empty());
+
+        let diff = file_diff_in_repo(
+            None,
+            "big.json",
+            Some(old.as_bytes()),
+            Some(new.as_bytes()),
+            false,
+        );
+        assert!(diff.binary);
+        assert!(diff.hunks.is_empty());
+        assert!(diff.binary_meta.is_some());
     }
 }

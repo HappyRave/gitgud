@@ -49,7 +49,9 @@ impl RepoWatcher {
         let git_dir = gix.git_dir().to_owned();
         let common = gix.common_dir().to_owned();
         let common_dir = (common != git_dir).then_some(common);
-        let ignored = Arc::new(Mutex::new(ignored_top_level(&repo)?));
+        let dirs = top_level_dirs(&root)?;
+        let ignored_set = ignored_top_level(&repo, &dirs)?;
+        let ignored = Arc::new(Mutex::new(ignored_set));
         let paused = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = mpsc::channel();
 
@@ -92,8 +94,12 @@ impl RepoWatcher {
                         .map_err(read_err)?;
                 }
             }
-            for dir in top_level_dirs(&root)? {
-                if !is_ignored_dir(&repo, &dir)? {
+            let ignored_now = ignored
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            for dir in dirs {
+                if !dir.file_name().is_some_and(|n| ignored_now.contains(n)) {
                     w.watch(&dir, RecursiveMode::Recursive).map_err(read_err)?;
                     watched_top.insert(dir);
                 }
@@ -240,7 +246,8 @@ fn debounce(
             }
             Msg::GitignoreChanged => {
                 if let Ok(repo) = crate::repo::open(root)
-                    && let Ok(new_ignored) = ignored_top_level(&repo)
+                    && let Ok(dirs) = top_level_dirs(root)
+                    && let Ok(new_ignored) = ignored_top_level(&repo, &dirs)
                 {
                     *ignored
                         .lock()
@@ -256,16 +263,14 @@ fn debounce(
                             let _ = guard.unwatch(&dir);
                             watched_top.remove(&dir);
                         }
-                        if let Ok(dirs) = top_level_dirs(root) {
-                            for dir in dirs {
-                                let is_ignored =
-                                    dir.file_name().is_some_and(|n| new_ignored.contains(n));
-                                if !is_ignored
-                                    && !watched_top.contains(&dir)
-                                    && guard.watch(&dir, RecursiveMode::Recursive).is_ok()
-                                {
-                                    watched_top.insert(dir);
-                                }
+                        for dir in dirs {
+                            let is_ignored =
+                                dir.file_name().is_some_and(|n| new_ignored.contains(n));
+                            if !is_ignored
+                                && !watched_top.contains(&dir)
+                                && guard.watch(&dir, RecursiveMode::Recursive).is_ok()
+                            {
+                                watched_top.insert(dir);
                             }
                         }
                     }
@@ -311,15 +316,21 @@ fn top_level_dirs(root: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(dirs)
 }
 
-fn ignored_top_level(repo: &Repo) -> Result<HashSet<OsString>, Error> {
+fn ignored_top_level(repo: &Repo, dirs: &[PathBuf]) -> Result<HashSet<OsString>, Error> {
     let mut ignored = HashSet::new();
-    for dir in top_level_dirs(repo.root())? {
-        if is_ignored_dir(repo, &dir)? {
-            ignored.insert(
-                dir.file_name()
-                    .expect("read_dir entries have names")
-                    .to_owned(),
-            );
+    let gix = repo.gix();
+    let index = repo.cached_index()?;
+    let mut excludes = gix
+        .excludes(&index, None, Default::default())
+        .map_err(read_err)?;
+    for dir in dirs {
+        let rel = dir.strip_prefix(repo.root()).unwrap_or(dir);
+        let excluded = excludes
+            .at_path(rel, Some(gix::index::entry::Mode::DIR))
+            .map_err(read_err)?
+            .is_excluded();
+        if excluded && let Some(name) = dir.file_name() {
+            ignored.insert(name.to_owned());
         }
     }
     Ok(ignored)
@@ -327,7 +338,7 @@ fn ignored_top_level(repo: &Repo) -> Result<HashSet<OsString>, Error> {
 
 fn is_ignored_dir(repo: &Repo, dir: &Path) -> Result<bool, Error> {
     let gix = repo.gix();
-    let index = gix.index_or_empty().map_err(read_err)?;
+    let index = repo.cached_index()?;
     let mut excludes = gix
         .excludes(&index, None, Default::default())
         .map_err(read_err)?;

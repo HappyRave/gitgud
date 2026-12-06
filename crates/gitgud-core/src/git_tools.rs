@@ -9,7 +9,7 @@ use crate::cli::{GitCli, no_console_window};
 use crate::git::{
     self, GitChoice, GitInfo, GitSource, GitVersion, MIN_GIT, MIN_GIT_LFS, version_text,
 };
-use crate::repo::Error;
+use crate::repo::{Error, read_err};
 
 const GIT_FOR_WINDOWS: &str = "https://github.com/git-for-windows/git";
 const DOWNLOAD_PAGE: &str = "https://git-scm.com/download/win";
@@ -52,19 +52,54 @@ pub fn inventory(choice: &GitChoice) -> GitInventory {
         GitChoice::Custom { path } => Some(path.clone()),
         _ => None,
     };
-    let (active, system, embedded, custom) = std::thread::scope(|s| {
-        let active = s.spawn(|| git::locate_choice(choice));
+    let (system, embedded, custom) = std::thread::scope(|s| {
         let system = s.spawn(|| git::system_git().map(|p| probe(p, GitSource::System)));
         let embedded = s.spawn(|| git::embedded_git().map(|p| probe(p, GitSource::Bundled)));
         let custom = s.spawn(|| custom_path.map(|p| probe(p, GitSource::Custom)));
         (
-            active.join().expect("locate panicked"),
             system.join().expect("probe panicked"),
             embedded.join().expect("probe panicked"),
             custom.join().expect("probe panicked"),
         )
     });
-    let (active, active_error) = match active {
+    let (system_install, system_info) = match system {
+        Some((install, info)) => (Some(install), Some(info)),
+        None => (None, None),
+    };
+    let (embedded_install, embedded_info) = match embedded {
+        Some((install, info)) => (Some(install), Some(info)),
+        None => (None, None),
+    };
+    let (custom_install, custom_info) = match custom {
+        Some((install, info)) => (Some(install), Some(info)),
+        None => (None, None),
+    };
+    let active_res = match choice {
+        GitChoice::Auto => match system_info {
+            Some(Ok(info)) => Ok(info),
+            Some(Err(sys_err)) => match embedded_info {
+                Some(Ok(info)) => Ok(info),
+                _ => Err(sys_err),
+            },
+            None => match embedded_info {
+                Some(Ok(info)) => Ok(info),
+                _ => Err(git::Error::NotFound),
+            },
+        },
+        GitChoice::System => match system_info {
+            Some(res) => res,
+            None => Err(git::Error::NotFound),
+        },
+        GitChoice::Embedded => match embedded_info {
+            Some(res) => res,
+            None => Err(git::Error::NoEmbedded),
+        },
+        GitChoice::Custom { .. } => match custom_info {
+            Some(res) => res,
+            None => Err(git::Error::NotFound),
+        },
+    };
+    let (active, active_error) = match active_res {
         Ok(info) => (Some(info), None),
         Err(e) => (None, Some(e.to_string())),
     };
@@ -72,15 +107,15 @@ pub fn inventory(choice: &GitChoice) -> GitInventory {
         choice: choice.clone(),
         active,
         active_error,
-        system,
-        embedded,
-        custom,
+        system: system_install,
+        embedded: embedded_install,
+        custom: custom_install,
         min_git: MIN_GIT.to_string(),
         settings_path: crate::git_choice::settings_path().map(|p| p.display().to_string()),
     }
 }
 
-fn probe(path: PathBuf, source: GitSource) -> GitInstall {
+fn probe(path: PathBuf, source: GitSource) -> (GitInstall, Result<GitInfo, git::Error>) {
     let mut out = GitInstall {
         path: path.display().to_string(),
         version: None,
@@ -91,33 +126,39 @@ fn probe(path: PathBuf, source: GitSource) -> GitInstall {
         credential_manager: None,
     };
     if !path.is_file() {
-        out.error = Some(git::Error::NotAFile(path).to_string());
-        return out;
+        let err = git::Error::NotAFile(path);
+        out.error = Some(err.to_string());
+        return (out, Err(err));
     }
     let text = match version_text(&path) {
         Ok(text) => text,
         Err(e) => {
             out.error = Some(e.to_string());
-            return out;
+            return (out, Err(e));
         }
     };
     let version = match GitVersion::parse(&text) {
         Ok(v) => v,
         Err(e) => {
             out.error = Some(e.to_string());
-            return out;
+            return (out, Err(e));
         }
     };
     out.version = Some(release_of(&text).to_owned());
-    if version < MIN_GIT {
-        out.error = Some(
-            git::Error::TooOld {
-                found: version,
-                min: MIN_GIT,
-            }
-            .to_string(),
-        );
-    }
+    let info_result = if version < MIN_GIT {
+        let err = git::Error::TooOld {
+            found: version,
+            min: MIN_GIT,
+        };
+        out.error = Some(err.to_string());
+        Err(err)
+    } else {
+        Ok(GitInfo {
+            path: path.clone(),
+            version,
+            source,
+        })
+    };
     let cli = GitCli::new(&GitInfo {
         path,
         version,
@@ -143,7 +184,7 @@ fn probe(path: PathBuf, source: GitSource) -> GitInstall {
             let v = v.split('+').next().unwrap_or(v);
             (!v.is_empty()).then(|| v.to_owned())
         });
-    out
+    (out, info_result)
 }
 
 /// `2.56.1.windows.1` from `git version 2.56.1.windows.1`.
@@ -360,21 +401,31 @@ pub struct RemoteCheck {
 /// # Errors
 /// [`Error::Refused`] when the repository has no remote; [`Error::Command`] when git can't read it.
 pub fn check_remote(git: &GitCli, repo: &Path) -> Result<RemoteCheck, Error> {
-    let remotes: Vec<String> = git
-        .run(repo, &["remote"], None)?
-        .lines()
-        .map(str::to_owned)
+    let gix_repo = gix::open(repo).map_err(read_err)?;
+    let remotes: Vec<String> = gix_repo
+        .remote_names()
+        .into_iter()
+        .map(|n| n.to_string())
         .collect();
-    let upstream = git
-        .run(repo, &["rev-parse", "--abbrev-ref", "@{upstream}"], None)
+    let upstream = gix_repo
+        .head_ref()
+        .ok()
+        .flatten()
+        .and_then(|r| {
+            gix_repo
+                .branch_remote_tracking_ref_name(r.name(), gix::remote::Direction::Fetch)
+                .and_then(Result::ok)
+                .map(|u| u.shorten().to_string())
+        })
         .unwrap_or_default();
-    let remote = pick_remote(&remotes, upstream.trim())
+    let remote = pick_remote(&remotes, &upstream)
         .ok_or_else(|| Error::Refused("This repository has no remote to check.".into()))?;
     let remote = crate::branches::reject_option_like(&remote, "remote")?.to_owned();
-    let url = git
-        .run(repo, &["remote", "get-url", "--", &remote], None)?
-        .trim()
-        .to_owned();
+    let url = gix_repo
+        .config_snapshot()
+        .string(&format!("remote.{remote}.url"))
+        .map(|s| s.to_string().trim().to_owned())
+        .unwrap_or_default();
     let start = Instant::now();
     let result = git.run_background(repo, &["ls-remote", "--heads", "--", &remote]);
     let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

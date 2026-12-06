@@ -509,6 +509,9 @@ pub(crate) fn count_only_in(
     tip: ObjectId,
     other: ObjectId,
 ) -> Result<u32, Error> {
+    if tip == other {
+        return Ok(0);
+    }
     let walk = repo
         .rev_walk([tip])
         .with_hidden([other])

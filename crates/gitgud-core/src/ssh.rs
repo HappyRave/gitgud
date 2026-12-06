@@ -199,23 +199,47 @@ impl Ssh {
                 targets.push((target, Vec::new()));
             }
         }
-        let hosts = std::thread::scope(|s| {
-            let jobs: Vec<_> = targets
+        const MAX_SSH_WORKERS: usize = 6;
+        let hosts = if targets.is_empty() {
+            Vec::new()
+        } else {
+            let workers = targets.len().min(MAX_SSH_WORKERS);
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let slots: std::sync::Mutex<Vec<Option<Result<SshHost, Error>>>> =
+                std::sync::Mutex::new((0..targets.len()).map(|_| None).collect());
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    let next_ref = &next;
+                    let slots_ref = &slots;
+                    let targets_ref = &targets;
+                    let config_ref = &config;
+                    let keys_ref = &keys;
+                    s.spawn(move || {
+                        loop {
+                            let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if idx >= targets_ref.len() {
+                                break;
+                            }
+                            let (target, remotes) = &targets_ref[idx];
+                            let configured = config_hosts(config_ref)
+                                .any(|h| h.eq_ignore_ascii_case(&target.host));
+                            let res =
+                                self.host(target.clone(), remotes.clone(), configured, keys_ref);
+                            slots_ref
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)[idx] =
+                                Some(res);
+                        }
+                    });
+                }
+            });
+            slots
+                .into_inner()
+                .unwrap_or_default()
                 .into_iter()
-                .map(|(target, remotes)| {
-                    let configured =
-                        config_hosts(&config).any(|h| h.eq_ignore_ascii_case(&target.host));
-                    let keys = &keys;
-                    s.spawn(move || self.host(target, remotes, configured, keys))
-                })
-                .collect();
-            jobs.into_iter()
-                .map(|j| {
-                    j.join()
-                        .unwrap_or_else(|_| Err(Error::Read("ssh -G panicked".into())))
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })?;
+                .flatten()
+                .collect::<Result<Vec<_>, _>>()?
+        };
         Ok(SshOverview {
             client: self.bin.as_ref().map_or_else(
                 || "ssh".to_owned(),
@@ -310,15 +334,39 @@ impl Ssh {
             .filter(|n| self.dir.join(n).is_file())
             .collect();
         names.sort_by_key(|n| n.to_lowercase());
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        const MAX_KEYGEN_WORKERS: usize = 6;
+        let workers = names.len().min(MAX_KEYGEN_WORKERS);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let slots: std::sync::Mutex<Vec<Option<Result<SshKey, Error>>>> =
+            std::sync::Mutex::new((0..names.len()).map(|_| None).collect());
         std::thread::scope(|s| {
-            let jobs: Vec<_> = names.iter().map(|n| s.spawn(move || self.key(n))).collect();
-            jobs.into_iter()
-                .map(|j| {
-                    j.join()
-                        .unwrap_or_else(|_| Err(Error::Read("ssh-keygen panicked".into())))
-                })
-                .collect()
-        })
+            for _ in 0..workers {
+                let next_ref = &next;
+                let slots_ref = &slots;
+                let names_ref = &names;
+                s.spawn(move || {
+                    loop {
+                        let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if idx >= names_ref.len() {
+                            break;
+                        }
+                        let res = self.key(&names_ref[idx]);
+                        slots_ref
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)[idx] = Some(res);
+                    }
+                });
+            }
+        });
+        slots
+            .into_inner()
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     fn key(&self, name: &str) -> Result<SshKey, Error> {

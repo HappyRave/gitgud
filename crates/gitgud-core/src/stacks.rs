@@ -46,17 +46,22 @@ impl Repo {
         // Many history walks per pair of branches; asked after every refresh, while
         // the refs seldom move.
         let key = self.refs_key();
-        let mut kept = self
-            .stacks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((k, stacks)) = kept.as_ref()
-            && *k == key
         {
-            return Ok(stacks.clone());
+            let kept = self
+                .stacks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((k, stacks)) = kept.as_ref()
+                && *k == key
+            {
+                return Ok(stacks.clone());
+            }
         }
         let stacks = self.find_stacks()?;
-        *kept = Some((key, stacks.clone()));
+        *self
+            .stacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, stacks.clone()));
         Ok(stacks)
     }
 
@@ -84,11 +89,13 @@ impl Repo {
         let trunk = &branches[trunk_idx];
 
         let mut active: Vec<&BranchTip> = Vec::new();
+        let mut has_latest_trunk: HashMap<&str, bool> = HashMap::new();
         for (idx, b) in branches.iter().enumerate() {
             if idx == trunk_idx || b.tip == trunk.tip {
                 continue;
             }
-            if shares_history_above_trunk(&gix_repo, b.tip, trunk.tip)? {
+            if let Some(on_latest_trunk) = trunk_relation(&gix_repo, b.tip, trunk.tip) {
+                has_latest_trunk.insert(b.name.as_str(), on_latest_trunk);
                 active.push(b);
             }
         }
@@ -99,6 +106,11 @@ impl Repo {
         active.sort_by(|a, b| a.name.cmp(&b.name));
         let by_name: HashMap<&str, &BranchTip> =
             active.iter().map(|b| (b.name.as_str(), *b)).collect();
+        let mut above_trunk: HashMap<&str, HashSet<ObjectId>> =
+            HashMap::with_capacity(active.len());
+        for b in &active {
+            above_trunk.insert(b.name.as_str(), commits_above(&gix_repo, b.tip, trunk.tip)?);
+        }
         let mut parent_of: HashMap<String, (String, ObjectId)> = HashMap::new();
         let reflogs: HashMap<&str, Vec<ReflogLine>> = active
             .iter()
@@ -106,12 +118,13 @@ impl Repo {
             .collect();
 
         for b in &active {
+            let b_commits = &above_trunk[b.name.as_str()];
             let mut best: Option<(String, u32, ObjectId)> = None;
             for p in &active {
                 if p.name == b.name || p.tip == b.tip {
                     continue;
                 }
-                if is_ancestor(&gix_repo, p.tip, b.tip)? {
+                if b_commits.contains(&p.tip) {
                     let dist = count_only_in(&gix_repo, b.tip, p.tip)?;
                     if dist > 0 && best.as_ref().is_none_or(|(_, d, _)| dist < *d) {
                         best = Some((p.name.clone(), dist, p.tip));
@@ -138,17 +151,14 @@ impl Repo {
                     if p.name == b.name || p.tip == b.tip {
                         continue;
                     }
-                    if is_ancestor(&gix_repo, b.tip, p.tip)? {
+                    if above_trunk[p.name.as_str()].contains(&b.tip) {
                         continue;
                     }
                     for old_oid in historical_tips(&reflogs[p.name.as_str()]) {
                         if old_oid == trunk.tip || old_oid.is_null() {
                             continue;
                         }
-                        if is_ancestor(&gix_repo, old_oid, trunk.tip)? {
-                            continue;
-                        }
-                        if is_ancestor(&gix_repo, old_oid, b.tip)? {
+                        if b_commits.contains(&old_oid) {
                             let dist = count_only_in(&gix_repo, b.tip, old_oid)?;
                             if best.as_ref().is_none_or(|(_, d, _)| dist < *d) {
                                 best = Some((p.name.clone(), dist, old_oid));
@@ -203,7 +213,11 @@ impl Repo {
                     by_name[base_name.as_str()].tip
                 };
                 let commits = count_only_in(&gix_repo, b_tip.tip, effective_base)?;
-                let direct_stale = !is_ancestor(&gix_repo, base_tip, b_tip.tip)?;
+                let direct_stale = if base_name == trunk.name {
+                    !has_latest_trunk[branch_name.as_str()]
+                } else {
+                    !above_trunk[branch_name.as_str()].contains(&base_tip)
+                };
                 let needs_restack = direct_stale || prev_needs_restack;
                 prev_needs_restack = needs_restack;
                 let pr_url = self.pr_url_with_base(&branch_name, Some(&base_name))?;
@@ -291,18 +305,34 @@ fn find_trunk_index(repo: &gix::Repository, branches: &[BranchTip]) -> Option<us
     None
 }
 
-fn is_ancestor(repo: &gix::Repository, anc: ObjectId, desc: ObjectId) -> Result<bool, Error> {
-    Ok(count_only_in(repo, anc, desc)? == 0)
+fn commits_above(
+    repo: &gix::Repository,
+    tip: ObjectId,
+    trunk_tip: ObjectId,
+) -> Result<HashSet<ObjectId>, Error> {
+    let walk = repo
+        .rev_walk([tip])
+        .with_hidden([trunk_tip])
+        .all()
+        .map_err(read_err)?;
+    let mut set = HashSet::new();
+    for info in walk {
+        set.insert(info.map_err(read_err)?.id);
+    }
+    Ok(set)
 }
 
-fn shares_history_above_trunk(
+fn trunk_relation(
     repo: &gix::Repository,
     branch_tip: ObjectId,
     trunk_tip: ObjectId,
-) -> Result<bool, Error> {
-    Ok(repo
+) -> Option<bool> {
+    let mb = repo
         .merge_base(branch_tip, trunk_tip)
-        .is_ok_and(|opt| opt.is_some_and(|mb| mb.detach() != branch_tip)))
+        .ok()
+        .flatten()?
+        .detach();
+    (mb != branch_tip).then_some(mb == trunk_tip)
 }
 
 struct ReflogLine {

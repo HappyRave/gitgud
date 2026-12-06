@@ -66,45 +66,37 @@ impl Repo {
         let bytes = files
             .read(path)?
             .ok_or_else(|| Error::Refused(format!("{path} is not in that version")))?;
-        let t = read_terrain(&bytes, &guids).map_err(|e| Error::Read(format!("{path}: {e}")))?;
-        for m in &t.missing {
-            eprintln!("gitgud: {path}: {m}");
-        }
+        let serialized =
+            SerializedFile::parse(&bytes).map_err(|e| Error::Read(format!("{path}: {e}")))?;
         let size = if max == 0 {
             NATIVE_BAKE
         } else {
             max.min(NATIVE_BAKE)
         };
         let disk = DiskCache::new(self);
-        let key = files.key(path).map(|k| {
-            let layers: Vec<String> = t
-                .layers
-                .iter()
-                .map(|l| {
-                    let texture = l.texture.as_deref().and_then(|p| files.key(p));
-                    format!(
-                        "{}@{:?}{:?}{:?}",
-                        texture.unwrap_or_default(),
-                        l.tile,
-                        l.offset,
-                        l.tint
-                    )
-                })
-                .collect();
-            format!("terrain|{k}|{}|{size}|{TERRAIN_VERSION}", layers.join(","))
-        });
+        let key = if serialized.first_of(TERRAIN_DATA).is_some() {
+            files.key(path).map(|k| {
+                let ext_hash = terrain_external_hash(&serialized, &files, &guids);
+                format!("terrain|{k}|{ext_hash:016x}|{size}|{TERRAIN_VERSION}")
+            })
+        } else {
+            None
+        };
         if let Some(kept) = key.as_deref().and_then(|k| disk.geometry(k)) {
             return Ok(kept);
+        }
+        let t = read_terrain_from(&serialized, &guids)
+            .map_err(|e| Error::Read(format!("{path}: {e}")))?;
+        for m in &t.missing {
+            eprintln!("gitgud: {path}: {m}");
         }
         let textures: Vec<Option<RgbaImage>> = t
             .layers
             .iter()
             .map(|l| {
                 let p = l.texture.as_deref()?;
-                match self.image_bytes(p, version).and_then(|b| {
-                    image::load_from_memory(&b).map_err(|e| Error::Read(format!("{p}: {e}")))
-                }) {
-                    Ok(img) => Some(img.to_rgba8()),
+                match self.image_rgba(p, version) {
+                    Ok(img) => Some(img),
                     Err(e) => {
                         eprintln!("gitgud: terrain layer texture {p} can't be read: {e}");
                         None
@@ -138,12 +130,29 @@ impl Repo {
     }
 }
 
-/// Reads a TerrainData asset (`bytes`, Unity binary), its layers resolved through `guids`.
-///
-/// # Errors
-/// [`Error::Read`] when the file isn't a TerrainData Unity binary this reader follows.
-pub(crate) fn read_terrain(bytes: &[u8], guids: &Guids<'_>) -> Result<TerrainData, Error> {
-    let file = SerializedFile::parse(bytes)?;
+fn terrain_external_hash(file: &SerializedFile<'_>, files: &Files<'_>, guids: &Guids<'_>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for ext in &file.externals {
+        ext.guid.hash(&mut hasher);
+        let Ok(Some(p)) = guids.path(&ext.guid) else {
+            continue;
+        };
+        p.hash(&mut hasher);
+        files.key(&p).hash(&mut hasher);
+        if p.to_ascii_lowercase().ends_with(".terrainlayer")
+            && let Ok(layer) = terrain_layer(&p, guids, &mut Vec::new())
+            && let Some(tex) = layer.texture.as_deref()
+        {
+            tex.hash(&mut hasher);
+            files.key(tex).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// Reads a TerrainData asset (`file`, Unity binary), its layers resolved through `guids`.
+fn read_terrain_from(file: &SerializedFile<'_>, guids: &Guids<'_>) -> Result<TerrainData, Error> {
     let object = file
         .first_of(TERRAIN_DATA)
         .ok_or_else(|| Error::Read("this file holds no TerrainData".into()))?;
@@ -159,7 +168,7 @@ pub(crate) fn read_terrain(bytes: &[u8], guids: &Guids<'_>) -> Result<TerrainDat
         .get("m_Heights")
         .numbers()
         .iter()
-        .map(|h| *h as f32 / MAX_HEIGHT)
+        .map(|h| *h / MAX_HEIGHT)
         .collect();
     if width < 2 || depth < 2 || heights.len() != width * depth {
         return Err(Error::Read(format!(
@@ -178,7 +187,7 @@ pub(crate) fn read_terrain(bytes: &[u8], guids: &Guids<'_>) -> Result<TerrainDat
     ];
     let mut missing = Vec::new();
     let splat = v.get("m_SplatDatabase");
-    let layers = layers(&file, splat, guids, &mut missing)?;
+    let layers = layers(file, splat, guids, &mut missing)?;
     let mut alpha = Vec::new();
     for p in splat.get("m_AlphaTextures").list() {
         let Some((0, id)) = p.pptr() else {
@@ -578,7 +587,7 @@ mod tests {
             .get("m_Heights")
             .numbers()
             .iter()
-            .map(|h| *h as f32 / MAX_HEIGHT)
+            .map(|h| *h / MAX_HEIGHT)
             .collect();
         let glb = super::super::mesh_asset::mesh_asset_to_glb(&mesh).unwrap();
         let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;

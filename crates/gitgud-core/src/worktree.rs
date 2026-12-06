@@ -399,6 +399,18 @@ impl Repo {
         repo: &gix::Repository,
         path: &str,
     ) -> Result<Option<Vec<u8>>, Error> {
+        let (mut pipeline, index) = repo.filter_pipeline(None).map_err(read_err)?;
+        self.worktree_as_git_with(&mut pipeline, &index, path)
+    }
+
+    /// Converts `path` from the work tree using an already-initialized `filter_pipeline`
+    /// and index state (avoids re-parsing `.git/index` and `.gitattributes` per file in batches).
+    pub(crate) fn worktree_as_git_with(
+        &self,
+        pipeline: &mut gix::filter::Pipeline<'_>,
+        index: &gix::index::State,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, Error> {
         let full = validate_worktree_rel_path(self.root(), path)?;
         let meta = match std::fs::symlink_metadata(&full) {
             Ok(m) => m,
@@ -424,9 +436,8 @@ impl Repo {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(read_err(e)),
         };
-        let (mut pipeline, index) = repo.filter_pipeline(None).map_err(read_err)?;
         let outcome = pipeline
-            .convert_to_git(file, Path::new(path), &index)
+            .convert_to_git(file, Path::new(path), index)
             .map_err(read_err)?;
         let mut out = Vec::new();
         use gix::filter::plumbing::pipeline::convert::ToGitOutcome;

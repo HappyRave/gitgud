@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GitCli;
 use crate::diff::{FileDiff, Hunk, LineKind, is_binary};
 use crate::lfs;
-use crate::repo::{self, EntryKind, Error, Head, Repo, Scratch, Status, read_err};
+use crate::repo::{EntryKind, Error, Head, Repo, Scratch, Status, read_err};
 use crate::unity::{MetaIssueKind, check_meta_issues, expand_meta_pairs, find_unity_root};
 use crate::worktree::{HunkHeader, Side, remove_worktree_path, validate_worktree_rel_path};
 
@@ -1267,13 +1267,30 @@ pub fn approve_proposal(
 
 /// Active proposals whose hidden commit refs resolve (for Graph dashed ghost row rendering).
 pub(crate) fn active_proposal_refs(
-    repo_root: &Path,
+    repo: &Repo,
 ) -> Result<Vec<(String, ObjectId, ObjectId)>, Error> {
-    let opened = repo::open(repo_root)?;
-    let list = list_proposals(&opened)?;
-    let gix_repo = opened.gix();
-    let mut out = Vec::new();
-    for item in list {
+    let gix_repo = repo.gix();
+    let platform = gix_repo.references().map_err(read_err)?;
+    let mut items: Vec<(i64, String, ObjectId, ObjectId)> = Vec::new();
+    for reference in platform.prefixed(PROPOSAL_REF_PREFIX).map_err(read_err)? {
+        let reference = reference.map_err(|e| Error::Read(e.to_string()))?;
+        let full = reference.name().as_bstr().to_string();
+        let Some(id) = full.strip_prefix(PROPOSAL_REF_PREFIX) else {
+            continue;
+        };
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            continue;
+        }
+        let path = summary_path(repo, id);
+        let Ok(body) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if body.trim().is_empty() {
+            continue;
+        }
+        let Ok(item) = serde_json::from_str::<ProposalSummary>(&body) else {
+            continue;
+        };
         if !matches!(
             item.status,
             ProposalStatus::Pending | ProposalStatus::ChangesRequested
@@ -1288,9 +1305,13 @@ pub(crate) fn active_proposal_refs(
         }
         let base_oid = ObjectId::from_hex(item.base_id.as_bytes())
             .unwrap_or_else(|_| ObjectId::null(gix_repo.object_hash()));
-        out.push((item.id, commit_oid, base_oid));
+        items.push((item.created_at, item.id, commit_oid, base_oid));
     }
-    Ok(out)
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    Ok(items
+        .into_iter()
+        .map(|(_, id, commit_oid, base_oid)| (id, commit_oid, base_oid))
+        .collect())
 }
 
 fn finalize_close(

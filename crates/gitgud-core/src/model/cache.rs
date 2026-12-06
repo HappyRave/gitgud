@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use super::ModelInfo;
@@ -6,7 +7,7 @@ use super::ModelInfo;
 const KEPT_INFOS: usize = 2048;
 
 /// Where a version's files come from: a commit's tree never changes, the rest can.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Origin {
     Tree(gix::ObjectId),
     Live(&'static str),
@@ -15,7 +16,9 @@ pub(crate) enum Origin {
 /// Recent `model_info` results, least recently used first.
 #[derive(Default)]
 pub(crate) struct InfoCache {
-    entries: Vec<(String, Origin, Arc<ModelInfo>)>,
+    entries: HashMap<(String, Origin), (u64, Arc<ModelInfo>)>,
+    lru: BTreeMap<u64, (String, Origin)>,
+    tick: u64,
     /// Bumped whenever live results are dropped, so a result read meanwhile isn't kept.
     generation: u64,
 }
@@ -26,14 +29,13 @@ impl InfoCache {
     }
 
     pub fn get(&mut self, path: &str, origin: &Origin) -> Option<Arc<ModelInfo>> {
-        let at = self
-            .entries
-            .iter()
-            .position(|(p, o, _)| p == path && o == origin)?;
-        let entry = self.entries.remove(at);
-        let info = entry.2.clone();
-        self.entries.push(entry);
-        Some(info)
+        let key = (path.to_owned(), origin.clone());
+        let (seq, info) = self.entries.get_mut(&key)?;
+        self.lru.remove(seq);
+        self.tick += 1;
+        *seq = self.tick;
+        self.lru.insert(self.tick, key);
+        Some(info.clone())
     }
 
     /// Keeps `info`, unless live results were dropped since `generation` was read.
@@ -41,26 +43,46 @@ impl InfoCache {
         if matches!(origin, Origin::Live(_)) && generation != self.generation {
             return;
         }
-        self.entries
-            .retain(|(p, o, _)| !(p == path && *o == origin));
-        if self.entries.len() >= KEPT_INFOS {
-            self.entries.remove(0);
+        let key = (path.to_owned(), origin);
+        if let Some((old_seq, _)) = self.entries.remove(&key) {
+            self.lru.remove(&old_seq);
         }
-        self.entries.push((path.to_owned(), origin, info));
+        while self.entries.len() >= KEPT_INFOS {
+            if let Some((_, oldest)) = self.lru.pop_first() {
+                self.entries.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+        self.tick += 1;
+        let seq = self.tick;
+        self.lru.insert(seq, key.clone());
+        self.entries.insert(key, (seq, info));
     }
 
     /// Drops the results read from the index or work tree, which may have changed,
     /// and a commit's that read gitignored files from disk.
     pub fn forget_live(&mut self) {
         self.generation += 1;
-        self.entries
-            .retain(|(_, o, info)| matches!(o, Origin::Tree(_)) && info.from_disk == 0);
+        self.entries.retain(|(_, o), (seq, info)| {
+            let keep = matches!(o, Origin::Tree(_)) && info.from_disk == 0;
+            if !keep {
+                self.lru.remove(seq);
+            }
+            keep
+        });
     }
 
     /// Drops the results read from `origin`.
     pub fn forget(&mut self, origin: &Origin) {
         self.generation += 1;
-        self.entries.retain(|(_, o, _)| o != origin);
+        self.entries.retain(|(_, o), (seq, _)| {
+            let keep = o != origin;
+            if !keep {
+                self.lru.remove(seq);
+            }
+            keep
+        });
     }
 
     pub fn len(&self) -> usize {
@@ -69,6 +91,7 @@ impl InfoCache {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.lru.clear();
     }
 }
 

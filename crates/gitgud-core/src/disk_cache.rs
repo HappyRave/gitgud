@@ -182,21 +182,33 @@ impl DiskCache {
     }
 }
 
-/// A cached file's bytes; a hit counts as a use, so pruning keeps it longer.
+/// Throttle mtime touches on reads so hits don't contend on write handles on Windows.
+const TOUCH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// A cached file's bytes; a stale hit counts as a use, so pruning keeps it longer.
 fn read(file: &Path) -> Option<Vec<u8>> {
-    match fs::read(file) {
-        Ok(bytes) => {
-            if let Ok(f) = fs::File::options().write(true).open(file) {
-                let _ = f.set_modified(SystemTime::now());
-            }
-            Some(bytes)
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
+    use std::io::Read;
+    let mut handle = match fs::File::open(file) {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return None,
         Err(e) => {
             eprintln!("gitgud: cannot read cache file {}: {e}", file.display());
-            None
+            return None;
         }
+    };
+    let modified = handle.metadata().ok().and_then(|m| m.modified().ok());
+    let mut bytes = Vec::new();
+    if let Err(e) = handle.read_to_end(&mut bytes) {
+        eprintln!("gitgud: cannot read cache file {}: {e}", file.display());
+        return None;
     }
+    drop(handle);
+    if modified.is_some_and(|t| t.elapsed().is_ok_and(|age| age > TOUCH_INTERVAL))
+        && let Ok(f) = fs::File::options().write(true).open(file)
+    {
+        let _ = f.set_modified(SystemTime::now());
+    }
+    Some(bytes)
 }
 
 /// Writes through a temporary file, so a concurrent reader never sees half a file.
@@ -315,5 +327,19 @@ mod tests {
         assert!(cache.texture(1).is_none(), "the least recently used went");
         assert!(cache.texture(2).is_some());
         assert_eq!(cache.stats().bytes, 200);
+
+        // Fresh hits do not rewrite mtime on every read.
+        let fresh = cache.texture_file(2);
+        let pinned = SystemTime::now() - std::time::Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&fresh)
+            .unwrap()
+            .set_modified(pinned)
+            .unwrap();
+        let before = fs::metadata(&fresh).unwrap().modified().unwrap();
+        assert!(cache.texture(2).is_some());
+        let after = fs::metadata(&fresh).unwrap().modified().unwrap();
+        assert_eq!(before, after, "fresh cache hit should not rewrite mtime");
     }
 }

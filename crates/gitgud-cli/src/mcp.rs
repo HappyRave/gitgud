@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use gitgud_core::cli::GitCli;
 use gitgud_core::git;
-use gitgud_core::graph::{Graph, GraphOrder};
 use gitgud_core::launch;
 use gitgud_core::lfs;
 use gitgud_core::proposals::{
@@ -32,8 +31,6 @@ struct JsonRpcReq {
 pub(crate) struct Ctx {
     repo: Repo,
     git: GitCli,
-    /// The history graph `log` reads, built again only once refs or HEAD move.
-    graph: Mutex<Option<Graph>>,
 }
 
 impl Ctx {
@@ -41,7 +38,6 @@ impl Ctx {
         Ok(Self {
             repo: repo::open(repo_root).map_err(|e| e.to_string())?,
             git: GitCli::new(&git::locate().map_err(|e| e.to_string())?),
-            graph: Mutex::new(None),
         })
     }
 }
@@ -338,25 +334,7 @@ fn execute_tool_with_cancel(
             let count = usize::try_from(args["limit"].as_u64().unwrap_or(20))
                 .unwrap_or(20)
                 .clamp(0, 500);
-            let mut graph = ctx
-                .graph
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let current = match graph.as_ref() {
-                Some(g) => g
-                    .is_current(opened, false, GraphOrder::Ancestor)
-                    .map_err(|e| e.to_string())?,
-                None => false,
-            };
-            if !current {
-                *graph = Some(
-                    Graph::build(opened, false, GraphOrder::Ancestor).map_err(|e| e.to_string())?,
-                );
-            }
-            let g = graph.as_ref().ok_or("no graph")?;
-            let rows = g
-                .rows(opened, 0, count.min(g.len()))
-                .map_err(|e| e.to_string())?;
+            let rows = opened.recent_commits(count).map_err(|e| e.to_string())?;
             serde_json::to_value(rows).map_err(|e| e.to_string())
         }
         "show" => {

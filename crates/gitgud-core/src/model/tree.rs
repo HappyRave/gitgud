@@ -163,7 +163,7 @@ impl<'a> Files<'a> {
         match self.version {
             Version::Worktree => disk_key(),
             Version::Index => {
-                let index = self.repo.gix().index_or_empty().ok()?;
+                let index = self.repo.cached_index().ok()?;
                 index.entry_by_path(path.into()).map(|e| e.id.to_string())
             }
             _ => None,
@@ -310,15 +310,17 @@ pub(crate) fn origin(repo: &Repo, version: &Version) -> Result<Origin, Error> {
 /// work tree's until the next refresh.
 fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
     let key = origin(repo, version)?;
-    let hit = repo
-        .listings
-        .lock()
-        .expect("listings lock poisoned")
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, l)| l.clone());
-    if let Some(hit) = hit {
-        return Ok(hit);
+    {
+        let mut kept = repo
+            .listings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pos) = kept.iter().position(|(k, _)| *k == key) {
+            let entry = kept.remove(pos);
+            let hit = entry.1.clone();
+            kept.push(entry);
+            return Ok(hit);
+        }
     }
     let Listing { paths, blobs, tree } = paths_at(repo, version)?;
     let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
@@ -335,7 +337,10 @@ fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
         tree,
         live_guids: OnceLock::new(),
     });
-    let mut kept = repo.listings.lock().expect("listings lock poisoned");
+    let mut kept = repo
+        .listings
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     kept.retain(|(k, _)| *k != key);
     if kept.len() >= KEPT_LISTINGS {
         kept.remove(0);
@@ -350,7 +355,7 @@ fn paths_at(repo: &Repo, version: &Version) -> Result<Listing, Error> {
         At::Commit(c) => c,
         At::Nothing => return Ok(Listing::files(Vec::new())),
         At::Index => {
-            let index = gix_repo.index_or_empty().map_err(read_err)?;
+            let index = repo.cached_index()?;
             let mut out: Vec<String> = index
                 .entries()
                 .iter()

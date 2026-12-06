@@ -500,6 +500,7 @@ fn a_drafted_merge_is_read_in_3d_and_redrafting_replaces_it() {
             .model_info(id, path, &draft, true)
             .unwrap()
             .scene
+            .as_ref()
             .unwrap()
             .nodes[0]
             .position[1]

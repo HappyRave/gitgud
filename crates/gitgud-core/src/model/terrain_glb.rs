@@ -195,26 +195,28 @@ pub(crate) fn bake(t: &TerrainData, textures: &[Option<RgbaImage>], size: u32) -
                 let (x, z) = (u * t.size[0], v * t.size[2]);
                 let mut color = [0.0f32; 3];
                 let mut total = 0.0;
-                for (i, s) in samplers.iter().enumerate() {
-                    let Some(alpha) = t.alpha.get(i / 4) else {
+                for (chunk_idx, chunk) in samplers.chunks(4).enumerate() {
+                    let Some(alpha) = t.alpha.get(chunk_idx) else {
                         break;
                     };
                     // Alpha maps are stored bottom row first: row r is at v = r / height.
-                    let a = bilinear(
+                    let alphas = bilinear(
                         alpha,
                         u * alpha.width() as f32 - 0.5,
                         v * alpha.height() as f32 - 0.5,
                         false,
-                    )[i % 4]
-                        / 255.0;
-                    if a <= 0.0 {
-                        continue;
+                    );
+                    for (ch, s) in chunk.iter().enumerate() {
+                        let a = alphas[ch] / 255.0;
+                        if a <= 0.0 {
+                            continue;
+                        }
+                        let c = s.at(x, z);
+                        for k in 0..3 {
+                            color[k] += c[k] * a;
+                        }
+                        total += a;
                     }
-                    let c = s.at(x, z);
-                    for k in 0..3 {
-                        color[k] += c[k] * a;
-                    }
-                    total += a;
                 }
                 if total <= 0.0 {
                     color = samplers.first().map_or([128.0; 3], |s| s.at(x, z));

@@ -113,20 +113,22 @@ impl Repo {
 
     /// Resolves git's configured `branch.<name>.rebase` / `pull.rebase` / `pull.ff` strategy,
     /// defaulting to [`PullStrategy::FfOnly`] when unconfigured (spec §3.2).
-    pub(crate) fn configured_pull_strategy(&self, git: &GitCli) -> Result<PullStrategy, Error> {
-        let branch_rebase = match self.gix().head_name().map_err(read_err)? {
-            Some(head) => config_get(
-                git,
-                self.root(),
-                &format!("branch.{}.rebase", head.shorten()),
-            )?,
+    pub(crate) fn configured_pull_strategy(&self, _git: &GitCli) -> Result<PullStrategy, Error> {
+        let gix_repo = gix::open(self.root()).map_err(read_err)?;
+        let cfg = gix_repo.config_snapshot();
+        let branch_rebase = match gix_repo.head_name().map_err(read_err)? {
+            Some(head) => cfg
+                .string(&format!("branch.{}.rebase", head.shorten()))
+                .map(|s| s.to_string().trim().to_ascii_lowercase()),
             None => None,
         };
-        let rebase = match branch_rebase {
-            Some(val) => Some(val),
-            None => config_get(git, self.root(), "pull.rebase")?,
-        };
-        let ff = config_get(git, self.root(), "pull.ff")?;
+        let rebase = branch_rebase.or_else(|| {
+            cfg.string("pull.rebase")
+                .map(|s| s.to_string().trim().to_ascii_lowercase())
+        });
+        let ff = cfg
+            .string("pull.ff")
+            .map(|s| s.to_string().trim().to_ascii_lowercase());
         Ok(match rebase.as_deref() {
             Some("true" | "merges" | "interactive" | "yes" | "on" | "1") => PullStrategy::Rebase,
             Some("false" | "no" | "off" | "0") => {
@@ -299,12 +301,19 @@ impl Repo {
             && let Some(mut u) = repo.try_find_reference(full.as_str()).map_err(read_err)?
         {
             let up_id = u.peel_to_id().map_err(read_err)?.detach();
-            (
-                Some(u.name().shorten().to_string()),
-                count_only_in(&repo, tip, up_id)?,
-                count_only_in(&repo, up_id, tip)?,
-                collect_commits(&repo, tip, &[up_id], MAX_PUSH_COMMITS)?,
-            )
+            let short_up = Some(u.name().shorten().to_string());
+            if tip == up_id {
+                (short_up, 0, 0, Vec::new())
+            } else {
+                let (ahead, commits, saw_up) =
+                    count_and_collect(&repo, tip, &[up_id], Some(up_id), MAX_PUSH_COMMITS)?;
+                let behind = if saw_up {
+                    0
+                } else {
+                    count_only_in(&repo, up_id, tip)?
+                };
+                (short_up, ahead, behind, commits)
+            }
         } else {
             let mut hidden = Vec::new();
             let refs = repo.references().map_err(read_err)?;
@@ -317,22 +326,9 @@ impl Repo {
                     hidden.push(id.detach());
                 }
             }
-            let walk = repo
-                .rev_walk([tip])
-                .with_hidden(hidden.clone())
-                .all()
-                .map_err(read_err)?;
-            let mut count = 0u32;
-            for info in walk {
-                info.map_err(read_err)?;
-                count += 1;
-            }
-            (
-                None,
-                count,
-                0u32,
-                collect_commits(&repo, tip, &hidden, MAX_PUSH_COMMITS)?,
-            )
+            let (count, commits, _) =
+                count_and_collect(&repo, tip, &hidden, None, MAX_PUSH_COMMITS)?;
+            (None, count, 0u32, commits)
         };
 
         let pr_url = remote
@@ -479,38 +475,37 @@ fn map_remote_tracking_ref(
         .unwrap_or_else(fallback)
 }
 
-fn config_get(git: &GitCli, root: &std::path::Path, key: &str) -> Result<Option<String>, Error> {
-    let (code, out, err) = git.run_status(root, &["config", "--get", key], None)?;
-    match code {
-        0 => Ok(Some(out.trim().to_ascii_lowercase())),
-        1 => Ok(None),
-        _ => Err(Error::Command {
-            command: format!("git config --get {key}"),
-            message: err.trim().to_owned(),
-        }),
-    }
-}
-
-fn collect_commits(
+fn count_and_collect(
     repo: &gix::Repository,
     tip: ObjectId,
     hidden: &[ObjectId],
+    watch_parent: Option<ObjectId>,
     limit: usize,
-) -> Result<Vec<PushCommit>, Error> {
+) -> Result<(u32, Vec<PushCommit>, bool), Error> {
     let walk = repo
         .rev_walk([tip])
         .with_hidden(hidden.iter().copied())
         .all()
         .map_err(read_err)?;
     let mut commits = Vec::new();
-    for info in walk.take(limit) {
+    let mut count = 0u32;
+    let mut saw_watch = false;
+    for info in walk {
         let info = info.map_err(read_err)?;
-        let commit = repo.find_commit(info.id).map_err(read_err)?;
-        let msg = commit.message().map_err(read_err)?;
-        commits.push(PushCommit {
-            short_id: info.id.to_hex_with_len(7).to_string(),
-            subject: msg.summary().to_string(),
-        });
+        count += 1;
+        if let Some(target) = watch_parent
+            && info.parent_ids().any(|p| p == target)
+        {
+            saw_watch = true;
+        }
+        if commits.len() < limit {
+            let commit = repo.find_commit(info.id).map_err(read_err)?;
+            let msg = commit.message().map_err(read_err)?;
+            commits.push(PushCommit {
+                short_id: info.id.to_hex_with_len(7).to_string(),
+                subject: msg.summary().to_string(),
+            });
+        }
     }
-    Ok(commits)
+    Ok((count, commits, saw_watch))
 }

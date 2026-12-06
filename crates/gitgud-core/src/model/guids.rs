@@ -111,16 +111,21 @@ impl<'a> Guids<'a> {
             return Ok(live.get_or_init(|| built).clone());
         };
         let cache = &self.files.repo.tree_guids;
-        if let Some((_, found)) = cache
-            .lock()
-            .expect("tree guids lock poisoned")
-            .iter()
-            .find(|(id, _)| *id == tree)
         {
-            return Ok(found.clone());
+            let mut kept = cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(pos) = kept.iter().position(|(id, _)| *id == tree) {
+                let entry = kept.remove(pos);
+                let found = entry.1.clone();
+                kept.push(entry);
+                return Ok(found);
+            }
         }
         let built = Arc::new(self.scan()?);
-        let mut kept = cache.lock().expect("tree guids lock poisoned");
+        let mut kept = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !kept.iter().any(|(id, _)| *id == tree) {
             if kept.len() == KEPT_TREES {
                 kept.remove(0);
@@ -143,18 +148,29 @@ impl<'a> Guids<'a> {
     fn scan(&self) -> Result<HashMap<String, String>, Error> {
         let mut out = HashMap::new();
         let repo = self.files.repo;
-        let mut known = repo
+        let unread: Vec<gix::ObjectId> = {
+            let known = repo
+                .meta_blob_guids
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut seen = std::collections::HashSet::new();
+            self.metas()
+                .filter_map(|(i, _)| self.files.blob(i))
+                .filter(|id| !known.contains_key(id) && seen.insert(*id))
+                .collect()
+        };
+        if !unread.is_empty() {
+            let newly_read = read_guids(repo, &unread)?;
+            let mut known = repo
+                .meta_blob_guids
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            known.extend(newly_read);
+        }
+        let known = repo
             .meta_blob_guids
             .lock()
-            .expect("meta blob guids lock poisoned");
-        let unread: Vec<gix::ObjectId> = self
-            .metas()
-            .filter_map(|(i, _)| self.files.blob(i))
-            .filter(|id| !known.contains_key(id))
-            .collect();
-        for (id, g) in read_guids(repo, &unread)? {
-            known.insert(id, g);
-        }
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (i, p) in self.metas() {
             let guid = self
                 .files

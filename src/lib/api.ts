@@ -82,6 +82,7 @@ export interface RepoCache {
   previewBytes: number;
   previewModels: number;
   previewTextures: number;
+  previewGeometry?: number;
   unityBytes: number;
   metaFiles: number;
 }
@@ -1401,6 +1402,7 @@ export interface CacheStats {
   previewCachePath: string;
   previewModels: number;
   previewTextures: number;
+  previewGeometry?: number;
   previewBytes: number;
 }
 

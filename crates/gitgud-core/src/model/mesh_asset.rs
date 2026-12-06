@@ -93,23 +93,19 @@ fn half(h: u16) -> f32 {
 
 fn hex(s: &str) -> Vec<u8> {
     let s = s.trim().as_bytes();
-    s.as_chunks::<2>()
-        .0
-        .iter()
-        .filter_map(|p| {
-            std::str::from_utf8(p)
-                .ok()
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-        })
-        .collect()
-}
-
-/// The raw text after `key:` on its own line; YAML would read long hex runs as numbers.
-fn raw_value<'t>(text: &'t str, key: &str) -> &'t str {
-    text.lines()
-        .find_map(|l| l.trim_start().strip_prefix(key)?.strip_prefix(':'))
-        .unwrap_or("")
-        .trim()
+    let nibble = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(s.len() / 2);
+    for p in s.as_chunks::<2>().0 {
+        if let (Some(hi), Some(lo)) = (nibble(p[0]), nibble(p[1])) {
+            out.push((hi << 4) | lo);
+        }
+    }
+    out
 }
 
 /// Converts a Unity `Mesh` asset (YAML with hex vertex data) into a GLB with one
@@ -124,7 +120,31 @@ pub(crate) fn mesh_asset_to_glb(text: &str) -> Result<Vec<u8>, Error> {
         .min_by_key(|r| r.start)
         .ok_or_else(|| Error::Read("this .asset holds no Mesh".into()))?;
     let text = &text[range];
-    let doc = docs(text)
+    // Strip the potentially multi-MB hex runs before YAML parsing.
+    let mut typelessdata_raw = "";
+    let mut index_buffer_raw = "";
+    let mut meta_yaml = String::with_capacity(4096);
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let lead = &line[..line.len() - trimmed.len()];
+        if let Some(rest) = trimmed.strip_prefix("_typelessdata:") {
+            if typelessdata_raw.is_empty() {
+                typelessdata_raw = rest.trim();
+            }
+            meta_yaml.push_str(lead);
+            meta_yaml.push_str("_typelessdata: \"\"\n");
+        } else if let Some(rest) = trimmed.strip_prefix("m_IndexBuffer:") {
+            if index_buffer_raw.is_empty() {
+                index_buffer_raw = rest.trim();
+            }
+            meta_yaml.push_str(lead);
+            meta_yaml.push_str("m_IndexBuffer: \"\"\n");
+        } else {
+            meta_yaml.push_str(line);
+            meta_yaml.push('\n');
+        }
+    }
+    let doc = docs(&meta_yaml)
         .into_iter()
         .find(|d| d.class_id == MESH_CLASS)
         .ok_or_else(|| Error::Read("the Mesh document doesn't parse".into()))?;
@@ -142,8 +162,8 @@ pub(crate) fn mesh_asset_to_glb(text: &str) -> Result<Vec<u8>, Error> {
             dimension: num(&c["dimension"]).unwrap_or(0.0) as usize & 0xf,
         })
         .collect();
-    let data = hex(raw_value(text, "_typelessdata"));
-    let indices_raw = hex(raw_value(text, "m_IndexBuffer"));
+    let data = hex(typelessdata_raw);
+    let indices_raw = hex(index_buffer_raw);
     let wide = num(&m["m_IndexFormat"]).unwrap_or(0.0) as u32 == 1;
 
     if let Some(c) = channels.iter().find(|c| c.stream >= MAX_STREAMS) {
@@ -529,5 +549,12 @@ mod tests {
         assert_eq!(half(0x3c00), 1.0);
         assert_eq!(half(0xc000), -2.0);
         assert_eq!(half(0x3800), 0.5);
+    }
+
+    #[test]
+    fn decodes_hex_nibbles() {
+        assert_eq!(hex(" 00ffA5c3 "), vec![0x00, 0xff, 0xa5, 0xc3]);
+        assert_eq!(hex("0a1b2"), vec![0x0a, 0x1b]);
+        assert_eq!(hex(""), Vec::<u8>::new());
     }
 }

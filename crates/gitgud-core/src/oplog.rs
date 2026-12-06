@@ -18,6 +18,15 @@ const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// ...or at least this many, whichever keeps more (spec §3.3).
 const KEEP_ENTRIES: usize = 2000;
 
+/// Tiny cached summary of [`OpLog`]'s current undo/redo labels, invalidated by `log.json` length/mtime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct HeadSummary {
+    log_len: u64,
+    log_mtime_ns: u128,
+    undo: Option<String>,
+    redo: Option<String>,
+}
+
 /// The per-repo undo log for actions that move refs or the index (spec §3.3):
 /// before and after each action it keeps HEAD, the branch tip and a copy of the
 /// `.git/index` file. No git process runs to record an entry.
@@ -289,6 +298,9 @@ impl OpLog {
             self.remove_files(&after);
             return value;
         }
+        let mut before = before;
+        let mut after = after;
+        prune_unchanged_branches(&mut before.branches, &mut after.branches);
         entries.push(Entry {
             id,
             time: now(),
@@ -378,12 +390,79 @@ impl OpLog {
         self.step(repo, git, true)
     }
 
+    /// Returns the newest undo label and oldest redo label without loading `log.json` on cache hits.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when metadata or log files fail to read.
+    pub fn undo_redo_labels(&self) -> Result<(Option<String>, Option<String>), Error> {
+        let log_path = self.dir.join("log.json");
+        let Some((log_len, log_mtime_ns)) = log_stamp(&log_path)? else {
+            return Ok((None, None));
+        };
+        let head_path = self.dir.join("head.json");
+        if let Ok(bytes) = fs::read(&head_path)
+            && let Ok(head) = serde_json::from_slice::<HeadSummary>(&bytes)
+            && head.log_len == log_len
+            && head.log_mtime_ns == log_mtime_ns
+        {
+            return Ok((head.undo, head.redo));
+        }
+        let entries = self.load()?;
+        let (undo, redo) = labels_for(&entries);
+        let summary = HeadSummary {
+            log_len,
+            log_mtime_ns,
+            undo: undo.clone(),
+            redo: redo.clone(),
+        };
+        if let Ok(json) = serde_json::to_vec(&summary) {
+            let _ = crate::atomic_file::write_atomic(&head_path, &json, true);
+        }
+        Ok((undo, redo))
+    }
+
     /// Re-applies the oldest undone action. Returns its label.
     ///
     /// # Errors
     /// As [`OpLog::undo`].
     pub fn redo(&self, repo: &Repo, git: &GitCli) -> Result<String, Error> {
         self.step(repo, git, false)
+    }
+
+    /// Undoes `entry_id` and every newer active entry in order, saving `log.json` once.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] if `entry_id` is missing, already undone, or a step refuses.
+    pub fn undo_to(&self, repo: &Repo, git: &GitCli, entry_id: u64) -> Result<String, Error> {
+        let mut entries = self.load()?;
+        let target_idx = entries
+            .iter()
+            .position(|e| e.id == entry_id)
+            .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
+        if entries[target_idx].undone {
+            return Err(Error::Refused(format!(
+                "\"{}\" is already undone",
+                entries[target_idx].action
+            )));
+        }
+        let target_action = entries[target_idx].action.clone();
+        let mut undone_any = false;
+        while let Some(pos) = entries.iter().rposition(|e| !e.undone) {
+            if pos < target_idx {
+                break;
+            }
+            if let Err(err) = self.step_entry(repo, git, &mut entries, pos, true) {
+                if undone_any {
+                    let _ = self.save(&entries);
+                }
+                return Err(err);
+            }
+            undone_any = true;
+        }
+        if undone_any {
+            self.save(&entries)?;
+        }
+        Ok(target_action)
     }
 
     /// Undoes (`undo`) or redoes one entry. Everything that can refuse runs before
@@ -396,12 +475,26 @@ impl OpLog {
         } else {
             entries.iter().position(|e| e.undone)
         };
+        let verb = if undo { "undo" } else { "redo" };
+        let pos = found.ok_or_else(|| Error::Refused(format!("nothing to {verb}")))?;
+        let action = self.step_entry(repo, git, &mut entries, pos, undo)?;
+        self.save(&entries)?;
+        Ok(action)
+    }
+
+    fn step_entry(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        entries: &mut [Entry],
+        pos: usize,
+        undo: bool,
+    ) -> Result<String, Error> {
         let (verb, done) = if undo {
             ("undo", "undone")
         } else {
             ("redo", "redone")
         };
-        let pos = found.ok_or_else(|| Error::Refused(format!("nothing to {verb}")))?;
         let entry = &entries[pos];
         let (from, to) = if undo {
             (&entry.after, &entry.before)
@@ -447,7 +540,6 @@ impl OpLog {
         let paths = entry.paths.clone();
         let tree = to.worktree.clone();
         entries[pos].undone = undo;
-        self.save(&entries)?;
         if let (Some(tree), false) = (tree, paths.is_empty()) {
             restore_files(repo, git, &tree, &paths).map_err(|e| {
                 Error::Refused(format!(
@@ -811,8 +903,23 @@ impl OpLog {
     }
 
     fn save(&self, entries: &[Entry]) -> Result<(), Error> {
+        let log_path = self.dir.join("log.json");
         let json = serde_json::to_vec(entries).map_err(read_err)?;
-        crate::atomic_file::write_atomic(&self.dir.join("log.json"), &json, true).map_err(read_err)
+        crate::atomic_file::write_atomic(&log_path, &json, true).map_err(read_err)?;
+        if let Ok(Some((log_len, log_mtime_ns))) = log_stamp(&log_path) {
+            let (undo, redo) = labels_for(entries);
+            let head = HeadSummary {
+                log_len,
+                log_mtime_ns,
+                undo,
+                redo,
+            };
+            if let Ok(head_json) = serde_json::to_vec(&head) {
+                let _ =
+                    crate::atomic_file::write_atomic(&self.dir.join("head.json"), &head_json, true);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1453,24 +1560,57 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
         return (0, 0);
     }
 
-    // Walking the history is the slow part, and its answer only changes when a
-    // ref, the index or the op log's objects do.
-    let key = reachability_key(repo, &snapshot_sizes);
-    let remaining = {
-        let mut kept = repo
+    // Cheap check first: remove any LFS OIDs still present in `.git/index`.
+    let mut still_wanted: HashSet<String> = snapshot_sizes.keys().cloned().collect();
+    if let Ok(index) = repo.cached_index() {
+        for entry in index.entries() {
+            if let Some(oid) = blob_lfs_oid(gix, entry.id, &mut blob_cache) {
+                still_wanted.remove(&oid);
+                if still_wanted.is_empty() {
+                    return (0, 0);
+                }
+            }
+        }
+    }
+
+    // Walking history is the slow part; cache per-OID reachability by non-gitgud ref tips
+    // (never invalidated on unrelated `.git/index` or `.git/config` mtime changes).
+    let key = ref_tips_key(gix);
+    let mut cached_map = {
+        let kept = repo
             .oplog_only_lfs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match kept.as_ref() {
-            Some((k, set)) if *k == key => set.clone(),
-            _ => {
-                let wanted = snapshot_sizes.keys().cloned().collect();
-                let set = unreachable_lfs(gix, wanted, &mut blob_cache);
-                *kept = Some((key, set.clone()));
-                set
-            }
+            Some((k, map)) if *k == key => map.clone(),
+            _ => HashMap::new(),
         }
     };
+    let uncached: HashSet<String> = still_wanted
+        .iter()
+        .filter(|oid| !cached_map.contains_key(*oid))
+        .cloned()
+        .collect();
+    if !uncached.is_empty() {
+        let still_unreachable = unreachable_lfs_refs(gix, uncached.clone(), &mut blob_cache);
+        let mut kept = repo
+            .oplog_only_lfs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !matches!(kept.as_ref(), Some((k, _)) if *k == key) {
+            *kept = Some((key, HashMap::new()));
+        }
+        let (_, map) = kept.as_mut().expect("just set");
+        for oid in uncached {
+            map.insert(oid.clone(), !still_unreachable.contains(&oid));
+        }
+        cached_map = map.clone();
+    }
+
+    let remaining: HashSet<String> = still_wanted
+        .into_iter()
+        .filter(|oid| !cached_map.get(oid).copied().unwrap_or(false))
+        .collect();
 
     let total_lfs: u64 = remaining
         .iter()
@@ -1486,42 +1626,81 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
     (total_lfs, reclaimable_lfs)
 }
 
-/// [`Repo::refs_key`], the index file's size and time, and `objects`.
-fn reachability_key(repo: &Repo, objects: &HashMap<String, u64>) -> u64 {
+fn labels_for(entries: &[Entry]) -> (Option<String>, Option<String>) {
+    let done = entries.iter().rposition(|e| !e.undone);
+    let undo = done.map(|i| entries[i].action.clone());
+    let tail = done.map_or(entries, |i| &entries[i + 1..]);
+    let redo = tail.iter().find(|e| e.undone).map(|e| e.action.clone());
+    (undo, redo)
+}
+
+fn log_stamp(path: &Path) -> Result<Option<(u64, u128)>, Error> {
+    match fs::metadata(path) {
+        Ok(meta) => {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            Ok(Some((meta.len(), mtime)))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(read_err(e)),
+    }
+}
+
+fn prune_unchanged_branches(before: &mut Vec<(String, String)>, after: &mut Vec<(String, String)>) {
+    let before_map: HashMap<&str, &str> = before
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    let after_map: HashMap<&str, &str> = after
+        .iter()
+        .map(|(n, t)| (n.as_str(), t.as_str()))
+        .collect();
+    let changed: HashSet<String> = before
+        .iter()
+        .chain(after.iter())
+        .map(|(n, _)| n)
+        .filter(|n| before_map.get(n.as_str()) != after_map.get(n.as_str()))
+        .cloned()
+        .collect();
+    before.retain(|(n, _)| changed.contains(n));
+    after.retain(|(n, _)| changed.contains(n));
+}
+
+/// Hash of non-`refs/gitgud/` ref targets + HEAD tip (independent of index/config mtime).
+fn ref_tips_key(gix: &gix::Repository) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    repo.refs_key().hash(&mut h);
-    if let Ok(meta) = fs::metadata(repo.gix().index_path()) {
-        meta.len().hash(&mut h);
-        meta.modified().ok().hash(&mut h);
+    let mut tips: Vec<(String, String)> = Vec::new();
+    if let Ok(refs) = gix.references()
+        && let Ok(iter) = refs.all()
+    {
+        for r in iter.flatten() {
+            if r.name().as_bstr().starts_with(b"refs/gitgud/") {
+                continue;
+            }
+            tips.push((r.name().as_bstr().to_string(), format!("{:?}", r.target())));
+        }
     }
-    let mut oids: Vec<&String> = objects.keys().collect();
-    oids.sort();
-    oids.hash(&mut h);
+    tips.sort();
+    tips.hash(&mut h);
+    gix.head_id().ok().map(|id| id.detach()).hash(&mut h);
     h.finish()
 }
 
-/// Which of `wanted` (LFS oids) neither the index nor any ref's history reaches.
-fn unreachable_lfs(
+/// Which of `remaining` (LFS oids) no non-`refs/gitgud/` ref's history reaches.
+/// Checks tip trees breadth-first before walking older parent commits.
+fn unreachable_lfs_refs(
     gix: &gix::Repository,
     mut remaining: HashSet<String>,
     blob_cache: &mut HashMap<gix::ObjectId, Option<String>>,
 ) -> HashSet<String> {
-    if let Ok(index) = gix.index_or_empty() {
-        for entry in index.entries() {
-            if let Some(oid) = blob_lfs_oid(gix, entry.id, blob_cache) {
-                remaining.remove(&oid);
-                if remaining.is_empty() {
-                    return remaining;
-                }
-            }
-        }
-    }
-
-    let mut commit_stack = Vec::new();
+    let mut commit_queue = std::collections::VecDeque::new();
     let mut live_tree_stack = Vec::new();
     if let Ok(head_id) = gix.head_id() {
-        commit_stack.push(head_id.detach());
+        commit_queue.push_back(head_id.detach());
     }
     if let Ok(refs) = gix.references()
         && let Ok(iter) = refs.all()
@@ -1538,7 +1717,7 @@ fn unreachable_lfs(
                 continue;
             };
             match header.kind() {
-                gix::object::Kind::Commit => commit_stack.push(oid),
+                gix::object::Kind::Commit => commit_queue.push_back(oid),
                 gix::object::Kind::Tree => live_tree_stack.push(oid),
                 gix::object::Kind::Blob => {
                     if let Some(lfs_oid) = blob_lfs_oid(gix, oid, blob_cache) {
@@ -1564,7 +1743,7 @@ fn unreachable_lfs(
             },
         );
     }
-    while let Some(commit_id) = commit_stack.pop() {
+    while let Some(commit_id) = commit_queue.pop_front() {
         if remaining.is_empty() {
             break;
         }
@@ -1576,20 +1755,23 @@ fn unreachable_lfs(
         };
         if let Ok(tree_id) = commit.tree_id() {
             live_tree_stack.push(tree_id.detach());
+            walk_trees_for_lfs(
+                gix,
+                &mut live_tree_stack,
+                &mut live_trees_seen,
+                blob_cache,
+                |lfs_oid| {
+                    remaining.remove(lfs_oid);
+                    !remaining.is_empty()
+                },
+            );
+            if remaining.is_empty() {
+                break;
+            }
         }
         for parent_id in commit.parent_ids() {
-            commit_stack.push(parent_id.detach());
+            commit_queue.push_back(parent_id.detach());
         }
-        walk_trees_for_lfs(
-            gix,
-            &mut live_tree_stack,
-            &mut live_trees_seen,
-            blob_cache,
-            |lfs_oid| {
-                remaining.remove(lfs_oid);
-                !remaining.is_empty()
-            },
-        );
     }
     remaining
 }
@@ -1768,5 +1950,46 @@ mod tests {
         log.prune(&mut entries);
 
         assert_eq!(entries.len(), KEEP_ENTRIES + 5);
+    }
+
+    #[test]
+    fn caches_head_labels_prunes_unchanged_branches_and_batches_undo_to() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1").commit_all("init");
+        repo.git(&["branch", "other"]);
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let log = OpLog::for_repo(&opened);
+
+        repo.write("a.txt", "2");
+        log.record(&opened, &git, "Stage a.txt", || {
+            opened.stage(&git, &["a.txt".into()])
+        })
+        .unwrap();
+        repo.write("b.txt", "1");
+        log.record(&opened, &git, "Stage b.txt", || {
+            opened.stage(&git, &["b.txt".into()])
+        })
+        .unwrap();
+
+        let entries = log.entries().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(
+            entries[0].before.branches.is_empty() && entries[0].after.branches.is_empty(),
+            "unchanged branches omitted"
+        );
+        assert!(opened.git_dir().join("gitgud/oplog/head.json").is_file());
+        assert_eq!(
+            log.undo_redo_labels().unwrap(),
+            (Some("Stage b.txt".into()), None)
+        );
+
+        let first_id = entries[0].id;
+        let label = log.undo_to(&opened, &git, first_id).unwrap();
+        assert_eq!(label, "Stage a.txt");
+        assert_eq!(
+            log.undo_redo_labels().unwrap(),
+            (None, Some("Stage a.txt".into()))
+        );
     }
 }

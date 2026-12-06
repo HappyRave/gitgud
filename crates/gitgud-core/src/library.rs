@@ -16,6 +16,7 @@ pub const DEFAULT_SCAN_DEPTH: usize = 5;
 
 const MAX_UNDO: usize = 100;
 const REFRESH_THREADS: usize = 8;
+const MAX_SCAN_DIRS: usize = 50_000;
 
 /// Folder in the Library sidebar tree (R3-A, nested freely, one folder per repo).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +169,6 @@ struct UndoSnapshot {
     repos: Vec<RepoUndoEntry>,
 }
 
-#[derive(Clone)]
 struct StoreInner {
     state: LibraryState,
     undo_stack: Vec<UndoSnapshot>,
@@ -176,10 +176,25 @@ struct StoreInner {
     next_id: u64,
 }
 
+enum HistoryRollback {
+    None,
+    PushedUndo {
+        evicted: Option<UndoSnapshot>,
+        prev_redo: Vec<UndoSnapshot>,
+    },
+    SwappedUndo {
+        restored: UndoSnapshot,
+    },
+    SwappedRedo {
+        restored: UndoSnapshot,
+    },
+}
+
 /// Thread-safe, disk-backed Library store with in-memory Library undo/redo.
 pub struct LibraryStore {
     file: PathBuf,
     inner: Mutex<StoreInner>,
+    write_lock: Mutex<()>,
 }
 
 impl LibraryStore {
@@ -198,6 +213,7 @@ impl LibraryStore {
                 redo_stack: Vec::new(),
                 next_id,
             }),
+            write_lock: Mutex::new(()),
         })
     }
 
@@ -237,10 +253,9 @@ impl LibraryStore {
                 } else {
                     format!("Add {added} repositories")
                 };
-                push_undo(guard, label, before);
-                return Ok(true);
+                return Ok((true, push_undo(guard, label, before)));
             }
-            Ok(false)
+            Ok((false, HistoryRollback::None))
         })
     }
 
@@ -256,8 +271,8 @@ impl LibraryStore {
             let removed_name = guard.state.repos[pos].name.clone();
             let before = capture_undo("", &guard.state);
             drop_repo_at(guard, pos);
-            push_undo(guard, format!("Remove {removed_name}"), before);
-            Ok(true)
+            let rb = push_undo(guard, format!("Remove {removed_name}"), before);
+            Ok((true, rb))
         })
     }
 
@@ -356,7 +371,7 @@ impl LibraryStore {
             }
             let added = insert_repos(guard, entries);
             if added + removed == 0 {
-                return Ok(false);
+                return Ok((false, HistoryRollback::None));
             }
             let label = match (added, removed) {
                 (1, 0) => "Add repository".to_owned(),
@@ -365,8 +380,8 @@ impl LibraryStore {
                 (0, r) => format!("Remove {r} repositories"),
                 (a, r) => format!("Rescan: add {a}, remove {r}"),
             };
-            push_undo(guard, label, before);
-            Ok(true)
+            let rb = push_undo(guard, label, before);
+            Ok((true, rb))
         })
     }
 
@@ -417,8 +432,8 @@ impl LibraryStore {
                 guard.state.tabs.active_path = Some(canonical);
             }
             let label = format!("Locate {}", guard.state.repos[idx].name);
-            push_undo(guard, label, before);
-            Ok(true)
+            let rb = push_undo(guard, label, before);
+            Ok((true, rb))
         })
     }
 
@@ -456,10 +471,10 @@ impl LibraryStore {
                 order,
             );
             if prev_folder == folder_id && !order_changed {
-                return Ok(false);
+                return Ok((false, HistoryRollback::None));
             }
-            push_undo(guard, format!("Move {name}"), before);
-            Ok(true)
+            let rb = push_undo(guard, format!("Move {name}"), before);
+            Ok((true, rb))
         })
     }
 
@@ -473,7 +488,7 @@ impl LibraryStore {
                 return Err(Error::Refused("repository is not in the library".into()));
             };
             if guard.state.repos[pos].pinned == pinned {
-                return Ok(false);
+                return Ok((false, HistoryRollback::None));
             }
             let before = capture_undo("", &guard.state);
             let name = guard.state.repos[pos].name.clone();
@@ -483,8 +498,8 @@ impl LibraryStore {
             } else {
                 format!("Unpin {name}")
             };
-            push_undo(guard, label, before);
-            Ok(true)
+            let rb = push_undo(guard, label, before);
+            Ok((true, rb))
         })
     }
 
@@ -502,9 +517,9 @@ impl LibraryStore {
                 .find(|r| path_key(&r.path) == key)
             {
                 repo.last_opened = Some(now_secs());
-                Ok((true, ()))
+                Ok((true, HistoryRollback::None, ()))
             } else {
-                Ok((false, ()))
+                Ok((false, HistoryRollback::None, ()))
             }
         })
     }
@@ -544,8 +559,8 @@ impl LibraryStore {
                 parent_id,
                 order,
             });
-            push_undo(guard, format!("Create folder {trimmed}"), before);
-            Ok(true)
+            let rb = push_undo(guard, format!("Create folder {trimmed}"), before);
+            Ok((true, rb))
         })
     }
 
@@ -563,13 +578,13 @@ impl LibraryStore {
                 return Err(Error::Refused("folder does not exist".into()));
             };
             if guard.state.folders[pos].name == trimmed {
-                return Ok(false);
+                return Ok((false, HistoryRollback::None));
             }
             let before = capture_undo("", &guard.state);
             let old = guard.state.folders[pos].name.clone();
             guard.state.folders[pos].name = trimmed.to_owned();
-            push_undo(guard, format!("Rename {old} to {trimmed}"), before);
-            Ok(true)
+            let rb = push_undo(guard, format!("Rename {old} to {trimmed}"), before);
+            Ok((true, rb))
         })
     }
 
@@ -608,8 +623,8 @@ impl LibraryStore {
                 |r| r.name.to_lowercase(),
                 removed.parent_id.as_deref(),
             );
-            push_undo(guard, format!("Delete folder {}", removed.name), before);
-            Ok(true)
+            let rb = push_undo(guard, format!("Delete folder {}", removed.name), before);
+            Ok((true, rb))
         })
     }
 
@@ -655,10 +670,10 @@ impl LibraryStore {
                 order,
             );
             if prev_parent == parent_id && !order_changed {
-                return Ok(false);
+                return Ok((false, HistoryRollback::None));
             }
-            push_undo(guard, format!("Move folder {name}"), before);
-            Ok(true)
+            let rb = push_undo(guard, format!("Move folder {name}"), before);
+            Ok((true, rb))
         })
     }
 
@@ -669,7 +684,7 @@ impl LibraryStore {
     pub fn save_tabs(&self, tabs: OpenTabState) -> Result<LibrarySnapshot, Error> {
         self.mutate_snapshot(|guard| {
             guard.state.tabs = tabs;
-            Ok(true)
+            Ok((true, HistoryRollback::None))
         })
     }
 
@@ -703,6 +718,15 @@ impl LibraryStore {
                     "nothing to redo in Library".into()
                 })
             })?;
+            let rollback = if is_undo {
+                HistoryRollback::SwappedUndo {
+                    restored: entry.clone(),
+                }
+            } else {
+                HistoryRollback::SwappedRedo {
+                    restored: entry.clone(),
+                }
+            };
             let inverse = capture_undo(&entry.action, &guard.state);
             if is_undo {
                 guard.redo_stack.push(inverse);
@@ -710,7 +734,7 @@ impl LibraryStore {
                 guard.undo_stack.push(inverse);
             }
             restore_snapshot(&mut guard.state, entry);
-            Ok(true)
+            Ok((true, rollback))
         })
     }
 
@@ -802,7 +826,7 @@ impl LibraryStore {
                     updated = true;
                 }
             }
-            Ok((updated, ()))
+            Ok((updated, HistoryRollback::None, ()))
         })?;
         Ok(summaries)
     }
@@ -818,36 +842,44 @@ impl LibraryStore {
         checked_at: Option<i64>,
     ) -> Result<(), Error> {
         let key = path_key(&display_path(Path::new(repo_path)));
-        let fallback_path = {
-            let guard = self.lock()?;
-            guard
-                .state
-                .repos
-                .iter()
-                .find(|r| path_key(&r.path) == key)
-                .filter(|r| r.cached.is_none())
-                .map(|r| r.path.clone())
-        };
-        let fallback_summary = fallback_path.map(|p| inspect_repo_summary(Path::new(&p), None));
-        self.mutate(|guard| {
-            let Some(repo) = guard
-                .state
-                .repos
-                .iter_mut()
-                .find(|r| path_key(&r.path) == key)
-            else {
-                return Ok((false, ()));
+        let mut fallback_summary: Option<RepoSummary> = None;
+        loop {
+            let need_fallback = {
+                let guard = self.lock()?;
+                let Some(repo) = guard.state.repos.iter().find(|r| path_key(&r.path) == key) else {
+                    return Ok(());
+                };
+                if repo.cached.is_none() && fallback_summary.is_none() {
+                    Some(repo.path.clone())
+                } else {
+                    None
+                }
             };
-            let mut summary = repo
-                .cached
-                .clone()
-                .or(fallback_summary)
-                .unwrap_or_else(|| inspect_repo_summary(Path::new(&repo.path), None));
-            summary.locks_held = locks_held;
-            summary.locks_checked_at = checked_at;
-            repo.cached = Some(summary);
-            Ok((true, ()))
-        })
+            if let Some(path) = need_fallback {
+                fallback_summary = Some(inspect_repo_summary(Path::new(&path), None));
+            }
+            let applied = self.mutate(|guard| {
+                let Some(repo) = guard
+                    .state
+                    .repos
+                    .iter_mut()
+                    .find(|r| path_key(&r.path) == key)
+                else {
+                    return Ok((false, HistoryRollback::None, true));
+                };
+                let existing = repo.cached.take().or_else(|| fallback_summary.take());
+                let Some(mut summary) = existing else {
+                    return Ok((false, HistoryRollback::None, false));
+                };
+                summary.locks_held = locks_held;
+                summary.locks_checked_at = checked_at;
+                repo.cached = Some(summary);
+                Ok((true, HistoryRollback::None, true))
+            })?;
+            if applied {
+                return Ok(());
+            }
+        }
     }
 
     /// Counts locks held by this user in `locks` and persists the check timestamp.
@@ -868,32 +900,56 @@ impl LibraryStore {
             .map_err(|_| Error::Read("library lock poisoned".into()))
     }
 
+    fn lock_write(&self) -> Result<std::sync::MutexGuard<'_, ()>, Error> {
+        self.write_lock
+            .lock()
+            .map_err(|_| Error::Read("library lock poisoned".into()))
+    }
+
     fn mutate<T>(
         &self,
-        f: impl FnOnce(&mut StoreInner) -> Result<(bool, T), Error>,
+        f: impl FnOnce(&mut StoreInner) -> Result<(bool, HistoryRollback, T), Error>,
     ) -> Result<T, Error> {
-        let mut guard = self.lock()?;
-        let saved = guard.clone();
-        match f(&mut guard) {
-            Ok((true, val)) => {
-                save_atomic(&self.file, &guard.state).inspect_err(|_| *guard = saved)?;
-                Ok(val)
+        let _writer = self.lock_write()?;
+        let (saved_state, saved_next_id, rollback, changed, val, to_save) = {
+            let mut guard = self.lock()?;
+            let saved_state = guard.state.clone();
+            let saved_next_id = guard.next_id;
+            match f(&mut guard) {
+                Ok((changed, rollback, val)) => {
+                    let to_save = changed.then(|| guard.state.clone());
+                    (saved_state, saved_next_id, rollback, changed, val, to_save)
+                }
+                Err(e) => {
+                    guard.state = saved_state;
+                    guard.next_id = saved_next_id;
+                    return Err(e);
+                }
             }
-            Ok((false, val)) => Ok(val),
-            Err(e) => {
-                *guard = saved;
-                Err(e)
-            }
+        };
+        if !changed {
+            return Ok(val);
         }
+        if let Some(state) = to_save
+            && let Err(err) = save_atomic(&self.file, &state)
+        {
+            if let Ok(mut guard) = self.lock() {
+                guard.state = saved_state;
+                guard.next_id = saved_next_id;
+                apply_rollback(&mut guard, rollback);
+            }
+            return Err(err);
+        }
+        Ok(val)
     }
 
     fn mutate_snapshot(
         &self,
-        f: impl FnOnce(&mut StoreInner) -> Result<bool, Error>,
+        f: impl FnOnce(&mut StoreInner) -> Result<(bool, HistoryRollback), Error>,
     ) -> Result<LibrarySnapshot, Error> {
         self.mutate(|guard| {
-            let changed = f(guard)?;
-            Ok((changed, make_snapshot(guard)))
+            let (changed, rollback) = f(guard)?;
+            Ok((changed, rollback, make_snapshot(guard)))
         })
     }
 }
@@ -1000,43 +1056,100 @@ pub fn scan_folder(
     let root_display = display_path(&canon_root);
     let existing: HashSet<String> = existing_paths.iter().map(|p| path_key(p)).collect();
 
-    let mut by_dir: BTreeMap<String, Vec<ScannedRepo>> = BTreeMap::new();
-    let mut stack: Vec<(PathBuf, usize)> = vec![(canon_root.clone(), 0)];
+    let found_repos: Mutex<Vec<(String, ScannedRepo)>> = Mutex::new(Vec::new());
+    let queue_state = (
+        Mutex::new((vec![(canon_root.clone(), 0usize)], 0usize)),
+        std::sync::Condvar::new(),
+    );
+    let visited_dirs = AtomicUsize::new(0);
 
-    while let Some((dir, depth)) = stack.pop() {
-        if dir.join(".git").exists() {
-            let repo_path = display_path(&dir);
-            let already = existing.contains(&path_key(&repo_path));
-            let name = repo_display_name(&repo_path);
-            let parent = dir
-                .parent()
-                .map_or_else(|| root_display.clone(), display_path);
-            by_dir.entry(parent).or_default().push(ScannedRepo {
-                name,
-                path: repo_path,
-                already_in_library: already,
+    std::thread::scope(|s| {
+        for _ in 0..REFRESH_THREADS {
+            let existing = &existing;
+            let found_repos = &found_repos;
+            let root_display = &root_display;
+            let (q_lock, cv) = &queue_state;
+            let visited_dirs = &visited_dirs;
+            s.spawn(move || {
+                loop {
+                    let (dir, depth) = {
+                        let mut q = q_lock
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        loop {
+                            if let Some(item) = q.0.pop() {
+                                q.1 += 1;
+                                break item;
+                            }
+                            if q.1 == 0 {
+                                return;
+                            }
+                            q = cv
+                                .wait(q)
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        }
+                    };
+
+                    if dir.join(".git").exists() {
+                        let repo_path = display_path(&dir);
+                        let already = existing.contains(&path_key(&repo_path));
+                        let name = repo_display_name(&repo_path);
+                        let parent = dir
+                            .parent()
+                            .map_or_else(|| root_display.clone(), display_path);
+                        found_repos
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((
+                                parent,
+                                ScannedRepo {
+                                    name,
+                                    path: repo_path,
+                                    already_in_library: already,
+                                },
+                            ));
+                    } else if depth < max_depth
+                        && visited_dirs.fetch_add(1, Ordering::Relaxed) < MAX_SCAN_DIRS
+                        && let Ok(entries) = std::fs::read_dir(&dir)
+                    {
+                        let mut children = Vec::new();
+                        for entry in entries.flatten() {
+                            let Ok(ft) = entry.file_type() else {
+                                continue;
+                            };
+                            if !ft.is_dir() || ft.is_symlink() {
+                                continue;
+                            }
+                            let name = entry.file_name();
+                            if should_skip_scan_dir(&name.to_string_lossy()) {
+                                continue;
+                            }
+                            children.push((entry.path(), depth + 1));
+                        }
+                        if !children.is_empty() {
+                            let mut q = q_lock
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            q.0.extend(children);
+                            cv.notify_all();
+                        }
+                    }
+
+                    let mut q = q_lock
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    q.1 -= 1;
+                    if q.0.is_empty() && q.1 == 0 {
+                        cv.notify_all();
+                    }
+                }
             });
-            continue;
         }
-        if depth >= max_depth {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(ft) = entry.file_type() else {
-                continue;
-            };
-            if !ft.is_dir() || ft.is_symlink() {
-                continue;
-            }
-            let name = entry.file_name();
-            if should_skip_scan_dir(&name.to_string_lossy()) {
-                continue;
-            }
-            stack.push((entry.path(), depth + 1));
-        }
+    });
+
+    let mut by_dir: BTreeMap<String, Vec<ScannedRepo>> = BTreeMap::new();
+    for (parent, repo) in found_repos.into_inner().unwrap_or_default() {
+        by_dir.entry(parent).or_default().push(repo);
     }
 
     let mut total_found = 0usize;
@@ -1101,6 +1214,12 @@ fn should_skip_scan_dir(name: &str) -> bool {
         ".venv",
         "$RECYCLE.BIN",
         "System Volume Information",
+        "AppData",
+        "Builds",
+        "Windows",
+        "Program Files",
+        "Program Files (x86)",
+        "ProgramData",
     ];
     name.starts_with('.')
         || SKIP.iter().any(|s| {
@@ -1406,13 +1525,33 @@ fn restore_snapshot(state: &mut LibraryState, entry: UndoSnapshot) {
         .collect();
 }
 
-fn push_undo(guard: &mut StoreInner, action: String, mut before: UndoSnapshot) {
+fn push_undo(guard: &mut StoreInner, action: String, mut before: UndoSnapshot) -> HistoryRollback {
     before.action = action;
     guard.undo_stack.push(before);
-    if guard.undo_stack.len() > MAX_UNDO {
-        guard.undo_stack.remove(0);
+    let evicted = (guard.undo_stack.len() > MAX_UNDO).then(|| guard.undo_stack.remove(0));
+    let prev_redo = std::mem::take(&mut guard.redo_stack);
+    HistoryRollback::PushedUndo { evicted, prev_redo }
+}
+
+fn apply_rollback(guard: &mut StoreInner, rollback: HistoryRollback) {
+    match rollback {
+        HistoryRollback::None => {}
+        HistoryRollback::PushedUndo { evicted, prev_redo } => {
+            guard.undo_stack.pop();
+            if let Some(old) = evicted {
+                guard.undo_stack.insert(0, old);
+            }
+            guard.redo_stack = prev_redo;
+        }
+        HistoryRollback::SwappedUndo { restored } => {
+            guard.redo_stack.pop();
+            guard.undo_stack.push(restored);
+        }
+        HistoryRollback::SwappedRedo { restored } => {
+            guard.undo_stack.pop();
+            guard.redo_stack.push(restored);
+        }
     }
-    guard.redo_stack.clear();
 }
 
 fn make_snapshot(guard: &StoreInner) -> LibrarySnapshot {

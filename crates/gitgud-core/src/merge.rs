@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -607,16 +608,14 @@ impl Repo {
         Ok(paths)
     }
 
-    /// Base, yours and theirs (stages 1–3) of a conflicted path; `None` where absent.
-    pub(crate) fn stages(&self, path: &str) -> Result<[Option<Vec<u8>>; 3], Error> {
-        let repo = self.gix();
-        let index = repo.index_or_empty().map_err(read_err)?;
+    /// Stage 1–3 OIDs of a conflicted path from the cached index.
+    pub(crate) fn stage_oids(&self, path: &str) -> Result<[Option<gix::ObjectId>; 3], Error> {
+        let index = self.cached_index()?;
         let mut out = [None, None, None];
         for e in index.entries() {
             let stage = e.stage_raw();
             if (1..=3).contains(&stage) && e.path(&index) == path {
-                let blob = repo.find_blob(e.id).map_err(read_err)?;
-                out[stage as usize - 1] = Some(blob.data.clone());
+                out[stage as usize - 1] = Some(e.id);
             }
         }
         if out.iter().all(Option::is_none) {
@@ -625,19 +624,57 @@ impl Repo {
         Ok(out)
     }
 
+    /// Base, yours and theirs (stages 1–3) of a conflicted path; `None` where absent.
+    pub(crate) fn stages(&self, path: &str) -> Result<[Option<Vec<u8>>; 3], Error> {
+        let repo = self.gix();
+        let oids = self.stage_oids(path)?;
+        let mut out = [None, None, None];
+        for (slot, oid) in out.iter_mut().zip(oids) {
+            if let Some(id) = oid {
+                *slot = Some(repo.find_blob(id).map_err(read_err)?.data.clone());
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) fn classify(&self, git: &GitCli, paths: &[String]) -> Result<Vec<Conflict>, Error> {
         let lfs = self.lfs_paths(git, paths)?;
+        let repo = self.gix();
+        let index = self.cached_index()?;
+        let mut stage_oids: HashMap<String, [Option<gix::ObjectId>; 3]> = HashMap::new();
+        for e in index.entries() {
+            let stage = e.stage_raw();
+            if (1..=3).contains(&stage) {
+                let p = e.path(&index).to_string();
+                let slot = stage_oids.entry(p).or_insert([None, None, None]);
+                slot[stage as usize - 1] = Some(e.id);
+            }
+        }
+
         let mut conflicts = Vec::with_capacity(paths.len());
         for path in paths {
-            let [_, yours, theirs] = self.stages(path)?;
-            let one_side_deleted = yours.is_none() || theirs.is_none();
-            let binary =
-                yours.as_deref().is_some_and(is_binary) || theirs.as_deref().is_some_and(is_binary);
+            let stages = stage_oids
+                .get(path.as_str())
+                .filter(|s| s.iter().any(Option::is_some))
+                .ok_or_else(|| Error::Refused(format!("{path} is not conflicted")))?;
+            let [_, yours_oid, theirs_oid] = *stages;
+            let one_side_deleted = yours_oid.is_none() || theirs_oid.is_none();
             let unity = Path::new(path)
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| UNITY_YAML.iter().any(|u| u.eq_ignore_ascii_case(e)));
-            let kind = if lfs.contains(path) || binary || one_side_deleted {
+            let is_binary_side = |oid: Option<gix::ObjectId>| -> Result<bool, Error> {
+                let Some(oid) = oid else {
+                    return Ok(false);
+                };
+                let blob = repo.find_blob(oid).map_err(read_err)?;
+                Ok(is_binary(&blob.data))
+            };
+            let kind = if lfs.contains(path)
+                || one_side_deleted
+                || is_binary_side(yours_oid)?
+                || is_binary_side(theirs_oid)?
+            {
                 ConflictKind::Binary
             } else if unity {
                 ConflictKind::UnityYaml

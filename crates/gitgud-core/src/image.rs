@@ -2,8 +2,9 @@ use std::io::Cursor;
 use std::path::Path;
 
 use gix::bstr::BStr;
-use image::{ImageEncoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageEncoder, ImageFormat, ImageReader, RgbaImage};
 use image_dds::{ImageFormat as DdsImageFormat, Surface, ddsfile::Dds};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use crate::cli::GitCli;
@@ -349,6 +350,12 @@ impl Repo {
         decode_image(path, resolved)
     }
 
+    pub(crate) fn image_rgba(&self, path: &str, version: &Version) -> Result<RgbaImage, Error> {
+        let stored = self.stored_image(path, version)?;
+        let resolved = self.lfs_resolve_with_fetch(None, path, stored, 0)?;
+        decode_image_rgba(path, &resolved)
+    }
+
     /// Image `path` at `version` as git stores it: its content, or its LFS pointer.
     ///
     /// # Errors
@@ -369,8 +376,7 @@ impl Repo {
     /// was staged (git's stat check, racy entries excluded), so the working copy's
     /// texture is kept under the same key as HEAD's.
     fn unchanged_lfs_pointer(&self, path: &str) -> Option<Vec<u8>> {
-        let repo = self.gix();
-        let index = repo.index_or_empty().ok()?;
+        let index = self.cached_index().ok()?;
         let entry = index.entry_by_path(BStr::new(path))?;
         let options = gix::index::entry::stat::Options::default();
         if entry.stat.is_racy(index.timestamp(), options) {
@@ -381,7 +387,8 @@ impl Repo {
         if !entry.stat.matches(&on_disk, options) {
             return None;
         }
-        let blob = repo.find_blob(entry.id).ok()?;
+        let gix = self.gix();
+        let blob = gix.find_blob(entry.id).ok()?;
         let (_, size) = parse_lfs_pointer(&blob.data)?;
         (size == meta.len()).then(|| blob.data.clone())
     }
@@ -435,7 +442,7 @@ impl Repo {
         let mut ignored_dir = None;
         let ignored = self.root().join(path).is_file() && {
             let gix = self.gix();
-            gix.index_or_empty().ok().is_some_and(|index| {
+            self.cached_index().ok().is_some_and(|index| {
                 if index.entry_by_path(BStr::new(path)).is_some() {
                     return false;
                 }
@@ -493,10 +500,9 @@ impl Repo {
                 }
             }
             Version::Index => {
-                let repo = self.gix();
-                let index = repo.index_or_empty().map_err(read_err)?;
+                let index = self.cached_index()?;
                 match index.entry_by_path(BStr::new(path)) {
-                    Some(e) => Ok(repo.find_blob(e.id).map_err(read_err)?.data.clone()),
+                    Some(e) => Ok(self.gix().find_blob(e.id).map_err(read_err)?.data.clone()),
                     None => Err(missing()),
                 }
             }
@@ -563,19 +569,43 @@ pub fn decode_image(path: &str, bytes: Vec<u8>) -> Result<Vec<u8>, Error> {
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
-    let (decoded, kind) = match ext.as_deref() {
-        Some("tga") => (decode_tga_to_png(&bytes), "TGA"),
-        Some("psd") => (decode_psd_to_png(&bytes), "PSD"),
-        Some("dds") => (decode_dds_to_png(&bytes), "DDS"),
-        Some("exr") => (
-            decode_hdr_format_to_png(&bytes, ImageFormat::OpenExr),
-            "EXR",
-        ),
-        Some("hdr") => (decode_hdr_format_to_png(&bytes, ImageFormat::Hdr), "HDR"),
-        Some("tif" | "tiff") => (decode_tiff_to_png(&bytes), "TIFF"),
+    let rgba = match ext.as_deref() {
+        Some("tga") => decode_tga_to_rgba(&bytes).map_err(|e| ("TGA", e)),
+        Some("psd") => decode_psd_to_rgba(&bytes).map_err(|e| ("PSD", e)),
+        Some("dds") => decode_dds_to_rgba(&bytes).map_err(|e| ("DDS", e)),
+        Some("exr") => {
+            decode_hdr_format_to_rgba(&bytes, ImageFormat::OpenExr).map_err(|e| ("EXR", e))
+        }
+        Some("hdr") => decode_hdr_format_to_rgba(&bytes, ImageFormat::Hdr).map_err(|e| ("HDR", e)),
+        Some("tif" | "tiff") => decode_tiff_to_rgba(&bytes).map_err(|e| ("TIFF", e)),
         _ => return Ok(bytes),
     };
-    decoded.map_err(|e| Error::Read(format!("{path}: invalid {kind} ({e})")))
+    let rgba = rgba.map_err(|(kind, e)| Error::Read(format!("{path}: invalid {kind} ({e})")))?;
+    encode_rgba_png(rgba.width(), rgba.height(), rgba.as_raw())
+        .map_err(|e| Error::Read(format!("{path}: invalid PNG ({e})")))
+}
+
+fn decode_image_rgba(path: &str, bytes: &[u8]) -> Result<RgbaImage, Error> {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let decoded = match ext.as_deref() {
+        Some("tga") => decode_tga_to_rgba(bytes).map_err(|e| ("TGA", e)),
+        Some("psd") => decode_psd_to_rgba(bytes).map_err(|e| ("PSD", e)),
+        Some("dds") => decode_dds_to_rgba(bytes).map_err(|e| ("DDS", e)),
+        Some("exr") => {
+            decode_hdr_format_to_rgba(bytes, ImageFormat::OpenExr).map_err(|e| ("EXR", e))
+        }
+        Some("hdr") => decode_hdr_format_to_rgba(bytes, ImageFormat::Hdr).map_err(|e| ("HDR", e)),
+        Some("tif" | "tiff") => decode_tiff_to_rgba(bytes).map_err(|e| ("TIFF", e)),
+        _ => {
+            return image::load_from_memory(bytes)
+                .map(DynamicImage::into_rgba8)
+                .map_err(|e| Error::Read(format!("{path}: {e}")));
+        }
+    };
+    decoded.map_err(|(kind, e)| Error::Read(format!("{path}: invalid {kind} ({e})")))
 }
 
 fn format_bytes(bytes: u64) -> String {
@@ -598,7 +628,7 @@ fn format_bytes(bytes: u64) -> String {
 
 const MAX_PIXELS: usize = 33_554_432;
 
-fn decode_tga_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if data.len() < 18 {
         return Err("truncated header".into());
     }
@@ -718,10 +748,10 @@ fn decode_tga_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
         }
     }
 
-    encode_rgba_png(width, height, &rgba)
+    RgbaImage::from_raw(width, height, rgba).ok_or_else(|| "TGA image size overflow".to_owned())
 }
 
-fn decode_psd_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if data.len() < 26 || &data[0..4] != b"8BPS" {
         return Err("missing 8BPS header".into());
     }
@@ -768,7 +798,7 @@ fn decode_psd_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
     let row_bytes = (width as usize) * sample_bytes;
     let plane_bytes = pixels * sample_bytes;
     let used_channels = channels.min(4);
-    let mut planes = vec![vec![255u8; pixels]; 4];
+    let mut planes = vec![vec![255u8; pixels]; used_channels];
 
     match compression {
         0 => {
@@ -851,10 +881,10 @@ fn decode_psd_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
             };
         }
     }
-    encode_rgba_png(width, height, &rgba)
+    RgbaImage::from_raw(width, height, rgba).ok_or_else(|| "PSD image size overflow".to_owned())
 }
 
-fn decode_dds_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+fn decode_dds_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     let mut cursor = Cursor::new(data);
     let dds = Dds::read(&mut cursor).map_err(|e| e.to_string())?;
     let surface = Surface::from_dds(&dds).map_err(|e| e.to_string())?;
@@ -868,15 +898,15 @@ fn decode_dds_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
             .map_err(|e| e.to_string())?
             .into_image()
             .map_err(|e| e.to_string())?;
+        let (w, h) = (img.width(), img.height());
         let rgba = tonemap_rgba32f_to_rgba8(img.as_raw());
-        encode_rgba_png(img.width(), img.height(), &rgba)
+        RgbaImage::from_raw(w, h, rgba).ok_or_else(|| "DDS image size overflow".to_owned())
     } else {
-        let img = surface
+        surface
             .decode_layers_mipmaps_rgba8(0..1, 0..1)
             .map_err(|e| e.to_string())?
             .into_image()
-            .map_err(|e| e.to_string())?;
-        encode_rgba_png(img.width(), img.height(), img.as_raw())
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -905,38 +935,73 @@ fn check_reader_dimensions(data: &[u8], format: ImageFormat) -> Result<(), Strin
     Ok(())
 }
 
-fn decode_hdr_format_to_png(data: &[u8], format: ImageFormat) -> Result<Vec<u8>, String> {
+fn decode_hdr_format_to_rgba(data: &[u8], format: ImageFormat) -> Result<RgbaImage, String> {
     check_reader_dimensions(data, format)?;
     let dyn_img = image::load_from_memory_with_format(data, format).map_err(|e| e.to_string())?;
     let rgba32f = dyn_img.into_rgba32f();
+    let (w, h) = (rgba32f.width(), rgba32f.height());
     let rgba = tonemap_rgba32f_to_rgba8(rgba32f.as_raw());
-    encode_rgba_png(rgba32f.width(), rgba32f.height(), &rgba)
+    RgbaImage::from_raw(w, h, rgba).ok_or_else(|| "HDR image size overflow".to_owned())
 }
 
-fn decode_tiff_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+fn decode_tiff_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     check_reader_dimensions(data, ImageFormat::Tiff)?;
     let dyn_img =
         image::load_from_memory_with_format(data, ImageFormat::Tiff).map_err(|e| e.to_string())?;
-    let rgba = dyn_img.into_rgba8();
-    encode_rgba_png(rgba.width(), rgba.height(), rgba.as_raw())
+    Ok(dyn_img.into_rgba8())
 }
 
 fn tonemap_rgba32f_to_rgba8(raw: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len());
-    let (pixels, _) = raw.as_chunks::<4>();
-    for px in pixels {
-        for &c in &px[..3] {
-            let v = if c.is_finite() && c > 0.0 { c } else { 0.0 };
+    let mut out = vec![0u8; raw.len()];
+    let tonemap_pixel = |px: &[f32; 4], dst: &mut [u8; 4]| {
+        for (c, d) in px[..3].iter().zip(&mut dst[..3]) {
+            let v = if c.is_finite() && *c > 0.0 { *c } else { 0.0 };
             let mapped = v / (1.0 + v);
             let srgb = mapped.powf(1.0 / 2.2).clamp(0.0, 1.0);
-            out.push((srgb * 255.0 + 0.5) as u8);
+            *d = (srgb * 255.0 + 0.5) as u8;
         }
         let a = if px[3].is_finite() {
             px[3].clamp(0.0, 1.0)
         } else {
             1.0
         };
-        out.push((a * 255.0 + 0.5) as u8);
+        dst[3] = (a * 255.0 + 0.5) as u8;
+    };
+    const PAR_THRESHOLD: usize = 16_384;
+    if raw.len() >= PAR_THRESHOLD {
+        raw.par_chunks_exact(4096)
+            .zip(out.par_chunks_exact_mut(4096))
+            .for_each(|(src_chunk, dst_chunk)| {
+                for (px, dst) in src_chunk
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(dst_chunk.as_chunks_mut::<4>().0.iter_mut())
+                {
+                    tonemap_pixel(px, dst);
+                }
+            });
+        let rem = raw.len() % 4096;
+        if rem > 0 {
+            let start = raw.len() - rem;
+            for (px, dst) in raw[start..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(out[start..].as_chunks_mut::<4>().0.iter_mut())
+            {
+                tonemap_pixel(px, dst);
+            }
+        }
+    } else {
+        for (px, dst) in raw
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(out.as_chunks_mut::<4>().0.iter_mut())
+        {
+            tonemap_pixel(px, dst);
+        }
     }
     out
 }
@@ -988,6 +1053,31 @@ fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Stri
 mod tests {
     use super::*;
     use image::GenericImageView;
+
+    fn decode_tga_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+        let img = decode_tga_to_rgba(data)?;
+        encode_rgba_png(img.width(), img.height(), img.as_raw())
+    }
+
+    fn decode_psd_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+        let img = decode_psd_to_rgba(data)?;
+        encode_rgba_png(img.width(), img.height(), img.as_raw())
+    }
+
+    fn decode_dds_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+        let img = decode_dds_to_rgba(data)?;
+        encode_rgba_png(img.width(), img.height(), img.as_raw())
+    }
+
+    fn decode_hdr_format_to_png(data: &[u8], format: ImageFormat) -> Result<Vec<u8>, String> {
+        let img = decode_hdr_format_to_rgba(data, format)?;
+        encode_rgba_png(img.width(), img.height(), img.as_raw())
+    }
+
+    fn decode_tiff_to_png(data: &[u8]) -> Result<Vec<u8>, String> {
+        let img = decode_tiff_to_rgba(data)?;
+        encode_rgba_png(img.width(), img.height(), img.as_raw())
+    }
 
     /// Tests that clear or count the shared texture cache run one at a time: a
     /// clear in one would make another prepare a texture twice.

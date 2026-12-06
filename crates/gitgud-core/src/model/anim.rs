@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use yaml_rust2::Yaml;
@@ -205,6 +206,7 @@ fn controller_motions(
 pub(crate) fn controller_clips(
     path: &str,
     guids: &Guids<'_>,
+    metas: &mut HashMap<String, Arc<Meta>>,
 ) -> Result<Vec<(String, ClipSource)>, Error> {
     let motions = controller_motions(path, guids, 0)?;
     let mut out = Vec::new();
@@ -218,11 +220,20 @@ pub(crate) fn controller_clips(
             }
             continue;
         }
-        let meta = guids
-            .files
-            .read_text(&format!("{p}.meta"))?
-            .map(|t| Meta::parse(&t))
-            .unwrap_or_default();
+        let meta = match metas.get(&p) {
+            Some(meta) => meta.clone(),
+            None => {
+                let parsed = Arc::new(
+                    guids
+                        .files
+                        .read_text(&format!("{p}.meta"))?
+                        .map(|t| Meta::parse(&t))
+                        .unwrap_or_default(),
+                );
+                metas.insert(p.clone(), parsed.clone());
+                parsed
+            }
+        };
         if let Some(name) = meta.clips.get(&file_id) {
             let take = meta
                 .takes
@@ -306,7 +317,8 @@ mod tests {
         let v = Version::Head;
         let files = Files::new(&r, &v).unwrap();
         let guids = Guids::new(&files);
-        let clips = controller_clips("Assets/Boat.controller", &guids).unwrap();
+        let mut metas = HashMap::new();
+        let clips = controller_clips("Assets/Boat.controller", &guids, &mut metas).unwrap();
         let names: Vec<&str> = clips.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Bob", "Run"]);
 
@@ -323,7 +335,8 @@ mod tests {
         .commit_all("override");
         let files = Files::new(&r, &v).unwrap();
         let guids = Guids::new(&files);
-        let clips = controller_clips("Assets/Fish.overrideController", &guids).unwrap();
+        let mut metas = HashMap::new();
+        let clips = controller_clips("Assets/Fish.overrideController", &guids, &mut metas).unwrap();
         let names: Vec<&str> = clips.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Swim", "Run"]);
         assert_eq!(

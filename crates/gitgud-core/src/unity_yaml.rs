@@ -1339,8 +1339,10 @@ fn continued(lines: &[&str], next: &mut usize, indent: usize, head: &str) -> Str
             }
             value.push_str(text);
         }
-        if let Some(q) = quote {
-            open = crate::unity_merge::tree::still_open(&value[1..], q, true);
+        if let Some(q) = quote
+            && open
+        {
+            open = crate::unity_merge::tree::still_open(text, q, true);
         }
     }
     value
@@ -1645,5 +1647,23 @@ MonoBehaviour:
             scene.docs["1"].props["m_plain"].value,
             "first part second part"
         );
+    }
+
+    #[test]
+    fn multiline_quoted_scalars_handle_escaped_quotes_linearly() {
+        let single = "--- !u!114 &1\nMonoBehaviour:\n  m_single: 'Don''t\n    stop ''here''\n    yet'\n  m_after: 1\n";
+        let double = "--- !u!114 &2\nMonoBehaviour:\n  m_double: \"Line \\\"one\\\"\n    and \\\"two\\\"\n    end\"\n  m_after: 2\n";
+        let s1 = UnityScene::parse(single);
+        assert_eq!(
+            s1.docs["1"].props["m_single"].value,
+            "'Don''t stop ''here'' yet'"
+        );
+        assert_eq!(s1.docs["1"].props["m_after"].value, "1");
+        let s2 = UnityScene::parse(double);
+        assert_eq!(
+            s2.docs["2"].props["m_double"].value,
+            "\"Line \\\"one\\\" and \\\"two\\\" end\""
+        );
+        assert_eq!(s2.docs["2"].props["m_after"].value, "2");
     }
 }

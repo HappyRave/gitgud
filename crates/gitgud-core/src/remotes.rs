@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::cli::GitCli;
 use crate::remote_url::{SshTarget, Transport, ssh_target, swap_protocol, transport};
-use crate::repo::Error;
+use crate::repo::{Error, read_err};
 
 /// Extracts `(target, remote_name)` pairs for every SSH URL and push URL in `remotes`.
 #[must_use]
@@ -41,55 +41,50 @@ pub struct RemoteInfo {
 ///
 /// # Errors
 /// [`Error::Command`] if `git config` fails.
-pub fn list(git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
-    let (code, out, err) = git.run_status(
-        root,
-        &[
-            "config",
-            "--null",
-            "--get-regexp",
-            r"^remote\..*\.(url|pushurl|gitgudhttpsurl)$",
-        ],
-        None,
-    )?;
-    if code == 1 {
-        return Ok(Vec::new());
-    }
-    if code != 0 {
-        return Err(crate::cli::command_error(&["config", "--get-regexp"], err));
-    }
+pub fn list(_git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
+    let gix_repo = gix::open(root).map_err(read_err)?;
+    let cfg = gix_repo.config_snapshot();
     let mut remotes: Vec<RemoteInfo> = Vec::new();
     let mut saved: Vec<(usize, String)> = Vec::new();
-    for entry in out.split('\0').filter(|e| !e.is_empty()) {
-        let Some((key, value)) = entry.split_once('\n') else {
-            continue;
-        };
-        let Some((name, field)) = key.strip_prefix("remote.").and_then(|k| k.rsplit_once('.'))
-        else {
-            continue;
-        };
-        let at = match remotes.iter().position(|r| r.name == name) {
-            Some(at) => at,
-            None => {
-                remotes.push(RemoteInfo {
-                    name: name.to_owned(),
-                    url: String::new(),
-                    push_url: None,
-                    transport: Transport::Other,
-                    swapped: None,
-                });
-                remotes.len() - 1
+    if let Some(sections) = cfg.sections_by_name("remote") {
+        for section in sections {
+            let Some(name) = section.header().subsection_name().map(|n| n.to_string()) else {
+                continue;
+            };
+            let at = match remotes.iter().position(|r| r.name == name) {
+                Some(at) => at,
+                None => {
+                    remotes.push(RemoteInfo {
+                        name,
+                        url: String::new(),
+                        push_url: None,
+                        transport: Transport::Other,
+                        swapped: None,
+                    });
+                    remotes.len() - 1
+                }
+            };
+            let remote = &mut remotes[at];
+            for value_name in section.value_names() {
+                let key: &str = value_name.as_ref();
+                let Some(val) = section.value(key) else {
+                    continue;
+                };
+                let value = String::from_utf8_lossy(val.as_ref()).into_owned();
+                if key.eq_ignore_ascii_case("url") {
+                    remote.url = value;
+                    remote.transport = transport(&remote.url);
+                    remote.swapped = swap_protocol(&remote.url);
+                } else if key.eq_ignore_ascii_case(SAVED_HTTPS) {
+                    if let Some(prev) = saved.iter_mut().find(|(idx, _)| *idx == at) {
+                        prev.1 = value;
+                    } else {
+                        saved.push((at, value));
+                    }
+                } else if key.eq_ignore_ascii_case("pushurl") {
+                    remote.push_url = Some(value);
+                }
             }
-        };
-        let remote = &mut remotes[at];
-        if field.eq_ignore_ascii_case("url") {
-            remote.url = value.to_owned();
-            remote.transport = transport(value);
-            remote.swapped = swap_protocol(value);
-        } else if field.eq_ignore_ascii_case(SAVED_HTTPS) {
-            saved.push((at, value.to_owned()));
-        } else {
-            remote.push_url = Some(value.to_owned());
         }
     }
     for (at, https) in saved {
@@ -128,11 +123,17 @@ pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> 
         git.run(root, &["config", "--", &key, url], None).map(drop)
     } else {
         let key = format!("remote.{name}.url");
-        let (_, old, _) = git.run_status(root, &["config", "--get", "--", &key], None)?;
-        let old = old.trim();
-        if transport(old) == Transport::Https && transport(url) == Transport::Ssh {
+        let old = gix::open(root)
+            .ok()
+            .and_then(|r| {
+                r.config_snapshot()
+                    .string(&key)
+                    .map(|s| s.to_string().trim().to_owned())
+            })
+            .unwrap_or_default();
+        if transport(&old) == Transport::Https && transport(url) == Transport::Ssh {
             let saved_key = format!("remote.{name}.{SAVED_HTTPS}");
-            git.run(root, &["config", "--", &saved_key, old], None)?;
+            git.run(root, &["config", "--", &saved_key, &old], None)?;
         }
         git.run(root, &["remote", "set-url", "--", name, url], None)
             .map(drop)

@@ -58,20 +58,62 @@ impl Repo {
     /// # Errors
     /// As [`Repo::file_bytes`].
     pub fn unity_asset_info(&self, path: &str, version: &Version) -> Result<UnityAssetInfo, Error> {
-        // A binary asset (TerrainData, hundreds of MB) is told by its head alone.
+        // A binary asset (TerrainData, hundreds of MB) is told by its head alone; a huge text
+        // scene/prefab streams in chunks so it never loads the whole file into memory.
         if let Some(file) = self.local_file(path, version)? {
             use std::io::Read;
             let size = std::fs::metadata(&file).map_err(read_err)?.len();
+            let mut reader = std::fs::File::open(&file).map_err(read_err)?;
             let mut head = Vec::with_capacity(HEAD);
-            std::fs::File::open(&file)
-                .and_then(|f| f.take(HEAD as u64).read_to_end(&mut head))
-                .map_err(read_err)?;
+            while head.len() < HEAD {
+                let mut tmp = [0u8; 8192];
+                let want = tmp.len().min(HEAD - head.len());
+                match reader.read(&mut tmp[..want]) {
+                    Ok(0) => break,
+                    Ok(n) => head.extend_from_slice(&tmp[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(read_err(e)),
+                }
+            }
             if head.contains(&0) {
                 return Ok(UnityAssetInfo {
+                    binary: true,
+                    class_id: None,
                     size,
-                    ..UnityAssetInfo::read(&head)
+                    objects: 0,
                 });
             }
+            let class_id = String::from_utf8_lossy(&head)
+                .lines()
+                .find_map(crate::unity_yaml::parse_doc_header)
+                .map(|(class, _, _)| class);
+            let marker = b"\n--- !u!1 &";
+            let overlap = marker.len() - 1;
+            let finder = memchr::memmem::Finder::new(marker);
+            let mut objects =
+                u32::from(head.starts_with(&marker[1..])) + finder.find_iter(&head).count() as u32;
+            let mut carry = head.len().min(overlap);
+            let mut buf = vec![0u8; overlap + HEAD];
+            buf[..carry].copy_from_slice(&head[head.len() - carry..]);
+            loop {
+                let n = match reader.read(&mut buf[carry..]) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(read_err(e)),
+                };
+                let total = carry + n;
+                objects += finder.find_iter(&buf[..total]).count() as u32;
+                let keep = total.min(overlap);
+                buf.copy_within(total - keep..total, 0);
+                carry = keep;
+            }
+            return Ok(UnityAssetInfo {
+                binary: false,
+                class_id,
+                size,
+                objects,
+            });
         }
         let bytes = self.file_bytes(None, path, version, 0)?;
         Ok(UnityAssetInfo::read(&bytes))
@@ -132,7 +174,7 @@ impl UnityAssetInfo {
             0
         } else {
             let marker = b"\n--- !u!1 &";
-            bytes.windows(marker.len()).filter(|w| *w == marker).count() as u32
+            memchr::memmem::find_iter(bytes, marker).count() as u32
                 + u32::from(bytes.starts_with(&marker[1..]))
         };
         Self {

@@ -20,7 +20,7 @@ pub async fn warm_textures(
     session.warm_textures(id, version, paths, max, bc)
 }
 
-session_cmd!(model_info(id: u32, path: String, version: Version, fetch: Option<bool>) -> ModelInfo => |s| {
+session_cmd!(model_info(id: u32, path: String, version: Version, fetch: Option<bool>) -> std::sync::Arc<ModelInfo> => |s| {
     s.model_info(id, &path, &version, fetch.unwrap_or(true))
 });
 session_cmd!(clip_curves(id: u32, path: String, before: Option<Version>, after: Version) -> ClipCurves => |s| {

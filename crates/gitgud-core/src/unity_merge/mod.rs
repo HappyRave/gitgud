@@ -6,12 +6,12 @@ mod objects;
 mod tests;
 pub(crate) mod tree;
 
-use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 pub use draft::draft_merge;
-use engine::{Decision, Engine, RawRow};
+use engine::{Engine, RawRow};
 pub use engine::{RowKind, Source};
 pub use inputs::{MergeOffer, MissingObject, conflict_merge, conflict_merged, offer};
 use objects::{Group, GroupKind, ref_in};
@@ -90,13 +90,23 @@ pub struct MergeCheck {
     pub issues: Vec<UnityIntegrityIssue>,
 }
 
-struct Parsed {
+pub(crate) struct Parsed {
     b: tree::File,
     o: tree::File,
     t: tree::File,
 }
 
-fn parse(path: &str, base: &str, ours: &str, theirs: &str) -> Result<Parsed, Error> {
+pub(crate) struct CachedMergeStages {
+    pub path: String,
+    pub stage_oids: [Option<gix::ObjectId>; 3],
+    pub lfs: bool,
+    pub parsed: Arc<Parsed>,
+    pub base: String,
+    pub ours: String,
+    pub theirs: String,
+}
+
+pub(crate) fn parse(path: &str, base: &str, ours: &str, theirs: &str) -> Result<Parsed, Error> {
     let one = |text: &str, which: &str| {
         tree::parse_exact(text)
             .map_err(|e| Error::Refused(format!("{path}: can't merge {which} by property: {e}")))
@@ -141,11 +151,11 @@ fn yaml_scalar(typed: &str) -> String {
     }
 }
 
-fn run(p: &Parsed, picks: &HashMap<String, Decision>) -> (tree::File, Vec<RawRow>, usize) {
+fn collect_rows(p: &Parsed) -> Vec<RawRow> {
     let groups = objects::groups(&p.b, &p.o, &p.t);
-    let mut engine = Engine::new(picks);
-    let merged = engine.merge(&p.b, &p.o, &p.t, groups);
-    (merged, engine.rows, engine.unresolved)
+    let mut engine = Engine::collect();
+    engine.merge(&p.b, &p.o, &p.t, groups);
+    engine.rows
 }
 
 /// Every change between the common version and each side of a conflicted Unity YAML file.
@@ -157,21 +167,38 @@ fn run(p: &Parsed, picks: &HashMap<String, Decision>) -> (tree::File, Vec<RawRow
 ///
 /// # Errors
 /// As [`analyze`].
-pub(crate) fn counts(
-    path: &str,
-    base: &str,
-    ours: &str,
-    theirs: &str,
-) -> Result<(usize, usize, usize, usize), Error> {
-    let parsed = parse(path, base, ours, theirs)?;
-    let (_, raw, _) = run(&parsed, &HashMap::new());
+pub(crate) fn counts_parsed(parsed: &Parsed) -> (usize, usize, usize, usize) {
+    let raw = collect_rows(parsed);
     let count = |s: Source| raw.iter().filter(|r| r.source == s).count();
-    Ok((
+    (
         count(Source::Yours),
         count(Source::Theirs),
         count(Source::Clash),
         raw.iter().filter(|r| r.kind == RowKind::Object).count(),
-    ))
+    )
+}
+
+pub(crate) fn analyze_parsed(
+    path: &str,
+    parsed: &Parsed,
+    base: &str,
+    ours: &str,
+    theirs: &str,
+    guids: &GuidIndex,
+) -> PropertyMerge {
+    let raw = collect_rows(parsed);
+    let names = Names::new(path, base, ours, theirs, guids);
+    let mut rows: Vec<MergeRow> = raw.iter().map(|r| names.row(r)).collect();
+    rows.sort_by_key(|r| r.source != Source::Clash);
+    let count = |s: Source| rows.iter().filter(|r| r.source == s).count();
+    PropertyMerge {
+        path: path.to_owned(),
+        yours: count(Source::Yours),
+        theirs: count(Source::Theirs),
+        clashes: count(Source::Clash),
+        objects: rows.iter().filter(|r| r.kind == RowKind::Object).count(),
+        rows,
+    }
 }
 
 pub fn analyze(
@@ -182,18 +209,25 @@ pub fn analyze(
     guids: &GuidIndex,
 ) -> Result<PropertyMerge, Error> {
     let parsed = parse(path, base, ours, theirs)?;
-    let (_, raw, _) = run(&parsed, &HashMap::new());
-    let names = Names::new(path, base, ours, theirs, guids);
-    let mut rows: Vec<MergeRow> = raw.iter().map(|r| names.row(r)).collect();
-    rows.sort_by_key(|r| r.source != Source::Clash);
-    let count = |s: Source| rows.iter().filter(|r| r.source == s).count();
-    Ok(PropertyMerge {
-        path: path.to_owned(),
-        yours: count(Source::Yours),
-        theirs: count(Source::Theirs),
-        clashes: count(Source::Clash),
-        objects: rows.iter().filter(|r| r.kind == RowKind::Object).count(),
-        rows,
+    Ok(analyze_parsed(path, &parsed, base, ours, theirs, guids))
+}
+
+pub(crate) fn merge_parsed(
+    path: &str,
+    parsed: &Parsed,
+    picks: &[RowPick],
+    guids: &GuidIndex,
+) -> Result<MergedFile, Error> {
+    let groups = objects::groups(&parsed.b, &parsed.o, &parsed.t);
+    let mut engine = Engine::with_picks(path, picks);
+    let file = engine.merge(&parsed.b, &parsed.o, &parsed.t, groups);
+    let (_, unresolved) = engine.finish_picks(picks)?;
+    let text = tree::emit(&file);
+    let issues = check_file_integrity(path, &text, guids);
+    Ok(MergedFile {
+        text,
+        unresolved,
+        issues,
     })
 }
 
@@ -211,38 +245,7 @@ pub fn merge(
     guids: &GuidIndex,
 ) -> Result<MergedFile, Error> {
     let parsed = parse(path, base, ours, theirs)?;
-    let (_, rows, _) = run(&parsed, &HashMap::new());
-    let by_id: HashMap<&str, &RawRow> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
-    let mut decisions = HashMap::new();
-    for p in picks {
-        let Some(row) = by_id.get(p.id.as_str()) else {
-            return Err(Error::Refused(format!(
-                "{path} changed since the merge was read: reopen it"
-            )));
-        };
-        let d = match (p.choice, &p.value) {
-            (PickChoice::Yours, _) => Decision::Yours,
-            (PickChoice::Theirs, _) => Decision::Theirs,
-            (PickChoice::Custom, Some(v)) if row.editable && !v.contains('\n') => {
-                Decision::Custom(yaml_scalar(v))
-            }
-            (PickChoice::Custom, _) => {
-                return Err(Error::Refused(format!(
-                    "{}: this value can't be edited",
-                    row.label
-                )));
-            }
-        };
-        decisions.insert(p.id.clone(), d);
-    }
-    let (file, _, unresolved) = run(&parsed, &decisions);
-    let text = tree::emit(&file);
-    let issues = check_file_integrity(path, &text, guids);
-    Ok(MergedFile {
-        text,
-        unresolved,
-        issues,
-    })
+    merge_parsed(path, &parsed, picks, guids)
 }
 
 /// Turns the engine's ids and raw values into the names the table shows.
