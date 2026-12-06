@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import type { LibraryFolder, LibraryRepo } from "$lib/api";
   import { folderLabels, pathKey, scoreRepoMatch } from "$lib/library/filter";
   import Icon from "./Icon.svelte";
@@ -28,6 +29,9 @@
   let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLUListElement | null>(null);
+  let palEl = $state<HTMLElement | null>(null);
+  const modal = registerModal(() => true);
+  useFocusTrap(() => palEl, () => true);
 
   /** Labels per folder, built once per library rather than per repo on each keystroke. */
   const labelOf = $derived(folderLabels(folders));
@@ -64,6 +68,9 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
+      if (!modal.isTop) {
+        return;
+      }
       event.preventDefault();
       onclose();
     } else if (event.key === "ArrowDown") {
@@ -85,7 +92,7 @@
 </script>
 
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="pal" role="dialog" aria-modal="true" aria-label="Go to repository" tabindex="-1" onkeydown={onKeydown}>
+  <div class="pal" bind:this={palEl} role="dialog" aria-modal="true" aria-label="Go to repository" tabindex="-1" onkeydown={onKeydown}>
     <div class="search">
       <Icon name="search" />
       <input bind:this={input} type="text" bind:value={query} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />

@@ -183,4 +183,34 @@ describe("PlanEditor", () => {
     setup();
     expect(await screen.findByText("· Assets/Prefabs/ReplayCameras.prefab")).toBeInTheDocument();
   });
+
+  it("ignores in-flight plan_preview resolution after unmount", async () => {
+    let resolvePreview!: (value: { prediction: PlanPrediction; rows: number }) => void;
+    const calls = mockCommands({
+      plan_preview: () =>
+        new Promise((r) => {
+          resolvePreview = r;
+        }),
+      commit_detail: ({ commit: id }) => ({
+        id,
+        shortId: id.slice(0, 7),
+        subject: "",
+        body: "",
+        author: { name: "Max", email: "m", time: 0 },
+        committer: { name: "Max", email: "m", time: 0 },
+        parents: [],
+        files: [],
+      }),
+    });
+    const onpreview = vi.fn();
+    const view = render(PlanEditor, { repoId: 1, plan: PLAN, branches: ["master"], onpreview, onstart: vi.fn(), oncancel: vi.fn() });
+
+    await waitFor(() => expect(calls.some((c) => c.cmd === "plan_preview")).toBe(true));
+    view.unmount();
+
+    resolvePreview({ prediction: clean(PLAN.commits.map((c) => ({ id: c.id, action: c.action, message: null }))), rows: 9 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onpreview).not.toHaveBeenCalled();
+  });
 });

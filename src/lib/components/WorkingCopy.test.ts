@@ -165,6 +165,7 @@ describe("WorkingCopy keys", () => {
   it("stays off while suspended (a dialog is open)", async () => {
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
     const onstage = vi.fn();
+    const ondiscard = vi.fn();
     render(WorkingCopy, {
       repoId: 1,
       status: STATUS,
@@ -173,14 +174,17 @@ describe("WorkingCopy keys", () => {
       suspended: true,
       onstage,
       onunstage: vi.fn(),
-      ondiscard: vi.fn(),
+      ondiscard,
       onhunk: vi.fn(),
       oncommit: vi.fn(async () => {}),
     });
 
+    await fireEvent.click(within(screen.getByRole("list", { name: "Changes" })).getByRole("button", { name: "both.txt" }));
     await key({ key: "a" });
+    await key({ key: "Backspace", shiftKey: true });
 
     expect(onstage).not.toHaveBeenCalled();
+    expect(ondiscard).not.toHaveBeenCalled();
   });
 
   it("leaves keys alone when focus is somewhere else", async () => {

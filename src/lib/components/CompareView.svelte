@@ -16,6 +16,7 @@
     type TagInfo,
   } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
+  import { inTextField } from "$lib/keys";
   import { allFolders, buildTree, fileSides, imageAt, kinds, pointLabel, treeRows } from "$lib/compare/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { age, fullDate } from "$lib/time";
@@ -38,6 +39,7 @@
     root = null,
     onlaunchfail,
     busy = false,
+    suspended = false,
     ontake,
     onclose,
   }: {
@@ -52,6 +54,7 @@
     root?: string | null;
     onlaunchfail?: (message: string) => void;
     busy?: boolean;
+    suspended?: boolean;
     /** "Take B's version of this file" (R12 Q3). */
     ontake: (rev: string, path: string) => void;
     onclose: () => void;
@@ -83,10 +86,22 @@
 
   $effect(() => {
     const id = repoId;
+    let stale = false;
     Promise.all([readBranches(id), readTags(id), readStashes(id)]).then(
-      ([br, tg, st]) => (refs = { branches: br, tags: tg, stashes: st }),
-      (err) => console.error("compare pickers:", err),
+      ([br, tg, st]) => {
+        if (!stale && repoId === id) {
+          refs = { branches: br, tags: tg, stashes: st };
+        }
+      },
+      (err) => {
+        if (!stale) {
+          console.error("compare pickers:", err);
+        }
+      },
     );
+    return () => {
+      stale = true;
+    };
   });
 
   const repoProgress = getRepoProgress();
@@ -126,18 +141,28 @@
   $effect(() => {
     conflicts = null;
     const branch = currentBranch;
+    const id = repoId;
     if (!branch || a.kind !== "rev" || b.kind !== "rev" || a.rev !== branch || b.rev === branch) {
       return;
     }
+    const aRev = a.rev;
     const target = b.rev;
-    repoProgress.activity("Checking merge conflicts…", () => predictMerge(repoId, target)).then(
+    let stale = false;
+    repoProgress.activity("Checking merge conflicts…", () => predictMerge(id, target)).then(
       (files) => {
-        if (b.kind === "rev" && b.rev === target) {
+        if (!stale && repoId === id && a.kind === "rev" && a.rev === aRev && b.kind === "rev" && b.rev === target) {
           conflicts = files;
         }
       },
-      (err) => console.error("merge prediction:", err),
+      (err) => {
+        if (!stale) {
+          console.error("merge prediction:", err);
+        }
+      },
     );
+    return () => {
+      stale = true;
+    };
   });
 
   const tree = $derived(result ? buildTree(result.files) : null);
@@ -188,9 +213,15 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    const t = e.target as HTMLElement | null;
-    if (e.key === "Escape" && !(t instanceof HTMLInputElement)) {
+    if (suspended) {
+      return;
+    }
+    if (e.key === "Escape" && !inTextField(e.target)) {
       e.preventDefault();
+      if (fileMenu) {
+        fileMenu = null;
+        return;
+      }
       onclose();
     }
   }
@@ -336,7 +367,7 @@
                   </li>
                 {/each}
               {:else}
-                <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:rowsShown.spacer={b}></li>
+                <li class="spacer" aria-hidden="true" style:height="{block.length * 20}px" use:rowsShown.spacer={b}></li>
               {/if}
             {/each}
           {/if}
@@ -352,8 +383,8 @@
             <span class="fname" title={file}>{file.slice(file.lastIndexOf("/") + 1)}</span>
             <span class="r">
               <ViewSwitch path={file} />
-              {#if b.kind === "rev"}
-                {@const takeFrom = b.rev}
+              {#if points.b.kind === "rev"}
+                {@const takeFrom = points.b.rev}
                 <button
                   type="button"
                   class="sm"
@@ -468,19 +499,31 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(220px, 290px) minmax(260px, 1fr) minmax(320px, 1.3fr);
+    grid-template-columns: minmax(180px, 260px) minmax(200px, 1fr) minmax(240px, 1.3fr);
   }
   .body.loading {
     opacity: 0.6;
   }
   .col {
     min-height: 0;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
   .col + .col {
     border-left: 1px solid var(--line);
+  }
+  @media (max-width: 720px) {
+    .body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: minmax(140px, 1fr);
+      overflow-y: auto;
+    }
+    .col + .col {
+      border-left: none;
+      border-top: 1px solid var(--line);
+    }
   }
   .commits {
     overflow-y: auto;

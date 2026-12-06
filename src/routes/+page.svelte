@@ -102,7 +102,7 @@
 
   const openPathSet = $derived(new Set(openTabs.map((t) => pathKey(t.path))));
   const appModalOpen = $derived(
-    quickSwitchOpen || paletteOpen || shortcutsOpen || settingsOpen || !!scanResult || cloneOpen,
+    quickSwitchOpen || paletteOpen || shortcutsOpen || settingsOpen || !!scanResult || cloneOpen || !!updates.offer,
   );
   const activeCtx = $derived(
     activePath !== null ? (repoViews[pathKey(activePath)]?.getPaletteContext() ?? null) : null,
@@ -229,7 +229,7 @@
       const folderPath = folderId ? folderPathLabel(library.folders, folderId) : null;
       libraryAddRepos([{ path: picked, folderPath }])
         .then((snap) => (library = snap))
-        .catch(() => {});
+        .catch((err) => console.error("add opened repo to library:", err));
     }
   }
 
@@ -291,14 +291,16 @@
     }
   }
 
-  async function refreshSummaries(paths: string[]) {
+  async function refreshSummaries(paths: string[]): Promise<boolean> {
     if (paths.length === 0) {
-      return;
+      return true;
     }
     try {
       applySummaries(await runLibActivity("Refreshing visible statuses…", () => librarySummaries(paths)));
+      return true;
     } catch (err) {
       globalError = String(err);
+      return false;
     }
   }
 
@@ -354,7 +356,11 @@
       event.preventDefault();
       return;
     }
+    const blockingDialog = !!scanResult || cloneOpen || !!updates.offer;
     if (isCommandPaletteKey(event)) {
+      if (blockingDialog) {
+        return;
+      }
       event.preventDefault();
       quickSwitchOpen = false;
       shortcutsOpen = false;
@@ -363,6 +369,9 @@
       return;
     }
     if (isSettingsKey(event)) {
+      if (blockingDialog) {
+        return;
+      }
       event.preventDefault();
       quickSwitchOpen = false;
       paletteOpen = false;
@@ -371,6 +380,9 @@
       return;
     }
     if (isQuickSwitchKey(event)) {
+      if (blockingDialog) {
+        return;
+      }
       event.preventDefault();
       paletteOpen = false;
       shortcutsOpen = false;
@@ -403,7 +415,7 @@
 
   $effect(() => {
     if (activePath === null && booted) {
-      setWindowTitle("gitgud · Library").catch(() => {});
+      setWindowTitle("gitgud · Library").catch((err) => console.error("window title:", err));
     }
   });
 

@@ -49,11 +49,14 @@
   onMount(() => {
     clampPosition();
     menu?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    window.addEventListener("keydown", onKeydown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeydown, { capture: true });
   });
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       onclose();
       return;
     }
@@ -61,6 +64,7 @@
       return;
     }
     event.preventDefault();
+    event.stopPropagation();
     const buttons = [...(menu?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const next = (at + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
@@ -74,7 +78,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} onpointerdown={onPointerDown} onblur={onclose} />
+<svelte:window onpointerdown={onPointerDown} onblur={onclose} />
 
 <div class="menu" role="menu" bind:this={menu} style:left="{left}px" style:top="{top}px">
   {#each items as item (item.label)}

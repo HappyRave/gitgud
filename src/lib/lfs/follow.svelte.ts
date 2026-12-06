@@ -54,6 +54,7 @@ export class LfsFollow {
   offers = $state.raw<SceneShare[]>([]);
   #told = new Set<string>();
   #repo: number | null = null;
+  #seq = 0;
 
   /** Checks repo `id`; `download` runs an automatic download under the limit it's given. Returns the cancel. */
   check(
@@ -69,18 +70,30 @@ export class LfsFollow {
       this.offers = [];
     }
     let stale = false;
+    const mine = ++this.#seq;
     runCheck(id).then(
       (check) => {
-        if (stale) {
+        if (stale || mine !== this.#seq || this.#repo !== id) {
           return;
         }
         this.#take(check, root(), download);
       },
-      (err) => console.error("LFS follow check:", err),
+      (err) => {
+        if (!stale && mine === this.#seq) {
+          console.error("LFS follow check:", err);
+        }
+      },
     );
     return () => {
       stale = true;
+      if (mine === this.#seq) {
+        this.#seq += 1;
+      }
     };
+  }
+
+  destroy() {
+    this.#seq += 1;
   }
 
   /** A pull's own follow left `waiting` above the limit. */

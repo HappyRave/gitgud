@@ -15,6 +15,7 @@
     yoursLabel,
     theirsLabel,
     busy = false,
+    suspended = false,
     onsave,
     onunmergeable,
   }: {
@@ -26,6 +27,7 @@
     yoursLabel: string;
     theirsLabel: string;
     busy?: boolean;
+    suspended?: boolean;
     onsave: (content: string, how: string) => void;
     /** The file can't be merged as text (binary, deleted on one side): pick a side instead. */
     onunmergeable: (path: string) => void;
@@ -62,11 +64,21 @@
     return out;
   });
 
+  let loadedKey = "";
   $effect(() => {
     const file = path;
+    const fileKey = `${repoId}:${file}`;
     void revision;
     untrack(() => {
       error = null;
+      if (fileKey !== loadedKey) {
+        loadedKey = fileKey;
+        text = null;
+        picks.clear();
+        unfolded.clear();
+        editing = null;
+        current = 0;
+      }
     });
     let stale = false;
     repoProgress.activity("Loading conflict…", () => conflictText(repoId, file)).then(
@@ -161,6 +173,9 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (suspended) {
+      return;
+    }
     const action = conflictKey(event);
     if (!action || !text) {
       return;
@@ -220,16 +235,16 @@
       </span>
       <span class="sp"></span>
       {#if conflicts.length}
-        <button class:on={picks.get(conflicts[current])?.kind === "yours"} onclick={() => choose({ kind: "yours" })}
+        <button class:on={picks.get(conflicts[current])?.kind === "yours"} onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "yours" })}
           >Yours <span class="k">Alt+<Icon name="kLeft" /></span></button
         >
-        <button class:on={picks.get(conflicts[current])?.kind === "theirs"} onclick={() => choose({ kind: "theirs" })}
+        <button class:on={picks.get(conflicts[current])?.kind === "theirs"} onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "theirs" })}
           >Theirs <span class="k">Alt+<Icon name="kRight" /></span></button
         >
-        <button class:on={picks.get(conflicts[current])?.kind === "both"} onclick={() => choose({ kind: "both" })}
+        <button class:on={picks.get(conflicts[current])?.kind === "both"} onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "both" })}
           >Use both, yours first <span class="k">Alt+<Icon name="kDown" /></span></button
         >
-        <button onclick={() => startEdit()}>Edit <span class="k">E</span></button>
+        <button onmousedown={(e) => e.preventDefault()} onclick={() => startEdit()}>Edit <span class="k">E</span></button>
       {/if}
     </div>
 
@@ -257,7 +272,7 @@
           {@const pos = conflictPos.get(i) ?? -1}
           {@const pick = picks.get(i)}
           <div class="cell side yours" class:cur={pos === current} class:dim={pick && pick.kind === "theirs"} data-conflict={pos}>
-            <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onclick={() => choose({ kind: "yours" }, pos)}><Icon name="kRight" /></button>
+            <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "yours" }, pos)}><Icon name="kRight" /></button>
             {@render lines(chunk.yours, null)}
             {#if chunk.yours.length === 0}<div class="gone">deleted these lines</div>{/if}
           </div>
@@ -284,7 +299,7 @@
             {/if}
           </div>
           <div class="cell side theirs" class:cur={pos === current} class:dim={pick && pick.kind === "yours"}>
-            <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onclick={() => choose({ kind: "theirs" }, pos)}><Icon name="kLeft" /></button>
+            <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "theirs" }, pos)}><Icon name="kLeft" /></button>
             {@render lines(chunk.theirs, null)}
             {#if chunk.theirs.length === 0}<div class="gone">deleted these lines</div>{/if}
           </div>

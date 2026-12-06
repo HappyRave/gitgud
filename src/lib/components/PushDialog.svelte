@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { lfsLocksInPush, openExternalUrl, pushInfo, type LfsLock, type PushInfo } from "$lib/api";
   import Dialog from "./Dialog.svelte";
@@ -47,7 +47,7 @@
     const mine = ++loadSeq;
     error = null;
     pushInfo(repoId, targetRemote).then(
-      (res) => {
+      async (res) => {
         if (mine !== loadSeq) {
           return;
         }
@@ -74,6 +74,10 @@
                 pushLocks = [];
               }
             });
+        }
+        await tick();
+        if (mine !== loadSeq) {
+          return;
         }
         if (forceWithLease) {
           cancelButton?.focus();
@@ -200,7 +204,7 @@
 
   {#snippet footer()}
     {#if info?.prUrl}
-      <button type="button" onclick={() => info?.prUrl && openExternalUrl(info.prUrl)}>Open Pull Request <Icon name="external" /></button>
+      <button type="button" onclick={() => info?.prUrl && openExternalUrl(info.prUrl).catch((err) => (error = String(err)))}>Open Pull Request <Icon name="external" /></button>
     {:else}
       <span class="ab">Can't be undone remotely</span>
     {/if}

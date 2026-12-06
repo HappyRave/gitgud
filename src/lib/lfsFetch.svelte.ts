@@ -7,24 +7,31 @@ export type FetchSide = "before" | "after";
 export class SideFetches {
   running = $state<Record<FetchSide, boolean>>({ before: false, after: false });
   error = $state<Record<FetchSide, string | null>>({ before: null, after: null });
+  #gen = 0;
 
   async run(side: FetchSide, fetch: () => Promise<void>): Promise<void> {
     if (this.running[side]) {
       return;
     }
+    const gen = this.#gen;
     this.running[side] = true;
     this.error[side] = null;
     try {
       await fetch();
     } catch (err) {
-      this.error[side] = err instanceof Error ? err.message : String(err);
+      if (gen === this.#gen) {
+        this.error[side] = err instanceof Error ? err.message : String(err);
+      }
     } finally {
-      this.running[side] = false;
+      if (gen === this.#gen) {
+        this.running[side] = false;
+      }
     }
   }
 
   /** Another file or version: nothing under way is shown any more. */
   reset() {
+    this.#gen += 1;
     this.running = { before: false, after: false };
     this.error = { before: null, after: null };
   }

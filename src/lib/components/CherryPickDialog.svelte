@@ -45,7 +45,7 @@
   });
 </script>
 
-<Dialog title="{verb} {shortId} onto {branch}" width={460} hint="Undoable with Ctrl+Z" {oncancel}>
+<Dialog title="{verb} {shortId} onto {branch}" width={460} hint="Undoable with Ctrl+Z" {oncancel} onsubmit={() => !error && !busy && onconfirm()}>
   <p class="ab"><code>{shortId}</code> {subject}</p>
   {#if error}
     <p role="alert" class="flag bad">{error}</p>
@@ -60,7 +60,7 @@
     <PathList paths={conflicts} />
   {/if}
   {#snippet actions()}
-    <button class="pri" bind:this={goButton} disabled={!!error || busy} onclick={onconfirm}>
+    <button type="submit" class="pri" bind:this={goButton} disabled={!!error || busy}>
       {verb} <span class="k"><Icon name="kEnter" /></span>
     </button>
   {/snippet}

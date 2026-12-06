@@ -40,6 +40,7 @@
   /** R10-B: pointers first, then what the build's scenes use. Repos without Unity scenes still get every file. */
   let lfsPartial = $state(running?.lfsPartial ?? true);
   let urlInput = $state<HTMLInputElement | null>(null);
+  let cancelError = $state<string | null>(null);
   const cloning = $derived(cloneTask.running !== null);
 
   function inferRepoName(raw: string): string {
@@ -93,14 +94,15 @@
     if (!valid || cloning) {
       return;
     }
+    cancelError = null;
     onstart({ url: url.trim(), dest: dest.trim(), folderPath: folderPath.trim() || null, longPaths, lfsPartial });
   }
 </script>
 
 <Dialog title="Clone a repository" width={500} {oncancel}>
   <form onsubmit={submit}>
-    {#if error}
-      <p role="alert" class="flag bad">{error}</p>
+    {#if error || cancelError}
+      <p role="alert" class="flag bad">{error ?? cancelError}</p>
     {/if}
 
     <label class="field">
@@ -181,7 +183,7 @@
       {#if cloning}
         <span class="ab">Closing this keeps it cloning</span>
         <span class="sp"></span>
-        <button type="button" onclick={() => cloneTask.cancel()}>Cancel clone</button>
+        <button type="button" onclick={() => cloneTask.cancel().catch((err) => (cancelError = String(err)))}>Cancel clone</button>
         <button type="button" class="pri" onclick={oncancel}>Hide <span class="k">Esc</span></button>
       {:else}
         <span class="ab">Runs git clone --progress (with LFS)</span>

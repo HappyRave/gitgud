@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import { SHORTCUT_GROUPS } from "$lib/keymap";
   import Icon from "./Icon.svelte";
   import GlyphText from "./GlyphText.svelte";
@@ -8,6 +9,9 @@
 
   let query = $state("");
   let searchInput = $state<HTMLInputElement | null>(null);
+  let sheetEl = $state<HTMLElement | null>(null);
+  const modal = registerModal(() => true);
+  useFocusTrap(() => sheetEl, () => true);
 
   const filteredGroups = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -31,6 +35,9 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
+      if (!modal.isTop) {
+        return;
+      }
       event.preventDefault();
       if (query) {
         query = "";
@@ -44,6 +51,7 @@
 
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div
+    bind:this={sheetEl}
     class="sheet"
     role="dialog"
     aria-modal="true"

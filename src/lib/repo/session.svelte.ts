@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { clearDraft } from "$lib/commitMessages";
 import {
   closeRepo,
   openRepo,
@@ -385,6 +386,7 @@ export class RepoSession {
     this.activeActivity = null;
     this.rebuilding = null;
     if (this.opened) {
+      clearDraft(this.opened.id);
       closeRepo(this.opened.id).catch((err) => console.error("close repo:", err));
     }
   }

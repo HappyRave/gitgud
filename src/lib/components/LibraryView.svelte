@@ -30,7 +30,8 @@
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
-  import { FOLD_MS, foldX, Hold, reducedMotion } from "$lib/motion";
+  import { ReactiveHold } from "$lib/hold.svelte";
+  import { FOLD_MS, foldX, reducedMotion } from "$lib/motion";
   import { fade } from "svelte/transition";
   import { windowSize } from "$lib/windowSize.svelte";
   import { filterAndGroupRepos, pathKey, type LibrarySelection } from "$lib/library/filter";
@@ -76,7 +77,7 @@
     onlocate: (id: string) => void;
     onfetchvisible: (paths: string[]) => void;
     onlibrarychange: (snap: LibrarySnapshot) => void;
-    onrefreshsummaries: (paths: string[]) => void;
+    onrefreshsummaries: (paths: string[]) => Promise<boolean> | boolean | void;
     onerror: (msg: string) => void;
   } = $props();
 
@@ -91,6 +92,7 @@
   let cancellingClone = $state(false);
   let cancellingMany = $state(false);
   const refreshedOnce = new Set<string>();
+  const refreshingSet = new Set<string>();
 
   $effect(() => {
     if (!cloneTask.running) {
@@ -137,18 +139,42 @@
   });
 
   $effect(() => {
+    const valid = new Set(library.repos.map((r) => pathKey(r.path)));
+    for (const p of refreshedOnce) {
+      if (!valid.has(p)) {
+        refreshedOnce.delete(p);
+      }
+    }
+  });
+
+  $effect(() => {
     if (!active) {
       return;
     }
     const stale = grouped.flat
-      .filter((r) => !r.cached && !refreshedOnce.has(pathKey(r.path)))
+      .filter((r) => {
+        const k = pathKey(r.path);
+        return !r.cached && !refreshedOnce.has(k) && !refreshingSet.has(k);
+      })
       .slice(0, 30)
       .map((r) => r.path);
     if (stale.length > 0) {
       for (const p of stale) {
-        refreshedOnce.add(pathKey(p));
+        refreshingSet.add(pathKey(p));
       }
-      onrefreshsummaries(stale);
+      Promise.resolve(onrefreshsummaries(stale))
+        .then((ok) => {
+          if (ok !== false) {
+            for (const p of stale) {
+              refreshedOnce.add(pathKey(p));
+            }
+          }
+        })
+        .finally(() => {
+          for (const p of stale) {
+            refreshingSet.delete(pathKey(p));
+          }
+        });
     }
   });
 
@@ -215,7 +241,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (!active || suspended || draft) {
+    if (!active || suspended || draft || menu || more) {
       return;
     }
     if (event.key === "Escape" && sideOpen) {
@@ -271,12 +297,17 @@
 
   // R14: a narrow window opens folders and filters as a drawer and folds the header's words; columns
   // give way as the list narrows. R15: with hysteresis, all of it eased.
-  const holds = { narrow: new Hold(640), cols1: new Hold(760), cols2: new Hold(620), cols3: new Hold(460) };
-  const narrow = $derived(holds.narrow.at(windowSize.width));
   let mainW = $state(1000);
-  const fold1 = $derived(holds.cols1.at(mainW));
-  const fold2 = $derived(holds.cols2.at(mainW));
-  const fold3 = $derived(holds.cols3.at(mainW));
+  const holds = {
+    narrow: new ReactiveHold(640, () => windowSize.width),
+    cols1: new ReactiveHold(760, () => mainW),
+    cols2: new ReactiveHold(620, () => mainW),
+    cols3: new ReactiveHold(460, () => mainW),
+  };
+  const narrow = $derived(holds.narrow.value);
+  const fold1 = $derived(holds.cols1.value);
+  const fold2 = $derived(holds.cols2.value);
+  const fold3 = $derived(holds.cols3.value);
   const cols = $derived(fold3 ? 3 : fold2 ? 2 : fold1 ? 1 : 0);
   $effect(() => {
     if (!narrow) {

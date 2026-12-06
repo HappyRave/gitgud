@@ -1,0 +1,97 @@
+import { untrack } from "svelte";
+
+const stack: symbol[] = $state([]);
+
+export function registerModal(isOpen: () => boolean): { readonly isTop: boolean } {
+  const token = Symbol("modal");
+
+  $effect(() => {
+    if (!isOpen()) {
+      return;
+    }
+    untrack(() => {
+      if (!stack.includes(token)) {
+        stack.push(token);
+      }
+    });
+    return () => {
+      const idx = stack.indexOf(token);
+      if (idx >= 0) {
+        stack.splice(idx, 1);
+      }
+    };
+  });
+
+  return {
+    get isTop() {
+      return stack.at(-1) === token;
+    },
+  };
+}
+
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not(:disabled)",
+  "input:not(:disabled)",
+  "select:not(:disabled)",
+  "textarea:not(:disabled)",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function visibleFocusables(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter((el) => {
+    if (el.closest("[hidden], .shut, .off, [inert]")) {
+      return false;
+    }
+    const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    return !style || (style.display !== "none" && style.visibility !== "hidden");
+  });
+}
+
+export function useFocusTrap(getEl: () => HTMLElement | null, isOpen: () => boolean) {
+  $effect(() => {
+    if (!isOpen()) {
+      return;
+    }
+    const el = getEl();
+    if (!el) {
+      return;
+    }
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    function onKeydown(event: KeyboardEvent) {
+      if (event.key !== "Tab" || !el) {
+        return;
+      }
+      const items = visibleFocusables(el);
+      if (items.length === 0) {
+        event.preventDefault();
+        el.focus();
+        return;
+      }
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const idx = active ? items.indexOf(active) : -1;
+      event.preventDefault();
+      if (event.shiftKey) {
+        const next = idx <= 0 ? items[items.length - 1] : items[idx - 1];
+        next.focus();
+      } else {
+        const next = idx === -1 || idx >= items.length - 1 ? items[0] : items[idx + 1];
+        next.focus();
+      }
+    }
+
+    el.addEventListener("keydown", onKeydown);
+    return () => {
+      el.removeEventListener("keydown", onKeydown);
+      if (
+        previouslyFocused &&
+        previouslyFocused.isConnected &&
+        previouslyFocused !== document.body &&
+        (document.activeElement === document.body || el.contains(document.activeElement))
+      ) {
+        previouslyFocused.focus();
+      }
+    };
+  });
+}

@@ -100,9 +100,9 @@
 </script>
 
 {#if ask?.kind === "merge"}
-  <MergeDialog {repoId} branch={ask.rev} label={ask.label} into={branchName} {dirty} onmerge={then("merge", on.merge)} oncancel={close} />
+  <MergeDialog {repoId} branch={ask.rev} label={ask.label} into={branchName} {dirty} {busy} onmerge={then("merge", on.merge)} oncancel={close} />
 {:else if ask?.kind === "rebase"}
-  <RebaseDialog {repoId} onto={ask.onto} branch={branchName} {dirty} onrebase={then("rebase", on.rebase)} oncancel={close} />
+  <RebaseDialog {repoId} onto={ask.onto} branch={branchName} {dirty} {busy} onrebase={then("rebase", on.rebase)} oncancel={close} />
 {:else if ask?.kind === "pull"}
   <PullStrategyDialog ahead={ask.ahead} behind={ask.behind} upstream={ask.upstream} {busy} onpull={then("pull", on.pull)} oncancel={close} />
 {:else if ask?.kind === "push"}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     unityPostMergeCheck,
@@ -30,6 +31,7 @@
     how,
     message = $bindable(),
     busy = false,
+    suspended = false,
     unityInfo = null,
     locks = [],
     onresolvewith,
@@ -52,6 +54,7 @@
     how: ReadonlyMap<string, string>;
     message: string;
     busy?: boolean;
+    suspended?: boolean;
     unityInfo?: UnityInfo | null;
     locks?: LfsLock[];
     /** Resolve to whether the write worked. */
@@ -87,6 +90,21 @@
   const unparseableUnity = new SvelteSet<string>();
   /** LFS Unity YAML files the user chose to merge by property (R9). */
   const propertyMode = new SvelteSet<string>();
+  let lastMergeKey = "";
+
+  $effect(() => {
+    const key = `${repoId}:${merge.theirs ?? ""}:${merge.conflicts.map((c) => c.path).join("\0")}`;
+    untrack(() => {
+      if (key !== lastMergeKey) {
+        lastMergeKey = key;
+        sidePickOnly.clear();
+        rawYamlMode.clear();
+        unparseableUnity.clear();
+        propertyMode.clear();
+        chosen = null;
+      }
+    });
+  });
 
   let postIssues = $state<UnityIntegrityIssue[] | null>(null);
   let postCheckedCount = $state(0);
@@ -279,7 +297,7 @@
           {:else}
             <strong><Icon name="warning" /> Post-merge check found {postIssues.length} Unity YAML {postIssues.length === 1 ? "issue" : "issues"}</strong>
             <ul>
-              {#each postIssues as issue (`${issue.path}-${issue.kind}-${issue.fileId ?? issue.detail}`)}
+              {#each postIssues as issue, i (`${issue.path}-${issue.kind}-${issue.fileId ?? ""}-${issue.detail}-${i}`)}
                 <li><code>{issue.path}</code>: {issue.detail}</li>
               {/each}
             </ul>
@@ -308,6 +326,7 @@
               yoursLabel={branch}
               {theirsLabel}
               {busy}
+              {suspended}
               onresolve={(picks) => withUnityPicks(selected.path, picks)}
               onback={() => propertyMode.delete(selected.path)}
               onfallbacktext={() => propertyMode.delete(selected.path)}
@@ -320,6 +339,7 @@
               yoursLabel={branch}
               {theirsLabel}
               {busy}
+              {suspended}
               lock={locks.find((l) => l.path === selected.path) ?? null}
               onpick={(side) => withSide(selected.path, side)}
               onmergebyproperty={onresolveunity && isUnityYaml(selected.path)
@@ -334,6 +354,7 @@
               yoursLabel={branch}
               {theirsLabel}
               {busy}
+              {suspended}
               onresolve={(picks) => withUnityPicks(selected.path, picks)}
               onrawyaml={() => rawYamlMode.add(selected.path)}
               onfallbacktext={() => unparseableUnity.add(selected.path)}
@@ -353,6 +374,7 @@
               yoursLabel={branch}
               {theirsLabel}
               {busy}
+              {suspended}
               onsave={(content, label) => withText(selected.path, content, label)}
               onunmergeable={(file) => sidePickOnly.add(file)}
             />
@@ -367,9 +389,18 @@
   .cv {
     --cv-list-w: 17rem;
     display: grid;
-    grid-template-columns: var(--cv-list-w) 5px minmax(0, 1fr);
+    grid-template-columns: min(var(--cv-list-w), 45vw) 5px minmax(0, 1fr);
     min-height: 0;
     height: 100%;
+  }
+  @media (max-width: 680px) {
+    .cv {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(140px, 34%) minmax(0, 1fr);
+    }
+    .cv > :global([role="separator"]) {
+      display: none;
+    }
   }
   .contents {
     display: flex;

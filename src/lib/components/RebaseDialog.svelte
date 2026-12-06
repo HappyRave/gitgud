@@ -11,6 +11,7 @@
     onto,
     branch,
     dirty = false,
+    busy = false,
     onrebase,
     oncancel,
   }: {
@@ -20,6 +21,7 @@
     /** The current branch, which gets rewritten. */
     branch: string;
     dirty?: boolean;
+    busy?: boolean;
     onrebase: () => void;
     oncancel: () => void;
   } = $props();
@@ -42,7 +44,7 @@
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 </script>
 
-<Dialog title="Rebase {branch} onto {onto}" width={480} hint="Rewrites {branch}; undoable with Ctrl+Z" {oncancel}>
+<Dialog title="Rebase {branch} onto {onto}" width={480} hint="Rewrites {branch}; undoable with Ctrl+Z" {oncancel} onsubmit={() => !error && !nothing && !busy && onrebase()}>
   {#snippet heading()}Rebase <b>{branch}</b> onto <b>{onto}</b>{/snippet}
   <div class="pred" aria-live="polite">
     {#if error}
@@ -70,7 +72,7 @@
     {/if}
   </div>
   {#snippet actions()}
-    <button class="pri" bind:this={goButton} disabled={!!error || nothing} onclick={onrebase}>Rebase <span class="k"><Icon name="kEnter" /></span></button>
+    <button type="submit" class="pri" bind:this={goButton} disabled={!!error || nothing || busy}>Rebase <span class="k"><Icon name="kEnter" /></span></button>
   {/snippet}
 </Dialog>
 

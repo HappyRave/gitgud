@@ -28,6 +28,7 @@
   } = $props();
 
   let caches = $state<CacheStats | null>(null);
+  let loadError = $state<string | null>(null);
   let models3d = $state<ModelCacheStats>(modelCache.stats());
   let commitGraph = $state<boolean | null>(null);
   let lfsStats = $state<LfsCacheStats | null>(null);
@@ -48,24 +49,38 @@
   onMount(() => {
     hasCommitGraph(repoId).then(
       (built) => (commitGraph = built),
-      () => (commitGraph = null),
+      (err) => {
+        console.error("hasCommitGraph:", err);
+        commitGraph = null;
+      },
     );
     lfsCacheStats(repoId)
       .then(
         (s) => (lfsStats = s),
-        () => (lfsStats = null),
+        (err) => {
+          console.error("lfsCacheStats:", err);
+          lfsStats = null;
+        },
       )
       .finally(() => (lfsRead = true));
     cacheStats(repoId).then(
-      (s) => (caches = s),
-      (err) => onerror(String(err)),
+      (s) => {
+        loadError = null;
+        caches = s;
+      },
+      (err) => {
+        loadError = String(err);
+        onerror(loadError);
+      },
     );
   });
 </script>
 
 <h3>Caches</h3>
 <p class="ab">What gitgud keeps to go faster. Clearing is safe: each rebuilds when next needed.</p>
-{#if caches && lfsRead}
+{#if loadError && !caches}
+  <p class="err" role="alert">{loadError}</p>
+{:else if caches && lfsRead}
   <dl class="diag caches">
     <dt>Unity references</dt>
     <dd>

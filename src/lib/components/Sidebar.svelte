@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     branches as loadBranches,
@@ -140,6 +141,11 @@
   const remoteBlocks = $derived(blocks(remoteRows, 200));
   const remotesShown = new DrawnBlocks();
   let sideEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void repoId;
+    void openRemotes.size;
+    untrack(() => remotesShown.reset());
+  });
   $effect(() => {
     if (sideEl) {
       return remotesShown.watch(sideEl);
@@ -317,7 +323,11 @@
           stashList = s;
         }
       },
-      () => {},
+      (err) => {
+        if (!stale) {
+          console.error("stashes:", err);
+        }
+      },
     );
     return () => {
       stale = true;
@@ -326,6 +336,19 @@
 
   const picked = new SvelteSet<string>();
   let pickAnchor: string | null = null;
+  $effect(() => {
+    const valid = new Set(proposals.map((p) => p.id));
+    untrack(() => {
+      for (const id of picked) {
+        if (!valid.has(id)) {
+          picked.delete(id);
+        }
+      }
+      if (pickAnchor && !valid.has(pickAnchor)) {
+        pickAnchor = null;
+      }
+    });
+  });
   const pickedIds = $derived(proposals.filter((p) => picked.has(p.id)).map((p) => p.id));
   /** Which reject button waits for its second click. */
   let armed = $state<"picked" | "all" | null>(null);
@@ -592,7 +615,7 @@
     <ul>
       {#each remoteBlocks as block, b (b)}
         {#if !remotesShown.drawn.has(b)}
-          <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:remotesShown.spacer={b}></li>
+          <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h-sm, 22px))" use:remotesShown.spacer={b}></li>
         {:else}
           {#each block as row (row.kind === "remote" ? `remote ${row.remote}` : row.name)}
             {#if row.kind === "remote"}

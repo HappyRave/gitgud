@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { tick, untrack } from "svelte";
   import { toolDiagnostics, unityRepoSetupStatus, type ToolDiagnostics, type UnityRepoSetupStatus } from "$lib/api";
+  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import GitSettings from "./GitSettings.svelte";
   import AgentsSection from "./settings/AgentsSection.svelte";
   import AppearanceSection from "./settings/AppearanceSection.svelte";
@@ -23,12 +24,22 @@
     activeRepoName = null,
     onclose,
   }: {
-    /** Closed, it stays mounted but hidden, so reopening reloads nothing. */
     open?: boolean;
     activeRepoId?: number | null;
     activeRepoName?: string | null;
     onclose: () => void;
   } = $props();
+
+  let modalEl = $state<HTMLDivElement>();
+  const modal = registerModal(() => open);
+  useFocusTrap(
+    () => modalEl ?? null,
+    () => open && modal.isTop,
+  );
+  let refreshNonce = $state(0);
+  let prevOpen = untrack(() => open);
+  let diagLoaded = false;
+  let loadSeq = 0;
 
   let activeSection = $state("sec-identity");
   let error = $state<string | null>(null);
@@ -67,17 +78,65 @@
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }
 
-  onMount(() => {
-    toolDiagnostics().then(
-      (d) => (diag = d),
-      (err) => (error = String(err)),
-    );
-    if (activeRepoId != null) {
-      unityRepoSetupStatus(activeRepoId).then(
-        (s) => (unitySetup = s),
-        () => (unitySetup = null),
+  function loadSettings(repoId: number | null) {
+    const seq = ++loadSeq;
+    if (!diagLoaded) {
+      diagLoaded = true;
+      toolDiagnostics().then(
+        (d) => {
+          if (seq === loadSeq) {
+            diag = d;
+          }
+        },
+        (err) => {
+          diagLoaded = false;
+          if (seq === loadSeq) {
+            error = String(err);
+          }
+        },
       );
     }
+    if (repoId != null) {
+      unitySetup = undefined;
+      unityRepoSetupStatus(repoId).then(
+        (s) => {
+          if (seq === loadSeq) {
+            unitySetup = s;
+          }
+        },
+        (err) => {
+          console.error("unity setup:", err);
+          if (seq === loadSeq) {
+            unitySetup = null;
+          }
+        },
+      );
+    } else {
+      unitySetup = null;
+    }
+  }
+
+  $effect(() => {
+    const isOpen = open;
+    const repoId = activeRepoId;
+    if (!isOpen) {
+      prevOpen = false;
+      return;
+    }
+    const reopened = !prevOpen;
+    prevOpen = true;
+    if (reopened) {
+      untrack(() => {
+        refreshNonce += 1;
+      });
+      error = null;
+    }
+    tick().then(() => {
+      if (open && modalEl && !modalEl.contains(document.activeElement)) {
+        modalEl.focus();
+      }
+    });
+    loadSettings(repoId);
   });
 </script>
 
@@ -87,12 +146,19 @@
 
 <div class="overlay" class:shut={!open} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div
+    bind:this={modalEl}
     class="modal"
     role="dialog"
     aria-modal="true"
     aria-label="Settings"
     tabindex="-1"
-    onkeydown={(e) => e.key === "Escape" && (e.preventDefault(), onclose())}
+    onkeydown={(e) => {
+      if (e.key === "Escape" && modal.isTop) {
+        e.preventDefault();
+        e.stopPropagation();
+        onclose();
+      }
+    }}
   >
     <div class="hdr">
       <h2>Settings</h2>
@@ -115,7 +181,8 @@
         {/if}
       </nav>
 
-      <div class="content">
+      {#key refreshNonce}
+        <div class="content">
         <p class="group-h">App</p>
         <section id="sec-identity" class="sec kit">
           <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
@@ -177,7 +244,8 @@
             <AgentsSection repoId={activeRepoId} onerror={report} />
           </section>
         {/if}
-      </div>
+        </div>
+      {/key}
     </div>
   </div>
 </div>

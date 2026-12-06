@@ -3,6 +3,7 @@
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
   import { fitTabs, type TabFit } from "$lib/tabFit";
+  import { ReactiveHold } from "$lib/hold.svelte";
   import { foldX, Hold } from "$lib/motion";
   import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -158,20 +159,18 @@
   // rolls. While the chip closes it keeps showing the last count.
   const FOLD_MS = 260;
   const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let count = { n: 1, prev: null as number | null, up: true };
+  let chipCount = $state({ n: 1, prev: null as number | null, up: true });
   let chipOpen = false;
-  // The count rolls from `prev` only while the chip stays open; it appears without a roll.
-  const chipCount = $derived.by(() => {
+  $effect.pre(() => {
     const n = overflowTabs.length;
     if (n === 0) {
       chipOpen = false;
     } else if (!chipOpen) {
       chipOpen = true;
-      count = { n, prev: null, up: true };
-    } else if (n !== count.n) {
-      count = { n, prev: count.n, up: n > count.n };
+      chipCount = { n, prev: null, up: true };
+    } else if (n !== chipCount.n) {
+      chipCount = { n, prev: chipCount.n, up: n > chipCount.n };
     }
-    return count;
   });
   let chip = $state<HTMLButtonElement | null>(null);
   let shownCount = 0;
@@ -193,23 +192,38 @@
 
   // R14: a narrow window keeps the logo, the tabs and the window buttons; Ctrl+P, Ctrl+K, ? and
   // Ctrl+, still reach what folds away. R15: with hysteresis, each piece closing up as it goes.
-  const holds = { narrow: new Hold(560), tiny: new Hold(420) };
-  const narrow = $derived(holds.narrow.at(windowSize.width));
-  const tiny = $derived(holds.tiny.at(windowSize.width));
+  const holds = {
+    narrow: new ReactiveHold(560, () => windowSize.width),
+    tiny: new ReactiveHold(420, () => windowSize.width),
+  };
+  const narrow = $derived(holds.narrow.value);
+  const tiny = $derived(holds.tiny.value);
   const hintsGone = $derived(narrow || !!fit.hidden);
   // Coming back, the hints open from 0 even when they come back as icons (which otherwise narrow at once).
   let hintsBack = $state(false);
   let hintsWereGone = false;
+  $effect(() => {
+    if (overflowTabs.length === 0) {
+      overflowOpen = false;
+    }
+  });
+
   // Before the DOM update, so the transition is on when `gone` comes off.
   $effect.pre(() => {
     const gone = hintsGone;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     untrack(() => {
       if (hintsWereGone && !gone && !reducedMotion) {
         hintsBack = true;
-        setTimeout(() => (hintsBack = false), FOLD_MS + 40);
+        timer = setTimeout(() => (hintsBack = false), FOLD_MS + 40);
       }
       hintsWereGone = gone;
     });
+    return () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    };
   });
 </script>
 
@@ -746,8 +760,10 @@
   .menu {
     position: absolute;
     top: calc(100% + 2px);
-    left: 0;
+    left: auto;
+    right: 0;
     min-width: 190px;
+    max-width: calc(100vw - 16px);
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 7px;

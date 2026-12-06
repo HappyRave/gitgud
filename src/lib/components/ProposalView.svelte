@@ -9,6 +9,7 @@
     repoId,
     proposal,
     busy = false,
+    suspended = false,
     onapprove,
     onrequestchanges,
     onreject,
@@ -17,6 +18,7 @@
     repoId: number;
     proposal: ProposalSummary;
     busy?: boolean;
+    suspended?: boolean;
     onapprove: (message: string, selectedPaths: string[]) => void;
     onrequestchanges: (comment: string) => void;
     onreject: () => void;
@@ -37,6 +39,7 @@
   let activeFile = $state<string | null>(null);
   let feedback = $state("");
   let feedbackInput = $state<HTMLInputElement | null>(null);
+  let sectionEl = $state<HTMLElement | null>(null);
 
   const chosenPaths = $derived(proposal.files.filter((f) => checked.has(f)));
   const canApprove = $derived(!busy && message.trim().length > 0 && chosenPaths.length > 0);
@@ -80,6 +83,13 @@
   }
 
   function onKey(event: KeyboardEvent) {
+    if (suspended) {
+      return;
+    }
+    const target = event.target;
+    if (target instanceof Node && target !== document.body && !sectionEl?.contains(target)) {
+      return;
+    }
     if (event.ctrlKey && !event.altKey && !event.metaKey) {
       if (event.key === "Enter" && !event.shiftKey) {
         if (canApprove) {
@@ -126,7 +136,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<section class="detail" aria-label="Proposal review">
+<section class="detail" bind:this={sectionEl} aria-label="Proposal review">
   <div class="ph">
     Proposal
     <span class="ct">· {proposal.agent} · {proposal.shortCommit}</span>

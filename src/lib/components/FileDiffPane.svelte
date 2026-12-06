@@ -74,12 +74,16 @@
       : null,
   );
 
+  const EMPTY_HUNKS: Hunk[] = [];
+  const nextHunks = $derived(!showVisual && !(structural && unityDiff) && diff ? diff.hunks : EMPTY_HUNKS);
+  const nextSplit = $derived(prefs.diffLayout === "auto" ? width >= 1400 : prefs.split);
+
   $effect(() => {
-    hunks = !showVisual && !(structural && unityDiff) && diff ? diff.hunks : [];
+    hunks = nextHunks;
   });
 
   $effect(() => {
-    split = prefs.diffLayout === "auto" ? width >= 1400 : prefs.split;
+    split = nextSplit;
   });
 
   onMount(() => {

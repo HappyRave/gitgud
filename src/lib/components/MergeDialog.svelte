@@ -12,6 +12,7 @@
     label = branch,
     into,
     dirty = false,
+    busy = false,
     onmerge,
     oncancel,
   }: {
@@ -24,6 +25,7 @@
     into: string;
     /** Uncommitted changes in the working copy. */
     dirty?: boolean;
+    busy?: boolean;
     onmerge: () => void;
     oncancel: () => void;
   } = $props();
@@ -42,7 +44,7 @@
   });
 </script>
 
-<Dialog title="Merge {label} into {into}" hint="Undoable with Ctrl+Z" {oncancel}>
+<Dialog title="Merge {label} into {into}" hint="Undoable with Ctrl+Z" {oncancel} onsubmit={() => !error && !busy && onmerge()}>
   {#snippet heading()}Merge <b>{label}</b> into <b>{into}</b>{/snippet}
   <div class="pred" aria-live="polite">
     {#if error}
@@ -63,7 +65,7 @@
     {/if}
   </div>
   {#snippet actions()}
-    <button class="pri" bind:this={mergeButton} disabled={!!error} onclick={onmerge}>Merge <span class="k"><Icon name="kEnter" /></span></button>
+    <button type="submit" class="pri" bind:this={mergeButton} disabled={!!error || busy}>Merge <span class="k"><Icon name="kEnter" /></span></button>
   {/snippet}
 </Dialog>
 

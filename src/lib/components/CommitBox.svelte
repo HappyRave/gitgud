@@ -6,7 +6,8 @@
   import Icon from "./Icon.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
-  import { foldX, Hold } from "$lib/motion";
+  import { ReactiveHold } from "$lib/hold.svelte";
+  import { foldX } from "$lib/motion";
   import { windowSize } from "$lib/windowSize.svelte";
 
   let {
@@ -52,8 +53,8 @@
   // R14: a short window keeps the message on one line next to Commit until it is typed in. R15: the
   // message and the buttons glide between the two layouts, and the box's height eases.
   let typing = $state(false);
-  const shortHold = new Hold(440);
-  const compact = $derived(shortHold.at(windowSize.height) && !typing);
+  const shortHold = new ReactiveHold(440, () => windowSize.height);
+  const compact = $derived(shortHold.value && !typing);
   morphOnChange(
     new LayoutMorph({
       container: () => form,
@@ -175,10 +176,23 @@
   }
 </script>
 
+<svelte:window
+  onpointerdown={(e) => {
+    if (showOptions && form && e.target instanceof Node && !form.contains(e.target)) {
+      showOptions = false;
+    }
+  }}
+/>
+
 <form
   bind:this={form}
   class:compact
   aria-label="Commit"
+  onfocusout={(e) => {
+    if (!(e.relatedTarget instanceof Node && form?.contains(e.relatedTarget))) {
+      typing = false;
+    }
+  }}
   onsubmit={(e) => {
     e.preventDefault();
     submit();
@@ -206,7 +220,6 @@
     onkeydown={onKey}
     oninput={() => (historyAt = -1)}
     onfocus={() => (typing = true)}
-    onblur={() => (typing = false)}
     placeholder="Summary · what changed and why"
     aria-label="Commit message"
     rows="3"

@@ -50,8 +50,13 @@
   let error = $state<string | null>(null);
   const repoProgress = getRepoProgress();
 
+  let lastInit = "";
   $effect(() => {
-    mode = initialMode;
+    const key = `${path}:${initialMode}:${rev ?? ""}`;
+    if (key !== lastInit) {
+      lastInit = key;
+      mode = initialMode;
+    }
   });
 
   $effect(() => {
@@ -187,7 +192,7 @@
             </tbody>
           {:else}
             <tbody use:linesShown.spacer={b}>
-              <tr><td colspan="3" style:height="{block.length * 18}px"></td></tr>
+              <tr><td colspan="3" style:height="{block.length * 20}px"></td></tr>
             </tbody>
           {/if}
         {/each}

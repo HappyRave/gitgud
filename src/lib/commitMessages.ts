@@ -25,6 +25,10 @@ export function keepDraft(repoId: number | undefined, message: string) {
   }
 }
 
+export function clearDraft(repoId: number) {
+  drafts.delete(repoId);
+}
+
 function readSent(): Sent[] {
   const raw = localStorage.getItem(HISTORY_KEY);
   if (raw === null) {

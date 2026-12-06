@@ -3712,3 +3712,31 @@ describe("overlap radar (R11-B)", () => {
     }
   });
 });
+
+describe("UpdateDialog modal isolation", () => {
+  it("blocks Ctrl+K and repo shortcuts while an update offer is open", async () => {
+    const prevSkipped = prefs.skippedUpdate;
+    prefs.skippedUpdate = null;
+    try {
+      const calls = app({
+        launch_path: () => "C:/work/repo",
+        update_check: () => ({ version: "0.3.0", current: "0.1.3", notes: null, portable: false, page: "https://x/v0.3.0" }),
+      });
+      render(Page);
+
+      expect(await screen.findByRole("heading", { name: "gitgud 0.3.0 is out" })).toBeInTheDocument();
+      await screen.findByText("first commit");
+
+      await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      expect(screen.queryByPlaceholderText("Type a command or search branches…")).toBeNull();
+
+      await fireEvent.keyDown(window, { key: "a" });
+      expect(calls.some((c) => c.cmd === "stage_files")).toBe(false);
+
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("heading", { name: "gitgud 0.3.0 is out" })).toBeNull();
+    } finally {
+      prefs.skippedUpdate = prevSkipped;
+    }
+  });
+});

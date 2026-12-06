@@ -36,6 +36,7 @@
     commitActions,
     onclose,
     findQuery = null,
+    suspended = false,
   }: {
     /** The history's find query, for the commit view's file pick. */
     findQuery?: string | null;
@@ -45,6 +46,7 @@
     /** The proposal `detail` names, when it names one. */
     proposal: ProposalSummary | null;
     busy: boolean;
+    suspended?: boolean;
     /** Resolves whether the stash write succeeded. */
     onstash: (kind: "apply" | "pop" | "drop", index: number) => Promise<boolean>;
     onapprove: (id: string, message: string, paths: string[]) => void;
@@ -78,6 +80,7 @@
     {repoId}
     proposal={p}
     {busy}
+    {suspended}
     onapprove={(message, paths) => onapprove(p.id, message, paths)}
     onrequestchanges={(comment) => onrequestchanges(p.id, comment)}
     onreject={() => onreject(p.id)}

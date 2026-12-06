@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import {
     backgroundRefresh,
     prefetchUpstreamLfs,
@@ -156,7 +156,8 @@
   import { foldsDiff, settleLayout, type BodyLayout } from "$lib/windowFit";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
-  import { FOLD_MS, foldBack, foldEase, foldX, Hold, reducedMotion } from "$lib/motion";
+  import { ReactiveHold } from "$lib/hold.svelte";
+  import { FOLD_MS, foldBack, foldEase, foldX, reducedMotion } from "$lib/motion";
   import { fade, slide } from "svelte/transition";
   import { Conflicts } from "$lib/merge/conflicts.svelte";
   import type { FixId } from "$lib/errors";
@@ -197,10 +198,15 @@
   let dragStartInspector = 420;
   let dragStartHistory = 300;
 
-  let winW = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
-  let winH = $state(typeof window !== "undefined" ? window.innerHeight : 800);
-  let settled: BodyLayout | null = null;
-  const layout = $derived((settled = settleLayout(settled, winW, winH)));
+  const initW = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const initH = typeof window !== "undefined" ? window.innerHeight : 800;
+  let winW = $state(initW);
+  let winH = $state(initH);
+  let layout = $state<BodyLayout>(settleLayout(null, initW, initH));
+  $effect.pre(() => {
+    const prev = untrack(() => layout);
+    layout = settleLayout(prev, winW, winH);
+  });
   /** The sidebar drawer of a narrow window. */
   let sideOpen = $state(false);
   /** The pane a narrow, short window shows. */
@@ -224,13 +230,21 @@
 
   let centerW = $state(1000);
   let finding = $state(false);
-  const centerFolds = { ct: new Hold(440), order: new Hold(340) };
+  const centerFolds = {
+    ct: new ReactiveHold(440, () => centerW),
+    order: new ReactiveHold(340, () => centerW),
+  };
   // An open find bar wants the room: the header sheds earlier, then the find bar's arrows, then the title.
-  const findFolds = { ct: new Hold(560), order: new Hold(470), nav: new Hold(390), title: new Hold(320) };
-  const ctOff = $derived(finding ? findFolds.ct.at(centerW) : centerFolds.ct.at(centerW));
-  const orderOff = $derived(finding ? findFolds.order.at(centerW) : centerFolds.order.at(centerW));
-  const findCompact = $derived(finding && findFolds.nav.at(centerW));
-  const titleOff = $derived(finding && findFolds.title.at(centerW));
+  const findFolds = {
+    ct: new ReactiveHold(560, () => centerW),
+    order: new ReactiveHold(470, () => centerW),
+    nav: new ReactiveHold(390, () => centerW),
+    title: new ReactiveHold(320, () => centerW),
+  };
+  const ctOff = $derived(finding ? findFolds.ct.value : centerFolds.ct.value);
+  const orderOff = $derived(finding ? findFolds.order.value : centerFolds.order.value);
+  const findCompact = $derived(finding && findFolds.nav.value);
+  const titleOff = $derived(finding && findFolds.title.value);
   /** The History header's width, and its pieces' natural widths (measured inside their fold clips). */
   let phW = $state(0);
   const headW = $state({ title: 0, ct: 0, order: 0 });
@@ -244,8 +258,13 @@
     return Math.max(0, Math.min(FIND_MAX, phW - HEAD_PAD - left));
   });
   // A closing find bar keeps the width it had, so its content doesn't shift while it folds away.
-  let closingFindW = 0;
-  const findWShown = $derived(finding ? (closingFindW = findW) : closingFindW);
+  let closingFindW = $state(0);
+  $effect.pre(() => {
+    if (finding) {
+      closingFindW = findW;
+    }
+  });
+  const findWShown = $derived(finding ? findW : closingFindW);
   /** The control eases only while opening, closing or a header piece folds; in a live resize it follows the edge. */
   let findEasing = $state(false);
   /** Closing find plays the opening backwards: the control and the header pieces coming back run `foldBack`. */
@@ -418,6 +437,7 @@
   let opStats = $state.raw<OpLogStats | null>(null);
   let reflogEntries = $state.raw<ReflogEntry[]>([]);
   const dialogOpen = $derived(!!ask || !!rowMenu || !!checkoutMenu);
+  const tabSuspended = $derived(!active || suspended || dialogOpen);
 
   const branchName = $derived(
     !status ? "" : status.head.kind === "detached" ? status.head.id.slice(0, 7) : status.head.name,
@@ -432,13 +452,13 @@
    */
   const can = $derived({
     fetch: !!opened && !fetching,
-    pull: !!opened && !fetching && !busy && !conflicted && !!currentBranch?.upstream,
-    push: !!opened && !fetching && !busy && !conflicted && status?.head.kind === "branch",
-    stash: !!opened && !busy && !conflicted && !!status?.entries.length,
+    pull: !!opened && !fetching && !busy && !conflicted && !planning && !!currentBranch?.upstream,
+    push: !!opened && !fetching && !busy && !conflicted && !planning && status?.head.kind === "branch",
+    stash: !!opened && !busy && !conflicted && !planning && !!status?.entries.length,
     undo: !!opened && !planning && !pulling,
     redo: !!opened && !planning && !pulling,
-    newBranch: !!opened && !conflicted,
-    find: !!opened && !conflicted,
+    newBranch: !!opened && !conflicted && !planning,
+    find: !!opened && !conflicted && !comparing,
     sidebar: !!opened && layout !== "full",
   });
 
@@ -788,6 +808,9 @@
         }
       },
       (err) => {
+        if (selectedCommit !== commitId || !session.current(id)) {
+          return;
+        }
         console.error("find the open commit:", err);
         closeDetail();
       },
@@ -803,19 +826,28 @@
     return session.write(run, done, label);
   }
 
+  let guardSeq = 0;
   async function guardAssets(label: string, range: string, run: () => void) {
     if (!opened || !unityState?.isUnity || !unityState.editorOpen) {
       run();
       return;
     }
     const id = opened.id;
+    const mine = ++guardSeq;
     try {
-      if (await session.activity("Checking open Unity assets…", () => unityCheckOpenAssets(id, range))) {
+      const touches = await session.activity("Checking open Unity assets…", () => unityCheckOpenAssets(id, range));
+      if (mine !== guardSeq || !session.current(id)) {
+        return;
+      }
+      if (touches) {
         ask = { kind: "openAssets", label, run };
         return;
       }
-    } catch {
-      // Proceed if asset-touch check isn't applicable (e.g., unborn ref).
+    } catch (err) {
+      if (mine !== guardSeq || !session.current(id)) {
+        return;
+      }
+      console.error("check open Unity assets:", err);
     }
     run();
   }
@@ -837,17 +869,24 @@
     );
   }
 
+  let checkoutSeq = 0;
   /** A double-click on a commit (spec: local branch, else remote's local branch, else detached). */
   async function checkoutRow(row: Row, x: number, y: number) {
     if (!opened || busy || conflicted) {
       return;
     }
     const id = opened.id;
+    const mine = ++checkoutSeq;
     let options: CheckoutOption[];
     try {
       options = await session.activity("Loading checkout options…", () => checkoutOptions(id, row.id));
     } catch (err) {
-      session.error = String(err);
+      if (mine === checkoutSeq && session.current(id)) {
+        session.error = String(err);
+      }
+      return;
+    }
+    if (mine !== checkoutSeq || !session.current(id) || busy || conflicted) {
       return;
     }
     if (options.length === 1) {
@@ -959,6 +998,7 @@
         canRedo: can.redo,
         canNewBranch: can.newBranch,
         canFind: can.find,
+        canBranchOps: !busy && !conflicted,
         onfetch: () => command("fetch"),
         onpull: () => command("pull"),
         onpush: () => command("push"),
@@ -1033,8 +1073,12 @@
   function startPush(opts: PushOptions) {
     return session.network("push", async (id) => {
       const next = await push(id, opts.remote, opts.branch, opts.remoteBranch, opts.setUpstream, opts.forceWithLease);
+      const unlockFailed: string[] = [];
       for (const path of opts.unlockPaths) {
-        await lfsUnlock(id, path, false).catch((err) => console.error(`unlock ${path} after push:`, err));
+        await lfsUnlock(id, path, false).catch((err) => {
+          console.error(`unlock ${path} after push:`, err);
+          unlockFailed.push(path);
+        });
       }
       if (!session.current(id)) {
         return null;
@@ -1042,6 +1086,9 @@
       await session.present(next);
       if (opts.unlockPaths.length > 0 && locksSupported) {
         refreshLocks(id);
+      }
+      if (unlockFailed.length > 0) {
+        session.error = `Pushed, but failed to unlock LFS ${unlockFailed.length === 1 ? "file" : "files"}: ${unlockFailed.join(", ")}`;
       }
       const verb = opts.forceWithLease ? "Force-pushed" : "Pushed";
       return `${verb} ${opts.branch} to ${opts.remote}/${opts.remoteBranch}`;
@@ -1252,14 +1299,22 @@
 
   async function rejectProposals(proposalIds: string[]) {
     const n = proposalIds.length;
+    const id = opened?.id ?? null;
     const ok = await write(
       (id) => proposalReject(id, proposalIds),
       n === 1 ? "Proposal rejected" : `${n} proposals rejected`,
       n === 1 ? "Rejecting proposal…" : `Rejecting ${n} proposals…`,
     );
-    if (!ok && opened) {
+    if (!ok && id !== null && session.current(id)) {
       // The ones before a failure are rejected already.
-      proposalList = await proposalsList(opened.id);
+      try {
+        const list = await proposalsList(id);
+        if (session.current(id)) {
+          proposalList = list;
+        }
+      } catch (err) {
+        console.error("proposals refresh:", err);
+      }
     } else if (ok && detail?.kind === "proposal" && proposalIds.includes(detail.id)) {
       detail = null;
     }
@@ -1376,8 +1431,11 @@
     const pane = paneKey(event);
     if (pane) {
       event.preventDefault();
+      if (layout === "switch") {
+        shownPane = pane === "graph" ? "history" : "inspector";
+      }
       if (pane === "graph") {
-        graph?.focus();
+        tick().then(() => graph?.focus());
         return;
       }
       inspector = pane;
@@ -1433,7 +1491,13 @@
   }
 
   function cyclePanes(step: number) {
-    const panes = [...(rootEl?.querySelectorAll<HTMLElement>("[data-pane]") ?? [])];
+    const panes = [...(rootEl?.querySelectorAll<HTMLElement>("[data-pane]") ?? [])].filter((el) => {
+      if (el.closest("[hidden], .off, .shut")) {
+        return false;
+      }
+      const style = getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden";
+    });
     if (panes.length === 0) {
       return;
     }
@@ -1515,7 +1579,10 @@
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 
   onMount(() => session.load(path, onopenfail));
-  onDestroy(() => session.destroy());
+  onDestroy(() => {
+    follow.destroy();
+    session.destroy();
+  });
 </script>
 
 <svelte:window onkeydown={onKeydown} bind:innerWidth={winW} bind:innerHeight={winH} />
@@ -1724,6 +1791,7 @@
           how={conflicts.how}
           bind:message={() => conflicts.draft, (v) => (conflicts.messageEdit = v)}
           {busy}
+          suspended={tabSuspended}
           unityInfo={unityState}
           {locks}
           onresolvewith={conflicts.resolveText}
@@ -1746,6 +1814,7 @@
             root={opened.root}
             onlaunchfail={(message) => (session.error = message)}
             {busy}
+            suspended={tabSuspended}
             ontake={takeFromCompare}
             onclose={() => {
               comparing = null;
@@ -1850,6 +1919,7 @@
               findQuery={finding ? (findHits?.query ?? null) : null}
               proposal={currentProposal}
               {busy}
+              suspended={tabSuspended}
               onstash={stashWrite}
               onapprove={approveProposal}
               onrequestchanges={requestProposalChanges}
@@ -1885,7 +1955,7 @@
               {revision}
               branch={branchName}
               {busy}
-              suspended={suspended || dialogOpen}
+              suspended={tabSuspended}
               lastAction={session.lastAction}
               {metaIssues}
               {locks}

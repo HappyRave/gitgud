@@ -98,4 +98,27 @@ describe("ConflictView", () => {
     expect(within(summary).getByText("3 files resolved")).toBeInTheDocument();
     expect(within(summary).getByRole("textbox", { name: "Merge commit message" })).toHaveValue("Merge branch 'other'");
   });
+
+  it("renders duplicate post-merge integrity issues without duplicate key errors", async () => {
+    mockCommands({
+      unity_post_merge_check: () => [
+        { kind: "duplicateFileId", path: "Ship.prefab", fileId: "42", detail: "Duplicate fileID 42" },
+        { kind: "duplicateFileId", path: "Ship.prefab", fileId: "42", detail: "Duplicate fileID 42" },
+      ],
+    });
+    render(ConflictView, {
+      repoId: 1,
+      merge: { ...STATE, conflicts: STATE.conflicts.map((c) => ({ ...c, resolved: true })) },
+      revision: 0,
+      branch: "main",
+      how: new Map(),
+      message: "Merge branch 'other'",
+      onresolvewith: vi.fn(async () => true),
+      onresolveside: vi.fn(async () => true),
+      oncommit: vi.fn(),
+    });
+
+    const postCheck = await screen.findByRole("region", { name: "Post-merge Unity check" });
+    expect(within(postCheck).getAllByRole("listitem")).toHaveLength(2);
+  });
 });

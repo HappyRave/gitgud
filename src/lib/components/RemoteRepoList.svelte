@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { remoteRepos, type HostLogin, type HostRepos, type RepoHost } from "$lib/api";
   import { epoch, matching } from "$lib/remoteRepos";
   import { age } from "$lib/time";
@@ -20,13 +20,24 @@
 
   type HostState = { kind: "loading" } | { kind: "done"; list: HostRepos } | { kind: "failed"; message: string };
   let states = $state<Record<RepoHost, HostState>>({ github: { kind: "loading" }, bitbucket: { kind: "loading" } });
+  const gen: Record<RepoHost, number> = { github: 0, bitbucket: 0 };
+  let mounted = true;
+  onDestroy(() => {
+    mounted = false;
+  });
 
   async function load(host: RepoHost, login: HostLogin) {
+    const mine = ++gen[host];
     states[host] = { kind: "loading" };
     try {
-      states[host] = { kind: "done", list: await remoteRepos(host, login) };
+      const list = await remoteRepos(host, login);
+      if (mounted && mine === gen[host]) {
+        states[host] = { kind: "done", list };
+      }
     } catch (err) {
-      states[host] = { kind: "failed", message: String(err) };
+      if (mounted && mine === gen[host]) {
+        states[host] = { kind: "failed", message: String(err) };
+      }
     }
   }
 

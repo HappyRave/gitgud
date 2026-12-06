@@ -28,7 +28,7 @@
   });
 </script>
 
-<Dialog title="Branch diverged from {upstream}" width={480} hint="Undoable with Ctrl+Z" {oncancel}>
+<Dialog title="Branch diverged from {upstream}" width={480} hint="Undoable with Ctrl+Z" {oncancel} onsubmit={() => !busy && onpull(strategy, remember)}>
   <p class="desc">
     You have <b>{ahead}</b> local {ahead === 1 ? "commit" : "commits"} and <b>{upstream}</b> has
     <b>{behind}</b> {behind === 1 ? "commit" : "commits"}. Choose how to combine them:
@@ -52,7 +52,7 @@
     <span>Remember for this repository (<code>pull.rebase = {strategy === "rebase" ? "true" : "false"}</code>)</span>
   </label>
   {#snippet actions()}
-    <button class="pri" bind:this={goButton} disabled={busy} onclick={() => onpull(strategy, remember)}>
+    <button type="submit" class="pri" bind:this={goButton} disabled={busy}>
       Pull ({strategy}) <span class="k"><Icon name="kEnter" /></span>
     </button>
   {/snippet}

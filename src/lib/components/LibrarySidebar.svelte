@@ -84,19 +84,32 @@
     dragItem = null;
     dropTarget = null;
   }
+  function focusDraftInput(el: HTMLInputElement) {
+    queueMicrotask(() => {
+      el.focus();
+      if (draft?.kind === "rename") {
+        el.select();
+      }
+    });
+  }
 </script>
 
 {#snippet draftInput(label: string, indent: number)}
   {#if draft}
     <div class="inlineedit" style:padding-left={indent ? `${indent}px` : undefined}>
       <input
+        use:focusDraftInput
         type="text"
         aria-label={label}
         bind:value={draft.value}
         onkeydown={(e) => {
           if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
             oncommitdraft();
           } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
             draft = null;
           }
         }}

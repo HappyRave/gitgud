@@ -107,4 +107,25 @@ describe("ProposalView", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     expect(onreject).toHaveBeenCalledTimes(1);
   });
+
+  it("ignores Ctrl+Enter and Ctrl+Shift+X while suspended", async () => {
+    mockCommands({ proposal_file_diff: ({ path }) => diffOf(path) });
+    const onapprove = vi.fn();
+    const onreject = vi.fn();
+    render(ProposalView, {
+      repoId: 3,
+      proposal: PROPOSAL,
+      suspended: true,
+      onapprove,
+      onrequestchanges: vi.fn(),
+      onreject,
+      onclose: vi.fn(),
+    });
+
+    await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "X", ctrlKey: true, shiftKey: true });
+
+    expect(onapprove).not.toHaveBeenCalled();
+    expect(onreject).not.toHaveBeenCalled();
+  });
 });

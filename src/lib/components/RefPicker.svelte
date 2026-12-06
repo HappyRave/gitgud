@@ -22,6 +22,8 @@
 
   let open = $state(false);
   let query = $state("");
+  let activeIdx = $state(0);
+  let pickerEl = $state<HTMLSpanElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
 
   type Item = { group: string; label: string; point: ComparePoint; note?: string };
@@ -48,35 +50,58 @@
 
   /** A typed hash or ref the lists don't hold: offered as is, checked by the backend. */
   const typed = $derived(query.trim() && !items.some((i) => i.label === query.trim()) ? query.trim() : null);
+  const options = $derived<ComparePoint[]>(typed ? [rev(typed), ...items.map((i) => i.point)] : items.map((i) => i.point));
+  const clampedIdx = $derived(options.length > 0 ? Math.min(Math.max(0, activeIdx), options.length - 1) : -1);
 
   function pick(p: ComparePoint) {
     open = false;
     query = "";
+    activeIdx = 0;
     onpick(p);
   }
 
   function toggle() {
     open = !open;
     if (open) {
+      activeIdx = 0;
       queueMicrotask(() => input?.focus());
     }
   }
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
+      e.preventDefault();
       e.stopPropagation();
       open = false;
+    } else if (e.key === "ArrowDown") {
+      if (options.length > 0) {
+        e.preventDefault();
+        activeIdx = (clampedIdx + 1) % options.length;
+      }
+    } else if (e.key === "ArrowUp") {
+      if (options.length > 0) {
+        e.preventDefault();
+        activeIdx = (clampedIdx - 1 + options.length) % options.length;
+      }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const first = items[0]?.point ?? (typed ? rev(typed) : null);
-      if (first) {
-        pick(first);
+      const selected = clampedIdx >= 0 ? options[clampedIdx] : null;
+      if (selected) {
+        pick(selected);
       }
     }
   }
 </script>
 
-<span class="picker">
+<svelte:window
+  onpointerdown={(e) => {
+    if (open && pickerEl && e.target instanceof Node && !pickerEl.contains(e.target)) {
+      open = false;
+    }
+  }}
+/>
+
+<span class="picker" bind:this={pickerEl}>
   <button type="button" class="cur" aria-haspopup="listbox" aria-expanded={open} aria-label="{side}: {pointLabel(value)}" onclick={toggle}>
     <span class="ab {side.toLowerCase()}">{side}</span>
     <span class="lbl">{pointLabel(value)}</span>
@@ -87,20 +112,22 @@
       <input
         bind:this={input}
         bind:value={query}
+        oninput={() => (activeIdx = 0)}
         placeholder="Branch, tag, stash or commit hash"
         aria-label="Find a branch, tag, stash or commit for {side}"
         onkeydown={onKeydown}
       />
       <ul role="listbox" aria-label="{side} side">
         {#if typed}
-          <li><button type="button" role="option" aria-selected="false" onclick={() => pick(rev(typed))}>Use <b>{typed}</b></button></li>
+          <li><button type="button" role="option" class:act={clampedIdx === 0} aria-selected={clampedIdx === 0} onclick={() => pick(rev(typed))}>Use <b>{typed}</b></button></li>
         {/if}
         {#each items as item, i (item.group + item.label)}
+          {@const idx = i + (typed ? 1 : 0)}
           {#if i === 0 || items[i - 1].group !== item.group}
             <li class="grp">{item.group}</li>
           {/if}
           <li>
-            <button type="button" role="option" aria-selected="false" onclick={() => pick(item.point)}>
+            <button type="button" role="option" class:act={clampedIdx === idx} aria-selected={clampedIdx === idx} onclick={() => pick(item.point)}>
               <span class="nm">{item.label}</span>
               {#if item.note}<span class="note">{item.note}</span>{/if}
             </button>
@@ -192,7 +219,8 @@
     font: 12px var(--mono);
   }
   li button:hover,
-  li button:focus-visible {
+  li button:focus-visible,
+  li button.act {
     background: var(--hover);
   }
   .nm {

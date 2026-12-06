@@ -40,6 +40,7 @@ export class HistoryEdits {
   renaming = $state<{ index: number; id: string } | null>(null);
   #session: RepoSession;
   #hooks: EditHooks;
+  #openSeq = 0;
 
   constructor(session: RepoSession, hooks: EditHooks) {
     this.#session = session;
@@ -52,18 +53,25 @@ export class HistoryEdits {
       return;
     }
     const id = s.opened.id;
+    const mine = ++this.#openSeq;
     s.error = null;
     try {
       const plan = await s.activity("Building history plan…", () => historyPlan(id, from));
+      if (mine !== this.#openSeq || !s.current(id)) {
+        return;
+      }
       this.#hooks.closeDetail();
       this.done = null;
       this.planning = { plan, preset };
     } catch (err) {
-      s.error = String(err);
+      if (mine === this.#openSeq && s.current(id)) {
+        s.error = String(err);
+      }
     }
   }
 
   close() {
+    this.#openSeq += 1;
     this.planning = null;
     this.preview = null;
     this.#hooks.focusGraph();
@@ -136,11 +144,17 @@ export class HistoryEdits {
     }
     if (!subject.trim()) {
       s.error = "A commit needs a subject";
+      this.#hooks.focusGraph();
       return;
     }
+    const repoId = s.opened.id;
     try {
-      const detail = await commitDetail(s.opened.id, target.id);
+      const detail = await commitDetail(repoId, target.id);
+      if (!s.current(repoId)) {
+        return;
+      }
       if (detail.subject === subject) {
+        this.#hooks.focusGraph();
         return;
       }
       const message = detail.body ? `${subject}\n\n${detail.body}` : subject;
@@ -149,7 +163,9 @@ export class HistoryEdits {
         this.#quickDone(branch, 1, 1, `Reworded "${detail.subject}" → "${subject}"`);
       }
     } catch (err) {
-      s.error = String(err);
+      if (s.current(repoId)) {
+        s.error = String(err);
+      }
     }
     this.#hooks.focusGraph();
   }

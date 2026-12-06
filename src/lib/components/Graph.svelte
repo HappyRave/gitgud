@@ -11,7 +11,7 @@
   import { graphEditKey } from "$lib/keys";
   import { prefs } from "$lib/prefs.svelte";
   import { age, fullDate, tinyAge } from "$lib/time";
-  import { Hold } from "$lib/motion";
+  import { ReactiveHold } from "$lib/hold.svelte";
   import GlyphText from "./GlyphText.svelte";
 
   let {
@@ -239,6 +239,9 @@
   }
 
   function onClick(event: MouseEvent) {
+    if ((event.target as HTMLElement).closest("input")) {
+      return;
+    }
     const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-index]");
     if (!li) {
       return;
@@ -355,7 +358,7 @@
       }
       return;
     }
-    if (event.ctrlKey && event.key.toLowerCase() === "c" && selected !== null) {
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "c" && selected !== null) {
       const row = store.get(selected);
       if (row && !row.wip) {
         event.preventDefault();
@@ -363,12 +366,28 @@
       }
       return;
     }
-    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (step === 0 || rowCount === 0) {
+    if (rowCount === 0) {
+      return;
+    }
+    const page = Math.max(1, Math.floor(height / rowHeight) - 1);
+    let next: number | null = null;
+    if (event.key === "ArrowDown") {
+      next = Math.min(rowCount - 1, Math.max(0, (selected ?? -1) + 1));
+    } else if (event.key === "ArrowUp") {
+      next = Math.min(rowCount - 1, Math.max(0, (selected ?? 1) - 1));
+    } else if (event.key === "PageDown") {
+      next = Math.min(rowCount - 1, Math.max(0, (selected ?? 0) + page));
+    } else if (event.key === "PageUp") {
+      next = Math.min(rowCount - 1, Math.max(0, (selected ?? page) - page));
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = rowCount - 1;
+    }
+    if (next === null) {
       return;
     }
     event.preventDefault();
-    const next = Math.min(rowCount - 1, Math.max(0, (selected ?? -1) + step));
     select(next);
     const top = next * rowHeight;
     if (top < viewport.scrollTop) {
@@ -386,10 +405,14 @@
   // R14: columns give way as the history narrows: hash, then author and other refs than HEAD's, then
   // long dates. R15: with hysteresis, each column closing up as it goes.
   let paneWidth = $state(1000);
-  const colHolds = { id: new Hold(560), author: new Hold(440), tiny: new Hold(340) };
-  const noId = $derived(colHolds.id.at(paneWidth));
-  const noAuthor = $derived(colHolds.author.at(paneWidth));
-  const tiny = $derived(colHolds.tiny.at(paneWidth));
+  const colHolds = {
+    id: new ReactiveHold(560, () => paneWidth),
+    author: new ReactiveHold(440, () => paneWidth),
+    tiny: new ReactiveHold(340, () => paneWidth),
+  };
+  const noId = $derived(colHolds.id.value);
+  const noAuthor = $derived(colHolds.author.value);
+  const tiny = $derived(colHolds.tiny.value);
 </script>
 
 <div
@@ -418,7 +441,7 @@
       style:height="{rowCount * rowHeight}px"
       onclick={onClick}
       ondblclick={onDoubleClick}
-      onmousedown={(e) => e.detail > 1 && e.preventDefault()}
+      onmousedown={(e) => e.detail > 1 && !(e.target as HTMLElement).closest("input") && e.preventDefault()}
       onkeydown={onKey}
       oncontextmenu={onContextMenu}
     >
@@ -441,7 +464,7 @@
           style:padding-left="{graphWidth}px"
         >
           <span class="subject">
-            {#each row.labels as label (labelText(label))}
+            {#each row.labels as label (`${label.kind}:${labelText(label)}`)}
               <span
                 class="label {label.kind}"
                 class:current={label.kind === "branch" && label.current}

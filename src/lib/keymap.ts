@@ -15,7 +15,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: "Ctrl+K", label: "Command palette" },
       { keys: "Ctrl+P", label: "Quick-switch repository" },
-      { keys: "Ctrl+1 / 2 / 3", label: "Focus Working Copy / Graph / History" },
+      { keys: "Ctrl+1 / 2 / 3", label: "Focus Working Copy / Graph / Op log" },
       { keys: "F6 / Shift+F6", label: "Cycle panes" },
       { keys: "Ctrl+Tab", label: "Switch open tabs" },
       { keys: "Ctrl+W", label: "Close repository tab" },
@@ -27,7 +27,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     category: "Working copy",
     items: [
       { keys: "↑ / ↓", label: "Previous / next file" },
-      { keys: "Space / Enter", label: "Stage or unstage file" },
+      { keys: "Space", label: "Stage or unstage file" },
       { keys: "A", label: "Stage all changes" },
       { keys: "Shift+⌫", label: "Discard file changes (undoable)" },
       { keys: "C", label: "Focus commit message" },

@@ -446,4 +446,18 @@ describe("Graph", () => {
       globalThis.ResizeObserver = origResizeObserver;
     }
   });
+
+  it("renders a commit with a same-name branch and tag without duplicate key errors", async () => {
+    serve(1, {
+      0: {
+        labels: [
+          { kind: "branch", name: "v1.0", current: true },
+          { kind: "tag", name: "v1.0" },
+        ],
+      },
+    });
+    render(Graph, { repoId: 1, rowCount: 1 });
+
+    expect(await screen.findAllByText("v1.0")).toHaveLength(2);
+  });
 });

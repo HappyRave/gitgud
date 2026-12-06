@@ -50,7 +50,7 @@
   }
 </script>
 
-<Dialog title="gitgud {offer.version} is out" width={520} layer={60} oncancel={() => !installing && onlater()}>
+<Dialog title="gitgud {offer.version} is out" width={520} layer={60} oncancel={() => !installing && onlater()} onsubmit={() => !installing && install()}>
   <p class="ab">You have {offer.current}.{#if offer.portable} This is a portable copy: download the new one from the release page.{/if}</p>
   {#if offer.notes}
     <div class="notes">{offer.notes}</div>
@@ -62,10 +62,10 @@
     <p class="flag">{error}</p>
   {/if}
   {#snippet footer()}
-    <button disabled={installing} onclick={onskip}>Skip this version</button>
+    <button type="button" disabled={installing} onclick={onskip}>Skip this version</button>
     <span class="sp"></span>
-    <button disabled={installing} onclick={onlater}>Later <span class="k">Esc</span></button>
-    <button class="pri" bind:this={goButton} disabled={installing} onclick={install}>
+    <button type="button" disabled={installing} onclick={onlater}>Later <span class="k">Esc</span></button>
+    <button type="submit" class="pri" bind:this={goButton} disabled={installing}>
       {#if installing}
         Installing… {percent ?? ""}{percent === null ? "" : "%"}
       {:else if offer.portable}

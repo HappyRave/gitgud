@@ -26,6 +26,7 @@
     yoursLabel,
     theirsLabel,
     busy = false,
+    suspended = false,
     lock = null,
     onpick,
     onmergebyproperty,
@@ -36,6 +37,7 @@
     yoursLabel: string;
     theirsLabel: string;
     busy?: boolean;
+    suspended?: boolean;
     lock?: LfsLock | null;
     onpick: (side: MergeSide) => void;
     /** Unity YAML: offered when all three versions can be merged by property (R9). */
@@ -76,26 +78,41 @@
     if (fetchingOffer) {
       return;
     }
+    const key = `${repoId}:${path}:${revision}`;
+    const currentRepo = repoId;
+    const currentPath = path;
     fetchingOffer = true;
     offerError = null;
     try {
       if (repoProgress.runLfs) {
         await repoProgress.runLfs(async (id) => {
           for (const m of missing) {
-            await lfsFetchObject(id, m.oid, m.size, path);
+            await lfsFetchObject(id, m.oid, m.size, currentPath);
           }
           return { value: null, notice: null };
         });
       } else {
         for (const m of missing) {
-          await lfsFetchObject(repoId, m.oid, m.size, path);
+          await lfsFetchObject(currentRepo, m.oid, m.size, currentPath);
         }
       }
-      loadOffer();
+      if (key !== `${repoId}:${path}:${revision}`) {
+        return;
+      }
+      fetchRev += 1;
+      const nextSides = await conflictSides(currentRepo, currentPath);
+      if (key === `${repoId}:${path}:${revision}`) {
+        sides = nextSides;
+        loadOffer();
+      }
     } catch (err) {
-      offerError = String(err);
+      if (key === `${repoId}:${path}:${revision}`) {
+        offerError = String(err);
+      }
     } finally {
-      fetchingOffer = false;
+      if (key === `${repoId}:${path}:${revision}`) {
+        fetchingOffer = false;
+      }
     }
   }
 
@@ -106,9 +123,19 @@
   let fetchRev = $state(0);
   let fetching = $state<{ yours: boolean; theirs: boolean }>({ yours: false, theirs: false });
   let fetchError = $state<{ yours: string | null; theirs: string | null }>({ yours: null, theirs: null });
+  let loadedFileKey = "";
 
   $effect(() => {
     const key = `${repoId}:${path}:${revision}`;
+    const fileKey = `${repoId}:${path}`;
+    if (fileKey !== loadedFileKey) {
+      loadedFileKey = fileKey;
+      sides = null;
+      error = null;
+      offer = null;
+      offerError = null;
+      fetchingOffer = false;
+    }
     fetchRev = 0;
     fetching = { yours: false, theirs: false };
     fetchError = { yours: null, theirs: null };
@@ -134,6 +161,9 @@
   const theirsDelta = $derived(formatSizeDelta(sides?.yours?.size, sides?.theirs?.size));
 
   function onKeydown(event: KeyboardEvent) {
+    if (suspended) {
+      return;
+    }
     if (
       (event.key === "m" || event.key === "M") &&
       offer?.kind === "ready" &&
@@ -155,11 +185,12 @@
     }
   }
 
-  async function fetchSide(side: "before" | "after" | "yours" | "theirs", info: Pick<SideInfo, "size" | "oid">) {
+  async function fetchSide(info: Pick<SideInfo, "size" | "oid">) {
     if (!info.oid) {
       return;
     }
     const oid = info.oid;
+    const key = `${repoId}:${path}:${revision}`;
     const currentRepo = repoId;
     const currentPath = path;
     if (repoProgress.runLfs) {
@@ -170,25 +201,36 @@
     } else {
       await lfsFetchObject(currentRepo, oid, info.size, currentPath);
     }
-    if (repoId !== currentRepo || path !== currentPath) {
+    if (key !== `${repoId}:${path}:${revision}`) {
       return;
     }
     fetchRev += 1;
-    sides = await conflictSides(currentRepo, currentPath);
+    const nextSides = await conflictSides(currentRepo, currentPath);
+    if (key === `${repoId}:${path}:${revision}`) {
+      sides = nextSides;
+      if (onmergebyproperty) {
+        loadOffer();
+      }
+    }
   }
 
   async function runInlineFetch(side: MergeSide, info: SideInfo) {
     if (fetching[side] || busy) {
       return;
     }
+    const key = `${repoId}:${path}:${revision}`;
     fetching = { ...fetching, [side]: true };
     fetchError = { ...fetchError, [side]: null };
     try {
-      await fetchSide(side, info);
+      await fetchSide(info);
     } catch (err) {
-      fetchError = { ...fetchError, [side]: String(err) };
+      if (key === `${repoId}:${path}:${revision}`) {
+        fetchError = { ...fetchError, [side]: String(err) };
+      }
     } finally {
-      fetching = { ...fetching, [side]: false };
+      if (key === `${repoId}:${path}:${revision}`) {
+        fetching = { ...fetching, [side]: false };
+      }
     }
   }
 </script>
@@ -253,7 +295,7 @@
           after={{ label: `Theirs · ${theirsLabel}`, url: imageUrl(repoId, path, { at: "theirs" }, revision + fetchRev) }}
           beforeMeta={sides.yours}
           afterMeta={sides.theirs}
-          onfetch={(which, meta) => fetchSide(which, meta)}
+          onfetch={(_, meta) => fetchSide(meta)}
         />
       </div>
     {:else if viewerFor(path) && (sides.yours || sides.theirs)}
@@ -268,7 +310,7 @@
           after={sides.theirs ? { label: `Theirs · ${theirsLabel}`, at: { at: "theirs" as const } } : yours}
           bust={revision + fetchRev}
           meta={{ before: both ? sides.yours : null, after: sides.theirs ?? sides.yours }}
-          onfetch={(which, meta) => fetchSide(which, meta)}
+          onfetch={(_, meta) => fetchSide(meta)}
         />
       </div>
     {/if}

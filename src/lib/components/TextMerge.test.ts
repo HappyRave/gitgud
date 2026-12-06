@@ -166,4 +166,70 @@ describe("TextMerge", () => {
 
     expect(within(region).getByText("deleted these lines")).toBeInTheDocument();
   });
+
+  it("ignores hotkeys while suspended", async () => {
+    mockCommands({ conflict_text: () => TEXT });
+    const onsave = vi.fn();
+    render(TextMerge, {
+      repoId: 2,
+      path: "src/a.cs",
+      revision: 0,
+      yoursLabel: "main",
+      theirsLabel: "other",
+      suspended: true,
+      onsave,
+      onunmergeable: vi.fn(),
+    });
+
+    await screen.findByText("Conflict 1 of 2");
+    await key({ key: "ArrowLeft", altKey: true });
+    await key({ key: "ArrowDown", altKey: true });
+    await key({ key: "ArrowRight", altKey: true });
+    await key({ key: "Enter", ctrlKey: true });
+
+    expect(onsave).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Pick a side, or")).toHaveLength(2);
+    expect(save()).toBeDisabled();
+  });
+
+  it("resets picks and blocks saving the previous file while the next file loads", async () => {
+    let resolveB!: (t: ConflictText) => void;
+    mockCommands({
+      conflict_text: ({ path }) => {
+        if (path === "src/b.cs") {
+          return new Promise<ConflictText>((r) => {
+            resolveB = r;
+          });
+        }
+        return TEXT;
+      },
+    });
+    const onsave = vi.fn();
+    const view = render(TextMerge, {
+      repoId: 2,
+      path: "src/a.cs",
+      revision: 0,
+      yoursLabel: "main",
+      theirsLabel: "other",
+      onsave,
+      onunmergeable: vi.fn(),
+    });
+
+    await screen.findByText("Conflict 1 of 2");
+    await key({ key: "ArrowLeft", altKey: true });
+    await key({ key: "ArrowLeft", altKey: true });
+    expect(save()).toBeEnabled();
+
+    await view.rerender({ path: "src/b.cs" });
+    expect(screen.queryByText("Conflict 1 of 2")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save and mark resolved/ })).toBeNull();
+    await key({ key: "Enter", ctrlKey: true });
+    expect(onsave).not.toHaveBeenCalled();
+
+    resolveB({
+      finalNewline: true,
+      chunks: [{ kind: "conflict", yours: ["yb"], base: [], theirs: ["tb"] }],
+    });
+    expect(await screen.findByText("Conflict 1 of 1")).toBeInTheDocument();
+  });
 });

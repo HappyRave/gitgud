@@ -75,6 +75,11 @@
         e.stopPropagation();
         onpin();
       }}
+      onkeydown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.stopPropagation();
+        }
+      }}
     >
       <Icon name={repo.pinned ? "star" : "starOutline"} />
     </button>
@@ -91,6 +96,11 @@
         onclick={(e) => {
           e.stopPropagation();
           onlocate();
+        }}
+        onkeydown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.stopPropagation();
+          }
         }}>Locate…</button
       >
       ·

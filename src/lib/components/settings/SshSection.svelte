@@ -28,6 +28,7 @@
   } = $props();
 
   let ssh = $state<SshOverview | null>(null);
+  let loadError = $state<string | null>(null);
   /** Per host label: the last login test, the keys tried one by one, the scanned host keys. */
   let tests = $state<Record<string, SshTest | "running">>({});
   let tries = $state<Record<string, Record<string, SshTest | "running">>>({});
@@ -42,6 +43,7 @@
   const action = new Action(report);
 
   async function load() {
+    loadError = null;
     ssh = await sshOverview(activeRepoId);
   }
 
@@ -108,10 +110,13 @@
   }
 
   onMount(() => {
-    load().catch((err) => onerror(String(err)));
+    load().catch((err) => {
+      loadError = String(err);
+      onerror(loadError);
+    });
     configGetIdentity(null).then(
       (id) => (email = id.userEmail ?? ""),
-      () => {},
+      (err) => console.error("git identity:", err),
     );
   });
 </script>
@@ -178,7 +183,10 @@
                 type="button"
                 class="inl"
                 disabled={action.running}
-                onclick={() => action.run(async () => (scans[label] = await sshScanHost(h.target.host, h.target.port)))}
+                onclick={() =>
+                  action.run(async () => {
+                    scans[label] = await sshScanHost(h.target.host, h.target.port);
+                  })}
                 >Check host key…</button
               >
             {/if}
@@ -226,7 +234,7 @@
           <div class="note">
             Paste the public key in your host's settings:
             {#each [...new Set(ssh.hosts.map((h) => addKeyPage(h.target.host)).concat(addKeyPage("github.com"), addKeyPage("bitbucket.org")))] as page (page)}
-              {#if page}<button type="button" class="link" onclick={() => openExternalUrl(page)}>{new URL(page).host} <Icon name="external" /></button>{/if}
+              {#if page}<button type="button" class="link" onclick={() => openExternalUrl(page).catch((err) => onerror(String(err)))}>{new URL(page).host} <Icon name="external" /></button>{/if}
             {/each}
           </div>
         {/if}
@@ -245,6 +253,8 @@
   {#if action.running || Object.values(tests).some((v) => v === "running")}
     <LoadingBar label={action.running ? "Working on SSH setup…" : "Testing SSH connection…"} />
   {/if}
+{:else if loadError}
+  <p class="err" role="alert">{loadError}</p>
 {:else}
   <div aria-busy="true" aria-label="Reading SSH setup">
     <dl class="diag">

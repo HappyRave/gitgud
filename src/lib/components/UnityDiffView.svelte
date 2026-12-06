@@ -101,7 +101,7 @@
             use:cardsShown.spacer={b}
           ></div>
         {:else}
-          {#each block as obj (`${obj.fileId}-${obj.kind}`)}
+          {#each block as obj, oi (`${obj.fileId}-${obj.kind}-${oi}`)}
             <section class="card">
               <header class="ch">
                 <span class="badge k-{obj.kind}">{kindLabel(obj.kind)}</span>
@@ -112,7 +112,7 @@
               {#if obj.properties.length > 0}
                 <table class="ptbl">
                   <tbody>
-                    {#each obj.properties as prop (prop.property)}
+                    {#each obj.properties as prop, pi (`${prop.property}-${pi}`)}
                       <tr>
                         <td class="pname mono">{prop.property}</td>
                         <td class="pval old mono" title={prop.before ?? "∅"}>{prop.beforeDisplay ?? prop.before ?? "∅"}</td>

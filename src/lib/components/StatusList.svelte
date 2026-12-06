@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import { launchItems } from "$lib/launch";
@@ -63,7 +64,20 @@
    * stageable and counted; only drawing waits). */
   const ROWS_STEP = 300;
   let shown = $state<Record<string, number>>({});
+  let bodyEl = $state<HTMLElement | null>(null);
+  let lastRoot = "";
   const shownOf = (title: string) => shown[title] ?? ROWS_STEP;
+
+  $effect(() => {
+    const root = status.root;
+    const empty = status.entries.length === 0;
+    untrack(() => {
+      if (root !== lastRoot || empty) {
+        lastRoot = root;
+        shown = {};
+      }
+    });
+  });
 
   function showMore(title: string) {
     shown[title] = shownOf(title) + ROWS_STEP;
@@ -89,7 +103,10 @@
       if (typeof IntersectionObserver === "undefined") {
         return;
       }
-      const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && load(), { rootMargin: "400px" });
+      const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && load(), {
+        root: bodyEl,
+        rootMargin: "400px",
+      });
       io.observe(el);
       return () => io.disconnect();
     };
@@ -241,7 +258,7 @@
     {/if}
   </h2>
 
-  <div class="body">
+  <div class="body" bind:this={bodyEl}>
     {#if pane === "changes" && status.entries.length === 0}
       <div class="empty">
         <b>Nothing to commit, working tree clean.</b>
@@ -523,15 +540,23 @@
     background: var(--warn);
     color: var(--warn-ink);
   }
-  /* Hidden until hover, but still focusable and announced: opacity, not visibility. */
+  /* Hidden until hover, focus, or selection; collapse width so filenames aren't truncated. */
   .act {
     height: 20px;
-    padding: 0 7px;
+    max-width: 0;
+    overflow: hidden;
+    padding: 0;
+    border-width: 0;
     font-size: 11px;
     opacity: 0;
   }
   li:hover .act,
+  li:focus-within .act,
+  li.selected .act,
   .act:focus-visible {
+    max-width: 140px;
+    padding: 0 7px;
+    border-width: 1px;
     opacity: 1;
   }
 </style>

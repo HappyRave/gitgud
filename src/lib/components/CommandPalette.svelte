@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import {
     prefs,
     setDensity,
@@ -25,6 +26,7 @@
     canFetch?: boolean;
     canNewBranch?: boolean;
     canFind?: boolean;
+    canBranchOps?: boolean;
     onfetch: () => void;
     onpull: () => void;
     onpush: () => void;
@@ -88,6 +90,11 @@
   let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLUListElement | null>(null);
+  let palEl = $state<HTMLElement | null>(null);
+  const modal = registerModal(() => true);
+  useFocusTrap(() => palEl, () => true);
+
+  const branchOpsDisabled = $derived(repo?.canBranchOps === false);
 
   const commands = $derived.by((): CommandItem[] => {
     const items: CommandItem[] = [];
@@ -97,12 +104,12 @@
         { id: "pull", label: "Pull current branch", group: repo.repoName, git: "git pull", hint: "Ctrl+Shift+L", disabled: !repo.canPull, run: repo.onpull },
         { id: "push", label: "Push current branch", group: repo.repoName, git: "git push", hint: "Ctrl+Shift+P", disabled: !repo.canPush, run: repo.onpush },
         { id: "stash", label: "Stash uncommitted changes…", group: repo.repoName, git: "git stash push", disabled: !repo.canStash, run: repo.onstash },
-        { id: "checkout", label: "Checkout branch…", group: repo.repoName, git: "git switch <branch>", branchOp: "checkout" },
-        { id: "merge", label: "Merge branch into HEAD…", group: repo.repoName, git: "git merge <branch>", branchOp: "merge" },
-        { id: "rebase", label: "Rebase current branch onto…", group: repo.repoName, git: "git rebase <branch>", branchOp: "rebase" },
+        { id: "checkout", label: "Checkout branch…", group: repo.repoName, git: "git switch <branch>", branchOp: "checkout", disabled: branchOpsDisabled },
+        { id: "merge", label: "Merge branch into HEAD…", group: repo.repoName, git: "git merge <branch>", branchOp: "merge", disabled: branchOpsDisabled },
+        { id: "rebase", label: "Rebase current branch onto…", group: repo.repoName, git: "git rebase <branch>", branchOp: "rebase", disabled: branchOpsDisabled },
         { id: "new-branch", label: "Create new branch…", group: repo.repoName, git: "git switch -c", hint: "Ctrl+B", disabled: repo.canNewBranch === false, run: repo.onnewbranch },
         ...(repo.oncreatetag ? [{ id: "new-tag", label: "Create tag…", group: repo.repoName, git: "git tag", run: repo.oncreatetag }] : []),
-        { id: "delete-branch", label: "Delete branch…", group: repo.repoName, git: "git branch -d", branchOp: "delete" },
+        { id: "delete-branch", label: "Delete branch…", group: repo.repoName, git: "git branch -d", branchOp: "delete", disabled: branchOpsDisabled },
         { id: "find", label: "Find in commit graph", group: repo.repoName, hint: "Ctrl+F", disabled: repo.canFind === false, run: repo.onfind },
         { id: "oplog", label: "Toggle operation history (Op log)", group: repo.repoName, hint: "Ctrl+3", run: repo.onoplog },
         ...(repo.onsidebar ? [{ id: "sidebar", label: "Show sidebar: branches, remotes, stashes", group: repo.repoName, hint: "Ctrl+Shift+B", run: repo.onsidebar }] : []),
@@ -196,10 +203,7 @@
     if (!repo || !branchOp) {
       return [];
     }
-    const candidates =
-      branchOp.op === "delete" || branchOp.op === "merge"
-        ? repo.branches.filter((b) => !b.current)
-        : repo.branches;
+    const candidates = repo.branches.filter((b) => !b.current);
     // Capped: a repo with thousands of branches would draw them all on each keystroke.
     return candidates.filter((b) => fuzzyMatch(b.name, query) !== null).slice(0, BRANCH_CAP);
   });
@@ -289,6 +293,9 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
+      if (!modal.isTop) {
+        return;
+      }
       event.preventDefault();
       onclose();
     } else if (event.key === "Backspace" && branchOp && query === "") {
@@ -319,7 +326,7 @@
 </script>
 
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="pal" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={onKeydown}>
+  <div class="pal" bind:this={palEl} role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={onKeydown}>
     <div class="search">
       {#if branchOp}
         <span class="step">{branchOp.title} ›</span>

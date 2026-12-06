@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
 
   let {
     title,
@@ -7,6 +8,7 @@
     width = 460,
     layer = 20,
     hint,
+    suspended = false,
     oncancel,
     onsubmit,
     children,
@@ -21,6 +23,7 @@
     layer?: number;
     /** Muted note at the left of the standard footer. */
     hint?: string;
+    suspended?: boolean;
     oncancel: () => void;
     /** Makes the dialog a form: Enter in a field submits, through a `type="submit"` action. */
     onsubmit?: () => void;
@@ -32,6 +35,10 @@
   } = $props();
 
   const headingId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
+  let dlgEl = $state<HTMLElement | null>(null);
+  const visible = () => !suspended && !dlgEl?.closest("[hidden], .off");
+  const modal = registerModal(() => !suspended);
+  useFocusTrap(() => dlgEl, () => visible());
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -39,7 +46,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && modal.isTop && visible()) {
       event.preventDefault();
       oncancel();
     }
@@ -49,7 +56,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="overlay" style:z-index={layer} role="presentation" onclick={(e) => e.target === e.currentTarget && oncancel()}>
-  <div class="dlg" style:--w="{width}px" role="dialog" aria-modal="true" aria-labelledby={headingId}>
+  <div class="dlg" bind:this={dlgEl} style:--w="{width}px" role="dialog" aria-modal="true" aria-labelledby={headingId} tabindex="-1">
     <h2 id={headingId} class:rich={!!heading}>
       {#if heading}{@render heading()}{:else}{title}{/if}
     </h2>

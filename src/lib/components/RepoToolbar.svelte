@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Branch, RebaseState, Status } from "$lib/api";
   import { middleTruncate, repoName } from "$lib/text";
-  import { foldX, Hold } from "$lib/motion";
+  import { ReactiveHold } from "$lib/hold.svelte";
+  import { foldX } from "$lib/motion";
   import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
@@ -59,12 +60,17 @@
   let more = $state<{ x: number; y: number } | null>(null);
 
   // R14 folds, eased with hysteresis (R15).
-  const holds = { lbl: new Hold(820), repo: new Hold(640), tuck: new Hold(480), short: new Hold(400) };
+  const holds = {
+    lbl: new ReactiveHold(820, () => windowSize.width),
+    repo: new ReactiveHold(640, () => windowSize.width),
+    tuck: new ReactiveHold(480, () => windowSize.width),
+    short: new ReactiveHold(400, () => windowSize.height),
+  };
   const w = $derived(windowSize.width);
-  const lblOff = $derived(holds.lbl.at(w));
-  const repoOff = $derived(holds.repo.at(w));
-  const tucked = $derived(holds.tuck.at(w));
-  const short = $derived(holds.short.at(windowSize.height));
+  const lblOff = $derived(holds.lbl.value);
+  const repoOff = $derived(holds.repo.value);
+  const tucked = $derived(holds.tuck.value);
+  const short = $derived(holds.short.value);
 
   function openMore(event: MouseEvent) {
     const r = (event.currentTarget as HTMLElement).getBoundingClientRect();

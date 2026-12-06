@@ -12,6 +12,7 @@
   } = $props();
 
   let remotes = $state<RemoteInfo[] | null>(null);
+  let loadError = $state<string | null>(null);
   let drafts = $state<Record<string, { name: string; url: string; pushUrl: string }>>({});
   let removing = $state<string | null>(null);
   let newName = $state("");
@@ -19,6 +20,7 @@
   const action = new Action((m) => onerror(m));
 
   function show(list: RemoteInfo[]) {
+    loadError = null;
     remotes = list;
     drafts = Object.fromEntries(list.map((r) => [r.name, { name: r.name, url: r.url, pushUrl: r.pushUrl ?? "" }]));
     removing = null;
@@ -33,14 +35,21 @@
     const d = drafts[r.name];
     action.run(async () => {
       let list: RemoteInfo[] | null = null;
-      if (d.url.trim() !== r.url) {
-        list = await remoteSetUrl(repoId, r.name, d.url);
-      }
-      if (d.pushUrl.trim() !== (r.pushUrl ?? "")) {
-        list = await remoteSetUrl(repoId, r.name, d.pushUrl, true);
-      }
-      if (d.name.trim() !== r.name) {
-        list = await remoteRename(repoId, r.name, d.name);
+      try {
+        if (d.url.trim() !== r.url) {
+          list = await remoteSetUrl(repoId, r.name, d.url);
+        }
+        if (d.pushUrl.trim() !== (r.pushUrl ?? "")) {
+          list = await remoteSetUrl(repoId, r.name, d.pushUrl, true);
+        }
+        if (d.name.trim() !== r.name) {
+          list = await remoteRename(repoId, r.name, d.name);
+        }
+      } catch (err) {
+        if (list) {
+          show(list);
+        }
+        throw err;
       }
       if (list) {
         show(list);
@@ -58,13 +67,18 @@
   }
 
   onMount(() => {
-    remoteList(repoId).then(show, (err) => onerror(String(err)));
+    remoteList(repoId).then(show, (err) => {
+      loadError = String(err);
+      onerror(loadError);
+    });
   });
 </script>
 
 <h3>Remotes</h3>
 <p class="ab">Where this repository fetches from and pushes to. Changes go to its <span class="mono">.git/config</span>.</p>
-{#if remotes}
+{#if loadError && !remotes}
+  <p class="err" role="alert">{loadError}</p>
+{:else if remotes}
   <ul class="remotes">
     {#each remotes as r (r.name)}
       {@const d = drafts[r.name]}

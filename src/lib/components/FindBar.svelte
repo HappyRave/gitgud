@@ -37,6 +37,7 @@
   /** Index into `matches`; -1 when nothing is revealed (after a rebuild). */
   let at = $state(-1);
   let error = $state<string | null>(null);
+  let barEl = $state<HTMLDivElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   let searched: string | null = null;
 
@@ -67,7 +68,7 @@
     return { cur: String(at + 1), rest, bad: false, chars: total.length + rest.length + dots };
   });
 
-  $effect(() => {
+  const hitRows = $derived.by(() => {
     const rows = new Map<number, "text" | "file">();
     for (const r of fileRows) {
       rows.set(r, "file");
@@ -75,7 +76,12 @@
     for (const r of textRows) {
       rows.set(r, "text");
     }
-    hits = query.trim() ? { query: query.trim(), rows, current: at >= 0 ? (matches[at] ?? null) : null } : null;
+    return rows;
+  });
+
+  $effect(() => {
+    const q = query.trim();
+    hits = q ? { query: q, rows: hitRows, current: at >= 0 ? (matches[at] ?? null) : null } : null;
   });
 
   /** Ctrl+F again while open: back into the field. */
@@ -162,14 +168,21 @@
     if (event.key === "Enter") {
       event.preventDefault();
       step(event.shiftKey ? -1 : 1);
-    } else if (event.key === "Escape") {
+    }
+  }
+
+  function onBarKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape" && barEl && event.target instanceof Node && barEl.contains(event.target)) {
       event.preventDefault();
+      event.stopPropagation();
       close();
     }
   }
 </script>
 
-<div class="find" role="search">
+<svelte:window onkeydown={onBarKeydown} />
+
+<div class="find" role="search" bind:this={barEl}>
   <Icon name="search" />
   <span class="field">
     <input

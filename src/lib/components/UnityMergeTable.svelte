@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import {
     propertyMerge,
@@ -23,6 +23,7 @@
     toPicks,
   } from "$lib/merge/property";
   import { TINT } from "$lib/model/compare";
+  import { setModelShading } from "$lib/prefs.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
   import ModelViewer from "./ModelViewer.svelte";
@@ -36,6 +37,7 @@
     yoursLabel,
     theirsLabel,
     busy = false,
+    suspended = false,
     onresolve,
     onrawyaml,
     onback,
@@ -47,6 +49,7 @@
     yoursLabel: string;
     theirsLabel: string;
     busy?: boolean;
+    suspended?: boolean;
     onresolve: (picks: RowPick[]) => void;
     /** Text Unity YAML: switch to the raw three-column text merge. */
     onrawyaml?: () => void;
@@ -73,6 +76,9 @@
   let building = $state(false);
   let buildError = $state<string | null>(null);
   let buildSeq = 0;
+  let loadedFileKey = "";
+  let resultEl = $state<HTMLElement | null>(null);
+  let editInput = $state<HTMLInputElement | null>(null);
   const has3d = $derived(/\.(unity|prefab)$/i.test(path));
 
   const rows = $derived(merge?.rows ?? []);
@@ -103,9 +109,27 @@
 
   $effect(() => {
     const key = `${repoId}:${path}:${revision}`;
+    const fileKey = `${repoId}:${path}`;
     let stale = false;
     untrack(() => {
       editing = null;
+      if (!has3d && resultOpen) {
+        resultOpen = false;
+      }
+      if (fileKey !== loadedFileKey) {
+        loadedFileKey = fileKey;
+        merge = null;
+        picks.clear();
+        filter = "all";
+        showAll = false;
+        currentId = null;
+        check = null;
+        checkError = null;
+        built = null;
+        building = false;
+        buildError = null;
+        buildSeq += 1;
+      }
     });
     repoProgress.activity("Loading property merge…", () => propertyMerge(repoId, path)).then(
       (m) => {
@@ -118,7 +142,7 @@
         showAll = false;
         currentId = m.rows[0]?.id ?? null;
         built = null;
-        if (resultOpen) {
+        if (has3d && resultOpen) {
           buildResult();
         }
       },
@@ -171,11 +195,12 @@
     }
     const snapshot = new Map(picks);
     const seq = ++buildSeq;
+    const key = `${repoId}:${path}:${revision}`;
     building = true;
     buildError = null;
     repoProgress.activity("Drafting merged Unity file…", () => propertyMergeDraft(repoId, path, toPicks(rows, snapshot))).then(
       () => {
-        if (seq !== buildSeq) {
+        if (seq !== buildSeq || key !== `${repoId}:${path}:${revision}`) {
           return;
         }
         const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -183,7 +208,7 @@
         building = false;
       },
       (err) => {
-        if (seq === buildSeq) {
+        if (seq === buildSeq && key === `${repoId}:${path}:${revision}`) {
           buildError = String(err);
           building = false;
         }
@@ -193,8 +218,11 @@
 
   function toggleResult() {
     resultOpen = !resultOpen;
-    if (resultOpen && (!built || since > 0)) {
-      buildResult();
+    if (resultOpen) {
+      setModelShading("changes");
+      if (!built || since > 0) {
+        buildResult();
+      }
     }
   }
 
@@ -228,6 +256,7 @@
     const value =
       typeof c === "object" && c !== null ? c.custom : ((c === "theirs" ? row.theirsRaw : row.yoursRaw) ?? "").trim();
     editing = { id: row.id, value };
+    tick().then(() => editInput?.focus());
   }
 
   function commitEdit(row: MergeRow) {
@@ -256,7 +285,14 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (editing || event.altKey || event.metaKey || inTextField(event.target)) {
+    if (
+      suspended ||
+      editing ||
+      event.altKey ||
+      event.metaKey ||
+      inTextField(event.target) ||
+      (event.target instanceof Node && resultEl?.contains(event.target))
+    ) {
       return;
     }
     if (event.ctrlKey) {
@@ -341,6 +377,7 @@
       {#if editing?.id === row.id}
         <span class="editrow">
           <input
+            bind:this={editInput}
             type="text"
             aria-label="Edit {row.property}"
             bind:value={editing.value}
@@ -438,7 +475,7 @@
   {#if !merge}
     <p class="note">Reading the three versions…</p>
   {:else}
-    <div class="body" class:split={resultOpen}>
+    <div class="body" class:split={has3d && resultOpen}>
     <div class="left">
     <div class="pills" role="group" aria-label="Show">
       {#each FILTERS as f (f.id)}
@@ -508,13 +545,13 @@
       {/if}
     </div>
     </div>
-    {#if resultOpen}
-      <section class="result" aria-label="Merged result in 3D">
+    {#if has3d && resultOpen}
+      <section class="result" bind:this={resultEl} aria-label="Merged result in 3D">
         <div class="ph">
           <span class="name">Result{built ? ` · built ${built.at}` : ""}</span>
           {#if building}<span class="ct">· building…</span>{/if}
         </div>
-        {#if since > 0 && !building}
+        {#if since > 0 && !building && !buildError}
           <div class="stale" role="status">
             Out of date · {since} pick{since === 1 ? "" : "s"} since
             <span class="grow"></span>
@@ -522,7 +559,11 @@
           </div>
         {/if}
         {#if buildError}
-          <p class="note bad">{buildError}</p>
+          <div class="stale" role="alert">
+            <span class="bad">{buildError}</span>
+            <span class="grow"></span>
+            <button type="button" class="sm" onclick={buildResult}>Retry <span class="k">R</span></button>
+          </div>
         {:else if built}
           <div class="viewer">
             <ModelViewer {repoId} {path} after={{ label: "Merged result", at: { at: "draft" } }} bust={built.bust} {sources} />

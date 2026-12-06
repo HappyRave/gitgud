@@ -109,6 +109,7 @@
     pictures.abort();
   });
   const openIndex = $derived(plan && opened ? plan.packs.findIndex((p) => p.path === opened) : -1);
+  const openPackFiles = $derived(openIndex >= 0 && plan ? plan.files.filter((f) => f.pack === openIndex) : []);
 
   function replan(state: PartialState | null) {
     const mine = ++seq;
@@ -116,7 +117,7 @@
     error = null;
     repoProgress.activity("Planning LFS downloads…", () => lfsPartialPlan(repoId, state)).then(
       (p) => {
-        if (mine !== seq || !mounted) {
+        if (mine !== seq || !mounted || working) {
           return;
         }
         plan = p;
@@ -124,7 +125,7 @@
         planning = false;
       },
       (e) => {
-        if (mine === seq && mounted) {
+        if (mine === seq && mounted && !working) {
           error = String(e);
           planning = false;
         }
@@ -147,6 +148,9 @@
 
   /** A partial repo gets a change at once (downloading what it adds); a whole one previews it. */
   function choose(next: PartialState, label: string, pack: string | null = null) {
+    if (working && working.pack === null) {
+      return;
+    }
     draft = next;
     if (!partial) {
       planning = true;
@@ -175,7 +179,7 @@
   }
 
   async function send(label: string, pack: string | null) {
-    seq++;
+    const mine = ++seq;
     working = { label, pack };
     progress = null;
     cancelling = false;
@@ -188,21 +192,21 @@
             notice: null,
           }))
         : await lfsPartialUpdate(repoId, nextDraft, null);
-      if (mounted && followed.plan) {
+      if (mounted && mine === seq && followed.plan) {
         plan = followed.plan;
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && mine === seq) {
         error = String(e) === "cancelled" ? null : String(e);
       }
     } finally {
-      if (mounted) {
+      if (mounted && mine === seq) {
         working = null;
         cancelling = false;
         planning = false;
       }
     }
-    if (!mounted) {
+    if (!mounted || mine !== seq) {
       return;
     }
     const next = queued;
@@ -213,7 +217,11 @@
   }
 
   async function run(label: string, job: (id: number) => Promise<LfsPlan>) {
-    seq++;
+    if (working && working.pack === null) {
+      return;
+    }
+    const mine = ++seq;
+    queued = null;
     clearTimeout(editTimer);
     working = { label, pack: null };
     progress = null;
@@ -223,16 +231,16 @@
       const nextPlan = repoProgress.runLfs
         ? await repoProgress.runLfs(async (id) => ({ value: await job(id), notice: null }))
         : await job(repoId);
-      if (mounted) {
+      if (mounted && mine === seq) {
         plan = nextPlan;
         draft = nextPlan.state;
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && mine === seq) {
         error = String(e) === "cancelled" ? null : String(e);
       }
     } finally {
-      if (mounted) {
+      if (mounted && mine === seq) {
         working = null;
         cancelling = false;
         planning = false;
@@ -295,7 +303,7 @@
           role="radio"
           aria-checked={pack.level === level}
           class:on={pack.level === level}
-          disabled={!draft}
+          disabled={!draft || working?.pack === null}
           onclick={(e) => {
             e.stopPropagation();
             setLevel(pack, level);
@@ -459,7 +467,12 @@
               tabindex="0"
               aria-label="Open {packName(pack)}"
               onclick={() => (opened = pack.path)}
-              onkeydown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (opened = pack.path)}
+              onkeydown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                  e.preventDefault();
+                  opened = pack.path;
+                }
+              }}
             >
               <div class="pics" aria-hidden="true">
                 {#each [0, 1, 2] as slot (slot)}
@@ -502,7 +515,7 @@
               {@render control(pack, openIndex)}
             </div>
             <div class="rows">
-              {@render tree(plan.files.filter((f) => f.pack === openIndex), pack.path, 0)}
+              {@render tree(openPackFiles, pack.path, 0)}
             </div>
           </div>
         {/if}

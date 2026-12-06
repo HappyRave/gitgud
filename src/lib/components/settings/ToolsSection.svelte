@@ -24,6 +24,8 @@
   } = $props();
 
   let aiStatus = $state<AiProviderStatus | null>(null);
+  let aiChecked = $state(false);
+  let aiError = $state(false);
   let timings = $state<TimingSample[]>([]);
   let indexRefreshedMsg = $state<string | null>(null);
   const indexRefresh = new Action((m) => onerror(m));
@@ -43,11 +45,22 @@
 
   onMount(() => {
     aiProviders()
-      .then((a) => (aiStatus = a))
-      .catch(() => (aiStatus = null));
+      .then((a) => {
+        aiStatus = a;
+        aiChecked = true;
+      })
+      .catch((err) => {
+        console.error("ai providers:", err);
+        aiStatus = null;
+        aiError = true;
+        aiChecked = true;
+      });
     recentTimings()
       .then((t) => (timings = t))
-      .catch(() => (timings = []));
+      .catch((err) => {
+        console.error("recent timings:", err);
+        timings = [];
+      });
   });
 </script>
 
@@ -75,11 +88,13 @@
   </dd>
   <dt>AI CLIs</dt>
   <dd>
-    {#if aiStatus === null}
+    {#if !aiChecked}
       Checking…
-    {:else if aiStatus.cliAvailable.length > 0}
+    {:else if aiError}
+      Unavailable
+    {:else if aiStatus && aiStatus.cliAvailable.length > 0}
       {aiStatus.cliAvailable.join(", ")}
-    {:else if aiStatus.configuredEnvKey}
+    {:else if aiStatus?.configuredEnvKey}
       API key env var detected
     {:else}
       None detected on PATH

@@ -8,7 +8,7 @@
   import { stripLabel } from "$lib/overlap/radar";
   import { taskFraction, taskText } from "$lib/taskProgress";
   import { repoName } from "$lib/text";
-  import { Hold } from "$lib/motion";
+  import { ReactiveHold } from "$lib/hold.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
 
   let {
@@ -88,9 +88,12 @@
 
   // R14: a short window gives the strip's row back; a running task or a notice floats over the
   // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.
-  const holds = { float: new Hold(480), stats: new Hold(640) };
-  const floating = $derived(holds.float.at(windowSize.height));
-  const noStats = $derived(holds.stats.at(windowSize.width) || floating);
+  const holds = {
+    float: new ReactiveHold(480, () => windowSize.height),
+    stats: new ReactiveHold(640, () => windowSize.width),
+  };
+  const floating = $derived(holds.float.value);
+  const noStats = $derived(holds.stats.value || floating);
 </script>
 
 {#snippet cloneChip()}

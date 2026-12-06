@@ -15,6 +15,7 @@
 
   /** The overlap radar's main-branch check in the active repo; null until read. */
   let mainCheck = $state<boolean | null>(null);
+  let loadError = $state<string | null>(null);
 
   async function setMainCheck(on: boolean) {
     if (activeRepoId == null) {
@@ -31,8 +32,14 @@
   onMount(() => {
     if (activeRepoId != null) {
       overlapMainCheck(activeRepoId).then(
-        (on) => (mainCheck = on),
-        (err) => onerror(String(err)),
+        (on) => {
+          loadError = null;
+          mainCheck = on;
+        },
+        (err) => {
+          loadError = String(err);
+          onerror(loadError);
+        },
       );
     }
   });
@@ -44,7 +51,9 @@
     <input type="checkbox" checked={prefs.overlapNotify} onchange={(e) => setOverlapNotify(e.currentTarget.checked)} />
     <span>Windows notification when a file you're changing won't merge with the remote, while gitgud is in the background</span>
   </label>
-  {#if activeRepoId != null && mainCheck != null}
+  {#if activeRepoId != null && loadError}
+    <p class="err" role="alert">{loadError}</p>
+  {:else if activeRepoId != null && mainCheck != null}
     <label class="chk">
       <input type="checkbox" checked={mainCheck} onchange={(e) => setMainCheck(e.currentTarget.checked)} />
       <span>Also check the main branch's last week in {activeRepoName ?? "this repository"}</span>

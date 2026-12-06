@@ -92,16 +92,22 @@
         },
       );
     }, 120);
-    return () => clearTimeout(timer);
+    return () => {
+      request += 1;
+      clearTimeout(timer);
+    };
   });
 
   /** The selected commit's files, or the predicted conflict once "Show the conflict" is pressed. */
   let files = $state.raw<FileDiff[]>([]);
+  let totalFiles = $state(0);
   let showing = $state<{ step: number; path: string; text: string } | null>(null);
+  let conflictSeq = 0;
   const selectedId = $derived(rows[selected]?.commit.id);
   $effect(() => {
     const id = selectedId;
     files = [];
+    totalFiles = 0;
     if (!id) {
       return;
     }
@@ -109,11 +115,15 @@
     let stale = false;
     const timer = setTimeout(() => {
       commitDetail(repoId, id)
-        .then((detail) => Promise.all(detail.files.slice(0, 5).map((f) => commitFileDiff(repoId, id, f.path))))
+        .then(async (detail) => {
+          const diffs = await Promise.all(detail.files.slice(0, 5).map((f) => commitFileDiff(repoId, id, f.path)));
+          return { diffs, total: detail.files.length };
+        })
         .then(
-          (diffs) => {
+          ({ diffs, total }) => {
             if (!stale) {
               files = diffs;
+              totalFiles = total;
             }
           },
           (err) => {
@@ -133,16 +143,22 @@
     if (conflict?.outcome.kind !== "conflict" || conflict.step === null) {
       return;
     }
+    const mine = ++conflictSeq;
     const path = conflict.outcome.paths[0];
     const tree = conflict.outcome.tree;
     try {
-      showing = {
-        step: conflict.step,
-        path,
-        text: await repoProgress.activity("Loading predicted conflict…", () => predictedFile(repoId, tree, path)),
-      };
+      const text = await repoProgress.activity("Loading predicted conflict…", () => predictedFile(repoId, tree, path));
+      if (mine === conflictSeq) {
+        showing = {
+          step: conflict.step,
+          path,
+          text,
+        };
+      }
     } catch (err) {
-      error = String(err);
+      if (mine === conflictSeq) {
+        error = String(err);
+      }
     }
   }
 
@@ -361,6 +377,9 @@
         <div class="ph">{rows[selected]?.commit.shortId} <span class="ct">· {f.path}</span></div>
         <DiffView diff={f} />
       {/each}
+      {#if totalFiles > files.length}
+        <p class="ab">… and {totalFiles - files.length} more file{totalFiles - files.length === 1 ? "" : "s"}</p>
+      {/if}
     {/if}
   </div>
 
