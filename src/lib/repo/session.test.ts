@@ -167,4 +167,79 @@ describe("RepoSession", () => {
     expect(calls.map((c) => c.cmd)).toEqual(["open_repo", "close_repo"]);
     expect(session.opened).toBeNull();
   });
+
+  it("drops an older graphVersion read instead of regressing the graph", async () => {
+    mockCommands({
+      open_repo: () => opened(3),
+      repo_state: () => state("main"),
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    await session.present(opened(2));
+    expect(session.opened?.graphVersion).toBe(3);
+    expect(session.revision).toBe(1);
+  });
+
+  it("queues outsideChange while busy and refreshes once the queue drains", async () => {
+    mockCommands({
+      open_repo: () => opened(0),
+      refresh_repo: () => opened(2),
+      repo_state: () => state("main"),
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    const gate = deferred<void>();
+    const write = session.task("Committing…", async () => {
+      await gate.promise;
+      return null;
+    });
+    expect(session.working).toBe("Committing…");
+
+    await session.outsideChange(1);
+    expect(session.opened?.graphVersion).toBe(0);
+
+    gate.resolve();
+    await write;
+    await vi.waitFor(() => expect(session.opened?.graphVersion).toBe(2));
+    expect(session.working).toBe("Working…");
+  });
+
+  it("closes the new backend repo handle if present throws during load", async () => {
+    const calls = mockCommands({
+      open_repo: () => opened(0),
+      close_repo: () => null,
+      repo_state: () => {
+        throw "state failed";
+      },
+    });
+    const session = new RepoSession();
+    const onfail = vi.fn();
+    await session.load("C:/work/repo", onfail);
+    await Promise.resolve();
+    expect(onfail).toHaveBeenCalledWith("state failed");
+    expect(calls.map((c) => c.cmd)).toEqual(["open_repo", "repo_state", "close_repo"]);
+  });
+
+  it("auto-clears notices after timeout and tracks concurrent activities", async () => {
+    vi.useFakeTimers();
+    try {
+      const session = new RepoSession();
+      session.notice = "Saved";
+      expect(session.notice).toBe("Saved");
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(session.notice).toBeNull();
+
+      const gate = deferred<number>();
+      const res = session.activity("Reading…", () => gate.promise);
+      expect(session.activeActivity).toBe("Reading…");
+      gate.resolve(42);
+      expect(await res).toBe(42);
+      expect(session.activeActivity).toBeNull();
+      session.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

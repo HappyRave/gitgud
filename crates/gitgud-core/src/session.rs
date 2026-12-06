@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
@@ -61,6 +61,7 @@ pub struct Session {
     scene_watchers: Mutex<HashMap<u32, UnityScenesWatcher>>,
     /// The running network task of each repo, so it can be cancelled.
     tasks: Mutex<HashMap<u32, Task>>,
+    tasks_cv: Condvar,
     /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
     lfs_plans: Mutex<HashMap<u32, Cancel>>,
     /// Cancels background texture warming when newer warming starts or the repo closes.
@@ -125,12 +126,14 @@ struct Task {
 /// Removes a task from [`Session::tasks`] when it ends, panicking or not.
 struct TaskSlot<'a> {
     tasks: &'a Mutex<HashMap<u32, Task>>,
+    tasks_cv: &'a Condvar,
     id: u32,
 }
 
 impl Drop for TaskSlot<'_> {
     fn drop(&mut self) {
         lock(self.tasks).remove(&self.id);
+        self.tasks_cv.notify_all();
     }
 }
 
@@ -175,6 +178,7 @@ pub struct Opened {
     pub rows: usize,
     /// Bumped each time the graph is rebuilt, so views know to refetch rows.
     pub graph_version: u32,
+    pub graph_order: GraphOrder,
 }
 
 impl Session {
@@ -275,10 +279,11 @@ impl Session {
     }
 
     /// Sets the row order of every graph, re-sorting each open one in memory (a new
-    /// `graph_version`), and returns the ids of open repos.
+    /// `graph_version`), and returns the ids of open repos that changed.
     pub fn set_graph_order(&self, order: GraphOrder) -> Vec<u32> {
         *lock(&self.graph_order) = order;
         let ids: Vec<u32> = self.lock().keys().copied().collect();
+        let mut changed = Vec::new();
         for &id in &ids {
             let Ok(locks) = self.get(id).map(|o| o.locks) else {
                 continue;
@@ -297,9 +302,11 @@ impl Session {
                 ..open
             };
             // Closed meanwhile: nothing to show it.
-            let _ = self.replace(id, updated);
+            if self.replace(id, updated).is_ok() {
+                changed.push(id);
+            }
         }
-        ids
+        changed
     }
 
     /// Re-reads a repository after something changed it. The graph is rebuilt only
@@ -1268,7 +1275,7 @@ impl Session {
             return Ok(PullOutcome::UpToDate);
         }
         // The first snapshot of a big work tree hashes every file: minutes, silently.
-        on_progress(Progress::step("Saving undo snapshot"));
+        on_progress(Progress::uncancellable_step("Saving undo snapshot"));
         if strategy == PullStrategy::FfOnly && ahead > 0 {
             return Ok(PullOutcome::Diverged {
                 ahead,
@@ -1279,9 +1286,12 @@ impl Session {
         if ahead == 0 || strategy == PullStrategy::FfOnly {
             let paths = repo.merge_paths(git, upstream)?;
             self.write_destructive(id, &format!("Pull {upstream}"), &paths, |r, g| {
-                on_progress(Progress::step("Updating files"));
-                r.fast_forward(g, upstream, on_progress)?;
-                on_progress(Progress::step("Saving undo snapshot"));
+                on_progress(Progress::uncancellable_step("Updating files"));
+                r.fast_forward(g, upstream, &mut |mut p| {
+                    p.cancellable = false;
+                    on_progress(p);
+                })?;
+                on_progress(Progress::uncancellable_step("Saving undo snapshot"));
                 Ok(())
             })?;
             return Ok(PullOutcome::FastForwarded);
@@ -1302,13 +1312,13 @@ impl Session {
         };
         let mut stopped = false;
         self.write_destructive(id, &format!("Pull ({verb}) {upstream}"), &paths, |r, g| {
-            on_progress(Progress::step("Updating files"));
+            on_progress(Progress::uncancellable_step("Updating files"));
             stopped = if rebase {
                 r.rebase(g, upstream)? == RebaseOutcome::Stopped
             } else {
                 r.merge(g, upstream)? == MergeOutcome::Conflicts
             };
-            on_progress(Progress::step("Saving undo snapshot"));
+            on_progress(Progress::uncancellable_step("Saving undo snapshot"));
             Ok(())
         })?;
         Ok(match (stopped, rebase) {
@@ -1381,12 +1391,21 @@ impl Session {
     /// background fetch and waits for it to stop; anything else already running
     /// refuses it.
     fn start_task(&self, id: u32, background: bool) -> Result<(TaskSlot<'_>, Cancel), Error> {
+        self.start_task_with(id, background, Cancel::default())
+    }
+
+    fn start_task_with(
+        &self,
+        id: u32,
+        background: bool,
+        cancel: Cancel,
+    ) -> Result<(TaskSlot<'_>, Cancel), Error> {
         let give_up = Instant::now() + Duration::from_secs(5);
         loop {
-            let mut tasks = lock(&self.tasks);
+            let tasks = lock(&self.tasks);
             match tasks.get(&id) {
                 None => {
-                    let cancel = Cancel::default();
+                    let mut tasks = tasks;
                     tasks.insert(
                         id,
                         Task {
@@ -1396,12 +1415,17 @@ impl Session {
                     );
                     let slot = TaskSlot {
                         tasks: &self.tasks,
+                        tasks_cv: &self.tasks_cv,
                         id,
                     };
                     return Ok((slot, cancel));
                 }
                 Some(running) if running.background && !background && Instant::now() < give_up => {
                     running.cancel.cancel();
+                    let wait = give_up
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(25));
+                    let _ = self.tasks_cv.wait_timeout(tasks, wait);
                 }
                 Some(_) => {
                     return Err(Error::Refused(
@@ -1409,8 +1433,6 @@ impl Session {
                     ));
                 }
             }
-            drop(tasks);
-            std::thread::sleep(Duration::from_millis(25));
         }
     }
 
@@ -1624,17 +1646,13 @@ impl Session {
                                     .find(|(_, o)| o.repo.root() == root)
                                     .map(|(&id, _)| id);
                                 let res = if let Some(id) = open_id {
-                                    match self.start_task(id, false) {
+                                    match self.start_task_with(id, false, cancel.child()) {
                                         Ok((_slot, task_cancel)) => git
                                             .run_with_progress(
                                                 r.root(),
                                                 &["fetch", "--all", "--prune"],
                                                 &mut |_| {},
-                                                if cancel.is_cancelled() {
-                                                    cancel
-                                                } else {
-                                                    &task_cancel
-                                                },
+                                                &task_cancel,
                                             )
                                             .map(drop),
                                         Err(e) => Err(e),
@@ -2832,6 +2850,18 @@ impl Session {
         Ok(check)
     }
 
+    /// Persists newly seen pack paths for partial repo `id` without re-planning.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or disk read/write errors.
+    pub fn lfs_partial_save_seen(&self, id: u32, seen: &[String]) -> Result<(), Error> {
+        let repo = self.get(id)?.repo;
+        if partial_lfs::save_seen(&repo, seen)? {
+            lock(&self.lfs_follow).remove(&id);
+        }
+        Ok(())
+    }
+
     /// Prunes unreferenced local Git LFS objects in repo `id` and returns updated cache stats.
     ///
     /// # Errors
@@ -2856,14 +2886,58 @@ impl Session {
         let git = &self.git()?;
         let normalized = oid.trim().to_ascii_lowercase();
         let gate = {
-            let mut map = self.lfs_fetches.lock().expect("lfs fetches lock poisoned");
+            let mut map = lock(&self.lfs_fetches);
             Arc::clone(
                 map.entry((id, normalized.clone()))
                     .or_insert_with(|| Arc::new(Mutex::new(()))),
             )
         };
-        let _guard = gate.lock().expect("lfs oid fetch lock poisoned");
+        let _guard = lock(&gate);
         lfs::lfs_fetch_object(git, &open.repo, &normalized, size, path)
+    }
+
+    /// Downloads one unhydrated LFS object (`oid`) under the repo's cancellable task slot,
+    /// streaming byte progress to `on_progress`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
+    pub fn lfs_fetch_object_with_progress(
+        &self,
+        id: u32,
+        oid: &str,
+        size: u64,
+        path: Option<&str>,
+        mut on_progress: impl FnMut(Progress),
+    ) -> Result<bool, Error> {
+        let open = self.get(id)?;
+        let trimmed = oid.trim();
+        let normalized = trimmed.to_ascii_lowercase();
+        if lfs::lfs_is_hydrated(&open.repo, &normalized) {
+            return Ok(false);
+        }
+        let git = &self.git()?;
+        let gate = {
+            let mut map = lock(&self.lfs_fetches);
+            Arc::clone(
+                map.entry((id, normalized.clone()))
+                    .or_insert_with(|| Arc::new(Mutex::new(()))),
+            )
+        };
+        let _guard = lock(&gate);
+        if lfs::lfs_is_hydrated(&open.repo, &normalized) {
+            return Ok(false);
+        }
+        self.run_task(id, |cancel| {
+            lfs::lfs_fetch_object_with_progress(
+                git,
+                &open.repo,
+                trimmed,
+                size,
+                path,
+                &mut on_progress,
+                cancel,
+            )
+        })
     }
 
     /// Downloads the LFS object `stored` (file `path` as git stores it) points to, when it
@@ -3476,5 +3550,28 @@ fn opened(id: u32, open: &OpenRepo) -> Opened {
         root: open.repo.root().to_owned(),
         rows: open.graph.len(),
         graph_version: open.graph_version,
+        graph_order: open.graph.order(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_graph_order_returns_only_changed_repos_and_close_cancels_active_task() {
+        let session = Session::default();
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let o = session.open(repo.path()).unwrap();
+        assert_eq!(o.graph_order, GraphOrder::Date);
+
+        assert_eq!(session.set_graph_order(GraphOrder::Date), Vec::<u32>::new());
+        assert_eq!(session.set_graph_order(GraphOrder::Ancestor), vec![o.id]);
+
+        let (_slot, cancel) = session.start_task(o.id, false).unwrap();
+        assert!(!cancel.is_cancelled());
+        session.close(o.id).unwrap();
+        assert!(cancel.is_cancelled());
     }
 }

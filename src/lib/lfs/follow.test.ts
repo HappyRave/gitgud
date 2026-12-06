@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FollowCheck, SceneShare } from "$lib/api";
-import { followStep, followedNotice } from "./follow.svelte";
+import { LfsFollow, followStep, followedNotice } from "./follow.svelte";
 
 const share = (bytes: number, files = 1) => ({ bytes, files });
 const scene = (path: string, bytes = 10): SceneShare => ({ path, build: false, on: false, edited: false, open: true, alone: share(bytes) });
@@ -39,5 +39,15 @@ describe("following a partial repo's scenes (R17)", () => {
     expect(followedNotice({ downloaded: share(0, 0), waiting: share(1024, 2), newPacks: ["A", "B"], plan: null })).toMatch(
       / waits for your OK · 2 new packs$/,
     );
+  });
+
+  it("retries auto-download when the first attempt fails or is skipped", async () => {
+    const follow = new LfsFollow();
+    const download = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    follow.check(1, () => "C:/work/repo", download, async () => check({ toDownload: share(100) }));
+    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+
+    follow.check(1, () => "C:/work/repo", download, async () => check({ toDownload: share(100) }));
+    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(2));
   });
 });

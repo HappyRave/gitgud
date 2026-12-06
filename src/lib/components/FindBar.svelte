@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
   import { graphFind, graphFindFiles } from "$lib/api";
   import { foldX } from "$lib/motion";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
 
   let {
@@ -28,6 +29,7 @@
   } = $props();
 
   let query = $state("");
+  const repoProgress = getRepoProgress();
   let textRows = $state<number[]>([]);
   let fileRows = $state<number[]>([]);
   /** Changed files still being searched. */
@@ -108,7 +110,7 @@
     };
     const timer = setTimeout(() => {
       scanning = true;
-      const text = graphFind(repoId, q).then((rows) => {
+      const text = repoProgress.activity("Searching commits…", () => graphFind(repoId, q)).then((rows) => {
         if (stale) {
           return;
         }
@@ -121,7 +123,7 @@
           onreveal(rows[0]);
         }
       }, fail);
-      graphFindFiles(repoId, q).then(async (rows) => {
+      repoProgress.activity("Searching files in history…", () => graphFindFiles(repoId, q)).then(async (rows) => {
         await text;
         if (stale) {
           return;

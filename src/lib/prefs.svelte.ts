@@ -219,6 +219,12 @@ export function setCommitHistory(scope: CommitHistory) {
   writeStorage(COMMIT_HISTORY_KEY, scope);
 }
 
+export const graphOrderOp = $state<{ order: GraphOrder; seq: number; status: "idle" | "running" | "failed" }>({
+  order: prefs.graphOrder,
+  seq: 0,
+  status: "idle",
+});
+
 export function setGraphOrderPref(order: GraphOrder) {
   prefs.graphOrder = order;
   writeStorage(GRAPH_ORDER_KEY, order);

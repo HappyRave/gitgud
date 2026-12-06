@@ -56,7 +56,12 @@ export class LfsFollow {
   #repo: number | null = null;
 
   /** Checks repo `id`; `download` runs an automatic download under the limit it's given. Returns the cancel. */
-  check(id: number, root: () => string | null, download: (limit: number) => void): () => void {
+  check(
+    id: number,
+    root: () => string | null,
+    download: (limit: number) => Promise<boolean> | boolean | void,
+    runCheck: (id: number) => Promise<FollowCheck> = lfsFollowCheck,
+  ): () => void {
     if (this.#repo !== id) {
       this.#repo = id;
       this.#told = new Set();
@@ -64,7 +69,7 @@ export class LfsFollow {
       this.offers = [];
     }
     let stale = false;
-    lfsFollowCheck(id).then(
+    runCheck(id).then(
       (check) => {
         if (stale) {
           return;
@@ -94,18 +99,32 @@ export class LfsFollow {
     this.offers = this.offers.slice(1);
   }
 
-  #take(check: FollowCheck, root: string | null, download: (limit: number) => void) {
+  #take(
+    check: FollowCheck,
+    root: string | null,
+    download: (limit: number) => Promise<boolean> | boolean | void,
+  ) {
     if (!check.partial) {
       this.waiting = null;
       this.offers = [];
       return;
     }
+    const dlKey = downloadKey(check.toDownload);
     const step = followStep(check, this.#told);
     if (!check.toDownload.files) {
       this.waiting = null;
     }
     if (step.download === "auto") {
-      download(check.askAbove);
+      Promise.resolve(download(check.askAbove)).then(
+        (ok) => {
+          if (ok === false) {
+            this.#told.delete(dlKey);
+          }
+        },
+        () => {
+          this.#told.delete(dlKey);
+        },
+      );
     } else if (step.download === "ask") {
       this.waiting = check.toDownload;
       this.#notify(root, `Your scenes now use ${formatBytes(check.toDownload.bytes)} that isn't downloaded`);

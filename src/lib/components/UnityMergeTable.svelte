@@ -23,8 +23,11 @@
     toPicks,
   } from "$lib/merge/property";
   import { TINT } from "$lib/model/compare";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
   import ModelViewer from "./ModelViewer.svelte";
+
+  const repoProgress = getRepoProgress();
 
   let {
     repoId,
@@ -104,7 +107,7 @@
     untrack(() => {
       editing = null;
     });
-    propertyMerge(repoId, path).then(
+    repoProgress.activity("Loading property merge…", () => propertyMerge(repoId, path)).then(
       (m) => {
         if (stale || key !== `${repoId}:${path}:${revision}`) {
           return;
@@ -139,7 +142,7 @@
     const sent = toPicks(rows, picks);
     let stale = false;
     const timer = setTimeout(() => {
-      propertyMergeCheck(repoId, path, sent).then(
+      repoProgress.activity("Checking property merge…", () => propertyMergeCheck(repoId, path, sent)).then(
         (c) => {
           if (!stale) {
             check = c;
@@ -170,7 +173,7 @@
     const seq = ++buildSeq;
     building = true;
     buildError = null;
-    propertyMergeDraft(repoId, path, toPicks(rows, snapshot)).then(
+    repoProgress.activity("Drafting merged Unity file…", () => propertyMergeDraft(repoId, path, toPicks(rows, snapshot))).then(
       () => {
         if (seq !== buildSeq) {
           return;

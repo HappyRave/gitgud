@@ -13,6 +13,7 @@
   import { groupByKind } from "$lib/merge/resolve";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { isUnityYaml } from "$lib/unity";
+  import { getRepoProgress } from "$lib/repo/activity";
   import ConflictList from "./ConflictList.svelte";
   import MergeSummary from "./MergeSummary.svelte";
   import SidePick from "./SidePick.svelte";
@@ -89,6 +90,7 @@
 
   let postIssues = $state<UnityIntegrityIssue[] | null>(null);
   let postCheckedCount = $state(0);
+  const repoProgress = getRepoProgress();
 
   $effect(() => {
     if (left.length > 0) {
@@ -110,7 +112,7 @@
     const id = repoId;
     const rev = revision;
     let stale = false;
-    unityPostMergeCheck(id, unityPaths).then(
+    repoProgress.activity("Checking Unity merge…", () => unityPostMergeCheck(id, unityPaths)).then(
       (issues) => {
         if (!stale && repoId === id && revision === rev) {
           postIssues = issues;

@@ -26,6 +26,7 @@
     type PlanRow,
   } from "$lib/plan/plan";
   import type { IconName } from "$lib/icons";
+  import { getRepoProgress } from "$lib/repo/activity";
   import DiffView from "./DiffView.svelte";
   import Icon from "./Icon.svelte";
 
@@ -70,11 +71,12 @@
   const predictionOf = (id: string) => prediction?.steps.find((s) => s.id === id) ?? null;
 
   let request = 0;
+  const repoProgress = getRepoProgress();
   $effect(() => {
     const ask = { onto, list: steps(rows) };
     const mine = ++request;
     const timer = setTimeout(() => {
-      planPreview(repoId, ask.onto, plan.base, ask.list).then(
+      repoProgress.activity("Predicting history rewrite…", () => planPreview(repoId, ask.onto, plan.base, ask.list)).then(
         (p) => {
           if (mine === request) {
             prediction = p.prediction;
@@ -132,8 +134,13 @@
       return;
     }
     const path = conflict.outcome.paths[0];
+    const tree = conflict.outcome.tree;
     try {
-      showing = { step: conflict.step, path, text: await predictedFile(repoId, conflict.outcome.tree, path) };
+      showing = {
+        step: conflict.step,
+        path,
+        text: await repoProgress.activity("Loading predicted conflict…", () => predictedFile(repoId, tree, path)),
+      };
     } catch (err) {
       error = String(err);
     }

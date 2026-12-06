@@ -18,20 +18,33 @@ const POLL: Duration = Duration::from_millis(25);
 
 /// Shared flag that stops a running task; cheap to clone.
 #[derive(Debug, Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
+pub struct Cancel {
+    flag: Arc<AtomicBool>,
+    parent: Option<Arc<Cancel>>,
+}
 
 impl Cancel {
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.flag.store(true, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.flag.load(Ordering::SeqCst) || self.parent.as_ref().is_some_and(|p| p.is_cancelled())
+    }
+
+    /// Creates a child cancel token that also triggers when `self` is cancelled,
+    /// while cancelling the child does not cancel `self`.
+    #[must_use]
+    pub fn child(&self) -> Self {
+        Self {
+            flag: Arc::default(),
+            parent: Some(Arc::new(self.clone())),
+        }
     }
 
     /// Whether `other` is a clone of this token.
     pub fn same(&self, other: &Cancel) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.flag, &other.flag)
     }
 }
 
@@ -45,6 +58,7 @@ pub struct Progress {
     pub total: u64,
     /// Bytes moved so far, for downloads that know them.
     pub bytes: Option<ByteProgress>,
+    pub cancellable: bool,
 }
 
 impl Progress {
@@ -56,6 +70,15 @@ impl Progress {
             done: 0,
             total: 0,
             bytes: None,
+            cancellable: true,
+        }
+    }
+
+    /// An integration step where cancelling is disabled in the UI.
+    pub fn uncancellable_step(phase: &str) -> Self {
+        Self {
+            cancellable: false,
+            ..Self::step(phase)
         }
     }
 }
@@ -180,6 +203,7 @@ impl LfsDownload {
             done: self.files_done,
             total: self.files_total,
             bytes: Some(bytes),
+            cancellable: true,
         }
     }
 
@@ -219,6 +243,7 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
         done: done.trim().parse().ok()?,
         total: total.trim().parse().ok()?,
         bytes: None,
+        cancellable: true,
     })
 }
 
@@ -252,6 +277,88 @@ impl GitCli {
         let mut cmd = self.command(cwd, args);
         crate::cli::non_interactive(&mut cmd);
         run_progress(cmd, args, &mut |_| {}, cancel)
+    }
+
+    /// Runs `git <args>` with `stdin` fed on a worker thread, stdout discarded,
+    /// and `GIT_LFS_PROGRESS` reported via `on_progress`, cancellable via `cancel`.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`] after a cancel, [`Error::Command`] when git fails.
+    pub(crate) fn run_lfs_smudge_with_progress(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        stdin: &[u8],
+        size: u64,
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<(), Error> {
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let mut download = LfsDownload::new(1, size);
+        on_progress(download.progress(Instant::now()));
+
+        let file = crate::clone::TempProgressFile::create()?;
+        let mut cmd = self.command(cwd, args);
+        cmd.env("GIT_LFS_SKIP_SMUDGE", "0")
+            .env("GIT_LFS_FORCE_PROGRESS", "1")
+            .env("GIT_LFS_PROGRESS", &file.path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+
+        let mut tree =
+            ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
+        let mut stdin_pipe = tree.child.stdin.take().expect("stdin is piped");
+        let stderr = tree.child.stderr.take().expect("stderr is piped");
+        let input = stdin.to_vec();
+        let writer = std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut stdin_pipe, &input);
+        });
+        let err_reader = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let mut stderr = stderr;
+            let _ = stderr.read_to_end(&mut buf);
+            buf
+        });
+
+        let mut tail = crate::clone::LfsTail::open(&file.path);
+        loop {
+            if cancel.is_cancelled() {
+                tree.kill();
+                let _ = tree.child.wait();
+                let _ = writer.join();
+                let _ = err_reader.join();
+                return Err(Error::Cancelled);
+            }
+            for line in &tail.poll_all() {
+                download.file(line);
+            }
+            let now = Instant::now();
+            if download.due(now) {
+                on_progress(download.progress(now));
+            }
+            match tree
+                .child
+                .try_wait()
+                .map_err(|e| command_error(args, e.to_string()))?
+            {
+                Some(status) => {
+                    let _ = writer.join();
+                    let stderr_bytes = err_reader.join().unwrap_or_default();
+                    if status.success() {
+                        on_progress(download.finished(Instant::now()));
+                        return Ok(());
+                    }
+                    return Err(command_error(
+                        args,
+                        failure_message("", &String::from_utf8_lossy(&stderr_bytes)),
+                    ));
+                }
+                None => std::thread::sleep(POLL),
+            }
+        }
     }
 }
 
@@ -306,6 +413,9 @@ fn run_meter(
     tick: &mut dyn FnMut(),
     cancel: &Cancel,
 ) -> Result<String, Error> {
+    if cancel.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
     let mut tree = ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
     let stdout = tree.child.stdout.take().expect("stdout is piped");
     let stderr = tree.child.stderr.take().expect("stderr is piped");
@@ -420,8 +530,14 @@ impl Repo {
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
         if !self.uses_lfs_at(rev)? {
             return Ok(());
+        }
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
         }
         on_progress(Progress::step("Checking LFS files"));
         let planned = self.lfs_to_fetch(git, remote, rev, quiet, cancel)?;
@@ -556,6 +672,7 @@ mod tests {
                 done: 579_112,
                 total: 3_619_449,
                 bytes: None,
+                cancellable: true,
             })
         );
         assert_eq!(
@@ -566,8 +683,28 @@ mod tests {
                 done: 20,
                 total: 20,
                 bytes: None,
+                cancellable: true,
             })
         );
+    }
+
+    #[test]
+    fn cancel_child_propagates_parent_without_reversing() {
+        let parent = Cancel::default();
+        let child = parent.child();
+        assert!(!parent.is_cancelled());
+        assert!(!child.is_cancelled());
+        child.cancel();
+        assert!(child.is_cancelled());
+        assert!(!parent.is_cancelled());
+
+        let child2 = parent.child();
+        parent.cancel();
+        assert!(child2.is_cancelled());
+
+        let step = Progress::uncancellable_step("Saving undo snapshot");
+        assert!(!step.cancellable);
+        assert!(Progress::step("Fetching").cancellable);
     }
 
     fn lfs_line(file: &str, bytes_done: u64) -> crate::clone::LfsProgress {

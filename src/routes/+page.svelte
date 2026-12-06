@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import {
+    cancelFetchMany,
     gitInfo,
     launchPath,
     libraryAddRepos,
@@ -21,6 +22,7 @@
     type LibrarySnapshot,
     type ScanResult,
   } from "$lib/api";
+  import { listenWhileMounted } from "$lib/listen";
   import CloneDialog from "$lib/components/CloneDialog.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
@@ -79,7 +81,24 @@
   let cloneInitialFolder = $state("");
   let cloneError = $state<string | null>(null);
   let fetchingMany = $state<FetchManyProgress | null>(null);
+  let libActivities: { id: number; label: string }[] = [];
+  let libActSeq = 0;
+  let scanning = $state(false);
+  let fetchManyErrors: string[] = [];
+  let libBusy = $state<string | null>(null);
   let repoViews = $state<Record<string, ReturnType<typeof RepoView> | undefined>>({});
+
+  async function runLibActivity<T>(label: string, run: () => Promise<T>): Promise<T> {
+    const id = ++libActSeq;
+    libActivities.push({ id, label });
+    libBusy = label;
+    try {
+      return await run();
+    } finally {
+      libActivities = libActivities.filter((a) => a.id !== id);
+      libBusy = libActivities.at(-1)?.label ?? null;
+    }
+  }
 
   const openPathSet = $derived(new Set(openTabs.map((t) => pathKey(t.path))));
   const appModalOpen = $derived(
@@ -215,24 +234,36 @@
   }
 
   async function runScanFolder() {
+    if (scanning) {
+      return;
+    }
     quickSwitchOpen = false;
     const root = await pickFolder("Scan folder for Git repositories");
     if (!root) {
       return;
     }
+    scanning = true;
     try {
-      scanResult = await scanFolder(root);
+      scanResult = await runLibActivity("Scanning folder…", () => scanFolder(root));
     } catch (err) {
       globalError = String(err);
+    } finally {
+      scanning = false;
     }
   }
 
   async function rescanFolder(folderId: string) {
+    if (scanning) {
+      return;
+    }
+    scanning = true;
     try {
-      scanResult = await libraryRescanFolder(folderId);
+      scanResult = await runLibActivity("Rescanning folder…", () => libraryRescanFolder(folderId));
       rescanOf = folderPathLabel(library.folders, folderId);
     } catch (err) {
       globalError = String(err);
+    } finally {
+      scanning = false;
     }
   }
 
@@ -240,7 +271,9 @@
     scanResult = null;
     rescanOf = null;
     try {
-      library = removeIds.length > 0 ? await libraryApplyScan(entries, removeIds) : await libraryAddRepos(entries);
+      library = await runLibActivity("Updating library…", () =>
+        removeIds.length > 0 ? libraryApplyScan(entries, removeIds) : libraryAddRepos(entries),
+      );
     } catch (err) {
       globalError = String(err);
     }
@@ -252,7 +285,7 @@
       return;
     }
     try {
-      library = await libraryLocateRepo(id, picked);
+      library = await runLibActivity("Locating repository…", () => libraryLocateRepo(id, picked));
     } catch (err) {
       globalError = String(err);
     }
@@ -263,7 +296,7 @@
       return;
     }
     try {
-      applySummaries(await librarySummaries(paths));
+      applySummaries(await runLibActivity("Refreshing visible statuses…", () => librarySummaries(paths)));
     } catch (err) {
       globalError = String(err);
     }
@@ -274,14 +307,27 @@
       return;
     }
     globalError = null;
+    fetchManyErrors = [];
     fetchingMany = { done: 0, total: paths.length, path: "", error: null };
     try {
-      applySummaries(await fetchMany(paths));
+      const summaries = await fetchMany(paths);
+      fetchingMany = { done: paths.length, total: paths.length, path: "", error: null };
+      applySummaries(summaries);
     } catch (err) {
-      globalError = String(err);
+      if (String(err) !== "cancelled") {
+        globalError = String(err);
+      }
     } finally {
       fetchingMany = null;
+      if (fetchManyErrors.length > 0 && !globalError) {
+        const extra = fetchManyErrors.length > 3 ? ` (+${fetchManyErrors.length - 3} more)` : "";
+        globalError = `Fetch failed for ${fetchManyErrors.slice(0, 3).join("; ")}${extra}`;
+      }
     }
+  }
+
+  function cancelFetchVisible() {
+    return cancelFetchMany();
   }
 
   async function startClone(request: CloneRequest) {
@@ -361,13 +407,23 @@
     }
   });
 
-  let stopFetchMany: (() => void) | undefined;
+  listenWhileMounted(
+    onFetchManyProgress((p) => {
+      if (!fetchingMany) {
+        return;
+      }
+      fetchingMany = p;
+      if (p.error) {
+        fetchManyErrors.push(`${repoName(p.path)}: ${p.error}`);
+      }
+    }),
+  );
+
   // Git for Windows' version check waits until the window and the first repo have shown.
   const GIT_CHECK_DELAY_MS = 3000;
   let gitCheckTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(async () => {
-    stopFetchMany = await onFetchManyProgress((p) => (fetchingMany = p));
     if (prefs.updateEvery !== "never") {
       void checkForUpdates(false);
     }
@@ -395,7 +451,6 @@
   $effect(() => scheduleUpdateChecks(prefs.updateEvery));
 
   onDestroy(() => {
-    stopFetchMany?.();
     clearTimeout(gitCheckTimer);
   });
 </script>
@@ -440,6 +495,10 @@
         openPaths={openPathSet}
         {git}
         {fetchingMany}
+        {libBusy}
+        {scanning}
+        onlibactivity={runLibActivity}
+        oncancelfetchmany={cancelFetchVisible}
         onopen={openRepoTab}
         onadd={(folderId) => chooseAndOpenRepo(folderId)}
         onscan={runScanFolder}
@@ -466,6 +525,7 @@
           suspended={appModalOpen}
           {git}
           onopenother={() => chooseAndOpenRepo()}
+          onshowclone={() => (cloneOpen = true)}
           onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
           onopenfail={(msg) => onTabOpenFailed(tab.path, msg)}
           onopensettings={() => (settingsOpen = true)}

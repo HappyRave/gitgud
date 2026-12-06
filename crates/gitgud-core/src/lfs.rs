@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GitCli;
 use crate::remote_url::HostKind;
 use crate::repo::{Error, Repo};
+use crate::task::{Cancel, Progress};
 
 const LFS_HEADER: &[u8] = b"version https://git-lfs.github.com/spec/v1\n";
 const LFS_HEADER_CRLF: &[u8] = b"version https://git-lfs.github.com/spec/v1\r\n";
@@ -121,13 +121,16 @@ pub fn lfs_is_hydrated(repo: &Repo, oid: &str) -> bool {
 /// newly downloaded or `false` if already present locally.
 ///
 /// # Errors
-/// [`Error::Refused`] for an invalid OID, or [`Error::Command`] when `git lfs smudge` fails.
-pub fn lfs_fetch_object(
+/// [`Error::Refused`] for an invalid OID, [`Error::Cancelled`] on cancel, or
+/// [`Error::Command`] when `git lfs smudge` fails.
+pub fn lfs_fetch_object_with_progress(
     git: &GitCli,
     repo: &Repo,
     oid: &str,
     size: u64,
     path: Option<&str>,
+    on_progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
 ) -> Result<bool, Error> {
     let oid = oid.trim();
     if !is_sha256_hex(oid) {
@@ -151,11 +154,13 @@ pub fn lfs_fetch_object(
     if let Some(p) = path.filter(|s| !s.is_empty()) {
         args.push(p);
     }
-    git.run_discard_stdout_env(
+    git.run_lfs_smudge_with_progress(
         repo.root(),
         &args,
-        Some(pointer.as_bytes()),
-        &[("GIT_LFS_SKIP_SMUDGE", OsStr::new("0"))],
+        pointer.as_bytes(),
+        size,
+        on_progress,
+        cancel,
     )?;
 
     if !lfs_is_hydrated(repo, &lower) {
@@ -168,6 +173,22 @@ pub fn lfs_fetch_object(
         });
     }
     Ok(true)
+}
+
+/// Downloads a single LFS object into `.git/lfs/objects` via `git lfs smudge` without
+/// buffering the payload into memory or rewriting working-tree files. Returns `true` if
+/// newly downloaded or `false` if already present locally.
+///
+/// # Errors
+/// [`Error::Refused`] for an invalid OID, or [`Error::Command`] when `git lfs smudge` fails.
+pub fn lfs_fetch_object(
+    git: &GitCli,
+    repo: &Repo,
+    oid: &str,
+    size: u64,
+    path: Option<&str>,
+) -> Result<bool, Error> {
+    lfs_fetch_object_with_progress(git, repo, oid, size, path, &mut |_| {}, &Cancel::default())
 }
 
 /// Collects LFS installation, tracked filter patterns (non-smudging), and remote lock support.

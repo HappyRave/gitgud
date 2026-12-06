@@ -3,6 +3,7 @@
   import { blameFile, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { shortDate } from "$lib/time";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
 
   let {
@@ -47,6 +48,7 @@
     }
   });
   let error = $state<string | null>(null);
+  const repoProgress = getRepoProgress();
 
   $effect(() => {
     mode = initialMode;
@@ -62,7 +64,7 @@
 
     if (m === "history") {
       history = null;
-      fileHistory(id, p).then(
+      repoProgress.activity("Loading file history…", () => fileHistory(id, p)).then(
         (items) => {
           if (!stale) {
             history = items;
@@ -76,7 +78,7 @@
       );
     } else {
       blame = null;
-      blameFile(id, p, r).then(
+      repoProgress.activity("Loading file blame…", () => blameFile(id, p, r)).then(
         (lines) => {
           if (!stale) {
             blame = lines;

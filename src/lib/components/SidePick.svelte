@@ -14,6 +14,7 @@
   import { sideKey } from "$lib/keys";
   import { formatSize } from "$lib/merge/resolve";
   import { viewerFor } from "$lib/viewers/route";
+  import { getRepoProgress } from "$lib/repo/activity";
   import FilePreview from "./FilePreview.svelte";
   import LockIcon from "./LockIcon.svelte";
   import ImageDiff from "./ImageDiff.svelte";
@@ -69,6 +70,8 @@
     }
   });
 
+  const repoProgress = getRepoProgress();
+
   async function fetchForMerge(missing: { oid: string; size: number }[]) {
     if (fetchingOffer) {
       return;
@@ -76,8 +79,17 @@
     fetchingOffer = true;
     offerError = null;
     try {
-      for (const m of missing) {
-        await lfsFetchObject(repoId, m.oid, m.size, path);
+      if (repoProgress.runLfs) {
+        await repoProgress.runLfs(async (id) => {
+          for (const m of missing) {
+            await lfsFetchObject(id, m.oid, m.size, path);
+          }
+          return { value: null, notice: null };
+        });
+      } else {
+        for (const m of missing) {
+          await lfsFetchObject(repoId, m.oid, m.size, path);
+        }
       }
       loadOffer();
     } catch (err) {
@@ -100,7 +112,7 @@
     fetchRev = 0;
     fetching = { yours: false, theirs: false };
     fetchError = { yours: null, theirs: null };
-    conflictSides(repoId, path).then(
+    repoProgress.activity("Loading conflict…", () => conflictSides(repoId, path)).then(
       (s) => {
         if (key === `${repoId}:${path}:${revision}`) {
           sides = s;
@@ -144,13 +156,20 @@
   }
 
   async function fetchSide(side: "before" | "after" | "yours" | "theirs", info: Pick<SideInfo, "size" | "oid">) {
-    const which: MergeSide = side === "before" || side === "yours" ? "yours" : "theirs";
     if (!info.oid) {
       return;
     }
+    const oid = info.oid;
     const currentRepo = repoId;
     const currentPath = path;
-    await lfsFetchObject(currentRepo, info.oid, info.size, currentPath);
+    if (repoProgress.runLfs) {
+      await repoProgress.runLfs(async (id) => ({
+        value: await lfsFetchObject(id, oid, info.size, currentPath),
+        notice: null,
+      }));
+    } else {
+      await lfsFetchObject(currentRepo, oid, info.size, currentPath);
+    }
     if (repoId !== currentRepo || path !== currentPath) {
       return;
     }

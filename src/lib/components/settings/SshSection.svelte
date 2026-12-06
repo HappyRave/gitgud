@@ -16,6 +16,7 @@
   } from "$lib/api";
   import { addKeyPage, freeKeyName, hostLabel, usableKeys } from "$lib/ssh";
   import Icon from "../Icon.svelte";
+  import LoadingBar from "../LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
   let {
@@ -241,6 +242,9 @@
     <button type="submit" disabled={action.running || !(genName.trim() || defaultName)}>Generate ed25519 key</button>
   </form>
   <p class="ab">New keys have no passphrase, so gitgud can use them without an agent.</p>
+  {#if action.running || Object.values(tests).some((v) => v === "running")}
+    <LoadingBar label={action.running ? "Working on SSH setup…" : "Testing SSH connection…"} />
+  {/if}
 {:else}
   <div aria-busy="true" aria-label="Reading SSH setup">
     <dl class="diag">

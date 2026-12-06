@@ -105,6 +105,7 @@ function setup(partial: boolean, opts: { onDisk?: "all" | "wanted"; unityOpen?: 
       const p = plan(state ?? saved, true, opts);
       return { downloaded: p.toDownload, waiting: share(0, 0), newPacks: [], plan: plan(state ?? saved, true, { ...opts, onDisk: "wanted" }) };
     },
+    lfs_partial_save_seen: () => null,
     cancel_task: () => true,
   });
   const oncancel = vi.fn();
@@ -210,9 +211,23 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
     await screen.findByRole("button", { name: "Open MissionZ1" });
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(oncancel).toHaveBeenCalled();
-    expect(lastUpdate(calls)).toMatchObject({
-      state: { seen: ["Assets/EXTERNAL_PACKS/MissionZ1", "Assets/EXTERNAL_PACKS/Zombie_27"] },
-      limit: 0,
+    expect(calls.filter((c) => c.cmd === "lfs_partial_save_seen").at(-1)?.args).toEqual({
+      id: 1,
+      seen: ["Assets/EXTERNAL_PACKS/MissionZ1", "Assets/EXTERNAL_PACKS/Zombie_27"],
     });
+  });
+
+  it("lets Close close the dialog while a download is running", async () => {
+    mockCommands({
+      lfs_partial_plan: () => plan(BUILD, true),
+      lfs_partial_update: () => new Promise(() => {}),
+      lfs_partial_save_seen: () => null,
+    });
+    const oncancel = vi.fn();
+    render(LfsDownloadsDialog, { repoId: 1, repoName: "mission-z-2", oncancel });
+    await fireEvent.click(await screen.findByRole("button", { name: /Download 1\.6 GB/ }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(oncancel).toHaveBeenCalled();
   });
 });

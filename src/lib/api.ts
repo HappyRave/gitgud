@@ -190,6 +190,7 @@ export interface Opened {
   rows: number;
   /** Bumped each time the graph is rebuilt: cached rows are stale. */
   graphVersion: number;
+  graphOrder?: GraphOrder;
 }
 
 export type RefLabel =
@@ -1593,6 +1594,7 @@ export interface Commands {
   lfs_partial_plan: { args: { id: number; state: PartialState | null }; result: LfsPlan };
   lfs_partial_apply: { args: { id: number; state: PartialState | null }; result: LfsPlan };
   lfs_partial_update: { args: { id: number; state: PartialState | null; limit: number | null }; result: Followed };
+  lfs_partial_save_seen: { args: { id: number; seen: string[] }; result: null };
   lfs_follow_check: { args: { id: number }; result: FollowCheck };
   launch_tools: { args: Record<string, never>; result: LaunchTools };
   reveal_path: { args: { root: string; path: string | null }; result: null };
@@ -1664,6 +1666,7 @@ export interface Commands {
   };
   cancel_clone: { args: Record<string, never>; result: boolean };
   fetch_many: { args: { paths: string[] }; result: RepoSummary[] };
+  cancel_fetch_many: { args: Record<string, never>; result: boolean };
   update_check: { args: { manual: boolean }; result: UpdateInfo | null };
   update_install: { args: Record<string, never>; result: null };
   "plugin:window|set_title": { args: { label: string; value: string }; result: null };
@@ -1828,6 +1831,7 @@ export interface Progress {
   total: number;
   /** Bytes moved so far, for downloads that know them (`total` 0 when unknown). */
   bytes: ByteProgress | null;
+  cancellable?: boolean;
 }
 
 export interface ByteProgress {
@@ -1917,6 +1921,7 @@ export const cloneRepo = (url: string, dest: string, folderPath: string | null, 
   call("clone_repo", { url, dest, folderPath, longPaths, lfsPartial });
 export const cancelClone = () => call("cancel_clone", {});
 export const fetchMany = (paths: string[]) => call("fetch_many", { paths });
+export const cancelFetchMany = () => call("cancel_fetch_many", {});
 export const unityInfo = (id: number) => call("unity_info", { id });
 export const unityConfigureSmartMerge = (id: number, toolPath: string | null = null) =>
   call("unity_configure_smart_merge", { id, toolPath });
@@ -2023,6 +2028,7 @@ export const lfsPartialApply = (id: number, state: PartialState | null) => call(
 /** Saves `state` (null: the saved one) and downloads what it wants; only adds. Above `limit` bytes it waits. */
 export const lfsPartialUpdate = (id: number, state: PartialState | null, limit: number | null) =>
   call("lfs_partial_update", { id, state, limit });
+export const lfsPartialSaveSeen = (id: number, seen: string[]) => call("lfs_partial_save_seen", { id, seen });
 /** What following the scenes would download now, and the unfollowed scenes open in Unity. */
 export const lfsFollowCheck = (id: number) => call("lfs_follow_check", { id });
 export const launchTools = () => call("launch_tools", {});

@@ -6,6 +6,7 @@
     cancelTask,
     lfsPartialApply,
     lfsPartialPlan,
+    lfsPartialSaveSeen,
     lfsPartialUpdate,
     onTaskProgress,
     type Level,
@@ -18,6 +19,9 @@
     type SceneShare,
   } from "$lib/api";
   import { formatBytes } from "$lib/text";
+  import { taskFraction, taskText } from "$lib/taskProgress";
+  import { getRepoProgress } from "$lib/repo/activity";
+  import LoadingBar from "./LoadingBar.svelte";
   import {
     FILTER_LABEL,
     LEVELS,
@@ -68,6 +72,7 @@
   /** The download under way, and the pack it's for (null: the whole dialog's). */
   let working = $state<{ label: string; pack: string | null } | null>(null);
   let progress = $state<Progress | null>(null);
+  let cancelling = $state(false);
   let error = $state<string | null>(null);
   let filter = $state<Filter>("all");
   let query = $state("");
@@ -79,6 +84,8 @@
   /** A change made while a download runs: sent when it ends. */
   let queued: { label: string; pack: string | null } | null = null;
   let seq = 0;
+  let mounted = true;
+  const repoProgress = getRepoProgress();
 
   const partial = $derived(!!plan?.partial);
   const cards = $derived(plan ? shelf(plan, filter, query) : []);
@@ -97,16 +104,19 @@
     return p && pack.level !== "lean" && !inCloud.has(p) ? p : null;
   };
   const pictures = new AbortController();
-  onDestroy(() => pictures.abort());
+  onDestroy(() => {
+    mounted = false;
+    pictures.abort();
+  });
   const openIndex = $derived(plan && opened ? plan.packs.findIndex((p) => p.path === opened) : -1);
 
   function replan(state: PartialState | null) {
     const mine = ++seq;
     planning = true;
     error = null;
-    lfsPartialPlan(repoId, state).then(
+    repoProgress.activity("Planning LFS downloads…", () => lfsPartialPlan(repoId, state)).then(
       (p) => {
-        if (mine !== seq) {
+        if (mine !== seq || !mounted) {
           return;
         }
         plan = p;
@@ -114,7 +124,7 @@
         planning = false;
       },
       (e) => {
-        if (mine === seq) {
+        if (mine === seq && mounted) {
           error = String(e);
           planning = false;
         }
@@ -151,21 +161,49 @@
     void send(label, pack);
   }
 
+  function cancelDownload() {
+    if (cancelling) {
+      return;
+    }
+    cancelling = true;
+    cancelTask(repoId).catch((e) => {
+      if (mounted) {
+        cancelling = false;
+        error = String(e);
+      }
+    });
+  }
+
   async function send(label: string, pack: string | null) {
     seq++;
     working = { label, pack };
     progress = null;
+    cancelling = false;
     error = null;
     try {
-      const followed = await lfsPartialUpdate(repoId, draft, null);
-      if (followed.plan) {
+      const nextDraft = draft;
+      const followed = repoProgress.runLfs
+        ? await repoProgress.runLfs(async (id) => ({
+            value: await lfsPartialUpdate(id, nextDraft, null),
+            notice: null,
+          }))
+        : await lfsPartialUpdate(repoId, nextDraft, null);
+      if (mounted && followed.plan) {
         plan = followed.plan;
       }
     } catch (e) {
-      error = String(e) === "cancelled" ? null : String(e);
+      if (mounted) {
+        error = String(e) === "cancelled" ? null : String(e);
+      }
     } finally {
-      working = null;
-      planning = false;
+      if (mounted) {
+        working = null;
+        cancelling = false;
+        planning = false;
+      }
+    }
+    if (!mounted) {
+      return;
     }
     const next = queued;
     queued = null;
@@ -174,20 +212,31 @@
     }
   }
 
-  async function run(label: string, job: () => Promise<LfsPlan>) {
+  async function run(label: string, job: (id: number) => Promise<LfsPlan>) {
     seq++;
     clearTimeout(editTimer);
     working = { label, pack: null };
     progress = null;
+    cancelling = false;
     error = null;
     try {
-      plan = await job();
-      draft = plan.state;
+      const nextPlan = repoProgress.runLfs
+        ? await repoProgress.runLfs(async (id) => ({ value: await job(id), notice: null }))
+        : await job(repoId);
+      if (mounted) {
+        plan = nextPlan;
+        draft = nextPlan.state;
+      }
     } catch (e) {
-      error = String(e) === "cancelled" ? null : String(e);
+      if (mounted) {
+        error = String(e) === "cancelled" ? null : String(e);
+      }
     } finally {
-      working = null;
-      planning = false;
+      if (mounted) {
+        working = null;
+        cancelling = false;
+        planning = false;
+      }
     }
   }
 
@@ -202,9 +251,9 @@
   const switchScene = (s: SceneShare, on: boolean) =>
     draft && choose(withScene(draft, s.path, on, s.build), on ? `Downloading what ${stem(s.path)} uses…` : "Saving…");
   const keep = (path: string) => draft && choose(withKept(draft, path), `Downloading ${path}…`, opened);
-  const free = () => draft && run("Freeing space…", () => lfsPartialApply(repoId, draft));
-  const makePartial = () => draft && run("Keeping only what you use…", () => lfsPartialApply(repoId, draft));
-  const whole = () => run("Downloading every LFS file…", () => lfsPartialApply(repoId, null));
+  const free = () => draft && run("Freeing space…", (id) => lfsPartialApply(id, draft));
+  const makePartial = () => draft && run("Keeping only what you use…", (id) => lfsPartialApply(id, draft));
+  const whole = () => run("Downloading every LFS file…", (id) => lfsPartialApply(id, null));
 
   function addScene(event: SubmitEvent) {
     event.preventDefault();
@@ -216,14 +265,11 @@
   }
 
   function close() {
-    if (working) {
-      return;
-    }
     // Packs shown now are no longer new next time.
     if (plan?.partial && draft) {
       const seen = withSeen(draft, plan);
       if (seen !== draft) {
-        lfsPartialUpdate(repoId, seen, 0).catch((e) => console.error("LFS downloads: saving seen packs:", e));
+        lfsPartialSaveSeen(repoId, seen.seen).catch((e) => console.error("LFS downloads: saving seen packs:", e));
       }
     }
     oncancel();
@@ -261,10 +307,11 @@
       <button
         type="button"
         class="sm"
+        disabled={cancelling}
         onclick={(e) => {
           e.stopPropagation();
-          cancelTask(repoId);
-        }}>Cancel</button
+          cancelDownload();
+        }}>{cancelling ? "Cancelling…" : "Cancel"}</button
       >
     {:else if plan}
       <span class="hint">{levelHint(plan, index, share)}</span>
@@ -310,7 +357,11 @@
     {#if partial}<span class="chip">partial</span>{/if}
   {/snippet}
   {#if !plan || !draft}
-    <p class="mu">{error ?? "Reading the scenes and what they use…"}</p>
+    {#if error}
+      <p class="err" role="alert">{error}</p>
+    {:else}
+      <LoadingBar label="Reading the scenes and what they use…" />
+    {/if}
   {:else}
     <div class="lfs">
       <section class="sum" aria-label="Summary">
@@ -459,8 +510,11 @@
 
       {#if working && !working.pack}
         <p class="status" role="status">
-          {working.label}{progress ? ` ${progress.phase} ${progress.percent}%` : ""}
-          <button type="button" class="sm" onclick={() => cancelTask(repoId)}>Cancel</button>
+          <LoadingBar
+            label={progress ? taskText(working.label.replace(/…$/, ""), progress) : working.label}
+            value={taskFraction(progress)}
+          />
+          <button type="button" class="sm" disabled={cancelling} onclick={cancelDownload}>{cancelling ? "Cancelling…" : "Cancel"}</button>
         </p>
       {/if}
       {#if error}
@@ -492,7 +546,7 @@
     {/if}
     <span class="sp"></span>
     <button type="button" class="sm ghost" aria-expanded={details} onclick={() => (details = !details)}>Details</button>
-    <button type="button" disabled={!!working} onclick={close}>Close</button>
+    <button type="button" onclick={close}>Close</button>
     {#if plan && partial && plan.freeable.bytes > 0}
       <button type="button" class="pri" disabled={!!working || plan.unityOpen} onclick={free}>Free {share(plan.freeable.bytes)}</button>
     {/if}

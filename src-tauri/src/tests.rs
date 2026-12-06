@@ -529,11 +529,12 @@ fn app_stats_and_repo_caches_answer_over_ipc() {
 fn open_repo_returns_id_root_and_row_count() {
     let ipc = Ipc::new();
     let opened = open(&ipc, &history());
-    assert_eq!(opened.as_object().unwrap().len(), 4);
+    assert_eq!(opened.as_object().unwrap().len(), 5);
     assert!(opened["id"].is_u64());
     assert!(opened["root"].is_string());
     assert_eq!(opened["rows"], 2);
     assert_eq!(opened["graphVersion"], 0);
+    assert_eq!(opened["graphOrder"], "date");
 }
 
 #[test]
@@ -2646,4 +2647,22 @@ fn app_stats_runs_off_worker_and_recovers_from_poisoned_monitor() {
 
     let stats = ipc.call("app_stats", json!({})).unwrap();
     assert!(stats["appBytes"].as_u64().unwrap() > 0, "{stats}");
+}
+
+#[test]
+fn lfs_partial_save_seen_and_cancel_fetch_many_answer_over_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("init");
+    let id = open(&ipc, &repo)["id"].clone();
+
+    ipc.call(
+        "lfs_partial_save_seen",
+        json!({ "id": id, "seen": ["Assets/EXTERNAL_PACKS/PackA"] }),
+    )
+    .unwrap();
+    assert_eq!(
+        ipc.call("cancel_fetch_many", json!({})).unwrap(),
+        json!(false)
+    );
 }

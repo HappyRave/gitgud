@@ -4,6 +4,7 @@
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
   import { conflictKey } from "$lib/keys";
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
 
   let {
@@ -34,6 +35,7 @@
 
   let text = $state.raw<ConflictText | null>(null);
   let error = $state<string | null>(null);
+  const repoProgress = getRepoProgress();
   const picks = new SvelteMap<number, Pick>();
   /** Folded runs the user opened, by chunk index. */
   const unfolded = new SvelteSet<number>();
@@ -67,7 +69,7 @@
       error = null;
     });
     let stale = false;
-    conflictText(repoId, file).then(
+    repoProgress.activity("Loading conflict…", () => conflictText(repoId, file)).then(
       (t) => {
         if (stale) {
           return;

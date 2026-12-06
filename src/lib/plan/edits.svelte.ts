@@ -48,12 +48,13 @@ export class HistoryEdits {
 
   async open(from: string, preset?: { id: string; action: PlanAction }) {
     const s = this.#session;
-    if (!s.opened || s.busy) {
+    if (!s.opened || s.busy || s.fetching?.op === "pull") {
       return;
     }
+    const id = s.opened.id;
     s.error = null;
     try {
-      const plan = await historyPlan(s.opened.id, from);
+      const plan = await s.activity("Building history plan…", () => historyPlan(id, from));
       this.#hooks.closeDetail();
       this.done = null;
       this.planning = { plan, preset };
@@ -100,7 +101,7 @@ export class HistoryEdits {
 
   /** A history edit on `row` from the graph (keys R / F / D / Shift+E, or its menu). */
   async edit(row: Row, edit: RowEdit, selectedRow: number | null) {
-    if (this.#session.busy || this.planning) {
+    if (this.#session.busy || this.#session.fetching?.op === "pull" || this.planning) {
       return;
     }
     if (edit === "plan") {

@@ -20,8 +20,9 @@ class CloneTask {
     }
     this.running = request;
     this.progress = null;
-    const stop = await onCloneProgress((p) => (this.progress = p));
+    let stop: (() => void) | undefined;
     try {
+      stop = await onCloneProgress((p) => (this.progress = p));
       return await cloneRepo(request.url, request.dest, request.folderPath, request.longPaths, request.lfsPartial);
     } catch (err) {
       if (String(err) === "cancelled") {
@@ -29,7 +30,7 @@ class CloneTask {
       }
       throw err;
     } finally {
-      stop();
+      stop?.();
       this.running = null;
       this.progress = null;
     }

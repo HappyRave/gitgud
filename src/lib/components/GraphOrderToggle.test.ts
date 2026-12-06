@@ -27,7 +27,7 @@ describe("GraphOrderToggle", () => {
     expect(calls).toEqual([]);
   });
 
-  it("reports a failure", async () => {
+  it("reverts prefs.graphOrder and reports a failure", async () => {
     mockCommands({
       set_graph_order: () => {
         throw new Error("no session");
@@ -37,5 +37,6 @@ describe("GraphOrderToggle", () => {
     render(GraphOrderToggle, { onerror });
     await fireEvent.click(screen.getByRole("button", { name: "Ancestor" }));
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(expect.stringContaining("no session")));
+    expect(prefs.graphOrder).toBe("date");
   });
 });

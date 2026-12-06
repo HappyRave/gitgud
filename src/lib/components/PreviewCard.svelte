@@ -2,6 +2,7 @@
   import { openVersion } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import { getRepoProgress } from "$lib/repo/activity";
 
   let {
     repoId,
@@ -18,14 +19,24 @@
     sides?: ModelSide[];
   } = $props();
 
+  let opening = $state<string | null>(null);
   let error = $state<string | null>(null);
+  const repoProgress = getRepoProgress();
 
   async function open(side: ModelSide) {
+    if (opening) {
+      return;
+    }
+    opening = side.label;
     error = null;
     try {
-      await openVersion(repoId, path, toVersion(side.at), side.label);
+      await repoProgress.activity("Opening file…", () =>
+        openVersion(repoId, path, toVersion(side.at), side.label),
+      );
     } catch (err) {
       error = String(err);
+    } finally {
+      opening = null;
     }
   }
 </script>
@@ -39,7 +50,7 @@
     {#if sides.length > 0}
       <div class="row">
         {#each sides as side (side.label)}
-          <button type="button" onclick={() => open(side)}>Open {side.label} in default app</button>
+          <button type="button" disabled={opening !== null} onclick={() => open(side)}>Open {side.label} in default app</button>
         {/each}
       </div>
     {/if}

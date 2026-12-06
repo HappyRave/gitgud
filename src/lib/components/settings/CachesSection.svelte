@@ -13,6 +13,7 @@
   } from "$lib/api";
   import { modelCache, type ModelCacheStats } from "$lib/model/cache";
   import { formatBytes } from "$lib/text";
+  import LoadingBar from "../LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
   let {
@@ -150,6 +151,15 @@
       </dd>
     {/if}
   </dl>
+  {#if clearingUnity.running || clearingPreviews.running || buildingGraph.running || pruningLfs.running}
+    <LoadingBar
+      label={pruningLfs.running
+        ? "Pruning LFS objects…"
+        : buildingGraph.running
+          ? "Writing commit-graph…"
+          : "Clearing cache…"}
+    />
+  {/if}
 {:else}
   <dl class="diag caches" aria-busy="true" aria-label="Measuring caches">
     {#each ["Unity references", "3D models", "3D previews", "Commit graph", ...(lfsInstalled ? ["LFS objects"] : [])] as name (name)}
@@ -162,7 +172,16 @@
         <span class="where">
           {#if name === "3D models"}
             <span class="skel" style:width="70%"></span>
-          {:else}
+            {#if clearingUnity.running || clearingPreviews.running || buildingGraph.running || pruningLfs.running}
+    <LoadingBar
+      label={pruningLfs.running
+        ? "Pruning LFS objects…"
+        : buildingGraph.running
+          ? "Writing commit-graph…"
+          : "Clearing cache…"}
+    />
+  {/if}
+{:else}
             <span class="mono"><span class="skel" style:width="70%"></span></span>
           {/if}
         </span>

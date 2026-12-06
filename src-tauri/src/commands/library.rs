@@ -127,6 +127,20 @@ pub async fn fetch_many<R: Runtime>(
     .await
 }
 
+#[tauri::command]
+pub async fn cancel_fetch_many(active: State<'_, ActiveFetchMany>) -> Result<bool, Error> {
+    let guard = active
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(cancel) = guard.as_ref() {
+        cancel.cancel();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 library_cmd!(library_load() -> LibrarySnapshot => |l| l.snapshot());
 library_cmd!(library_summaries(paths: Vec<String>) -> Vec<RepoSummary> => |l| l.refresh_summaries(&paths));
 library_cmd!(library_add_repos(entries: Vec<AddRepoEntry>) -> LibrarySnapshot => |l| l.add_repos(&entries));

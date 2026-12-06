@@ -23,7 +23,9 @@
   let {
     repoId,
     revision,
+    active = true,
     busy = false,
+    refreshingLocks = false,
     workingOpen = false,
     changesCount = 0,
     oplogOpen = false,
@@ -74,7 +76,9 @@
     repoId: number;
     /** Changes after every write or outside change, so the lists reload. */
     revision: number;
+    active?: boolean;
     busy?: boolean;
+    refreshingLocks?: boolean;
     workingOpen?: boolean;
     changesCount?: number;
     oplogOpen?: boolean;
@@ -291,6 +295,9 @@
     let stale = false;
     const id = repoId;
     const rev = revision;
+    if (!active && rev === 0) {
+      return;
+    }
     loadBranches(id).then(
       (b) => {
         if (!stale && repoId === id && revision === rev) {
@@ -670,7 +677,7 @@
         Locks
         <span class="ct">{locks.length}</span>
         {#if onrefreshlocks}
-          <button type="button" class="add" disabled={busy} aria-label="Refresh locks" title="Refresh LFS locks" onclick={onrefreshlocks}
+          <button type="button" class="add" disabled={busy || refreshingLocks} aria-label="Refresh locks" title="Refresh LFS locks" onclick={onrefreshlocks}
             ><Icon name="refresh" /></button
           >
         {/if}

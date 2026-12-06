@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { lfsFetchObject, type BinarySide, type FileDiff, type Hunk, type UnityYamlDiff } from "$lib/api";
+  import { getRepoProgress } from "$lib/repo/activity";
   import { imageUrl, isImage } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { prefs, viewModeFor } from "$lib/prefs.svelte";
@@ -10,6 +11,8 @@
   import FilePreview from "./FilePreview.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import UnityDiffView from "./UnityDiffView.svelte";
+
+  const repoProgress = getRepoProgress();
 
   let {
     repoId,
@@ -143,7 +146,15 @@
     if (!meta.oid) {
       return;
     }
-    await lfsFetchObject(repoId, meta.oid, meta.size, path);
+    const { runLfs } = repoProgress;
+    if (runLfs) {
+      await runLfs(async (id) => ({
+        value: await lfsFetchObject(id, meta.oid!, meta.size, path),
+        notice: null,
+      }));
+    } else {
+      await lfsFetchObject(repoId, meta.oid, meta.size, path);
+    }
     fetchRev += 1;
   }
 </script>

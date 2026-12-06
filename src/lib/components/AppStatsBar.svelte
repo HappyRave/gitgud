@@ -2,16 +2,25 @@
   import { onMount } from "svelte";
   import { clearRepoCaches, repoCaches, type RepoCache } from "$lib/api";
   import { HISTORY, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
+  import { getRepoProgress } from "$lib/repo/activity";
   import { formatBytes } from "$lib/text";
   import { modelCache } from "$lib/model/cache";
   import Icon from "./Icon.svelte";
+  import LoadingBar from "./LoadingBar.svelte";
 
   type Repo = { root: string; name: string };
   let {
     repos,
     all = false,
     onopensettings,
-  }: { repos: Repo[]; all?: boolean; onopensettings?: () => void } = $props();
+    onactivity,
+  }: {
+    repos: Repo[];
+    all?: boolean;
+    onopensettings?: () => void;
+    onactivity?: <T>(label: string, run: () => Promise<T>) => Promise<T>;
+  } = $props();
+  const fallbackActivity = getRepoProgress().activity;
 
   const DISK_CAP = 1024 * 1024 * 1024;
   const TRACE_W = 40;
@@ -90,10 +99,13 @@
     const mem = withMemory ? memBytes : 0;
     clearing = key;
     freed = null;
+    const track = onactivity ?? fallbackActivity;
     try {
-      for (const root of which) {
-        await clearRepoCaches(root);
-      }
+      await track("Clearing caches…", async () => {
+        for (const root of which) {
+          await clearRepoCaches(root);
+        }
+      });
       if (withMemory) {
         modelCache.clear();
       }
@@ -207,8 +219,8 @@
         {/if}
         {#if cacheError}<p class="err" role="alert">{cacheError}</p>{/if}
         <div class="act">
-          {#if clearing === "repo" || clearing === "all"}
-            <span class="hint">Clearing…</span>
+          {#if clearing}
+            <span class="hint"><LoadingBar label="Clearing…" /></span>
           {:else if freed !== null}
             <span class="hint ok"><Icon name="check" /> Freed {formatBytes(freed)}</span>
           {:else}

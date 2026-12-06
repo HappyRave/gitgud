@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { predictRebase, type RebasePlan } from "$lib/api";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
@@ -28,10 +29,11 @@
   let goButton = $state<HTMLButtonElement | null>(null);
 
   const nothing = $derived(!!plan && plan.behind === 0);
+  const repoProgress = getRepoProgress();
 
   onMount(() => {
     goButton?.focus();
-    predictRebase(repoId, onto).then(
+    repoProgress.activity("Checking rebase steps…", () => predictRebase(repoId, onto)).then(
       (p) => (plan = p),
       (err) => (error = String(err)),
     );

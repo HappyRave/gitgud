@@ -20,6 +20,7 @@
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { age, fullDate } from "$lib/time";
   import { launchItems } from "$lib/launch";
+  import { getRepoProgress } from "$lib/repo/activity";
   import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
@@ -88,12 +89,14 @@
     );
   });
 
+  const repoProgress = getRepoProgress();
+
   $effect(() => {
     const [ra, rb, rm] = [$state.snapshot(a), $state.snapshot(b), mode];
     loading = true;
     error = null;
     let stale = false;
-    compare(repoId, ra, rb, rm).then(
+    repoProgress.activity("Comparing revisions…", () => compare(repoId, ra, rb, rm)).then(
       (c) => {
         if (stale) {
           return;
@@ -127,7 +130,7 @@
       return;
     }
     const target = b.rev;
-    predictMerge(repoId, target).then(
+    repoProgress.activity("Checking merge conflicts…", () => predictMerge(repoId, target)).then(
       (files) => {
         if (b.kind === "rev" && b.rev === target) {
           conflicts = files;

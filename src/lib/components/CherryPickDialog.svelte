@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { predictCherryPick, predictRevert } from "$lib/api";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
@@ -32,11 +33,12 @@
   let goButton = $state<HTMLButtonElement | null>(null);
 
   const verb = $derived(kind === "cherryPick" ? "Cherry-pick" : "Revert");
+  const repoProgress = getRepoProgress();
 
   onMount(() => {
     goButton?.focus();
     const predict = kind === "cherryPick" ? predictCherryPick : predictRevert;
-    predict(repoId, commit).then(
+    repoProgress.activity(`Checking ${verb.toLowerCase()}…`, () => predict(repoId, commit)).then(
       (paths) => (conflicts = paths),
       (err) => (error = String(err)),
     );

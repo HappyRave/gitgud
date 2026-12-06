@@ -1246,6 +1246,18 @@ export function installMock(scenario: string) {
       before.files.filter((f) => f.part !== "cloud").forEach((f) => mockLfsDisk.add(f.path));
       return { downloaded: before.toDownload, waiting: share(0), newPacks, plan: mockLfsPlan(mockLfsState ?? MOCK_LFS_BUILD) };
     },
+    lfs_partial_save_seen: ({ seen }) => {
+      if (mockLfsState) {
+        const next = [...mockLfsState.seen];
+        for (const p of seen) {
+          if (!next.includes(p)) {
+            next.push(p);
+          }
+        }
+        mockLfsState = { ...mockLfsState, seen: next };
+      }
+      return null;
+    },
     lfs_follow_check: () => {
       if (!mockLfsState) {
         return { partial: false, toDownload: share(0), offers: [], askAbove: MOCK_ASK_ABOVE };
@@ -1272,6 +1284,7 @@ export function installMock(scenario: string) {
       return { host, access: "listed", account: host === "github" ? "max" : "max-j2", repos };
     },
     fetch_many: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
+    cancel_fetch_many: () => true,
     "plugin:window|set_title": () => null,
     "plugin:window|is_maximized": () => false,
     "plugin:window|minimize": () => null,

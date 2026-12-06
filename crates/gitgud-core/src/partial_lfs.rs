@@ -386,6 +386,25 @@ pub fn save(repo: &Repo, state: &PartialState) -> Result<(), Error> {
     save_state(repo, Some(state))
 }
 
+/// Records newly seen packs on disk when a partial state exists, without re-planning.
+/// Returns `true` when `state.seen` actually changed.
+pub fn save_seen(repo: &Repo, seen: &[String]) -> Result<bool, Error> {
+    let Some(mut state) = load_state(repo)? else {
+        return Ok(false);
+    };
+    let mut changed = false;
+    for pack in seen {
+        if !state.seen.contains(pack) {
+            state.seen.push(pack.clone());
+            changed = true;
+        }
+    }
+    if changed {
+        save_state(repo, Some(&state))?;
+    }
+    Ok(changed)
+}
+
 fn save_state(repo: &Repo, state: Option<&PartialState>) -> Result<(), Error> {
     let file = repo.git_dir().join(STATE_FILE);
     match state {
@@ -1524,5 +1543,21 @@ mod tests {
         assert_eq!(state.scenes, ["Assets/Test.unity"]);
         assert_eq!(state.kept, ["Assets/Kept", "Assets/Pack/Mine.png"]);
         assert!(!adopt(&mut state, &plan), "once is enough");
+    }
+
+    #[test]
+    fn save_seen_appends_only_new_packs_and_skips_non_partial_repos() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let loaded = crate::repo::open(repo.path()).unwrap();
+
+        assert!(!save_seen(&loaded, &["PackA".into()]).unwrap());
+        save(&loaded, &PartialState::build()).unwrap();
+        assert!(save_seen(&loaded, &["PackA".into(), "PackB".into()]).unwrap());
+        assert!(!save_seen(&loaded, &["PackA".into()]).unwrap());
+        assert_eq!(
+            load_state(&loaded).unwrap().unwrap().seen,
+            ["PackA", "PackB"]
+        );
     }
 }

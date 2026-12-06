@@ -1,6 +1,6 @@
 <script lang="ts">
   import { setGraphOrder, type GraphOrder } from "$lib/api";
-  import { prefs, setGraphOrderPref } from "$lib/prefs.svelte";
+  import { graphOrderOp, prefs, setGraphOrderPref } from "$lib/prefs.svelte";
 
   let { onerror }: { onerror: (message: string) => void } = $props();
 
@@ -13,10 +13,22 @@
     if (order === prefs.graphOrder) {
       return;
     }
+    const prev = prefs.graphOrder;
+    const seq = ++graphOrderOp.seq;
+    graphOrderOp.order = order;
+    graphOrderOp.status = "running";
     setGraphOrderPref(order);
     try {
       await setGraphOrder(order);
+      if (graphOrderOp.seq === seq) {
+        graphOrderOp.status = "idle";
+      }
     } catch (e) {
+      if (graphOrderOp.seq === seq) {
+        setGraphOrderPref(prev);
+        graphOrderOp.order = prev;
+        graphOrderOp.status = "failed";
+      }
       onerror(String(e));
     }
   }

@@ -16,6 +16,7 @@
   } from "$lib/api";
   import { checkLatestGit, gitRelease } from "$lib/gitLatest.svelte";
   import Icon from "./Icon.svelte";
+  import LoadingBar from "./LoadingBar.svelte";
 
   let { activeRepoId = null }: { activeRepoId?: number | null } = $props();
 
@@ -220,6 +221,11 @@
       >
     {/if}
   </div>
+  {#if updating || checkingRemote || gitRelease.checking}
+    <LoadingBar
+      label={updating ? "Updating system Git…" : checkingRemote ? "Checking remote access…" : "Checking latest Git release…"}
+    />
+  {/if}
 {/snippet}
 
 <div class="sec-h">

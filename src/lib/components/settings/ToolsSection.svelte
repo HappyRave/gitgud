@@ -4,6 +4,7 @@
   import { aiProviders, recentTimings, refreshIndex, type AiProviderStatus, type TimingSample } from "$lib/api";
   import { prefs, setUpdateEvery, UPDATE_EVERIES, type UpdateEvery } from "$lib/prefs.svelte";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
+  import LoadingBar from "../LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
   const EVERY_LABELS: Record<UpdateEvery, string> = {
@@ -94,6 +95,9 @@
     </dd>
   {/if}
 </dl>
+{#if updates.checking || indexRefresh.running}
+  <LoadingBar label={updates.checking ? "Checking for updates…" : "Refreshing Git index…"} />
+{/if}
 {#if timings.length > 0}
   <details class="latency">
     <summary>Local latency ({timings.length} recent ops)</summary>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cancelTask, gitInfo, type Overlap, type Progress, type TaskOp } from "$lib/api";
+  import { cloneTask } from "$lib/clone.svelte";
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import GlyphText from "$lib/components/GlyphText.svelte";
@@ -16,28 +17,74 @@
     fetching,
     busy,
     working,
+    writeWorking = null,
     notice,
     upstreamLine,
     radar,
     active,
     git,
     onopensettings,
+    onshowclone,
+    onerror,
   }: {
     repoId: number | null;
     root: string | null;
     fetching: { op: TaskOp; progress: Progress | null } | null;
     busy: boolean;
-    /** What the write queue is doing. */
+    /** What the write queue or active background work is doing. */
     working: string;
+    /** Currently running write-queue label when shown alongside `fetching`. */
+    writeWorking?: string | null;
     notice: string | null;
     upstreamLine: string | null;
     radar: Overlap | null;
     active: boolean;
     git: ReturnType<typeof gitInfo>;
     onopensettings?: () => void;
+    onshowclone?: () => void;
+    onerror?: (message: string) => void;
   } = $props();
 
   const radarLabel = $derived(stripLabel(radar));
+  let cancelling = $state(false);
+  let cancellingOp = $state<TaskOp | null>(null);
+  let cancellingClone = $state(false);
+
+  $effect(() => {
+    const op = fetching?.op ?? null;
+    if (op === null || op !== cancellingOp) {
+      cancelling = false;
+      cancellingOp = op;
+    }
+  });
+
+  $effect(() => {
+    if (!cloneTask.running) {
+      cancellingClone = false;
+    }
+  });
+
+  function doCancelTask(id: number) {
+    if (cancelling) {
+      return;
+    }
+    cancelling = true;
+    cancelTask(id).catch((err) => {
+      cancelling = false;
+      onerror?.(String(err));
+    });
+  }
+
+  function doCancelClone() {
+    if (cancellingClone) {
+      return;
+    }
+    cancellingClone = true;
+    cloneTask.cancel().catch((err) => {
+      cancellingClone = false;
+      onerror?.(String(err));
+    });
+  }
 
   // R14: a short window gives the strip's row back; a running task or a notice floats over the
   // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.
@@ -46,8 +93,18 @@
   const noStats = $derived(holds.stats.at(windowSize.width) || floating);
 </script>
 
+{#snippet cloneChip()}
+  {#if cloneTask.running}
+    <span class="chip-task">
+      Cloning {repoName(cloneTask.running.dest)}…
+      {#if onshowclone}<button type="button" class="bare link" onclick={onshowclone}>Show</button>{/if}
+      <button type="button" class="bare link" disabled={cancellingClone} onclick={doCancelClone}>{cancellingClone ? "Cancelling…" : "Cancel"}</button>
+    </span>
+  {/if}
+{/snippet}
+
 <div class="slot" class:floating>
-<footer class="strip" class:idle={!fetching && !busy && !notice} class:no-stats={noStats}>
+<footer class="strip" class:idle={!fetching && !busy && !notice && !cloneTask.running} class:no-stats={noStats}>
   {#if fetching && repoId !== null}
     {@const id = repoId}
     {@const opLabel = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" }[fetching.op]}
@@ -55,10 +112,24 @@
     <span class="task" aria-label="{opLabel} progress">
       <Icon name={fetching.op === "push" ? "kUp" : "kDown"} />
       <LoadingBar label={taskText(verb, fetching.progress)} value={taskFraction(fetching.progress)} />
-      <button class="bare link" onclick={() => cancelTask(id)}>Cancel</button>
+      {#if fetching.progress?.cancellable !== false}
+        <button class="bare link" disabled={cancelling} onclick={() => doCancelTask(id)}>{cancelling ? "Cancelling…" : "Cancel"}</button>
+      {/if}
     </span>
+    {#if writeWorking}
+      <span class="chip-busy" title={writeWorking}>· {writeWorking}</span>
+    {/if}
+    {@render cloneChip()}
   {:else if busy}
     <LoadingBar label={working} />
+    {@render cloneChip()}
+  {:else if cloneTask.running}
+    <span class="task" aria-label="Clone progress">
+      <Icon name="kDown" />
+      <LoadingBar label={taskText(`Cloning ${repoName(cloneTask.running.dest)}`, cloneTask.progress)} value={taskFraction(cloneTask.progress)} />
+      {#if onshowclone}<button type="button" class="bare link" onclick={onshowclone}>Show</button>{/if}
+      <button type="button" class="bare link" disabled={cancellingClone} onclick={doCancelClone}>{cancellingClone ? "Cancelling…" : "Cancel"}</button>
+    </span>
   {:else if notice}
     <span role="status">{notice}</span>
   {:else if upstreamLine}
@@ -183,6 +254,22 @@
     gap: 8px;
     min-width: 0;
     color: var(--fg);
+  }
+  .chip-busy {
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip-task {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    border-left: 1px solid var(--line);
+    padding-left: 10px;
+  }
+  .link:disabled {
+    opacity: 0.6;
   }
   .link {
     all: unset;

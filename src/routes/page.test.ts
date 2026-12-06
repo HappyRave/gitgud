@@ -105,6 +105,8 @@ function app(extra: Handlers & StateParts = {}) {
     cancel_clone: () => true,
     remote_repos: ({ host }) => ({ host, access: "signedOut", account: null, repos: [] }),
     fetch_many: () => [],
+    cancel_fetch_many: () => true,
+    lfs_partial_save_seen: () => null,
     stage_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unstage_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     discard_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
@@ -2494,6 +2496,8 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
     const tagsFor = (id: number) => calls.filter((c) => c.cmd === "tags" && (c.args as { id: number }).id === id).length;
+    const branchesFor = (id: number) => calls.filter((c) => c.cmd === "branches" && (c.args as { id: number }).id === id).length;
+    const stashesFor = (id: number) => calls.filter((c) => c.cmd === "stashes" && (c.args as { id: number }).id === id).length;
     render(Page);
     await screen.findByText("beta commit");
     await vi.waitFor(() => expect(tagsFor(2)).toBe(1));
@@ -2502,9 +2506,12 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state" && (c.args as { id: number }).id === 1)).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 300));
     expect(tagsFor(1)).toBe(0);
+    expect(branchesFor(1)).toBe(0);
+    expect(stashesFor(1)).toBe(0);
 
     await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
     await vi.waitFor(() => expect(tagsFor(1)).toBe(1));
+    await vi.waitFor(() => expect(branchesFor(1)).toBe(1));
   });
 
   it("supports Ctrl+P quick switch, Ctrl+Tab cycling, Ctrl+W close without closing Library, and Scan a folder", async () => {

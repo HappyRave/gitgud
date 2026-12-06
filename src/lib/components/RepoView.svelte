@@ -86,6 +86,7 @@
     createTag,
     deleteRemoteTag,
     deleteTag,
+    lfsFollowCheck,
     opLogPrune,
     opLogStats,
     outsideReflog,
@@ -161,7 +162,8 @@
   import type { FixId } from "$lib/errors";
   import { OverlapWatch } from "$lib/overlap/watch.svelte";
   import { HistoryEdits, isTip } from "$lib/plan/edits.svelte";
-  import { prefs, setPaneSize, toggleSplit } from "$lib/prefs.svelte";
+  import { graphOrderOp, prefs, setPaneSize, toggleSplit } from "$lib/prefs.svelte";
+  import { setRepoProgress } from "$lib/repo/activity";
   import { RepoSession } from "$lib/repo/session.svelte";
   import { repoName } from "$lib/text";
   import { age } from "$lib/time";
@@ -172,6 +174,7 @@
     suspended = false,
     git,
     onopenother,
+    onshowclone,
     onstatuschange,
     onopenfail,
     onopensettings,
@@ -181,6 +184,7 @@
     suspended?: boolean;
     git: ReturnType<typeof gitInfo>;
     onopenother: () => void;
+    onshowclone?: () => void;
     onstatuschange?: (dirtyCount: number) => void;
     onopenfail?: (message: string) => void;
     onopensettings?: () => void;
@@ -315,6 +319,10 @@
   });
   const watch = new OverlapWatch();
   const follow = new LfsFollow();
+  setRepoProgress({
+    activity: (label, run) => session.activity(label, run),
+    runLfs: (run) => session.runNetwork("lfs", run),
+  });
 
   const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
@@ -325,8 +333,23 @@
   const sequencer = $derived(session.sequencer);
   /** Bumped on every status read, so the shown diff reloads with it. */
   const revision = $derived(session.revision);
-  const busy = $derived(session.busy);
   const fetching = $derived(session.fetching);
+  const pulling = $derived(fetching?.op === "pull");
+  const busy = $derived(session.busy || pulling);
+  const stripBusy = $derived(
+    session.loading || session.busy || !!session.rebuilding || session.refreshing || !!session.activeActivity,
+  );
+  const stripWorking = $derived(
+    session.loading
+      ? "Opening repository…"
+      : session.busy
+        ? session.working
+        : session.rebuilding
+          ? session.rebuilding
+          : session.refreshing
+            ? "Refreshing repository…"
+            : (session.activeActivity ?? session.working),
+  );
   /** A stopped merge, rebase step or cherry-pick: the conflict view replaces graph and inspector. */
   const conflicted = $derived(conflicts.view);
   const planning = $derived(edits.planning);
@@ -377,6 +400,8 @@
   let lfs = $state.raw<LfsInfo | null>(null);
   const locksSupported = $derived(lfs?.supportsLocks ?? false);
   let locks = $state.raw<LfsLock[]>([]);
+  let refreshingLocks = $state(false);
+  let opLogBump = $state(0);
   let tagList = $state.raw<TagInfo[]>([]);
   let stackList = $state.raw<BranchStack[]>([]);
   let proposalList = $state.raw<ProposalSummary[]>([]);
@@ -410,8 +435,8 @@
     pull: !!opened && !fetching && !busy && !conflicted && !!currentBranch?.upstream,
     push: !!opened && !fetching && !busy && !conflicted && status?.head.kind === "branch",
     stash: !!opened && !busy && !conflicted && !!status?.entries.length,
-    undo: !!opened && !planning,
-    redo: !!opened && !planning,
+    undo: !!opened && !planning && !pulling,
+    redo: !!opened && !planning && !pulling,
     newBranch: !!opened && !conflicted,
     find: !!opened && !conflicted,
     sidebar: !!opened && layout !== "full",
@@ -457,9 +482,13 @@
   let extrasRevision = $state(0);
   let overlapBump = $state(0);
 
-  $effect(() => {
+  $effect.pre(() => {
     const rev = revision;
     if (!active) {
+      return;
+    }
+    if (extrasRevision === 0) {
+      extrasRevision = rev;
       return;
     }
     const timer = setTimeout(() => (extrasRevision = rev), 250);
@@ -500,13 +529,23 @@
   });
 
   function refreshLocks(id: number) {
-    lfsLocks(id)
-      .then((list) => {
+    refreshingLocks = true;
+    const req = lfsLocks(id);
+    void session.activity("Checking LFS locks…", () => req).catch(() => {});
+    req
+      .then(
+        (list) => {
+          if (session.current(id)) {
+            locks = list;
+          }
+        },
+        (err) => console.error("lfs locks:", err),
+      )
+      .finally(() => {
         if (session.current(id)) {
-          locks = list;
+          refreshingLocks = false;
         }
-      })
-      .catch((err) => console.error("lfs locks:", err));
+      });
   }
 
   $effect(() => {
@@ -534,7 +573,8 @@
   });
 
   $effect(() => {
-    if (!opened || inspector !== "oplog") {
+    void opLogBump;
+    if (!active || !opened || inspector !== "oplog") {
       return;
     }
     const id = opened.id;
@@ -624,9 +664,11 @@
       () => session.opened?.root ?? null,
       (limit) => {
         if (!session.fetching && !conflicted) {
-          followLfs(null, limit);
+          return followLfs(null, limit);
         }
+        return false;
       },
+      (repo) => session.activity("Checking LFS scenes…", () => lfsFollowCheck(repo)),
     );
   }
 
@@ -766,8 +808,9 @@
       run();
       return;
     }
+    const id = opened.id;
     try {
-      if (await unityCheckOpenAssets(opened.id, range)) {
+      if (await session.activity("Checking open Unity assets…", () => unityCheckOpenAssets(id, range))) {
         ask = { kind: "openAssets", label, run };
         return;
       }
@@ -799,9 +842,10 @@
     if (!opened || busy || conflicted) {
       return;
     }
+    const id = opened.id;
     let options: CheckoutOption[];
     try {
-      options = await checkoutOptions(opened.id, row.id);
+      options = await session.activity("Loading checkout options…", () => checkoutOptions(id, row.id));
     } catch (err) {
       session.error = String(err);
       return;
@@ -1147,7 +1191,7 @@
   function pruneOpLog() {
     return session.task("Pruning op log…", async (id) => {
       opStats = await opLogPrune(id);
-      session.revision++;
+      opLogBump++;
       return "Pruned old op-log entries";
     });
   }
@@ -1237,13 +1281,11 @@
     if (!opened) {
       return null;
     }
-    session.error = null;
-    try {
-      return await aiDraftCommitMessage(opened.id);
-    } catch (err) {
-      session.error = String(err);
-      return null;
-    }
+    let drafted: string | null = null;
+    await session.task("Drafting commit message…", async (id) => {
+      drafted = await aiDraftCommitMessage(id);
+    });
+    return drafted;
   }
 
   function proposeWorktree(wt: WorktreeInfo) {
@@ -1257,7 +1299,7 @@
       );
       proposalList = [created, ...proposalList.filter((p) => p.id !== created.id)];
       showProposal(created.id);
-      session.revision++;
+      worktreeList = await worktreesList(id).catch(() => worktreeList);
       return `Proposed changes from ${wt.branch ?? wt.path}`;
     });
   }
@@ -1438,11 +1480,20 @@
   }
 
   // The backend rebuilds the graph in a new order, which can take seconds on a big history.
-  let shownOrder = prefs.graphOrder;
+  let shownOrderSeq = graphOrderOp.seq;
   $effect(() => {
-    if (prefs.graphOrder !== shownOrder) {
-      shownOrder = prefs.graphOrder;
-      session.awaitRebuild(prefs.graphOrder === "ancestor" ? "Ordering history by ancestry…" : "Ordering history by date…");
+    if (graphOrderOp.seq !== shownOrderSeq) {
+      shownOrderSeq = graphOrderOp.seq;
+      if (graphOrderOp.status === "running") {
+        session.awaitRebuild(
+          graphOrderOp.order === "ancestor" ? "Ordering history by ancestry…" : "Ordering history by date…",
+          graphOrderOp.order,
+        );
+      } else if (graphOrderOp.status === "failed") {
+        session.clearRebuild();
+      }
+    } else if (graphOrderOp.status === "failed" && session.rebuilding) {
+      session.clearRebuild();
     }
   });
 
@@ -1558,7 +1609,9 @@
         <Sidebar
           repoId={opened.id}
           revision={extrasRevision}
+          {active}
           {busy}
+          {refreshingLocks}
           bind:data={branchData}
           merging={!!conflicted}
           selectedStash={detail?.kind === "stash" ? detail.index : null}
@@ -1627,7 +1680,7 @@
       {#snippet opLog(repoId: number, onclose?: () => void)}
         <OpLogPanel
           {repoId}
-          {revision}
+          revision={revision + opLogBump}
           {busy}
           stats={opStats}
           reflog={reflogEntries}
@@ -1920,14 +1973,17 @@
     {repoId}
     root={opened?.root ?? null}
     {fetching}
-    busy={busy || !!session.rebuilding}
-    working={session.rebuilding ?? session.working}
+    busy={stripBusy}
+    working={stripWorking}
+    writeWorking={session.busy ? session.working : null}
     notice={session.notice}
     {upstreamLine}
     radar={watch.radar}
     {active}
     {git}
     {onopensettings}
+    {onshowclone}
+    onerror={(message) => (session.error = message)}
   />
 </main>
 

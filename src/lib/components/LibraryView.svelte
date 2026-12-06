@@ -42,6 +42,10 @@
     openPaths,
     git,
     fetchingMany = null,
+    libBusy = null,
+    scanning = false,
+    onlibactivity,
+    oncancelfetchmany,
     onopen,
     onadd,
     onscan,
@@ -59,6 +63,10 @@
     openPaths: ReadonlySet<string>;
     git: ReturnType<typeof gitInfo>;
     fetchingMany?: FetchManyProgress | null;
+    libBusy?: string | null;
+    scanning?: boolean;
+    onlibactivity?: <T>(label: string, run: () => Promise<T>) => Promise<T>;
+    oncancelfetchmany?: () => Promise<unknown> | void;
     onopen: (path: string) => void;
     onadd: (folderId?: string | null) => void;
     onscan: () => void;
@@ -80,7 +88,43 @@
   let draft = $state<FolderDraft | null>(null);
   let dragItem = $state<DragItem | null>(null);
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let cancellingClone = $state(false);
+  let cancellingMany = $state(false);
   const refreshedOnce = new Set<string>();
+
+  $effect(() => {
+    if (!cloneTask.running) {
+      cancellingClone = false;
+    }
+  });
+
+  $effect(() => {
+    if (!fetchingMany) {
+      cancellingMany = false;
+    }
+  });
+
+  function cancelCloneRun() {
+    if (cancellingClone) {
+      return;
+    }
+    cancellingClone = true;
+    cloneTask.cancel().catch((err) => {
+      cancellingClone = false;
+      onerror(String(err));
+    });
+  }
+
+  function cancelFetchVisibleRun() {
+    if (cancellingMany || !oncancelfetchmany) {
+      return;
+    }
+    cancellingMany = true;
+    Promise.resolve(oncancelfetchmany()).catch((err) => {
+      cancellingMany = false;
+      onerror(String(err));
+    });
+  }
 
   const grouped = $derived(filterAndGroupRepos(library.folders, library.repos, selection, query, expandedGroups));
 
@@ -132,7 +176,7 @@
       x: event.clientX,
       y: event.clientY,
       items: [
-        { label: "Rescan…", run: () => onrescan(folderId) },
+        { label: "Rescan…", disabled: scanning, run: () => onrescan(folderId) },
         { label: "New subfolder…", run: () => (draft = { kind: "create", parentId: folderId, value: "" }) },
         { label: "Rename", hint: "F2", run: () => (draft = { kind: "rename", id: folderId, value: folderName }) },
         { label: "Delete folder", run: () => mutate(() => libraryDeleteFolder(folderId)) },
@@ -340,7 +384,7 @@
           <Icon name="add" />{#if !narrow}<span class="lbl" transition:foldX>Add repo</span>{/if}
         </button>
         {#if !narrow}
-          <button type="button" onclick={onscan} transition:foldX>Scan a folder…</button>
+          <button type="button" disabled={scanning} onclick={onscan} transition:foldX>{scanning ? "Scanning…" : "Scan a folder…"}</button>
           <button type="button" onclick={onclone} transition:foldX>Clone…</button>
         {:else}
           <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore} transition:foldX><Icon name="more" /></button>
@@ -420,12 +464,31 @@
           value={taskFraction(cloneTask.progress)}
         />
         <button class="bare link" onclick={() => onclone()}>Show</button>
-        <button class="bare link" onclick={() => cloneTask.cancel()}>Cancel</button>
+        <button class="bare link" disabled={cancellingClone} onclick={cancelCloneRun}>{cancellingClone ? "Cancelling…" : "Cancel"}</button>
       </span>
+      {#if fetchingMany}
+        <span class="chip-busy">· Fetching {fetchingMany.done}/{fetchingMany.total}</span>
+      {:else if libBusy}
+        <span class="chip-busy">· {libBusy}</span>
+      {/if}
     {:else if fetchingMany}
-      <span role="status">
-        Fetching visible repositories… {fetchingMany.done} of {fetchingMany.total}
+      <span class="task" aria-label="Fetch visible progress">
+        <Icon name="kDown" />
+        <LoadingBar
+          label={fetchingMany.done >= fetchingMany.total
+            ? "Refreshing visible statuses…"
+            : `Fetching visible repositories… ${fetchingMany.done} of ${fetchingMany.total}`}
+          value={fetchingMany.done >= fetchingMany.total ? null : fetchingMany.done / Math.max(1, fetchingMany.total)}
+        />
+        {#if oncancelfetchmany}
+          <button class="bare link" disabled={cancellingMany} onclick={cancelFetchVisibleRun}>{cancellingMany ? "Cancelling…" : "Cancel"}</button>
+        {/if}
       </span>
+      {#if libBusy}
+        <span class="chip-busy">· {libBusy}</span>
+      {/if}
+    {:else if libBusy}
+      <LoadingBar label={libBusy} />
     {:else}
       <span>
         {library.repos.length} {library.repos.length === 1 ? "repository" : "repositories"} · status local only, refreshed for visible rows
@@ -436,7 +499,7 @@
       {#await git catch err}
         <span role="alert" class="bad">{err}</span>
       {/await}
-      <AppStatsBar repos={library.repos.map((r) => ({ root: r.path, name: r.name }))} all />
+      <AppStatsBar repos={library.repos.map((r) => ({ root: r.path, name: r.name }))} all onactivity={onlibactivity} />
     {/if}
   </footer>
 </main>
@@ -449,7 +512,7 @@
     x={more.x}
     y={more.y}
     items={[
-      { label: "Scan a folder…", run: onscan },
+      { label: "Scan a folder…", disabled: scanning, run: onscan },
       { label: "Clone…", run: onclone },
     ]}
     onclose={() => (more = null)}
@@ -573,6 +636,14 @@
     gap: 8px;
     min-width: 0;
     color: var(--fg);
+  }
+  .chip-busy {
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .link:disabled {
+    opacity: 0.6;
   }
   .link {
     all: unset;

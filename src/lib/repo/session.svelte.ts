@@ -1,8 +1,10 @@
+import { untrack } from "svelte";
 import {
   closeRepo,
   openRepo,
   refreshRepo,
   repoState,
+  type GraphOrder,
   type MergeState,
   type Opened,
   type Progress,
@@ -21,6 +23,7 @@ export interface ShowHooks {
 }
 
 const opLabel: Record<TaskOp, string> = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" };
+const NOTICE_MS = 6000;
 
 /**
  * One open repo as a tab sees it: its state reads (ordered, so an older read never overwrites a
@@ -37,8 +40,10 @@ export class RepoSession {
   /** Bumped on every status read, so what shows the repo's state reloads with it. */
   revision = $state(0);
   error = $state<string | null>(null);
-  notice = $state<string | null>(null);
+  #notice = $state<string | null>(null);
+  #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   loading = $state(false);
+  refreshing = $state(false);
   /** The fetch, pull or push under way, with its last progress line. */
   fetching = $state<{ op: TaskOp; progress: Progress | null } | null>(null);
   /** What the queue is doing, for the status strip. */
@@ -46,8 +51,12 @@ export class RepoSession {
   /** What the strip shows a bar for until the graph is rebuilt, set by `awaitRebuild`. */
   rebuilding = $state<string | null>(null);
   #pending = $state(0);
+  #activities: { id: number; label: string }[] = [];
+  #activitySeq = 0;
   #rebuildFrom = 0;
+  #rebuildTarget: GraphOrder | null = null;
   readonly busy = $derived(this.#pending > 0);
+  activeActivity = $state<string | null>(null);
   readonly id = $derived(this.opened?.id ?? null);
 
   #hooks: ShowHooks;
@@ -56,17 +65,65 @@ export class RepoSession {
   #shownSeq = 0;
   #refreshing = false;
   #refreshAgain = false;
+  #refreshAfterBusy = false;
   #destroyed = false;
 
   constructor(hooks: ShowHooks = {}) {
     this.#hooks = hooks;
   }
 
+  get notice(): string | null {
+    return this.#notice;
+  }
+
+  set notice(value: string | null) {
+    clearTimeout(this.#noticeTimer);
+    this.#noticeTimer = undefined;
+    this.#notice = value;
+    if (value !== null && !this.#destroyed) {
+      this.#noticeTimer = setTimeout(() => {
+        this.#noticeTimer = undefined;
+        if (!this.#destroyed && this.#notice === value) {
+          this.#notice = null;
+        }
+      }, NOTICE_MS);
+    }
+  }
+
+  /** Runs a non-queue-blocking read or helper while showing `label` in the status strip if it takes >120ms. */
+  async activity<T>(label: string, run: () => Promise<T>): Promise<T> {
+    if (this.#destroyed) {
+      return run();
+    }
+    const id = ++this.#activitySeq;
+    this.#activities.push({ id, label });
+    untrack(() => {
+      this.activeActivity = label;
+    });
+    try {
+      return await run();
+    } finally {
+      this.#activities = this.#activities.filter((a) => a.id !== id);
+      untrack(() => {
+        this.activeActivity = this.#activities.at(-1)?.label ?? null;
+      });
+    }
+  }
+
   /** Reads the repo's state after `next` (an open, write or refresh) and shows it. */
   async present(next: Opened): Promise<void> {
+    if (this.#destroyed) {
+      return;
+    }
+    if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
+      return;
+    }
     const seq = ++this.#readSeq;
     const state = await repoState(next.id);
     if (this.#destroyed || seq < this.#shownSeq) {
+      return;
+    }
+    if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
       return;
     }
     this.#shownSeq = seq;
@@ -79,30 +136,54 @@ export class RepoSession {
     this.lastAction = state.undo;
     this.nextRedo = state.redo;
     this.revision++;
-    if (next.graphVersion > this.#rebuildFrom) {
+    if (
+      next.graphVersion > this.#rebuildFrom ||
+      (this.#rebuildTarget !== null && next.graphOrder === this.#rebuildTarget)
+    ) {
       this.rebuilding = null;
+      this.#rebuildTarget = null;
     }
     this.#hooks.after?.(next, state);
   }
 
   /** The backend rebuilds the graph (a new order): the strip shows `label` until a rebuilt graph is shown. */
-  awaitRebuild(label: string) {
-    if (!this.opened) {
+  awaitRebuild(label: string, targetOrder?: GraphOrder) {
+    if (!this.opened || (targetOrder !== undefined && this.opened.graphOrder === targetOrder)) {
       return;
     }
     this.#rebuildFrom = this.opened.graphVersion;
+    this.#rebuildTarget = targetOrder ?? null;
     this.rebuilding = label;
+  }
+
+  clearRebuild() {
+    this.rebuilding = null;
+    this.#rebuildTarget = null;
   }
 
   /** Runs `job` after every job queued before it. */
   enqueue<T>(job: () => Promise<T>, label: string): Promise<T> {
+    if (this.#pending === 0) {
+      this.working = label;
+    }
     this.#pending++;
     const run = this.#queue
       .then(() => {
-        this.working = label;
+        if (!this.#destroyed) {
+          this.working = label;
+        }
         return job();
       })
-      .finally(() => this.#pending--);
+      .finally(() => {
+        this.#pending--;
+        if (this.#pending === 0) {
+          this.working = "Working…";
+          if (this.#refreshAfterBusy && !this.#destroyed && this.opened) {
+            this.#refreshAfterBusy = false;
+            void this.outsideChange(this.opened.id);
+          }
+        }
+      });
     this.#queue = run.catch(() => {});
     return run;
   }
@@ -113,18 +194,23 @@ export class RepoSession {
    */
   task(label: string, run: (id: number) => Promise<string | null | void>): Promise<boolean> {
     return this.enqueue(async () => {
-      if (!this.opened) {
+      if (this.#destroyed || !this.opened) {
         return false;
       }
       this.error = null;
       try {
         const done = await run(this.opened.id);
+        if (this.#destroyed) {
+          return false;
+        }
         if (done !== undefined) {
           this.notice = done;
         }
         return true;
       } catch (err) {
-        this.error = String(err);
+        if (!this.#destroyed) {
+          this.error = String(err);
+        }
         return false;
       }
     }, label);
@@ -142,24 +228,62 @@ export class RepoSession {
    * A fetch, pull or push: one at a time, outside the write queue, cancellable. `run` returns
    * the notice, or `null` when the repo changed meanwhile.
    */
-  async network(op: TaskOp, run: (id: number) => Promise<string | null>): Promise<void> {
-    if (!this.opened || this.fetching) {
-      return;
+  async network(op: TaskOp, run: (id: number) => Promise<string | null>): Promise<boolean> {
+    if (this.#destroyed || !this.opened || this.fetching) {
+      return false;
     }
     const id = this.opened.id;
     this.fetching = { op, progress: null };
     this.error = null;
     try {
       const done = await run(id);
+      if (this.#destroyed) {
+        return false;
+      }
       if (done !== null) {
         this.notice = done;
       }
+      return true;
     } catch (err) {
-      if (String(err) === "cancelled") {
-        this.notice = `${opLabel[op]} cancelled`;
-      } else {
-        this.error = String(err);
+      if (!this.#destroyed) {
+        if (String(err) === "cancelled") {
+          this.notice = `${opLabel[op]} cancelled`;
+        } else {
+          this.error = String(err);
+        }
       }
+      return false;
+    } finally {
+      this.fetching = null;
+    }
+  }
+
+  /** Runs a typed network task (such as LFS download) under `fetching` and rethrows failures. */
+  async runNetwork<T>(op: TaskOp, run: (id: number) => Promise<{ value: T; notice: string | null }>): Promise<T> {
+    if (this.#destroyed || !this.opened) {
+      throw new Error("no repository open");
+    }
+    if (this.fetching) {
+      throw new Error("a remote operation is already running");
+    }
+    const id = this.opened.id;
+    this.fetching = { op, progress: null };
+    this.error = null;
+    try {
+      const { value, notice } = await run(id);
+      if (!this.#destroyed && notice !== null) {
+        this.notice = notice;
+      }
+      return value;
+    } catch (err) {
+      if (!this.#destroyed) {
+        if (String(err) === "cancelled") {
+          this.notice = `${opLabel[op]} cancelled`;
+        } else {
+          this.error = String(err);
+        }
+      }
+      throw err;
     } finally {
       this.fetching = null;
     }
@@ -178,7 +302,11 @@ export class RepoSession {
 
   /** Something changed outside gitgud: refresh, coalescing a storm into back-to-back reads. */
   async outsideChange(id: number) {
-    if (this.opened?.id !== id || this.busy) {
+    if (this.#destroyed || this.opened?.id !== id) {
+      return;
+    }
+    if (this.busy) {
+      this.#refreshAfterBusy = true;
       return;
     }
     if (this.#refreshing) {
@@ -186,45 +314,76 @@ export class RepoSession {
       return;
     }
     this.#refreshing = true;
+    this.refreshing = true;
     try {
       do {
         this.#refreshAgain = false;
-        await this.present(await refreshRepo(id));
-      } while (this.#refreshAgain);
+        if (this.#destroyed || !this.current(id)) {
+          break;
+        }
+        const next = await refreshRepo(id);
+        if (this.#destroyed || !this.current(id)) {
+          break;
+        }
+        await this.present(next);
+      } while (this.#refreshAgain && !this.#destroyed && this.current(id));
     } catch (err) {
-      this.error = String(err);
-      this.rebuilding = null;
+      if (!this.#destroyed) {
+        this.error = String(err);
+        this.rebuilding = null;
+      }
     } finally {
       this.#refreshing = false;
+      this.refreshing = false;
     }
   }
 
   async load(path: string, onfail?: (message: string) => void) {
     this.loading = true;
     this.error = null;
+    const prevId = this.opened?.id ?? null;
+    let openedNext: Opened | null = null;
     try {
       const next = await openRepo(path);
-      if (!this.#destroyed) {
-        await this.present(next);
-      }
-      // Gone while opening: nothing shows it, so destroy() didn't close it.
-      if (this.#destroyed && !this.opened) {
+      openedNext = next;
+      if (this.#destroyed) {
         closeRepo(next.id).catch((err) => console.error("close repo:", err));
+        return;
+      }
+      await this.present(next);
+      if (this.#destroyed) {
+        closeRepo(next.id).catch((err) => console.error("close repo:", err));
+        return;
+      }
+      if (prevId !== null && prevId !== next.id) {
+        closeRepo(prevId).catch((err) => console.error("close repo:", err));
       }
     } catch (err) {
-      const msg = String(err);
-      if (!this.opened && onfail) {
-        onfail(msg);
-      } else {
-        this.error = msg;
+      if (openedNext && this.opened?.id !== openedNext.id) {
+        closeRepo(openedNext.id).catch((err) => console.error("close repo:", err));
+      }
+      if (!this.#destroyed) {
+        const msg = String(err);
+        if (!this.opened && onfail) {
+          onfail(msg);
+        } else {
+          this.error = msg;
+        }
       }
     } finally {
-      this.loading = false;
+      if (!this.#destroyed) {
+        this.loading = false;
+      }
     }
   }
 
   destroy() {
     this.#destroyed = true;
+    clearTimeout(this.#noticeTimer);
+    this.#noticeTimer = undefined;
+    this.#activities = [];
+    this.activeActivity = null;
+    this.rebuilding = null;
     if (this.opened) {
       closeRepo(this.opened.id).catch((err) => console.error("close repo:", err));
     }

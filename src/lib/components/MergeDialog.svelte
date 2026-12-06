@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { predictMerge } from "$lib/api";
+  import { getRepoProgress } from "$lib/repo/activity";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
@@ -30,10 +31,11 @@
   let conflicts = $state<string[] | null>(null);
   let error = $state<string | null>(null);
   let mergeButton = $state<HTMLButtonElement | null>(null);
+  const repoProgress = getRepoProgress();
 
   onMount(() => {
     mergeButton?.focus();
-    predictMerge(repoId, branch).then(
+    repoProgress.activity("Checking for merge conflicts…", () => predictMerge(repoId, branch)).then(
       (paths) => (conflicts = paths),
       (err) => (error = String(err)),
     );
