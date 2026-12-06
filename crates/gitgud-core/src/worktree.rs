@@ -238,6 +238,38 @@ impl Repo {
         wanted: HunkHeader,
         to_index: bool,
     ) -> Result<(), Error> {
+        self.apply_patch(git, path, side, wanted, to_index, |hunk, raw| {
+            Ok((
+                patch(path, hunk, raw, false),
+                side == Side::Staged || !to_index,
+            ))
+        })
+    }
+
+    fn apply_lines_to(
+        &self,
+        git: &GitCli,
+        path: &str,
+        side: Side,
+        select: &LineSelect,
+        to_index: bool,
+    ) -> Result<(), Error> {
+        let chosen: BTreeSet<usize> = select.lines.iter().copied().collect();
+        let forward = side == Side::Unstaged && to_index;
+        self.apply_patch(git, path, side, select.hunk, to_index, |hunk, raw| {
+            Ok((patch_lines(path, hunk, raw, &chosen, forward)?, false))
+        })
+    }
+
+    fn apply_patch(
+        &self,
+        git: &GitCli,
+        path: &str,
+        side: Side,
+        wanted: HunkHeader,
+        to_index: bool,
+        build_patch: impl FnOnce(&Hunk, &[&[u8]]) -> Result<(Vec<u8>, bool), Error>,
+    ) -> Result<(), Error> {
         let v = self.versions(path, side)?;
         let (Some(old), Some(new)) = (v.old, v.new) else {
             return Err(Error::Refused(format!(
@@ -256,53 +288,16 @@ impl Repo {
             .ok_or_else(|| Error::Stale(path.to_owned()))?;
 
         let raw = raw_lines(path, &hunk, &old, &new)?;
-        let patch = patch(path, &hunk, &raw, false);
+        let (patch_bytes, reverse) = build_patch(&hunk, &raw)?;
         let mut args = vec!["apply", "--whitespace=nowarn"];
         if to_index {
             args.push("--cached");
         }
-        if side == Side::Staged || !to_index {
+        if reverse {
             args.push("--reverse");
         }
         args.push("-");
-        git.run(self.root(), &args, Some(&patch)).map(drop)
-    }
-
-    fn apply_lines_to(
-        &self,
-        git: &GitCli,
-        path: &str,
-        side: Side,
-        select: &LineSelect,
-        to_index: bool,
-    ) -> Result<(), Error> {
-        let v = self.versions(path, side)?;
-        let (Some(old), Some(new)) = (v.old, v.new) else {
-            return Err(Error::Refused(format!(
-                "{path} is new or deleted: stage or unstage the whole file"
-            )));
-        };
-        if is_binary_or_lfs(&old) || is_binary_or_lfs(&new) {
-            return Err(Error::Refused(format!(
-                "{path} is binary: stage or unstage the whole file"
-            )));
-        }
-        let (old_s, new_s) = (String::from_utf8_lossy(&old), String::from_utf8_lossy(&new));
-        let hunk = hunks_keeping_eol(&old_s, &new_s)
-            .into_iter()
-            .find(|h| HunkHeader::from(h) == select.hunk)
-            .ok_or_else(|| Error::Stale(path.to_owned()))?;
-
-        let raw = raw_lines(path, &hunk, &old, &new)?;
-        let chosen: BTreeSet<usize> = select.lines.iter().copied().collect();
-        let forward = side == Side::Unstaged && to_index;
-        let patch = patch_lines(path, &hunk, &raw, &chosen, forward)?;
-        let mut args = vec!["apply", "--whitespace=nowarn"];
-        if to_index {
-            args.push("--cached");
-        }
-        args.push("-");
-        git.run(self.root(), &args, Some(&patch)).map(drop)
+        git.run(self.root(), &args, Some(&patch_bytes)).map(drop)
     }
 
     pub(crate) fn versions(&self, path: &str, side: Side) -> Result<Versions, Error> {

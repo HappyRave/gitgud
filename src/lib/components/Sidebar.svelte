@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
+  import { ArmedConfirm } from "$lib/armedConfirm.svelte";
+  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { toggleSet } from "$lib/sets";
   import {
     branches as loadBranches,
     stashes as loadStashes,
@@ -21,6 +24,8 @@
   import GlyphText from "./GlyphText.svelte";
   import LockIcon from "./LockIcon.svelte";
 
+  const actions = getRepoActions();
+
   let {
     repoId,
     revision,
@@ -35,43 +40,43 @@
     lfsInfo = null,
     locks = [],
     data = $bindable(null),
-    oncheckout,
-    onmerge,
-    onrebase,
-    oncompare,
-    oncomparetag,
-    onworking,
-    onoplog,
-    oncreatebranch,
-    onrenamebranch,
-    ondeletebranch,
-    onsetupstream,
-    oncheckoutremote,
-    onopenpr,
-    onstashselect,
-    onstashapply,
-    onstashpop,
-    onstashdrop,
-    onrefreshlocks,
-    onunlock,
+    oncheckout = actions?.guardedCheckout ?? (() => {}),
+    onmerge = actions?.openMerge ?? (() => {}),
+    onrebase = actions?.openRebase ?? (() => {}),
+    oncompare = actions?.compareBranch,
+    oncomparetag = actions?.compareTag,
+    onworking = actions?.openWorkingFromDrawer,
+    onoplog = actions?.toggleOpLogFromDrawer ?? (() => {}),
+    oncreatebranch = actions?.openBranchCreate,
+    onrenamebranch = actions?.openBranchRename,
+    ondeletebranch = actions?.deleteBranch,
+    onsetupstream = actions?.setBranchUpstream,
+    oncheckoutremote = actions?.openCheckoutRemote,
+    onopenpr = actions?.openPrForBranch,
+    onstashselect = actions?.selectStashFromDrawer,
+    onstashapply = actions?.stashApply,
+    onstashpop = actions?.stashPop,
+    onstashdrop = actions?.stashDrop,
+    onrefreshlocks = actions ? () => actions.refreshLocks() : undefined,
+    onunlock = actions?.unlockFile,
     tags = [],
-    oncreatetag,
-    onpushtag,
-    ondeletetag,
-    ondeleteremotetag,
-    onselecttag,
+    oncreatetag = actions?.openTagCreate,
+    onpushtag = actions?.pushTag,
+    ondeletetag = actions?.deleteTag,
+    ondeleteremotetag = actions?.deleteRemoteTag,
+    onselecttag = actions?.selectTagFromDrawer,
     proposals = [],
     selectedProposal = null,
-    onselectproposal,
-    onrejectproposals,
+    onselectproposal = actions?.selectProposalFromDrawer,
+    onrejectproposals = actions?.rejectProposals,
     stacks = [],
-    onrestack,
-    onopenstackpr,
+    onrestack = actions?.runRestack,
+    onopenstackpr = actions?.openStackPr,
     worktrees = [],
-    onproposeworktree,
+    onproposeworktree = actions?.proposeWorktree,
   }: {
     /** "Rebase current onto" from a branch's context menu. */
-    onrebase: (branch: string) => void;
+    onrebase?: (branch: string) => void;
     /** The loaded branches, bindable so the toolbar can show the current one's ahead / behind. */
     data?: Branches | null;
     repoId: number;
@@ -89,15 +94,15 @@
     lfsInfo?: LfsInfo | null;
     locks?: LfsLock[];
     /** Double-click (or Enter) on a local branch. */
-    oncheckout: (branch: string) => void;
+    oncheckout?: (branch: string) => void;
     /** "Merge into current" from a branch's context menu. */
-    onmerge: (branch: string) => void;
+    onmerge?: (branch: string) => void;
     /** "Compare with current": the current branch as A, this one as B (R12). */
     oncompare?: (branch: string) => void;
     /** "Compare with current" on a tag: the tag as A, the current branch as B, so B shows what changed since. */
     oncomparetag?: (tag: string) => void;
     onworking?: () => void;
-    onoplog: () => void;
+    onoplog?: () => void;
     oncreatebranch?: (at?: string) => void;
     onrenamebranch?: (branch: string) => void;
     ondeletebranch?: (branch: string, remote?: string) => void;
@@ -351,16 +356,11 @@
   });
   const pickedIds = $derived(proposals.filter((p) => picked.has(p.id)).map((p) => p.id));
   /** Which reject button waits for its second click. */
-  let armed = $state<"picked" | "all" | null>(null);
-  $effect(() => {
-    if (armed) {
-      const timer = setTimeout(() => (armed = null), 3000);
-      return () => clearTimeout(timer);
-    }
-  });
+  const armed = new ArmedConfirm<"picked" | "all">();
+  onDestroy(() => armed.clear());
 
   function pickProposal(event: MouseEvent, id: string) {
-    armed = null;
+    armed.clear();
     const ctrl = event.ctrlKey || event.metaKey;
     if (!ctrl && !event.shiftKey) {
       picked.clear();
@@ -383,16 +383,14 @@
       }
       return;
     }
-    toggle(picked, id);
+    toggleSet(picked, id);
     pickAnchor = id;
   }
 
   function rejectClick(kind: "picked" | "all") {
-    if (armed !== kind) {
-      armed = kind;
+    if (!armed.confirm(kind)) {
       return;
     }
-    armed = null;
     const ids = kind === "all" ? proposals.map((p) => p.id) : pickedIds;
     picked.clear();
     onrejectproposals?.(ids);
@@ -405,14 +403,6 @@
         picked.add(id);
       }
       rejectClick("picked");
-    }
-  }
-
-  function toggle(set: SvelteSet<string>, key: string) {
-    if (set.has(key)) {
-      set.delete(key);
-    } else {
-      set.add(key);
     }
   }
 </script>
@@ -449,19 +439,19 @@
             <button
               type="button"
               class="sact hact"
-              class:armed={armed === "picked"}
+              class:armed={armed.isArmed("picked")}
               disabled={busy}
               title="Reject the selected proposals"
-              onclick={() => rejectClick("picked")}>{armed === "picked" ? `Reject ${pickedIds.length}?` : `Reject ${pickedIds.length}`}</button
+              onclick={() => rejectClick("picked")}>{armed.isArmed("picked") ? `Reject ${pickedIds.length}?` : `Reject ${pickedIds.length}`}</button
             >
           {:else}
             <button
               type="button"
               class="sact hact"
-              class:armed={armed === "all"}
+              class:armed={armed.isArmed("all")}
               disabled={busy}
-              title={armed === "all" ? "Click again to reject every proposal in the Inbox" : "Reject every proposal in the Inbox"}
-              onclick={() => rejectClick("all")}>{armed === "all" ? `Reject ${proposals.length}?` : "Clear"}</button
+              title={armed.isArmed("all") ? "Click again to reject every proposal in the Inbox" : "Reject every proposal in the Inbox"}
+              onclick={() => rejectClick("all")}>{armed.isArmed("all") ? `Reject ${proposals.length}?` : "Clear"}</button
             >
           {/if}
         {/if}
@@ -541,7 +531,7 @@
       {#each rows as { node, depth } (node.kind === "folder" ? node.path : node.branch.name)}
         <li style:--depth={depth}>
           {#if node.kind === "folder"}
-            <button class="it" aria-expanded={!collapsed.has(node.path)} onclick={() => toggle(collapsed, node.path)}>
+            <button class="it" aria-expanded={!collapsed.has(node.path)} onclick={() => toggleSet(collapsed, node.path)}>
               <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span>{node.name}/
             </button>
           {:else}
@@ -620,7 +610,7 @@
           {#each block as row (row.kind === "remote" ? `remote ${row.remote}` : row.name)}
             {#if row.kind === "remote"}
               <li>
-                <button class="it" aria-expanded={openRemotes.has(row.remote)} onclick={() => toggle(openRemotes, row.remote)}>
+                <button class="it" aria-expanded={openRemotes.has(row.remote)} onclick={() => toggleSet(openRemotes, row.remote)}>
                   <span class="ic"><Icon name={openRemotes.has(row.remote) ? "chevronDown" : "chevronRight"} /></span>{row.remote}
                 </button>
               </li>

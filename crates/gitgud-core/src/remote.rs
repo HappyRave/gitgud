@@ -482,16 +482,11 @@ fn count_and_collect(
     watch_parent: Option<ObjectId>,
     limit: usize,
 ) -> Result<(u32, Vec<PushCommit>, bool), Error> {
-    let walk = repo
-        .rev_walk([tip])
-        .with_hidden(hidden.iter().copied())
-        .all()
-        .map_err(read_err)?;
     let mut commits = Vec::new();
     let mut count = 0u32;
     let mut saw_watch = false;
-    for info in walk {
-        let info = info.map_err(read_err)?;
+    for info in crate::repo::rev_walk_excluding(repo, tip, hidden.iter().copied())? {
+        let info = info?;
         count += 1;
         if let Some(target) = watch_parent
             && info.parent_ids().any(|p| p == target)

@@ -34,11 +34,11 @@ R on an older commit opens the plan, F / D apply at once, all undoable); Ctrl+F 
 against the first parent: `Graph::find_in_files`, paths cached per commit in `Repo::changed_paths`; a rebuilt
 graph re-searches without revealing; marks per `docs/lab/findhits.html` B, ticks on the scrollbar; `graph_row_of`
 finds a commit's row; the field grows into the header with the count inside and the header sheds pieces while find
-is open, `findFolds` in `RepoView`, per `docs/lab/findbar.html` V1; an open commit selects its first file matching
+is open, `findFolds` in `HistoryHeader.svelte`, per `docs/lab/findbar.html` V1; an open commit selects its first file matching
 the query); the
 working-copy keys of spec §5 plus Ctrl+2 / F6 / Ctrl+C / Ctrl+Shift+L / Ctrl+Shift+P / Ctrl+B; the ultrawide inspector
 split (≥ 2400 px); the strip's upstream / last-fetch line and, on its right, R8's app stats (CPU trace, RAM, cache popover with Clear). Styling follows the lab
-mocks (tokens in `src/app.css`, light and dark); the lane colours are the mock's, never given a
+mocks (tokens in `src/app.css`, `:root[data-theme="dark"]`, `--z-*` stacking tokens, and shared viewer chrome in `src/styles/viewers.css`); the lane colours are the mock's, never given a
 design round. Icons are SVG on an 11 px grid (`$lib/icons.ts`, `<Icon name>`), never font glyphs;
 text that arrives as data with glyphs in it (key hints, ahead / behind, ghost-row tags) renders
 through `GlyphText.svelte`. Landed in M1–M6: command palette (`Ctrl+K`), shortcut sheet (`?`), line staging, syntax+intraline diff, plain-English error banner, settings modal, Unity Smart Merge / `.meta` guard / LFS locks / TGA+PSD previews, tags, file history & blame, op-log pruning + outside reflog recovery, commit-graph optimization, Unity YAML structural prefab/scene diff, R9 merge by property (R4-A's table showing every change; LFS Unity YAML offered from the side picker; 3D result pane built on demand), post-merge integrity check, Unity repo setup, agent proposals (CLI / MCP / review inbox / ghost graph rows), stacked branches with `--update-refs` restack & per-level PR links, quick-edit force-push offer, LFS cache prune, AI commit message drafting, coding agent setup in Settings, faded "still on origin" commits after rewrites, the commit-graph kept up to date in the background on every repo (`Session::keep_commit_graph`: written on open, `--split` top-up whenever a refresh rebuilds the graph, one writer per repo folder), manual index refresh, local latency diagnostics, linked agent worktrees -> proposals, R5 UI polish & `docs/lab/polish.html` preview, WebView2 browser accelerator disablement, window position / size / maximized restored (`tauri-plugin-window-state`, off under `GITGUD_LIBRARY` so e2e keeps the default size), custom level-dots app icon, bundled MinGit (`2.56.1.windows.2`) + `git-lfs` (`3.8.1`) fallback (`git.rs` / `cli.rs`), Windows NSIS + portable packaging (`pnpm package` / `pnpm package:portable` / `scripts/package-portable.ps1` / `src-tauri/tauri.bundle.conf.json` / `src-tauri/windows/hooks.nsh` registering `$INSTDIR` + `gitgud-cli`), in-app updater (startup + Settings check, skip / install and restart), snapshot pruning in `OpLog::prune_now` / `Snapshots::sync_kept`, `O2`/`O6`/`O7` agent ergonomics (`stable_hunk_id_at`, `proposal_wait` / `--wait`, `agent hook` / `agent setup --with-hooks`), fast PNG checksums + TGA/PSD/150-repo/complex-Unity stress tests, M1–M9 E2E specs isolated via `GITGUD_LIBRARY`, `Graph.svelte` virtualized ARIA + reactive DPR/`ResizeObserver`, LFS-only op-log storage & reclaimable prune preview, Settings opt-in Claude Stop hook toggle (`agent_setup` `withHooks`), strict hunk-ID + release-gated bundled-Git guards, draggable/persisted panel splitters (`Splitter` / `prefs.panes`), `OpLogPanel` `Close` + Sidebar `Working copy` toggle, `Ctrl`/`Shift`-click multi-select staging (`WorkingCopy` / `StatusList`), expanded texture viewer (DDS/EXR/HDR/TIFF/16-bit PSD decode, channels/zoom/pixelated/diff heatmap, `<= 25 MiB` LFS auto-fetch + `lfs_fetch_object`), LFS pointer `BinaryMeta` cards (`LfsBinaryCard`), and embedded asset+LFS conflict inspector (`SidePick`), 3D model preview (R6: Studio look with a Textured / Changes tint toggle, side by side / swipe / onion, synced animation; FBX / OBJ / glTF / GLB, prefabs with nested prefabs and variants, `.asset` meshes, Animator / `.anim` clips; `ModelViewer` in working copy, commits and the conflict side picker, prefabs open in 3D first with a 3D | Structure switch), Settings › Caches (Unity references, 3D models, commit graph, LFS objects: where, size, Clear / Rebuild / Prune), R7 file previews so far: viewer routing with Visual | Structure | Source the font viewer (specimen, glyph grid, metrics), the `.mat` viewer (ball + changed properties, "Your mesh"), audio (stacked lanes + A/B, loudness), data tables (CSV / JSON / ScriptableObject grid with cell diff), PDF (pages + changed-page rail), video (synced players, frame step, frame-difference scan), sprite sheets (slices over the texture) and sprite atlases (packables table), animation curves (curve editor + 3D), Unity scenes in 3D (Merged mode, Changed only, filterable change list), Unity Terrain in scenes (heightmap + baked painted layers, from the binary TerrainData), R10 partial LFS download (only what the chosen scenes use; Ctrl+K › LFS downloads, and the clone dialog), R17 shapes always + following the scenes on every HEAD move / edit / scene opened in Unity, R18 pack shelf with Lean / Auto / All per pack and clay pictures, R11 overlap radar (files you changed that also changed on the upstream: row marks, strip count, commit-box line, a heads-up for files that won't merge, Windows notification in the background; active tab fetches every 2 min), R12 compare view (any two of branch / tag / commit / stash / working copy, "What B brings" or "Snapshot difference", commits per side, folder tree, the usual viewers, "Take B's version"; Ctrl+K, branch / tag / commit menus, Ctrl+click a second row), Show in Explorer / Open terminal / Open in editor / Copy path (Library row, repo tab, Ctrl+K, right-click on working-copy, commit and compare file rows; Settings › Terminal & editor), Settings › Remotes (edit / add / rename / remove remotes, push URL, one-click HTTPS ⇄ SSH), Settings › SSH (git's ssh client and agent, `.ssh` keys with fingerprint / passphrase / Copy public key, per-host Test / "Try each key" / "Use for <host>" into `~/.ssh/config`, new host keys shown before trusting, ed25519 key generation), a Copy menu on right-click over selected text, R14 small windows (minimum 340 × 240; `bodyLayout` in `$lib/windowFit.ts`: below 760 px the sidebar is a drawer (☰ in the toolbar, `Ctrl+Shift+B`), below 600 px a window ≥ 400 px tall stacks history over the inspector (`prefs.panes.stackHistoryHeight`), a shorter one shows one pane with a History | Changes switch (a row click or Enter opens Details, Esc goes back); `foldsDiff`: stacked or < 560 px tall, the working copy's diff opens over its lists on a file click; the rest folds in CSS: toolbar labels < 820 px, ⋯ menu < 480 px, history columns and Library columns by container width, title bar < 560 px (`fitTabs`' `hidden` also drops the hints whenever the selected tab can't fit beside them), commit box one line < 440 px tall, strip floating < 480 px tall; `e2e/narrow.test.ts`), R15 resize motion (every threshold above
@@ -72,8 +72,8 @@ The approved product spec is `docs/spec.md` (2026-11-21); design verdicts are in
 Cargo.toml              workspace root
 crates/gitgud-core/     all git logic, plain Rust, no Tauri dependency
 crates/gitgud-cli/      CLI + stdio MCP server binary (`gitgud`) for coding agents
-src-tauri/              thin Tauri layer: #[tauri::command]s that call gitgud-core
-src/                    SvelteKit app; lib/api.ts wraps invoke() for every command;
+src-tauri/              thin Tauri layer: #[tauri::command]s in commands/{repo,diff,history,remote,merge,unity,lfs,library,settings}.rs (re-exported from commands/mod.rs) calling gitgud-core
+src/                    SvelteKit app; lib/api/* wraps invoke() by domain (re-exported from lib/api.ts);
                         lib/dev/mock.ts is a fake backend for `pnpm dev` + `/?mock` (or `?mock=merge`)
 e2e/                    real-app tests: Playwright attached to the debug build over WebView2 CDP
 spikes/                 throwaway research code, not in the workspace
@@ -90,7 +90,7 @@ replaying at most 255 rows (spike 4.3).
 
 - **Writes** go through `Session::write(id, action, op)`: one writer per repo, watcher paused, the
   op recorded in the op log as `action`, then `Session::refresh`. Ops use `cli::GitCli` (paths via
-  `--pathspec-from-file` on stdin under `--literal-pathspecs`; git's own message is the error).
+  `--pathspec-from-file` on stdin under `--literal-pathspecs`; git's own message is the error, with embedded HTTP(S) URL credentials redacted).
   Write commands return the refreshed `Opened`. User-facing refusals are `Error::Refused`.
 - **Op log** (`oplog.rs`, spec §3.3): before and after each write it keeps HEAD, the branch tip and
   a file copy of `.git/index` in `.git/gitgud/oplog/` (no git process). Undo / redo refuse when
@@ -210,10 +210,13 @@ replaying at most 255 rows (spike 4.3).
 - **Refresh** rebuilds the graph only when refs / HEAD moved, the tree turned clean / dirty or the
   graph order changed (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
-  A repo tab (`RepoView`) wires plain state classes: `Conflicts` (`$lib/merge/conflicts.svelte.ts`),
-  `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch` (`$lib/overlap/watch.svelte.ts`); the
-  inspector shows one `Detail` (`DetailPane.svelte`); toolbar, keys and Ctrl+K share one `can` rule per
-  command (the strictest; undo / redo queue while busy, Max 2026-11-30).
+  A repo tab (`RepoView`) wires plain state classes and sub-views: `RepoExtras` / `attachRepoEffects`
+  (`$lib/repo/extras.svelte.ts`), `RepoActions` context (`$lib/repo/actions.svelte.ts`), `Conflicts`
+  (`$lib/merge/conflicts.svelte.ts`), `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch`
+  (`$lib/overlap/watch.svelte.ts`), `HistoryHeader`, `RepoBanners`, `RepoConflictPane`, `RepoInspector`,
+  `RepoHeadsUp`, and `$lib/repo/paneSizing.ts`; the inspector shows one `Detail` (`DetailPane.svelte`);
+  toolbar, keys and Ctrl+K share one `can` rule per command (the strictest; undo / redo queue while
+  busy, Max 2026-11-30).
   After every open, write or outside change `RepoSession.present` (`$lib/repo/session.svelte.ts`,
   which also owns the write queue, `task()` and the one network run at a time) reads `repo_state` (`repo_state.rs`:
   status, stopped merge / rebase / cherry-pick, Undo / Redo labels) in one call; a read older than
@@ -231,7 +234,7 @@ replaying at most 255 rows (spike 4.3).
   head / index / worktree / yours / theirs / commit / parent), not over IPC. LFS pointers are read
   from `.git/lfs/objects` (and `.tga` / flat `.psd` decode purely in Rust to PNG); a version that
   isn't there answers 404 with the reason as text.
-- **3D models** (`model/`, `$lib/model/*`, `ModelViewer.svelte`): the protocol's `/model` serves a model
+- **3D models** (`model/`, `$lib/model/*` incl. `$lib/model/events.ts`, `ModelViewer.svelte`): the protocol's `/model` serves a model
   file at a version (LFS resolved; a Unity `Mesh` `.asset` converted to GLB in `mesh_asset.rs`) and
   `/ref?path=<model>&ref=<name>` the texture or buffer it names (`Files::find_near`). `model_info`
   returns Unity materials (`.mat` → base map / normal / colour / metallic / smoothness, custom shaders
@@ -274,18 +277,19 @@ replaying at most 255 rows (spike 4.3).
   read-only copy under `%TEMP%/gitgud-open/<pid>/`, deleted on exit (stale folders after a day).
   Choices inside a viewer are remembered per format with `viewerChoice` / `prefs.viewer`.
   Shared by the viewers: `ViewerFrame.svelte` (toolbar with Expand / Close, Esc, the fixed overlay,
-  the `.seg` / `.tbtn` buttons) around font, data, PDF, audio, video, curve and sprite viewers;
+  the `.seg` / `.tbtn` buttons) around font, data, PDF, audio, video, curve, sprite and `ModelViewer`,
+  `SwipeDivider.svelte`, `ViewerError.svelte`,
   `MediaClock` (`$lib/viewers/mediaClock.svelte.ts`) plays audio and video (lead player, followers
-  kept within 80 ms); `SideFetches` (`$lib/lfsFetch.svelte.ts`) is every per-side "Fetch LFS object"
-  button's state. `versionQuery` (`$lib/images`) builds every protocol URL of a file
+  kept within 80 ms); `SideFetches<S>` (`$lib/lfsFetch.svelte.ts`) is every per-side "Fetch LFS object"
+  button's state (including `SidePick`). `versionQuery` (`$lib/images`) builds every protocol URL of a file
   version; `CompareModes.svelte` is the Side by side / Swipe / Onion pill and `swipeDrag`
   (`$lib/viewers/compare.ts`) the swipe handle's drag; `SideError.svelte` shows a version that
   can't load in its own slot ("HEAD can't load: …", with Fetch for a missing LFS object), so a
   failed older version never reads as a new file. The image diff's heatmap is read and painted
   in a worker (`$lib/viewers/heatmap.worker.ts` via `HeatmapWorker`; `paintHeatmap` is the pure
   loop), each pair read once, the result shown with a `bitmaprenderer` canvas; the worker ends
-  when Diff mode does. `VersionPair` (`$lib/viewers/sides.svelte.ts`)
-  opens a viewer's two versions (audio, video, PDF): a new version or the viewer's end aborts the
+  when Diff mode does. `VersionPair` and `VersionLoad` (`$lib/viewers/sides.svelte.ts`)
+  open a viewer's two versions (audio, video, PDF, font, curve, material, sprite, data): a new version or the viewer's end aborts the
   fetches under way and releases what was opened; `versionKey` names the versions for every
   viewer's load effect. A 3D load passes an `AbortSignal` into `buildPrefab`, so an abandoned scene
   asks for no more files or textures.
@@ -437,8 +441,8 @@ replaying at most 255 rows (spike 4.3).
   (HEAD, the state file's and Unity's mtimes, edited paths), which the tab (`$lib/lfs/follow.svelte.ts`)
   calls after each settled status read, on `unity-scenes` and on the 2-min tick: under the limit it downloads at
   once on the strip, above it or for an offer it shows `LfsHeadsUp` (and a notification when the
-  window isn't focused), each amount / scene once. The dialog is R18's D2 pack shelf: donut and
-  legend, scene chips with switches and Unity's offers, filter pills and search (a pack, prop or
+  window isn't focused), each amount / scene once. The dialog (`LfsDownloadsDialog.svelte` +
+  `src/lib/components/lfs/*`) is R18's D2 pack shelf: donut and legend, scene chips with switches and Unity's offers, filter pills and search (a pack, prop or
   file), a card per pack (three clay pictures, gauge in the five colours, why line, Lean / Auto / All;
   raising downloads at once through `update`), an opened card's tree, and the gathered "Free…" footer.
   Clay pictures (`$lib/lfs/clay.ts`, `ClayPicture.svelte`) assemble a prefab without textures on one
@@ -538,10 +542,7 @@ replaying at most 255 rows (spike 4.3).
 - **Diffs** (`diff.rs`, `$lib/diff/*`) are gix histogram + slider heuristics, 3 lines of context, against
   the first parent, no renames, with optional whitespace normalization (`ignoreWhitespace`) keeping
   original line text. The frontend adds syntax tokenizing (`highlight.ts`), word/token intra-line spans
-  (`intraline.ts`), responsive auto-split at ≥ 1400 px, line selection, `Ctrl+K` command palette
-  (`CommandPalette.svelte`), `?` shortcut sheet (`keymap.ts`, `ShortcutSheet.svelte`), `Ctrl+,`
-  settings (`SettingsModal.svelte`: the rail and one `components/settings/*Section.svelte` per section,
-  their buttons' busy / error handling through `settings/action.svelte.ts`), and
+  (`intraline.ts`), responsive auto-split at ≥ 1400 px, line selection, `ModalShell.svelte` (focus trap & restore + Escape) sharing overlay chrome across `CommandPalette.svelte`, `?` shortcut sheet (`keymap.ts`, `ShortcutSheet.svelte`), `QuickSwitch.svelte`, and `Ctrl+,` settings (`SettingsModal.svelte`: the rail and one `components/settings/*Section.svelte` per section, their buttons' busy / error handling through `settings/action.svelte.ts`), `ArmedConfirm` (`$lib/armedConfirm.svelte.ts`), `toggleSet` (`$lib/sets.ts`), and
   plain-English git error explanations (`errors.ts`, `ErrorBanner.svelte`). Every file diff shows
   through `FileDiffPane.svelte` (working copy, commit, stash, compare, proposal): one keyed load
   with a stale guard, structural Unity diff first, the visual viewers, image diffs, LFS fetch and
@@ -551,7 +552,7 @@ replaying at most 255 rows (spike 4.3).
   also the compare tree's rows).
 - **Stacks, LFS Cache, AI Drafting & Agent Setup** (`stacks.rs`, `lfs.rs`, `ai.rs`, `remote_url.rs`):
   detects stacked branch chains rooted on trunk (`depth >= 2`), builds per-level GitHub/Bitbucket
-  compare PR URLs (`pr_url_with_base`), and restacks chains undoably via `git rebase --update-refs`;
+  compare PR URLs, and restacks chains undoably via `git rebase --update-refs`;
   inspects `.git/lfs/objects` size and runs `git lfs prune`; detects installed coding CLIs
   (`claude`, `codex`, `gemini`) to draft commit messages from `--cached` diffs without reading API
   key values; writes agent setup instructions (`SKILL.md` / `gitgud.mdc` / `GITGUD_AGENT.md`) from
@@ -621,7 +622,7 @@ Every feature is tested at each layer it touches:
   target; without it, test binaries die with `STATUS_ENTRYPOINT_NOT_FOUND`.
 - **Frontend** (vitest + jsdom + Testing Library): `$lib/test/ipc.ts`'s `mockCommands` answers
   commands from typed handlers. An unmocked command fails the test. Add every new command to
-  `Commands` in `api.ts`, plugin commands (`plugin:dialog|open`) included. Logic sits in plain TS
+  `Commands` in `$lib/api/client.ts` (re-exported from `api.ts`), plugin commands (`plugin:dialog|open`) included. Logic sits in plain TS
   modules with their own tests (`$lib/graph/*`, `$lib/merge/*`, `keys.ts`, `working.ts`);
   components stay thin. Global keys are tested by firing on `window`. jsdom has no canvas or
   layout: the setup installs a recording 2D context (`$lib/test/canvas.ts`), and tests stub

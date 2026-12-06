@@ -2,7 +2,6 @@ use std::collections::HashSet;
 use std::fs;
 
 use gix::ObjectId;
-use gix::object::tree::diff::ChangeDetached;
 use serde::Serialize;
 
 use crate::cli::{GitCli, command_error, failure_message};
@@ -153,7 +152,10 @@ impl Repo {
                 gix::diff::Options::default().with_rewrites(None),
             )
             .map_err(read_err)?;
-        let mut files: Vec<FileChange> = changes.iter().filter_map(stash_file_change).collect();
+        let mut files: Vec<FileChange> = changes
+            .iter()
+            .filter_map(crate::diff::file_change)
+            .collect();
 
         if let Some(untracked_id) = parents.get(2) {
             let empty = repo.empty_tree();
@@ -170,7 +172,7 @@ impl Repo {
                 )
                 .map_err(read_err)?;
             let seen: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
-            for change in extra.iter().filter_map(stash_file_change) {
+            for change in extra.iter().filter_map(crate::diff::file_change) {
                 if !seen.contains(&change.path) {
                     files.push(change);
                 }
@@ -425,8 +427,4 @@ fn split_stash_message(raw: &str) -> (String, String) {
         return (branch.to_owned(), raw.to_owned());
     }
     (String::new(), raw.to_owned())
-}
-
-fn stash_file_change(change: &ChangeDetached) -> Option<FileChange> {
-    crate::diff::file_change(change)
 }

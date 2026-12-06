@@ -264,20 +264,29 @@ impl Session {
     /// The repository at `path`; one already open (a reloaded window opens its
     /// repos again) is shared with its caches, unless its config changed since.
     fn reuse_or_open(&self, path: impl AsRef<Path>) -> Result<Arc<Repo>, Error> {
+        let (repo, reused) = self.lookup_open_or_fresh(path, true)?;
+        if reused {
+            unity_yaml::forget_guid_index(&repo);
+        }
+        Ok(repo)
+    }
+
+    fn lookup_open_or_fresh(
+        &self,
+        path: impl AsRef<Path>,
+        match_config: bool,
+    ) -> Result<(Arc<Repo>, bool), Error> {
         let fresh = repo::open(path)?;
         let root_key = path_key(fresh.root());
-        let stamp = config_stamp(&fresh);
+        let stamp = match_config.then(|| config_stamp(&fresh));
         let same = self
             .lock()
             .values()
-            .find(|o| o.root_key == root_key && o.config_stamp == stamp)
+            .find(|o| o.root_key == root_key && (!match_config || Some(o.config_stamp) == stamp))
             .map(|o| o.repo.clone());
         Ok(match same {
-            Some(repo) => {
-                unity_yaml::forget_guid_index(&repo);
-                repo
-            }
-            None => Arc::new(fresh),
+            Some(repo) => (repo, true),
+            None => (Arc::new(fresh), false),
         })
     }
 
@@ -2499,14 +2508,7 @@ impl Session {
 
     /// The open repo at `root`, else a fresh one, without touching the open one's caches.
     fn repo_at(&self, root: &Path) -> Result<Arc<Repo>, Error> {
-        let fresh = repo::open(root)?;
-        let root_key = path_key(fresh.root());
-        let open = self
-            .lock()
-            .values()
-            .find(|o| o.root_key == root_key)
-            .map(|o| o.repo.clone());
-        Ok(open.unwrap_or_else(|| Arc::new(fresh)))
+        Ok(self.lookup_open_or_fresh(root, false)?.0)
     }
 
     /// See [`Repo::shrink_texture`].
@@ -3762,10 +3764,7 @@ fn label_paths_meta(
     paired: &[String],
 ) -> String {
     if paired.is_empty() {
-        return match original {
-            [one] => format!("{verb} {one}"),
-            many => format!("{verb} {} files", many.len()),
-        };
+        return label_paths(verb, original);
     }
     if original.len() == 1 && paired.len() == 1 {
         format!("{verb} {} + {}", original[0], paired[0])

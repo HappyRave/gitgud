@@ -78,7 +78,6 @@
   /** The Library folder the open scan dialog rescans, if it is a rescan. */
   let rescanOf = $state<string | null>(null);
   let cloneOpen = $state(false);
-  let cloneInitialFolder = $state("");
   let cloneError = $state<string | null>(null);
   let fetchingMany = $state<FetchManyProgress | null>(null);
   let libActivities: { id: number; label: string }[] = [];
@@ -516,7 +515,6 @@
         onscan={runScanFolder}
         onrescan={rescanFolder}
         onclone={() => {
-          cloneInitialFolder = "";
           cloneOpen = true;
         }}
         onlocate={locateMissingRepo}
@@ -580,7 +578,6 @@
 
 {#if cloneOpen}
   <CloneDialog
-    initialFolderPath={cloneInitialFolder}
     folders={folderChoices(library.folders)}
     error={cloneError}
     onstart={startClone}
@@ -597,7 +594,6 @@
     onopenrepo={() => chooseAndOpenRepo()}
     onscanfolder={runScanFolder}
     onclone={() => {
-      cloneInitialFolder = "";
       cloneOpen = true;
     }}
     onquickswitch={() => (quickSwitchOpen = true)}

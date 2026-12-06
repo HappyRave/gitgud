@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { type ClipCurves, clipCurves, clipUsers, type CurveKey, type CurveTrack } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { versionKey } from "$lib/viewers/sides.svelte";
+  import { toggledSet } from "$lib/sets";
+  import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { byObject, CURVE_MODES, type CurveMode, curveCaption, curvePath, initialSelection, range, trackId } from "$lib/viewers/curves";
   import LoadingBar from "./LoadingBar.svelte";
   import ModelViewer from "./ModelViewer.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -32,8 +34,9 @@
   const PAD = 14;
 
   // Raw: every key of every track, never changed in place.
-  let clip = $state.raw<ClipCurves | null>(null);
-  let error = $state<string | null>(null);
+  const loader = new VersionLoad<ClipCurves>();
+  const clip = $derived(loader.data);
+  const error = $derived(loader.error);
   let users = $state<string[] | null>(null);
   let user = $state<string | null>(null);
   let selected = $state<Set<string>>(new Set());
@@ -44,35 +47,32 @@
   $effect(() => {
     const token = ++seq;
     void versionKey(repoId, path, bust, before, after);
-    clip = null;
-    error = null;
-    users = null;
-    clipCurves(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at)).then(
-      (c) => {
-        if (token === seq) {
-          clip = c;
+    untrack(() => {
+      users = null;
+      void loader.load(() => clipCurves(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at))).then((c) => {
+        if (c) {
           selected = initialSelection(c.tracks);
         }
-      },
-      (e) => {
-        if (token === seq) {
-          error = e instanceof Error ? e.message : String(e);
-        }
-      },
-    );
-    clipUsers(repoId, path, toVersion(after.at)).then(
-      (u) => {
-        if (token === seq) {
-          users = u;
-          user = u[0] ?? null;
-        }
-      },
-      () => {
-        if (token === seq) {
-          users = [];
-        }
-      },
-    );
+      });
+      clipUsers(repoId, path, toVersion(after.at)).then(
+        (u) => {
+          if (token === seq) {
+            users = u;
+            user = u[0] ?? null;
+          }
+        },
+        () => {
+          if (token === seq) {
+            users = [];
+          }
+        },
+      );
+    });
+  });
+
+  onDestroy(() => {
+    seq++;
+    loader.clear();
   });
 
   const compare = $derived(!!clip && clip.keysBefore !== null);
@@ -116,14 +116,7 @@
   const mark = { same: "", changed: "~", added: "+", removed: "−" } as const;
 
   function toggle(t: CurveTrack) {
-    const id = trackId(t);
-    const next = new Set(selected);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    selected = next;
+    selected = toggledSet(selected, trackId(t));
   }
 
   function pick(m: CurveMode) {
@@ -140,7 +133,7 @@
   {/snippet}
 
   {#if error}
-    <p class="state err" role="alert">{error}</p>
+    <ViewerError message={error} />
   {:else if !clip}
     <p class="state"><LoadingBar label="Reading the curves…" /></p>
   {:else}

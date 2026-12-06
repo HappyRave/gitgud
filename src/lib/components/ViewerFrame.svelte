@@ -6,6 +6,7 @@
     label,
     minHeight,
     rows = "minmax(0, 1fr) auto",
+    wrapBar = false,
     expanded = $bindable(false),
     onkey,
     bar,
@@ -19,6 +20,7 @@
     minHeight: number;
     /** The grid rows under the toolbar. */
     rows?: string;
+    wrapBar?: boolean;
     /** Filling the window; Esc or Close ends it. */
     expanded?: boolean;
     /** The viewer's own keys; the frame takes focus for them. */
@@ -48,7 +50,7 @@
   tabindex={onkey ? 0 : undefined}
   onkeydown={keydown}
 >
-  <div class="bar">
+  <div class="bar" class:wrap={wrapBar}>
     {@render bar?.()}
     <button type="button" class="tbtn solo expand" onclick={() => (expanded = !expanded)} aria-pressed={expanded}
       >{expanded ? "Close" : "Expand"}</button
@@ -75,6 +77,9 @@
     gap: 6px;
     padding: 6px 10px;
     border-bottom: 1px solid var(--line);
+  }
+  .bar.wrap {
+    flex-wrap: wrap;
   }
   .expand {
     margin-left: auto;

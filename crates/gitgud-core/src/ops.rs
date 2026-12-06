@@ -198,15 +198,9 @@ impl Repo {
         let Some(exclude) = resolve_oid(&repo, exclude_ref)? else {
             return Ok(Vec::new());
         };
-        let walk = repo
-            .rev_walk([tip])
-            .with_hidden([exclude])
-            .all()
-            .map_err(read_err)?;
         let mut out = Vec::new();
-        for info in walk.take(limit) {
-            let info = info.map_err(read_err)?;
-            out.push(info.id.to_string());
+        for info in crate::repo::rev_walk_excluding(&repo, tip, [exclude])?.take(limit) {
+            out.push(info?.id.to_string());
         }
         Ok(out)
     }

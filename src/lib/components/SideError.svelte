@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { BinarySide } from "$lib/api";
   import { SideFetches } from "$lib/lfsFetch.svelte";
-  import { formatSize } from "$lib/merge/resolve";
+  import { formatBytes } from "$lib/text";
 
   let {
     label,
@@ -33,7 +33,7 @@
   <span><b>{label}</b> can't load: {error}</span>
   {#if missing && onfetch && meta}
     <button type="button" class="fetchbtn" disabled={fetches.running[which]} onclick={run}>
-      {fetches.running[which] ? "Fetching…" : `Fetch LFS object (${formatSize(meta.size)})`}
+      {fetches.running[which] ? "Fetching…" : `Fetch LFS object (${formatBytes(meta.size)})`}
     </button>
   {/if}
   {#if fetches.error[which]}<span class="ferr">{fetches.error[which]}</span>{/if}

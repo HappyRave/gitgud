@@ -588,3 +588,16 @@ impl Serialize for Error {
         s.collect_str(self)
     }
 }
+
+pub(crate) fn rev_walk_excluding<'a>(
+    repo: &'a gix::Repository,
+    tip: gix::ObjectId,
+    hidden: impl IntoIterator<Item = gix::ObjectId>,
+) -> Result<impl Iterator<Item = Result<gix::revision::walk::Info<'a>, Error>> + 'a, Error> {
+    let walk = repo
+        .rev_walk([tip])
+        .with_hidden(hidden)
+        .all()
+        .map_err(read_err)?;
+    Ok(walk.map(|info| info.map_err(read_err)))
+}

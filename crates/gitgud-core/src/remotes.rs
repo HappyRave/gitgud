@@ -107,13 +107,7 @@ pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> 
     let url = url.trim();
     if push && url.is_empty() {
         let key = format!("remote.{name}.pushurl");
-        let args = ["config", "--unset-all", "--", &key];
-        let (code, _, err) = git.run_status(root, &args, None)?;
-        return if code == 0 || code == 5 {
-            Ok(())
-        } else {
-            Err(crate::cli::command_error(&args, err))
-        };
+        return crate::config::unset_config_key(git, root, None, &key);
     }
     if url.is_empty() {
         return Err(Error::Refused("A remote needs a URL.".into()));

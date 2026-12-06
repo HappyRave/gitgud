@@ -512,14 +512,9 @@ pub(crate) fn count_only_in(
     if tip == other {
         return Ok(0);
     }
-    let walk = repo
-        .rev_walk([tip])
-        .with_hidden([other])
-        .all()
-        .map_err(read_err)?;
     let mut n = 0u32;
-    for info in walk {
-        info.map_err(read_err)?;
+    for info in crate::repo::rev_walk_excluding(repo, tip, [other])? {
+        info?;
         n += 1;
     }
     Ok(n)

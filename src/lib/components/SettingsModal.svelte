@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { toolDiagnostics, unityRepoSetupStatus, type ToolDiagnostics, type UnityRepoSetupStatus } from "$lib/api";
-  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
+  import { unityRepoSetupStatus, type GitInventory, type UnityRepoSetupStatus } from "$lib/api";
   import GitSettings from "./GitSettings.svelte";
+  import ModalShell from "./ModalShell.svelte";
   import AgentsSection from "./settings/AgentsSection.svelte";
   import AppearanceSection from "./settings/AppearanceSection.svelte";
   import CachesSection from "./settings/CachesSection.svelte";
@@ -30,20 +30,22 @@
     onclose: () => void;
   } = $props();
 
-  let modalEl = $state<HTMLDivElement>();
-  const modal = registerModal(() => open);
-  useFocusTrap(
-    () => modalEl ?? null,
-    () => open && modal.isTop,
-  );
+  let modalEl = $state<HTMLElement | null>(null);
   let refreshNonce = $state(0);
+  let everOpened = $state(untrack(() => open));
   let prevOpen = untrack(() => open);
-  let diagLoaded = false;
   let loadSeq = 0;
 
   let activeSection = $state("sec-identity");
   let error = $state<string | null>(null);
-  let diag = $state<ToolDiagnostics | null>(null);
+  let gitInv = $state<GitInventory | null>(null);
+  const samePath = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
+  const activeGitInstall = $derived(
+    gitInv?.active
+      ? ([gitInv.system, gitInv.embedded, gitInv.custom].find((i) => i != null && samePath(i.path, gitInv!.active!.path)) ?? null)
+      : null,
+  );
+  const lfsInstalled = $derived(!!activeGitInstall?.lfsVersion);
   // undefined while the check runs, null when it failed.
   let unitySetup = $state<UnityRepoSetupStatus | null | undefined>(undefined);
   const unityShown = $derived(unitySetup === undefined || unitySetup?.isUnity);
@@ -80,22 +82,6 @@
 
   function loadSettings(repoId: number | null) {
     const seq = ++loadSeq;
-    if (!diagLoaded) {
-      diagLoaded = true;
-      toolDiagnostics().then(
-        (d) => {
-          if (seq === loadSeq) {
-            diag = d;
-          }
-        },
-        (err) => {
-          diagLoaded = false;
-          if (seq === loadSeq) {
-            error = String(err);
-          }
-        },
-      );
-    }
     if (repoId != null) {
       unitySetup = undefined;
       unityRepoSetupStatus(repoId).then(
@@ -123,7 +109,8 @@
       prevOpen = false;
       return;
     }
-    const reopened = !prevOpen;
+    const reopened = everOpened && !prevOpen;
+    everOpened = true;
     prevOpen = true;
     if (reopened) {
       untrack(() => {
@@ -144,52 +131,38 @@
   <button type="button" class="bare rail-btn" class:on={activeSection === s.id} onclick={() => jumpTo(s.id)}>{s.label}</button>
 {/snippet}
 
-<div class="overlay" class:shut={!open} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div
-    bind:this={modalEl}
-    class="modal modal-card"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Settings"
-    tabindex="-1"
-    onkeydown={(e) => {
-      if (e.key === "Escape" && modal.isTop) {
-        e.preventDefault();
-        e.stopPropagation();
-        onclose();
-      }
-    }}
-  >
-    <div class="hdr">
-      <h2>Settings</h2>
-      <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
-    </div>
+<ModalShell {open} label="Settings" overlayClass="center" cardClass="settings-modal" bind:cardEl={modalEl} {onclose}>
+  <div class="hdr">
+    <h2>Settings</h2>
+    <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+  </div>
 
     {#if error}
       <p class="err" role="alert">{error}</p>
     {/if}
 
-    <div class="layout">
-      <nav class="rail" aria-label="Settings sections">
-        <p class="rail-h">App</p>
-        {#each appSections as s (s.id)}{@render railButton(s)}{/each}
-        {#if repoSections.length}
-          <p class="rail-h" title={activeRepoName ?? undefined}>
-            Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
-          </p>
-          {#each repoSections as s (s.id)}{@render railButton(s)}{/each}
-        {/if}
-      </nav>
+    {#if everOpened}
+      <div class="layout">
+        <nav class="rail" aria-label="Settings sections">
+          <p class="rail-h">App</p>
+          {#each appSections as s (s.id)}{@render railButton(s)}{/each}
+          {#if repoSections.length}
+            <p class="rail-h" title={activeRepoName ?? undefined}>
+              Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
+            </p>
+            {#each repoSections as s (s.id)}{@render railButton(s)}{/each}
+          {/if}
+        </nav>
 
-      {#key refreshNonce}
-        <div class="content">
-        <p class="group-h">App</p>
-        <section id="sec-identity" class="sec kit">
-          <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
-        </section>
-        <section id="sec-git" class="sec" aria-label="Git">
-          <GitSettings {activeRepoId} />
-        </section>
+        {#key refreshNonce}
+          <div class="content">
+          <p class="group-h">App</p>
+          <section id="sec-identity" class="sec kit">
+            <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
+          </section>
+          <section id="sec-git" class="sec" aria-label="Git">
+            <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} />
+          </section>
         <section id="sec-ssh" class="sec kit" aria-label="SSH">
           <SshSection {activeRepoId} onerror={report} />
         </section>
@@ -223,7 +196,7 @@
             <RemotesSection repoId={activeRepoId} onerror={report} />
           </section>
           <section id="sec-caches" class="sec kit" aria-label="Caches">
-            <CachesSection repoId={activeRepoId} lfsInstalled={!!diag?.lfsVersion} onerror={report} />
+            <CachesSection repoId={activeRepoId} {lfsInstalled} onerror={report} />
           </section>
           {#if unitySetup?.isUnity}
             <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup">
@@ -244,22 +217,14 @@
             <AgentsSection repoId={activeRepoId} onerror={report} />
           </section>
         {/if}
-        </div>
-      {/key}
-    </div>
-  </div>
-</div>
+          </div>
+        {/key}
+      </div>
+    {/if}
+</ModalShell>
 
 <style>
-  .overlay {
-    place-items: center;
-    padding-top: 0;
-    z-index: var(--z-modal);
-  }
-  .overlay.shut {
-    display: none;
-  }
-  .modal {
+  :global(.modal-card.settings-modal) {
     width: min(740px, 94vw);
     height: 86vh;
     display: flex;

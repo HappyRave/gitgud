@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import type { LibraryFolder, LibraryRepo } from "$lib/api";
   import { folderLabels, pathKey, scoreRepoMatch } from "$lib/library/filter";
   import Icon from "./Icon.svelte";
+  import ModalShell from "./ModalShell.svelte";
 
   let {
     repos,
@@ -29,9 +29,6 @@
   let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLUListElement | null>(null);
-  let palEl = $state<HTMLElement | null>(null);
-  const modal = registerModal(() => true);
-  useFocusTrap(() => palEl, () => true);
 
   /** Labels per folder, built once per library rather than per repo on each keystroke. */
   const labelOf = $derived(folderLabels(folders));
@@ -67,13 +64,7 @@
   });
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      if (!modal.isTop) {
-        return;
-      }
-      event.preventDefault();
-      onclose();
-    } else if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown") {
       event.preventDefault();
       if (matches.length > 0) {
         activeIdx = Math.min(matches.length - 1, activeIdx + 1);
@@ -91,9 +82,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="pal modal-card" bind:this={palEl} role="dialog" aria-modal="true" aria-label="Go to repository" tabindex="-1" onkeydown={onKeydown}>
-    <div class="search search-box">
+<ModalShell label="Go to repository" overlayClass="qs-overlay" cardClass="qs-card" onkeydown={onKeydown} {onclose}>
+  <div class="search search-box">
       <Icon name="search" />
       <input bind:this={input} type="text" bind:value={query} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
       <span class="ab"><Icon name="kEnter" /> open</span>
@@ -136,15 +126,13 @@
       <button type="button" class="bare act" onclick={onscanfolder}>Scan a folder…</button>
       <button type="button" class="bare act" onclick={onclone}>Clone a repository…</button>
     </div>
-  </div>
-</div>
+</ModalShell>
 
 <style>
-  .overlay {
+  :global(.overlay.qs-overlay) {
     padding-top: 10vh;
-    z-index: var(--z-modal);
   }
-  .pal {
+  :global(.modal-card.qs-card) {
     width: min(580px, 92vw);
     overflow: hidden;
   }

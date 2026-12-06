@@ -76,17 +76,41 @@ impl GitCli {
         stdin: Option<&[u8]>,
         env: &[(&str, &Path)],
     ) -> Result<Vec<u8>, Error> {
+        let env_os: Vec<(&str, &std::ffi::OsStr)> =
+            env.iter().map(|(k, v)| (*k, v.as_os_str())).collect();
+        let output = self.run_piped_stdin(cwd, args, stdin, &env_os, false)?;
+        if output.status.success() {
+            return Ok(output.stdout);
+        }
+        Err(command_error(
+            args,
+            failure_message(
+                &String::from_utf8_lossy(&output.stdout),
+                &String::from_utf8_lossy(&output.stderr),
+            ),
+        ))
+    }
+
+    fn run_piped_stdin(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        env: &[(&str, &std::ffi::OsStr)],
+        discard_stdout: bool,
+    ) -> Result<std::process::Output, Error> {
         let fail = |message: String| command_error(args, message);
         let mut cmd = self.command(cwd, args);
-        cmd.envs(env.iter().map(|(k, v)| (k, v.as_os_str())));
-        cmd.stdin(if stdin.is_some() {
+        cmd.envs(env.iter().copied()).stdin(if stdin.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
         });
+        if discard_stdout {
+            cmd.stdout(Stdio::null());
+        }
         let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
-
-        let output = std::thread::scope(|s| {
+        std::thread::scope(|s| {
             if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
                 // A separate thread, so a git that writes before it has read all
                 // of stdin can't deadlock against us.
@@ -94,15 +118,7 @@ impl GitCli {
             }
             child.wait_with_output()
         })
-        .map_err(|e| fail(e.to_string()))?;
-
-        if output.status.success() {
-            return Ok(output.stdout);
-        }
-        Err(fail(failure_message(
-            &String::from_utf8_lossy(&output.stdout),
-            &String::from_utf8_lossy(&output.stderr),
-        )))
+        .map_err(|e| fail(e.to_string()))
     }
 
     /// Runs `git <args>` in `cwd` while streaming stdin from `writer` on a concurrent thread.
@@ -163,33 +179,14 @@ impl GitCli {
         stdin: Option<&[u8]>,
         env: &[(&str, &std::ffi::OsStr)],
     ) -> Result<(), Error> {
-        let fail = |message: String| command_error(args, message);
-        let mut cmd = self.command(cwd, args);
-        cmd.envs(env.iter().copied())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            });
-        let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
-
-        let output = std::thread::scope(|s| {
-            if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
-                s.spawn(move || pipe.write_all(bytes));
-            }
-            child.wait_with_output()
-        })
-        .map_err(|e| fail(e.to_string()))?;
-
+        let output = self.run_piped_stdin(cwd, args, stdin, env, true)?;
         if output.status.success() {
             return Ok(());
         }
-        Err(fail(failure_message(
-            "",
-            &String::from_utf8_lossy(&output.stderr),
-        )))
+        Err(command_error(
+            args,
+            failure_message("", &String::from_utf8_lossy(&output.stderr)),
+        ))
     }
 
     /// Runs `git <args>` and returns its exit code with stdout and stderr, for
@@ -218,25 +215,11 @@ impl GitCli {
         args: &[&str],
         stdin: Option<&[u8]>,
     ) -> Result<(i32, Vec<u8>, String), Error> {
-        let fail = |message: String| command_error(args, message);
-        let mut cmd = self.command(cwd, args);
-        cmd.stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-        let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
-        let output = std::thread::scope(|s| {
-            if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
-                s.spawn(move || pipe.write_all(bytes));
-            }
-            child.wait_with_output()
-        })
-        .map_err(|e| fail(e.to_string()))?;
+        let output = self.run_piped_stdin(cwd, args, stdin, &[], false)?;
         let code = output
             .status
             .code()
-            .ok_or_else(|| fail("git was killed".into()))?;
+            .ok_or_else(|| command_error(args, "git was killed".into()))?;
         Ok((
             code,
             output.stdout,
@@ -312,9 +295,40 @@ fn has_configured_ssh_command(cwd: &Path) -> bool {
 
 pub(crate) fn command_error(args: &[&str], message: String) -> Error {
     Error::Command {
-        command: format!("git {}", args.join(" ")),
-        message,
+        command: redact_credentials(&format!("git {}", args.join(" "))),
+        message: redact_credentials(&message),
     }
+}
+
+fn redact_credentials(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(sep) = rest.find("://") {
+        let scheme = &rest[..sep];
+        let scheme_len = scheme
+            .bytes()
+            .rev()
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+            .count();
+        let after_sep = &rest[sep + 3..];
+        let auth_end = after_sep
+            .find(|c: char| matches!(c, '/' | '?' | '#' | '\'' | '"') || c.is_whitespace())
+            .unwrap_or(after_sep.len());
+        let authority = &after_sep[..auth_end];
+        if scheme_len > 0
+            && let Some(at) = authority.rfind('@')
+        {
+            out.push_str(&rest[..sep + 3]);
+            out.push_str("***");
+            out.push_str(&authority[at..]);
+            rest = &after_sep[auth_end..];
+            continue;
+        }
+        out.push_str(&rest[..sep + 3]);
+        rest = after_sep;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// git's stderr, or its stdout when stderr is empty.
@@ -335,3 +349,39 @@ pub(crate) fn no_console_window(cmd: &mut Command) {
 
 #[cfg(not(windows))]
 pub(crate) fn no_console_window(_: &mut Command) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_embedded_url_credentials_in_command_errors() {
+        assert_eq!(
+            redact_credentials("fatal: https://alice:s3cr3t@github.com/org/repo.git failed"),
+            "fatal: https://***@github.com/org/repo.git failed"
+        );
+        assert_eq!(
+            redact_credentials("https://ghp_token@github.com/org/repo.git"),
+            "https://***@github.com/org/repo.git"
+        );
+        assert_eq!(
+            redact_credentials("https://user:p@ss@word@example.com/repo.git"),
+            "https://***@example.com/repo.git"
+        );
+        assert_eq!(
+            redact_credentials("git@github.com:org/repo.git and dev@example.com"),
+            "git@github.com:org/repo.git and dev@example.com"
+        );
+        assert_eq!(redact_credentials("plain git error"), "plain git error");
+
+        let err = command_error(
+            &["fetch", "https://user:secret@example.com/r.git"],
+            "remote: https://tok@example.com/r.git rejected".into(),
+        );
+        let Error::Command { command, message } = err else {
+            panic!("expected Error::Command");
+        };
+        assert_eq!(command, "git fetch https://***@example.com/r.git");
+        assert_eq!(message, "remote: https://***@example.com/r.git rejected");
+    }
+}

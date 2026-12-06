@@ -9,11 +9,14 @@
   import type { CompareMode, ModelStage } from "$lib/model/stage";
   import { prefs, setModelPlaying, setModelShading, setShaderBase, shaderBase } from "$lib/prefs.svelte";
   import { type BaseSlots, mergeBases } from "$lib/model/approximations";
-  import { FLAT_MODES, swipeDrag } from "$lib/viewers/compare";
+  import { FLAT_MODES } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import Icon from "./Icon.svelte";
   import LoadingBar from "./LoadingBar.svelte";
+  import SwipeDivider from "./SwipeDivider.svelte";
+  import ViewerError from "./ViewerError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
     repoId,
@@ -351,9 +354,6 @@
     } else if (e.key === " " && duration > 0) {
       e.preventDefault();
       setModelPlaying(!prefs.modelPlaying);
-    } else if (e.key === "Escape" && expanded) {
-      e.preventDefault();
-      expanded = false;
     }
   }
 
@@ -369,9 +369,8 @@
   const sym = { added: "+", removed: "−", modified: "~" } as const;
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div class="model" class:expanded role="application" aria-label="3D preview of {path}" tabindex="0" onkeydown={onkey}>
-  <div class="bar">
+<ViewerFrame kind="model" label="3D preview of {path}" minHeight={420} rows="minmax(0, 1fr)" wrapBar bind:expanded {onkey}>
+  {#snippet bar()}
     <CompareModes
       bind:mode
       bind:onion
@@ -382,10 +381,7 @@
       onionMin={0.1}
       onionMax={0.9}
     />
-    <button type="button" class="tbtn solo" onclick={() => (expanded = !expanded)} aria-pressed={expanded}
-      >{expanded ? "Close" : "Expand"}</button
-    >
-  </div>
+  {/snippet}
 
   <div class="vp" bind:this={viewport}>
     <canvas bind:this={canvas} ondblclick={dblclick} aria-label="3D view; drag to orbit, right-drag to pan, wheel to zoom, F to frame"
@@ -394,9 +390,7 @@
     {#if !loading && !errors.after}
       {#if !single && mode === "side"}<div class="divider"></div>{/if}
       {#if !single && mode === "swipe"}
-        <div class="swipe" style:left="{split * 100}%">
-          <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ host: () => viewport, set: (v) => (split = v), margin: 0.03 }}><Icon name="swipe" /></button>
-        </div>
+        <SwipeDivider value={split} onchange={(v) => (split = v)} host={() => viewport} margin={0.03} />
       {/if}
       {#if !single}
         {@const overlayGhost = mode === "onion" || mode === "merged"}
@@ -542,36 +536,12 @@
     {:else if lfsMissing}
       <div class="state card"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else if errors.after}
-      <p class="state err" role="alert">{errors.after}</p>
+      <ViewerError message={errors.after} />
     {/if}
   </div>
-</div>
+</ViewerFrame>
 
 <style>
-  .model {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    min-height: 420px;
-    height: 100%;
-    outline: none;
-    background: var(--panel);
-  }
-  .model.expanded {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-expanded);
-  }
-  .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .bar .solo {
-    margin-left: auto;
-  }
   .vp {
     position: relative;
     min-height: 0;
@@ -605,38 +575,6 @@
     width: 1px;
     background: var(--line);
     pointer-events: none;
-  }
-  .swipe {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 0;
-  }
-  .swipe::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 -1px;
-    width: 2px;
-    background: #fff;
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
-  }
-  .handle {
-    position: absolute;
-    top: 50%;
-    left: -14px;
-    width: 28px;
-    height: 28px;
-    margin-top: -14px;
-    border-radius: 50%;
-    background: #fff;
-    color: #333;
-    border: 1px solid rgb(0 0 0 / 0.15);
-    display: grid;
-    place-items: center;
-    font: 700 12px var(--mono);
-    cursor: ew-resize;
-    box-shadow: var(--shadow-xs);
-    touch-action: none;
   }
   .chrome {
     position: absolute;
@@ -849,11 +787,6 @@
   }
   .state.loading {
     background: color-mix(in srgb, var(--panel) 70%, transparent);
-  }
-  .state.err {
-    color: var(--bad-ink);
-    padding: 20px;
-    text-align: center;
   }
   .state.card {
     background: var(--panel);

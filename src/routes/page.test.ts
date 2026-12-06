@@ -212,7 +212,6 @@ function app(extra: Handlers & StateParts = {}) {
     proposal_reject: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     branch_stacks: () => [],
     restack: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    pr_url_with_base: () => null,
     lfs_cache_stats: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
     lfs_prune: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
     ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
@@ -2653,10 +2652,30 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
   });
 
   it("keeps Settings loaded between openings on the same repo", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo" });
+    const calls = app({
+      launch_path: () => "C:/work/repo",
+      git_inventory: () => ({
+        choice: { mode: "auto" },
+        active: { path: GIT.path, version: GIT.version, source: "system" },
+        activeError: null,
+        system: {
+          path: GIT.path,
+          version: GIT.version,
+          error: null,
+          lfsVersion: null,
+          lfsOk: false,
+          credentialHelpers: [],
+          credentialManager: null,
+        },
+        embedded: null,
+        custom: null,
+        minGit: "2.45.2",
+        settingsPath: null,
+      }),
+    });
     render(Page);
     await screen.findByText("first commit");
-    const reads = () => calls.filter((c) => c.cmd === "tool_diagnostics").length;
+    const reads = () => calls.filter((c) => c.cmd === "git_inventory").length;
 
     await fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     const settings = await screen.findByRole("dialog", { name: "Settings" });

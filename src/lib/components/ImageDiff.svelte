@@ -13,9 +13,10 @@
   import type { Channel } from "$lib/viewers/heatmap";
   import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
-  import { formatSize } from "$lib/merge/resolve";
+  import { formatBytes } from "$lib/text";
   import { SideFetches } from "$lib/lfsFetch.svelte";
   import Icon from "./Icon.svelte";
+  import SwipeDivider from "./SwipeDivider.svelte";
 
   let {
     before,
@@ -142,7 +143,7 @@
 
   function info(url: string, meta?: BinarySide | null) {
     if (isGated(meta)) {
-      return `not downloaded (${formatSize(meta.size)})`;
+      return `not downloaded (${formatBytes(meta.size)})`;
     }
     const l = loaded[url];
     return !l ? "loading…" : "error" in l ? l.error : `${l.w} × ${l.h}`;
@@ -412,7 +413,7 @@
           >
             {#if gated && item.meta}
               <div class="gate">
-                <span>LFS object not downloaded ({formatSize(item.meta.size)})</span>
+                <span>LFS object not downloaded ({formatBytes(item.meta.size)})</span>
                 {#if onfetch}
                   <button
                     type="button"
@@ -420,7 +421,7 @@
                     disabled={fetches.running[item.which]}
                     onclick={() => item.meta && runFetch(item.which, item.meta)}
                   >
-                    {fetches.running[item.which] ? "Fetching…" : `Fetch LFS object (${formatSize(item.meta.size)})`}
+                    {fetches.running[item.which] ? "Fetching…" : `Fetch LFS object (${formatBytes(item.meta.size)})`}
                   </button>
                 {/if}
                 {#if fetches.error[item.which]}
@@ -457,7 +458,7 @@
           <span class="meta ab">
             <span>{info(item.side.url, item.meta)}</span>
             {#if item.meta}
-              <span>· {formatSize(item.meta.size)}</span>
+              <span>· {formatBytes(item.meta.size)}</span>
             {/if}
             {#if item.meta?.oid}
               <span class="mono" title="sha256:{item.meta.oid}">· {item.meta.oid.slice(0, 8)}</span>
@@ -525,7 +526,7 @@
           style:opacity={mode === "onion" ? mix / 100 : 1}
           style:filter={filterCss}
         />
-        {#if mode === "swipe"}<span class="line"></span>{/if}
+        {#if mode === "swipe"}<SwipeDivider value={mix / 100} interactive={false} lineClass="static" />{/if}
       </div>
     </div>
     <label class="slider">
@@ -690,14 +691,10 @@
   .pair .top.swipe {
     clip-path: inset(0 0 0 var(--mix));
   }
-  .line {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: var(--mix);
+  .pair :global(.swipe-line.static)::before {
     width: 2px;
     background: var(--l0);
-    pointer-events: none;
+    box-shadow: none;
   }
   .slider {
     display: flex;

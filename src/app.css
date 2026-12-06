@@ -583,6 +583,9 @@ button.on {
   place-items: center;
   padding-top: 0;
 }
+:where(.overlay.shut) {
+  display: none;
+}
 :where(.modal-card) {
   background: var(--panel);
   border: 1px solid var(--line);

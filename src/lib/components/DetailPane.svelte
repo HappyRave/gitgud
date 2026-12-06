@@ -15,11 +15,14 @@
 
 <script lang="ts">
   import type { CommitDetail as CommitDetailData, ProposalSummary } from "$lib/api";
+  import { getRepoActions } from "$lib/repo/actions.svelte";
   import type { MenuItem } from "$lib/components/ContextMenu.svelte";
   import CommitDetail from "$lib/components/CommitDetail.svelte";
   import FileHistoryBlame from "$lib/components/FileHistoryBlame.svelte";
   import ProposalView from "$lib/components/ProposalView.svelte";
   import StashDetail from "$lib/components/StashDetail.svelte";
+
+  const actions = getRepoActions();
 
   let {
     detail = $bindable(),
@@ -27,14 +30,14 @@
     root,
     proposal,
     busy,
-    onstash,
-    onapprove,
-    onrequestchanges,
-    onreject,
-    onlaunchfail,
-    onselectcommit,
-    commitActions,
-    onclose,
+    onstash = actions?.stashWrite ?? (async () => false),
+    onapprove = actions?.approveProposal ?? (() => {}),
+    onrequestchanges = actions?.requestProposalChanges ?? (() => {}),
+    onreject = actions?.rejectSingleProposal ?? (() => {}),
+    onlaunchfail = actions?.reportError ?? (() => {}),
+    onselectcommit = actions?.inspectCommit ?? (() => {}),
+    commitActions = actions?.commitDetailActions,
+    onclose = actions?.closeDetail ?? (() => {}),
     findQuery = null,
     suspended = false,
   }: {
@@ -48,17 +51,17 @@
     busy: boolean;
     suspended?: boolean;
     /** Resolves whether the stash write succeeded. */
-    onstash: (kind: "apply" | "pop" | "drop", index: number) => Promise<boolean>;
-    onapprove: (id: string, message: string, paths: string[]) => void;
-    onrequestchanges: (id: string, comment: string) => void;
-    onreject: (id: string) => void;
-    onlaunchfail: (message: string) => void;
+    onstash?: (kind: "apply" | "pop" | "drop", index: number) => Promise<boolean>;
+    onapprove?: (id: string, message: string, paths: string[]) => void;
+    onrequestchanges?: (id: string, comment: string) => void;
+    onreject?: (id: string) => void;
+    onlaunchfail?: (message: string) => void;
     /** A commit picked in a file's history. */
-    onselectcommit: (id: string) => void;
+    onselectcommit?: (id: string) => void;
     /** A shown commit's actions (branch, tag, cherry-pick, revert, reset). */
     commitActions?: (commit: CommitDetailData) => MenuItem[];
     /** Back to the working copy; the graph row goes too. */
-    onclose: () => void;
+    onclose?: () => void;
   } = $props();
 
   const close = () => onclose();

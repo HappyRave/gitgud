@@ -3,6 +3,7 @@
   import { changesHeight, clampList, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { workingKey } from "$lib/keys";
   import { setPaneSize } from "$lib/prefs.svelte";
+  import { getRepoActions } from "$lib/repo/actions.svelte";
   import { lfsMatcher } from "$lib/unity";
   import {
     applyFileClick,
@@ -22,6 +23,8 @@
   import Icon from "./Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
+  const actions = getRepoActions();
+
   let {
     repoId,
     status,
@@ -36,23 +39,23 @@
     locksSupported = false,
     overlap = null,
     pullAfterCommit = false,
-    onpull,
-    oncommitpull,
-    onmerge,
-    onlaunchfail,
+    onpull = actions?.pullAuto,
+    oncommitpull = actions?.commitThenPull,
+    onmerge = actions?.openMerge,
+    onlaunchfail = actions?.reportError,
     selected = $bindable(null),
-    onstage,
-    onunstage,
-    ondiscard,
-    onhunk,
-    onlines,
-    onhistory,
-    onblame,
-    onlock,
-    onunlock,
-    oncommit,
-    ondraft,
-    onstash,
+    onstage = actions?.stage ?? (() => {}),
+    onunstage = actions?.unstage ?? (() => {}),
+    ondiscard = actions?.discard ?? (() => {}),
+    onhunk = actions?.hunk ?? (() => {}),
+    onlines = actions?.lines,
+    onhistory = actions?.openFileHistory,
+    onblame = actions?.openFileBlame,
+    onlock = actions?.lockFile,
+    onunlock = actions?.unlockFile,
+    oncommit = actions?.commit ?? (async () => {}),
+    ondraft = actions?.draftCommitMessage,
+    onstash = actions?.openStash,
     foldDiff = false,
   }: {
     /** A short or stacked window (R14): the diff opens over the lists on a file click instead of under them. */
@@ -82,16 +85,16 @@
     onlaunchfail?: (message: string) => void;
     /** The file whose diff is shown. */
     selected?: FileRef | null;
-    onstage: (paths: string[]) => void;
-    onunstage: (paths: string[]) => void;
-    ondiscard: (paths: string[]) => void;
-    onhunk: (path: string, action: "stage" | "unstage" | "discard", hunk: Hunk) => void;
+    onstage?: (paths: string[]) => void;
+    onunstage?: (paths: string[]) => void;
+    ondiscard?: (paths: string[]) => void;
+    onhunk?: (path: string, action: "stage" | "unstage" | "discard", hunk: Hunk) => void;
     onlines?: (path: string, action: "stage" | "unstage" | "discard", select: LineSelect) => void;
     onhistory?: (path: string) => void;
     onblame?: (path: string) => void;
     onlock?: (path: string) => void;
     onunlock?: (path: string, force: boolean) => void;
-    oncommit: (message: string, options?: CommitOptions) => Promise<void>;
+    oncommit?: (message: string, options?: CommitOptions) => Promise<void>;
     ondraft?: () => Promise<string | null>;
     onstash?: () => void;
   } = $props();

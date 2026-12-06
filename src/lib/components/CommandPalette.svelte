@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import {
     prefs,
     setDensity,
@@ -9,6 +8,7 @@
     toggleSplit,
   } from "$lib/prefs.svelte";
   import Icon from "./Icon.svelte";
+  import ModalShell from "./ModalShell.svelte";
 
   export interface PaletteBranch {
     name: string;
@@ -90,9 +90,6 @@
   let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLUListElement | null>(null);
-  let palEl = $state<HTMLElement | null>(null);
-  const modal = registerModal(() => true);
-  useFocusTrap(() => palEl, () => true);
 
   const branchOpsDisabled = $derived(repo?.canBranchOps === false);
 
@@ -292,13 +289,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      if (!modal.isTop) {
-        return;
-      }
-      event.preventDefault();
-      onclose();
-    } else if (event.key === "Backspace" && branchOp && query === "") {
+    if (event.key === "Backspace" && branchOp && query === "") {
       event.preventDefault();
       branchOp = null;
       activeIdx = 0;
@@ -325,9 +316,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="pal modal-card" bind:this={palEl} role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" onkeydown={onKeydown}>
-    <div class="search search-box">
+<ModalShell label="Command palette" overlayClass="cmd-pal-overlay" cardClass="cmd-pal-card" onkeydown={onKeydown} {onclose}>
+  <div class="search search-box">
       {#if branchOp}
         <span class="step">{branchOp.title} ›</span>
       {:else}
@@ -391,15 +381,13 @@
         {/each}
       </ul>
     {/if}
-  </div>
-</div>
+</ModalShell>
 
 <style>
-  .overlay {
+  :global(.overlay.cmd-pal-overlay) {
     padding-top: 11vh;
-    z-index: var(--z-modal);
   }
-  .pal {
+  :global(.modal-card.cmd-pal-card) {
     width: min(640px, 92vw);
     overflow: hidden;
   }

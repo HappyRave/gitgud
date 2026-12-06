@@ -38,7 +38,6 @@ describe("SettingsModal", () => {
   it("checks for updates on request and says when gitgud is up to date", async () => {
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
       update_check: () => null,
     });
     const { container } = render(SettingsModal, { onclose: () => {} });
@@ -50,7 +49,6 @@ describe("SettingsModal", () => {
   it("sets how often updates are checked, remembered", async () => {
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
     });
     render(SettingsModal, { onclose: () => {} });
     const select = screen.getByRole("combobox", { name: "Check for updates" });
@@ -64,7 +62,6 @@ describe("SettingsModal", () => {
   it("sets the 3D object limit and texture size, remembered", async () => {
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
     });
     render(SettingsModal, { onclose: () => {} });
     const size = (await screen.findByLabelText("Texture size in 3D")) as HTMLSelectElement;
@@ -85,7 +82,6 @@ describe("SettingsModal", () => {
   it("turns the overlap radar's Windows notification off and on, on by default", async () => {
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
     });
     render(SettingsModal, { onclose: () => {} });
     const box = (await screen.findByLabelText(/Windows notification when a file you're changing won't merge/)) as HTMLInputElement;
@@ -102,7 +98,6 @@ describe("SettingsModal", () => {
   it("turns the background LFS download off and on, on by default", async () => {
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
     });
     render(SettingsModal, { onclose: () => {} });
     const box = (await screen.findByLabelText(/Also download the LFS files your branch's upstream brings/)) as HTMLInputElement;
@@ -119,7 +114,6 @@ describe("SettingsModal", () => {
   it("turns the radar's main-branch check off and on for the active repo, on by default", async () => {
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: null }),
       has_commit_graph: () => true,
       cache_stats: () => stats(),
       overlap_main_check: () => true,
@@ -142,7 +136,6 @@ describe("SettingsModal", () => {
         gate.then(() => value);
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: null }),
       git_inventory: later({
         choice: { mode: "auto", path: null },
         active: null,
@@ -186,7 +179,6 @@ describe("SettingsModal", () => {
   it("hides the main-branch check without a repo", async () => {
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: null }),
     });
     render(SettingsModal, { onclose: () => {} });
     await screen.findByLabelText(/Windows notification when a file you're changing/);
@@ -196,7 +188,6 @@ describe("SettingsModal", () => {
   it("picks the terminal and editor, says which aren't installed, and takes a custom program", async () => {
     mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
       launch_tools: () => ({ windowsTerminal: false, gitBash: true, vsCode: true, rider: false, visualStudio: true }),
     });
     render(SettingsModal, { onclose: () => {} });
@@ -228,7 +219,6 @@ describe("SettingsModal", () => {
       config_get_identity: ({ id }) =>
         id != null ? { userName: "Local Max", userEmail: "local@example.com" } : { userName: "Global Max", userEmail: "global@example.com" },
       config_set_identity: () => null,
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
       has_commit_graph: () => false,
       overlap_main_check: () => true,
       write_commit_graph: () => {
@@ -279,7 +269,6 @@ describe("SettingsModal", () => {
   it("shows where each cache lives and clears the Unity and 3D caches", async () => {
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: null }),
       has_commit_graph: () => true,
       overlap_main_check: () => true,
       cache_stats: () => stats({ metaFiles: 20654, commitScans: 3, modelInfos: 12, guidIndexBytes: 2 * 1024 * 1024, commitGraphBytes: 512 }),
@@ -343,7 +332,24 @@ describe("SettingsModal", () => {
     let pruned = false;
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: "git-lfs/3.6.0" }),
+      git_inventory: () => ({
+        choice: { mode: "auto" },
+        active: { path: "C:/Git/cmd/git.exe", version: "2.56.1", source: "system" },
+        activeError: null,
+        system: {
+          path: "C:/Git/cmd/git.exe",
+          version: "2.56.1",
+          error: null,
+          lfsVersion: "git-lfs/3.6.0",
+          lfsOk: true,
+          credentialHelpers: [],
+          credentialManager: null,
+        },
+        embedded: null,
+        custom: null,
+        minGit: "2.45.2",
+        settingsPath: null,
+      }),
       has_commit_graph: () => true,
       overlap_main_check: () => true,
       ai_providers: () => ({ cliAvailable: ["claude", "codex"], configuredEnvKey: false }),

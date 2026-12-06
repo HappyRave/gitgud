@@ -1,4 +1,4 @@
-import { formatSize } from "$lib/merge/resolve";
+import { formatBytes } from "$lib/text";
 
 /** Versions the `gitgud://` image protocol serves (see `src-tauri/src/images.rs`). */
 export type ImageAt =
@@ -28,7 +28,7 @@ export function formatSizeDelta(before: number | null | undefined, after: number
     return "same size";
   }
   const delta = after - before;
-  return `${delta > 0 ? "+" : "-"}${formatSize(Math.abs(delta))}`;
+  return `${delta > 0 ? "+" : "-"}${formatBytes(Math.abs(delta))}`;
 }
 
 /**

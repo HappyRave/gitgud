@@ -4,7 +4,7 @@
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { warmScene } from "$lib/model/warm";
-  import { formatSize } from "$lib/merge/resolve";
+  import { formatBytes } from "$lib/text";
   import { prefs, setViewMode } from "$lib/prefs.svelte";
   import { metaTarget, type ViewerKind, viewerFor } from "$lib/viewers/route";
   import AudioViewer from "./AudioViewer.svelte";
@@ -109,7 +109,7 @@
   });
   const shown = $derived(kind === "asset" ? (info ? ASSET_VIEWS[info.after?.classId ?? info.before?.classId ?? 0] ?? null : "probing") : kind);
   const sizes = $derived(
-    info ? [info.before?.size, info.after?.size].filter((s): s is number => s != null).map(formatSize).join(" → ") : "",
+    info ? [info.before?.size, info.after?.size].filter((s): s is number => s != null).map(formatBytes).join(" → ") : "",
   );
   const openSides = $derived([...(before ? [before] : []), after]);
 

@@ -1,18 +1,19 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { type BinaryMeta, type BinarySide, type Sprite, type SpriteSheet, spriteSheet } from "$lib/api";
   import { imageUrl } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { versionKey } from "$lib/viewers/sides.svelte";
+  import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
-  import { FLAT_MODES, type FlatMode, swipeDrag } from "$lib/viewers/compare";
+  import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import { SPRITE_LAYERS, type SpriteLayer, spriteBox, spriteCaption, spriteStates } from "$lib/viewers/sprites";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
-  import Icon from "./Icon.svelte";
+  import SwipeDivider from "./SwipeDivider.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -36,8 +37,9 @@
 
   const LABEL: Record<SpriteLayer, string> = { slices: "Slices", pixels: "Pixels", pivots: "Pivots" };
 
-  let sheet = $state.raw<SpriteSheet | null>(null);
-  let error = $state<string | null>(null);
+  const loader = new VersionLoad<SpriteSheet>();
+  const sheet = $derived(loader.data);
+  const error = $derived(loader.error);
   let imgErrors = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
   let layer = $state<SpriteLayer>(untrack(() => viewerChoice(path, "sprites", SPRITE_LAYERS)));
   let mode = $state<FlatMode>("side");
@@ -50,24 +52,19 @@
 
   $effect(() => {
     const token = ++seq;
+    void token;
     void versionKey(repoId, path, bust, before, after);
-    sheet = null;
-    error = null;
-    imgErrors = { before: null, after: null };
-    hover = null;
-    sizes = { before: null, after: null };
-    spriteSheet(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at)).then(
-      (s) => {
-        if (token === seq) {
-          sheet = s;
-        }
-      },
-      (e) => {
-        if (token === seq) {
-          error = e instanceof Error ? e.message : String(e);
-        }
-      },
-    );
+    untrack(() => {
+      imgErrors = { before: null, after: null };
+      hover = null;
+      sizes = { before: null, after: null };
+      void loader.load(() => spriteSheet(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at)));
+    });
+  });
+
+  onDestroy(() => {
+    seq++;
+    loader.clear();
   });
 
   async function onImgError(k: "before" | "after", url: string) {
@@ -111,7 +108,7 @@
   {/snippet}
 
   {#if error}
-    <p class="state err" role="alert">{error}</p>
+    <ViewerError message={error} />
   {:else if !sheet}
     <p class="state"><LoadingBar label="Reading the slicing…" /></p>
   {:else}
@@ -185,9 +182,7 @@
           </figure>
         {/each}
         {#if both && mode === "swipe"}
-          <div class="swipe-line" style:left="{split * 100}%">
-            <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}><Icon name="swipe" /></button>
-          </div>
+          <SwipeDivider value={split} onchange={(v) => (split = v)} />
         {/if}
       </div>
       {#if hover}<div class="hover" role="status">{hover}</div>{/if}

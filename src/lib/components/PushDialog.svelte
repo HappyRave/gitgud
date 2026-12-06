@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
+  import { toggleSet } from "$lib/sets";
   import { lfsLocksInPush, openExternalUrl, pushInfo, type LfsLock, type PushInfo } from "$lib/api";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
@@ -98,13 +99,7 @@
     load();
   });
 
-  function toggleUnlock(path: string) {
-    if (unlockSelection.has(path)) {
-      unlockSelection.delete(path);
-    } else {
-      unlockSelection.add(path);
-    }
-  }
+  const toggleUnlock = (path: string) => toggleSet(unlockSelection, path);
 
   function submit() {
     if (!info || !remote || busy) {

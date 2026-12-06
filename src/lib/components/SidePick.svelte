@@ -3,16 +3,17 @@
     conflictSides,
     lfsFetchObject,
     propertyMergeOffer,
+    type BinarySide,
     type ConflictSides,
     type LfsLock,
     type MergeOffer,
     type MergeSide,
-    type SideInfo,
   } from "$lib/api";
   import { inTextField } from "$lib/keys";
   import { formatSizeDelta, imageFormatLabel, imageUrl, isImage } from "$lib/images";
   import { sideKey } from "$lib/keys";
-  import { formatSize } from "$lib/merge/resolve";
+  import { SideFetches } from "$lib/lfsFetch.svelte";
+  import { formatBytes } from "$lib/text";
   import { viewerFor } from "$lib/viewers/route";
   import { getRepoProgress } from "$lib/repo/activity";
   import FilePreview from "./FilePreview.svelte";
@@ -121,8 +122,7 @@
   let sides = $state<ConflictSides | null>(null);
   let error = $state<string | null>(null);
   let fetchRev = $state(0);
-  let fetching = $state<{ yours: boolean; theirs: boolean }>({ yours: false, theirs: false });
-  let fetchError = $state<{ yours: string | null; theirs: string | null }>({ yours: null, theirs: null });
+  const fetches = new SideFetches<MergeSide>("yours", "theirs");
   let loadedFileKey = "";
 
   $effect(() => {
@@ -137,8 +137,7 @@
       fetchingOffer = false;
     }
     fetchRev = 0;
-    fetching = { yours: false, theirs: false };
-    fetchError = { yours: null, theirs: null };
+    fetches.reset();
     repoProgress.activity("Loading conflict…", () => conflictSides(repoId, path)).then(
       (s) => {
         if (key === `${repoId}:${path}:${revision}`) {
@@ -185,7 +184,7 @@
     }
   }
 
-  async function fetchSide(info: Pick<SideInfo, "size" | "oid">) {
+  async function fetchSide(info: Pick<BinarySide, "size" | "oid">) {
     if (!info.oid) {
       return;
     }
@@ -214,24 +213,11 @@
     }
   }
 
-  async function runInlineFetch(side: MergeSide, info: SideInfo) {
-    if (fetching[side] || busy) {
+  function runInlineFetch(side: MergeSide, info: BinarySide) {
+    if (busy) {
       return;
     }
-    const key = `${repoId}:${path}:${revision}`;
-    fetching = { ...fetching, [side]: true };
-    fetchError = { ...fetchError, [side]: null };
-    try {
-      await fetchSide(info);
-    } catch (err) {
-      if (key === `${repoId}:${path}:${revision}`) {
-        fetchError = { ...fetchError, [side]: String(err) };
-      }
-    } finally {
-      if (key === `${repoId}:${path}:${revision}`) {
-        fetching = { ...fetching, [side]: false };
-      }
-    }
+    void fetches.run(side, () => fetchSide(info));
   }
 </script>
 
@@ -275,7 +261,7 @@
         <b>Merge by property needs {offer.missing.map((m) => (m.side === "base" ? "the common version" : m.side === "yours" ? yoursLabel : theirsLabel)).join(" and ")}, not downloaded from LFS yet.</b>
         <span class="acts">
           <button type="button" class="pri" disabled={busy || fetchingOffer} onclick={() => offer?.kind === "needsFetch" && fetchForMerge(offer.missing)}>
-            {fetchingOffer ? "Fetching…" : `Fetch ${offer.missing.length === 1 ? "it" : "them"} (${formatSize(total)})`}
+            {fetchingOffer ? "Fetching…" : `Fetch ${offer.missing.length === 1 ? "it" : "them"} (${formatBytes(total)})`}
           </button>
           <span class="muted">Then gitgud counts the changes.</span>
         </span>
@@ -321,7 +307,7 @@
           {#if card.info}
             {@const info = card.info}
             <span class="what">
-              <span>{formatSize(info.size)}</span>
+              <span>{formatBytes(info.size)}</span>
               {#if card.delta}
                 <span class="delta">{card.delta}</span>
               {/if}
@@ -340,13 +326,13 @@
               <button
                 type="button"
                 class="fetchbtn"
-                disabled={busy || fetching[card.side]}
+                disabled={busy || fetches.running[card.side]}
                 onclick={() => runInlineFetch(card.side, info)}
               >
-                {fetching[card.side] ? "Fetching…" : `Fetch LFS object (${formatSize(info.size)})`}
+                {fetches.running[card.side] ? "Fetching…" : `Fetch LFS object (${formatBytes(info.size)})`}
               </button>
-              {#if fetchError[card.side]}
-                <span class="ferr" role="alert">{fetchError[card.side]}</span>
+              {#if fetches.error[card.side]}
+                <span class="ferr" role="alert">{fetches.error[card.side]}</span>
               {/if}
             {/if}
           {:else}

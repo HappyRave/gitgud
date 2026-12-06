@@ -25,14 +25,6 @@ pub struct ToolDiagnostics {
     pub lfs_ok: bool,
 }
 
-/// Scope for reading or updating git configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ConfigScope {
-    Global,
-    Local,
-}
-
 /// Reads `user.name` and `user.email` from global config or from `repo`'s local config.
 ///
 /// # Errors
@@ -138,6 +130,30 @@ pub fn tool_diagnostics(git: &GitCli, info: &GitInfo) -> ToolDiagnostics {
     }
 }
 
+/// Unsets every occurrence of `key` in git config, ignoring exit code 5 (key absent).
+pub(crate) fn unset_config_key(
+    git: &GitCli,
+    cwd: &Path,
+    scope_flag: Option<&str>,
+    key: &str,
+) -> Result<(), Error> {
+    let mut args = vec!["config"];
+    if let Some(flag) = scope_flag {
+        args.push(flag);
+    }
+    args.extend(["--unset-all", "--", key]);
+    let (code, stdout, stderr) = git.run_status(cwd, &args, None)?;
+    // Exit code 5 means key was already absent.
+    if code == 0 || code == 5 {
+        Ok(())
+    } else {
+        Err(crate::cli::command_error(
+            &args,
+            crate::cli::failure_message(&stdout, &stderr),
+        ))
+    }
+}
+
 fn write_config_key(
     git: &GitCli,
     cwd: &Path,
@@ -147,17 +163,7 @@ fn write_config_key(
 ) -> Result<(), Error> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        let args = ["config", scope_flag, "--unset-all", "--", key];
-        let (code, stdout, stderr) = git.run_status(cwd, &args, None)?;
-        // Exit code 5 means key was already absent.
-        if code == 0 || code == 5 {
-            Ok(())
-        } else {
-            Err(crate::cli::command_error(
-                &args,
-                crate::cli::failure_message(&stdout, &stderr),
-            ))
-        }
+        unset_config_key(git, cwd, Some(scope_flag), key)
     } else {
         git.run(cwd, &["config", scope_flag, "--", key, trimmed], None)
             .map(drop)

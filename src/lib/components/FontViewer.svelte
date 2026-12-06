@@ -7,13 +7,14 @@
   import { type BinaryMeta, type BinarySide, type FontInfo, fontInfo } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { versionKey } from "$lib/viewers/sides.svelte";
+  import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { ALPHABET, diffGlyphs, fontPill, type Glyph, metricRows, SAMPLE } from "$lib/viewers/font";
   import { fileUrl } from "$lib/viewers/route";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -34,7 +35,7 @@
     onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
-  type Loaded = { info: FontInfo; family: string; face: FontFace } | { error: string };
+  type Loaded = { info: FontInfo; family: string; face: FontFace };
   const TABS = ["sample", "glyphs", "metrics"] as const;
   const TAB_LABEL = { sample: "Sample", glyphs: "All glyphs", metrics: "Metrics" };
   /** Cells drawn before "Show all": a CJK font maps tens of thousands. */
@@ -42,8 +43,6 @@
   /** Changed glyphs shown under the sample. */
   const SAMPLE_CAP = 120;
 
-  // Raw: a CJK font's tens of thousands of code points, never changed in place.
-  let sides = $state.raw<{ before: Loaded | null; after: Loaded | null } | null>(null);
   let tab = $state(untrack(() => viewerChoice(path, "tab", TABS)));
   let sample = $state(SAMPLE);
   let expanded = $state(false);
@@ -51,51 +50,31 @@
   let axes = $state<Record<string, number>>({});
   let appliedAxes = $state<Record<string, number>>({});
   let axisRaf = 0;
-  let seq = 0;
 
-  async function load(id: number, filePath: string, fileBust: number, side: ModelSide): Promise<Loaded> {
-    try {
-      const info = await fontInfo(id, filePath, toVersion(side.at));
-      const family = `gitgud-font-${++nextFontId}`;
-      const face = new FontFace(family, `url("${fileUrl(id, filePath, side.at, fileBust)}")`);
-      await face.load();
-      document.fonts.add(face);
-      return { info, family, face };
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err) };
-    }
+  async function open(side: ModelSide): Promise<Loaded> {
+    const info = await fontInfo(repoId, path, toVersion(side.at));
+    const family = `gitgud-font-${++nextFontId}`;
+    const face = new FontFace(family, `url("${fileUrl(repoId, path, side.at, bust)}")`);
+    await face.load();
+    document.fonts.add(face);
+    return { info, family, face };
   }
 
-  function release() {
-    for (const s of [sides?.before, sides?.after]) {
-      if (s && "face" in s) {
-        document.fonts.delete(s.face);
-      }
-    }
-  }
+  // Raw inside VersionPair: a CJK font's tens of thousands of code points, never changed in place.
+  const pair = new VersionPair<Loaded>(open, (s) => document.fonts.delete(s.face));
 
   $effect(() => {
-    const token = ++seq;
-    const id = repoId;
-    const filePath = path;
-    const fileBust = bust;
-    const bSide = before;
-    const aSide = after;
-    void versionKey(id, filePath, fileBust, bSide, aSide);
-    untrack(release);
-    sides = null;
-    glyphLimit = GRID_CAP;
-    Promise.all([bSide ? load(id, filePath, fileBust, bSide) : Promise.resolve(null), load(id, filePath, fileBust, aSide)]).then(([b, a]) => {
-      if (token !== seq) {
-        for (const s of [b, a]) {
-          if (s && "face" in s) {
-            document.fonts.delete(s.face);
-          }
-        }
-        return;
-      }
-      sides = { before: b, after: a };
-      const initialAxes = Object.fromEntries(((a && "info" in a ? a.info : null)?.axes ?? []).map((x) => [x.tag, x.default]));
+    void versionKey(repoId, path, bust, before, after);
+    untrack(() => {
+      glyphLimit = GRID_CAP;
+      void pair.load(before, after);
+    });
+  });
+
+  $effect(() => {
+    const info = pair.after?.info;
+    const initialAxes = Object.fromEntries((info?.axes ?? []).map((x) => [x.tag, x.default]));
+    untrack(() => {
       axes = initialAxes;
       appliedAxes = initialAxes;
     });
@@ -113,28 +92,28 @@
   }
 
   onDestroy(() => {
-    // A load still running finds itself stale and removes its face.
-    seq++;
     cancelAnimationFrame(axisRaf);
-    release();
+    pair.clear();
   });
 
-  const infoOf = (s: Loaded | null | undefined) => (s && "info" in s ? s.info : null);
-  const bInfo = $derived(infoOf(sides?.before));
-  const aInfo = $derived(infoOf(sides?.after));
+  const sides = $derived(pair.after || pair.error);
+  const bInfo = $derived(pair.before?.info ?? null);
+  const aInfo = $derived(pair.after?.info ?? null);
   const diff = $derived(diffGlyphs(bInfo, aInfo));
   const compare = $derived(bInfo !== null && aInfo !== null);
-  const failed = $derived(sides ? (sides.after && "error" in sides.after ? sides.after.error : null) : null);
+  const failed = $derived(pair.error);
   const variation = $derived(
     Object.entries(appliedAxes)
       .map(([t, v]) => `"${t}" ${v}`)
       .join(", "),
   );
   const columns = $derived(
-    sides
+    pair.after
       ? [
-          ...(before && sides.before ? [{ side: before, loaded: sides.before, key: "before" as const }] : []),
-          { side: after, loaded: sides.after!, key: "after" as const },
+          ...(before && (pair.before || pair.beforeError)
+            ? [{ side: before, loaded: pair.before, error: pair.beforeError, key: "before" as const }]
+            : []),
+          { side: after, loaded: pair.after, error: null as string | null, key: "after" as const },
         ]
       : [],
   );
@@ -167,7 +146,7 @@
       {#if meta?.after?.lfs && /isn't downloaded/.test(failed)}
         <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
       {:else}
-        <p class="state err" role="alert">{failed}</p>
+        <ViewerError message={failed} />
       {/if}
     {:else}
       <div class="chrome">
@@ -206,8 +185,8 @@
           {#each columns as c (c.key)}
             <section class="col" aria-label={c.side.label}>
               <span class="lbl">{c.side.label}</span>
-              {#if "error" in c.loaded}
-                <SideError label={c.side.label} error={c.loaded.error} meta={c.key === "before" ? meta?.before : meta?.after} {onfetch} />
+              {#if c.error || !c.loaded}
+                <SideError label={c.side.label} error={c.error ?? "Couldn't load font"} meta={c.key === "before" ? meta?.before : meta?.after} {onfetch} />
               {:else}
                 {@const style = `font-family: "${c.loaded.family}", var(--mono); font-variation-settings: ${variation || "normal"}`}
                 {#if tab === "sample"}

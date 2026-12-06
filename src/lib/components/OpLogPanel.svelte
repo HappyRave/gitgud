@@ -1,7 +1,11 @@
 <script lang="ts">
   import { opLog, type OpEntry, type OpLogStats, type ReflogEntry } from "$lib/api";
+  import { getRepoActions } from "$lib/repo/actions.svelte";
   import { formatBytes } from "$lib/text";
+  import { clock } from "$lib/time";
   import Icon from "./Icon.svelte";
+
+  const actions = getRepoActions();
 
   let {
     repoId,
@@ -9,11 +13,11 @@
     busy = false,
     stats = null,
     reflog = [],
-    onundo,
-    onrestoreto,
-    onrestorefiles,
-    onprune,
-    onrestorereflog,
+    onundo = actions?.runUndo ?? (() => {}),
+    onrestoreto = actions?.restoreToEntry ?? (() => {}),
+    onrestorefiles = actions?.restoreEntryFiles ?? (() => {}),
+    onprune = actions?.pruneOpLog,
+    onrestorereflog = actions ? (entry) => actions.inspectCommit(entry.id) : undefined,
     onclose,
   }: {
     repoId: number;
@@ -22,11 +26,11 @@
     busy?: boolean;
     stats?: OpLogStats | null;
     reflog?: ReflogEntry[];
-    onundo: () => void;
+    onundo?: () => void;
     /** Undo everything back to before this entry. */
-    onrestoreto: (entry: OpEntry) => void;
+    onrestoreto?: (entry: OpEntry) => void;
     /** Put back the files a discard changed, as a new action. */
-    onrestorefiles: (entry: OpEntry) => void;
+    onrestorefiles?: (entry: OpEntry) => void;
     onprune?: () => void;
     onrestorereflog?: (entry: ReflogEntry) => void;
     onclose?: () => void;
@@ -60,11 +64,6 @@
       stale = true;
     };
   });
-
-  function time(seconds: number) {
-    const d = new Date(seconds * 1000);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  }
 </script>
 
 <section class="oplog" aria-label="Op log">
@@ -89,7 +88,7 @@
       {#each entries as entry (entry.id)}
         <li class:undone={entry.undone} class:selected={entry.id === selectedId}>
           <button class="row" aria-pressed={entry.id === selectedId} onclick={() => (selectedId = entry.id)}>
-            <span class="tm">{time(entry.time)}</span>
+            <span class="tm">{clock(entry.time)}</span>
             <span class="t">{entry.action}</span>
           </button>
           {#if entry.undone}
@@ -104,8 +103,8 @@
     </ul>
 
     {#if selected}
-      <div class="card" aria-label="Entry {time(selected.time)}">
-        <b>{time(selected.time)} · {selected.action}</b>
+      <div class="card" aria-label="Entry {clock(selected.time)}">
+        <b>{clock(selected.time)} · {selected.action}</b>
         {#if selected.paths.length > 0}
           <p class="ab">Snapshot before: {selected.paths.join(", ")}</p>
         {/if}
@@ -114,7 +113,7 @@
             {#if selected.paths.length > 0}
               <button class="pri" disabled={busy} onclick={() => onrestorefiles(selected)}>Restore these files</button>
             {/if}
-            <button disabled={busy} onclick={() => onrestoreto(selected)}>Restore whole repo to {time(selected.time)}</button>
+            <button disabled={busy} onclick={() => onrestoreto(selected)}>Restore whole repo to {clock(selected.time)}</button>
           </div>
         {/if}
       </div>

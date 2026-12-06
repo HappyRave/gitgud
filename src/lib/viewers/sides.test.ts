@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ModelSide } from "$lib/model/open";
-import { VersionPair, versionKey } from "./sides.svelte";
+import { VersionLoad, VersionPair, versionKey } from "./sides.svelte";
 
 const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
 const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
@@ -63,5 +63,30 @@ describe("versionKey", () => {
     expect(versionKey(1, "a.wav", 0, HEAD, DISK)).toBe(key);
     expect(versionKey(1, "a.wav", 1, HEAD, DISK)).not.toBe(key);
     expect(versionKey(1, "a.wav", 0, null, DISK)).not.toBe(key);
+  });
+});
+
+describe("VersionLoad", () => {
+  it("ignores stale responses when superseded by a newer load", async () => {
+    const loader = new VersionLoad<string>();
+    let resolveFirst!: (v: string) => void;
+    const first = loader.load(() => new Promise((r) => (resolveFirst = r)));
+    const second = loader.load(() => Promise.resolve("fresh"));
+    await second;
+    resolveFirst("stale");
+    expect(await first).toBeNull();
+    expect(loader.data).toBe("fresh");
+    expect(loader.error).toBeNull();
+    expect(loader.loading).toBe(false);
+  });
+
+  it("captures errors and clears cleanly", async () => {
+    const loader = new VersionLoad<string>();
+    await loader.load(() => Promise.reject(new Error("boom")));
+    expect(loader.data).toBeNull();
+    expect(loader.error).toBe("boom");
+    expect(loader.loading).toBe(false);
+    loader.clear();
+    expect(loader.error).toBeNull();
   });
 });

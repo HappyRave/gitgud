@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     gitCheckRemote,
     gitConfigCompare,
@@ -18,7 +18,15 @@
   import Icon from "./Icon.svelte";
   import LoadingBar from "./LoadingBar.svelte";
 
-  let { activeRepoId = null }: { activeRepoId?: number | null } = $props();
+  let {
+    activeRepoId = null,
+    initial = null,
+    oninventory,
+  }: {
+    activeRepoId?: number | null;
+    initial?: GitInventory | null;
+    oninventory?: (inv: GitInventory) => void;
+  } = $props();
 
   type Mode = GitChoice["mode"];
   const MODES: { mode: Mode; label: string; title: string }[] = [
@@ -28,7 +36,7 @@
     { mode: "custom", label: "Custom…", title: "Pick any git.exe" },
   ];
 
-  let inv = $state<GitInventory | null>(null);
+  let inv = $state<GitInventory | null>(untrack(() => initial));
   let error = $state<string | null>(null);
   let switching = $state<Mode | null>(null);
   const latest = $derived(gitRelease.latest);
@@ -56,6 +64,7 @@
     error = null;
     try {
       inv = await gitInventory();
+      oninventory?.(inv);
     } catch (err) {
       error = String(err);
     }
@@ -81,6 +90,7 @@
     error = null;
     try {
       inv = await gitSetChoice(choice);
+      oninventory?.(inv);
       remote = null;
     } catch (err) {
       error = String(err);
@@ -151,7 +161,11 @@
   const credentials = (i: GitInstall) =>
     i.credentialManager ? `GCM ${i.credentialManager}` : (i.credentialHelpers.at(-1) ?? "none");
 
-  onMount(load);
+  onMount(() => {
+    if (!inv) {
+      void load();
+    }
+  });
 </script>
 
 {#snippet card(title: string, install: GitInstall | null, behind: boolean, missing: string)}

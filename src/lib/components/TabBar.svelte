@@ -4,6 +4,7 @@
   import { pathKey } from "$lib/library/filter";
   import { fitTabs, type TabFit } from "$lib/tabFit";
   import { ReactiveHold } from "$lib/hold.svelte";
+  import { FOLD_MS, reducedMotion } from "$lib/motion";
   import { foldX, Hold } from "$lib/motion";
   import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -157,8 +158,6 @@
 
   // M2 (lab round 5): the chip slides over a folding tab, gives a bump as it takes one, and its count
   // rolls. While the chip closes it keeps showing the last count.
-  const FOLD_MS = 260;
-  const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   let chipCount = $state({ n: 1, prev: null as number | null, up: true });
   let chipOpen = false;
   $effect.pre(() => {
@@ -178,7 +177,7 @@
     const n = overflowTabs.length;
     const before = shownCount;
     shownCount = n;
-    if (n > 0 && before > 0 && n !== before && chip && !reducedMotion && typeof chip.animate === "function") {
+    if (n > 0 && before > 0 && n !== before && chip && !reducedMotion() && typeof chip.animate === "function") {
       const up = n > before;
       chip.animate([{ transform: "scale(1)" }, { transform: `scale(${up ? 1.14 : 0.9})` }, { transform: "scale(1)" }], {
         duration: FOLD_MS * 0.9,
@@ -213,7 +212,7 @@
     const gone = hintsGone;
     let timer: ReturnType<typeof setTimeout> | undefined;
     untrack(() => {
-      if (hintsWereGone && !gone && !reducedMotion) {
+      if (hintsWereGone && !gone && !reducedMotion()) {
         hintsBack = true;
         timer = setTimeout(() => (hintsBack = false), FOLD_MS + 40);
       }

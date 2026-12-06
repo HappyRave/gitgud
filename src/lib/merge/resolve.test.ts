@@ -4,7 +4,6 @@ import {
   conflictIndices,
   describePicks,
   foldSame,
-  formatSize,
   groupByKind,
   mergeMessage,
   resultText,
@@ -132,14 +131,5 @@ describe("mergeMessage", () => {
 
   it("leaves a merge without conflicts alone", () => {
     expect(mergeMessage("Merge", [], new Map())).toBe("Merge");
-  });
-});
-
-describe("formatSize", () => {
-  it("formats bytes", () => {
-    expect(formatSize(12)).toBe("12 B");
-    expect(formatSize(1536)).toBe("1.5 KB");
-    expect(formatSize(2_076_180)).toBe("2.0 MB");
-    expect(formatSize(300 * 1024 * 1024)).toBe("300 MB");
   });
 });

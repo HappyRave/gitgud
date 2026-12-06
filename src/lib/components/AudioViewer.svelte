@@ -11,6 +11,7 @@
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
   import Icon from "./Icon.svelte";
@@ -207,7 +208,7 @@
     {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
-      <p class="state err" role="alert">{error}</p>
+      <ViewerError message={error} />
     {/if}
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -261,7 +262,7 @@
       >
     </div>
 
-    {#if error}<p class="err note" role="alert">{error}</p>{/if}
+    {#if error}<ViewerError message={error} className="err note" />{/if}
 
     {#if aInfo}
       <div class="cap">

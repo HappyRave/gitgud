@@ -310,14 +310,9 @@ fn commits_above(
     tip: ObjectId,
     trunk_tip: ObjectId,
 ) -> Result<HashSet<ObjectId>, Error> {
-    let walk = repo
-        .rev_walk([tip])
-        .with_hidden([trunk_tip])
-        .all()
-        .map_err(read_err)?;
     let mut set = HashSet::new();
-    for info in walk {
-        set.insert(info.map_err(read_err)?.id);
+    for info in crate::repo::rev_walk_excluding(repo, tip, [trunk_tip])? {
+        set.insert(info?.id);
     }
     Ok(set)
 }

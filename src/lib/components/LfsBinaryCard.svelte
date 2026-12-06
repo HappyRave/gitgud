@@ -3,7 +3,7 @@
   import { formatSizeDelta } from "$lib/images";
   import { untrack } from "svelte";
   import { SideFetches } from "$lib/lfsFetch.svelte";
-  import { formatSize } from "$lib/merge/resolve";
+  import { formatBytes } from "$lib/text";
 
   let {
     path,
@@ -34,8 +34,8 @@
 
   const deltaLabel = $derived.by(() => {
     if (!meta) return null;
-    if (!meta.before && meta.after) return `Added · ${formatSize(meta.after.size)}`;
-    if (meta.before && !meta.after) return `Removed · ${formatSize(meta.before.size)}`;
+    if (!meta.before && meta.after) return `Added · ${formatBytes(meta.after.size)}`;
+    if (meta.before && !meta.after) return `Removed · ${formatBytes(meta.before.size)}`;
     return formatSizeDelta(meta.before?.size, meta.after?.size);
   });
 
@@ -69,7 +69,7 @@
             {@const s = col.side}
             {@const hydrated = s.hydrated !== false}
             <div class="cval">
-              <strong>{formatSize(s.size)}</strong>
+              <strong>{formatBytes(s.size)}</strong>
               {#if s.lfs}
                 <span class="pill" class:ok={hydrated} class:ptr={!hydrated}>
                   {hydrated ? "Hydrated" : "Pointer only"}
@@ -88,7 +88,7 @@
                 disabled={busy || fetches.running[col.key]}
                 onclick={() => runFetch(col.key, s)}
               >
-                {fetches.running[col.key] ? "Fetching…" : `Fetch LFS object (${formatSize(s.size)})`}
+                {fetches.running[col.key] ? "Fetching…" : `Fetch LFS object (${formatBytes(s.size)})`}
               </button>
             {/if}
             {#if fetches.error[col.key]}

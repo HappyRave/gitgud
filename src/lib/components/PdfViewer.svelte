@@ -7,12 +7,13 @@
   import type { Box, PdfPageText } from "$lib/viewers/pdfdoc";
   import { fileUrl } from "$lib/viewers/route";
   import { errorText, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
-  import { FLAT_MODES, type FlatMode, swipeDrag } from "$lib/viewers/compare";
+  import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
-  import Icon from "./Icon.svelte";
+  import SwipeDivider from "./SwipeDivider.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -247,7 +248,7 @@
     {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
-      <p class="state err" role="alert">{error}</p>
+      <ViewerError message={error} />
     {/if}
   {:else if !docs}
     <p class="state">
@@ -288,9 +289,7 @@
               {/if}
             {/each}
             {#if both && mode === "swipe"}
-              <div class="swipe-line" style:left="{split * 100}%">
-                <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ set: (v) => (split = v) }}><Icon name="swipe" /></button>
-              </div>
+              <SwipeDivider value={split} onchange={(v) => (split = v)} />
             {/if}
           </div>
         {/if}

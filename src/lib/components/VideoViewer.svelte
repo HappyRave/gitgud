@@ -16,12 +16,14 @@
     timecode,
     videoCaption,
   } from "$lib/viewers/video";
-  import { FLAT_MODES, type FlatMode, swipeDrag } from "$lib/viewers/compare";
+  import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import PreviewCard from "./PreviewCard.svelte";
   import SideError from "./SideError.svelte";
+  import SwipeDivider from "./SwipeDivider.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
   import Icon from "./Icon.svelte";
@@ -258,7 +260,7 @@
     {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
-      <p class="state err" role="alert">{error}</p>
+      <ViewerError message={error} />
     {/if}
   {:else if !sides}
     <p class="state"><LoadingBar label="Loading the video…" /></p>
@@ -294,13 +296,7 @@
         {/if}
       {/each}
       {#if both && mode === "swipe"}
-        <div class="swipe-line" style:left="calc(8px + {split} * (100% - 16px))">
-          <button
-            type="button"
-            class="handle"
-            aria-label="Drag to swipe"
-            use:swipeDrag={{ host: () => players.after?.parentElement, set: (v) => (split = v) }}><Icon name="swipe" /></button>
-        </div>
+        <SwipeDivider value={split} onchange={(v) => (split = v)} host={() => players.after?.parentElement} inset={8} />
       {/if}
     </div>
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
+  import { toggleSet } from "$lib/sets";
   import { proposalFileDiff, type ProposalStatus, type ProposalSummary } from "$lib/api";
   import { inTextField } from "$lib/keys";
   import FileDiffPane from "./FileDiffPane.svelte";
@@ -58,13 +59,7 @@
     }
   });
 
-  function toggleFile(path: string) {
-    if (checked.has(path)) {
-      checked.delete(path);
-    } else {
-      checked.add(path);
-    }
-  }
+  const toggleFile = (path: string) => toggleSet(checked, path);
 
   function submitApprove() {
     if (!canApprove) {

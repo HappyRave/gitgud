@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import { launchItems } from "$lib/launch";
@@ -213,20 +214,13 @@
   const lists = $derived([main, ...subs].filter((g) => g.rows.length > 0));
 
   /** "Discard all" waits for a second click within 3 s. */
-  let discardArmed = $state(false);
-  $effect(() => {
-    if (discardArmed) {
-      const timer = setTimeout(() => (discardArmed = false), 3000);
-      return () => clearTimeout(timer);
-    }
-  });
+  const discardArmed = new ArmedConfirm();
+  onDestroy(() => discardArmed.clear());
 
   function discardAllClick() {
-    if (!discardArmed) {
-      discardArmed = true;
+    if (!discardArmed.confirm(true)) {
       return;
     }
-    discardArmed = false;
     ondiscard?.(main.rows.map((e) => e.path));
   }
 </script>
@@ -252,11 +246,11 @@
       {#if paneSide === "unstaged" && ondiscard}
         <button
           class="bare all discard"
-          class:armed={discardArmed}
+          class:armed={discardArmed.value}
           disabled={busy}
-          title={discardArmed ? "Click again to discard every change in this list (Ctrl+Z undoes it)" : "Discard every change in this list"}
-          aria-label={discardArmed ? `Confirm discard all (${main.title})` : `Discard all (${main.title})`}
-          onclick={discardAllClick}>{discardArmed ? `Discard ${main.rows.length}?` : "Discard all"}</button
+          title={discardArmed.value ? "Click again to discard every change in this list (Ctrl+Z undoes it)" : "Discard every change in this list"}
+          aria-label={discardArmed.value ? `Confirm discard all (${main.title})` : `Discard all (${main.title})`}
+          onclick={discardAllClick}>{discardArmed.value ? `Discard ${main.rows.length}?` : "Discard all"}</button
         >
       {/if}
       {@render allButton(main)}

@@ -82,3 +82,42 @@ export async function fetchBlobUrl(url: string, signal: AbortSignal): Promise<st
   }
   return URL.createObjectURL(await res.blob());
 }
+
+/** Single-IPC paired viewer loader (drops stale responses when a newer `load` starts). */
+export class VersionLoad<T> {
+  data = $state.raw<T | null>(null);
+  error = $state<string | null>(null);
+  loading = $state(false);
+  #seq = 0;
+
+  load(fetchData: () => Promise<T>): Promise<T | null> {
+    const token = ++this.#seq;
+    this.data = null;
+    this.error = null;
+    this.loading = true;
+    return fetchData().then(
+      (value) => {
+        if (token !== this.#seq) {
+          return null;
+        }
+        this.data = value;
+        this.loading = false;
+        return value;
+      },
+      (e) => {
+        if (token === this.#seq) {
+          this.error = errorText(e);
+          this.loading = false;
+        }
+        return null;
+      },
+    );
+  }
+
+  clear() {
+    this.#seq += 1;
+    this.data = null;
+    this.error = null;
+    this.loading = false;
+  }
+}

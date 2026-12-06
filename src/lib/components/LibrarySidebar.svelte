@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
+  import { toggleSet } from "$lib/sets";
   import type { LibrarySnapshot } from "$lib/api";
   import type { IconName } from "$lib/icons";
   import Icon from "$lib/components/Icon.svelte";
@@ -66,13 +67,7 @@
 
   const isSmart = (id: SmartFilter) => selection.kind === "smart" && selection.filter === id;
 
-  function toggle(id: string) {
-    if (collapsed.has(id)) {
-      collapsed.delete(id);
-    } else {
-      collapsed.add(id);
-    }
-  }
+  const toggle = (id: string) => toggleSet(collapsed, id);
 
   function drop(folderId: string | null) {
     dropTarget = null;

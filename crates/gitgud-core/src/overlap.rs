@@ -183,16 +183,7 @@ pub fn set_main_check(git: &GitCli, repo: &Repo, on: bool) -> Result<(), Error> 
         )?;
         return Ok(());
     }
-    let args = ["config", "--local", "--unset-all", MAIN_CHECK_KEY];
-    let (code, out, err) = git.run_status(repo.root(), &args, None)?;
-    // 5: the key wasn't set.
-    if code != 0 && code != 5 {
-        return Err(crate::cli::command_error(
-            &args,
-            crate::cli::failure_message(&out, &err),
-        ));
-    }
-    Ok(())
+    crate::config::unset_config_key(git, repo.root(), Some("--local"), MAIN_CHECK_KEY)
 }
 
 fn primary_remote(repo: &Repo, upstream: Option<&str>) -> Option<String> {

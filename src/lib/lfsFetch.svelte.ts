@@ -4,27 +4,38 @@ export type FetchSide = "before" | "after";
  * The "Fetch LFS object" buttons of a two-sided view: one fetch per side at a time, and why the
  * last one failed, per side.
  */
-export class SideFetches {
-  running = $state<Record<FetchSide, boolean>>({ before: false, after: false });
-  error = $state<Record<FetchSide, string | null>>({ before: null, after: null });
+export class SideFetches<S extends string = FetchSide> {
+  readonly #sides: readonly [S, S];
+  running = $state<Record<S, boolean>>({} as Record<S, boolean>);
+  error = $state<Record<S, string | null>>({} as Record<S, string | null>);
   #gen = 0;
 
-  async run(side: FetchSide, fetch: () => Promise<void>): Promise<void> {
+  constructor(first: S = "before" as S, second: S = "after" as S) {
+    this.#sides = [first, second];
+    this.running = this.#blank(false);
+    this.error = this.#blank(null);
+  }
+
+  #blank<V>(val: V): Record<S, V> {
+    return { [this.#sides[0]]: val, [this.#sides[1]]: val } as Record<S, V>;
+  }
+
+  async run(side: S, fetch: () => Promise<void>): Promise<void> {
     if (this.running[side]) {
       return;
     }
     const gen = this.#gen;
-    this.running[side] = true;
-    this.error[side] = null;
+    this.running = { ...this.running, [side]: true };
+    this.error = { ...this.error, [side]: null };
     try {
       await fetch();
     } catch (err) {
       if (gen === this.#gen) {
-        this.error[side] = err instanceof Error ? err.message : String(err);
+        this.error = { ...this.error, [side]: err instanceof Error ? err.message : String(err) };
       }
     } finally {
       if (gen === this.#gen) {
-        this.running[side] = false;
+        this.running = { ...this.running, [side]: false };
       }
     }
   }
@@ -32,7 +43,7 @@ export class SideFetches {
   /** Another file or version: nothing under way is shown any more. */
   reset() {
     this.#gen += 1;
-    this.running = { before: false, after: false };
-    this.error = { before: null, after: null };
+    this.running = this.#blank(false);
+    this.error = this.#blank(null);
   }
 }

@@ -1,17 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
   import { SHORTCUT_GROUPS } from "$lib/keymap";
   import Icon from "./Icon.svelte";
   import GlyphText from "./GlyphText.svelte";
+  import ModalShell from "./ModalShell.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
   let query = $state("");
   let searchInput = $state<HTMLInputElement | null>(null);
-  let sheetEl = $state<HTMLElement | null>(null);
-  const modal = registerModal(() => true);
-  useFocusTrap(() => sheetEl, () => true);
 
   const filteredGroups = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -34,32 +31,16 @@
   });
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      if (!modal.isTop) {
-        return;
-      }
+    if (event.key === "Escape" && query) {
       event.preventDefault();
-      if (query) {
-        query = "";
-        searchInput?.focus();
-      } else {
-        onclose();
-      }
+      query = "";
+      searchInput?.focus();
     }
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div
-    bind:this={sheetEl}
-    class="sheet modal-card"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Keyboard shortcuts"
-    tabindex="-1"
-    onkeydown={onKeydown}
-  >
-    <div class="hdr">
+<ModalShell label="Keyboard shortcuts" overlayClass="center" cardClass="shortcut-sheet" onkeydown={onKeydown} {onclose}>
+  <div class="hdr">
       <h2>Keyboard shortcuts</h2>
       <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
     </div>
@@ -105,16 +86,10 @@
         {/each}
       </div>
     {/if}
-  </div>
-</div>
+</ModalShell>
 
 <style>
-  .overlay {
-    place-items: center;
-    padding-top: 0;
-    z-index: var(--z-modal);
-  }
-  .sheet {
+  :global(.modal-card.shortcut-sheet) {
     width: min(760px, 94vw);
     max-height: 85vh;
     display: flex;

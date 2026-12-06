@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { clock } from "$lib/time";
   import Icon from "./Icon.svelte";
 
   let {
@@ -35,11 +36,11 @@
     children?: Snippet;
   } = $props();
 
-  const clock = $derived(new Date(done.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  const clockLabel = $derived(clock(done.time));
 </script>
 
 <section class="done" aria-label="History edit done">
-  <div class="ph">Done <span class="ct">· {clock}</span><span class="r">Esc close</span></div>
+  <div class="ph">Done <span class="ct">· {clockLabel}</span><span class="r">Esc close</span></div>
   <div class="card">
     <div class="chd"><b>Rebased {done.branch} · {done.before} commit{done.before === 1 ? "" : "s"} → {done.after}</b></div>
     <div class="cbd">

@@ -16,6 +16,7 @@
     type TagInfo,
   } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
+  import { toggledSet } from "$lib/sets";
   import { inTextField } from "$lib/keys";
   import { allFolders, buildTree, fileSides, imageAt, kinds, pointLabel, treeRows } from "$lib/compare/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
@@ -203,13 +204,7 @@
   }
 
   function toggleFolder(path: string) {
-    const next = new Set(openFolders);
-    if (next.has(path)) {
-      next.delete(path);
-    } else {
-      next.add(path);
-    }
-    openFolders = next;
+    openFolders = toggledSet(openFolders, path);
   }
 
   function onKeydown(e: KeyboardEvent) {

@@ -3,9 +3,12 @@
   import { middleTruncate, repoName } from "$lib/text";
   import { ReactiveHold } from "$lib/hold.svelte";
   import { foldX } from "$lib/motion";
+  import { getRepoActions } from "$lib/repo/actions.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
+
+  const actions = getRepoActions();
 
   let {
     path,
@@ -18,17 +21,17 @@
     can,
     busy,
     sideOpen = false,
-    onsidebar,
+    onsidebar = actions?.toggleSidebar,
     lastAction,
     nextRedo,
     onopenother,
-    onnewbranch,
-    onfetch,
-    onpull,
-    onpush,
-    onstash,
-    onundo,
-    onredo,
+    onnewbranch = actions?.newBranchFromDetached ?? (() => {}),
+    onfetch = actions?.runFetch ?? (() => {}),
+    onpull = actions?.runPull ?? (() => {}),
+    onpush = actions?.runPush ?? (() => {}),
+    onstash = actions?.runStash ?? (() => {}),
+    onundo = actions?.runUndo ?? (() => {}),
+    onredo = actions?.runRedo ?? (() => {}),
   }: {
     /** The path the tab opened, named while the repo isn't open yet. */
     path: string;
@@ -48,13 +51,13 @@
     nextRedo: string | null;
     onopenother: () => void;
     /** "Create branch…" on a detached HEAD. */
-    onnewbranch: () => void;
-    onfetch: () => void;
-    onpull: () => void;
-    onpush: () => void;
-    onstash: () => void;
-    onundo: () => void;
-    onredo: () => void;
+    onnewbranch?: () => void;
+    onfetch?: () => void;
+    onpull?: () => void;
+    onpush?: () => void;
+    onstash?: () => void;
+    onundo?: () => void;
+    onredo?: () => void;
   } = $props();
 
   let more = $state<{ x: number; y: number } | null>(null);

@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { type DataTables, dataTables } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { versionKey } from "$lib/viewers/sides.svelte";
+  import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { ROW_FILTERS, type RowFilter, tableCaption } from "$lib/viewers/table";
   import LoadingBar from "./LoadingBar.svelte";
+  import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -26,35 +27,28 @@
   /** Rows drawn before "Show more". */
   const PAGE = 200;
 
-  // Raw: up to 20,000 rows of cells, never changed in place, so not worth proxying.
-  let data = $state.raw<DataTables | null>(null);
-  let error = $state<string | null>(null);
+  // Raw inside VersionLoad: up to 20,000 rows of cells, never changed in place, so not worth proxying.
+  const loader = new VersionLoad<DataTables>();
+  const data = $derived(loader.data);
+  const error = $derived(loader.error);
   let tab = $state(0);
   let filter = $state<RowFilter>(untrack(() => viewerChoice(path, "rows", ROW_FILTERS)));
   let shown = $state(PAGE);
   let expanded = $state(false);
-  let seq = 0;
 
   $effect(() => {
-    const token = ++seq;
     void versionKey(repoId, path, bust, before, after);
-    data = null;
-    error = null;
-    shown = PAGE;
-    dataTables(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at)).then(
-      (d) => {
-        if (token === seq) {
-          data = d;
-          tab = Math.min(untrack(() => tab), Math.max(0, d.tables.length - 1));
+    untrack(() => {
+      shown = PAGE;
+      void loader.load(() => dataTables(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at))).then((d) => {
+        if (d) {
+          tab = Math.min(tab, Math.max(0, d.tables.length - 1));
         }
-      },
-      (e) => {
-        if (token === seq) {
-          error = e instanceof Error ? e.message : String(e);
-        }
-      },
-    );
+      });
+    });
   });
+
+  onDestroy(() => loader.clear());
 
   const table = $derived(data?.tables[tab] ?? null);
   const compare = $derived(!!data?.compared);
@@ -76,7 +70,7 @@
   {/snippet}
 
   {#if error}
-    <p class="state err" role="alert">{error}</p>
+    <ViewerError message={error} />
   {:else if !data}
     <p class="state"><LoadingBar label="Reading the table…" /></p>
   {:else if !table}

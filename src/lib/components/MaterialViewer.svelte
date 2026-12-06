@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { type BinaryMeta, type BinarySide, type MaterialView, materialUsers, materialView } from "$lib/api";
   import { imageUrl } from "$lib/images";
   import type { ModelSide, Opened } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { versionKey } from "$lib/viewers/sides.svelte";
+  import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { previewTexture, setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
@@ -30,12 +30,7 @@
     onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
-  let views = $state.raw<{
-    before: MaterialView | null;
-    after: MaterialView | null;
-    error: string | null;
-    beforeError: string | null;
-  } | null>(null);
+  const pair = new VersionPair<MaterialView>((side) => materialView(repoId, path, toVersion(side.at)));
   let users = $state<string[]>([]);
   let user = $state<string | null>(null);
   let shape = $state<MaterialShape>(untrack(() => viewerChoice(path, "shape", SHAPES)));
@@ -45,49 +40,47 @@
   $effect(() => {
     const token = ++seq;
     void versionKey(repoId, path, bust, before, after);
-    views = null;
-    users = [];
-    showAll = false;
-    const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-    Promise.all([
-      before
-        ? materialView(repoId, path, toVersion(before.at)).then(
-            (v) => ({ view: v, error: null }),
-            (e) => ({ view: null, error: msg(e) }),
-          )
-        : { view: null, error: null },
-      materialView(repoId, path, toVersion(after.at)).then(
-        (v) => ({ view: v, error: null }),
-        (e) => ({ view: null, error: msg(e) }),
-      ),
-      materialUsers(repoId, path, toVersion(after.at)).catch(() => [] as string[]),
-    ]).then(([b, a, u]) => {
-      if (token !== seq) {
-        return;
-      }
-      views = { before: b.view, after: a.view, error: a.error, beforeError: b.error };
-      users = u;
-      user = u[0] ?? null;
+    untrack(() => {
+      users = [];
+      showAll = false;
+      void pair.load(before, after);
+      materialUsers(repoId, path, toVersion(after.at))
+        .then((u) => {
+          if (token === seq) {
+            users = u;
+            user = u[0] ?? null;
+          }
+        })
+        .catch(() => {
+          if (token === seq) {
+            users = [];
+          }
+        });
     });
   });
 
-  const diff = $derived(views ? diffMaterial(views.before, views.after) : null);
+  onDestroy(() => {
+    seq++;
+    pair.clear();
+  });
+
+  const diff = $derived(pair.after ? diffMaterial(pair.before, pair.after) : null);
   /** An approximated shader's texture properties, either version's, for the Base map picker. */
   const baseSlots = $derived(
-    views?.after?.material.approximated
-      ? [...new Set([...(views.before?.material.textures ?? []), ...views.after.material.textures].map((t) => t.property))]
+    pair.after?.material.approximated
+      ? [...new Set([...(pair.before?.material.textures ?? []), ...pair.after.material.textures].map((t) => t.property))]
       : [],
   );
-  const shaderName = $derived(views?.after?.material.shader ?? "");
+  const shaderName = $derived(pair.after?.material.shader ?? "");
   const baseChoice = $derived.by(() => {
     const picked = shaderBase(shaderName);
-    return picked && baseSlots.includes(picked) ? picked : (views?.after?.material.baseProperty ?? baseSlots[0] ?? "");
+    return picked && baseSlots.includes(picked) ? picked : (pair.after?.material.baseProperty ?? baseSlots[0] ?? "");
   });
   const shown = $derived(shape === "mesh" && !user ? "sphere" : shape);
   /** On a mesh that uses the material, rather than a primitive built for it. */
   const onMesh = $derived(shown === "mesh" && !!user);
-  const rows = $derived(diff ? (showAll || !views?.before ? diff.rows : diff.rows.filter((r) => r.changed)) : []);
-  const hidden = $derived(diff && views?.before ? diff.rows.length - diff.changed : 0);
+  const rows = $derived(diff ? (showAll || !pair.before ? diff.rows : diff.rows.filter((r) => r.changed)) : []);
+  const hidden = $derived(diff && pair.before ? diff.rows.length - diff.changed : 0);
 
   function pick(s: MaterialShape) {
     shape = s;
@@ -95,9 +88,9 @@
   }
 
   async function opener(side: ModelSide): Promise<Opened> {
-    const view = side === before ? views?.before : views?.after;
+    const view = side === before ? pair.before : pair.after;
     if (!view) {
-      return { model: null, error: (side === before && views?.beforeError) || `${path} is not in that version` };
+      return { model: null, error: (side === before && pair.beforeError) || `${path} is not in that version` };
     }
     const { primitiveModel } = await import("$lib/model/primitive");
     const prim = shown === "mesh" ? "sphere" : shown;
@@ -147,16 +140,17 @@
 {/snippet}
 
 <div class="mat">
-  {#if !views}
+  {#if !pair.after && !pair.error}
     <p class="state"><LoadingBar label="Reading the material…" /></p>
-  {:else if views.error || !views.after}
-    {@const errMsg = views.error ?? "Material couldn't be read"}
+  {:else if pair.error || !pair.after}
+    {@const errMsg = pair.error ?? "Material couldn't be read"}
     {#if meta?.after?.lfs && /isn't downloaded/.test(errMsg)}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
       <div class="state"><SideError label={after.label} error={errMsg} meta={meta?.after} {onfetch} /></div>
     {/if}
   {:else}
+    {@const afterMat = pair.after}
     <div class="stage">
       <!-- One stage for every shape: switching reloads the models, not the WebGL context. -->
       <ModelViewer
@@ -173,8 +167,8 @@
       />
     </div>
     <div class="table">
-      {#if before && views.beforeError}
-        <SideError label={before.label} error={views.beforeError} meta={meta?.before} {onfetch} />
+      {#if before && pair.beforeError}
+        <SideError label={before.label} error={pair.beforeError} meta={meta?.before} {onfetch} />
       {/if}
       <table>
         <thead>
@@ -202,8 +196,8 @@
       </table>
     </div>
     <div class="cap">
-      <span class="pill">{materialPill(views.after)}</span>
-      {#if views.before && diff}
+      <span class="pill">{materialPill(afterMat)}</span>
+      {#if pair.before && diff}
         <b>{diff.changed} changed</b>
         {#each diff.keywordsAdded as k (k)}· keyword <span class="d-add">+{k}</span>{/each}
         {#each diff.keywordsRemoved as k (k)}· keyword <span class="d-del">−{k}</span>{/each}
@@ -212,8 +206,8 @@
           <button type="button" class="tbtn solo" onclick={() => (showAll = !showAll)}>{showAll ? "Changes only" : "Show all"}</button>
         {/if}
       {:else}
-        <b>{views.after.properties.length} properties</b>
-        {#if views.after.keywords.length}· keywords {views.after.keywords.join(" ")}{/if}
+        <b>{afterMat.properties.length} properties</b>
+        {#if afterMat.keywords.length}· keywords {afterMat.keywords.join(" ")}{/if}
       {/if}
     </div>
   {/if}

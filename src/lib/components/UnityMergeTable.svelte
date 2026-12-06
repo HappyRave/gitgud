@@ -11,6 +11,7 @@
     type RowPick,
   } from "$lib/api";
   import { inTextField } from "$lib/keys";
+  import { clock } from "$lib/time";
   import {
     type Choice,
     type Filter,
@@ -237,7 +238,7 @@
         if (seq !== buildSeq || key !== `${repoId}:${path}:${revision}`) {
           return;
         }
-        const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const at = clock(Date.now() / 1000);
         built = { picks: snapshot, at, bust: (built?.bust ?? 0) + 1 };
         building = false;
       },

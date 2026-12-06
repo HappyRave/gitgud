@@ -1,4 +1,4 @@
-import { formatSize } from "$lib/merge/resolve";
+import { formatBytes } from "$lib/text";
 
 /** Where one file of a model load stands. */
 export type Step =
@@ -62,8 +62,8 @@ export class LoadProgress {
       const total = sized.reduce((n, i) => n + i.bytes[1], 0);
       const unsized = downloading.some((i) => i.bytes[1] === 0);
       return unsized || total === 0
-        ? { label: `Downloading ${formatSize(downloading.reduce((n, i) => n + i.bytes[0], 0))}…`, value: null }
-        : { label: `Downloading ${formatSize(loaded)} / ${formatSize(total)}`, value: loaded / total };
+        ? { label: `Downloading ${formatBytes(downloading.reduce((n, i) => n + i.bytes[0], 0))}…`, value: null }
+        : { label: `Downloading ${formatBytes(loaded)} / ${formatBytes(total)}`, value: loaded / total };
     }
     const waiting = by("request");
     if (waiting.length > 0) {

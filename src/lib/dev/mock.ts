@@ -915,8 +915,6 @@ export function installMock(scenario: string) {
       return opened();
     },
     pr_url: ({ branch }) => `https://github.com/Max/boat/pull/new/${branch}`,
-    pr_url_with_base: ({ branch, base }) =>
-      base ? `https://github.com/Max/boat/compare/${base}...${branch}?expand=1` : `https://github.com/Max/boat/pull/new/${branch}`,
     branch_stacks: () => [
       {
         root: "master",

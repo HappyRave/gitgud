@@ -107,18 +107,3 @@ export function mergeMessage(gitMessage: string, conflicts: Conflict[], how: Rea
   const lines = conflicts.map((c) => `- ${c.path}: ${how.get(c.path) ?? "resolved"}`);
   return `${gitMessage}\n\nConflicts resolved:\n${lines.join("\n")}`;
 }
-
-/** e.g. 1536 → "1.5 KB". */
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  const units = ["KB", "MB", "GB"];
-  let n = bytes / 1024;
-  let u = 0;
-  while (n >= 1024 && u < units.length - 1) {
-    n /= 1024;
-    u++;
-  }
-  return `${n.toFixed(n < 10 ? 1 : 0)} ${units[u]}`;
-}
