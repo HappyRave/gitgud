@@ -168,16 +168,13 @@ fn parse_remote(url: &str) -> Option<ParsedRemote> {
         .or_else(|| url.strip_prefix("ssh://"))
         .or_else(|| url.strip_prefix("git://"))
     {
-        let after_auth = rest.rsplit_once('@').map_or(rest, |(_, after)| after);
-        let (host_port, path) = after_auth.split_once('/')?;
+        let (authority, path) = rest.split_once('/')?;
+        let host_port = authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, after)| after);
         let host = host_port.split(':').next()?;
         (host, path)
-    } else if !url.contains("://") && !url.contains('\\') {
-        // SCP syntax: `[user@]host:owner/repo.git`. Skip single-letter Windows drive paths.
-        let (left, path) = url.split_once(':')?;
-        if left.len() == 1 && left.as_bytes()[0].is_ascii_alphabetic() {
-            return None;
-        }
+    } else if let Some((left, path)) = scp_parts(url) {
         let host = left.rsplit_once('@').map_or(left, |(_, h)| h);
         (host, path)
     } else {
@@ -273,7 +270,10 @@ fn scp_parts(url: &str) -> Option<(&str, &str)> {
         return None;
     }
     let (left, path) = url.split_once(':')?;
-    if left.is_empty() || (left.len() == 1 && left.as_bytes()[0].is_ascii_alphabetic()) {
+    if left.is_empty()
+        || left.contains('/')
+        || (left.len() == 1 && left.as_bytes()[0].is_ascii_alphabetic())
+    {
         return None;
     }
     Some((left, path))
@@ -501,5 +501,18 @@ mod tests {
                     .into()
             )
         );
+    }
+
+    #[test]
+    fn parses_urls_with_at_in_path_and_slash_in_scp_left() {
+        assert_eq!(
+            parse_remote("https://github.com/org/@scope/repo.git"),
+            Some(ParsedRemote {
+                host_kind: HostKind::GitHub,
+                repo_path: "org/@scope/repo".into(),
+            })
+        );
+        assert_eq!(scp_parts("dir/sub:file"), None);
+        assert_eq!(transport("dir/sub:file"), Transport::Other);
     }
 }

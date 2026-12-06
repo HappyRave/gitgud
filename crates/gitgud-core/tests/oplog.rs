@@ -406,10 +406,11 @@ fn recording_an_entry_is_cheap() {
     }
     repo.commit_all("many files");
     let open = session.get(id).unwrap();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
     let oplog = gitgud_core::oplog::OpLog::for_repo(&open.repo);
 
     let t = Instant::now();
-    oplog.record(&open.repo, "noop", || Ok(())).unwrap();
+    oplog.record(&open.repo, &git, "noop", || Ok(())).unwrap();
     let ms = t.elapsed().as_secs_f64() * 1000.0;
 
     // Spec §6: ≤ 10 ms for a ref / index action's entry; generous for a debug build, more so on
@@ -605,4 +606,41 @@ fn stats_counts_op_log_only_lfs_objects_and_reclaimable_preview() {
         log.stats(&r).unwrap().total_bytes,
         dir_files_bytes(&oplog_dir)
     );
+}
+
+#[test]
+fn outside_reflog_keeps_gitgud_mentions_in_user_commits_and_non_utf8_rebase_files_roundtrip() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "1\n").commit_all("add gitgud support");
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let r = gitgud_core::repo::open(repo.path()).unwrap();
+
+    let entries = r.outside_reflog(&git, 10).unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.action.contains("add gitgud support")),
+        "{entries:?}"
+    );
+    assert!(entries[0].time > 0);
+
+    // Simulate non-UTF-8 rebase-merge file across record + undo + redo.
+    let log = gitgud_core::oplog::OpLog::for_repo(&r);
+    let rebase_dir = repo.path().join(".git/rebase-merge");
+    std::fs::create_dir_all(&rebase_dir).unwrap();
+    std::fs::write(rebase_dir.join("msg"), [0xffu8, 0xfe, b'x']).unwrap();
+    log.record(&r, &git, "Finish rebase", || {
+        std::fs::remove_dir_all(&rebase_dir).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert!(!rebase_dir.exists());
+
+    log.undo(&r, &git).unwrap();
+    assert_eq!(
+        std::fs::read(rebase_dir.join("msg")).unwrap(),
+        [0xffu8, 0xfe, b'x']
+    );
+    log.redo(&r, &git).unwrap();
+    assert!(!rebase_dir.exists());
 }

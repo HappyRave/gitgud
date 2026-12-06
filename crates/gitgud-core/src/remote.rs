@@ -2,7 +2,7 @@ use gix::ObjectId;
 use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 
-use crate::branches::count_only_in;
+use crate::branches::{count_only_in, reject_option_like};
 use crate::cli::GitCli;
 use crate::remote_url::pr_url_for;
 use crate::repo::{Error, Repo, read_err};
@@ -111,10 +111,21 @@ impl Repo {
         })
     }
 
-    /// Resolves git's configured `pull.rebase` / `pull.ff` strategy, defaulting
-    /// to [`PullStrategy::FfOnly`] when unconfigured (spec §3.2).
+    /// Resolves git's configured `branch.<name>.rebase` / `pull.rebase` / `pull.ff` strategy,
+    /// defaulting to [`PullStrategy::FfOnly`] when unconfigured (spec §3.2).
     pub(crate) fn configured_pull_strategy(&self, git: &GitCli) -> Result<PullStrategy, Error> {
-        let rebase = config_get(git, self.root(), "pull.rebase")?;
+        let branch_rebase = match self.gix().head_name().map_err(read_err)? {
+            Some(head) => config_get(
+                git,
+                self.root(),
+                &format!("branch.{}.rebase", head.shorten()),
+            )?,
+            None => None,
+        };
+        let rebase = match branch_rebase {
+            Some(val) => Some(val),
+            None => config_get(git, self.root(), "pull.rebase")?,
+        };
         let ff = config_get(git, self.root(), "pull.ff")?;
         Ok(match rebase.as_deref() {
             Some("true" | "merges" | "interactive" | "yes" | "on" | "1") => PullStrategy::Rebase,
@@ -126,7 +137,9 @@ impl Repo {
                 }
             }
             _ => match ff.as_deref() {
-                Some("false" | "no" | "off" | "0") => PullStrategy::Merge,
+                Some("true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0") => {
+                    PullStrategy::Merge
+                }
                 _ => PullStrategy::FfOnly,
             },
         })
@@ -183,10 +196,18 @@ impl Repo {
         upstream: &str,
         on_progress: &mut dyn FnMut(crate::task::Progress),
     ) -> Result<(), Error> {
+        let upstream = reject_option_like(upstream, "upstream")?;
         // Not cancellable: it is a write, and the op log records it.
         git.run_with_progress(
             self.root(),
-            &["merge", "--ff-only", "--no-stat", "--progress", upstream],
+            &[
+                "merge",
+                "--ff-only",
+                "--no-stat",
+                "--progress",
+                "--end-of-options",
+                upstream,
+            ],
             on_progress,
             &crate::task::Cancel::default(),
         )
@@ -239,9 +260,11 @@ impl Repo {
 
         let remote = remote_override
             .map(ToOwned::to_owned)
-            .or(configured_remote)
+            .or_else(|| configured_remote.clone())
             .or_else(|| remotes.first().cloned());
 
+        let matches_configured = remote_override.is_none()
+            || (configured_remote.is_some() && remote == configured_remote);
         let configured_merge = repo
             .config_snapshot()
             .string(&format!("branch.{branch}.merge"))
@@ -249,21 +272,27 @@ impl Repo {
                 let s = s.to_string();
                 s.strip_prefix("refs/heads/").unwrap_or(&s).to_owned()
             });
-        let remote_branch = if remote_override.is_none() {
+        let remote_branch = if matches_configured {
             configured_merge.unwrap_or_else(|| branch.clone())
         } else {
             branch.clone()
         };
 
-        let upstream_full = if remote_override.is_none() {
-            repo.branch_remote_tracking_ref_name(branch_ref.as_ref(), Direction::Fetch)
+        let upstream_full = if matches_configured {
+            match repo
+                .branch_remote_tracking_ref_name(branch_ref.as_ref(), Direction::Fetch)
                 .transpose()
                 .map_err(read_err)?
-                .map(|r| r.as_bstr().to_string())
+            {
+                Some(r) => Some(r.as_bstr().to_string()),
+                None => remote
+                    .as_deref()
+                    .map(|r| map_remote_tracking_ref(&repo, r, &remote_branch)),
+            }
         } else {
             remote
                 .as_deref()
-                .map(|r| format!("refs/remotes/{r}/{remote_branch}"))
+                .map(|r| map_remote_tracking_ref(&repo, r, &remote_branch))
         };
 
         let (upstream, ahead, behind, commits) = if let Some(full) = &upstream_full
@@ -343,14 +372,12 @@ impl Repo {
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
-        let remote = remote.trim();
-        if remote.is_empty() {
-            return Err(Error::Refused("no remote configured to push to".into()));
-        }
+        let remote = reject_option_like(remote, "remote")?;
+        let branch = reject_option_like(branch, "branch")?;
         let target = if remote_branch.trim().is_empty() {
             branch
         } else {
-            remote_branch.trim()
+            reject_option_like(remote_branch, "remote branch")?
         };
         let refspec = format!("refs/heads/{branch}:refs/heads/{target}");
         let mut args = vec!["push", "--progress"];
@@ -360,6 +387,7 @@ impl Repo {
         if force_with_lease {
             args.push("--force-with-lease");
         }
+        args.push("--end-of-options");
         args.push(remote);
         args.push(&refspec);
         git.run_with_progress(self.root(), &args, on_progress, cancel)
@@ -376,9 +404,79 @@ impl Repo {
         remote: &str,
         branch: &str,
     ) -> Result<(), Error> {
-        git.run(self.root(), &["push", remote, "--delete", branch], None)
-            .map(drop)
+        self.delete_remote_branch_with_progress(
+            git,
+            remote,
+            branch,
+            &mut |_| {},
+            &Cancel::default(),
+        )
     }
+
+    /// Deletes `branch` on `remote` with progress and cancellation.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`], [`Error::Refused`], or [`Error::Command`].
+    pub fn delete_remote_branch_with_progress(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        branch: &str,
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<(), Error> {
+        let remote = reject_option_like(remote, "remote")?;
+        let branch = reject_option_like(branch, "branch")?;
+        let refspec = format!("refs/heads/{branch}");
+        git.run_with_progress(
+            self.root(),
+            &[
+                "push",
+                "--progress",
+                "--delete",
+                "--end-of-options",
+                remote,
+                &refspec,
+            ],
+            on_progress,
+            cancel,
+        )
+        .map(drop)
+    }
+}
+
+fn map_remote_tracking_ref(
+    repo: &gix::Repository,
+    remote_name: &str,
+    remote_branch: &str,
+) -> String {
+    let fallback = || format!("refs/remotes/{remote_name}/{remote_branch}");
+    let Ok(remote) = repo.find_remote(remote_name) else {
+        return fallback();
+    };
+    let full_src = format!("refs/heads/{remote_branch}");
+    let specs: Vec<_> = remote
+        .refspecs(Direction::Fetch)
+        .iter()
+        .map(gix::refspec::RefSpec::to_ref)
+        .filter(|s| s.source().is_some() && s.destination().is_some())
+        .collect();
+    if specs.is_empty() {
+        return fallback();
+    }
+    let group = gix::refspec::MatchGroup { specs };
+    let out = group.match_lhs(
+        Some(gix::refspec::match_group::Item {
+            full_ref_name: full_src.as_str().into(),
+            target: None,
+            object: None,
+        })
+        .into_iter(),
+    );
+    out.mappings
+        .into_iter()
+        .find_map(|m| m.rhs.map(|rhs| rhs.to_string()))
+        .unwrap_or_else(fallback)
 }
 
 fn config_get(git: &GitCli, root: &std::path::Path, key: &str) -> Result<Option<String>, Error> {

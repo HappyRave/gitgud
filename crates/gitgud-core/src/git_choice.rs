@@ -26,10 +26,22 @@ pub fn settings_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("GITGUD_GIT_SETTINGS").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(p));
     }
+    #[cfg(windows)]
     let base = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .filter(|v| !v.is_empty())?;
-    Some(PathBuf::from(base).join(APP_ID).join(FILE))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .or_else(|| std::env::var_os("APPDATA"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .map(|h| PathBuf::from(h).join(".config"))
+        })?;
+    Some(base.join(APP_ID).join(FILE))
 }
 
 impl GitChoice {
@@ -72,11 +84,8 @@ impl GitChoice {
     /// # Errors
     /// When the file can't be written.
     pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, json)
+        crate::atomic_file::write_atomic(path, json.as_bytes(), true)
     }
 }
 

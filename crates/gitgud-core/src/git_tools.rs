@@ -370,12 +370,13 @@ pub fn check_remote(git: &GitCli, repo: &Path) -> Result<RemoteCheck, Error> {
         .unwrap_or_default();
     let remote = pick_remote(&remotes, upstream.trim())
         .ok_or_else(|| Error::Refused("This repository has no remote to check.".into()))?;
+    let remote = crate::branches::reject_option_like(&remote, "remote")?.to_owned();
     let url = git
-        .run(repo, &["remote", "get-url", &remote], None)?
+        .run(repo, &["remote", "get-url", "--", &remote], None)?
         .trim()
         .to_owned();
     let start = Instant::now();
-    let result = git.run_background(repo, &["ls-remote", "--heads", &remote]);
+    let result = git.run_background(repo, &["ls-remote", "--heads", "--", &remote]);
     let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok(RemoteCheck {
         remote,
@@ -389,7 +390,7 @@ pub fn check_remote(git: &GitCli, repo: &Path) -> Result<RemoteCheck, Error> {
 fn pick_remote(remotes: &[String], upstream: &str) -> Option<String> {
     remotes
         .iter()
-        .filter(|r| upstream.starts_with(&format!("{r}/")))
+        .filter(|r| crate::branches::strip_remote_prefix(upstream, r).is_some())
         .max_by_key(|r| r.len())
         .or_else(|| remotes.iter().find(|r| *r == "origin"))
         .or_else(|| remotes.first())

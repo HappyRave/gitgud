@@ -485,3 +485,107 @@ fn fast_forward_and_detach_check_out_and_undo() {
         Err(Error::Refused(_))
     ));
 }
+
+#[test]
+fn non_ascii_refs_work_and_option_injection_is_refused() {
+    let (repo, session, id) = two_branches();
+    let utf8_branch = "café-日本語";
+    session.create_branch(id, utf8_branch, None, false).unwrap();
+    repo.git(&["checkout", "-q", utf8_branch]);
+    repo.write("u.txt", "uni\n").commit_all("unicode commit");
+    repo.git(&["checkout", "-q", "main"]);
+    session.refresh(id).unwrap();
+
+    session.cherry_pick(id, utf8_branch).unwrap();
+    assert_eq!(read(&repo, "u.txt").unwrap(), "uni\n");
+    session.revert_commit(id, utf8_branch).unwrap();
+    assert_eq!(read(&repo, "u.txt"), None);
+    session
+        .reset(id, utf8_branch, gitgud_core::ops::ResetMode::Hard)
+        .unwrap();
+    assert_eq!(read(&repo, "u.txt").unwrap(), "uni\n");
+
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let r = repo::open(repo.path()).unwrap();
+    assert!(matches!(
+        r.checkout(&git, "--orphan"),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.create_branch(&git, "ok", Some("--orphan"), false),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.rename_branch(&git, "-old", "ok"),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.delete_branch(&git, "--all", false),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.set_upstream(&git, "--all", Some("origin/main")),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.checkout_remote(&git, "-track", "ok"),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.create_tag(&git, "t1", Some("--orphan"), None),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(r.delete_tag(&git, "-v"), Err(Error::Refused(_))));
+    assert!(matches!(
+        r.reset(&git, "--hard", gitgud_core::ops::ResetMode::Soft),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.push(
+            &git,
+            "--delete",
+            "main",
+            "main",
+            false,
+            false,
+            &mut |_| {},
+            &gitgud_core::task::Cancel::default()
+        ),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.delete_remote_branch(&git, "origin", "--all"),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.fetch_remote(
+            &git,
+            Some("--all"),
+            false,
+            &mut |_| {},
+            &gitgud_core::task::Cancel::default()
+        ),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        r.fetch_lfs(
+            &git,
+            "--all",
+            "HEAD",
+            true,
+            &mut |_| {},
+            &gitgud_core::task::Cancel::default()
+        ),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        gitgud_core::remotes::set_url(
+            &git,
+            repo.path(),
+            "--exec",
+            "https://example.invalid/r",
+            false
+        ),
+        Err(Error::Refused(_))
+    ));
+}

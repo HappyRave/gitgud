@@ -166,29 +166,56 @@ impl Repo {
     /// [`Error::Command`] when git can't restore a file, [`Error::Read`] when a
     /// file can't be deleted.
     pub fn discard(&self, git: &GitCli, paths: &[String]) -> Result<(), Error> {
-        let index = self.gix().index_or_empty().map_err(read_err)?;
-        let (tracked, untracked): (Vec<&String>, Vec<&String>) = paths
-            .iter()
-            .partition(|p| index.entry_by_path(BStr::new(p.as_str())).is_some());
-        for path in untracked {
-            std::fs::remove_file(self.root().join(path)).map_err(read_err)?;
-        }
-        if tracked.is_empty() {
+        if paths.is_empty() {
             return Ok(());
         }
-        let list: Vec<&str> = tracked.iter().map(|p| p.as_str()).collect();
-        git.run(
-            self.root(),
-            &[
-                "--literal-pathspecs",
-                "restore",
-                "--worktree",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            Some(list.join("\0").as_bytes()),
-        )
-        .map(drop)
+        let gix = self.gix();
+        let index = gix.index_or_empty().map_err(read_err)?;
+        let head_tree = gix.head_tree().ok();
+        let mut tracked: Vec<&str> = Vec::new();
+        let mut untracked: Vec<&str> = Vec::new();
+        for p in paths {
+            if let Some(range) = index.entry_range(BStr::new(p.as_str())) {
+                if index.entries()[range].iter().any(|e| e.stage_raw() != 0) {
+                    return Err(Error::Refused(format!(
+                        "{p} is conflicted: resolve it instead of discarding"
+                    )));
+                }
+                tracked.push(p.as_str());
+            } else {
+                let full = self.root().join(p);
+                match std::fs::symlink_metadata(&full) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        let in_head = head_tree
+                            .as_ref()
+                            .and_then(|t| t.lookup_entry_by_path(p).ok().flatten())
+                            .is_some();
+                        if !in_head {
+                            untracked.push(p.as_str());
+                        }
+                    }
+                    Ok(_) => untracked.push(p.as_str()),
+                    Err(e) => return Err(read_err(e)),
+                }
+            }
+        }
+        if !tracked.is_empty() {
+            git.run(
+                self.root(),
+                &[
+                    "--literal-pathspecs",
+                    "restore",
+                    "--worktree",
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+                Some(tracked.join("\0").as_bytes()),
+            )?;
+        }
+        for path in untracked {
+            remove_worktree_path(&self.root().join(path)).map_err(read_err)?;
+        }
+        Ok(())
     }
 
     fn apply_hunk(
@@ -281,30 +308,49 @@ impl Repo {
     pub(crate) fn versions(&self, path: &str, side: Side) -> Result<Versions, Error> {
         let repo = self.gix();
         let index = repo.index_or_empty().map_err(read_err)?;
-        let entry = index.entry_by_path(BStr::new(path));
-        if entry.is_some_and(|e| e.stage_raw() != 0) {
-            return Err(Error::Refused(format!(
-                "{path} is conflicted: resolve it, then stage the whole file"
-            )));
-        }
-        let index_blob = entry
-            .map(|e| {
-                repo.find_blob(e.id)
-                    .map(|b| b.data.clone())
-                    .map_err(read_err)
-            })
-            .transpose()?;
+        let entry = match index.entry_range(BStr::new(path)) {
+            Some(range) => {
+                let entries = &index.entries()[range];
+                if entries.iter().any(|e| e.stage_raw() != 0) {
+                    return Err(Error::Refused(format!(
+                        "{path} is conflicted: resolve it, then stage the whole file"
+                    )));
+                }
+                entries.first()
+            }
+            None => None,
+        };
+        let index_blob = match entry {
+            Some(e) if e.mode.is_submodule() => {
+                Some(format!("Subproject commit {}\n", e.id).into_bytes())
+            }
+            Some(e)
+                if e.mode
+                    .to_tree_entry_mode()
+                    .is_some_and(|m| m.is_blob_or_symlink()) =>
+            {
+                Some(
+                    repo.find_blob(e.id)
+                        .map(|b| b.data.clone())
+                        .map_err(read_err)?,
+                )
+            }
+            _ => None,
+        };
 
         match side {
             Side::Staged => {
                 let head = match repo.head_tree() {
                     Ok(tree) => match tree.lookup_entry_by_path(path).map_err(read_err)? {
-                        Some(e) if e.mode().is_blob() => Some(
+                        Some(e) if e.mode().is_blob_or_symlink() => Some(
                             repo.find_blob(e.object_id())
                                 .map_err(read_err)?
                                 .data
                                 .clone(),
                         ),
+                        Some(e) if e.mode().is_commit() => {
+                            Some(format!("Subproject commit {}\n", e.object_id()).into_bytes())
+                        }
                         _ => None,
                     },
                     // Unborn HEAD: nothing committed yet.
@@ -330,13 +376,13 @@ impl Repo {
         side: Side,
     ) -> Result<Vec<(Hunk, Vec<u8>)>, Error> {
         let v = self.versions(path, side)?;
+        let is_new = v.old.is_none();
         let old = v.old.unwrap_or_default();
         let new = v.new.unwrap_or_default();
         if is_binary_or_lfs(&old) || is_binary_or_lfs(&new) {
             return Ok(Vec::new());
         }
         let (old_s, new_s) = (String::from_utf8_lossy(&old), String::from_utf8_lossy(&new));
-        let is_new = old.is_empty();
         hunks_keeping_eol(&old_s, &new_s)
             .into_iter()
             .map(|h| {
@@ -353,7 +399,27 @@ impl Repo {
         repo: &gix::Repository,
         path: &str,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let file = match std::fs::File::open(self.root().join(path)) {
+        let full = self.root().join(path);
+        let meta = match std::fs::symlink_metadata(&full) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(read_err(e)),
+        };
+        if meta.file_type().is_symlink() {
+            let target = std::fs::read_link(&full).map_err(read_err)?;
+            return Ok(Some(symlink_git_bytes(&target)));
+        }
+        if meta.is_dir() {
+            if let Ok(sub) = gix::open(&full)
+                && let Ok(head_id) = sub.head_id()
+            {
+                return Ok(Some(
+                    format!("Subproject commit {}\n", head_id.detach()).into_bytes(),
+                ));
+            }
+            return Ok(None);
+        }
+        let file = match std::fs::File::open(&full) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(read_err(e)),
@@ -378,7 +444,14 @@ impl Repo {
 }
 
 pub(crate) fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {
-    let Ok(mut file) = std::fs::File::open(root.join(path)) else {
+    let full = root.join(path);
+    let Ok(meta) = std::fs::symlink_metadata(&full) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return false;
+    }
+    let Ok(mut file) = std::fs::File::open(full) else {
         return false;
     };
     let mut head = [0u8; 256];
@@ -386,6 +459,32 @@ pub(crate) fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {
         return false;
     };
     parse_lfs_pointer(&head[..n]).is_none()
+}
+
+pub(crate) fn symlink_git_bytes(target: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        target.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        target.to_string_lossy().replace('\\', "/").into_bytes()
+    }
+}
+
+pub(crate) fn remove_worktree_path(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        #[cfg(windows)]
+        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) => {
+            match std::fs::remove_dir(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            }
+        }
+        other => other,
+    }
 }
 
 /// Each line of `hunk` as its exact bytes in `old` / `new`. Hunks are found on
@@ -474,7 +573,7 @@ fn patch_lines(
     selected: &BTreeSet<usize>,
     forward: bool,
 ) -> Result<Vec<u8>, Error> {
-    let mut body = Vec::new();
+    let mut planned: Vec<(u8, &[u8])> = Vec::with_capacity(hunk.lines.len());
     let mut before_count = 0u32;
     let mut after_count = 0u32;
     let mut applied_any = false;
@@ -485,24 +584,24 @@ fn patch_lines(
             (_, LineKind::Context) => {
                 before_count += 1;
                 after_count += 1;
-                Some(' ')
+                Some(b' ')
             }
             (true, LineKind::Removed) => {
                 if is_selected {
                     applied_any = true;
                     before_count += 1;
-                    Some('-')
+                    Some(b'-')
                 } else {
                     before_count += 1;
                     after_count += 1;
-                    Some(' ')
+                    Some(b' ')
                 }
             }
             (true, LineKind::Added) => {
                 if is_selected {
                     applied_any = true;
                     after_count += 1;
-                    Some('+')
+                    Some(b'+')
                 } else {
                     None
                 }
@@ -511,30 +610,60 @@ fn patch_lines(
                 if is_selected {
                     applied_any = true;
                     before_count += 1;
-                    Some('-')
+                    Some(b'-')
                 } else {
                     before_count += 1;
                     after_count += 1;
-                    Some(' ')
+                    Some(b' ')
                 }
             }
             (false, LineKind::Removed) => {
                 if is_selected {
                     applied_any = true;
                     after_count += 1;
-                    Some('+')
+                    Some(b'+')
                 } else {
                     None
                 }
             }
         };
         if let Some(prefix) = emitted {
-            push_line(&mut body, prefix as u8, raw[idx]);
+            planned.push((prefix, raw[idx]));
         }
     }
 
     if !applied_any {
         return Err(Error::Refused("no changed lines selected".into()));
+    }
+
+    let eol: &[u8] = if planned.iter().any(|(_, b)| b.ends_with(b"\r\n")) {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    let mut body = Vec::new();
+    for (i, &(prefix, bytes)) in planned.iter().enumerate() {
+        if bytes.ends_with(b"\n") {
+            push_line(&mut body, prefix, bytes);
+            continue;
+        }
+        let has_later_after = planned[i + 1..]
+            .iter()
+            .any(|(p, _)| *p == b' ' || *p == b'+');
+        match prefix {
+            b' ' if has_later_after => {
+                push_line(&mut body, b'-', bytes);
+                body.push(b'+');
+                body.extend_from_slice(bytes);
+                body.extend_from_slice(eol);
+            }
+            b'+' if has_later_after => {
+                body.push(b'+');
+                body.extend_from_slice(bytes);
+                body.extend_from_slice(eol);
+            }
+            _ => push_line(&mut body, prefix, bytes),
+        }
     }
 
     let before_start = if forward {
@@ -560,10 +689,10 @@ fn patch_lines(
 }
 
 /// Git's C-style quoting for paths with characters a patch header can't hold raw.
-fn quote(path: &str) -> String {
+pub(crate) fn quote(path: &str) -> String {
     if !path
         .chars()
-        .any(|c| matches!(c, '"' | '\\' | '\t' | '\n') || c.is_control())
+        .any(|c| matches!(c, '"' | '\\' | '\t' | '\n' | '\r') || c.is_control())
     {
         return path.to_owned();
     }
@@ -574,9 +703,46 @@ fn quote(path: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '\t' => out.push_str("\\t"),
             '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\x07' => out.push_str("\\a"),
+            '\x08' => out.push_str("\\b"),
+            '\x0b' => out.push_str("\\v"),
+            '\x0c' => out.push_str("\\f"),
+            c if c.is_control() => {
+                for &b in c.encode_utf8(&mut [0; 4]).as_bytes() {
+                    out.push_str(&format!("\\{b:03o}"));
+                }
+            }
             c => out.push(c),
         }
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quote_escapes_control_characters() {
+        assert_eq!(quote("plain/path.txt"), "plain/path.txt");
+        assert_eq!(quote("a\r\n\t\"\\b"), "\"a\\r\\n\\t\\\"\\\\b\"");
+        assert_eq!(quote("x\x01y"), "\"x\\001y\"");
+    }
+
+    #[test]
+    fn zero_byte_tracked_file_diff_header_is_not_dev_null() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("empty.txt", "").commit_all("empty");
+        repo.write("empty.txt", "hello\n");
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let patches = opened
+            .side_hunks_with_patches("empty.txt", Side::Unstaged)
+            .unwrap();
+        assert_eq!(patches.len(), 1);
+        let text = String::from_utf8_lossy(&patches[0].1);
+        assert!(text.contains("--- a/empty.txt\n"), "{text}");
+        assert!(!text.contains("/dev/null"), "{text}");
+    }
 }

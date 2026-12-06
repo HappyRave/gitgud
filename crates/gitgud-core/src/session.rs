@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
@@ -59,8 +59,8 @@ pub struct Session {
     open: Mutex<HashMap<u32, OpenRepo>>,
     watchers: Mutex<HashMap<u32, RepoWatcher>>,
     scene_watchers: Mutex<HashMap<u32, UnityScenesWatcher>>,
-    /// The running network task of each repo, so it can be cancelled.
-    tasks: Mutex<HashMap<u32, Task>>,
+    /// The running network task of each repo root, so it can be cancelled.
+    tasks: Mutex<HashMap<PathBuf, Task>>,
     tasks_cv: Condvar,
     /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
     lfs_plans: Mutex<HashMap<u32, Cancel>>,
@@ -103,6 +103,8 @@ pub struct OpenRepo {
     pub graph: Arc<Graph>,
     pub graph_version: u32,
     config_stamp: Option<(std::time::SystemTime, u64)>,
+    root_key: PathBuf,
+    live_repo: Arc<Mutex<Weak<Repo>>>,
     locks: RepoLocks,
 }
 
@@ -125,16 +127,48 @@ struct Task {
 
 /// Removes a task from [`Session::tasks`] when it ends, panicking or not.
 struct TaskSlot<'a> {
-    tasks: &'a Mutex<HashMap<u32, Task>>,
+    tasks: &'a Mutex<HashMap<PathBuf, Task>>,
     tasks_cv: &'a Condvar,
-    id: u32,
+    key: PathBuf,
 }
 
 impl Drop for TaskSlot<'_> {
     fn drop(&mut self) {
-        lock(self.tasks).remove(&self.id);
+        lock(self.tasks).remove(&self.key);
         self.tasks_cv.notify_all();
     }
+}
+
+struct CommitGraphGuard {
+    writes: Arc<Mutex<HashMap<PathBuf, bool>>>,
+    key: PathBuf,
+    armed: bool,
+}
+
+impl Drop for CommitGraphGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            lock(&self.writes).remove(&self.key);
+        }
+    }
+}
+
+fn path_key(path: &Path) -> PathBuf {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    #[cfg(windows)]
+    {
+        let s = resolved.to_string_lossy();
+        let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        PathBuf::from(trimmed.to_ascii_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        resolved
+    }
+}
+
+fn short_ref(s: &str) -> String {
+    s.chars().take(7).collect()
 }
 
 /// `mutex`, also after a panic elsewhere poisoned it: what it guards is only
@@ -193,17 +227,27 @@ impl Session {
         let dirty = repo.is_dirty()?;
         let graph = Graph::build(&repo, dirty, self.graph_order())?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let locks = self
-            .lock()
-            .values()
-            .find(|o| o.repo.root() == repo.root())
-            .map(|o| o.locks.clone())
-            .unwrap_or_default();
+        let root_key = path_key(repo.root());
+        let (locks, live_repo) = {
+            let open = self.lock();
+            let existing = open.values().find(|o| o.root_key == root_key);
+            let locks = existing.map(|o| o.locks.clone()).unwrap_or_default();
+            let live_repo = existing.map_or_else(
+                || Arc::new(Mutex::new(Arc::downgrade(&repo))),
+                |o| {
+                    *lock(&o.live_repo) = Arc::downgrade(&repo);
+                    o.live_repo.clone()
+                },
+            );
+            (locks, live_repo)
+        };
         let open = OpenRepo {
             config_stamp: config_stamp(&repo),
             repo,
             graph: Arc::new(graph),
             graph_version: 0,
+            root_key,
+            live_repo,
             locks,
         };
         let opened = opened(id, &open);
@@ -219,11 +263,12 @@ impl Session {
     /// repos again) is shared with its caches, unless its config changed since.
     fn reuse_or_open(&self, path: impl AsRef<Path>) -> Result<Arc<Repo>, Error> {
         let fresh = repo::open(path)?;
+        let root_key = path_key(fresh.root());
         let stamp = config_stamp(&fresh);
         let same = self
             .lock()
             .values()
-            .find(|o| o.repo.root() == fresh.root() && o.config_stamp == stamp)
+            .find(|o| o.root_key == root_key && o.config_stamp == stamp)
             .map(|o| o.repo.clone());
         Ok(match same {
             Some(repo) => {
@@ -329,7 +374,11 @@ impl Session {
         let stamp = config_stamp(&open.repo);
         let reload = force_reload || stamp != open.config_stamp;
         let repo = if reload {
-            Arc::new(repo::open(open.repo.root())?)
+            let fresh_repo = repo::open(open.repo.root())?;
+            fresh_repo.carry_over_from(&open.repo);
+            let arc = Arc::new(fresh_repo);
+            *lock(&open.live_repo) = Arc::downgrade(&arc);
+            arc
         } else {
             open.repo.clone()
         };
@@ -342,6 +391,8 @@ impl Session {
                     graph: open.graph.clone(),
                     graph_version: open.graph_version,
                     config_stamp: stamp,
+                    root_key: open.root_key.clone(),
+                    live_repo: open.live_repo.clone(),
                     locks: open.locks.clone(),
                 };
                 return self.replace(id, updated);
@@ -353,6 +404,8 @@ impl Session {
             repo: repo.clone(),
             graph: Arc::new(Graph::build(&repo, dirty, order)?),
             graph_version: open.graph_version + 1,
+            root_key: open.root_key.clone(),
+            live_repo: open.live_repo.clone(),
             locks: open.locks.clone(),
         };
         self.keep_commit_graph(&fresh);
@@ -375,31 +428,37 @@ impl Session {
                 return;
             }
         };
-        let root = repo.root().to_path_buf();
+        let key = path_key(repo.gix().common_dir());
         {
             let mut writes = lock(&self.commit_graph_writes);
-            if let Some(again) = writes.get_mut(&root) {
+            if let Some(again) = writes.get_mut(&key) {
                 *again = true;
                 return;
             }
-            writes.insert(root.clone(), false);
+            writes.insert(key.clone(), false);
         }
         let repo = repo.clone();
         let writes = self.commit_graph_writes.clone();
         std::thread::spawn(move || {
+            let mut guard = CommitGraphGuard {
+                writes: writes.clone(),
+                key: key.clone(),
+                armed: true,
+            };
             loop {
                 if let Err(e) = repo.update_commit_graph(&git) {
                     eprintln!(
                         "gitgud: cannot write the commit-graph of {}: {e}",
-                        root.display()
+                        repo.root().display()
                     );
                 }
                 let mut pending = lock(&writes);
-                if pending.get(&root) == Some(&true) {
-                    pending.insert(root.clone(), false);
+                if pending.get(&key) == Some(&true) {
+                    pending.insert(key.clone(), false);
                     continue;
                 }
-                pending.remove(&root);
+                pending.remove(&key);
+                guard.armed = false;
                 break;
             }
         });
@@ -427,32 +486,31 @@ impl Session {
     pub fn close(&self, id: u32) -> Result<(), Error> {
         self.watchers().remove(&id);
         lock(&self.scene_watchers).remove(&id);
-        self.previews
-            .lock()
-            .expect("preview lock poisoned")
-            .remove(&id);
-        self.last_bg_refresh
-            .lock()
-            .expect("bg refresh lock poisoned")
-            .remove(&id);
+        lock(&self.previews).remove(&id);
+        lock(&self.last_bg_refresh).remove(&id);
         if let Some(plan) = lock(&self.lfs_plans).remove(&id) {
             plan.cancel();
         }
         if let Some(warm) = lock(&self.warm_cancels).remove(&id) {
             warm.store(true, Ordering::Relaxed);
         }
-        if let Some(task) = lock(&self.tasks).get(&id) {
-            task.cancel.cancel();
-        }
         lock(&self.lfs_follow).remove(&id);
-        self.lfs_fetches
-            .lock()
-            .expect("lfs fetches lock poisoned")
-            .retain(|(repo_id, _), _| *repo_id != id);
-        self.lock()
-            .remove(&id)
-            .map(drop)
-            .ok_or(Error::UnknownRepo(id))
+        lock(&self.lfs_fetches).retain(|(repo_id, _), _| *repo_id != id);
+        let removed = {
+            let mut open = self.lock();
+            let entry = open.remove(&id);
+            let should_cancel = entry
+                .as_ref()
+                .is_some_and(|e| !open.values().any(|o| o.root_key == e.root_key));
+            if should_cancel
+                && let Some(e) = &entry
+                && let Some(task) = lock(&self.tasks).get(&e.root_key)
+            {
+                task.cancel.cancel();
+            }
+            entry
+        };
+        removed.map(drop).ok_or(Error::UnknownRepo(id))
     }
 
     /// Calls `on_change` after outside changes to the work tree or refs, debounced.
@@ -461,10 +519,12 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or [`Error::Read`] when the watch can't be set up.
     pub fn watch(&self, id: u32, on_change: impl Fn() + Send + 'static) -> Result<(), Error> {
-        let repo = self.get(id)?.repo;
-        let watched = repo.clone();
-        let watcher = RepoWatcher::start(repo, move || {
-            unity_yaml::forget_guid_index(&watched);
+        let open = self.get(id)?;
+        let live = open.live_repo;
+        let watcher = RepoWatcher::start(open.repo, move || {
+            if let Some(current) = lock(&live).upgrade() {
+                unity_yaml::forget_guid_index(&current);
+            }
             on_change();
         })?;
         self.watchers().insert(id, watcher);
@@ -501,7 +561,7 @@ impl Session {
     ) -> Result<Opened, Error> {
         let started = Instant::now();
         self.exclusive(id, |open, git| {
-            OpLog::for_repo(&open.repo).record(&open.repo, action, || op(&open.repo, git))
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))
         })?;
         self.record_timing(action, started);
         self.refresh(id)
@@ -528,6 +588,28 @@ impl Session {
         self.refresh(id)
     }
 
+    /// As [`Session::write_destructive`], computing `paths` under the write lock
+    /// to avoid TOCTOU races with concurrent writes or external edits.
+    ///
+    /// # Errors
+    /// As [`Session::write_destructive`], or `prepare`'s error.
+    pub fn write_destructive_with(
+        &self,
+        id: u32,
+        action: &str,
+        prepare: impl FnOnce(&Repo, &GitCli) -> Result<Vec<String>, Error>,
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive(id, |open, git| {
+            let paths = prepare(&open.repo, git)?;
+            OpLog::for_repo(&open.repo)
+                .record_destructive(&open.repo, git, action, &paths, || op(&open.repo, git))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
+    }
+
     /// Checks out local branch `name`, snapshotting the files it rewrites so
     /// Ctrl+Z switches back with them as they were.
     ///
@@ -535,9 +617,13 @@ impl Session {
     /// [`Error::Refused`] for an unknown branch, or git's refusal (local
     /// changes that would be overwritten); then nothing changed.
     pub fn checkout(&self, id: u32, name: &str) -> Result<Opened, Error> {
-        let paths = self.get(id)?.repo.checkout_paths(name)?;
         let action = format!("Check out {name}");
-        self.write_destructive(id, &action, &paths, |repo, git| repo.checkout(git, name))
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, _| repo.checkout_paths(name),
+            |repo, git| repo.checkout(git, name),
+        )
     }
 
     /// Merges `branch` into the current branch. Clean merges commit; conflicted
@@ -546,12 +632,13 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] while a merge is in progress, or git's error.
     pub fn merge(&self, id: u32, branch: &str) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.merge_paths(&*self.git()?, branch)?;
         let action = format!("Merge {branch}");
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.merge(git, branch).map(drop)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, git| repo.merge_paths(git, branch),
+            |repo, git| repo.merge(git, branch).map(drop),
+        )
     }
 
     /// The merge in progress in repo `id`, if any.
@@ -601,9 +688,12 @@ impl Session {
     /// # Errors
     /// git's error.
     pub fn merge_abort(&self, id: u32) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.merge_paths(&*self.git()?, "MERGE_HEAD")?;
-        self.write_destructive(id, "Abort merge", &paths, |repo, git| repo.merge_abort(git))
+        self.write_destructive_with(
+            id,
+            "Abort merge",
+            |repo, git| repo.merge_paths(git, "MERGE_HEAD"),
+            |repo, git| repo.merge_abort(git),
+        )
     }
 
     /// Commits the resolved merge.
@@ -621,12 +711,13 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] while another operation is in progress, or git's error.
     pub fn rebase(&self, id: u32, onto: &str) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.rebase_paths(&*self.git()?, onto)?;
         let action = format!("Rebase onto {onto}");
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.rebase(git, onto).map(drop)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, git| repo.rebase_paths(git, onto),
+            |repo, git| repo.rebase(git, onto).map(drop),
+        )
     }
 
     /// The rebase in progress in repo `id`, if any.
@@ -642,18 +733,21 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] while files are conflicted (continue), or git's error.
     pub fn rebase_step(&self, id: u32, step: RebaseStep) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.rebase_paths_in_progress(&*self.git()?)?;
         let action = match step {
             RebaseStep::Continue => "Continue rebase",
             RebaseStep::Skip => "Skip commit in rebase",
             RebaseStep::Abort => "Abort rebase",
         };
-        self.write_destructive(id, action, &paths, |repo, git| match step {
-            RebaseStep::Continue => repo.rebase_continue(git).map(drop),
-            RebaseStep::Skip => repo.rebase_skip(git).map(drop),
-            RebaseStep::Abort => repo.rebase_abort(git),
-        })
+        self.write_destructive_with(
+            id,
+            action,
+            |repo, git| repo.rebase_paths_in_progress(git),
+            |repo, git| match step {
+                RebaseStep::Continue => repo.rebase_continue(git).map(drop),
+                RebaseStep::Skip => repo.rebase_skip(git).map(drop),
+                RebaseStep::Abort => repo.rebase_abort(git),
+            },
+        )
     }
 
     /// The history plan of repo `id` from commit `from` up to HEAD.
@@ -700,10 +794,7 @@ impl Session {
             .graph
             .preview(oid("HEAD")?, oid(onto)?, ghosts, &replaced)?;
         let rows = graph.len();
-        self.previews
-            .lock()
-            .expect("preview lock poisoned")
-            .insert(id, Arc::new(graph));
+        lock(&self.previews).insert(id, Arc::new(graph));
         Ok(PlanPreview { prediction, rows })
     }
 
@@ -713,10 +804,7 @@ impl Session {
     /// [`Error::Refused`] when there is no preview, or a read error.
     pub fn preview_rows(&self, id: u32, start: usize, count: usize) -> Result<Vec<Row>, Error> {
         let open = self.get(id)?;
-        let graph = self
-            .previews
-            .lock()
-            .expect("preview lock poisoned")
+        let graph = lock(&self.previews)
             .get(&id)
             .cloned()
             .ok_or_else(|| Error::Refused("no plan is being previewed".into()))?;
@@ -736,19 +824,28 @@ impl Session {
         steps: &[Step],
         update_refs: bool,
     ) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let branch = open.repo.ensure_can_edit()?;
-        let moved = open.repo.resolves_to(git, onto, base)?;
-        let paths = open.repo.rebase_paths(git, onto)?;
-        let action = Repo::plan_label(&branch, (!moved).then_some(onto), steps);
-        self.previews
-            .lock()
-            .expect("preview lock poisoned")
-            .remove(&id);
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.run_plan(git, onto, base, steps, update_refs).map(drop)
-        })
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let branch = open.repo.ensure_can_edit()?;
+            let moved = open.repo.resolves_to(git, onto, base)?;
+            let paths = open.repo.rebase_paths(git, onto)?;
+            let action = Repo::plan_label(&branch, (!moved).then_some(onto), steps);
+            lock(&self.previews).remove(&id);
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                &action,
+                &paths,
+                || {
+                    open.repo
+                        .run_plan(git, onto, base, steps, update_refs)
+                        .map(drop)
+                },
+            )?;
+            Ok(action)
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Rewords the HEAD commit; undoable.
@@ -766,18 +863,30 @@ impl Session {
     /// # Errors
     /// See [`Repo::quick_steps`] and [`Repo::run_plan`].
     pub fn quick_edit(&self, id: u32, commit: &str, action: Action) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let (base, steps) = open.repo.quick_steps(git, commit, action)?;
-        let subject = open.repo.subject(git, commit)?;
-        let label = match action {
-            Action::Fixup => format!("Fixup \"{subject}\" into its parent"),
-            _ => format!("Drop \"{subject}\""),
-        };
-        let paths = open.repo.rebase_paths(git, &base)?;
-        self.write_destructive(id, &label, &paths, |repo, git| {
-            repo.run_plan(git, &base, &base, &steps, false).map(drop)
-        })
+        let started = Instant::now();
+        let label = self.exclusive(id, |open, git| {
+            let (base, steps) = open.repo.quick_steps(git, commit, action)?;
+            let subject = open.repo.subject(git, commit)?;
+            let label = match action {
+                Action::Fixup => format!("Fixup \"{subject}\" into its parent"),
+                _ => format!("Drop \"{subject}\""),
+            };
+            let paths = open.repo.rebase_paths(git, &base)?;
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                &label,
+                &paths,
+                || {
+                    open.repo
+                        .run_plan(git, &base, &base, &steps, false)
+                        .map(drop)
+                },
+            )?;
+            Ok(label)
+        })?;
+        self.record_timing(&label, started);
+        self.refresh(id)
     }
 
     /// The op log of repo `id`, newest first.
@@ -828,16 +937,22 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] when the entry changed no files, or a write error.
     pub fn restore_files(&self, id: u32, entry_id: u64) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let entry = OpLog::for_repo(&open.repo)
-            .entries()?
-            .into_iter()
-            .find(|e| e.id == entry_id)
-            .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
-        let action = format!("Restore files from \"{}\"", entry.action);
-        self.write_destructive(id, &action, &entry.paths, |repo, git| {
-            OpLog::for_repo(repo).restore_entry_files(repo, git, entry_id)
-        })
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let log = OpLog::for_repo(&open.repo);
+            let entry = log
+                .entries()?
+                .into_iter()
+                .find(|e| e.id == entry_id)
+                .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
+            let action = format!("Restore files from \"{}\"", entry.action);
+            log.record_destructive(&open.repo, git, &action, &entry.paths, || {
+                log.restore_entry_files(&open.repo, git, entry_id)
+            })?;
+            Ok(action)
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Undoes the newest recorded action.
@@ -880,27 +995,31 @@ impl Session {
         at: Option<&str>,
         checkout: bool,
     ) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
+        let started = Instant::now();
         let trimmed = name.trim();
         let action = format!("Create branch {trimmed}");
-        let paths = if checkout {
-            match at {
-                Some(target) => open.repo.checkout_rev_paths(git, target)?,
-                None => Vec::new(),
+        self.exclusive(id, |open, git| {
+            let paths = if checkout {
+                match at {
+                    Some(target) => open.repo.checkout_rev_paths(git, target)?,
+                    None => Vec::new(),
+                }
+            } else {
+                Vec::new()
+            };
+            let log = OpLog::for_repo(&open.repo);
+            if paths.is_empty() {
+                log.record(&open.repo, git, &action, || {
+                    open.repo.create_branch(git, trimmed, at, checkout)
+                })
+            } else {
+                log.record_destructive(&open.repo, git, &action, &paths, || {
+                    open.repo.create_branch(git, trimmed, at, checkout)
+                })
             }
-        } else {
-            Vec::new()
-        };
-        if paths.is_empty() {
-            self.write(id, &action, |repo, git| {
-                repo.create_branch(git, trimmed, at, checkout)
-            })
-        } else {
-            self.write_destructive(id, &action, &paths, |repo, git| {
-                repo.create_branch(git, trimmed, at, checkout)
-            })
-        }
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Renames local branch `old` to `new`; undoable with Ctrl+Z.
@@ -953,14 +1072,14 @@ impl Session {
         remote_branch: &str,
         local_name: &str,
     ) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
         let trimmed = local_name.trim();
-        let paths = open.repo.checkout_rev_paths(git, remote_branch)?;
         let action = format!("Check out {trimmed} ({remote_branch})");
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.checkout_remote(git, remote_branch, trimmed)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, git| repo.checkout_rev_paths(git, remote_branch),
+            |repo, git| repo.checkout_remote(git, remote_branch, trimmed),
+        )
     }
 
     /// Checks out one of [`Repo::checkout_options`]; undoable with Ctrl+Z.
@@ -978,15 +1097,16 @@ impl Session {
                 remote,
             ),
             CheckoutOption::Detach { commit } => (
-                format!("Check out {} (detached)", commit.get(..7).unwrap_or(commit)),
+                format!("Check out {} (detached)", short_ref(commit)),
                 commit,
             ),
         };
-        let git = self.git()?;
-        let paths = self.get(id)?.repo.checkout_rev_paths(&git, rev)?;
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.run_checkout(git, option)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, git| repo.checkout_rev_paths(git, rev),
+            |repo, git| repo.run_checkout(git, option),
+        )
     }
 
     /// Commits or amends with `message` and `options`; undoable with Ctrl+Z.
@@ -1015,9 +1135,7 @@ impl Session {
     /// # Errors
     /// See [`Repo::reset`].
     pub fn reset(&self, id: u32, target: &str, mode: ResetMode) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let short = &target[..target.len().min(7)];
+        let short = short_ref(target);
         let kind = match mode {
             ResetMode::Soft => "soft",
             ResetMode::Mixed => "mixed",
@@ -1025,10 +1143,12 @@ impl Session {
         };
         let action = format!("Reset ({kind}) to {short}");
         if mode == ResetMode::Hard {
-            let paths = open.repo.reset_hard_paths(git, target)?;
-            self.write_destructive(id, &action, &paths, |repo, git| {
-                repo.reset(git, target, mode)
-            })
+            self.write_destructive_with(
+                id,
+                &action,
+                |repo, git| repo.reset_hard_paths(git, target),
+                |repo, git| repo.reset(git, target, mode),
+            )
         } else {
             self.write(id, &action, |repo, git| repo.reset(git, target, mode))
         }
@@ -1039,14 +1159,14 @@ impl Session {
     /// # Errors
     /// See [`Repo::cherry_pick`].
     pub fn cherry_pick(&self, id: u32, commit: &str) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let paths = open.repo.sequencer_paths(git, commit)?;
-        let short = &commit[..commit.len().min(7)];
+        let short = short_ref(commit);
         let action = format!("Cherry-pick {short}");
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.cherry_pick(git, commit).map(drop)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, git| repo.sequencer_paths(git, commit),
+            |repo, git| repo.cherry_pick(git, commit).map(drop),
+        )
     }
 
     /// Reverts `commit` onto HEAD; stops on conflicts. Undoable with Ctrl+Z.
@@ -1054,14 +1174,14 @@ impl Session {
     /// # Errors
     /// See [`Repo::revert_commit`].
     pub fn revert_commit(&self, id: u32, commit: &str) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let paths = open.repo.sequencer_paths(git, commit)?;
-        let short = &commit[..commit.len().min(7)];
+        let short = short_ref(commit);
         let action = format!("Revert {short}");
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.revert_commit(git, commit).map(drop)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, git| repo.sequencer_paths(git, commit),
+            |repo, git| repo.revert_commit(git, commit).map(drop),
+        )
     }
 
     /// The cherry-pick or revert stopped on conflicts in repo `id`, if any.
@@ -1077,22 +1197,30 @@ impl Session {
     /// # Errors
     /// See [`Repo::sequencer_step`].
     pub fn sequencer_step(&self, id: u32, step: SequencerStep) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let (kind, oid) = open
-            .repo
-            .sequencer_head()?
-            .ok_or_else(|| Error::Refused("no cherry-pick or revert is in progress".into()))?;
-        let paths = open.repo.sequencer_paths(git, &oid)?;
-        let action = match (kind, step) {
-            (SequencerKind::CherryPick, SequencerStep::Continue) => "Continue cherry-pick",
-            (SequencerKind::CherryPick, SequencerStep::Abort) => "Abort cherry-pick",
-            (SequencerKind::Revert, SequencerStep::Continue) => "Continue revert",
-            (SequencerKind::Revert, SequencerStep::Abort) => "Abort revert",
-        };
-        self.write_destructive(id, action, &paths, |repo, git| {
-            repo.sequencer_step(git, step)
-        })
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let (kind, oid) = open
+                .repo
+                .sequencer_head()?
+                .ok_or_else(|| Error::Refused("no cherry-pick or revert is in progress".into()))?;
+            let paths = open.repo.sequencer_paths(git, &oid)?;
+            let action = match (kind, step) {
+                (SequencerKind::CherryPick, SequencerStep::Continue) => "Continue cherry-pick",
+                (SequencerKind::CherryPick, SequencerStep::Abort) => "Abort cherry-pick",
+                (SequencerKind::Revert, SequencerStep::Continue) => "Continue revert",
+                (SequencerKind::Revert, SequencerStep::Abort) => "Abort revert",
+            };
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                action,
+                &paths,
+                || open.repo.sequencer_step(git, step),
+            )?;
+            Ok(action)
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
     }
 
     /// Saves working-copy changes into a new stash; undoable with Ctrl+Z.
@@ -1105,15 +1233,16 @@ impl Session {
         message: Option<&str>,
         include_untracked: bool,
     ) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.stash_save_paths(include_untracked)?;
         let action = match message.map(str::trim).filter(|m| !m.is_empty()) {
             Some(m) => format!("Stash \"{m}\""),
             None => "Stash changes".into(),
         };
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.stash_save(git, message, include_untracked)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, _| repo.stash_save_paths(include_untracked),
+            |repo, git| repo.stash_save(git, message, include_untracked),
+        )
     }
 
     /// Applies `stash@{index}` to the working copy; undoable with Ctrl+Z.
@@ -1121,12 +1250,13 @@ impl Session {
     /// # Errors
     /// See [`Repo::stash_apply`].
     pub fn stash_apply(&self, id: u32, index: usize) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.stash_paths(index)?;
         let action = format!("Apply stash@{{{index}}}");
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.stash_apply(git, index)
-        })
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, _| repo.stash_paths(index),
+            |repo, git| repo.stash_apply(git, index),
+        )
     }
 
     /// Applies `stash@{index}` and removes it on success; undoable with Ctrl+Z.
@@ -1134,10 +1264,13 @@ impl Session {
     /// # Errors
     /// See [`Repo::stash_pop`].
     pub fn stash_pop(&self, id: u32, index: usize) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.stash_paths(index)?;
         let action = format!("Pop stash@{{{index}}}");
-        self.write_destructive(id, &action, &paths, |repo, git| repo.stash_pop(git, index))
+        self.write_destructive_with(
+            id,
+            &action,
+            |repo, _| repo.stash_paths(index),
+            |repo, git| repo.stash_pop(git, index),
+        )
     }
 
     /// Drops `stash@{index}`; undoable with Ctrl+Z.
@@ -1215,8 +1348,10 @@ impl Session {
             }
         })?;
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
-            open.repo
-                .set_pull_rebase(git, strategy == PullStrategy::Rebase)?;
+            self.exclusive(id, |open, git| {
+                open.repo
+                    .set_pull_rebase(git, strategy == PullStrategy::Rebase)
+            })?;
         }
         let effective = match strategy {
             PullStrategy::Auto => open.repo.configured_pull_strategy(git)?,
@@ -1224,7 +1359,7 @@ impl Session {
         };
         // The fetch moved remote refs whatever happens next: the view follows either way.
         let integrated = self
-            .integrate(id, &open.repo, git, &target, effective, &mut on_progress)
+            .integrate(id, &target, effective, &mut on_progress)
             .and_then(|outcome| {
                 if !matches!(
                     outcome,
@@ -1233,14 +1368,16 @@ impl Session {
                     return Ok((outcome, None));
                 }
                 let mut followed = self.run_task(id, |cancel| {
-                    partial_lfs::update(
-                        git,
-                        &open.repo,
-                        None,
-                        Some(partial_lfs::ask_above()),
-                        &mut on_progress,
-                        cancel,
-                    )
+                    self.exclusive(id, |open, git| {
+                        partial_lfs::update(
+                            git,
+                            &open.repo,
+                            None,
+                            Some(partial_lfs::ask_above()),
+                            &mut on_progress,
+                            cancel,
+                        )
+                    })
                 })?;
                 lock(&self.lfs_follow).remove(&id);
                 Ok((outcome, followed.plan.take().map(|_| followed)))
@@ -1263,69 +1400,84 @@ impl Session {
     fn integrate(
         &self,
         id: u32,
-        repo: &Repo,
-        git: &GitCli,
         target: &crate::remote::PullTarget,
         strategy: PullStrategy,
         on_progress: &mut dyn FnMut(Progress),
     ) -> Result<PullOutcome, Error> {
         let upstream = target.upstream_short.as_str();
-        let (ahead, behind) = repo.upstream_counts(&target.upstream_full)?;
-        if behind == 0 {
-            return Ok(PullOutcome::UpToDate);
-        }
-        // The first snapshot of a big work tree hashes every file: minutes, silently.
-        on_progress(Progress::uncancellable_step("Saving undo snapshot"));
-        if strategy == PullStrategy::FfOnly && ahead > 0 {
-            return Ok(PullOutcome::Diverged {
-                ahead,
-                behind,
-                upstream: upstream.to_owned(),
-            });
-        }
-        if ahead == 0 || strategy == PullStrategy::FfOnly {
-            let paths = repo.merge_paths(git, upstream)?;
-            self.write_destructive(id, &format!("Pull {upstream}"), &paths, |r, g| {
-                on_progress(Progress::uncancellable_step("Updating files"));
-                r.fast_forward(g, upstream, &mut |mut p| {
-                    p.cancellable = false;
-                    on_progress(p);
+        let started = Instant::now();
+        let (outcome, timing_label) = self.exclusive(id, |open, git| {
+            let repo = &open.repo;
+            let (ahead, behind) = repo.upstream_counts(&target.upstream_full)?;
+            if behind == 0 {
+                return Ok((PullOutcome::UpToDate, None));
+            }
+            // The first snapshot of a big work tree hashes every file: minutes, silently.
+            on_progress(Progress::uncancellable_step("Saving undo snapshot"));
+            if strategy == PullStrategy::FfOnly && ahead > 0 {
+                return Ok((
+                    PullOutcome::Diverged {
+                        ahead,
+                        behind,
+                        upstream: upstream.to_owned(),
+                    },
+                    None,
+                ));
+            }
+            let log = OpLog::for_repo(repo);
+            if ahead == 0 || strategy == PullStrategy::FfOnly {
+                let paths = repo.merge_paths(git, upstream)?;
+                let action = format!("Pull {upstream}");
+                log.record_destructive(repo, git, &action, &paths, || {
+                    on_progress(Progress::uncancellable_step("Updating files"));
+                    repo.fast_forward(git, upstream, &mut |mut p| {
+                        p.cancellable = false;
+                        on_progress(p);
+                    })?;
+                    on_progress(Progress::uncancellable_step("Saving undo snapshot"));
+                    Ok(())
                 })?;
+                return Ok((PullOutcome::FastForwarded, Some(action)));
+            }
+            let rebase = match strategy {
+                PullStrategy::Rebase => true,
+                PullStrategy::Merge => false,
+                other => {
+                    return Err(Error::Read(format!(
+                        "pull strategy {other:?} wasn't resolved"
+                    )));
+                }
+            };
+            let (paths, verb) = if rebase {
+                (repo.rebase_paths(git, upstream)?, "rebase")
+            } else {
+                (repo.merge_paths(git, upstream)?, "merge")
+            };
+            let action = format!("Pull ({verb}) {upstream}");
+            let mut stopped = false;
+            log.record_destructive(repo, git, &action, &paths, || {
+                on_progress(Progress::uncancellable_step("Updating files"));
+                stopped = if rebase {
+                    repo.rebase(git, upstream)? == RebaseOutcome::Stopped
+                } else {
+                    repo.merge(git, upstream)? == MergeOutcome::Conflicts
+                };
                 on_progress(Progress::uncancellable_step("Saving undo snapshot"));
                 Ok(())
             })?;
-            return Ok(PullOutcome::FastForwarded);
-        }
-        let rebase = match strategy {
-            PullStrategy::Rebase => true,
-            PullStrategy::Merge => false,
-            other => {
-                return Err(Error::Read(format!(
-                    "pull strategy {other:?} wasn't resolved"
-                )));
-            }
-        };
-        let (paths, verb) = if rebase {
-            (repo.rebase_paths(git, upstream)?, "rebase")
-        } else {
-            (repo.merge_paths(git, upstream)?, "merge")
-        };
-        let mut stopped = false;
-        self.write_destructive(id, &format!("Pull ({verb}) {upstream}"), &paths, |r, g| {
-            on_progress(Progress::uncancellable_step("Updating files"));
-            stopped = if rebase {
-                r.rebase(g, upstream)? == RebaseOutcome::Stopped
-            } else {
-                r.merge(g, upstream)? == MergeOutcome::Conflicts
-            };
-            on_progress(Progress::uncancellable_step("Saving undo snapshot"));
-            Ok(())
+            Ok((
+                match (stopped, rebase) {
+                    (true, _) => PullOutcome::Conflicts,
+                    (false, true) => PullOutcome::Rebased,
+                    (false, false) => PullOutcome::Merged,
+                },
+                Some(action),
+            ))
         })?;
-        Ok(match (stopped, rebase) {
-            (true, _) => PullOutcome::Conflicts,
-            (false, true) => PullOutcome::Rebased,
-            (false, false) => PullOutcome::Merged,
-        })
+        if let Some(action) = timing_label {
+            self.record_timing(&action, started);
+        }
+        Ok(outcome)
     }
 
     /// Pushes `branch` to `remote`'s `remote_branch`, reporting progress.
@@ -1373,8 +1525,11 @@ impl Session {
         branch: &str,
     ) -> Result<Opened, Error> {
         let open = self.get(id)?;
-        open.repo
-            .delete_remote_branch(&*self.git()?, remote, branch)?;
+        let git = &*self.git()?;
+        self.run_task(id, |cancel| {
+            open.repo
+                .delete_remote_branch_with_progress(git, remote, branch, &mut |_| {}, cancel)
+        })?;
         self.refresh(id)
     }
 
@@ -1400,14 +1555,15 @@ impl Session {
         background: bool,
         cancel: Cancel,
     ) -> Result<(TaskSlot<'_>, Cancel), Error> {
+        let key = self.get(id)?.root_key;
         let give_up = Instant::now() + Duration::from_secs(5);
         loop {
             let tasks = lock(&self.tasks);
-            match tasks.get(&id) {
+            match tasks.get(&key) {
                 None => {
                     let mut tasks = tasks;
                     tasks.insert(
-                        id,
+                        key.clone(),
                         Task {
                             cancel: cancel.clone(),
                             background,
@@ -1416,7 +1572,7 @@ impl Session {
                     let slot = TaskSlot {
                         tasks: &self.tasks,
                         tasks_cv: &self.tasks_cv,
-                        id,
+                        key,
                     };
                     return Ok((slot, cancel));
                 }
@@ -1438,7 +1594,10 @@ impl Session {
 
     /// Cancels repo `id`'s running remote task. Returns whether one was running.
     pub fn cancel(&self, id: u32) -> bool {
-        match lock(&self.tasks).get(&id) {
+        let Some(key) = self.get(id).ok().map(|o| o.root_key) else {
+            return false;
+        };
+        match lock(&self.tasks).get(&key) {
             Some(task) => {
                 task.cancel.cancel();
                 true
@@ -1511,9 +1670,10 @@ impl Session {
         url: &str,
         push: bool,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
-        crate::remotes::set_url(&git, &root, name, url, push)?;
-        crate::remotes::list(&git, &root)
+        self.exclusive(id, |open, git| {
+            crate::remotes::set_url(git, open.repo.root(), name, url, push)?;
+            crate::remotes::list(git, open.repo.root())
+        })
     }
 
     /// Adds a remote and returns the refreshed remote list.
@@ -1526,9 +1686,10 @@ impl Session {
         name: &str,
         url: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
-        crate::remotes::add(&git, &root, name, url)?;
-        crate::remotes::list(&git, &root)
+        self.exclusive(id, |open, git| {
+            crate::remotes::add(git, open.repo.root(), name, url)?;
+            crate::remotes::list(git, open.repo.root())
+        })
     }
 
     /// Renames a remote and returns the refreshed remote list.
@@ -1541,9 +1702,10 @@ impl Session {
         from: &str,
         to: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
-        crate::remotes::rename(&git, &root, from, to)?;
-        crate::remotes::list(&git, &root)
+        self.exclusive(id, |open, git| {
+            crate::remotes::rename(git, open.repo.root(), from, to)?;
+            crate::remotes::list(git, open.repo.root())
+        })
     }
 
     /// Removes a remote and returns the refreshed remote list.
@@ -1555,9 +1717,10 @@ impl Session {
         id: u32,
         name: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        let (git, root) = (self.git()?, self.get(id)?.repo.root().to_path_buf());
-        crate::remotes::remove(&git, &root, name)?;
-        crate::remotes::list(&git, &root)
+        self.exclusive(id, |open, git| {
+            crate::remotes::remove(git, open.repo.root(), name)?;
+            crate::remotes::list(git, open.repo.root())
+        })
     }
 
     /// Reads SSH overview for git's SSH binary, optionally matching remotes of repo `id`.
@@ -1624,10 +1787,8 @@ impl Session {
                         let path = &paths[idx];
                         let err = match repo::open(path) {
                             Ok(r) => {
-                                let root = r.root().to_path_buf();
-                                let canonical =
-                                    std::fs::canonicalize(&root).unwrap_or(root.clone());
-                                let _root_guard = match self.try_claim_fetch(canonical) {
+                                let canonical = path_key(r.root());
+                                let _root_guard = match self.try_claim_fetch(canonical.clone()) {
                                     Some(g) => g,
                                     None => {
                                         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1643,7 +1804,7 @@ impl Session {
                                 let open_id = self
                                     .lock()
                                     .iter()
-                                    .find(|(_, o)| o.repo.root() == root)
+                                    .find(|(_, o)| o.root_key == canonical)
                                     .map(|(&id, _)| id);
                                 let res = if let Some(id) = open_id {
                                     match self.start_task_with(id, false, cancel.child()) {
@@ -1736,9 +1897,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Command`], or [`Error::Read`].
     pub fn set_repo_identity(&self, id: u32, name: &str, email: &str) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        config::write_identity(git, Some(open.repo.root()), name, email)?;
+        self.exclusive(id, |open, git| {
+            config::write_identity(git, Some(open.repo.root()), name, email)
+        })?;
         self.refresh(id)
     }
 
@@ -1747,11 +1908,21 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or git's error.
     pub fn stage(&self, id: u32, paths: &[String]) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let status = open.repo.status_of(&with_meta_partners(paths))?;
-        let (expanded, paired) = unity::expand_meta_pairs(&status, paths);
-        let action = label_paths_meta("Stage", paths, &expanded, &paired);
-        self.write(id, &action, |repo, git| repo.stage(git, &expanded))
+        if paths.is_empty() {
+            return Ok(opened(id, &self.get(id)?));
+        }
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let status = open.repo.status_of(&with_meta_partners(paths))?;
+            let (expanded, paired) =
+                unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Stage);
+            let action = label_paths_meta("Stage", paths, &expanded, &paired);
+            OpLog::for_repo(&open.repo)
+                .record(&open.repo, git, &action, || open.repo.stage(git, &expanded))?;
+            Ok(action)
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Unstages `paths`, auto-pairing matching `.meta` <-> asset changes present in status.
@@ -1759,11 +1930,22 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or git's error.
     pub fn unstage(&self, id: u32, paths: &[String]) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let status = open.repo.status_of(&with_meta_partners(paths))?;
-        let (expanded, paired) = unity::expand_meta_pairs(&status, paths);
-        let action = label_paths_meta("Unstage", paths, &expanded, &paired);
-        self.write(id, &action, |repo, git| repo.unstage(git, &expanded))
+        if paths.is_empty() {
+            return Ok(opened(id, &self.get(id)?));
+        }
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let status = open.repo.status_of(&with_meta_partners(paths))?;
+            let (expanded, paired) =
+                unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Unstage);
+            let action = label_paths_meta("Unstage", paths, &expanded, &paired);
+            OpLog::for_repo(&open.repo).record(&open.repo, git, &action, || {
+                open.repo.unstage(git, &expanded)
+            })?;
+            Ok(action)
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Discards `paths`, auto-pairing matching `.meta` <-> asset changes present in status; undoable.
@@ -1771,13 +1953,26 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or git's error.
     pub fn discard(&self, id: u32, paths: &[String]) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let status = open.repo.status_of(&with_meta_partners(paths))?;
-        let (expanded, paired) = unity::expand_meta_pairs(&status, paths);
-        let action = label_paths_meta("Discard", paths, &expanded, &paired);
-        self.write_destructive(id, &action, &expanded, |repo, git| {
-            repo.discard(git, &expanded)
-        })
+        if paths.is_empty() {
+            return Ok(opened(id, &self.get(id)?));
+        }
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let status = open.repo.status_of(&with_meta_partners(paths))?;
+            let (expanded, paired) =
+                unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Discard);
+            let action = label_paths_meta("Discard", paths, &expanded, &paired);
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                &action,
+                &expanded,
+                || open.repo.discard(git, &expanded),
+            )?;
+            Ok(action)
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Detects Unity project info and Smart Merge configuration for repo `id`.
@@ -1798,8 +1993,9 @@ impl Session {
         id: u32,
         tool_path: Option<&str>,
     ) -> Result<UnityInfo, Error> {
-        let open = self.get(id)?;
-        let info = unity::configure_smart_merge(&*self.git()?, &open.repo, tool_path)?;
+        let info = self.exclusive(id, |open, git| {
+            unity::configure_smart_merge(git, &open.repo, tool_path)
+        })?;
         self.refresh(id)?;
         Ok(info)
     }
@@ -1819,11 +2015,12 @@ impl Session {
     /// # Errors
     /// See [`Repo::remerge_unity_files`].
     pub fn unity_remerge_conflicts(&self, id: u32) -> Result<Opened, Error> {
-        let open = self.get(id)?;
-        let paths = open.repo.conflicted_paths()?;
-        self.write_destructive(id, "Run Unity Smart Merge", &paths, |repo, git| {
-            repo.remerge_unity_files(git).map(drop)
-        })
+        self.write_destructive_with(
+            id,
+            "Run Unity Smart Merge",
+            |repo, _| repo.conflicted_paths(),
+            |repo, git| repo.remerge_unity_files(git).map(drop),
+        )
     }
 
     /// Confirms or unconfirms Unity Smart Merge property changes on `path`; undoable via Ctrl+Z.
@@ -1931,22 +2128,30 @@ impl Session {
             return Ok(false);
         }
         {
-            let mut last = lock(&self.last_bg_refresh);
+            let last = lock(&self.last_bg_refresh);
             if let Some(prev) = last.get(&id)
                 && prev.elapsed() < Duration::from_secs(min_age_secs)
             {
                 return Ok(false);
             }
-            // Stamped before it runs, so a fetch that hangs isn't started again on top.
-            last.insert(id, Instant::now());
         }
         // Gives way to a fetch, pull or push the user starts (they cancel it).
         let Ok((_slot, cancel)) = self.start_task(id, true) else {
             return Ok(false);
         };
-        let ok = git
-            .run_background_cancellable(open.repo.root(), &["fetch", "--all", "--prune"], &cancel)
-            .is_ok();
+        // Stamped once the task is running, so another poll doesn't pile up behind it.
+        lock(&self.last_bg_refresh).insert(id, Instant::now());
+        let started = SystemTime::now();
+        let res = git.run_background_cancellable(
+            open.repo.root(),
+            &["fetch", "--all", "--prune"],
+            &cancel,
+        );
+        if matches!(res, Err(Error::Cancelled)) {
+            open.repo.remove_partial_packs(started);
+            return Ok(false);
+        }
+        let ok = res.is_ok();
         if ok {
             // As after a fetch you start: the repo and its caches stay.
             self.refresh(id)?;
@@ -2070,8 +2275,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or git failures.
     pub fn set_overlap_main_check(&self, id: u32, on: bool) -> Result<(), Error> {
-        let open = self.get(id)?;
-        overlap::set_main_check(&*self.git()?, &open.repo, on)
+        self.exclusive(id, |open, git| overlap::set_main_check(git, &open.repo, on))
     }
 
     /// Lists tags in repo `id`, newest first.
@@ -2290,10 +2494,11 @@ impl Session {
     /// The open repo at `root`, else a fresh one, without touching the open one's caches.
     fn repo_at(&self, root: &Path) -> Result<Arc<Repo>, Error> {
         let fresh = repo::open(root)?;
+        let root_key = path_key(fresh.root());
         let open = self
             .lock()
             .values()
-            .find(|o| o.repo.root() == fresh.root())
+            .find(|o| o.root_key == root_key)
             .map(|o| o.repo.clone());
         Ok(open.unwrap_or_else(|| Arc::new(fresh)))
     }
@@ -2538,25 +2743,32 @@ impl Session {
         path: &str,
         picks: &[RowPick],
     ) -> Result<Opened, Error> {
-        let repo = self.get(id)?.repo.clone();
-        let (merged, lfs) = unity_merge::conflict_merged(&repo, path, picks)?;
-        if merged.unresolved > 0 {
-            return Err(Error::Refused(format!(
-                "{path}: {} clash{} still need{} a pick",
-                merged.unresolved,
-                if merged.unresolved == 1 { "" } else { "es" },
-                if merged.unresolved == 1 { "s" } else { "" },
-            )));
-        }
-        repo.set_draft(path, None);
-        if !lfs {
-            return self.resolve_with(id, path, &merged.text, "merged by property");
-        }
-        let action = format!("Resolve {path} (merged by property)");
-        let paths = [path.to_owned()];
-        self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.resolve_with_worktree(git, path, &merged.text)
-        })
+        let started = Instant::now();
+        let action = self.exclusive(id, |open, git| {
+            let repo = &open.repo;
+            let (merged, lfs) = unity_merge::conflict_merged(repo, path, picks)?;
+            if merged.unresolved > 0 {
+                return Err(Error::Refused(format!(
+                    "{path}: {} clash{} still need{} a pick",
+                    merged.unresolved,
+                    if merged.unresolved == 1 { "" } else { "es" },
+                    if merged.unresolved == 1 { "s" } else { "" },
+                )));
+            }
+            let action = format!("Resolve {path} (merged by property)");
+            let paths = [path.to_owned()];
+            OpLog::for_repo(repo).record_destructive(repo, git, &action, &paths, || {
+                if lfs {
+                    repo.resolve_with_worktree(git, path, &merged.text)
+                } else {
+                    repo.resolve_with(git, path, &merged.text)
+                }
+            })?;
+            repo.set_draft(path, None);
+            Ok(action)
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Runs post-merge Unity YAML integrity verification over `paths` in repo `id`.
@@ -2630,19 +2842,35 @@ impl Session {
         message: Option<&str>,
         selected_paths: &[String],
     ) -> Result<Opened, Error> {
-        let prop = {
-            let open = self.get(id)?;
-            proposals::get_proposal(&open.repo, proposal_id)?
-        };
-        let paths: Vec<String> = if selected_paths.is_empty() {
-            prop.files.clone()
-        } else {
-            selected_paths.to_vec()
-        };
-        let label = format!("Approve proposal {}", prop.short_commit);
-        self.write_destructive(id, &label, &paths, |repo, git| {
-            proposals::approve_proposal(repo, git, proposal_id, message, selected_paths).map(drop)
-        })
+        let started = Instant::now();
+        let label = self.exclusive(id, |open, git| {
+            let prop = proposals::get_proposal(&open.repo, proposal_id)?;
+            let paths: Vec<String> = if selected_paths.is_empty() {
+                prop.files.clone()
+            } else {
+                selected_paths.to_vec()
+            };
+            let label = format!("Approve proposal {}", prop.short_commit);
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                &label,
+                &paths,
+                || {
+                    proposals::approve_proposal(
+                        &open.repo,
+                        git,
+                        proposal_id,
+                        message,
+                        selected_paths,
+                    )
+                    .map(drop)
+                },
+            )?;
+            Ok(label)
+        })?;
+        self.record_timing(&label, started);
+        self.refresh(id)
     }
 
     /// Requests changes on a proposal with a review comment and returns the updated summary.
@@ -2656,8 +2884,9 @@ impl Session {
         comment: &str,
         path: Option<&str>,
     ) -> Result<ProposalSummary, Error> {
-        let open = self.get(id)?;
-        proposals::request_changes(&open.repo, proposal_id, comment, path)
+        self.exclusive(id, |open, _| {
+            proposals::request_changes(&open.repo, proposal_id, comment, path)
+        })
     }
 
     /// Rejects agent proposals in order, removes their hidden refs, and refreshes the graph.
@@ -2694,15 +2923,13 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], or [`Error::Command`].
     pub fn restack(&self, id: u32, top_branch: &str, onto: &str) -> Result<Opened, Error> {
-        let paths = {
-            let open = self.get(id)?;
-            let git = &self.git()?;
-            open.repo.restack_paths(git, top_branch, onto)?
-        };
         let label = format!("Restack {top_branch} onto {onto}");
-        self.write_destructive(id, &label, &paths, |repo, git| {
-            repo.restack(git, top_branch, onto).map(drop)
-        })
+        self.write_destructive_with(
+            id,
+            &label,
+            |repo, git| repo.restack_paths(git, top_branch, onto),
+            |repo, git| repo.restack(git, top_branch, onto).map(drop),
+        )
     }
 
     /// Returns the host PR / compare URL for `branch` targeting optional `base`.
@@ -2825,7 +3052,7 @@ impl Session {
     /// [`Error::UnknownRepo`]; as [`Session::lfs_partial_plan`].
     pub fn lfs_follow_check(&self, id: u32) -> Result<FollowCheck, Error> {
         let repo = self.get(id)?.repo;
-        let Some(mut state) = partial_lfs::load_state(&repo)? else {
+        let Some(state) = partial_lfs::load_state(&repo)? else {
             return Ok(FollowCheck {
                 ask_above: partial_lfs::ask_above(),
                 ..FollowCheck::default()
@@ -2838,14 +3065,16 @@ impl Session {
         {
             return Ok(check.clone());
         }
-        let plan = self.lfs_partial_plan(id, Some(state.clone()))?;
+        let plan = self.lfs_partial_plan(id, Some(state))?;
         let check = FollowCheck::of(&plan);
-        let key = if partial_lfs::adopt(&mut state, &plan) {
-            partial_lfs::save(&repo, &state)?;
-            partial_lfs::follow_key(&git, &repo)?
-        } else {
-            key
-        };
+        let key = self.exclusive(id, |open, git| {
+            if let Some(mut disk_state) = partial_lfs::load_state(&open.repo)?
+                && partial_lfs::adopt(&mut disk_state, &plan)
+            {
+                partial_lfs::save(&open.repo, &disk_state)?;
+            }
+            partial_lfs::follow_key(git, &open.repo)
+        })?;
         lock(&self.lfs_follow).insert(id, (key, check.clone()));
         Ok(check)
     }
@@ -2855,8 +3084,8 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or disk read/write errors.
     pub fn lfs_partial_save_seen(&self, id: u32, seen: &[String]) -> Result<(), Error> {
-        let repo = self.get(id)?.repo;
-        if partial_lfs::save_seen(&repo, seen)? {
+        let changed = self.exclusive(id, |open, _| partial_lfs::save_seen(&open.repo, seen))?;
+        if changed {
             lock(&self.lfs_follow).remove(&id);
         }
         Ok(())
@@ -3324,26 +3553,21 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn agent_setup(&self, id: u32, target: &str, with_hooks: bool) -> Result<String, Error> {
-        let open = self.get(id)?;
-        let root = open.repo.root();
-        let rel = proposals::write_agent_setup(root, target)?;
-        if with_hooks && target == "claude" {
-            let hook_rel = proposals::write_claude_stop_hook(root)?;
-            return Ok(format!("{rel} + {hook_rel}"));
-        }
-        Ok(rel)
+        self.exclusive(id, |open, _| {
+            let root = open.repo.root();
+            let rel = proposals::write_agent_setup(root, target)?;
+            if with_hooks && target == "claude" {
+                let hook_rel = proposals::write_claude_stop_hook(root)?;
+                return Ok(format!("{rel} + {hook_rel}"));
+            }
+            Ok(rel)
+        })
     }
 
     /// Returns recent local operation timings, newest first (capped at 50).
     #[must_use]
     pub fn recent_timings(&self) -> Vec<TimingSample> {
-        self.timings
-            .lock()
-            .expect("timings lock poisoned")
-            .iter()
-            .rev()
-            .cloned()
-            .collect()
+        lock(&self.timings).iter().rev().cloned().collect()
     }
 
     /// Commits still reachable from `upstream` that are no longer ancestors of `HEAD` after a rewrite.
@@ -3403,7 +3627,7 @@ impl Session {
                 .unwrap_or(0),
         )
         .unwrap_or(0);
-        let mut timings = self.timings.lock().expect("timings lock poisoned");
+        let mut timings = lock(&self.timings);
         if timings.len() >= MAX_TIMING_SAMPLES {
             timings.pop_front();
         }
@@ -3420,9 +3644,10 @@ impl Session {
         id: u32,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let open = self.get(id)?;
+        let locks = self.get(id)?.locks;
         let git = self.git()?;
-        let _one_writer = lock(&open.locks.writing);
+        let _one_writer = lock(&locks.writing);
+        let open = self.get(id)?;
         let _paused = self.watchers().get(&id).map(RepoWatcher::pause);
         f(&open, &git)
     }
@@ -3432,14 +3657,19 @@ impl Session {
     /// # Errors
     /// [`Error::Git`] when the chosen git is missing or too old.
     pub fn git(&self) -> Result<Arc<GitCli>, Error> {
-        if let Some(cli) = self.git.read().expect("git lock poisoned").as_ref() {
+        if let Some(cli) = self
+            .git
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
             return Ok(Arc::clone(cli));
         }
         let cli = Arc::new(GitCli::new(&git::locate()?));
         Ok(Arc::clone(
             self.git
                 .write()
-                .expect("git lock poisoned")
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get_or_insert(cli),
         ))
     }
@@ -3454,16 +3684,20 @@ impl Session {
         choice
             .save()
             .map_err(|e| Error::Refused(format!("Could not save the git choice: {e}")))?;
-        *self.git.write().expect("git lock poisoned") = Some(Arc::new(GitCli::new(&info)));
+        *self
+            .git
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Arc::new(GitCli::new(&info)));
         Ok(info)
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<u32, OpenRepo>> {
-        self.open.lock().expect("session lock poisoned")
+        lock(&self.open)
     }
 
     fn watchers(&self) -> MutexGuard<'_, HashMap<u32, RepoWatcher>> {
-        self.watchers.lock().expect("watcher lock poisoned")
+        lock(&self.watchers)
     }
 }
 
@@ -3473,10 +3707,9 @@ fn with_meta_partners(paths: &[String]) -> Vec<String> {
     let mut out = Vec::with_capacity(paths.len() * 2);
     for p in paths {
         out.push(p.clone());
-        out.push(match p.strip_suffix(".meta") {
-            Some(asset) => asset.to_owned(),
-            None => format!("{p}.meta"),
-        });
+        if let Some(twin) = unity::meta_twin(p) {
+            out.push(twin);
+        }
     }
     out
 }

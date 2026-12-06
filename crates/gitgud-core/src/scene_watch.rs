@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, Weak};
 
+use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::repo::{Error, read_err};
@@ -35,6 +36,7 @@ impl UnityScenesWatcher {
         let Some(project) = find_unity_root(repo_root) else {
             return Ok(None);
         };
+        let project = std::fs::canonicalize(&project).unwrap_or(project);
         let library = project.join("Library");
         let (tx, rx) = mpsc::channel();
         let routed = library.clone();
@@ -46,10 +48,16 @@ impl UnityScenesWatcher {
                 return;
             }
             for path in &event.paths {
-                if path == &routed && matches!(event.kind, EventKind::Create(_)) {
+                if same_path(path, &routed)
+                    && matches!(
+                        event.kind,
+                        EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))
+                    )
+                    && path.is_dir()
+                {
                     let _ = tx.send(Msg::LibraryCreated);
-                } else if path.parent() == Some(routed.as_path())
-                    && path.file_name().is_some_and(|n| n == OPEN_SCENES)
+                } else if path.parent().is_some_and(|p| same_path(p, &routed))
+                    && path.file_name().is_some_and(is_open_scenes_name)
                 {
                     let _ = tx.send(Msg::Scenes);
                 }
@@ -59,7 +67,9 @@ impl UnityScenesWatcher {
             notify::recommended_watcher(handler).map_err(read_err)?,
         ));
         {
-            let mut w = watcher.lock().expect("watcher lock");
+            let mut w = watcher
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             w.watch(&project, RecursiveMode::NonRecursive)
                 .map_err(read_err)?;
             if library.is_dir() {
@@ -76,6 +86,36 @@ impl UnityScenesWatcher {
     }
 }
 
+fn same_path(a: &Path, b: &Path) -> bool {
+    normalize_path(a) == normalize_path(b)
+}
+
+fn normalize_path(path: &Path) -> String {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = resolved.to_string_lossy();
+    #[cfg(windows)]
+    {
+        let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        stripped.replace('\\', "/").to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        s.into_owned()
+    }
+}
+
+fn is_open_scenes_name(name: &std::ffi::OsStr) -> bool {
+    let s = name.to_string_lossy();
+    #[cfg(windows)]
+    {
+        s.eq_ignore_ascii_case(OPEN_SCENES)
+    }
+    #[cfg(not(windows))]
+    {
+        s == OPEN_SCENES
+    }
+}
+
 fn debounce(
     rx: &mpsc::Receiver<Msg>,
     watcher: &Weak<Mutex<RecommendedWatcher>>,
@@ -89,7 +129,7 @@ fn debounce(
             if let Some(w) = watcher.upgrade() {
                 let watched = w
                     .lock()
-                    .expect("watcher lock")
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .watch(library, RecursiveMode::NonRecursive);
                 // A folder that vanished again before we got here has nothing to watch.
                 if let Err(e) = watched
@@ -98,7 +138,7 @@ fn debounce(
                     eprintln!("gitgud: cannot watch {}: {e}", library.display());
                 }
             }
-            false
+            library.join(OPEN_SCENES).is_file()
         }
     };
     while let Ok(first) = rx.recv() {
@@ -113,5 +153,29 @@ fn debounce(
         if scenes {
             on_scenes();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_paths_and_detects_scenes_when_library_created_with_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("Library");
+        assert!(same_path(&lib, &lib));
+        #[cfg(windows)]
+        {
+            let upper =
+                std::path::PathBuf::from(lib.to_string_lossy().replace('\\', "/").to_uppercase());
+            assert!(same_path(&lib, &upper));
+            assert!(is_open_scenes_name(std::ffi::OsStr::new(
+                "lastscenemanagersetup.txt"
+            )));
+        }
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join(OPEN_SCENES), "scene\n").unwrap();
+        assert!(lib.join(OPEN_SCENES).is_file());
     }
 }

@@ -372,3 +372,26 @@ fn commit_options_amend_signoff_no_verify_and_reset_undo() {
         "dirty local edit\n"
     );
 }
+
+#[test]
+fn unstage_unborn_with_worktree_edits_and_leading_dash_identity() {
+    let repo = TestRepo::init();
+    repo.write("first.txt", "v1\n").git(&["add", "first.txt"]);
+    repo.write("first.txt", "v2\n");
+
+    open(&repo).unstage(&cli(), &paths(&["first.txt"])).unwrap();
+
+    assert_eq!(entries(&repo), [untracked("first.txt")]);
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("first.txt")).unwrap(),
+        "v2\n"
+    );
+
+    gitgud_core::config::write_identity(&cli(), Some(repo.path()), "-lead", "lead@example.org")
+        .unwrap();
+    let cfg = gitgud_core::config::read_identity(&cli(), Some(repo.path())).unwrap();
+    assert_eq!(cfg.user_name.as_deref(), Some("-lead"));
+    gitgud_core::config::write_identity(&cli(), Some(repo.path()), "", "").unwrap();
+    let cleared = gitgud_core::config::read_identity(&cli(), Some(repo.path())).unwrap();
+    assert_eq!(cleared.user_name, None);
+}

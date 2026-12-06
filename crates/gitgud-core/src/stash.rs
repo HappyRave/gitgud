@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::cli::{GitCli, command_error, failure_message};
 use crate::diff::{CommitDetail, FileChange, FileDiff, Person, blob_at, file_diff_in_repo};
-use crate::repo::{Change, EntryKind, Error, Repo, read_err};
+use crate::repo::{EntryKind, Error, Repo, read_err};
 
 /// One entry from `refs/stash` (`stash@{index}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,11 +32,16 @@ impl Repo {
         let Some(mut stash_ref) = repo.try_find_reference("refs/stash").map_err(read_err)? else {
             return Ok(Vec::new());
         };
+        let reftable = repo.common_dir().join("reftable").is_dir();
         let log_path = repo.common_dir().join("logs/refs/stash");
-        let log = match fs::read_to_string(&log_path) {
-            Ok(text) => Some(text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(read_err(e)),
+        let log = if reftable {
+            None
+        } else {
+            match fs::read(&log_path) {
+                Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(read_err(e)),
+            }
         };
 
         let mut entries = Vec::new();
@@ -52,6 +57,40 @@ impl Repo {
                 }
             }
             return Ok(entries);
+        }
+
+        if let Ok(info) = crate::git::locate() {
+            let cli = GitCli::new(&info);
+            if let Ok(out) = cli.run(
+                self.root(),
+                &["stash", "list", "--format=%H%x1f%P%x1f%ct%x1f%gs"],
+                None,
+            ) {
+                for (index, line) in out.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+                    let cols: Vec<&str> = line.split('\x1f').collect();
+                    if cols.len() < 4 {
+                        continue;
+                    }
+                    let Ok(oid) = ObjectId::from_hex(cols[0].as_bytes()) else {
+                        continue;
+                    };
+                    let parent_id = cols[1].split_whitespace().next().unwrap_or("").to_owned();
+                    let time = cols[2].trim().parse::<i64>().unwrap_or(0);
+                    let (branch, message) = split_stash_message(cols[3]);
+                    entries.push(StashEntry {
+                        index,
+                        id: oid.to_string(),
+                        short_id: oid.to_hex_with_len(7).to_string(),
+                        message,
+                        branch,
+                        time,
+                        parent_id,
+                    });
+                }
+                if !entries.is_empty() {
+                    return Ok(entries);
+                }
+            }
         }
 
         // Fallback if reflog is missing despite refs/stash existing.
@@ -307,11 +346,12 @@ impl Repo {
     }
 
     fn run_stash_apply(&self, git: &GitCli, args: &[&str]) -> Result<(), Error> {
+        let had_conflicts = !self.conflicted_paths()?.is_empty();
         let (code, out, err) = git.run_status(self.root(), args, None)?;
         if code == 0 {
             return Ok(());
         }
-        if !self.conflicted_paths()?.is_empty() {
+        if !had_conflicts && !self.conflicted_paths()?.is_empty() {
             return Ok(());
         }
         Err(command_error(args, failure_message(&out, &err)))
@@ -388,34 +428,5 @@ fn split_stash_message(raw: &str) -> (String, String) {
 }
 
 fn stash_file_change(change: &ChangeDetached) -> Option<FileChange> {
-    let (location, kind) = match change {
-        ChangeDetached::Addition {
-            location,
-            entry_mode,
-            ..
-        } if !entry_mode.is_tree() => (location, Change::Added),
-        ChangeDetached::Deletion {
-            location,
-            entry_mode,
-            ..
-        } if !entry_mode.is_tree() => (location, Change::Deleted),
-        ChangeDetached::Modification {
-            location,
-            previous_entry_mode,
-            entry_mode,
-            ..
-        } if !entry_mode.is_tree() || !previous_entry_mode.is_tree() => {
-            let kind = if previous_entry_mode.kind() == entry_mode.kind() {
-                Change::Modified
-            } else {
-                Change::TypeChange
-            };
-            (location, kind)
-        }
-        _ => return None,
-    };
-    Some(FileChange {
-        path: location.to_string(),
-        change: kind,
-    })
+    crate::diff::file_change(change)
 }

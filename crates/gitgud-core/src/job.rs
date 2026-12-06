@@ -122,7 +122,34 @@ fn resume(pid: u32) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+impl ProcessTree {
+    pub fn spawn(cmd: &mut Command) -> io::Result<Self> {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+        Ok(Self {
+            child: cmd.spawn()?,
+        })
+    }
+
+    pub fn kill(&mut self) {
+        let pid = self.child.id();
+        if pid > 1
+            && let Ok(pgid) = i32::try_from(pid)
+        {
+            unsafe extern "C" {
+                fn kill(pid: i32, sig: i32) -> i32;
+            }
+            // SAFETY: pgid is the process group created via process_group(0) above.
+            unsafe {
+                kill(-pgid, 9);
+            }
+        }
+        let _ = self.child.kill();
+    }
+}
+
+#[cfg(all(not(windows), not(unix)))]
 impl ProcessTree {
     pub fn spawn(cmd: &mut Command) -> io::Result<Self> {
         Ok(Self {

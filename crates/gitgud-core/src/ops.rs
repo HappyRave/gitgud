@@ -50,7 +50,7 @@ impl Repo {
     pub fn unstage(&self, git: &GitCli, paths: &[String]) -> Result<(), Error> {
         let unborn = self.gix().head().map_err(read_err)?.is_unborn();
         if unborn {
-            self.with_paths(git, &["rm", "--cached", "-r", "-q"], paths)
+            self.with_paths(git, &["rm", "--cached", "-f", "-r", "-q"], paths)
         } else {
             self.with_paths(git, &["restore", "--staged"], paths)
         }
@@ -108,13 +108,18 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] with git's message.
     pub fn reset(&self, git: &GitCli, target: &str, mode: ResetMode) -> Result<(), Error> {
+        let target = crate::branches::reject_option_like(target, "target")?;
         let flag = match mode {
             ResetMode::Soft => "--soft",
             ResetMode::Mixed => "--mixed",
             ResetMode::Hard => "--hard",
         };
-        git.run(self.root(), &["reset", "-q", flag, target], None)
-            .map(drop)
+        git.run(
+            self.root(),
+            &["reset", "-q", flag, "--end-of-options", target],
+            None,
+        )
+        .map(drop)
     }
 
     /// Tracked work-tree paths a `--hard` reset to `target` can overwrite or delete.
@@ -243,8 +248,9 @@ fn resolve_oid(repo: &gix::Repository, spec: &str) -> Result<Option<gix::ObjectI
     }
     let candidates = [
         trimmed.to_owned(),
-        format!("refs/remotes/{trimmed}"),
         format!("refs/heads/{trimmed}"),
+        format!("refs/tags/{trimmed}"),
+        format!("refs/remotes/{trimmed}"),
     ];
     let mut seen = HashSet::new();
     for name in candidates {
@@ -257,5 +263,13 @@ fn resolve_oid(repo: &gix::Repository, spec: &str) -> Result<Option<gix::ObjectI
             return Ok(Some(oid.detach()));
         }
     }
-    Ok(gix::ObjectId::from_hex(trimmed.as_bytes()).ok())
+    if let Ok(oid) = gix::ObjectId::from_hex(trimmed.as_bytes()) {
+        return Ok(Some(oid));
+    }
+    Ok(repo
+        .rev_parse_single(trimmed)
+        .ok()
+        .and_then(|id| id.object().ok())
+        .and_then(|obj| obj.peel_to_commit().ok())
+        .map(|commit| commit.id))
 }

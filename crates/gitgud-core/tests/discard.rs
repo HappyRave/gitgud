@@ -368,3 +368,82 @@ fn a_discard_with_its_snapshots_is_quick_on_a_small_repo() {
     // Spec §6: a snapshot ≤ 250 ms with dirty text files; this is two plus the discard.
     assert!(ms < 2_000, "{ms} ms");
 }
+
+#[test]
+fn discard_refuses_delete_modify_conflict_and_handles_staged_deletion() {
+    let repo = setup().0;
+    repo.git(&["checkout", "-q", "-b", "theirs"]);
+    repo.write("b.txt", "theirs edit\n").commit_all("theirs");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.git(&["rm", "-q", "b.txt"]);
+    repo.commit_all("delete b");
+    assert!(!repo.git_ok(&["merge", "-q", "theirs"]));
+    assert!(repo.path().join("b.txt").exists());
+    repo.write("untracked.txt", "keep\n");
+
+    let opened = gitgud_core::repo::open(repo.path()).unwrap();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let err = opened
+        .discard(&git, &paths(&["untracked.txt", "b.txt"]))
+        .unwrap_err();
+    assert!(
+        matches!(err, gitgud_core::repo::Error::Refused(_)),
+        "{err:?}"
+    );
+    assert!(repo.path().join("b.txt").exists());
+    assert!(repo.path().join("untracked.txt").exists());
+    let diff_err = opened
+        .worktree_file_diff("b.txt", Side::Unstaged)
+        .unwrap_err();
+    assert!(matches!(diff_err, gitgud_core::repo::Error::Refused(_)));
+
+    // Staged deletion without worktree file discards cleanly as a no-op.
+    repo.git(&["reset", "-q", "--hard", "HEAD"]);
+    repo.git(&["rm", "-q", "a.txt"]);
+    opened.discard(&git, &paths(&["a.txt"])).unwrap();
+}
+
+#[test]
+fn multi_worktree_snapshots_survive_main_prune_and_non_destructive_drop_syncs() {
+    let (repo, _session, _id) = setup();
+    let wt_dir = tempfile::tempdir().unwrap();
+    let wt_path = wt_dir.path().join("linked");
+    repo.git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "wt-branch",
+        wt_path.to_str().unwrap(),
+    ]);
+    std::fs::write(wt_path.join("a.txt"), "wt precious\n").unwrap();
+
+    let session = Session::default();
+    let main_id = session.open(repo.path()).unwrap().id;
+    let wt_id = session.open(&wt_path).unwrap().id;
+    discard(&session, wt_id, &["a.txt"]);
+    assert_eq!(
+        std::fs::read_to_string(wt_path.join("a.txt")).unwrap(),
+        "a\n"
+    );
+
+    // Pruning main oplog to 0 entries must preserve the linked worktree's snapshot across gc.
+    let main_open = session.get(main_id).unwrap();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    gitgud_core::oplog::OpLog::for_repo(&main_open.repo)
+        .prune_now(&main_open.repo, &git, 0, 0)
+        .unwrap();
+    repo.git(&["gc", "-q", "--prune=now"]);
+
+    session.undo(wt_id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(wt_path.join("a.txt")).unwrap(),
+        "wt precious\n"
+    );
+
+    // Dropping the undone destructive entry via a non-destructive action syncs snapshots cleanly.
+    session
+        .write(wt_id, "Stage a.txt", |r, g| r.stage(g, &paths(&["a.txt"])))
+        .unwrap();
+    assert!(!repo.git_ok(&["show-ref", "--verify", "--quiet", SNAPSHOT_REF]));
+}

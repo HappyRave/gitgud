@@ -40,44 +40,73 @@ impl Snapshots {
             .trim()
             .to_owned();
 
-        let previous = repo
-            .gix()
-            .try_find_reference(SNAPSHOT_REF)
-            .map_err(crate::repo::read_err)?
-            .and_then(|r| r.target().try_id().map(|id| id.to_hex().to_string()));
-        // A fixed identity: snapshots are internal and must work without user.name.
-        let mut args = vec![
-            "-c",
-            "user.name=gitgud",
-            "-c",
-            "user.email=snapshots@gitgud.invalid",
-            "commit-tree",
-            tree.as_str(),
-            "-m",
-            "gitgud snapshot",
-        ];
-        if let Some(p) = &previous {
-            args.extend(["-p", p.as_str()]);
+        for attempt in 0..3 {
+            let previous = repo
+                .gix()
+                .try_find_reference(SNAPSHOT_REF)
+                .map_err(read_err)?
+                .and_then(|r| r.target().try_id().map(|id| id.to_hex().to_string()));
+            // A fixed identity: snapshots are internal and must work without user.name.
+            let mut args = vec![
+                "-c",
+                "user.name=gitgud",
+                "-c",
+                "user.email=snapshots@gitgud.invalid",
+                "commit-tree",
+                tree.as_str(),
+                "-m",
+                "gitgud snapshot",
+            ];
+            if let Some(p) = &previous {
+                args.extend(["-p", p.as_str()]);
+            }
+            let commit = git.run(root, &args, None)?.trim().to_owned();
+            let mut update = vec!["update-ref", SNAPSHOT_REF, commit.as_str()];
+            if let Some(p) = &previous {
+                update.push(p.as_str());
+            }
+            match git.run(root, &update, None) {
+                Ok(_) => return Ok(tree),
+                Err(_) if attempt < 2 => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => return Err(e),
+            }
         }
-        let commit = git.run(root, &args, None)?.trim().to_owned();
-        let mut update = vec!["update-ref", SNAPSHOT_REF, commit.as_str()];
-        if let Some(p) = &previous {
-            update.push(p.as_str());
-        }
-        git.run(root, &update, None)?;
         Ok(tree)
     }
 
-    /// Rewrites [`SNAPSHOT_REF`] so only trees in `kept_trees` remain reachable,
-    /// allowing `git gc` to collect expired snapshot trees and commits. Returns `true`
-    /// when [`SNAPSHOT_REF`] was updated or deleted.
+    /// Rewrites [`SNAPSHOT_REF`] so only trees in `kept_trees` (across all worktrees)
+    /// remain reachable, allowing `git gc` to collect expired snapshot trees and commits.
+    /// Returns `true` when [`SNAPSHOT_REF`] was updated or deleted.
     ///
     /// # Errors
     /// [`Error::Command`] or [`Error::Read`] when updating git objects/refs fails.
     pub fn sync_kept(repo: &Repo, git: &GitCli, kept_trees: &[String]) -> Result<bool, Error> {
         let gix_repo = repo.gix();
+        let current_git_dir = worktree_key(gix_repo.git_dir());
+        let mut all_kept = kept_trees.to_vec();
+        let common_dir = gix_repo.common_dir();
+        if worktree_key(common_dir) != current_git_dir {
+            all_kept.extend(crate::oplog::snapshot_trees_in_log(
+                &common_dir.join("gitgud").join("oplog").join("log.json"),
+            )?);
+        }
+        let worktrees_dir = common_dir.join("worktrees");
+        if worktrees_dir.is_dir() {
+            for entry in std::fs::read_dir(&worktrees_dir).map_err(read_err)? {
+                let entry = entry.map_err(read_err)?;
+                let dir = entry.path();
+                if dir.is_dir() && worktree_key(&dir) != current_git_dir {
+                    all_kept.extend(crate::oplog::snapshot_trees_in_log(
+                        &dir.join("gitgud").join("oplog").join("log.json"),
+                    )?);
+                }
+            }
+        }
+
         let mut distinct = BTreeSet::new();
-        for hex in kept_trees {
+        for hex in &all_kept {
             let Ok(oid) = gix::ObjectId::from_hex(hex.as_bytes()) else {
                 continue;
             };
@@ -144,5 +173,19 @@ impl Snapshots {
         )?;
         let _ = std::fs::remove_file(&log_path);
         Ok(true)
+    }
+}
+
+fn worktree_key(path: &std::path::Path) -> PathBuf {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    #[cfg(windows)]
+    {
+        let s = resolved.to_string_lossy();
+        let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
+        PathBuf::from(trimmed.to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        resolved
     }
 }

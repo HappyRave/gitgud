@@ -420,3 +420,77 @@ fn stage_unstage_and_discard_individual_lines_round_trip() {
     let after_undo = std::fs::read_to_string(repo.path().join("f.txt")).unwrap();
     assert!(after_undo.contains("E1"), "{after_undo:?}");
 }
+
+#[test]
+fn line_patching_handles_no_newline_at_eof_followed_by_added_line() {
+    let repo = committed("eof.txt", "first\nlast");
+    repo.write("eof.txt", "first\nlast\nadded\n");
+    let r = open(&repo);
+    let git = cli();
+    let diff = r.worktree_file_diff("eof.txt", Side::Unstaged).unwrap();
+    let added_idx = diff.hunks[0]
+        .lines
+        .iter()
+        .position(|l| l.text == "added")
+        .unwrap();
+    r.stage_lines(
+        &git,
+        "eof.txt",
+        &LineSelect {
+            hunk: (&diff.hunks[0]).into(),
+            lines: vec![added_idx],
+        },
+    )
+    .unwrap();
+    assert_eq!(index_bytes(&repo, "eof.txt"), b"first\nlast\nadded\n");
+}
+
+#[test]
+fn executable_bit_status_diff_and_stash_report_modified_and_symlink_submodule_diff() {
+    let repo = committed("run.sh", "#!/bin/sh\necho hi\n");
+    repo.git(&["update-index", "--chmod=+x", "run.sh"]);
+    let r = open(&repo);
+    let st = r.status().unwrap();
+    assert_eq!(st.entries.len(), 1);
+    assert_eq!(
+        st.entries[0].index,
+        Some(gitgud_core::repo::Change::Modified)
+    );
+    repo.commit_all("chmod");
+    let r = open(&repo);
+    let head_hex = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    let detail = r.commit_detail(&head_hex).unwrap();
+    assert_eq!(detail.files[0].change, gitgud_core::repo::Change::Modified);
+
+    repo.git(&["update-index", "--chmod=-x", "run.sh"]);
+    repo.git(&["stash", "push", "-q"]);
+    let stash = r.stash_detail(0).unwrap();
+    assert_eq!(stash.files[0].change, gitgud_core::repo::Change::Modified);
+
+    let git = cli();
+    let sym_oid = git
+        .run(
+            repo.path(),
+            &["hash-object", "-w", "--stdin"],
+            Some(b"target"),
+        )
+        .unwrap()
+        .trim()
+        .to_owned();
+    repo.git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("120000,{sym_oid},link.sym"),
+    ]);
+    repo.git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("160000,{head_hex},submod"),
+    ]);
+    let sym_diff = r.worktree_file_diff("link.sym", Side::Staged).unwrap();
+    assert!(sym_diff.hunks.is_empty() || !sym_diff.binary);
+    let sub_diff = r.worktree_file_diff("submod", Side::Staged).unwrap();
+    assert!(!sub_diff.hunks.is_empty());
+}

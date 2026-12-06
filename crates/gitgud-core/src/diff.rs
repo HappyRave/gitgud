@@ -282,7 +282,9 @@ pub(crate) fn file_change(change: &ChangeDetached) -> Option<FileChange> {
             entry_mode,
             ..
         } if !entry_mode.is_tree() || !previous_entry_mode.is_tree() => {
-            let kind = if previous_entry_mode.kind() == entry_mode.kind() {
+            let kind = if previous_entry_mode.kind() == entry_mode.kind()
+                || (previous_entry_mode.is_blob() && entry_mode.is_blob())
+            {
                 Change::Modified
             } else {
                 Change::TypeChange
@@ -306,11 +308,17 @@ pub(crate) fn blob_at(
     let Some(entry) = tree.lookup_entry_by_path(path).map_err(read_err)? else {
         return Ok(None);
     };
-    if !entry.mode().is_blob() {
-        return Ok(None);
+    let mode = entry.mode();
+    if mode.is_blob_or_symlink() {
+        let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
+        return Ok(Some(blob.data.clone()));
     }
-    let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
-    Ok(Some(blob.data.clone()))
+    if mode.is_commit() {
+        return Ok(Some(
+            format!("Subproject commit {}\n", entry.object_id()).into_bytes(),
+        ));
+    }
+    Ok(None)
 }
 
 pub(crate) fn is_binary(data: &[u8]) -> bool {

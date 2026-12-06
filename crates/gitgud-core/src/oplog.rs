@@ -1,14 +1,17 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
+use crate::worktree::{quote, remove_worktree_path, symlink_git_bytes};
 
 /// Entries are kept for at least this long...
 const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -85,6 +88,50 @@ impl From<&Entry> for OpEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum MergeContent {
+    Text(String),
+    Bytes { base64: String },
+}
+
+impl MergeContent {
+    fn from_bytes(bytes: Vec<u8>) -> Self {
+        match String::from_utf8(bytes) {
+            Ok(text) => Self::Text(text),
+            Err(err) => Self::Bytes {
+                base64: base64::engine::general_purpose::STANDARD.encode(err.into_bytes()),
+            },
+        }
+    }
+
+    fn as_bytes(&self) -> Result<Cow<'_, [u8]>, Error> {
+        match self {
+            Self::Text(text) => Ok(Cow::Borrowed(text.as_bytes())),
+            Self::Bytes { base64 } => base64::engine::general_purpose::STANDARD
+                .decode(base64)
+                .map(Cow::Owned)
+                .map_err(read_err),
+        }
+    }
+
+    fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text.as_str()),
+            Self::Bytes { .. } => None,
+        }
+    }
+
+    fn trimmed_marker(&self) -> Self {
+        match self {
+            Self::Text(text) => Self::Text(text.trim().to_owned()),
+            Self::Bytes { base64 } => Self::Bytes {
+                base64: base64.clone(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct State {
     head: HeadState,
     /// File in the op-log folder holding the index; `None` when there was none.
@@ -92,10 +139,10 @@ struct State {
     /// Snapshot tree of the work tree, for destructive actions only.
     #[serde(default)]
     worktree: Option<String>,
-    /// git's files for a merge in progress (`MERGE_HEAD`...), so undo can put a
-    /// merge back into, or out of, progress.
+    /// git's files for a merge/rebase/sequencer op in progress (`MERGE_HEAD`...),
+    /// so undo can put an operation back into, or out of, progress.
     #[serde(default)]
-    merge: Vec<(String, String)>,
+    merge: Vec<(String, MergeContent)>,
     /// During a rebase HEAD is detached: the branch being rebased (full ref) and its tip.
     #[serde(default)]
     rebasing: Option<(String, Option<String>)>,
@@ -146,8 +193,8 @@ const MERGE_FILES: [&str; 8] = [
     "gitgud/sequencer.json",
 ];
 
-/// git's folder for a rebase in progress; its files are kept like [`MERGE_FILES`].
-const REBASE_DIR: &str = "rebase-merge";
+/// git's folders for a rebase or sequencer op in progress; their files are kept like [`MERGE_FILES`].
+const MERGE_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -179,10 +226,11 @@ impl OpLog {
     pub fn record<T>(
         &self,
         repo: &Repo,
+        git: &GitCli,
         action: &str,
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.record_inner(repo, action, None, op)
+        self.record_inner(repo, git, action, None, op)
     }
 
     /// As [`OpLog::record`], for an action that can lose work-tree content in
@@ -199,14 +247,15 @@ impl OpLog {
         paths: &[String],
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.record_inner(repo, action, Some((git, paths)), op)
+        self.record_inner(repo, git, action, Some(paths), op)
     }
 
     fn record_inner<T>(
         &self,
         repo: &Repo,
+        git: &GitCli,
         action: &str,
-        destructive: Option<(&GitCli, &[String])>,
+        destructive: Option<&[String]>,
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
         // Undone entries are dropped by a new action, but only once the log that
@@ -219,22 +268,23 @@ impl OpLog {
             .map(|e| e.id)
             .max()
             .map_or(1, |n| n + 1);
-        let git = destructive.map(|(g, _)| g);
-        let before = self.capture(repo, git, id, "before")?;
+        let snapshot = destructive.map(|_| git);
+        let before = self.capture(repo, snapshot, id, "before")?;
         let (value, label) = match op() {
             Ok(v) => (Ok(v), action.to_owned()),
             Err(e) => (Err(e), format!("{action} (failed)")),
         };
-        let after = match self.capture(repo, git, id, "after") {
+        let after = match self.capture(repo, snapshot, id, "after") {
             Ok(after) => after,
             Err(capture) => {
                 self.remove_files(&before);
                 return value.and(Err(capture));
             }
         };
+        let hash_kind = repo.gix().object_hash();
         // A failed action that changed nothing isn't worth an entry; one that
         // stopped halfway is, so Ctrl+Z can take back what it did.
-        if value.is_err() && self.same_state(&before, &after)? {
+        if value.is_err() && self.same_state(&before, &after, hash_kind)? {
             self.remove_files(&before);
             self.remove_files(&after);
             return value;
@@ -244,30 +294,34 @@ impl OpLog {
             time: now(),
             action: label,
             undone: false,
-            paths: destructive.map(|(_, p)| p.to_vec()).unwrap_or_default(),
+            paths: destructive.map(<[String]>::to_vec).unwrap_or_default(),
             before,
             after,
         });
-        let pruned_snapshot = self.prune(&mut entries);
-        self.save(&entries)?;
+        let (pruned, pruned_snapshot) = self.prune_collect(&mut entries);
+        if let Err(err) = self.save(&entries) {
+            if let Some(last) = entries.last() {
+                self.remove_files(&last.before);
+                self.remove_files(&last.after);
+            }
+            return Err(err);
+        }
         let mut dropped_snapshot = false;
-        for e in &undone {
+        for e in pruned.iter().chain(&undone) {
             self.remove_files(&e.before);
             self.remove_files(&e.after);
             dropped_snapshot |= e.before.worktree.is_some() || e.after.worktree.is_some();
         }
-        if (dropped_snapshot || pruned_snapshot)
-            && let Some(g) = git
-        {
-            Snapshots::sync_kept(repo, g, &kept_snapshot_trees(&entries))?;
+        if dropped_snapshot || pruned_snapshot {
+            Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
         }
         value
     }
 
     /// Whether nothing the op log tracks differs between `a` and `b`.
-    fn same_state(&self, a: &State, b: &State) -> Result<bool, Error> {
+    fn same_state(&self, a: &State, b: &State, hash_kind: gix::hash::Kind) -> Result<bool, Error> {
         let index = |s: &State| match &s.index {
-            Some(name) => index_entries(&self.dir.join(name)),
+            Some(name) => index_entries(&self.dir.join(name), hash_kind),
             None => Ok(Vec::new()),
         };
         Ok(a.head == b.head
@@ -364,12 +418,30 @@ impl OpLog {
             .map(|name| fs::read(self.dir.join(name)).map_err(read_err))
             .transpose()?;
         let message = format!("gitgud: {verb} {}", entry.action);
-        move_refs(repo, git, to, &moved, stash_moved, &message)?;
-        if stash_moved {
-            restore_stash_log(repo, to)?;
+        move_refs(repo, git, from, to, &moved, stash_moved, &message)?;
+        let restore_state = || -> Result<(), Error> {
+            if stash_moved {
+                restore_stash_log(repo, to)?;
+            }
+            self.restore_merge_files(to)?;
+            Ok(())
+        };
+        if let Err(err) = restore_state() {
+            let _ = move_refs_best_effort(repo, git, from, &moved, stash_moved, &message);
+            if stash_moved {
+                let _ = restore_stash_log(repo, from);
+            }
+            let _ = self.restore_merge_files(from);
+            return Err(err);
         }
-        self.restore_merge_files(to)?;
-        lock.commit(index.as_deref())?;
+        if let Err(err) = lock.commit(index.as_deref()) {
+            let _ = move_refs_best_effort(repo, git, from, &moved, stash_moved, &message);
+            if stash_moved {
+                let _ = restore_stash_log(repo, from);
+            }
+            let _ = self.restore_merge_files(from);
+            return Err(err);
+        }
 
         let action = entry.action.clone();
         let paths = entry.paths.clone();
@@ -406,8 +478,12 @@ impl OpLog {
             .map(|git| Snapshots::for_repo(repo).take(repo, git))
             .transpose()?;
         let merge = self.merge_files()?;
-        let rebasing = match merge.iter().find(|(n, _)| n == "rebase-merge/head-name") {
-            Some((_, name)) => {
+        let rebase_head = merge
+            .iter()
+            .find(|(n, _)| n == "rebase-merge/head-name" || n == "rebase-apply/head-name")
+            .and_then(|(_, content)| content.as_text());
+        let rebasing = match rebase_head {
+            Some(name) => {
                 let name = name.trim().to_owned();
                 let tip = branch_tip(repo, &name)?;
                 Some((name, tip))
@@ -426,32 +502,20 @@ impl OpLog {
         })
     }
 
-    fn merge_files(&self) -> Result<Vec<(String, String)>, Error> {
+    fn merge_files(&self) -> Result<Vec<(String, MergeContent)>, Error> {
         let mut found = Vec::new();
         for name in MERGE_FILES {
-            match fs::read_to_string(self.git_dir.join(name)) {
-                Ok(text) => found.push((name.to_owned(), text)),
+            match fs::read(self.git_dir.join(name)) {
+                Ok(bytes) => found.push((name.to_owned(), MergeContent::from_bytes(bytes))),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(read_err(e)),
             }
         }
-        let dir = match fs::read_dir(self.git_dir.join(REBASE_DIR)) {
-            Ok(dir) => dir,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(found),
-            Err(e) => return Err(read_err(e)),
-        };
         let mut files = Vec::new();
-        for entry in dir {
-            let entry = entry.map_err(read_err)?;
-            if entry.file_type().map_err(read_err)?.is_file() {
-                let text = fs::read_to_string(entry.path()).map_err(read_err)?;
-                files.push((
-                    format!("{REBASE_DIR}/{}", entry.file_name().to_string_lossy()),
-                    text,
-                ));
-            }
+        for dir_name in MERGE_DIRS {
+            walk_merge_dir(&self.git_dir.join(dir_name), dir_name, &mut files)?;
         }
-        files.sort();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
         found.extend(files);
         Ok(found)
     }
@@ -460,28 +524,56 @@ impl OpLog {
         for name in MERGE_FILES {
             let path = self.git_dir.join(name);
             match to.merge.iter().find(|(n, _)| n == name) {
-                Some((_, text)) => fs::write(&path, text).map_err(read_err)?,
+                Some((_, content)) => {
+                    let bytes = content.as_bytes()?;
+                    crate::atomic_file::write_atomic(&path, &bytes, true).map_err(read_err)?;
+                }
                 None => match fs::remove_file(&path) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
                     _ => {}
                 },
             }
         }
-        let dir = self.git_dir.join(REBASE_DIR);
-        match fs::remove_dir_all(&dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
-            _ => {}
-        }
-        let prefix = format!("{REBASE_DIR}/");
-        let rebase: Vec<_> = to
-            .merge
-            .iter()
-            .filter_map(|(n, t)| n.strip_prefix(&prefix).map(|f| (f, t)))
-            .collect();
-        if !rebase.is_empty() {
-            fs::create_dir_all(&dir).map_err(read_err)?;
-            for (file, text) in rebase {
-                fs::write(dir.join(file), text).map_err(read_err)?;
+        let pid = std::process::id();
+        for dir_name in MERGE_DIRS {
+            let dir = self.git_dir.join(dir_name);
+            let prefix = format!("{dir_name}/");
+            let entries: Vec<_> = to
+                .merge
+                .iter()
+                .filter_map(|(n, c)| n.strip_prefix(&prefix).map(|rel| (rel, c)))
+                .collect();
+            if entries.is_empty() {
+                match fs::remove_dir_all(&dir) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
+                    _ => {}
+                }
+                continue;
+            }
+            let tmp_dir = self.git_dir.join(format!("{dir_name}.gitgud-tmp-{pid}"));
+            match fs::remove_dir_all(&tmp_dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
+                _ => {}
+            }
+            let write_staged = || -> Result<(), Error> {
+                fs::create_dir_all(&tmp_dir).map_err(read_err)?;
+                for (rel, content) in entries {
+                    let bytes = content.as_bytes()?;
+                    let target = rel
+                        .split('/')
+                        .fold(tmp_dir.clone(), |acc, part| acc.join(part));
+                    crate::atomic_file::write_atomic(&target, &bytes, true).map_err(read_err)?;
+                }
+                match fs::remove_dir_all(&dir) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
+                    _ => {}
+                }
+                fs::rename(&tmp_dir, &dir).map_err(read_err)?;
+                Ok(())
+            };
+            if let Err(err) = write_staged() {
+                let _ = fs::remove_dir_all(&tmp_dir);
+                return Err(err);
             }
         }
         Ok(())
@@ -508,8 +600,9 @@ impl OpLog {
                 "can't {verb} \"{action}\": the repository changed outside gitgud since"
             ))
         };
+        let hash_kind = repo.gix().object_hash();
         let here = head_state(repo)?;
-        let same_index = index_entries(&self.git_dir.join("index"))?
+        let same_index = index_entries(&self.git_dir.join("index"), hash_kind)?
             == match &expected.index {
                 Some(name) => {
                     let copy = self.dir.join(name);
@@ -518,22 +611,28 @@ impl OpLog {
                             "the op log's copy of the index ({name}) is missing"
                         )));
                     }
-                    index_entries(&copy)?
+                    index_entries(&copy, hash_kind)?
                 }
                 None => Vec::new(),
             };
         let files = self.merge_files()?;
-        let marker = |files: &[(String, String)]| -> Vec<(String, String)> {
+        let marker = |files: &[(String, MergeContent)]| -> Vec<(String, MergeContent)> {
             files
                 .iter()
                 .filter(|(n, _)| {
-                    n == "MERGE_HEAD"
-                        || n == "CHERRY_PICK_HEAD"
-                        || n == "REVERT_HEAD"
-                        || n == "rebase-merge/msgnum"
-                        || n == "rebase-merge/orig-head"
+                    matches!(
+                        n.as_str(),
+                        "MERGE_HEAD"
+                            | "CHERRY_PICK_HEAD"
+                            | "REVERT_HEAD"
+                            | "rebase-merge/msgnum"
+                            | "rebase-merge/orig-head"
+                            | "rebase-apply/next"
+                            | "rebase-apply/orig-head"
+                            | "sequencer/head"
+                    )
                 })
-                .map(|(n, t)| (n.clone(), t.trim().to_owned()))
+                .map(|(n, c)| (n.clone(), c.trimmed_marker()))
                 .collect()
         };
         let same_merge = marker(&files) == marker(&expected.merge);
@@ -609,16 +708,18 @@ impl OpLog {
     ) -> Result<OpLogStats, Error> {
         let mut entries = self.load()?;
         let cutoff = now() - max_age_secs;
-        let mut changed = false;
+        let mut pruned = Vec::new();
         while entries.len() > keep_min && entries[0].time < cutoff {
-            let old = entries.remove(0);
-            self.remove_files(&old.before);
-            self.remove_files(&old.after);
-            changed = true;
+            pruned.push(entries.remove(0));
         }
+        let changed = !pruned.is_empty();
         if changed {
             fs::create_dir_all(&self.dir).map_err(read_err)?;
             self.save(&entries)?;
+            for old in &pruned {
+                self.remove_files(&old.before);
+                self.remove_files(&old.after);
+            }
         }
         let synced = Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
         if changed || synced {
@@ -673,12 +774,22 @@ impl OpLog {
             .map_or(0, |m| m.len())
     }
 
-    fn prune(&self, entries: &mut Vec<Entry>) -> bool {
+    fn prune_collect(&self, entries: &mut Vec<Entry>) -> (Vec<Entry>, bool) {
         let cutoff = now() - KEEP_SECONDS;
+        let mut pruned = Vec::new();
         let mut dropped_snapshot = false;
         while entries.len() > KEEP_ENTRIES && entries[0].time < cutoff {
             let old = entries.remove(0);
             dropped_snapshot |= old.before.worktree.is_some() || old.after.worktree.is_some();
+            pruned.push(old);
+        }
+        (pruned, dropped_snapshot)
+    }
+
+    #[cfg(test)]
+    fn prune(&self, entries: &mut Vec<Entry>) -> bool {
+        let (pruned, dropped_snapshot) = self.prune_collect(entries);
+        for old in &pruned {
             self.remove_files(&old.before);
             self.remove_files(&old.after);
         }
@@ -733,7 +844,8 @@ impl Repo {
         if repo.head().map_err(read_err)?.is_unborn() {
             return Ok(Vec::new());
         }
-        let n = limit.clamp(1, 200).to_string();
+        let limit = limit.clamp(1, 200);
+        let fetch_n = (limit.saturating_mul(4)).clamp(limit, 800).to_string();
         let out = git.run(
             self.root(),
             &[
@@ -741,7 +853,7 @@ impl Repo {
                 "--date=unix",
                 "--format=%H%x1f%h%x1f%gd%x1f%gs%x1f%ct",
                 "-n",
-                &n,
+                &fetch_n,
             ],
             None,
         )?;
@@ -752,17 +864,23 @@ impl Repo {
                 if cols.len() < 5 {
                     return None;
                 }
-                if cols[3].contains("gitgud") {
+                if cols[3].starts_with("gitgud:") {
                     return None;
                 }
+                let action_time = cols[2]
+                    .split_once("@{")
+                    .and_then(|(_, rest)| rest.strip_suffix('}'))
+                    .and_then(|ts| ts.trim().parse::<i64>().ok())
+                    .unwrap_or_else(|| cols[4].trim().parse().unwrap_or(0));
                 Some(ReflogEntry {
                     id: cols[0].to_owned(),
                     short_id: cols[1].to_owned(),
                     selector: cols[2].to_owned(),
                     action: cols[3].to_owned(),
-                    time: cols[4].trim().parse().unwrap_or(0),
+                    time: action_time,
                 })
             })
+            .take(limit)
             .collect())
     }
 }
@@ -788,36 +906,56 @@ fn worktree_blobs(
     git: &GitCli,
     paths: &[String],
 ) -> Result<Vec<Option<String>>, Error> {
-    let present: Vec<&str> = paths
-        .iter()
-        .filter(|p| repo.root().join(p).is_file())
-        .map(String::as_str)
-        .collect();
-    let mut ids = if present.is_empty() {
-        Vec::new()
-    } else {
-        let mut list = present.join("\n");
-        list.push('\n');
-        git.run(
+    let mut results: Vec<Option<String>> = vec![None; paths.len()];
+    let mut file_indices = Vec::new();
+    let mut file_paths = String::new();
+    let hash_kind = repo.gix().object_hash();
+
+    for (idx, path) in paths.iter().enumerate() {
+        let full = repo.root().join(path);
+        let Ok(meta) = fs::symlink_metadata(&full) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            let target = fs::read_link(&full).map_err(read_err)?;
+            let bytes = symlink_git_bytes(&target);
+            let oid = gix::objs::compute_hash(hash_kind, gix::object::Kind::Blob, &bytes)
+                .map_err(read_err)?;
+            results[idx] = Some(oid.to_string());
+        } else if meta.is_dir() {
+            if let Ok(sub) = gix::open(&full)
+                && let Ok(head_id) = sub.head_id()
+            {
+                results[idx] = Some(head_id.detach().to_string());
+            }
+        } else if meta.is_file() {
+            file_indices.push(idx);
+            let line = if path.starts_with('"') {
+                let mut quoted = quote(path);
+                if !quoted.starts_with('"') {
+                    quoted = format!("\"{quoted}\"");
+                }
+                quoted
+            } else {
+                quote(path)
+            };
+            file_paths.push_str(&line);
+            file_paths.push('\n');
+        }
+    }
+
+    if !file_indices.is_empty() {
+        let out = git.run(
             repo.root(),
             &["hash-object", "--stdin-paths"],
-            Some(list.as_bytes()),
-        )?
-        .lines()
-        .map(str::to_owned)
-        .collect()
+            Some(file_paths.as_bytes()),
+        )?;
+        let mut lines = out.lines();
+        for idx in file_indices {
+            results[idx] = lines.next().map(str::to_owned);
+        }
     }
-    .into_iter();
-    Ok(paths
-        .iter()
-        .map(|p| {
-            if present.contains(&p.as_str()) {
-                ids.next()
-            } else {
-                None
-            }
-        })
-        .collect())
+    Ok(results)
 }
 
 fn blob_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<String>, Error> {
@@ -874,13 +1012,33 @@ impl IndexLock {
         drop(file);
         written.map_err(read_err)?;
         match bytes {
-            Some(_) => fs::rename(&self.lock, &self.index).map_err(read_err),
+            Some(_) => rename_with_retry(&self.lock, &self.index).map_err(read_err),
             None => match fs::remove_file(&self.index) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(read_err(e)),
                 _ => Ok(()),
             },
         }
     }
+}
+
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        const BACKOFF_MS: [u64; 5] = [10, 20, 40, 80, 160];
+        for delay in BACKOFF_MS {
+            match fs::rename(from, to) {
+                Ok(()) => return Ok(()),
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::PermissionDenied
+                        || matches!(e.raw_os_error(), Some(5 | 32 | 33)) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    fs::rename(from, to)
 }
 
 impl Drop for IndexLock {
@@ -901,6 +1059,7 @@ impl Drop for IndexLock {
 fn move_refs(
     repo: &Repo,
     git: &GitCli,
+    from: &State,
     to: &State,
     moved: &[String],
     stash_moved: bool,
@@ -939,11 +1098,87 @@ fn move_refs(
         let now = branch_tip(repo, "refs/stash")?;
         tx.set("refs/stash", to.stash_ref.as_deref(), now.as_deref(), true);
     }
-    if !tx.text.is_empty() {
+    let stdin = tx.into_stdin();
+    let mut ran_tx = false;
+    if !stdin.is_empty() {
         git.run(
             repo.root(),
             &["update-ref", "-m", message, "--stdin"],
-            Some(tx.text.as_bytes()),
+            Some(stdin.as_bytes()),
+        )?;
+        ran_tx = true;
+    }
+    if let Some(name) = switch_to
+        && let Err(err) = git.run(
+            repo.root(),
+            &["symbolic-ref", "-m", message, "HEAD", name],
+            None,
+        )
+    {
+        if ran_tx {
+            let _ = move_refs_best_effort(repo, git, from, moved, stash_moved, message);
+        }
+        return Err(err);
+    }
+    if let Some(id) = detach_at
+        && let Err(err) = git.run(
+            repo.root(),
+            &["update-ref", "--no-deref", "-m", message, "HEAD", id],
+            None,
+        )
+    {
+        let _ = move_refs_best_effort(repo, git, from, moved, stash_moved, message);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn move_refs_best_effort(
+    repo: &Repo,
+    git: &GitCli,
+    to: &State,
+    moved: &[String],
+    stash_moved: bool,
+    message: &str,
+) -> Result<(), Error> {
+    let mut tx = RefTransaction::default();
+    let here = head_state(repo)?;
+    let mut switch_to = None;
+    let mut detach_at = None;
+    match &to.head {
+        HeadState::Branch { name, tip } => {
+            let now = match &here {
+                HeadState::Branch { name: n, tip } if n == name => tip.clone(),
+                _ => branch_tip(repo, name)?,
+            };
+            tx.set(name, tip.as_deref(), now.as_deref(), false);
+            if !matches!(&here, HeadState::Branch { name: n, .. } if n == name) {
+                switch_to = Some(name);
+            }
+        }
+        HeadState::Detached { id } => match &here {
+            HeadState::Detached { id: now } => tx.set("HEAD", Some(id), Some(now), true),
+            HeadState::Branch { .. } => detach_at = Some(id),
+        },
+    }
+    if let Some((name, Some(tip))) = &to.rebasing {
+        let now = branch_tip(repo, name)?;
+        tx.set(name, Some(tip), now.as_deref(), false);
+    }
+    for name in moved {
+        let now = branch_tip(repo, name)?;
+        tx.set(name, tip_in(to, name), now.as_deref(), false);
+    }
+    if stash_moved {
+        let now = branch_tip(repo, "refs/stash")?;
+        tx.set("refs/stash", to.stash_ref.as_deref(), now.as_deref(), true);
+    }
+    let stdin = tx.into_stdin();
+    if !stdin.is_empty() {
+        git.run(
+            repo.root(),
+            &["update-ref", "-m", message, "--stdin"],
+            Some(stdin.as_bytes()),
         )?;
     }
     if let Some(name) = switch_to {
@@ -966,7 +1201,8 @@ fn move_refs(
 /// `git update-ref --stdin` commands, each ref at most once (the first wins).
 #[derive(Default)]
 struct RefTransaction {
-    text: String,
+    deref_lines: String,
+    no_deref_lines: String,
     queued: HashSet<String>,
 }
 
@@ -976,16 +1212,26 @@ impl RefTransaction {
         if target == now || !self.queued.insert(name.to_owned()) {
             return;
         }
-        if no_deref {
-            self.text.push_str("option no-deref\n");
-        }
         let line = match (target, now) {
             (Some(t), Some(n)) => format!("update {name} {t} {n}\n"),
             (Some(t), None) => format!("create {name} {t}\n"),
             (None, Some(n)) => format!("delete {name} {n}\n"),
             (None, None) => return,
         };
-        self.text.push_str(&line);
+        if no_deref {
+            self.no_deref_lines.push_str(&line);
+        } else {
+            self.deref_lines.push_str(&line);
+        }
+    }
+
+    fn into_stdin(self) -> String {
+        let mut out = self.deref_lines;
+        if !self.no_deref_lines.is_empty() {
+            out.push_str("option no-deref\n");
+            out.push_str(&self.no_deref_lines);
+        }
+        out
     }
 }
 
@@ -994,10 +1240,7 @@ fn restore_stash_log(repo: &Repo, to: &State) -> Result<(), Error> {
     let log_path = repo.gix().common_dir().join("logs/refs/stash");
     match &to.stash_log {
         Some(log) => {
-            if let Some(parent) = log_path.parent() {
-                fs::create_dir_all(parent).map_err(read_err)?;
-            }
-            fs::write(&log_path, log).map_err(read_err)
+            crate::atomic_file::write_atomic(&log_path, log.as_bytes(), true).map_err(read_err)
         }
         None => match fs::remove_file(&log_path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(read_err(e)),
@@ -1014,10 +1257,7 @@ fn restore_files(repo: &Repo, git: &GitCli, tree: &str, paths: &[String]) -> Res
         if blob_in(repo, tree, path)?.is_some() {
             present.push(path.as_str());
         } else {
-            match fs::remove_file(repo.root().join(path)) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
-                _ => {}
-            }
+            remove_worktree_path(&repo.root().join(path)).map_err(read_err)?;
         }
     }
     if present.is_empty() {
@@ -1080,12 +1320,15 @@ fn branch_tips(repo: &Repo) -> Result<Vec<(String, String)>, Error> {
 }
 
 /// What an index stages, ignoring the stat data `git status` rewrites.
-fn index_entries(path: &Path) -> Result<Vec<(String, String, u32, u32)>, Error> {
+fn index_entries(
+    path: &Path,
+    hash_kind: gix::hash::Kind,
+) -> Result<Vec<(String, String, u32, u32)>, Error> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let file = gix::index::File::at(path, gix::hash::Kind::Sha1, false, Default::default())
-        .map_err(read_err)?;
+    let file =
+        gix::index::File::at(path, hash_kind, false, Default::default()).map_err(read_err)?;
     Ok(file
         .entries()
         .iter()
@@ -1098,6 +1341,39 @@ fn index_entries(path: &Path) -> Result<Vec<(String, String, u32, u32)>, Error> 
             )
         })
         .collect())
+}
+
+pub(crate) fn snapshot_trees_in_log(log_path: &Path) -> Result<Vec<String>, Error> {
+    let entries: Vec<Entry> = match fs::read(log_path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(read_err)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(read_err(e)),
+    };
+    Ok(kept_snapshot_trees(&entries))
+}
+
+fn walk_merge_dir(
+    dir: &Path,
+    rel_prefix: &str,
+    out: &mut Vec<(String, MergeContent)>,
+) -> Result<(), Error> {
+    let read = match fs::read_dir(dir) {
+        Ok(read) => read,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(read_err(e)),
+    };
+    for entry in read {
+        let entry = entry.map_err(read_err)?;
+        let ft = entry.file_type().map_err(read_err)?;
+        let rel = format!("{rel_prefix}/{}", entry.file_name().to_string_lossy());
+        if ft.is_file() {
+            let bytes = fs::read(entry.path()).map_err(read_err)?;
+            out.push((rel, MergeContent::from_bytes(bytes)));
+        } else if ft.is_dir() {
+            walk_merge_dir(&entry.path(), &rel, out)?;
+        }
+    }
+    Ok(())
 }
 
 fn kept_snapshot_trees(entries: &[Entry]) -> Vec<String> {

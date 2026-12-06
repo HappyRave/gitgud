@@ -96,6 +96,45 @@ impl Repo {
         self.inner.to_thread_local()
     }
 
+    pub(crate) fn carry_over_from(&self, old: &Repo) {
+        let drafts = old
+            .drafts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        *self
+            .drafts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = drafts;
+        let meta_blob_guids = old
+            .meta_blob_guids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        *self
+            .meta_blob_guids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = meta_blob_guids;
+        let tree_guids = old
+            .tree_guids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        *self
+            .tree_guids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = tree_guids;
+        let changed_paths = old
+            .changed_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        *self
+            .changed_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = changed_paths;
+    }
+
     /// A hash of every ref and where it points, HEAD, and the config file's size and
     /// time: what results built from the refs (stacks, reachability) depend on.
     pub(crate) fn refs_key(&self) -> u64 {
@@ -299,7 +338,12 @@ impl Repo {
                             previous_entry_mode,
                             entry_mode,
                             ..
-                        } if previous_entry_mode != entry_mode => Change::TypeChange,
+                        } if previous_entry_mode != entry_mode
+                            && !(is_regular_file(*previous_entry_mode)
+                                && is_regular_file(*entry_mode)) =>
+                        {
+                            Change::TypeChange
+                        }
                         ChangeRef::Modification { .. } => Change::Modified,
                         ChangeRef::Rewrite { .. } => {
                             return Err(Error::Read(
@@ -346,6 +390,10 @@ impl Repo {
             })
             .collect())
     }
+}
+
+fn is_regular_file(mode: gix::index::entry::Mode) -> bool {
+    mode == gix::index::entry::Mode::FILE || mode == gix::index::entry::Mode::FILE_EXECUTABLE
 }
 
 fn entry<'a>(by_path: &'a mut BTreeMap<String, Entry>, path: &BStr) -> &'a mut Entry {

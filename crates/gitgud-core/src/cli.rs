@@ -204,7 +204,7 @@ impl GitCli {
     /// As [`GitCli::run`].
     pub fn run_background(&self, cwd: &Path, args: &[&str]) -> Result<String, Error> {
         let mut cmd = self.command(cwd, args);
-        non_interactive(&mut cmd);
+        non_interactive(&mut cmd, cwd);
         let fail = |message: String| command_error(args, message);
         let output = cmd.output().map_err(|e| fail(e.to_string()))?;
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -239,13 +239,29 @@ impl GitCli {
 }
 
 /// No credential prompt or SSH question: a background run must fail, not wait.
-pub(crate) fn non_interactive(cmd: &mut Command) {
+pub(crate) fn non_interactive(cmd: &mut Command, cwd: &Path) {
     cmd.env("GCM_INTERACTIVE", "never")
         .env("GIT_ASKPASS", "")
         .env("SSH_ASKPASS", "");
-    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() && !has_configured_ssh_command(cwd) {
         cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
+}
+
+fn has_configured_ssh_command(cwd: &Path) -> bool {
+    if let Ok(repo) = gix::discover(cwd) {
+        return repo
+            .config_snapshot()
+            .string("core.sshCommand")
+            .is_some_and(|s| !s.iter().all(u8::is_ascii_whitespace));
+    }
+    gix::config::File::from_globals()
+        .ok()
+        .and_then(|cfg| {
+            cfg.string("core.sshCommand")
+                .map(|s| !s.iter().all(u8::is_ascii_whitespace))
+        })
+        .unwrap_or(false)
 }
 
 pub(crate) fn command_error(args: &[&str], message: String) -> Error {

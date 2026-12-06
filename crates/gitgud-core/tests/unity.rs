@@ -211,3 +211,106 @@ fn smart_merge_remerge_and_v1_property_verification_gate() {
     session.merge_commit(sid, "Merge theirs").unwrap();
     assert!(session.merge_state(sid).unwrap().is_none());
 }
+
+#[test]
+fn meta_pairing_respects_operation_side_and_preserves_drafts_on_config_reload() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.12f1\n",
+    )
+    .write("Assets/A.cs", "class A {}\n")
+    .write(
+        "Assets/A.cs.meta",
+        "fileFormatVersion: 2\nguid: 0000000000000000000000000000000a\n",
+    )
+    .commit_all("base");
+
+    // Modified tracked asset + untracked unrelated asset meta.
+    repo.write("Assets/A.cs", "class A { int x; }\n")
+        .git(&["add", "Assets/A.cs"]);
+    repo.write("Assets/A.cs", "class A { int y; }\n")
+        .write("Assets/B.cs", "class B {}\n")
+        .write(
+            "Assets/B.cs.meta",
+            "fileFormatVersion: 2\nguid: 0000000000000000000000000000000b\n",
+        );
+
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    // Empty paths is a no-op.
+    session.stage(sid, &[]).unwrap();
+    assert!(session.op_log(sid).unwrap().is_empty());
+
+    // Bare ".meta" never pairs an empty path.
+    let raw_status = session.get(sid).unwrap().repo.status().unwrap();
+    assert_eq!(
+        gitgud_core::unity::expand_meta_pairs_for(
+            &raw_status,
+            &[".meta".to_owned()],
+            gitgud_core::unity::MetaPairMode::Stage
+        ),
+        (vec![".meta".to_owned()], Vec::new())
+    );
+
+    // Discarding or unstaging tracked C.cs leaves untracked C.cs.meta untouched on disk.
+    repo.write("Assets/C.cs", "class C {}\n").commit_all("c");
+    repo.write("Assets/C.cs", "class C { int x; }\n")
+        .git(&["add", "Assets/C.cs"]);
+    repo.write("Assets/C.cs", "class C { int y; }\n").write(
+        "Assets/C.cs.meta",
+        "fileFormatVersion: 2\nguid: 0000000000000000000000000000000c\n",
+    );
+    session.refresh(sid).unwrap();
+    session.discard(sid, &["Assets/C.cs".to_owned()]).unwrap();
+    assert!(repo.path().join("Assets/C.cs.meta").exists());
+    session.unstage(sid, &["Assets/C.cs".to_owned()]).unwrap();
+    assert!(repo.path().join("Assets/C.cs.meta").exists());
+
+    // Stage + unstage of B.cs + B.cs.meta.
+    session.stage(sid, &["Assets/B.cs".to_owned()]).unwrap();
+    session
+        .unstage(sid, &["Assets/B.cs.meta".to_owned()])
+        .unwrap();
+    session.unstage(sid, &["Assets/A.cs".to_owned()]).unwrap();
+    assert!(repo.path().join("Assets/B.cs.meta").exists());
+
+    // Draft survives .git/config reload and failed resolve_property_merge.
+    let asset = "Assets/Cube.mat";
+    repo.write(
+        asset,
+        "%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n  m_Name: Cube\n",
+    )
+    .commit_all("mat");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write(
+        asset,
+        "%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n  m_Name: Other\n",
+    )
+    .commit_all("other");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write(
+        asset,
+        "%YAML 1.1\n--- !u!21 &2100000\nMaterial:\n  m_Name: Ours\n",
+    )
+    .commit_all("ours");
+    session.merge(sid, "theirs_missing").unwrap_err();
+    session.merge(sid, "other").unwrap();
+    let check = session.property_merge_draft(sid, asset, &[]).unwrap();
+    assert!(check.unresolved > 0);
+
+    // Trigger config reload; draft must still resolve into Version::Draft / failed resolve keeps it.
+    repo.git(&[
+        "config",
+        "--local",
+        "user.name",
+        "Reloaded Config Identity Name",
+    ]);
+    session.refresh(sid).unwrap();
+    let err = session.resolve_property_merge(sid, asset, &[]).unwrap_err();
+    assert!(matches!(err, Error::Refused(_)));
+    let preview = session
+        .file_bytes(sid, asset, &gitgud_core::image::Version::Draft)
+        .unwrap();
+    assert!(!preview.is_empty());
+}

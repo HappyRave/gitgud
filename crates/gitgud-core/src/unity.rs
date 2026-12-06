@@ -243,10 +243,36 @@ pub fn range_touches_assets(git: &GitCli, root: &Path, range: &str) -> Result<bo
         .any(|p| p == "Assets" || p.starts_with("Assets/") || p.contains("/Assets/")))
 }
 
-/// Expands changed file paths with any changed `.meta` <-> asset twin present in `status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetaPairMode {
+    Any,
+    Stage,
+    Unstage,
+    Discard,
+}
+
+pub(crate) fn meta_twin(path: &str) -> Option<String> {
+    if let Some(asset) = path.strip_suffix(".meta") {
+        (!asset.is_empty() && !asset.ends_with('/')).then(|| asset.to_owned())
+    } else if !path.is_empty() {
+        Some(format!("{path}.meta"))
+    } else {
+        None
+    }
+}
+
+/// Expands changed file paths with any matching `.meta` <-> asset twin eligible for `mode`.
 #[must_use]
-pub fn expand_meta_pairs(status: &Status, paths: &[String]) -> (Vec<String>, Vec<String>) {
-    let present: BTreeSet<&str> = status.entries.iter().map(|e| e.path.as_str()).collect();
+pub fn expand_meta_pairs_for(
+    status: &Status,
+    paths: &[String],
+    mode: MetaPairMode,
+) -> (Vec<String>, Vec<String>) {
+    let entries: HashMap<&str, &crate::repo::Entry> = status
+        .entries
+        .iter()
+        .map(|e| (e.path.as_str(), e))
+        .collect();
     let mut out: Vec<String> = Vec::with_capacity(paths.len() * 2);
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut paired_notes = Vec::new();
@@ -255,17 +281,37 @@ pub fn expand_meta_pairs(status: &Status, paths: &[String]) -> (Vec<String>, Vec
         if seen.insert(p.clone()) {
             out.push(p.clone());
         }
-        let twin = if let Some(asset) = p.strip_suffix(".meta") {
-            asset.to_owned()
-        } else {
-            format!("{p}.meta")
+        let Some(twin) = meta_twin(p) else {
+            continue;
         };
-        if present.contains(twin.as_str()) && seen.insert(twin.clone()) {
+        let Some(&twin_entry) = entries.get(twin.as_str()) else {
+            continue;
+        };
+        let primary_entry = entries.get(p.as_str()).copied();
+        let eligible = match mode {
+            MetaPairMode::Any => true,
+            MetaPairMode::Stage => {
+                twin_entry.kind == EntryKind::Untracked || twin_entry.worktree.is_some()
+            }
+            MetaPairMode::Unstage => twin_entry.index.is_some(),
+            MetaPairMode::Discard => {
+                twin_entry.worktree.is_some()
+                    || (primary_entry.is_some_and(|e| e.kind == EntryKind::Untracked)
+                        && twin_entry.kind == EntryKind::Untracked)
+            }
+        };
+        if eligible && seen.insert(twin.clone()) {
             paired_notes.push(twin.clone());
             out.push(twin);
         }
     }
     (out, paired_notes)
+}
+
+/// Expands changed file paths with any changed `.meta` <-> asset twin present in `status`.
+#[must_use]
+pub fn expand_meta_pairs(status: &Status, paths: &[String]) -> (Vec<String>, Vec<String>) {
+    expand_meta_pairs_for(status, paths, MetaPairMode::Any)
 }
 
 /// Checks changed paths under `Assets/` for missing `.meta`, orphan `.meta`, GUID collisions, or case mismatches.

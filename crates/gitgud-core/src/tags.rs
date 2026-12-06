@@ -97,14 +97,19 @@ impl Repo {
         message: Option<&str>,
     ) -> Result<(), Error> {
         let name = crate::branches::new_ref_name(name, "tag")?;
+        let target = target
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(|rev| crate::branches::reject_option_like(rev, "target"))
+            .transpose()?;
         let msg = message.map(str::trim).filter(|m| !m.is_empty());
         let mut args = vec!["tag"];
         if let Some(m) = msg {
-            args.extend(["-a", name, "-m", m]);
-        } else {
-            args.push(name);
+            args.extend(["-a", "-m", m]);
         }
-        if let Some(rev) = target.map(str::trim).filter(|r| !r.is_empty()) {
+        args.push("--end-of-options");
+        args.push(name);
+        if let Some(rev) = target {
             args.push(rev);
         }
         git.run(self.root(), &args, None).map(drop)
@@ -115,7 +120,8 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] on failure.
     pub fn delete_tag(&self, git: &GitCli, name: &str) -> Result<(), Error> {
-        git.run(self.root(), &["tag", "-d", name.trim()], None)
+        let name = crate::branches::new_ref_name(name, "tag")?;
+        git.run(self.root(), &["tag", "-d", "--end-of-options", name], None)
             .map(drop)
     }
 
@@ -145,10 +151,12 @@ impl Repo {
         on_progress: &mut dyn FnMut(crate::task::Progress),
         cancel: &crate::task::Cancel,
     ) -> Result<(), Error> {
-        let refspec = format!("refs/tags/{}", name.trim());
+        let remote = crate::branches::reject_option_like(remote, "remote")?;
+        let name = crate::branches::new_ref_name(name, "tag")?;
+        let refspec = format!("refs/tags/{name}");
         git.run_with_progress(
             self.root(),
-            &["push", "--progress", remote, &refspec],
+            &["push", "--progress", "--end-of-options", remote, &refspec],
             on_progress,
             cancel,
         )
@@ -181,10 +189,12 @@ impl Repo {
         on_progress: &mut dyn FnMut(crate::task::Progress),
         cancel: &crate::task::Cancel,
     ) -> Result<(), Error> {
-        let refspec = format!(":refs/tags/{}", name.trim());
+        let remote = crate::branches::reject_option_like(remote, "remote")?;
+        let name = crate::branches::new_ref_name(name, "tag")?;
+        let refspec = format!(":refs/tags/{name}");
         git.run_with_progress(
             self.root(),
-            &["push", "--progress", remote, &refspec],
+            &["push", "--progress", "--end-of-options", remote, &refspec],
             on_progress,
             cancel,
         )

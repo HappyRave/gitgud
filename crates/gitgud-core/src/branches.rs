@@ -54,6 +54,20 @@ pub enum CheckoutOption {
     Detach { commit: String },
 }
 
+/// A non-empty value that must not look like a CLI option (`-...`).
+pub(crate) fn reject_option_like<'a>(val: &'a str, what: &str) -> Result<&'a str, Error> {
+    let val = val.trim();
+    if val.is_empty() {
+        return Err(Error::Refused(format!("{what} can't be empty")));
+    }
+    if val.starts_with('-') {
+        return Err(Error::Refused(format!(
+            "a {what} name can't start with '-'"
+        )));
+    }
+    Ok(val)
+}
+
 /// A name typed for a new branch or tag, trimmed. One starting with `-` would
 /// reach git as an option (`-D main` deletes main), so it is refused.
 pub(crate) fn new_ref_name<'a>(name: &'a str, what: &str) -> Result<&'a str, Error> {
@@ -67,6 +81,12 @@ pub(crate) fn new_ref_name<'a>(name: &'a str, what: &str) -> Result<&'a str, Err
         )));
     }
     Ok(name)
+}
+
+pub(crate) fn strip_remote_prefix<'a>(branch: &'a str, remote: &str) -> Option<&'a str> {
+    branch
+        .strip_prefix(remote)
+        .and_then(|rest| rest.strip_prefix('/'))
 }
 
 impl Repo {
@@ -131,7 +151,8 @@ impl Repo {
             let short = r.name().shorten().to_string();
             if let Some(remote) = remotes
                 .iter_mut()
-                .find(|m| short.starts_with(&format!("{}/", m.name)))
+                .filter(|m| strip_remote_prefix(&short, &m.name).is_some())
+                .max_by_key(|m| m.name.len())
             {
                 remote.branches.push(short);
             }
@@ -139,7 +160,7 @@ impl Repo {
         for remote in &mut remotes {
             remote.branches.sort();
         }
-        let fetched = std::fs::metadata(repo.common_dir().join("FETCH_HEAD"))
+        let fetched = std::fs::metadata(repo.git_dir().join("FETCH_HEAD"))
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -198,7 +219,18 @@ impl Repo {
             .map_err(read_err)?;
         let mut paths: Vec<String> = changes
             .iter()
-            .filter(|c| !c.entry_mode().is_tree())
+            .filter(|c| match c {
+                gix::object::tree::diff::ChangeDetached::Addition { entry_mode, .. }
+                | gix::object::tree::diff::ChangeDetached::Deletion { entry_mode, .. }
+                | gix::object::tree::diff::ChangeDetached::Rewrite { entry_mode, .. } => {
+                    !entry_mode.is_tree()
+                }
+                gix::object::tree::diff::ChangeDetached::Modification {
+                    previous_entry_mode,
+                    entry_mode,
+                    ..
+                } => !entry_mode.is_tree() || !previous_entry_mode.is_tree(),
+            })
             .map(|c| c.location().to_string())
             .collect();
         paths.sort();
@@ -212,8 +244,13 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] with git's message.
     pub fn checkout(&self, git: &GitCli, name: &str) -> Result<(), Error> {
-        git.run(self.root(), &["switch", "--no-guess", name], None)
-            .map(drop)
+        let name = reject_option_like(name, "branch")?;
+        git.run(
+            self.root(),
+            &["switch", "--no-guess", "--end-of-options", name],
+            None,
+        )
+        .map(drop)
     }
 
     /// Creates branch `name` at `at` (or HEAD when `None`), optionally checking it out.
@@ -228,15 +265,20 @@ impl Repo {
         checkout: bool,
     ) -> Result<(), Error> {
         let name = new_ref_name(name, "branch")?;
+        let target = at
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| reject_option_like(t, "target"))
+            .transpose()?;
         if checkout {
             let mut args = vec!["switch", "-c", name];
-            if let Some(target) = at {
-                args.push(target);
+            if let Some(target) = target {
+                args.extend(["--end-of-options", target]);
             }
             git.run(self.root(), &args, None).map(drop)
         } else {
-            let mut args = vec!["branch", name];
-            if let Some(target) = at {
+            let mut args = vec!["branch", "--end-of-options", name];
+            if let Some(target) = target {
                 args.push(target);
             }
             git.run(self.root(), &args, None).map(drop)
@@ -248,9 +290,14 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] for an empty name, or [`Error::Command`] with git's message.
     pub fn rename_branch(&self, git: &GitCli, old: &str, new: &str) -> Result<(), Error> {
+        let old = reject_option_like(old, "branch")?;
         let new = new_ref_name(new, "branch")?;
-        git.run(self.root(), &["branch", "-m", old, new], None)
-            .map(drop)
+        git.run(
+            self.root(),
+            &["branch", "-m", "--end-of-options", old, new],
+            None,
+        )
+        .map(drop)
     }
 
     /// Deletes local branch `name`, refusing to delete the current branch.
@@ -259,6 +306,7 @@ impl Repo {
     /// [`Error::Refused`] when `name` is checked out, or [`Error::Command`] when
     /// `force` is false and the branch has unmerged commits.
     pub fn delete_branch(&self, git: &GitCli, name: &str, force: bool) -> Result<(), Error> {
+        let name = reject_option_like(name, "branch")?;
         let repo = self.gix();
         if let Ok(Some(head)) = repo.head_name()
             && head.shorten() == name
@@ -268,8 +316,12 @@ impl Repo {
             )));
         }
         let flag = if force { "-D" } else { "-d" };
-        git.run(self.root(), &["branch", flag, name], None)
-            .map(drop)
+        git.run(
+            self.root(),
+            &["branch", flag, "--end-of-options", name],
+            None,
+        )
+        .map(drop)
     }
 
     /// Sets or clears the upstream tracking branch of `branch`.
@@ -282,14 +334,24 @@ impl Repo {
         branch: &str,
         upstream: Option<&str>,
     ) -> Result<(), Error> {
+        let branch = reject_option_like(branch, "branch")?;
         match upstream {
             Some(u) => {
+                let u = reject_option_like(u, "upstream")?;
                 let flag = format!("--set-upstream-to={u}");
-                git.run(self.root(), &["branch", &flag, branch], None)
-                    .map(drop)
+                git.run(
+                    self.root(),
+                    &["branch", &flag, "--end-of-options", branch],
+                    None,
+                )
+                .map(drop)
             }
             None => git
-                .run(self.root(), &["branch", "--unset-upstream", branch], None)
+                .run(
+                    self.root(),
+                    &["branch", "--unset-upstream", "--end-of-options", branch],
+                    None,
+                )
                 .map(drop),
         }
     }
@@ -304,13 +366,18 @@ impl Repo {
         remote_branch: &str,
         local_name: &str,
     ) -> Result<(), Error> {
-        let local_name = local_name.trim();
-        if local_name.is_empty() {
-            return Err(Error::Refused("branch name can't be empty".into()));
-        }
+        let local_name = new_ref_name(local_name, "branch")?;
+        let remote_branch = reject_option_like(remote_branch, "remote branch")?;
         git.run(
             self.root(),
-            &["switch", "-c", local_name, "--track", remote_branch],
+            &[
+                "switch",
+                "-c",
+                local_name,
+                "--track",
+                "--end-of-options",
+                remote_branch,
+            ],
             None,
         )
         .map(drop)
@@ -365,7 +432,9 @@ impl Repo {
             let remote = r.name().shorten().to_string();
             let Some(local) = remote_names
                 .iter()
-                .find_map(|n| remote.strip_prefix(&format!("{n}/")))
+                .filter_map(|n| strip_remote_prefix(&remote, n).map(|local| (n.len(), local)))
+                .max_by_key(|(len, _)| *len)
+                .map(|(_, local)| local)
             else {
                 continue;
             };
@@ -411,12 +480,17 @@ impl Repo {
             CheckoutOption::Switch { branch } => self.checkout(git, branch),
             CheckoutOption::Track { remote, local, .. } => self.checkout_remote(git, remote, local),
             CheckoutOption::FastForward { branch, remote } => {
+                let remote = reject_option_like(remote, "remote branch")?;
                 let current = self.gix().head_name().map_err(read_err)?;
                 if current.is_none_or(|c| c.shorten() != branch.as_str()) {
                     self.checkout(git, branch)?;
                 }
-                git.run(self.root(), &["merge", "--ff-only", remote], None)
-                    .map(drop)
+                git.run(
+                    self.root(),
+                    &["merge", "--ff-only", "--end-of-options", remote],
+                    None,
+                )
+                .map(drop)
             }
             CheckoutOption::Detach { commit } => {
                 if ObjectId::from_hex(commit.as_bytes()).is_err() {

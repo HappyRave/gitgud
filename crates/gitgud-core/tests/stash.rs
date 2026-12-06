@@ -99,3 +99,21 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
     session.undo(id).unwrap();
     assert_eq!(session.get(id).unwrap().repo.stashes().unwrap().len(), 1);
 }
+
+#[test]
+fn stash_apply_does_not_swallow_failure_when_conflict_was_pre_existing() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "base\n").commit_all("init");
+    repo.write("a.txt", "stashed\n");
+    repo.git(&["stash", "push", "-q"]);
+
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("a.txt", "theirs\n").commit_all("theirs");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("a.txt", "ours\n").commit_all("ours");
+    assert!(!repo.git_ok(&["merge", "-q", "other"]));
+
+    let r = gitgud_core::repo::open(repo.path()).unwrap();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    assert!(r.stash_apply(&git, 0).is_err());
+}

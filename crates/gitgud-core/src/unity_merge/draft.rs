@@ -10,14 +10,17 @@ impl Repo {
     pub(crate) fn draft(&self, path: &str) -> Option<Arc<Vec<u8>>> {
         self.drafts
             .lock()
-            .expect("drafts lock poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(path)
             .cloned()
     }
 
     /// Replaces `path`'s draft (or drops it), and what the 3D previews read from the old one.
     pub(crate) fn set_draft(&self, path: &str, bytes: Option<Vec<u8>>) {
-        let mut drafts = self.drafts.lock().expect("drafts lock poisoned");
+        let mut drafts = self
+            .drafts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match bytes {
             Some(b) => drafts.insert(path.to_owned(), Arc::new(b)),
             None => drafts.remove(path),
@@ -25,12 +28,12 @@ impl Repo {
         drop(drafts);
         self.model_infos
             .lock()
-            .expect("model info lock poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .forget(&Origin::Live("draft"));
         let suffix = format!("@{:?}", Version::Draft);
         self.inline_sources
             .lock()
-            .expect("inline source lock poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|(k, _)| !k.ends_with(&suffix));
     }
 }

@@ -179,3 +179,42 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
     ]));
     let _ = Error::Cancelled;
 }
+
+#[test]
+fn honors_branch_rebase_pull_ff_true_and_matching_remote_override_push_info() {
+    let (local, _origin, other) = with_remote();
+    other.write("b.txt", "remote\n").commit_all("remote");
+    other.git(&["push", "-q", "origin", "main"]);
+    local.write("local.txt", "local\n").commit_all("local");
+
+    local.git(&["config", "--local", "branch.main.rebase", "true"]);
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    let res = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    assert_eq!(res.outcome, PullOutcome::Rebased);
+
+    // With branch.main.rebase unset and pull.ff=true, diverged branch merges instead of refusing ff-only.
+    local.git(&["config", "--local", "--unset-all", "branch.main.rebase"]);
+    local.git(&["config", "--local", "pull.ff", "true"]);
+    other.write("c.txt", "c\n").commit_all("remote 2");
+    other.git(&["push", "-q", "origin", "main"]);
+    local.write("l2.txt", "l2\n").commit_all("local 2");
+    let res2 = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    assert_eq!(res2.outcome, PullOutcome::Merged);
+
+    // Matching remote override still honors branch.<name>.merge.
+    local.git(&[
+        "config",
+        "--local",
+        "branch.main.merge",
+        "refs/heads/custom",
+    ]);
+    session.refresh(id).unwrap();
+    let info = session
+        .get(id)
+        .unwrap()
+        .repo
+        .push_info(Some("origin"))
+        .unwrap();
+    assert_eq!(info.remote_branch, "custom");
+}

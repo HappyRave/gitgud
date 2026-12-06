@@ -138,10 +138,11 @@ impl HostRepos {
 fn credential(git: &GitCli, op: &str, input: &str, interactive: bool) -> Result<String, Error> {
     let args = ["credential", op];
     let fail = |message: String| command_error(&args, message);
-    let mut cmd = git.command(&std::env::temp_dir(), &args);
+    let temp = std::env::temp_dir();
+    let mut cmd = git.command(&temp, &args);
     cmd.stdin(Stdio::piped());
     if !interactive {
-        non_interactive(&mut cmd);
+        non_interactive(&mut cmd, &temp);
     }
     let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
     if let Some(mut pipe) = child.stdin.take() {

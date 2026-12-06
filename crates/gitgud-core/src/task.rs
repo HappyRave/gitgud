@@ -275,7 +275,7 @@ impl GitCli {
         cancel: &Cancel,
     ) -> Result<String, Error> {
         let mut cmd = self.command(cwd, args);
-        crate::cli::non_interactive(&mut cmd);
+        crate::cli::non_interactive(&mut cmd, cwd);
         run_progress(cmd, args, &mut |_| {}, cancel)
     }
 
@@ -495,20 +495,23 @@ impl Repo {
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
+        let remote = remote
+            .map(|r| crate::branches::reject_option_like(r, "remote"))
+            .transpose()?;
         let started = SystemTime::now();
         let mut args = vec!["fetch"];
-        if let Some(r) = remote {
-            args.push(r);
-        } else {
-            args.push("--all");
-        }
         if prune {
             args.push("--prune");
         }
         args.push("--progress");
+        if let Some(r) = remote {
+            args.extend(["--end-of-options", r]);
+        } else {
+            args.push("--all");
+        }
         let result = git.run_with_progress(self.root(), &args, on_progress, cancel);
         if matches!(result, Err(Error::Cancelled)) {
-            self.remove_partial_packs(started)?;
+            self.remove_partial_packs(started);
         }
         result.map(drop)
     }
@@ -530,6 +533,8 @@ impl Repo {
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
+        let remote = crate::branches::reject_option_like(remote, "remote")?;
+        let rev = crate::branches::reject_option_like(rev, "revision")?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
@@ -555,7 +560,7 @@ impl Repo {
         cmd.env("GIT_LFS_FORCE_PROGRESS", "1");
         cmd.env("GIT_LFS_PROGRESS", &file.path);
         if quiet {
-            crate::cli::non_interactive(&mut cmd);
+            crate::cli::non_interactive(&mut cmd, self.root());
         }
         let mut tail = crate::clone::LfsTail::open(&file.path);
         let report = RefCell::new(on_progress);
@@ -599,10 +604,12 @@ impl Repo {
         struct Transfer {
             size: u64,
         }
+        let remote = crate::branches::reject_option_like(remote, "remote")?;
+        let rev = crate::branches::reject_option_like(rev, "revision")?;
         let args = ["lfs", "fetch", "--dry-run", "--json", remote, rev];
         let mut cmd = git.command(self.root(), &args);
         if quiet {
-            crate::cli::non_interactive(&mut cmd);
+            crate::cli::non_interactive(&mut cmd, self.root());
         }
         let out = match run_meter(cmd, Meter::Stderr, &args, &mut |_| {}, &mut || {}, cancel) {
             Ok(out) => out,
@@ -619,9 +626,14 @@ impl Repo {
         Ok(Some((plan.transfers.len() as u64, bytes)))
     }
 
-    /// Whether the root `.gitattributes` at `rev` sends any path through LFS.
+    /// Whether `info/attributes` or any `.gitattributes` in `rev`'s tree sends any path through LFS.
     fn uses_lfs_at(&self, rev: &str) -> Result<bool, Error> {
         let repo = self.gix();
+        if let Ok(info_attrs) = std::fs::read(repo.common_dir().join("info/attributes"))
+            && has_lfs_filter(&info_attrs)
+        {
+            return Ok(true);
+        }
         let commit = repo
             .rev_parse_single(rev)
             .map_err(read_err)?
@@ -629,32 +641,62 @@ impl Repo {
             .map_err(read_err)?
             .peel_to_commit()
             .map_err(read_err)?;
-        let attributes =
-            crate::diff::blob_at(&repo, &commit, ".gitattributes")?.unwrap_or_default();
-        Ok(String::from_utf8_lossy(&attributes).lines().any(|line| {
-            let line = line.trim();
-            !line.starts_with('#') && line.split_whitespace().skip(1).any(|t| t == "filter=lfs")
-        }))
+        let root_tree = commit.tree().map_err(read_err)?;
+        let mut stack = vec![root_tree.id];
+        while let Some(tree_id) = stack.pop() {
+            let tree = repo.find_tree(tree_id).map_err(read_err)?;
+            for entry in tree.iter() {
+                let entry = entry.map_err(read_err)?;
+                let mode = entry.mode();
+                if mode.is_tree() {
+                    stack.push(entry.object_id());
+                } else if mode.is_blob() && entry.filename() == ".gitattributes" {
+                    let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
+                    if has_lfs_filter(&blob.data) {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Deletes `tmp_pack_*` files a killed fetch left, if they are from this run.
-    fn remove_partial_packs(&self, since: SystemTime) -> Result<(), Error> {
+    pub(crate) fn remove_partial_packs(&self, since: SystemTime) {
         let packs = self.gix().objects.store_ref().path().join("pack");
         let Ok(dir) = std::fs::read_dir(&packs) else {
-            return Ok(());
+            return;
         };
-        for entry in dir {
-            let entry = entry.map_err(read_err)?;
+        for entry in dir.flatten() {
             let name = entry.file_name();
             let fresh = entry
                 .metadata()
                 .and_then(|m| m.modified())
                 .is_ok_and(|t| t >= since);
             if name.to_string_lossy().starts_with("tmp_pack_") && fresh {
-                std::fs::remove_file(entry.path()).map_err(read_err)?;
+                remove_partial_pack_file(&entry.path());
             }
         }
-        Ok(())
+    }
+}
+
+fn has_lfs_filter(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes).lines().any(|line| {
+        let line = line.trim();
+        !line.starts_with('#') && line.split_whitespace().skip(1).any(|t| t == "filter=lfs")
+    })
+}
+
+fn remove_partial_pack_file(path: &Path) {
+    for attempt in 0..5 {
+        match std::fs::remove_file(path) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) if attempt < 4 => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(_) => return,
+        }
     }
 }
 

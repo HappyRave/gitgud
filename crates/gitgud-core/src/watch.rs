@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::repo::{Error, Repo, read_err};
@@ -36,6 +37,7 @@ impl Drop for Paused {
 enum Msg {
     Changed,
     NewTopLevel(PathBuf),
+    GitignoreChanged,
 }
 
 impl RepoWatcher {
@@ -43,31 +45,36 @@ impl RepoWatcher {
     /// [`Error::Read`] when the OS watch or the ignore rules can't be set up.
     pub fn start(repo: Arc<Repo>, on_change: impl Fn() + Send + 'static) -> Result<Self, Error> {
         let root = repo.root().to_owned();
-        let git_dir = repo.gix().git_dir().to_owned();
-        let ignored = ignored_top_level(&repo)?;
+        let gix = repo.gix();
+        let git_dir = gix.git_dir().to_owned();
+        let common = gix.common_dir().to_owned();
+        let common_dir = (common != git_dir).then_some(common);
+        let ignored = Arc::new(Mutex::new(ignored_top_level(&repo)?));
         let paused = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = mpsc::channel();
 
         let filter = Filter {
             root: root.clone(),
             git_dir: git_dir.clone(),
-            ignored,
+            common_dir: common_dir.clone(),
+            ignored: ignored.clone(),
         };
         let handler_paused = paused.clone();
         let handler = move |event: notify::Result<Event>| {
-            if handler_paused.load(Ordering::SeqCst) > 0 {
-                return;
-            }
+            let is_paused = handler_paused.load(Ordering::SeqCst) > 0;
             if let Ok(event) = event {
-                filter.route(&event, &tx);
+                filter.route(&event, &tx, is_paused);
             }
         };
         let watcher = Arc::new(Mutex::new(
             notify::recommended_watcher(handler).map_err(read_err)?,
         ));
 
+        let mut watched_top = HashSet::new();
         {
-            let mut w = watcher.lock().expect("watcher lock");
+            let mut w = watcher
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             w.watch(&root, RecursiveMode::NonRecursive)
                 .map_err(read_err)?;
             w.watch(&git_dir, RecursiveMode::NonRecursive)
@@ -76,9 +83,19 @@ impl RepoWatcher {
             if refs.is_dir() {
                 w.watch(&refs, RecursiveMode::Recursive).map_err(read_err)?;
             }
+            if let Some(common) = &common_dir {
+                w.watch(common, RecursiveMode::NonRecursive)
+                    .map_err(read_err)?;
+                let common_refs = common.join("refs");
+                if common_refs.is_dir() {
+                    w.watch(&common_refs, RecursiveMode::Recursive)
+                        .map_err(read_err)?;
+                }
+            }
             for dir in top_level_dirs(&root)? {
                 if !is_ignored_dir(&repo, &dir)? {
                     w.watch(&dir, RecursiveMode::Recursive).map_err(read_err)?;
+                    watched_top.insert(dir);
                 }
             }
         }
@@ -86,7 +103,7 @@ impl RepoWatcher {
         let weak = Arc::downgrade(&watcher);
         std::thread::Builder::new()
             .name("gitgud-watch".into())
-            .spawn(move || debounce(&rx, &weak, &repo, &on_change))
+            .spawn(move || debounce(&rx, &weak, &root, &ignored, &mut watched_top, &on_change))
             .map_err(read_err)?;
 
         Ok(Self {
@@ -104,17 +121,31 @@ impl RepoWatcher {
 struct Filter {
     root: PathBuf,
     git_dir: PathBuf,
-    ignored: HashSet<OsString>,
+    common_dir: Option<PathBuf>,
+    ignored: Arc<Mutex<HashSet<OsString>>>,
 }
 
 impl Filter {
-    fn route(&self, event: &Event, tx: &Sender<Msg>) {
+    fn route(&self, event: &Event, tx: &Sender<Msg>, paused: bool) {
         if matches!(event.kind, EventKind::Access(_)) {
             return;
         }
+        let ignored = self
+            .ignored
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         for path in &event.paths {
             if let Ok(rel) = path.strip_prefix(&self.git_dir) {
-                if is_ref_change(rel) {
+                if !paused && is_ref_change(rel) {
+                    let _ = tx.send(Msg::Changed);
+                }
+                continue;
+            }
+            if let Some(common) = &self.common_dir
+                && let Ok(rel) = path.strip_prefix(common)
+            {
+                if !paused && is_ref_change(rel) {
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -126,14 +157,25 @@ impl Filter {
             let Some(top) = parts.next() else {
                 continue;
             };
-            if top.as_os_str() == ".git" || self.ignored.contains(top.as_os_str()) {
+            if top.as_os_str() == ".git" {
                 continue;
             }
             let top_level = parts.next().is_none();
-            if top_level && matches!(event.kind, EventKind::Create(_)) && path.is_dir() {
+            if top_level && top.as_os_str() == ".gitignore" {
+                let _ = tx.send(Msg::GitignoreChanged);
+            }
+            if top_level
+                && matches!(
+                    event.kind,
+                    EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))
+                )
+                && path.is_dir()
+            {
                 let _ = tx.send(Msg::NewTopLevel(path.clone()));
             }
-            let _ = tx.send(Msg::Changed);
+            if !paused && !ignored.contains(top.as_os_str()) {
+                let _ = tx.send(Msg::Changed);
+            }
         }
     }
 }
@@ -147,40 +189,98 @@ fn is_ref_change(rel: &Path) -> bool {
     let first = rel.components().next().and_then(|c| c.as_os_str().to_str());
     matches!(
         first,
-        Some("HEAD" | "index" | "packed-refs" | "MERGE_HEAD" | "refs")
+        Some(
+            "HEAD"
+                | "index"
+                | "packed-refs"
+                | "MERGE_HEAD"
+                | "CHERRY_PICK_HEAD"
+                | "REVERT_HEAD"
+                | "rebase-merge"
+                | "rebase-apply"
+                | "sequencer"
+                | "FETCH_HEAD"
+                | "config"
+                | "refs"
+        )
     )
 }
 
 fn debounce(
     rx: &mpsc::Receiver<Msg>,
     watcher: &Weak<Mutex<RecommendedWatcher>>,
-    repo: &Repo,
+    root: &Path,
+    ignored: &Mutex<HashSet<OsString>>,
+    watched_top: &mut HashSet<PathBuf>,
     on_change: &dyn Fn(),
 ) {
-    let handle = |msg: Msg| {
-        if let Msg::NewTopLevel(dir) = msg
-            && let Some(w) = watcher.upgrade()
-            && matches!(is_ignored_dir(repo, &dir), Ok(false))
-        {
-            let watched = w
-                .lock()
-                .expect("watcher lock")
-                .watch(&dir, RecursiveMode::Recursive);
-            // A folder that vanished again before we got here has nothing to watch.
-            if let Err(e) = watched
-                && dir.exists()
-            {
-                eprintln!("gitgud: cannot watch {}: {e}", dir.display());
+    let mut handle = |msg: Msg| -> bool {
+        match msg {
+            Msg::Changed => true,
+            Msg::NewTopLevel(dir) => {
+                if !watched_top.contains(&dir)
+                    && let Some(w) = watcher.upgrade()
+                    && matches!(is_ignored_dir_at(root, &dir), Ok(false))
+                {
+                    let watched = w
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .watch(&dir, RecursiveMode::Recursive);
+                    match watched {
+                        Ok(()) => {
+                            watched_top.insert(dir);
+                        }
+                        Err(e) if dir.exists() => {
+                            eprintln!("gitgud: cannot watch {}: {e}", dir.display());
+                        }
+                        Err(_) => {}
+                    }
+                }
+                false
+            }
+            Msg::GitignoreChanged => {
+                if let Ok(repo) = crate::repo::open(root)
+                    && let Ok(new_ignored) = ignored_top_level(&repo)
+                {
+                    *ignored
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = new_ignored.clone();
+                    if let Some(w) = watcher.upgrade() {
+                        let mut guard = w.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let drop_dirs: Vec<PathBuf> = watched_top
+                            .iter()
+                            .filter(|d| d.file_name().is_some_and(|n| new_ignored.contains(n)))
+                            .cloned()
+                            .collect();
+                        for dir in drop_dirs {
+                            let _ = guard.unwatch(&dir);
+                            watched_top.remove(&dir);
+                        }
+                        if let Ok(dirs) = top_level_dirs(root) {
+                            for dir in dirs {
+                                let is_ignored =
+                                    dir.file_name().is_some_and(|n| new_ignored.contains(n));
+                                if !is_ignored
+                                    && !watched_top.contains(&dir)
+                                    && guard.watch(&dir, RecursiveMode::Recursive).is_ok()
+                                {
+                                    watched_top.insert(dir);
+                                }
+                            }
+                        }
+                    }
+                }
+                false
             }
         }
     };
     while let Ok(first) = rx.recv() {
-        handle(first);
+        let mut changed = handle(first);
         let burst = Instant::now();
         loop {
             match rx.recv_timeout(DEBOUNCE) {
                 Ok(msg) => {
-                    handle(msg);
+                    changed |= handle(msg);
                     if burst.elapsed() >= MAX_WAIT {
                         break;
                     }
@@ -189,8 +289,15 @@ fn debounce(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
-        on_change();
+        if changed {
+            on_change();
+        }
     }
+}
+
+fn is_ignored_dir_at(root: &Path, dir: &Path) -> Result<bool, Error> {
+    let repo = crate::repo::open(root)?;
+    is_ignored_dir(&repo, dir)
 }
 
 fn top_level_dirs(root: &Path) -> Result<Vec<PathBuf>, Error> {
@@ -229,4 +336,31 @@ fn is_ignored_dir(repo: &Repo, dir: &Path) -> Result<bool, Error> {
         .at_path(rel, Some(gix::index::entry::Mode::DIR))
         .map_err(read_err)?;
     Ok(platform.is_excluded())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ref_change_includes_sequencer_rebase_and_config_paths() {
+        for rel in [
+            "HEAD",
+            "index",
+            "packed-refs",
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "rebase-merge/msgnum",
+            "rebase-apply/next",
+            "sequencer/head",
+            "FETCH_HEAD",
+            "config",
+            "refs/heads/main",
+        ] {
+            assert!(is_ref_change(Path::new(rel)), "{rel}");
+        }
+        assert!(!is_ref_change(Path::new("index.lock")));
+        assert!(!is_ref_change(Path::new("objects/ab/cdef")));
+    }
 }

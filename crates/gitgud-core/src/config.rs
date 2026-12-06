@@ -38,7 +38,8 @@ pub enum ConfigScope {
 /// # Errors
 /// [`Error::Command`] if `git config` fails unexpectedly.
 pub fn read_identity(git: &GitCli, repo: Option<&Path>) -> Result<IdentityConfig, Error> {
-    let cwd = repo.unwrap_or_else(|| Path::new("."));
+    let temp = std::env::temp_dir();
+    let cwd = repo.unwrap_or(temp.as_path());
     let scope_flag = if repo.is_some() {
         "--local"
     } else {
@@ -60,7 +61,8 @@ pub fn write_identity(
     name: &str,
     email: &str,
 ) -> Result<(), Error> {
-    let cwd = repo.unwrap_or_else(|| Path::new("."));
+    let temp = std::env::temp_dir();
+    let cwd = repo.unwrap_or(temp.as_path());
     let scope_flag = if repo.is_some() {
         "--local"
     } else {
@@ -74,8 +76,9 @@ pub fn write_identity(
 /// Collects installed git and git-lfs version information.
 #[must_use]
 pub fn tool_diagnostics(git: &GitCli, info: &GitInfo) -> ToolDiagnostics {
+    let temp = std::env::temp_dir();
     let lfs_version = git
-        .run(Path::new("."), &["lfs", "version"], None)
+        .run(&temp, &["lfs", "version"], None)
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
@@ -99,7 +102,7 @@ fn read_config_key(
     key: &str,
 ) -> Result<Option<String>, Error> {
     let (code, stdout, stderr) =
-        git.run_status(cwd, &["config", scope_flag, "--get", key], None)?;
+        git.run_status(cwd, &["config", scope_flag, "--get", "--", key], None)?;
     if code == 0 {
         let val = stdout.trim().to_owned();
         Ok((!val.is_empty()).then_some(val))
@@ -127,16 +130,17 @@ fn write_config_key(
 ) -> Result<(), Error> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        let (code, _, _) = git.run_status(cwd, &["config", scope_flag, "--unset", key], None)?;
+        let (code, _, _) =
+            git.run_status(cwd, &["config", scope_flag, "--unset-all", "--", key], None)?;
         // Exit code 5 means key was already absent.
         if code == 0 || code == 5 {
             Ok(())
         } else {
-            git.run(cwd, &["config", scope_flag, "--unset", key], None)
+            git.run(cwd, &["config", scope_flag, "--unset-all", "--", key], None)
                 .map(drop)
         }
     } else {
-        git.run(cwd, &["config", scope_flag, key, trimmed], None)
+        git.run(cwd, &["config", scope_flag, "--", key, trimmed], None)
             .map(drop)
     }
 }

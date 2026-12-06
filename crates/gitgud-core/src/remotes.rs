@@ -108,17 +108,16 @@ pub fn list(git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
 /// # Errors
 /// [`Error::Refused`] for an empty fetch URL, else git's error.
 pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> Result<(), Error> {
+    let name = crate::branches::reject_option_like(name, "remote")?;
     let url = url.trim();
     if push && url.is_empty() {
         let key = format!("remote.{name}.pushurl");
-        let (code, _, err) = git.run_status(root, &["config", "--unset-all", &key], None)?;
+        let args = ["config", "--unset-all", "--", &key];
+        let (code, _, err) = git.run_status(root, &args, None)?;
         return if code == 0 || code == 5 {
             Ok(())
         } else {
-            Err(crate::cli::command_error(
-                &["config", "--unset-all", &key],
-                err,
-            ))
+            Err(crate::cli::command_error(&args, err))
         };
     }
     if url.is_empty() {
@@ -126,17 +125,14 @@ pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> 
     }
     if push {
         let key = format!("remote.{name}.pushurl");
-        git.run(root, &["config", &key, url], None).map(drop)
+        git.run(root, &["config", "--", &key, url], None).map(drop)
     } else {
-        let (_, old, _) = git.run_status(
-            root,
-            &["config", "--get", &format!("remote.{name}.url")],
-            None,
-        )?;
+        let key = format!("remote.{name}.url");
+        let (_, old, _) = git.run_status(root, &["config", "--get", "--", &key], None)?;
         let old = old.trim();
         if transport(old) == Transport::Https && transport(url) == Transport::Ssh {
-            let key = format!("remote.{name}.{SAVED_HTTPS}");
-            git.run(root, &["config", &key, old], None)?;
+            let saved_key = format!("remote.{name}.{SAVED_HTTPS}");
+            git.run(root, &["config", "--", &saved_key, old], None)?;
         }
         git.run(root, &["remote", "set-url", "--", name, url], None)
             .map(drop)
@@ -148,8 +144,9 @@ pub fn set_url(git: &GitCli, root: &Path, name: &str, url: &str, push: bool) -> 
 /// # Errors
 /// [`Error::Refused`] for an empty name or URL, else git's error (a name already taken).
 pub fn add(git: &GitCli, root: &Path, name: &str, url: &str) -> Result<(), Error> {
-    let (name, url) = (name.trim(), url.trim());
-    if name.is_empty() || url.is_empty() {
+    let name = crate::branches::reject_option_like(name, "remote")?;
+    let url = url.trim();
+    if url.is_empty() {
         return Err(Error::Refused("A remote needs a name and a URL.".into()));
     }
     git.run(root, &["remote", "add", "--", name, url], None)
@@ -161,10 +158,8 @@ pub fn add(git: &GitCli, root: &Path, name: &str, url: &str) -> Result<(), Error
 /// # Errors
 /// [`Error::Refused`] for an empty name, else git's error.
 pub fn rename(git: &GitCli, root: &Path, from: &str, to: &str) -> Result<(), Error> {
-    let to = to.trim();
-    if to.is_empty() {
-        return Err(Error::Refused("A remote needs a name.".into()));
-    }
+    let from = crate::branches::reject_option_like(from, "remote")?;
+    let to = crate::branches::reject_option_like(to, "remote")?;
     git.run(root, &["remote", "rename", "--", from, to], None)
         .map(drop)
 }
@@ -174,6 +169,7 @@ pub fn rename(git: &GitCli, root: &Path, from: &str, to: &str) -> Result<(), Err
 /// # Errors
 /// git's error.
 pub fn remove(git: &GitCli, root: &Path, name: &str) -> Result<(), Error> {
+    let name = crate::branches::reject_option_like(name, "remote")?;
     git.run(root, &["remote", "remove", "--", name], None)
         .map(drop)
 }
