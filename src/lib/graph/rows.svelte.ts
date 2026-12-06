@@ -3,7 +3,9 @@ import { CHUNK, chunksFor, type Range } from "./window";
 
 type Fetch = (start: number, count: number) => Promise<Row[]>;
 
-/** Graph rows fetched on demand in chunks; each chunk is requested once. */
+const MAX_CHUNKS = 64;
+
+/** Graph rows fetched on demand in chunks; each chunk is requested once, bounded by LRU eviction. */
 export class RowStore {
   #chunks = new Map<number, Row[]>();
   #pending = new Set<number>();
@@ -17,7 +19,13 @@ export class RowStore {
   }
 
   get(index: number): Row | undefined {
-    return this.#chunks.get(Math.floor(index / CHUNK))?.[index % CHUNK];
+    const chunk = Math.floor(index / CHUNK);
+    const rows = this.#chunks.get(chunk);
+    if (rows !== undefined) {
+      this.#chunks.delete(chunk);
+      this.#chunks.set(chunk, rows);
+    }
+    return rows?.[index % CHUNK];
   }
 
   /** Requests every chunk in `range` that isn't loaded or in flight. */
@@ -43,7 +51,15 @@ export class RowStore {
     try {
       const rows = await this.#fetch(chunk * CHUNK, CHUNK);
       if (generation === this.#generation) {
+        this.#chunks.delete(chunk);
         this.#chunks.set(chunk, rows);
+        while (this.#chunks.size > MAX_CHUNKS) {
+          const oldest = this.#chunks.keys().next().value;
+          if (oldest === undefined) {
+            break;
+          }
+          this.#chunks.delete(oldest);
+        }
         this.version++;
       }
     } catch (err) {

@@ -36,8 +36,8 @@
     oncheckout?: (row: Row, x: number, y: number) => void;
     /** A click or Enter on a row: a narrow window shows its detail in place of the history. */
     onopen?: () => void;
-    /** Bump to drop loaded rows and fetch them again (a new plan preview). */
-    rowsVersion?: number;
+    /** Bump to drop loaded rows and fetch them again (a new plan preview or rebuilt graph). */
+    rowsVersion?: number | string;
     /** Commit OIDs to render faded (e.g. still-on-origin commits after rewrite). */
     fadedIds?: ReadonlySet<string> | null;
     /** The find bar's matches: words marked, a tick in the gutter, a chip on file-only hits. */
@@ -90,42 +90,44 @@
   });
   const graphWidth = $derived(Math.min(lanes, MAX_LANES) * LANE_WIDTH + 8);
 
-  let loadedVersion = untrack(() => rowsVersion);
+  let loadedVersion: number | string = untrack(() => rowsVersion);
+  let lastRepoId = untrack(() => repoId);
   $effect(() => {
-    if (rowsVersion !== loadedVersion) {
+    if (repoId !== lastRepoId) {
+      lastRepoId = repoId;
+      lanes = 1;
+      store.reset();
+    } else if (rowsVersion !== loadedVersion) {
       loadedVersion = rowsVersion;
       store.reset();
     }
     store.ensure(range);
   });
 
-  $effect(() => {
-    for (const { row } of visible) {
-      lanes = Math.max(lanes, laneCount(row.layout));
+  const visibleLanes = $derived(visible.reduce((max, { row }) => Math.max(max, laneCount(row.layout)), 1));
+  $effect.pre(() => {
+    if (visibleLanes > lanes) {
+      lanes = visibleLanes;
     }
   });
 
-  /** Bumped when the canvas is resized, which clears it and its transform: the draw follows it. */
-  let sized = $state(0);
+  let lastW = -1;
+  let lastH = -1;
+  let lastDpr = -1;
 
-  // Only a new size reallocates the canvas, not every scroll event.
   $effect(() => {
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       console.error("graph canvas has no 2d context");
       return;
     }
-    canvas.width = Math.round(graphWidth * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sized = untrack(() => sized) + 1;
-  });
-
-  $effect(() => {
-    void sized;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
+    if (graphWidth !== lastW || height !== lastH || dpr !== lastDpr) {
+      lastW = graphWidth;
+      lastH = height;
+      lastDpr = dpr;
+      canvas.width = Math.round(graphWidth * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     drawGraph(
       ctx,
@@ -155,9 +157,18 @@
   /** The scrollbar's width; 0 for overlay scrollbars, which get a thin strip instead. */
   let scrollbarW = $state(0);
   const marksW = $derived(scrollbarW || 6);
+  const markMetrics = $derived.by(() => {
+    if (!hits || height <= 0) {
+      return null;
+    }
+    const tick = Math.max(1, Math.round(dpr));
+    const inset = Math.round(scrollbarW * dpr);
+    const h = Math.round(height * dpr);
+    return { tick, inset, w: Math.round(marksW * dpr), h, ys: scrollMarks(hits.rows.keys(), rowCount, h - 2 * inset, tick) };
+  });
 
   $effect(() => {
-    if (!marks || !hits) {
+    if (!marks || !hits || !markMetrics) {
       return;
     }
     const ctx = marks.getContext("2d");
@@ -166,18 +177,18 @@
       return;
     }
     // Drawn in whole device pixels so a 1 px tick stays crisp at any display scale.
-    const w = Math.round(marksW * dpr);
-    const h = Math.round(height * dpr);
-    const tick = Math.max(1, Math.round(dpr));
+    const { w, h, tick, inset, ys } = markMetrics;
     const pad = Math.round(2 * dpr);
-    // A classic scrollbar's arrow buttons are as tall as it is wide; the thumb's track sits between them.
-    const inset = Math.round(scrollbarW * dpr);
-    marks.width = w;
-    marks.height = h;
+    if (marks.width !== w) {
+      marks.width = w;
+    }
+    if (marks.height !== h) {
+      marks.height = h;
+    }
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = theme.lanes[4];
     ctx.globalAlpha = 0.8;
-    for (const y of scrollMarks(hits.rows.keys(), rowCount, h - 2 * inset, tick)) {
+    for (const y of ys) {
       ctx.fillRect(pad, inset + y, w - 2 * pad, tick);
     }
     if (hits.current != null) {
@@ -188,6 +199,17 @@
       }
     }
   });
+
+  let scrollRaf = 0;
+  function onViewportScroll() {
+    if (scrollRaf) {
+      return;
+    }
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0;
+      scrollTop = viewport.scrollTop;
+    });
+  }
 
   onMount(() => {
     height = viewport.clientHeight;
@@ -225,6 +247,8 @@
     }
 
     return () => {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
       dark?.removeEventListener("change", retheme);
       stopDprWatch?.();
       observer?.disconnect();
@@ -430,7 +454,7 @@
   {#if hits?.rows.size}
     <canvas bind:this={marks} class="marks" style:width="{marksW}px" style:height="{height}px" aria-hidden="true"></canvas>
   {/if}
-  <div class="viewport" bind:this={viewport} onscroll={() => (scrollTop = viewport.scrollTop)}>
+  <div class="viewport" bind:this={viewport} onscroll={onViewportScroll}>
     <ul
       bind:this={list}
       class="rows"

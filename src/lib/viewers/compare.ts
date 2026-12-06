@@ -9,28 +9,56 @@ export interface SwipeDrag {
 /** Drags a swipe handle: the split follows the pointer across `host` until it is let go. */
 export function swipeDrag(handle: HTMLElement, opts: SwipeDrag) {
   let current = opts;
+  let lastSplit = 0.5;
+  const clamp = (v: number) => {
+    const m = current.margin ?? 0.02;
+    return Math.min(1 - m, Math.max(m, v));
+  };
+  const apply = (v: number) => {
+    lastSplit = clamp(v);
+    current.set(lastSplit);
+  };
   const move = (e: PointerEvent) => {
     const host = current.host ? current.host() : handle.parentElement?.parentElement;
     if (!host) {
       return;
     }
     const r = host.getBoundingClientRect();
-    const m = current.margin ?? 0.02;
-    current.set(Math.min(1 - m, Math.max(m, (e.clientX - r.left) / r.width)));
+    if (r.width <= 0) {
+      return;
+    }
+    apply((e.clientX - r.left) / r.width);
   };
-  const up = () => handle.removeEventListener("pointermove", move);
+  const up = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", up);
+    handle.removeEventListener("pointercancel", up);
+    handle.removeEventListener("lostpointercapture", up);
+  };
   const down = (e: PointerEvent) => {
-    handle.setPointerCapture(e.pointerId);
+    handle.setPointerCapture?.(e.pointerId);
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up, { once: true });
+    handle.addEventListener("pointercancel", up, { once: true });
+    handle.addEventListener("lostpointercapture", up, { once: true });
+  };
+  const onkey = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") {
+      return;
+    }
+    e.preventDefault();
+    const step = e.shiftKey ? 0.1 : 0.02;
+    apply(lastSplit + (e.key === "ArrowLeft" ? -step : step));
   };
   handle.addEventListener("pointerdown", down);
+  handle.addEventListener("keydown", onkey);
   return {
     update(next: SwipeDrag) {
       current = next;
     },
     destroy() {
       handle.removeEventListener("pointerdown", down);
+      handle.removeEventListener("keydown", onkey);
       up();
     },
   };

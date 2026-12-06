@@ -27,7 +27,6 @@ function pixels(image: ImageBitmap, w: number, h: number): Uint8ClampedArray {
     throw new Error("No 2D canvas to read pixels on");
   }
   ctx.drawImage(image, 0, 0);
-  image.close();
   return ctx.getImageData(0, 0, w, h).data;
 }
 
@@ -40,6 +39,9 @@ self.onmessage = (e: MessageEvent<PairMessage | PaintMessage>) => {
       kept = { pair: m.pair, w: m.w, h: m.h, before: pixels(m.before, m.w, m.h), after: pixels(m.after, m.w, m.h) };
     } catch (err) {
       failed = { pair: m.pair, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      m.before.close();
+      m.after.close();
     }
     return;
   }

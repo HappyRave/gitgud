@@ -113,6 +113,11 @@ function push(out: Token[], kind: TokenKind, text: string) {
   }
 }
 
+const JSON_COLON_RE = /\s*:/y;
+const NUM_RE = /(?:0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9]+)?[fFdDmMuUlL]*)/y;
+const IDENT_RE = /[@$A-Za-z_][A-Za-z0-9_-]*/y;
+const XML_TAG_RE = /<\/?[A-Za-z0-9:_-]+/y;
+
 export function highlightLine(line: string, lang: Lang | null): Token[] {
   if (!line || !lang || line.length > MAX_HIGHLIGHT_LEN) {
     return line ? [{ text: line, kind: "plain" }] : [];
@@ -175,7 +180,8 @@ export function highlightLine(line: string, lang: Lang | null): Token[] {
         j++;
       }
       const str = line.slice(i, j);
-      if (lang === "json" && /^\s*:/.test(line.slice(j))) {
+      JSON_COLON_RE.lastIndex = j;
+      if (lang === "json" && JSON_COLON_RE.test(line)) {
         push(out, "type", str);
       } else {
         push(out, "str", str);
@@ -185,21 +191,21 @@ export function highlightLine(line: string, lang: Lang | null): Token[] {
     }
 
     if ((ch >= "0" && ch <= "9") || (ch === "." && line[i + 1] >= "0" && line[i + 1] <= "9")) {
-      const rest = line.slice(i);
-      const m = rest.match(/^(?:0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9]+)?[fFdDmMuUlL]*)/);
+      NUM_RE.lastIndex = i;
+      const m = NUM_RE.exec(line);
       if (m) {
         push(out, "num", m[0]);
-        i += m[0].length;
+        i = NUM_RE.lastIndex;
         continue;
       }
     }
 
     if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_" || ch === "$" || ch === "@") {
-      const rest = line.slice(i);
-      const m = rest.match(/^[@$A-Za-z_][A-Za-z0-9_-]*/);
+      IDENT_RE.lastIndex = i;
+      const m = IDENT_RE.exec(line);
       if (m) {
         const word = m[0];
-        const nextIdx = i + word.length;
+        const nextIdx = IDENT_RE.lastIndex;
         let kind: TokenKind = "plain";
         if (lang === "yaml" && line[nextIdx] === ":") {
           kind = "type";
@@ -219,10 +225,11 @@ export function highlightLine(line: string, lang: Lang | null): Token[] {
     }
 
     if (lang === "xml" && ch === "<") {
-      const m = line.slice(i).match(/^<\/?[A-Za-z0-9:_-]+/);
+      XML_TAG_RE.lastIndex = i;
+      const m = XML_TAG_RE.exec(line);
       if (m) {
         push(out, "kw", m[0]);
-        i += m[0].length;
+        i = XML_TAG_RE.lastIndex;
         continue;
       }
     }

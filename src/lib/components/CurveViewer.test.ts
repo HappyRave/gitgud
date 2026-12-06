@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipCurves, CurveKey } from "$lib/api";
 import type { ModelSide } from "$lib/model/open";
-import { prefs, viewerChoice } from "$lib/prefs.svelte";
+import { prefs, setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import { CURVE_MODES } from "$lib/viewers/curves";
 import CurveViewer from "./CurveViewer.svelte";
@@ -67,5 +67,30 @@ describe("CurveViewer", () => {
     expect(viewerChoice("Other.anim", "curves", CURVE_MODES)).toBe("3d");
     await fireEvent.change(screen.getByLabelText("Prefab that plays this clip"), { target: { value: "Prefabs/Tug.prefab" } });
     expect(screen.getByTestId("stub")).toHaveAttribute("data-path", "Prefabs/Tug.prefab");
+  });
+
+  it("draws removed tracks once with keyframe dots and clears disabled 3D selection", async () => {
+    setViewerChoice("Anims/Gone.anim", "curves", "3d");
+    const removedClip: ClipCurves = {
+      name: "Gone",
+      duration: 1,
+      looping: false,
+      sampleRate: 60,
+      tracks: [{ path: "Mast", label: "Scale.y", before: [k(0, 1), k(1, 2)], after: null, state: "removed", approximated: false }],
+      flipbooks: [],
+      keysBefore: 2,
+      keysAfter: 0,
+      beforeError: null,
+    };
+    mockCommands({ clip_curves: () => removedClip, clip_users: () => [] });
+    render(CurveViewer, { repoId: 1, path: "Anims/Gone.anim", before: HEAD, after: DISK });
+    const plot = await screen.findByLabelText("Curves");
+    expect(plot.querySelectorAll("path.before")).toHaveLength(1);
+    expect(plot.querySelectorAll("path.after")).toHaveLength(0);
+    expect(document.querySelectorAll(".key")).toHaveLength(2);
+    const threeD = screen.getByRole("radio", { name: "3D" });
+    expect(threeD).toBeDisabled();
+    expect(threeD).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("radio", { name: "Curves" })).toHaveAttribute("aria-checked", "true");
   });
 });

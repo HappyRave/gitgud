@@ -3,20 +3,50 @@
   import Icon from "./Icon.svelte";
 
   let maximized = $state(false);
+  let inFlight = false;
+  let pending = false;
+  let resizeRaf = 0;
 
-  const sync = () =>
+  const sync = () => {
+    if (inFlight) {
+      pending = true;
+      return;
+    }
+    inFlight = true;
     isWindowMaximized()
       .then((m) => (maximized = m))
-      .catch((err) => console.error("window state:", err));
+      .catch((err) => console.error("window state:", err))
+      .finally(() => {
+        inFlight = false;
+        if (pending) {
+          pending = false;
+          sync();
+        }
+      });
+  };
+
+  function onResize() {
+    if (resizeRaf) {
+      return;
+    }
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      sync();
+    });
+  }
 
   $effect(() => {
     sync();
+    return () => {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    };
   });
 
   const fail = (err: unknown) => console.error("window:", err);
 </script>
 
-<svelte:window onresize={sync} />
+<svelte:window onresize={onResize} />
 
 <div class="caption">
   <button type="button" class="bare" aria-label="Minimize" onclick={() => minimizeWindow().catch(fail)}>
@@ -26,7 +56,7 @@
     type="button"
     class="bare"
     aria-label={maximized ? "Restore" : "Maximize"}
-    onclick={() => toggleMaximizeWindow().catch(fail)}
+    onclick={() => toggleMaximizeWindow().then(sync).catch(fail)}
   >
     <Icon name={maximized ? "restore" : "maximize"} />
   </button>

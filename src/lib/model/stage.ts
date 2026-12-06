@@ -206,7 +206,10 @@ export class ModelStage {
       box.union(new Box3().setFromObject(before.root));
     }
     this.sides = [before ? this.side(before, box) : null, this.side(after, box)];
-    this.complete = false;
+    this.complete = !growing;
+    this.flight = null;
+    this.trickledIn = false;
+    this.same = null;
     this.version++;
     this.comparison = growing ? { status: new Map(), changes: [] } : this.compareSides(before?.root ?? null, after.root);
     this.applyShading();
@@ -225,6 +228,11 @@ export class ModelStage {
     }
     this.sides = [null, null];
     this.comparison = { status: new Map(), changes: [] };
+    this.compiling = null;
+    this.flight = null;
+    this.complete = false;
+    this.trickledIn = false;
+    this.same = null;
     this.version++;
     this.renderer.clear();
   }
@@ -286,8 +294,10 @@ export class ModelStage {
       },
       (e) => {
         console.error("Shader compile failed", e);
-        this.compiling = null;
-        this.dirty = true;
+        if (this.compiling === compiling) {
+          this.compiling = null;
+          this.dirty = true;
+        }
       },
     ));
   }
@@ -442,6 +452,9 @@ export class ModelStage {
 
   /** Frames what is under canvas point (x, y) in CSS pixels, or everything. */
   pick(x: number, y: number) {
+    if (this.width <= 0 || this.height <= 0) {
+      return;
+    }
     let side = this.sides[1];
     let u = x / this.width;
     if (this.sides[0] && this.mode === "side") {
@@ -459,7 +472,15 @@ export class ModelStage {
     }
     const ray = new Raycaster();
     ray.setFromCamera(new Vector2(u * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
-    const hit = ray.intersectObject(side.model.root, true)[0];
+    const isVisibleChain = (obj: Object3D | null) => {
+      for (let cur = obj; cur; cur = cur.parent) {
+        if (!cur.visible) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const hit = ray.intersectObject(side.model.root, true).find((h) => isVisibleChain(h.object));
     if (hit) {
       this.frame(hit.object);
     } else {
@@ -471,6 +492,9 @@ export class ModelStage {
     textureEvents.removeEventListener("load", this.redraw);
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.compiling = null;
+    this.flight = null;
+    this.same = null;
     for (const type of WAKING_INPUT) {
       this.renderer.domElement.removeEventListener(type, this.wake);
     }

@@ -78,6 +78,11 @@ function spawn(): Slot {
 
 /** A worker died (out of memory on a huge file, a module that didn't load): its jobs fail, a new one takes its place. */
 function fail(slot: Slot, why: string) {
+  const all = pool();
+  const idx = all.indexOf(slot);
+  if (idx < 0) {
+    return;
+  }
   console.error(`Model worker failed: ${why}`);
   for (const [id, held] of running) {
     if (held.slot === slot) {
@@ -86,8 +91,7 @@ function fail(slot: Slot, why: string) {
     }
   }
   slot.worker.terminate();
-  const all = pool();
-  all[all.indexOf(slot)] = spawn();
+  all[idx] = spawn();
   dispatch();
   idleSoon();
 }
@@ -131,17 +135,31 @@ function take(): Job {
   return waiting.splice(at, 1)[0];
 }
 
-/** Hands waiting jobs to workers with room. */
+/** Hands waiting jobs to the least-busy workers with room. */
 function dispatch() {
-  for (const slot of pool()) {
-    while (slot.busy < PER_WORKER && waiting.length > 0) {
-      const job = take();
-      slot.busy++;
-      running.set(job.id, { job, slot });
-      slot.worker.postMessage(
+  const all = pool();
+  while (waiting.length > 0) {
+    let pick: Slot | null = null;
+    for (const slot of all) {
+      if (slot.busy < PER_WORKER && (!pick || slot.busy < pick.busy)) {
+        pick = slot;
+      }
+    }
+    if (!pick) {
+      break;
+    }
+    const job = take();
+    pick.busy++;
+    running.set(job.id, { job, slot: pick });
+    try {
+      pick.worker.postMessage(
         { id: job.id, url: job.url, kind: job.kind, cache: job.cache, scene: job.scene },
         job.scene ? [job.scene.bytes] : [],
       );
+    } catch (err) {
+      pick.busy--;
+      running.delete(job.id);
+      job.reject(err instanceof Error ? err : new ModelLoadError(String(err)));
     }
   }
 }

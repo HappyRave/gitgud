@@ -19,6 +19,8 @@
     lastAction = null,
     locks = [],
     lfsPatterns = [],
+    order: givenOrder,
+    isLfs: givenIsLfs,
     locksSupported = false,
     overlap = null,
     onlaunchfail,
@@ -42,6 +44,8 @@
     lastAction?: string | null;
     locks?: LfsLock[];
     lfsPatterns?: string[];
+    order?: { path: string; side: Side }[];
+    isLfs?: (path: string) => boolean;
     locksSupported?: boolean;
     /** Files also changed on the upstream (R11 overlap radar), marked on their rows. */
     overlap?: Overlap | null;
@@ -132,11 +136,11 @@
   }
 
   const overlapOf = $derived(overlapLookup(overlap));
-  const order = $derived(fileOrder(status));
+  const ownOrder = $derived(givenOrder ?? fileOrder(status));
   const paneSide: Side = $derived(pane === "staged" ? "staged" : "unstaged");
 
   /** Two or more rows selected in this pane: their actions take the header's "all" spot. */
-  const multiPaths = $derived(selectedKeys && selectedKeys.size > 1 ? selectedPathsForSide(order, selectedKeys, paneSide) : []);
+  const multiPaths = $derived(selectedKeys && selectedKeys.size > 1 ? selectedPathsForSide(ownOrder, selectedKeys, paneSide) : []);
 
   function batchFor(path: string, side: Side | null): string[] {
     if (side === paneSide && multiPaths.length > 1 && selectedKeys?.has(fileKey(path, side))) {
@@ -145,7 +149,8 @@
     return [path];
   }
 
-  const isLfsPath = $derived(lfsMatcher(lfsPatterns));
+  const ownIsLfs = $derived(givenIsLfs ?? lfsMatcher(lfsPatterns));
+  const isLfsPath = (path: string) => ownIsLfs(path);
 
   interface List {
     title: string;

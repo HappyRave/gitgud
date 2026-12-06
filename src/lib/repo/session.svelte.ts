@@ -40,6 +40,8 @@ export class RepoSession {
   nextRedo = $state<string | null>(null);
   /** Bumped on every status read, so what shows the repo's state reloads with it. */
   revision = $state(0);
+  /** Bumped on ref/HEAD/graph changes (skipped on index-only stage/unstage updates). */
+  refsRevision = $state(0);
   error = $state<string | null>(null);
   #notice = $state<string | null>(null);
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -112,7 +114,7 @@ export class RepoSession {
   }
 
   /** Reads the repo's state after `next` (an open, write or refresh) and shows it. */
-  async present(next: Opened): Promise<void> {
+  async present(next: Opened, statusOnly = false): Promise<void> {
     if (this.#destroyed) {
       return;
     }
@@ -137,6 +139,9 @@ export class RepoSession {
     this.lastAction = state.undo;
     this.nextRedo = state.redo;
     this.revision++;
+    if (!statusOnly) {
+      this.refsRevision++;
+    }
     if (
       next.graphVersion > this.#rebuildFrom ||
       (this.#rebuildTarget !== null && next.graphOrder === this.#rebuildTarget)
@@ -221,6 +226,14 @@ export class RepoSession {
   write(run: (id: number) => Promise<Opened>, done: string | undefined, label: string): Promise<boolean> {
     return this.task(label, async (id) => {
       await this.present(await run(id));
+      return done ?? null;
+    });
+  }
+
+  /** A queued index/working-tree write whose refs/tags/LFS/Unity metadata don't need refetching. */
+  writeStatus(run: (id: number) => Promise<Opened>, done: string | undefined, label: string): Promise<boolean> {
+    return this.task(label, async (id) => {
+      await this.present(await run(id), true);
       return done ?? null;
     });
   }

@@ -81,4 +81,35 @@ describe("DataViewer", () => {
     render(DataViewer, { repoId: 1, path: "Data/x.json", before: null, after: DISK });
     expect(await screen.findByRole("alert")).toHaveTextContent("not JSON");
   });
+
+  it("renders null <-> value cell edits with .mod and ∅, and resets shown limit on filter change", async () => {
+    const manyRows = [
+      row("changed", "cleared", "oldVal→"),
+      row("changed", "filled", "→newVal"),
+      ...Array.from({ length: 249 }, (_, i) => row("changed", `row-${i}`, `${i}→${i + 1}`)),
+    ];
+    manyRows[0].cells[1] = ["oldVal", null];
+    manyRows[1].cells[1] = [null, "newVal"];
+    mockCommands({
+      data_tables: () => ({
+        kind: "JSON",
+        compared: true,
+        tables: [tableDiff(["id", "val"], manyRows)],
+      }),
+    });
+    render(DataViewer, { repoId: 1, path: "Data/Many.json", before: HEAD, after: DISK });
+    const clearedCell = (await screen.findByText("oldVal")).closest("td")!;
+    expect(clearedCell).toHaveClass("mod");
+    expect(clearedCell).toHaveTextContent("oldVal → ∅");
+    const filledCell = screen.getByText("newVal", { exact: false }).closest("td")!;
+    expect(filledCell).toHaveClass("mod");
+    expect(filledCell).toHaveTextContent("∅ → newVal");
+
+    expect(screen.queryByText("row-210")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /Show 51 more/ }));
+    expect(screen.getByText("row-210")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("radio", { name: "All rows" }));
+    expect(screen.queryByText("row-210")).toBeNull();
+  });
 });

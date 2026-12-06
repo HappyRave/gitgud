@@ -110,6 +110,12 @@
   });
   const openIndex = $derived(plan && opened ? plan.packs.findIndex((p) => p.path === opened) : -1);
   const openPackFiles = $derived(openIndex >= 0 && plan ? plan.files.filter((f) => f.pack === openIndex) : []);
+  const FOLDER_STEP = 200;
+  let folderLimits = $state<Record<string, number>>({});
+  $effect(() => {
+    void opened;
+    folderLimits = {};
+  });
 
   function replan(state: PartialState | null) {
     const mine = ++seq;
@@ -328,7 +334,9 @@
 {/snippet}
 
 {#snippet tree(files: PlanFile[], base: string, depth: number)}
-  {#each childrenOf(files, base) as n (n.path)}
+  {@const allNodes = childrenOf(files, base)}
+  {@const limit = folderLimits[base] ?? FOLDER_STEP}
+  {#each allNodes.slice(0, limit) as n (n.path)}
     {@const whole = n.parts.cloud.bytes === 0}
     <div class="row" style:padding-left="{8 + depth * 14}px">
       {#if n.folder}
@@ -357,6 +365,17 @@
       {@render tree(under(files, n.path), n.path, depth + 1)}
     {/if}
   {/each}
+  {#if allNodes.length > limit}
+    <div class="row" style:padding-left="{8 + depth * 14}px">
+      <button
+        type="button"
+        class="sm"
+        onclick={() => (folderLimits = { ...folderLimits, [base]: limit + FOLDER_STEP })}
+      >
+        Show {Math.min(FOLDER_STEP, allNodes.length - limit)} more of {allNodes.length - limit}
+      </button>
+    </div>
+  {/if}
 {/snippet}
 
 <Dialog title="LFS downloads · {repoName}" width={940} oncancel={close}>

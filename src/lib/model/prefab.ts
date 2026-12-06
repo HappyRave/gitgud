@@ -236,10 +236,10 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
   const imported = new Map<string, Material>();
   const approximated = new Approximations();
   const missing = [...scene.missing];
-  const textures = new TrackedFiles(null, ctx.progress?.("textures"));
+  const textures = new TrackedFiles(null, ctx.progress?.("textures"), ctx.signal);
   const loadTexture = ctx.loadTexture ?? textures.loadTexture;
 
-  const bundled = inlineBatcher(ctx.meshesUrl);
+  const bundled = inlineBatcher(ctx.meshesUrl, ctx.signal);
   // By content: the other side of a compare, and a later reopening, reuse the same mesh.
   const inline = (ref: { path: string; id: string; key: string }) => modelCache.model(`inline:${ref.key}`, () => bundled(ref.path, ref.id));
 
@@ -454,6 +454,9 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
         } else {
           missing.push(`Clip ${c.name} couldn't be read: ${clip}`);
         }
+      }
+      if (stopped()) {
+        return building;
       }
       await textures.idle();
       ctx.progress?.("textures")({ phase: "done" });

@@ -53,14 +53,24 @@ export async function readPages(doc: PDFDocumentProxy, progress: (done: number) 
 /** The render running on each canvas: pdf.js refuses a second one on the same canvas. */
 const rendering = new WeakMap<HTMLCanvasElement, RenderTask>();
 
+/** Cancels any active pdf.js render on `canvas`. */
+export function cancelRender(canvas?: HTMLCanvasElement | null): Promise<void> {
+  const prev = canvas ? rendering.get(canvas) : undefined;
+  if (!prev) {
+    return Promise.resolve();
+  }
+  prev.cancel();
+  return prev.promise.catch(() => {});
+}
+
 /**
  * Draws page `index` (0-based) into `canvas` fitted to `width` CSS px, and returns
  * where each text run sits on it, in CSS px; `null` when a later call drew over it first.
  */
 export async function renderPage(doc: PDFDocumentProxy, index: number, canvas: HTMLCanvasElement, width: number, runs: TextRun[]) {
-  rendering.get(canvas)?.cancel();
+  await cancelRender(canvas);
   const page = await doc.getPage(index + 1);
-  rendering.get(canvas)?.cancel();
+  await cancelRender(canvas);
   const base = page.getViewport({ scale: 1 });
   const scale = width / base.width;
   const viewport = page.getViewport({ scale });

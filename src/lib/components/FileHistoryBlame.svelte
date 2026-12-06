@@ -38,13 +38,25 @@
   const blameBlocks = $derived(blame ? blocks(blame, BLOCK) : []);
   const linesShown = new DrawnBlocks();
   let blameEl = $state<HTMLElement | null>(null);
+  const histBlocks = $derived(history ? blocks(history, BLOCK) : []);
+  const histShown = new DrawnBlocks();
+  let histEl = $state<HTMLElement | null>(null);
   $effect(() => {
     void blame;
     untrack(() => linesShown.reset());
   });
   $effect(() => {
+    void history;
+    untrack(() => histShown.reset());
+  });
+  $effect(() => {
     if (blameEl) {
       return linesShown.watch(blameEl);
+    }
+  });
+  $effect(() => {
+    if (histEl) {
+      return histShown.watch(histEl);
     }
   });
   let error = $state<string | null>(null);
@@ -141,17 +153,23 @@
     {:else if history.length === 0}
       <p class="note">No commits recorded for this file.</p>
     {:else}
-      <div class="scroll">
+      <div class="scroll" bind:this={histEl}>
         <ul class="hist" aria-label="File commits">
-          {#each history as item (item.id)}
-            <li>
-              <button type="button" class="hrow" onclick={() => onselectcommit?.(item.id)}>
-                <span class="badge c-{CHANGE_BADGE[item.change] ?? 'M'}">{CHANGE_BADGE[item.change] ?? "M"}</span>
-                <span class="sha mono">{item.shortId}</span>
-                <span class="subj">{item.subject}</span>
-                <span class="meta">{item.author} · {shortDate(item.time)}</span>
-              </button>
-            </li>
+          {#each histBlocks as block, b (b)}
+            {#if histShown.drawn.has(b)}
+              {#each block as item (item.id)}
+                <li>
+                  <button type="button" class="hrow" onclick={() => onselectcommit?.(item.id)}>
+                    <span class="badge c-{CHANGE_BADGE[item.change] ?? 'M'}">{CHANGE_BADGE[item.change] ?? "M"}</span>
+                    <span class="sha mono">{item.shortId}</span>
+                    <span class="subj">{item.subject}</span>
+                    <span class="meta">{item.author} · {shortDate(item.time)}</span>
+                  </button>
+                </li>
+              {/each}
+            {:else}
+              <li class="spacer" aria-hidden="true" style:height="{block.length * 24}px" use:histShown.spacer={b}></li>
+            {/if}
           {/each}
         </ul>
       </div>

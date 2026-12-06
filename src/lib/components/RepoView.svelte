@@ -154,6 +154,7 @@
     paneKey,
   } from "$lib/keys";
   import { foldsDiff, settleLayout, type BodyLayout } from "$lib/windowFit";
+  import { windowSize } from "$lib/windowSize.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { ReactiveHold } from "$lib/hold.svelte";
@@ -198,14 +199,10 @@
   let dragStartInspector = 420;
   let dragStartHistory = 300;
 
-  const initW = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const initH = typeof window !== "undefined" ? window.innerHeight : 800;
-  let winW = $state(initW);
-  let winH = $state(initH);
-  let layout = $state<BodyLayout>(settleLayout(null, initW, initH));
+  let layout = $state<BodyLayout>(settleLayout(null, windowSize.width, windowSize.height));
   $effect.pre(() => {
     const prev = untrack(() => layout);
-    layout = settleLayout(prev, winW, winH);
+    layout = settleLayout(prev, windowSize.width, windowSize.height);
   });
   /** The sidebar drawer of a narrow window. */
   let sideOpen = $state(false);
@@ -352,6 +349,7 @@
   const sequencer = $derived(session.sequencer);
   /** Bumped on every status read, so the shown diff reloads with it. */
   const revision = $derived(session.revision);
+  const refsRevision = $derived(session.refsRevision);
   const fetching = $derived(session.fetching);
   const pulling = $derived(fetching?.op === "pull");
   const busy = $derived(session.busy || pulling);
@@ -392,7 +390,7 @@
 
   /** The open compare view (R12-B); `key` remounts it for a new pair. */
   let comparing = $state<{ a: ComparePoint; b: ComparePoint; key: number } | null>(null);
-  morphOnChange(morph, () => (conflicted || comparing ? null : `${layout}|${layout === "switch" ? shownPane : ""}`));
+  morphOnChange(morph, () => (!active || conflicted || comparing ? null : `${layout}|${layout === "switch" ? shownPane : ""}`));
   let compareKey = 0;
 
   function openCompare(a: ComparePoint, b: ComparePoint) {
@@ -500,6 +498,7 @@
    * tab catches up when it is shown.
    */
   let extrasRevision = $state(0);
+  let extrasRefsRevision = $state(0);
   let overlapBump = $state(0);
 
   $effect.pre(() => {
@@ -515,9 +514,22 @@
     return () => clearTimeout(timer);
   });
 
+  $effect.pre(() => {
+    const rev = refsRevision;
+    if (!active) {
+      return;
+    }
+    if (extrasRefsRevision === 0) {
+      extrasRefsRevision = rev;
+      return;
+    }
+    const timer = setTimeout(() => (extrasRefsRevision = rev), 250);
+    return () => clearTimeout(timer);
+  });
+
   $effect(() => {
     const id = repoId;
-    if (id === null || extrasRevision === 0) {
+    if (id === null || extrasRefsRevision === 0) {
       return;
     }
     let stale = false;
@@ -534,15 +546,41 @@
       unityState = u;
       if (!u.isUnity) {
         metaIssues = [];
-        return;
       }
-      take("unity meta issues", unityMetaIssues(id), (m) => (metaIssues = m));
     });
     take("lfs info", lfsInfo(id), (info) => (lfs = info));
     take("tags", tags(id), (list) => (tagList = list));
     take("branch stacks", branchStacks(id), (list) => (stackList = list));
-    take("proposals", proposalsList(id), (list) => (proposalList = list));
     take("worktrees", worktreesList(id), (list) => (worktreeList = list));
+    return () => {
+      stale = true;
+    };
+  });
+
+  $effect(() => {
+    const id = repoId;
+    if (id === null || extrasRevision === 0) {
+      return;
+    }
+    let stale = false;
+    proposalsList(id).then(
+      (list) => {
+        if (!stale) {
+          proposalList = list;
+        }
+      },
+      (err) => console.error("proposals:", err),
+    );
+    if (unityState?.isUnity) {
+      unityMetaIssues(id).then(
+        (m) => {
+          if (!stale) {
+            metaIssues = m;
+          }
+        },
+        (err) => console.error("unity meta issues:", err),
+      );
+    }
     return () => {
       stale = true;
     };
@@ -780,6 +818,9 @@
       // The visible tab's first read: the side panes load at once, not after the settle delay.
       extrasRevision = session.revision;
     }
+    if (extrasRefsRevision === 0 && active) {
+      extrasRefsRevision = session.refsRevision;
+    }
     onstatuschange?.(state.status.entries.length);
   }
 
@@ -824,6 +865,10 @@
 
   function write(run: (id: number) => Promise<Opened>, done: string | undefined, label: string): Promise<boolean> {
     return session.write(run, done, label);
+  }
+
+  function writeStatus(run: (id: number) => Promise<Opened>, done: string | undefined, label: string): Promise<boolean> {
+    return session.writeStatus(run, done, label);
   }
 
   let guardSeq = 0;
@@ -933,12 +978,12 @@
   function onHunk(filePath: string, action: "stage" | "unstage" | "discard", hunk: Hunk) {
     const header = hunkHeader(hunk);
     const run = { stage: stageHunk, unstage: unstageHunk, discard: discardHunk }[action];
-    write((id) => run(id, filePath, header), undefined, `${partLabel[action]} hunk…`);
+    writeStatus((id) => run(id, filePath, header), undefined, `${partLabel[action]} hunk…`);
   }
 
   function onLines(filePath: string, action: "stage" | "unstage" | "discard", select: LineSelect) {
     const run = { stage: stageLines, unstage: unstageLines, discard: discardLines }[action];
-    write((id) => run(id, filePath, select), undefined, `${partLabel[action]} lines…`);
+    writeStatus((id) => run(id, filePath, select), undefined, `${partLabel[action]} lines…`);
   }
 
   function handleErrorFix(fix: FixId) {
@@ -1585,7 +1630,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKeydown} bind:innerWidth={winW} bind:innerHeight={winH} />
+<svelte:window onkeydown={onKeydown} />
 
 <main class="app" bind:this={rootEl}>
   <RepoToolbar
@@ -1675,7 +1720,7 @@
       <div class="contents" data-pane="sidebar">
         <Sidebar
           repoId={opened.id}
-          revision={extrasRevision}
+          revision={extrasRefsRevision}
           {active}
           {busy}
           {refreshingLocks}
@@ -1854,14 +1899,14 @@
               {/if}
             </span>
           </div>
-          {#key `${opened.id}:${opened.graphVersion}`}
+          {#key opened.id}
             {@const id = opened.id}
             <Graph
               bind:this={graph}
               repoId={id}
               rowCount={edits.preview?.rows ?? opened.rows}
               rows={edits.preview ? (start, count) => previewRows(id, start, count) : undefined}
-              rowsVersion={edits.preview?.version ?? 0}
+              rowsVersion={`${opened.graphVersion}:${edits.preview?.version ?? 0}`}
               bind:selected={selectedRow}
               onselect={selectRow}
               oncopy={copyHash}
@@ -1951,7 +1996,7 @@
               bind:this={workingCopy}
               repoId={opened.id}
               {status}
-              foldDiff={foldsDiff(layout, winH)}
+              foldDiff={foldsDiff(layout, windowSize.height)}
               {revision}
               branch={branchName}
               {busy}
@@ -1968,9 +2013,9 @@
               onmerge={(b) => (ask = { kind: "merge", rev: b, label: b })}
               onlaunchfail={(message) => (session.error = message)}
               bind:selected={selectedFile}
-              onstage={(paths) => write((id) => stage(id, paths), undefined, `Staging ${files(paths)}…`)}
-              onunstage={(paths) => write((id) => unstage(id, paths), undefined, `Unstaging ${files(paths)}…`)}
-              ondiscard={(paths) => write((id) => discard(id, paths), undefined, `Discarding ${files(paths)}…`)}
+              onstage={(paths) => writeStatus((id) => stage(id, paths), undefined, `Staging ${files(paths)}…`)}
+              onunstage={(paths) => writeStatus((id) => unstage(id, paths), undefined, `Unstaging ${files(paths)}…`)}
+              ondiscard={(paths) => writeStatus((id) => discard(id, paths), undefined, `Discarding ${files(paths)}…`)}
               onhunk={onHunk}
               onlines={onLines}
               onlock={onLockFile}

@@ -81,6 +81,7 @@
   function release(s: Side) {
     s.el.pause();
     s.el.removeAttribute("src");
+    s.el.load?.();
     URL.revokeObjectURL(s.url);
   }
 
@@ -117,16 +118,28 @@
     if (which === ab) {
       return;
     }
+    playError = null;
     const was = media.playing;
     if (was) {
-      media.time = current()?.el.currentTime ?? media.time;
+      const t = current()?.el.currentTime;
+      if (t !== undefined) {
+        media.time = t;
+      }
       media.stop();
     }
     ab = which;
     setViewerChoice(path, "ab", which);
     if (was) {
-      media.start();
+      const nextDur = current()?.info.duration ?? 0;
+      if (nextDur === 0 || media.time < nextDur - 0.01) {
+        media.start();
+      }
     }
+  }
+
+  function togglePlay() {
+    playError = null;
+    media.toggle();
   }
 
   const seek = (t: number) => media.seek(t);
@@ -145,7 +158,7 @@
     }
     if (e.key === " ") {
       e.preventDefault();
-      media.toggle();
+      togglePlay();
     } else if ((e.key === "a" || e.key === "b") && compare) {
       hear(e.key);
     }
@@ -219,7 +232,7 @@
     </div>
 
     <div class="transport">
-      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}><Icon name={media.playing ? "pause" : "play"} /></button>
+      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={togglePlay}><Icon name={media.playing ? "pause" : "play"} /></button>
       {#if compare}
         <div class="seg" role="radiogroup" aria-label="Version heard">
           <button type="button" class="tbtn" class:on={ab === "a"} role="radio" aria-checked={ab === "a"} title="Hear {sides[0].side.label} (A)" onclick={() => hear("a")}>A</button>

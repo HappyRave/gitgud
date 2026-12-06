@@ -77,7 +77,11 @@
   $effect(() => {
     void roots;
     void loadCaches();
-    const timer = setInterval(() => void loadCaches(), all ? 60_000 : 10_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") {
+        void loadCaches();
+      }
+    }, all ? 60_000 : 10_000);
     return () => {
       cacheSeq++;
       clearInterval(timer);

@@ -61,8 +61,11 @@
   let width = $state(0);
   let pane = $state<HTMLElement | null>(null);
 
+  const TEXT_VISUAL_KINDS = new Set(["scene", "material", "curves", "table"]);
   const mode = $derived(viewModeFor(path));
-  const showVisual = $derived(mode === "visual" && viewerFor(path) !== null && !!after);
+  const viewerKind = $derived(viewerFor(path));
+  const showVisual = $derived(mode === "visual" && viewerKind !== null && !!after);
+  const skipTextDiff = $derived(showVisual && viewerKind !== null && TEXT_VISUAL_KINDS.has(viewerKind));
   const structural = $derived(isUnityYaml(path) && mode === "structure" && !!loadUnity);
   const versionBust = $derived(bust + fetchRev);
   const images = $derived(
@@ -110,6 +113,9 @@
       unityDiff = null;
     }
     error = null;
+    if (skipTextDiff) {
+      return;
+    }
     let stale = false;
     const loadText = () =>
       untrack(() => load(ws)).then(

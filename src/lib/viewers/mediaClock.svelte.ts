@@ -27,19 +27,25 @@ export class MediaClock {
 
   start() {
     const list = this.#opts.players();
-    const lead = list[0];
-    if (!lead) {
+    if (list.length === 0) {
       return;
     }
-    if (Number.isFinite(lead.duration) && this.time >= lead.duration - 0.01) {
+    const maxDur = list.reduce((m, el) => (Number.isFinite(el.duration) && el.duration > m ? el.duration : m), 0);
+    if (maxDur > 0 && this.time >= maxDur - 0.01) {
       this.time = 0;
     }
+    const lead = list.find((el) => !(Number.isFinite(el.duration) && el.duration > 0 && this.time >= el.duration - 0.01)) ?? list[0];
     for (const el of list) {
-      el.currentTime = this.time;
+      const targetTime = Number.isFinite(el.duration) && el.duration > 0 ? Math.min(this.time, el.duration) : this.time;
+      el.currentTime = targetTime;
+      if (Number.isFinite(el.duration) && el.duration > 0 && targetTime >= el.duration - 0.01) {
+        el.pause();
+        continue;
+      }
       void el.play()?.catch?.((err: unknown) => {
-        if (el === lead && this.#opts.onfail) {
-          this.playing = false;
-          this.#opts.onfail(err);
+        if (el === lead) {
+          this.stop();
+          this.#opts.onfail?.(err);
         }
       });
     }
@@ -71,19 +77,26 @@ export class MediaClock {
   }
 
   #tick = () => {
-    const [lead, ...followers] = this.#opts.players();
-    if (!lead || !this.playing) {
+    const list = this.#opts.players();
+    const lead = list.find((el) => !el.ended);
+    if (!this.playing) {
+      return;
+    }
+    if (!lead) {
+      this.stop();
       return;
     }
     this.time = lead.currentTime;
-    for (const el of followers) {
-      if (Math.abs(el.currentTime - Math.min(this.time, el.duration || this.time)) > DRIFT_S) {
+    for (const el of list) {
+      if (el === lead || el.ended) {
+        continue;
+      }
+      if (Number.isFinite(el.duration) && el.duration > 0 && this.time >= el.duration - 0.01) {
+        continue;
+      }
+      if (Math.abs(el.currentTime - this.time) > DRIFT_S) {
         el.currentTime = this.time;
       }
-    }
-    if (lead.ended) {
-      this.stop();
-      return;
     }
     this.#frame = requestAnimationFrame(this.#tick);
   };

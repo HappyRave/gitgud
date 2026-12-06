@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { type ClipCurves, clipCurves, clipUsers, type CurveTrack } from "$lib/api";
+  import { type ClipCurves, clipCurves, clipUsers, type CurveKey, type CurveTrack } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { versionKey } from "$lib/viewers/sides.svelte";
@@ -76,7 +76,21 @@
   });
 
   const compare = $derived(!!clip && clip.keysBefore !== null);
+  const effectiveMode = $derived<CurveMode>(mode === "3d" && users !== null && users.length === 0 ? "curves" : mode);
   const plotted = $derived(clip ? clip.tracks.filter((t) => selected.has(trackId(t))) : []);
+  const MAX_KEY_DOTS = 200;
+  function sampledKeys(t: CurveTrack): CurveKey[] {
+    const ks = t.after ?? t.before ?? [];
+    if (ks.length <= MAX_KEY_DOTS) {
+      return ks;
+    }
+    const step = (ks.length - 1) / (MAX_KEY_DOTS - 1);
+    const out: CurveKey[] = [];
+    for (let i = 0; i < MAX_KEY_DOTS; i++) {
+      out.push(ks[Math.round(i * step)]);
+    }
+    return out;
+  }
   const color = (t: CurveTrack) => COLORS[plotted.indexOf(t) % COLORS.length];
   const bounds = $derived.by(() => {
     let lo = Infinity;
@@ -137,23 +151,23 @@
             <button
               type="button"
               class="tbtn"
-              class:on={mode === m}
+              class:on={effectiveMode === m}
               role="radio"
-              aria-checked={mode === m}
+              aria-checked={effectiveMode === m}
               disabled={m === "3d" && users !== null && users.length === 0}
               title={m === "3d" && users?.length === 0 ? "No prefab's Animator plays this clip" : undefined}
               onclick={() => pick(m)}>{m === "3d" ? "3D" : "Curves"}</button
             >
           {/each}
         </div>
-        {#if mode === "3d" && users && users.length > 1}
+        {#if effectiveMode === "3d" && users && users.length > 1}
           <select aria-label="Prefab that plays this clip" bind:value={user}>
             {#each users as u (u)}<option value={u}>{u.slice(u.lastIndexOf("/") + 1)}</option>{/each}
           </select>
         {/if}
       </div>
 
-      {#if mode === "3d" && user}
+      {#if effectiveMode === "3d" && user}
         {#key user}
           <ModelViewer {repoId} path={user} {before} {after} {bust} startClip={clip.name} />
         {/key}
@@ -190,18 +204,16 @@
                   <line class="grid" x1={x(t)} x2={x(t)} y1="0" y2={H} />
                 {/each}
                 {#each plotted as t (trackId(t))}
-                  {#if compare && t.before && t.state !== "same"}
+                  {#if t.before && (!t.after || (compare && t.state !== "same"))}
                     <path class="before" d={curvePath(t.before, clip.duration, W, y, t.approximated)} stroke={color(t)} />
                   {/if}
                   {#if t.after}
                     <path class="after" d={curvePath(t.after, clip.duration, W, y, t.approximated)} stroke={color(t)} />
-                  {:else if t.before}
-                    <path class="before" d={curvePath(t.before, clip.duration, W, y, t.approximated)} stroke={color(t)} />
                   {/if}
                 {/each}
               </svg>
               {#each plotted as t (trackId(t))}
-                {#each t.after ?? [] as k, i (i)}
+                {#each sampledKeys(t) as k, i (i)}
                   <span
                     class="key"
                     style:left="{(x(k.time) / W) * 100}%"

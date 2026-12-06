@@ -1,8 +1,8 @@
-import { Box3, type Material, type Mesh, type Object3D, PerspectiveCamera, Scene, Sphere, Texture, WebGLRenderer } from "three";
+import type { Material, Mesh, Object3D, Texture, WebGLRenderer } from "three";
 import { type ModelInfo, modelInfo } from "$lib/api";
 import { clayKey, keepPicture, keptPicture } from "./clayCache";
 import { imageUrl, protocolUrl } from "$lib/images";
-import { ShadingKit } from "$lib/model/materials";
+import type { ShadingKit } from "$lib/model/materials";
 import { assemblePrefab } from "$lib/model/prefab";
 import { modelUrl, refUrl } from "$lib/model/source";
 import { FOV, framingCamera } from "$lib/model/view";
@@ -12,14 +12,56 @@ export const CLAY_W = 96;
 export const CLAY_H = 72;
 
 const WORKTREE = { at: "worktree" } as const;
-/** Prefabs drawn in clay never ask for a texture. */
-const BLANK = new Texture();
+const IDLE_DISPOSE_MS = 30_000;
+
+let threeMod: Promise<typeof import("three")> | null = null;
+const loadThree = () => (threeMod ??= import("three"));
+let blankTexture: Texture | null = null;
 
 let renderer: WebGLRenderer | null = null;
 let kit: ShadingKit | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
 /** One picture at a time: they share the renderer, and each parses its meshes in the worker pool. */
 let queue: Promise<unknown> = Promise.resolve();
-const pictures = new Map<string, Promise<string | null>>();
+const pictures = new Map<string, Promise<{ url: string | null; whole: boolean }>>();
+const urlByDiskKey = new Map<string, string>();
+const diskKeyByPath = new Map<string, string>();
+
+function scheduleIdleDispose() {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+  }
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    renderer?.dispose();
+    kit?.dispose();
+    renderer = null;
+    kit = null;
+  }, IDLE_DISPOSE_MS);
+}
+
+function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
 
 /**
  * Prefab `path` of repo `repoId` in clay, as an object URL; null when it has no mesh to draw.
@@ -27,40 +69,78 @@ const pictures = new Map<string, Promise<string | null>>();
  * objects aren't here are left out.
  */
 export function clayPicture(repoId: number, path: string, signal?: AbortSignal): Promise<string | null> {
-  const key = `${repoId}|${path}`;
-  let p = pictures.get(key);
+  const pathKey = `${repoId}|${path}`;
+  let p = pictures.get(pathKey);
   if (!p) {
-    p = picture(repoId, path, signal);
-    pictures.set(key, p);
-    // An abandoned or failed one is drawn again when asked again.
-    p.catch(() => pictures.delete(key));
+    p = picture(repoId, path, pathKey);
+    pictures.set(pathKey, p);
+    p.then(
+      (res) => {
+        if (!res.whole && pictures.get(pathKey) === p) {
+          pictures.delete(pathKey);
+        }
+      },
+      () => {
+        if (pictures.get(pathKey) === p) {
+          pictures.delete(pathKey);
+        }
+      },
+    );
   }
-  return p;
+  return withAbort(
+    p.then((res) => res.url),
+    signal,
+  );
 }
 
-async function picture(repoId: number, path: string, signal?: AbortSignal): Promise<string | null> {
+async function picture(repoId: number, path: string, pathKey: string): Promise<{ url: string | null; whole: boolean }> {
   const info = await modelInfo(repoId, path, "worktree", false);
   if (!info.scene) {
-    return null;
+    return { url: null, whole: true };
   }
   const key = await clayKey(info);
+  const prevDiskKey = diskKeyByPath.get(pathKey);
+  if (prevDiskKey && prevDiskKey !== key) {
+    const prevUrl = urlByDiskKey.get(prevDiskKey);
+    if (prevUrl) {
+      URL.revokeObjectURL(prevUrl);
+      urlByDiskKey.delete(prevDiskKey);
+    }
+  }
+  diskKeyByPath.set(pathKey, key);
+  const existingUrl = urlByDiskKey.get(key);
+  if (existingUrl) {
+    return { url: existingUrl, whole: true };
+  }
   const kept = await keptPicture(repoId, key);
   if (kept) {
     // Kept empty: the prefab has no mesh to draw.
-    return kept.size ? URL.createObjectURL(kept) : null;
+    const url = kept.size ? URL.createObjectURL(kept) : null;
+    if (url) {
+      urlByDiskKey.set(key, url);
+    }
+    return { url, whole: true };
   }
-  const drawn = queue.then(() => (signal?.aborted ? Promise.reject(signal.reason) : draw(repoId, path, info, signal)));
+  const drawn = queue.then(() => draw(repoId, path, info));
   queue = drawn.catch(() => {});
   const { png, whole } = await drawn;
-  // A picture with meshes not downloaded yet is drawn again once they are.
+  const url = png ? URL.createObjectURL(png) : null;
   if (whole) {
+    if (url) {
+      urlByDiskKey.set(key, url);
+    }
     void keepPicture(repoId, key, png ?? new Blob());
   }
-  return png ? URL.createObjectURL(png) : null;
+  return { url, whole };
 }
 
 /** The picture, null when there's no mesh to draw; `whole` when no mesh failed to load. */
-async function draw(repoId: number, path: string, info: ModelInfo, signal?: AbortSignal): Promise<{ png: Blob | null; whole: boolean }> {
+async function draw(repoId: number, path: string, info: ModelInfo): Promise<{ png: Blob | null; whole: boolean }> {
+  const [{ Box3, PerspectiveCamera, Scene, Sphere, Texture, WebGLRenderer }, { ShadingKit }] = await Promise.all([
+    loadThree(),
+    import("$lib/model/materials"),
+  ]);
+  blankTexture ??= new Texture();
   const prefab = info.scene!;
   const local = (p: string) => `${modelUrl(repoId, p, WORKTREE)}&fetch=0`;
   const model = await assemblePrefab(prefab, info.materials, {
@@ -71,10 +151,17 @@ async function draw(repoId: number, path: string, info: ModelInfo, signal?: Abor
     info: (p) => (info.models?.[p] ? Promise.resolve(info.models[p]) : modelInfo(repoId, p, "worktree", false)),
     geometryUrl: (key) => protocolUrl("geometry", new URLSearchParams({ repo: String(repoId), key })),
     terrainUrl: (p) => `${local(p)}&terrain=1&max=256`,
-    loadTexture: () => BLANK,
-    signal,
+    loadTexture: () => blankTexture!,
   });
-  renderer ??= new WebGLRenderer({ canvas: document.createElement("canvas"), antialias: true, alpha: true });
+  if (!renderer) {
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      renderer = null;
+      kit = null;
+    });
+    renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+  }
   kit ??= new ShadingKit();
   const clay = kit.clay("same");
   const owned: { dispose(): void }[] = [];
@@ -112,8 +199,9 @@ async function draw(repoId: number, path: string, info: ModelInfo, signal?: Abor
     const scene = new Scene().add(model.root);
     model.root.updateMatrixWorld(true);
     const sphere = new Box3().setFromObject(model.root).getBoundingSphere(new Sphere());
+    const radius = Math.max(sphere.radius, 1e-3);
     const aspect = CLAY_W / CLAY_H;
-    const camera = new PerspectiveCamera(FOV, aspect, sphere.radius / 100, sphere.radius * 100);
+    const camera = new PerspectiveCamera(FOV, aspect, radius / 100, radius * 100);
     camera.position.copy(framingCamera(sphere, aspect));
     camera.lookAt(sphere.center);
     renderer.setPixelRatio(2);
@@ -124,6 +212,7 @@ async function draw(repoId: number, path: string, info: ModelInfo, signal?: Abor
     if (!png) {
       throw new Error(`clay picture of ${path}: the canvas gave no image`);
     }
+    scheduleIdleDispose();
     return { png, whole };
   } finally {
     for (const d of owned) {

@@ -41,8 +41,8 @@ const VARS = ["--morph-x", "--morph-y", "--morph-w", "--morph-h"];
 /**
  * Glides a container's panes from one layout to the next (R15). `capture()` before the DOM change,
  * `play()` after it. While it runs, each pane is absolutely placed (`[data-morph]` in app.css) on a
- * box between where it was and where the layout puts it now, re-measured every frame, so a window
- * still being resized is followed and nothing jumps at the end. A new layout mid-way starts from
+ * box between where it was and where the layout puts it now; target boxes are cached and re-measured
+ * when the container or window resizes so nothing jumps at the end. A new layout mid-way starts from
  * wherever the panes are.
  */
 export class LayoutMorph {
@@ -54,6 +54,12 @@ export class LayoutMorph {
   #frame = 0;
   #container: HTMLElement | null = null;
   #hidden: HTMLElement[] = [];
+  #to: Map<HTMLElement, Box | null> | null = null;
+  #toHeight = 0;
+  #ro: ResizeObserver | null = null;
+  #invalidate = () => {
+    this.#to = null;
+  };
 
   constructor(
     private readonly opts: {
@@ -90,15 +96,24 @@ export class LayoutMorph {
     }
     this.#captured = false;
     const items = this.opts.items();
+    const targets = this.#measure(c, items);
     if (!this.running) {
-      const targets = this.#measure(c, items);
       const still = items.every(({ el }) => sameBox(this.#from.get(el) ?? null, targets.boxes.get(el) ?? null));
       if (still && (!this.opts.sizeContainer || Math.abs(targets.height - this.#fromHeight) < 0.5)) {
         return;
       }
       this.#container = c;
       c.setAttribute("data-morph-clip", "");
+      if (typeof ResizeObserver !== "undefined") {
+        this.#ro = new ResizeObserver(this.#invalidate);
+        this.#ro.observe(c);
+      }
+      if (typeof window !== "undefined") {
+        window.addEventListener("resize", this.#invalidate);
+      }
     }
+    this.#to = targets.boxes;
+    this.#toHeight = targets.height;
     for (const el of this.opts.hide?.() ?? []) {
       if (!this.#hidden.includes(el)) {
         el.setAttribute("data-morph-hide", "");
@@ -125,13 +140,28 @@ export class LayoutMorph {
   stop(): void {
     cancelAnimationFrame(this.#frame);
     this.#captured = false;
+    this.#ro?.disconnect();
+    this.#ro = null;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.#invalidate);
+    }
+    this.#to = null;
     if (!this.running) {
       return;
     }
     const c = this.#container!;
     this.#container = null;
     for (const { el } of this.#items) {
-      this.#release(el);
+      el.removeAttribute("data-morph");
+      for (const v of VARS) {
+        el.style.removeProperty(v);
+      }
+    }
+    if (this.#items.length > 0) {
+      void c.offsetWidth;
+    }
+    for (const { el } of this.#items) {
+      el.style.removeProperty("transition");
     }
     this.#items = [];
     c.removeAttribute("data-morph-clip");
@@ -182,7 +212,13 @@ export class LayoutMorph {
 
   #draw(c: HTMLElement, t: number) {
     const e = foldEase(t);
-    const { boxes, height } = this.#measure(c, this.#items);
+    if (!this.#to) {
+      const measured = this.#measure(c, this.#items);
+      this.#to = measured.boxes;
+      this.#toHeight = measured.height;
+    }
+    const boxes = this.#to;
+    const height = this.#toHeight;
     for (const { el, off = "below" } of this.#items) {
       const from = this.#from.get(el) ?? null;
       const to = boxes.get(el) ?? null;

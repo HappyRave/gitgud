@@ -1,5 +1,6 @@
-import type { BufferGeometry, Material, Mesh, Object3D, Texture } from "three";
+import type { BufferGeometry, Line, Material, Mesh, Object3D, Points, Texture } from "three";
 import type { LoadedModel } from "./load";
+import { textureEvents } from "./events";
 
 /** Roughly how much loaded model data the viewer keeps before dropping the least recently used. */
 export const MODEL_CACHE_BUDGET = 768 * 1024 * 1024;
@@ -25,8 +26,11 @@ function texturesOf(m: Material): Texture[] {
 }
 
 function materialsOf(o: Object3D): Material[] {
-  const mesh = o as Mesh;
-  return mesh.isMesh ? [mesh.material].flat() : [];
+  const renderable = o as Partial<Mesh & Line & Points>;
+  if (!renderable.isMesh && !renderable.isLine && !renderable.isPoints) {
+    return [];
+  }
+  return renderable.material ? [renderable.material].flat() : [];
 }
 
 /** Marks what a cached model or material holds, so a viewer releasing its scene leaves it alone. */
@@ -46,9 +50,11 @@ function partsOf(root: Object3D) {
   const geometries = new Set<BufferGeometry>();
   const materials = new Set<Material>();
   root.traverse((o) => {
-    const mesh = o as Mesh;
-    if (mesh.isMesh) {
-      geometries.add(mesh.geometry);
+    const renderable = o as Partial<Mesh & Line & Points>;
+    if (renderable.isMesh || renderable.isLine || renderable.isPoints) {
+      if (renderable.geometry) {
+        geometries.add(renderable.geometry);
+      }
       for (const m of materialsOf(o)) {
         materials.add(m);
       }
@@ -113,6 +119,10 @@ export class ModelCache {
   private materials = new Map<string, Entry<Material> & { textures: Texture[] }>();
   private clock = 0;
 
+  constructor() {
+    textureEvents.addEventListener("load", () => this.scheduleTrim());
+  }
+
   /** The model `key` names, loaded once with `load`. A failed load isn't kept. */
   model(key: string, load: () => Promise<LoadedModel>): Promise<LoadedModel> {
     const hit = this.models.get(key);
@@ -127,6 +137,8 @@ export class ModelCache {
     entry.value.then(
       (m) => {
         if (this.models.get(key) !== entry) {
+          const { geometries, materials } = partsOf(m.root);
+          disposeAll(geometries, materials);
           return;
         }
         const { geometries, materials } = partsOf(m.root);
@@ -187,6 +199,10 @@ export class ModelCache {
 
   /** Frees everything; a viewer still showing a model re-uploads what it draws. */
   clear() {
+    if (this.trimTimer !== null) {
+      clearTimeout(this.trimTimer);
+      this.trimTimer = null;
+    }
     for (const m of this.loaded.values()) {
       disposeAll(m.geometries, m.materials);
     }

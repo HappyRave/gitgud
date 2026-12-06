@@ -3,8 +3,12 @@ import { readMeshBundle } from "./meshBundle";
 import type { GeometryKind } from "./readGeometry";
 import { readScene, type SceneFormat } from "./readScene";
 
-/** Parsed meshes waiting to be kept: sent once the pool is idle, so they don't slow a load. */
+/** Parsed meshes waiting to be kept: sent once the pool is idle, or when buffered bytes reach threshold. */
+const MAX_PENDING_ENTRIES = 64;
+const FLUSH_ENTRIES = 32;
+const FLUSH_BYTES = 64 * 1024 * 1024;
 const pending: [string, ArrayBuffer][] = [];
+let pendingBytes = 0;
 let flushing = false;
 
 async function flush() {
@@ -12,10 +16,28 @@ async function flush() {
     return;
   }
   flushing = true;
-  for (let next = pending.shift(); next; next = pending.shift()) {
-    await keepGeometry(...next);
+  try {
+    for (let next = pending.shift(); next; next = pending.shift()) {
+      pendingBytes -= next[1].byteLength;
+      await keepGeometry(...next);
+    }
+  } finally {
+    flushing = false;
   }
-  flushing = false;
+}
+
+function enqueueKeep(cache: string, bytes: ArrayBuffer) {
+  pending.push([cache, bytes]);
+  pendingBytes += bytes.byteLength;
+  while (pending.length > MAX_PENDING_ENTRIES) {
+    const dropped = pending.shift();
+    if (dropped) {
+      pendingBytes -= dropped[1].byteLength;
+    }
+  }
+  if (pending.length >= FLUSH_ENTRIES || pendingBytes >= FLUSH_BYTES) {
+    void flush();
+  }
 }
 
 type Job = {
@@ -54,7 +76,7 @@ self.onmessage = async (e: MessageEvent<Job | { flush: true }>) => {
       self.postMessage({ id, meshes }, { transfer });
       return;
     }
-    const { packed, transfer } = await fetchGeometry(url, kind as GeometryKind, cache, (c, b) => pending.push([c, b]));
+    const { packed, transfer } = await fetchGeometry(url, kind as GeometryKind, cache, enqueueKeep);
     self.postMessage({ id, packed }, { transfer });
   } catch (err) {
     self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });

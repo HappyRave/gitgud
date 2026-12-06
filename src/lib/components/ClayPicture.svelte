@@ -1,6 +1,40 @@
+<script lang="ts" module>
+  const pendingObservers = new Map<Element, () => void>();
+  let sharedObserver: IntersectionObserver | null = null;
+
+  function observeCard(el: Element, onVisible: () => void): () => void {
+    pendingObservers.set(el, onVisible);
+    sharedObserver ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) {
+          continue;
+        }
+        const cb = pendingObservers.get(entry.target);
+        if (cb) {
+          pendingObservers.delete(entry.target);
+          sharedObserver?.unobserve(entry.target);
+          cb();
+        }
+      }
+      if (pendingObservers.size === 0) {
+        sharedObserver?.disconnect();
+        sharedObserver = null;
+      }
+    });
+    sharedObserver.observe(el);
+    return () => {
+      pendingObservers.delete(el);
+      sharedObserver?.unobserve(el);
+      if (pendingObservers.size === 0) {
+        sharedObserver?.disconnect();
+        sharedObserver = null;
+      }
+    };
+  }
+</script>
+
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
-  import { clayPicture } from "$lib/lfs/clay";
 
   let {
     repoId,
@@ -24,20 +58,17 @@
       return;
     }
     let stale = false;
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) {
-        return;
-      }
-      seen.disconnect();
-      clayPicture(repoId, p, signal).then(
-        (u) => !stale && (url = u),
-        (err) => !signal.aborted && console.error(`clay picture of ${p}:`, err),
-      );
+    const stop = observeCard(el, () => {
+      import("$lib/lfs/clay")
+        .then(({ clayPicture }) => clayPicture(repoId, p, signal))
+        .then(
+          (u) => !stale && (url = u),
+          (err) => !signal.aborted && console.error(`clay picture of ${p}:`, err),
+        );
     });
-    seen.observe(el);
     return () => {
       stale = true;
-      seen.disconnect();
+      stop();
     };
   });
 </script>

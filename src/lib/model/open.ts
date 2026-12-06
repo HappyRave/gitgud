@@ -79,6 +79,7 @@ export async function openSide(
       info,
       name: fileName(path),
       onProgress: progress.reporter(key(path)),
+      signal,
     });
     return { model: { ...shared, root: cloneSkinned(shared.root), fromDisk: info.fromDisk }, error: null };
   } catch (e) {

@@ -48,9 +48,11 @@
     return q ? all.filter((i) => i.label.toLowerCase().includes(q) || i.note?.toLowerCase().includes(q)) : all;
   });
 
+  const VISIBLE_CAP = 200;
   /** A typed hash or ref the lists don't hold: offered as is, checked by the backend. */
   const typed = $derived(query.trim() && !items.some((i) => i.label === query.trim()) ? query.trim() : null);
-  const options = $derived<ComparePoint[]>(typed ? [rev(typed), ...items.map((i) => i.point)] : items.map((i) => i.point));
+  const shownItems = $derived(items.slice(0, VISIBLE_CAP));
+  const options = $derived<ComparePoint[]>(typed ? [rev(typed), ...shownItems.map((i) => i.point)] : shownItems.map((i) => i.point));
   const clampedIdx = $derived(options.length > 0 ? Math.min(Math.max(0, activeIdx), options.length - 1) : -1);
 
   function pick(p: ComparePoint) {
@@ -121,9 +123,9 @@
         {#if typed}
           <li><button type="button" role="option" class:act={clampedIdx === 0} aria-selected={clampedIdx === 0} onclick={() => pick(rev(typed))}>Use <b>{typed}</b></button></li>
         {/if}
-        {#each items as item, i (item.group + item.label)}
+        {#each shownItems as item, i (item.group + item.label)}
           {@const idx = i + (typed ? 1 : 0)}
-          {#if i === 0 || items[i - 1].group !== item.group}
+          {#if i === 0 || shownItems[i - 1].group !== item.group}
             <li class="grp">{item.group}</li>
           {/if}
           <li>
@@ -133,6 +135,9 @@
             </button>
           </li>
         {/each}
+        {#if items.length > VISIBLE_CAP}
+          <li class="grp">Showing {VISIBLE_CAP} of {items.length} — type to filter</li>
+        {/if}
       </ul>
     </div>
   {/if}

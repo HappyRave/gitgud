@@ -199,7 +199,9 @@ class FBXLoader extends Loader {
 		const parser = new FBXTreeParser( textureLoader, this.manager, this.trimAnimationClips );
 		// gitgud: geometryOnly skips images and textures, so the parse can run in a worker.
 		parser.geometryOnly = this.geometryOnly === true;
-		return parser.parse( fbxTree );
+		const group = parser.parse( fbxTree );
+		this._createdBlobs = parser.createdBlobs;
+		return group;
 
 	}
 
@@ -213,6 +215,7 @@ class FBXTreeParser {
 		this.textureLoader = textureLoader;
 		this.manager = manager;
 		this.trimAnimationClips = trimAnimationClips;
+		this.createdBlobs = [];
 
 	}
 
@@ -395,7 +398,9 @@ class FBXTreeParser {
 		} else { // Binary Format
 
 			const array = new Uint8Array( content );
-			return URL.createObjectURL( new Blob( [ array ], { type: type } ) );
+			const url = URL.createObjectURL( new Blob( [ array ], { type: type } ) );
+			this.createdBlobs.push( url );
+			return url;
 
 		}
 

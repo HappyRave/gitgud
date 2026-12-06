@@ -113,6 +113,7 @@ describe("LayoutMorph", () => {
     morph.play();
     run(1100);
     boxes.set(el("insp"), { x: 0, y: 300, w: 800, h: 300 });
+    window.dispatchEvent(new Event("resize"));
     run(1258);
     // Nothing to snap to at the end: the last frames close on the layout's new box.
     expect(box(el("insp"))[1]).toBeCloseTo(300, 0);
@@ -141,5 +142,21 @@ describe("LayoutMorph", () => {
     morph.play();
     expect(morph.running).toBe(false);
     expect(frames).toHaveLength(0);
+  });
+
+  it("caches target measurements across frames until resize", () => {
+    const { el, morph } = setup();
+    const container = el("c");
+    const rectSpy = vi.spyOn(container, "getBoundingClientRect");
+    boxes.set(el("hist"), { x: 0, y: 0, w: 400, h: 600 });
+    morph.capture();
+    boxes.set(el("hist"), { x: 0, y: 0, w: 800, h: 600 });
+    morph.play();
+
+    const afterPlay = rectSpy.mock.calls.length;
+    run(1100);
+    run(1180);
+    expect(rectSpy.mock.calls.length).toBe(afterPlay);
+    morph.stop();
   });
 });

@@ -30,19 +30,25 @@ function useDds(texture: Texture, dds: ArrayBuffer) {
  */
 export class BitmapTextureLoader extends Loader<Texture> {
   private readonly flip: boolean;
+  private readonly signal?: AbortSignal;
 
-  constructor(manager?: LoadingManager, flip = true) {
+  constructor(manager?: LoadingManager, flip = true, signal?: AbortSignal) {
     super(manager);
     this.flip = flip;
+    this.signal = signal;
   }
 
   override load(url: string, onLoad?: (t: Texture) => void, _onProgress?: unknown, onError?: (e: unknown) => void): Texture {
     const texture = new Texture();
     texture.flipY = false;
     const resolved = this.manager.resolveURL(url);
+    if (this.signal?.aborted) {
+      queueMicrotask(() => onError?.(this.signal!.reason));
+      return texture;
+    }
     this.manager.itemStart(resolved);
     const fill = async () => {
-      const res = await fetch(resolved);
+      const res = await fetch(resolved, { signal: this.signal });
       if (!res.ok) {
         throw new Error(`${res.status} ${res.statusText} for ${resolved}`);
       }
@@ -54,6 +60,10 @@ export class BitmapTextureLoader extends Loader<Texture> {
           premultiplyAlpha: "none",
           colorSpaceConversion: "none",
         });
+        if (this.signal?.aborted) {
+          bitmap.close();
+          throw this.signal.reason;
+        }
         // Not closed on dispose: a viewer still drawing a texture the cache freed
         // re-uploads it from the bitmap. Garbage collection frees it.
         texture.image = bitmap;
@@ -66,7 +76,9 @@ export class BitmapTextureLoader extends Loader<Texture> {
         this.manager.itemEnd(resolved);
       },
       (e) => {
-        console.error(`Texture failed to load: ${resolved}`, e);
+        if (!this.signal?.aborted) {
+          console.error(`Texture failed to load: ${resolved}`, e);
+        }
         onError?.(e);
         this.manager.itemError(resolved);
         this.manager.itemEnd(resolved);

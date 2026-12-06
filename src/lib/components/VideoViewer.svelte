@@ -62,6 +62,7 @@
   const media = new MediaClock({
     players: () => [players.after, players.before].filter((v): v is HTMLVideoElement => !!v),
     span: () => duration,
+    onfail: (e) => console.error("video play:", e),
   });
   let muted = $state(true);
   let expanded = $state(false);
@@ -93,6 +94,13 @@
   onDestroy(() => {
     scanRun?.abort();
     stop();
+    for (const el of [players.before, players.after]) {
+      if (el) {
+        el.pause();
+        el.removeAttribute("src");
+        el.load?.();
+      }
+    }
     pair.clear();
   });
 
@@ -176,7 +184,14 @@
       });
     try {
       await Promise.all([a.readyState >= 1 ? null : once(a, "loadedmetadata"), b.readyState >= 1 ? null : once(b, "loadedmetadata")]);
-      const times = sampleTimes(Math.min(a.duration, b.duration), fps);
+      const aDur = Number.isFinite(a.duration) ? a.duration : 0;
+      const bDur = Number.isFinite(b.duration) ? b.duration : 0;
+      const minDur = Math.min(aDur, bDur);
+      if (minDur <= 0) {
+        spans = [];
+        return;
+      }
+      const times = sampleTimes(minDur, fps);
       const w = 96;
       const h = Math.max(1, Math.round((w * (b.videoHeight || 9)) / (b.videoWidth || 16)));
       const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -185,9 +200,11 @@
         throw new Error("No 2D canvas to compare frames on");
       }
       const grab = async (v: HTMLVideoElement, t: number) => {
-        const seeked = once(v, "seeked");
-        v.currentTime = t;
-        await seeked;
+        if (Math.abs(v.currentTime - t) >= 1e-4 || v.readyState < 2) {
+          const seeked = once(v, "seeked");
+          v.currentTime = t;
+          await seeked;
+        }
         g.drawImage(v, 0, 0, w, h);
         return g.getImageData(0, 0, w, h).data;
       };
@@ -199,7 +216,8 @@
         scores.push(frameDifference(fa, fb));
         scan = { done: scores.length, total: times.length };
       }
-      spans = diffSpans(scores);
+      const scale = duration > 0 ? minDur / duration : 1;
+      spans = diffSpans(scores).map(([s, e]) => [s * scale, e * scale] as [number, number]);
     } catch (err) {
       if (!signal.aborted) {
         console.error("frame scan:", err);
@@ -207,7 +225,9 @@
     } finally {
       // The hidden players hold decoders until their source goes.
       a.removeAttribute("src");
+      a.load?.();
       b.removeAttribute("src");
+      b.load?.();
       if (scanRun === run) {
         scanRun = null;
         scan = null;
@@ -328,6 +348,7 @@
         <span>·</span>
         {#if scan}
           <span>Comparing frames… {scan.done} / {scan.total}</span>
+          <button type="button" class="tbtn solo" onclick={() => scanRun?.abort()}>Cancel</button>
         {:else if spans}
           <span class:d-mod={spans.length > 0}>{spans.length ? `frames differ in ${spans.length} ${spans.length === 1 ? "stretch" : "stretches"}, marked on the bar` : "every sampled frame matches"}</span>
         {:else}

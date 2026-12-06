@@ -74,5 +74,43 @@ describe("FontViewer", () => {
     });
     render(FontViewer, { repoId: 1, path: "UI/Broken.ttf", before: null, after: DISK });
     expect(await screen.findByRole("alert")).toHaveTextContent("not a font this viewer can read");
+    expect(screen.queryByRole("button", { name: /Fetch LFS object/ })).toBeNull();
+  });
+
+  it("ignores stale loads on rapid switch and shows LFS card when pointer is undownloaded", async () => {
+    let resolveFirst!: (v: ReturnType<typeof font>) => void;
+    mockCommands({
+      font_info: ({ path }) => {
+        if (path === "UI/Slow.ttf") {
+          return new Promise((r) => {
+            resolveFirst = r;
+          });
+        }
+        return font({ Z: 1 }, { version: "Version 2.0" });
+      },
+    });
+    const view = render(FontViewer, { repoId: 1, path: "UI/Slow.ttf", before: null, after: DISK });
+    await view.rerender({ repoId: 1, path: "UI/Fast.ttf", before: null, after: DISK });
+    expect(await screen.findByText("TTF · v2.0")).toBeInTheDocument();
+
+    resolveFirst(font({ A: 1 }, { version: "Version 9.9" }));
+    await vi.waitFor(() => expect(document.fonts.delete).toHaveBeenCalled());
+    expect(screen.queryByText("TTF · v9.9")).toBeNull();
+
+    const onfetch = vi.fn(async () => {});
+    mockCommands({
+      font_info: () => {
+        throw new Error("UI/Lfs.ttf: this LFS version isn't downloaded");
+      },
+    });
+    await view.rerender({
+      repoId: 1,
+      path: "UI/Lfs.ttf",
+      before: null,
+      after: DISK,
+      meta: { before: null, after: { size: 4096, lfs: true, oid: "ab".repeat(32), hydrated: false } },
+      onfetch,
+    });
+    expect(await screen.findByRole("button", { name: /Fetch LFS object/ })).toBeInTheDocument();
   });
 });

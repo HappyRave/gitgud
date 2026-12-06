@@ -38,16 +38,16 @@ describe("loadGeometry", () => {
 
     const [a, b] = FakeWorker.all;
     expect(FakeWorker.all).toHaveLength(2);
-    expect(a.sent.map((s) => s.url)).toEqual(Array.from({ length: 8 }, (_, i) => `m://${i}`));
-    expect(b.sent.map((s) => s.url)).toEqual(Array.from({ length: 8 }, (_, i) => `m://${i + 8}`));
-    expect(a.sent[1].kind).toBe("fbx");
+    expect(a.sent.map((s) => s.url)).toEqual(Array.from({ length: 8 }, (_, i) => `m://${i * 2}`));
+    expect(b.sent.map((s) => s.url)).toEqual(Array.from({ length: 8 }, (_, i) => `m://${i * 2 + 1}`));
+    expect(b.sent[0].kind).toBe("fbx");
 
     a.answer(a.sent[0].id, { scale: 1, meshes: [], clips: [] });
     expect((await jobs[0]).scale).toBe(1);
     expect(a.sent.map((s) => s.url).at(-1)).toBe("m://16");
 
     b.answer(b.sent[0].id, null);
-    await expect(jobs[8]).rejects.toThrow("gone");
+    await expect(jobs[1]).rejects.toThrow("gone");
     expect(b.sent.map((s) => s.url).at(-1)).toBe("m://17");
   });
 
@@ -115,5 +115,60 @@ describe("loadGeometry", () => {
     vi.advanceTimersByTime(600);
     expect(flushes()).toBe(1);
     vi.useRealTimers();
+  });
+
+  it("spreads small bursts across idle workers", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 4 });
+    const { loadGeometry } = await import("./fbxPool");
+    const jobs = Array.from({ length: 4 }, (_, i) => loadGeometry(`m://${i}`, "fbx"));
+    for (const j of jobs) {
+      j.catch(() => {});
+    }
+    const [a, b] = FakeWorker.all;
+    expect(a.sent.map((s) => s.url)).toEqual(["m://0", "m://2"]);
+    expect(b.sent.map((s) => s.url)).toEqual(["m://1", "m://3"]);
+  });
+
+  it("rejects and frees slot when postMessage throws", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 3 });
+    const { loadGeometry } = await import("./fbxPool");
+    const origPost = FakeWorker.prototype.postMessage;
+    let shouldThrow = true;
+    FakeWorker.prototype.postMessage = function (this: FakeWorker, data: { id: number; url: string; kind: string }) {
+      if (shouldThrow) {
+        shouldThrow = false;
+        throw new Error("clone failed");
+      }
+      return origPost.call(this, data);
+    };
+    try {
+      await expect(loadGeometry("m://bad", "fbx")).rejects.toThrow("clone failed");
+      const ok = loadGeometry("m://good", "fbx");
+      const [w] = FakeWorker.all;
+      expect(w.sent.map((s) => s.url)).toEqual(["m://good"]);
+      w.answer(w.sent[0].id, { scale: 3, meshes: [], clips: [] });
+      expect((await ok).scale).toBe(3);
+    } finally {
+      FakeWorker.prototype.postMessage = origPost;
+    }
+  });
+
+  it("handles onerror followed by onmessageerror on the same dead worker", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 3 });
+    const { loadGeometry } = await import("./fbxPool");
+    const job = loadGeometry("m://0", "fbx");
+    job.catch(() => {});
+    const [dead] = FakeWorker.all;
+    dead.onerror?.({ message: "boom" } as ErrorEvent);
+    dead.onmessageerror?.();
+    await expect(job).rejects.toThrow("m://0: boom");
+    expect(FakeWorker.all).toHaveLength(2);
+    const next = loadGeometry("m://1", "fbx");
+    FakeWorker.all[1].answer(FakeWorker.all[1].sent[0].id, { scale: 4, meshes: [], clips: [] });
+    expect((await next).scale).toBe(4);
   });
 });

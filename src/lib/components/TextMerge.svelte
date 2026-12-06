@@ -4,6 +4,7 @@
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
   import { conflictKey } from "$lib/keys";
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
 
@@ -41,7 +42,24 @@
   const picks = new SvelteMap<number, Pick>();
   /** Folded runs the user opened, by chunk index. */
   const unfolded = new SvelteSet<number>();
-  /** Position in `conflicts` of the hunk the keys act on. */
+  const CHUNK_BLOCK = 80;
+  const chunkBlocks = $derived(text ? blocks(text.chunks.map((chunk, i) => ({ chunk, i })), CHUNK_BLOCK) : []);
+  const chunksShown = new DrawnBlocks();
+  $effect(() => {
+    void text;
+    untrack(() => chunksShown.reset());
+  });
+  $effect(() => {
+    if (body) {
+      return chunksShown.watch(body);
+    }
+  });
+  $effect(() => {
+    const chunkIdx = conflicts[current];
+    if (chunkIdx !== undefined) {
+      untrack(() => chunksShown.draw(Math.floor(chunkIdx / CHUNK_BLOCK)));
+    }
+  });
   let current = $state(0);
   let editing = $state<{ chunk: number; value: string } | null>(null);
   let body = $state<HTMLElement | null>(null);
@@ -254,55 +272,61 @@
       <span class="theirs">Theirs · {theirsLabel}</span>
     </div>
     <div class="grid" bind:this={body}>
-      {#each text.chunks as chunk, i (i)}
-        {#if chunk.kind === "same"}
-          {@const fold = unfolded.has(i)
-            ? { head: chunk.lines.length, hidden: 0, tail: 0 }
-            : foldSame(chunk.lines.length, i > 0, i < text.chunks.length - 1)}
-          {#each [null, starts[i], null] as first, col (col)}
-            <div class="cell same">
-              {@render lines(chunk.lines.slice(0, fold.head), first)}
-              {#if fold.hidden}
-                <button class="bare fold" onclick={() => unfolded.add(i)}>⋯ {fold.hidden} unchanged lines</button>
-                {@render lines(chunk.lines.slice(chunk.lines.length - fold.tail), first === null ? null : first + fold.head + fold.hidden)}
-              {/if}
-            </div>
-          {/each}
-        {:else}
-          {@const pos = conflictPos.get(i) ?? -1}
-          {@const pick = picks.get(i)}
-          <div class="cell side yours" class:cur={pos === current} class:dim={pick && pick.kind === "theirs"} data-conflict={pos}>
-            <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "yours" }, pos)}><Icon name="kRight" /></button>
-            {@render lines(chunk.yours, null)}
-            {#if chunk.yours.length === 0}<div class="gone">deleted these lines</div>{/if}
-          </div>
-          <div class="cell res" class:cur={pos === current} class:open={!pick}>
-            {#if editing?.chunk === i}
-              <textarea
-                aria-label="Edit result"
-                rows={Math.max(2, editing.value.split("\n").length)}
-                bind:value={editing.value}
-                onkeydown={onEditKey}
-                onblur={finishEdit}
-              ></textarea>
-              <span class="ab">Ctrl+<Icon name="kEnter" /> done · Esc cancel</span>
-            {:else if pick}
-              {@const result = pickLines(chunk, pick)}
-              <div class="from {SOURCE[pick.kind]}">
-                {@render lines(result, starts[i])}
-                {#if result.length === 0}<div class="gone">no lines</div>{/if}
-              </div>
+      {#each chunkBlocks as block, b (b)}
+        {#if chunksShown.drawn.has(b)}
+          {#each block as { chunk, i } (i)}
+            {#if chunk.kind === "same"}
+              {@const fold = unfolded.has(i)
+                ? { head: chunk.lines.length, hidden: 0, tail: 0 }
+                : foldSame(chunk.lines.length, i > 0, i < text.chunks.length - 1)}
+              {#each [null, starts[i], null] as first, col (col)}
+                <div class="cell same">
+                  {@render lines(chunk.lines.slice(0, fold.head), first)}
+                  {#if fold.hidden}
+                    <button class="bare fold" onclick={() => unfolded.add(i)}>⋯ {fold.hidden} unchanged lines</button>
+                    {@render lines(chunk.lines.slice(chunk.lines.length - fold.tail), first === null ? null : first + fold.head + fold.hidden)}
+                  {/if}
+                </div>
+              {/each}
             {:else}
-              <div class="pending">
-                Pick a side, or <button class="bare link" onclick={() => choose({ kind: "both" }, pos)}>use both</button>
+              {@const pos = conflictPos.get(i) ?? -1}
+              {@const pick = picks.get(i)}
+              <div class="cell side yours" class:cur={pos === current} class:dim={pick && pick.kind === "theirs"} data-conflict={pos}>
+                <button class="bare arrow" title="Use yours (Alt+←)" aria-label="Use yours" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "yours" }, pos)}><Icon name="kRight" /></button>
+                {@render lines(chunk.yours, null)}
+                {#if chunk.yours.length === 0}<div class="gone">deleted these lines</div>{/if}
+              </div>
+              <div class="cell res" class:cur={pos === current} class:open={!pick}>
+                {#if editing?.chunk === i}
+                  <textarea
+                    aria-label="Edit result"
+                    rows={Math.max(2, editing.value.split("\n").length)}
+                    bind:value={editing.value}
+                    onkeydown={onEditKey}
+                    onblur={finishEdit}
+                  ></textarea>
+                  <span class="ab">Ctrl+<Icon name="kEnter" /> done · Esc cancel</span>
+                {:else if pick}
+                  {@const result = pickLines(chunk, pick)}
+                  <div class="from {SOURCE[pick.kind]}">
+                    {@render lines(result, starts[i])}
+                    {#if result.length === 0}<div class="gone">no lines</div>{/if}
+                  </div>
+                {:else}
+                  <div class="pending">
+                    Pick a side, or <button class="bare link" onclick={() => choose({ kind: "both" }, pos)}>use both</button>
+                  </div>
+                {/if}
+              </div>
+              <div class="cell side theirs" class:cur={pos === current} class:dim={pick && pick.kind === "yours"}>
+                <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "theirs" }, pos)}><Icon name="kLeft" /></button>
+                {@render lines(chunk.theirs, null)}
+                {#if chunk.theirs.length === 0}<div class="gone">deleted these lines</div>{/if}
               </div>
             {/if}
-          </div>
-          <div class="cell side theirs" class:cur={pos === current} class:dim={pick && pick.kind === "yours"}>
-            <button class="bare arrow" title="Use theirs (Alt+→)" aria-label="Use theirs" onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "theirs" }, pos)}><Icon name="kLeft" /></button>
-            {@render lines(chunk.theirs, null)}
-            {#if chunk.theirs.length === 0}<div class="gone">deleted these lines</div>{/if}
-          </div>
+          {/each}
+        {:else}
+          <div class="spacer" style="grid-column: 1 / -1; height: {block.length * 44}px" aria-hidden="true" use:chunksShown.spacer={b}></div>
         {/if}
       {/each}
     </div>

@@ -146,4 +146,28 @@ describe("ImageDiff", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Fetch LFS object (30 MB)" }));
     expect(onfetch).toHaveBeenCalledWith("after", largeMeta);
   });
+
+  it("computes swipe mix relative to .pair and resets zoom when path changes", async () => {
+    const view = render(ImageDiff, { before: BEFORE, after: AFTER, path: "Art/One.png" });
+    await load(screen.getByAltText("HEAD"), 100, 100);
+    await load(screen.getByAltText("On disk"), 100, 100);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(screen.getByRole("button", { name: "Toggle fit zoom" })).toHaveTextContent("200%");
+    await view.rerender({ before: BEFORE, after: AFTER, path: "Art/Two.png" });
+    expect(screen.getByRole("button", { name: "Toggle fit zoom" })).toHaveTextContent("Fit");
+
+    await load(screen.getByAltText("HEAD"), 100, 100);
+    await load(screen.getByAltText("On disk"), 100, 100);
+    await fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
+
+    const stack = document.querySelector(".stack") as HTMLElement;
+    const pair = document.querySelector(".pair") as HTMLElement;
+    vi.spyOn(stack, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 200));
+    vi.spyOn(pair, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 0, 200, 200));
+
+    await fireEvent.pointerDown(stack, { button: 0, clientX: 550 });
+    expect(stack.style.getPropertyValue("--mix")).toBe("75%");
+    await fireEvent.pointerUp(window);
+  });
 });

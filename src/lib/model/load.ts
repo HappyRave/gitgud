@@ -2,7 +2,7 @@ import { type AnimationClip, Group, LoadingManager, type Material, type Mesh, ty
 import type { SceneFormat } from "./readScene";
 import { BitmapTextureLoader } from "./bitmapTexture";
 import type { ModelInfo, ModelKind } from "$lib/api";
-import { type LoadTexture, materialFrom } from "./materials";
+import { type LoadTexture, materialFrom, textureEvents } from "./materials";
 import type { Step } from "./progress";
 import { Approximations, type BaseSlots } from "./approximations";
 
@@ -41,15 +41,21 @@ export interface LoadSource {
   geometryOnly?: boolean;
   /** With `geometryOnly`, where gitgud keeps the parsed meshes by content (a `/geometry` URL). */
   geometryCache?: string;
+  signal?: AbortSignal;
 }
 
 /** Thrown when the protocol answers with an error; `message` is the backend's reason. */
 export class ModelLoadError extends Error {}
 
 /** Fetches `url`, reporting bytes as they arrive (when the response says its size). */
-export async function fetchBytes(url: string, name: string, report: (s: Step) => void = () => {}): Promise<Uint8Array> {
+export async function fetchBytes(
+  url: string,
+  name: string,
+  report: (s: Step) => void = () => {},
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
   report({ phase: "request", name });
-  const res = await fetch(url);
+  const res = await fetch(url, { signal });
   if (!res.ok) {
     throw new ModelLoadError((await res.text()) || `${res.status} ${res.statusText}`);
   }
@@ -64,6 +70,10 @@ export async function fetchBytes(url: string, name: string, report: (s: Step) =>
   let loaded = 0;
   report({ phase: "download", loaded, total });
   for (;;) {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => {});
+      throw signal.reason;
+    }
     const { done, value } = await reader.read();
     if (done) {
       break;
@@ -89,11 +99,13 @@ export class TrackedFiles {
   readonly manager = new LoadingManager();
   private busy = false;
   private waiting: (() => void)[] = [];
+  private readonly signal?: AbortSignal;
 
-  constructor(refUrl: ((ref: string) => string) | null, report: (s: Step) => void = () => {}) {
+  constructor(refUrl: ((ref: string) => string) | null, report: (s: Step) => void = () => {}, signal?: AbortSignal) {
+    this.signal = signal;
     const m = this.manager;
     m.setURLModifier((u) => (refUrl && !/^(data:|blob:|https?:|gitgud:)/.test(u) ? refUrl(u) : u));
-    m.addHandler(/\.(tga|psd|dds|exr|hdr|tiff?)$/i, new BitmapTextureLoader(m));
+    m.addHandler(/\.(tga|psd|dds|exr|hdr|tiff?)$/i, new BitmapTextureLoader(m, true, signal));
     m.onStart = () => (this.busy = true);
     m.onProgress = (_url, loaded, total) => report({ phase: "files", loaded, total });
     m.onLoad = () => {
@@ -105,7 +117,10 @@ export class TrackedFiles {
   }
 
   /** Loads a texture through this manager, so it is counted. */
-  readonly loadTexture: LoadTexture = (url) => new BitmapTextureLoader(this.manager).load(url);
+  readonly loadTexture: LoadTexture = (url) =>
+    new BitmapTextureLoader(this.manager, true, this.signal).load(url, () =>
+      textureEvents.dispatchEvent(new Event("load")),
+    );
 
   idle(): Promise<void> {
     return this.busy ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
@@ -166,20 +181,27 @@ export async function loadModel(src: LoadSource): Promise<LoadedModel> {
   if (!format) {
     throw new ModelLoadError(`${src.kind} files aren't loaded by loadModel`);
   }
-  const bytes = await fetchBytes(src.url, src.name ?? "model", report);
-  const files = new TrackedFiles(src.refUrl, report);
+  const bytes = await fetchBytes(src.url, src.name ?? "model", report, src.signal);
+  const files = new TrackedFiles(src.refUrl, report, src.signal);
   report({ phase: "parse" });
   // Parsed whole in a worker: a big FBX would otherwise freeze the window for seconds.
   const [{ parseScene }, { unpackScene }, { REF_MARK }] = await Promise.all([import("./fbxPool"), import("./packScene"), import("./readScene")]);
   const packed = await parseScene(src.url, bytes.buffer as ArrayBuffer, format, src.refUrl(REF_MARK));
-  const { root, clips, blobs } = unpackScene(packed, (url, flip) => new BitmapTextureLoader(files.manager, flip).load(url));
-  if (format === "fbx") {
-    root.scale.multiplyScalar(src.info?.scale ?? 1);
-  }
-  remap(root, src, approximated, src.loadTexture ?? files.loadTexture);
-  await files.idle();
-  for (const url of blobs) {
-    URL.revokeObjectURL(url);
+  const { root, clips, blobs } = unpackScene(packed, (url, flip) =>
+    new BitmapTextureLoader(files.manager, flip, src.signal).load(url, () =>
+      textureEvents.dispatchEvent(new Event("load")),
+    ),
+  );
+  try {
+    if (format === "fbx") {
+      root.scale.multiplyScalar(src.info?.scale ?? 1);
+    }
+    remap(root, src, approximated, src.loadTexture ?? files.loadTexture);
+    await files.idle();
+  } finally {
+    for (const url of blobs) {
+      URL.revokeObjectURL(url);
+    }
   }
   report({ phase: "done" });
   const wrapper = new Group();

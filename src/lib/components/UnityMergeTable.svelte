@@ -59,8 +59,9 @@
     onfallbacktext: (reason: string) => void;
   } = $props();
 
-  /** One-sided rows shown before "Show all". */
+  /** One-sided rows and clash slices shown before incremental pagination. */
   const SHOWN = 400;
+  const CLASH_STEP = 200;
 
   let merge = $state<PropertyMerge | null>(null);
   const picks = new SvelteMap<string, Choice>();
@@ -68,6 +69,7 @@
   let currentId = $state<string | null>(null);
   let editing = $state<{ id: string; value: string } | null>(null);
   let showAll = $state(false);
+  let clashLimit = $state(CLASH_STEP);
   let check = $state<MergeCheck | null>(null);
   let checkError = $state<string | null>(null);
   /** The 3D result pane (R9, A: built on demand from the picks of that moment). */
@@ -82,30 +84,61 @@
   const has3d = $derived(/\.(unity|prefab)$/i.test(path));
 
   const rows = $derived(merge?.rows ?? []);
-  const visible = $derived(rows.filter((r) => matches(r, filter)));
-  const clashes = $derived(visible.filter((r) => r.source === "clash"));
-  const oneSidedAll = $derived(visible.filter((r) => r.source !== "clash"));
+  const rowStats = $derived.by(() => {
+    const clashes: MergeRow[] = [];
+    const oneSidedAll: MergeRow[] = [];
+    let totalClashes = 0;
+    for (const r of rows) {
+      if (r.source === "clash") {
+        totalClashes += 1;
+      }
+      if (!matches(r, filter)) {
+        continue;
+      }
+      if (r.source === "clash") {
+        clashes.push(r);
+      } else {
+        oneSidedAll.push(r);
+      }
+    }
+    return { clashes, oneSidedAll, totalClashes };
+  });
+  const clashesAll = $derived(rowStats.clashes);
+  const clashes = $derived.by(() => {
+    if (clashesAll.length <= clashLimit) {
+      return clashesAll;
+    }
+    const idx = currentId ? clashesAll.findIndex((r) => r.id === currentId) : -1;
+    const end = idx >= clashLimit ? idx + 1 : clashLimit;
+    return clashesAll.slice(0, end);
+  });
+  const oneSidedAll = $derived(rowStats.oneSidedAll);
   const oneSided = $derived(showAll ? oneSidedAll : oneSidedAll.slice(0, SHOWN));
   const navigable = $derived([...clashes, ...oneSided]);
-  const left = $derived(openClashes(rows, picks));
-  const totalClashes = $derived(rows.filter((r) => r.source === "clash").length);
+  const totalClashes = $derived(rowStats.totalClashes);
   const current = $derived(navigable.find((r) => r.id === currentId) ?? null);
-  const kept = $derived(
-    rows.reduce(
-      (acc, r) => {
-        const c = choiceOf(r, picks);
-        if (c === "yours") {
-          acc.yours += 1;
-        } else if (c === "theirs") {
-          acc.theirs += 1;
-        } else if (c) {
-          acc.edited += 1;
-        }
-        return acc;
-      },
-      { yours: 0, theirs: 0, edited: 0 },
-    ),
-  );
+  const pickSummary = $derived.by(() => {
+    let leftCount = 0;
+    let yours = 0;
+    let theirs = 0;
+    let edited = 0;
+    for (const r of rows) {
+      if (r.source === "clash" && !picks.has(r.id)) {
+        leftCount += 1;
+      }
+      const c = choiceOf(r, picks);
+      if (c === "yours") {
+        yours += 1;
+      } else if (c === "theirs") {
+        theirs += 1;
+      } else if (c) {
+        edited += 1;
+      }
+    }
+    return { left: leftCount, kept: { yours, theirs, edited } };
+  });
+  const left = $derived(pickSummary.left);
+  const kept = $derived(pickSummary.kept);
 
   $effect(() => {
     const key = `${repoId}:${path}:${revision}`;
@@ -122,6 +155,7 @@
         picks.clear();
         filter = "all";
         showAll = false;
+        clashLimit = CLASH_STEP;
         currentId = null;
         check = null;
         checkError = null;
@@ -504,6 +538,14 @@
               {#each clashes as row (row.id)}
                 {@render tableRow(row)}
               {/each}
+              {#if clashes.length < clashesAll.length}
+                <tr class="more">
+                  <td colspan="5">
+                    {clashesAll.length - clashes.length} more clashes
+                    <button type="button" class="sm" onclick={() => (clashLimit += CLASH_STEP)}>Show more</button>
+                  </td>
+                </tr>
+              {/if}
             {/if}
             {#if oneSidedAll.length > 0}
               <tr class="grp-row"><td colspan="5">Changed on one side · applied · {oneSidedAll.length}</td></tr>

@@ -17,12 +17,18 @@ export function evaluate(keys: CurveKey[], t: number, linear = false): number {
   if (t >= last.time) {
     return last.value;
   }
-  let i = 0;
-  while (keys[i + 1].time < t) {
-    i++;
+  let lo = 0;
+  let hi = keys.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (keys[mid].time < t) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
   }
-  const a = keys[i];
-  const b = keys[i + 1];
+  const a = keys[lo];
+  const b = keys[lo + 1];
   const dt = b.time - a.time;
   const s = dt > 0 ? (t - a.time) / dt : 0;
   if (linear) {

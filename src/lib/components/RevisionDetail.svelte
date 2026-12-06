@@ -6,6 +6,7 @@
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
+  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { prefs, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
   import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -63,6 +64,31 @@
   let detail = $state.raw<CommitDetail | null>(null);
   let file = $state<string | null>(null);
   let error = $state<string | null>(null);
+  const FILES_BLOCK = 120;
+  const fileBlocks = $derived(detail ? blocks(detail.files, FILES_BLOCK) : []);
+  const filesShown = new DrawnBlocks();
+  let filesEl = $state<HTMLUListElement | null>(null);
+
+  $effect(() => {
+    void detail;
+    untrack(() => filesShown.reset());
+  });
+  $effect(() => {
+    if (filesEl) {
+      return filesShown.watch(filesEl);
+    }
+  });
+  $effect(() => {
+    const f = file;
+    const files = detail?.files;
+    if (!f || !files) {
+      return;
+    }
+    const at = files.findIndex((x) => x.path === f);
+    if (at >= 0) {
+      untrack(() => filesShown.draw(Math.floor(at / FILES_BLOCK)));
+    }
+  });
 
   $effect(() => {
     void revision;
@@ -165,17 +191,23 @@
       </div>
 
       <div class="grp">{detail.files.length} {detail.files.length === 1 ? "file" : "files"}</div>
-      <ul class="files" aria-label={filesLabel}>
-        {#each detail.files as f (f.path)}
-          <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
-            <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
-              <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="fp"
-                >{#each pathParts(f.path, findQuery) as part, i (i)}{#if part.mark}<mark class:dir={part.dir}>{part.text}</mark>{:else if part.dir}<span
-                      class="dir">{part.text}</span
-                    >{:else}{part.text}{/if}{/each}</span
-              >
-            </button>
-          </li>
+      <ul class="files" bind:this={filesEl} aria-label={filesLabel}>
+        {#each fileBlocks as block, b (b)}
+          {#if filesShown.drawn.has(b)}
+            {#each block as f (f.path)}
+              <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
+                <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
+                  <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="fp"
+                    >{#each pathParts(f.path, findQuery) as part, i (i)}{#if part.mark}<mark class:dir={part.dir}>{part.text}</mark>{:else if part.dir}<span
+                          class="dir">{part.text}</span
+                        >{:else}{part.text}{/if}{/each}</span
+                  >
+                </button>
+              </li>
+            {/each}
+          {:else}
+            <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:filesShown.spacer={b}></li>
+          {/if}
         {/each}
       </ul>
     </div>

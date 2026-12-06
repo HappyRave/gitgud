@@ -32,11 +32,15 @@ export class DrawnBlocks {
   watch(scroller: HTMLElement | null): () => void {
     this.#observer = new IntersectionObserver(
       (entries) => {
+        const added: number[] = [];
         for (const entry of entries) {
           const block = this.#spacers.get(entry.target);
-          if (entry.isIntersecting && block !== undefined) {
-            this.draw(block);
+          if (entry.isIntersecting && block !== undefined && block >= 0 && !this.drawn.has(block)) {
+            added.push(block);
           }
+        }
+        if (added.length > 0) {
+          this.drawn = new Set([...this.drawn, ...added]);
         }
       },
       { root: scroller, rootMargin: "800px 0px" },

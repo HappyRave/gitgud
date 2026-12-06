@@ -97,6 +97,7 @@
   } = $props();
 
   const isLfsPath = $derived(lfsMatcher(lfsPatterns));
+  const order = $derived(fileOrder(status));
 
   let pane = $state<HTMLElement | null>(null);
   let dragStart = 0;
@@ -137,7 +138,6 @@
   let multiKeys = $state<Set<string>>(new Set());
 
   const selectedKeys = $derived.by(() => {
-    const order = fileOrder(status);
     const valid = new Set(order.map((f) => fileKey(f.path, f.side)));
     if (!selected || !valid.has(fileKey(selected.path, selected.side))) {
       return new Set<string>();
@@ -270,7 +270,6 @@
     if (!action || (action === "toggle" && target instanceof HTMLButtonElement && !target.hasAttribute("data-file-row"))) {
       return;
     }
-    const order = fileOrder(status);
     const file = selected;
     let handled = true;
     switch (action) {
@@ -335,13 +334,15 @@
       {lastAction}
       {locks}
       {lfsPatterns}
+      {order}
+      isLfs={isLfsPath}
       {locksSupported}
       {overlap}
       {onlaunchfail}
       {onstage}
       {onunstage}
       onselectfile={(path, side, mods) => {
-        applySelection(applyFileClick(fileOrder(status), currentSelection(), { path, side }, mods));
+        applySelection(applyFileClick(order, currentSelection(), { path, side }, mods));
         diffOpen = !mods?.ctrl && !mods?.shift;
       }}
       onclearselection={() => applySelection(singleFileSelection(null))}

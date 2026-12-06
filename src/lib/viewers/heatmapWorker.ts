@@ -16,6 +16,8 @@ export class HeatmapWorker {
   #id = 0;
   #sent: Promise<void> = Promise.resolve();
   #waiting = new Map<number, { resolve: (h: Heatmap | null) => void; reject: (e: Error) => void }>();
+  #stopped = false;
+  dead = false;
 
   constructor() {
     this.#worker.onmessage = (e: MessageEvent<Answer>) => {
@@ -33,6 +35,8 @@ export class HeatmapWorker {
       }
     };
     this.#worker.onerror = (e) => {
+      this.dead = true;
+      this.#worker.terminate();
       for (const job of this.#waiting.values()) {
         job.reject(new Error(e.message || "the pixel diff stopped"));
       }
@@ -45,13 +49,30 @@ export class HeatmapWorker {
     const pair = ++this.#pair;
     const previous = this.#sent;
     // After the previous pair's post, so the worker gets pairs in order; its failure is its own.
-    this.#sent = Promise.all([createImageBitmap(before), createImageBitmap(after), previous.catch(() => {})]).then(([b, a]) =>
-      this.#worker.postMessage({ pair, before: b, after: a, w, h }, [b, a]),
-    );
+    this.#sent = Promise.allSettled([createImageBitmap(before), createImageBitmap(after)])
+      .then(async ([bRes, aRes]) => {
+        const b = bRes.status === "fulfilled" ? bRes.value : null;
+        const a = aRes.status === "fulfilled" ? aRes.value : null;
+        await previous.catch(() => {});
+        if (bRes.status === "rejected" || aRes.status === "rejected") {
+          b?.close();
+          a?.close();
+          throw bRes.status === "rejected" ? bRes.reason : (aRes as PromiseRejectedResult).reason;
+        }
+        if (pair !== this.#pair || this.#stopped || this.dead) {
+          b?.close();
+          a?.close();
+          return;
+        }
+        this.#worker.postMessage({ pair, before: b!, after: a!, w, h }, [b!, a!]);
+      });
   }
 
   /** The heatmap of the current pair, or null when a newer paint was asked for meanwhile. */
   async paint(channel: Channel, gain: number): Promise<Heatmap | null> {
+    if (this.#stopped || this.dead) {
+      return null;
+    }
     const id = ++this.#id;
     for (const job of this.#waiting.values()) {
       job.resolve(null);
@@ -59,7 +80,7 @@ export class HeatmapWorker {
     this.#waiting.clear();
     const pair = this.#pair;
     await this.#sent;
-    if (id !== this.#id) {
+    if (id !== this.#id || this.#stopped || this.dead) {
       return null;
     }
     return new Promise((resolve, reject) => {
@@ -70,6 +91,7 @@ export class HeatmapWorker {
 
   /** Ends the worker and frees the pixels it holds. */
   stop() {
+    this.#stopped = true;
     this.#worker.terminate();
     for (const job of this.#waiting.values()) {
       job.resolve(null);

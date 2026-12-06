@@ -43,14 +43,14 @@ class TextureRecorder {
           .then((r) => r.blob())
           .then(async (blob) => {
             record.embedded = { bytes: await blob.arrayBuffer(), type: blob.type };
-            URL.revokeObjectURL(url);
             onLoad?.(texture);
           })
           .catch((e: unknown) => {
             // The model still shows, without this image.
             console.error(`embedded image ${url}:`, e);
             onError?.(e);
-          }),
+          })
+          .finally(() => URL.revokeObjectURL(url)),
       );
     } else {
       if (url) {
@@ -75,40 +75,51 @@ export async function readScene(
   const manager = new LoadingManager();
   manager.setURLModifier((u) => (/^(data:|blob:|https?:|gitgud:)/.test(u) ? u : refTemplate.replace(REF_MARK, encodeURIComponent(u))));
   manager.addHandler(/./, recorder as never);
-  let root: Object3D;
+  let root!: Object3D;
   let clips: AnimationClip[] = [];
-  switch (format) {
-    case "fbx": {
-      const { FBXLoader } = await import("./vendor/FBXLoader.js");
-      const loader = new FBXLoader(manager) as InstanceType<typeof FBXLoader> & { textureLoader: TextureRecorder };
-      loader.textureLoader = recorder;
-      const group = loader.parse(bytes, "");
-      const units = (group.userData.unitScaleFactor as number | undefined) ?? 1;
-      group.scale.multiplyScalar(units / 100);
-      root = group;
-      clips = group.animations;
-      break;
+  let createdBlobs: string[] = [];
+  try {
+    switch (format) {
+      case "fbx": {
+        const { FBXLoader } = await import("./vendor/FBXLoader.js");
+        const loader = new FBXLoader(manager) as InstanceType<typeof FBXLoader> & {
+          textureLoader: TextureRecorder;
+          _createdBlobs?: string[];
+        };
+        loader.textureLoader = recorder;
+        const group = loader.parse(bytes, "");
+        createdBlobs = loader._createdBlobs ?? [];
+        const units = (group.userData.unitScaleFactor as number | undefined) ?? 1;
+        group.scale.multiplyScalar(units / 100);
+        root = group;
+        clips = group.animations;
+        break;
+      }
+      case "obj": {
+        const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
+        root = new OBJLoader(manager).parse(new TextDecoder().decode(bytes));
+        break;
+      }
+      case "gltf":
+      case "glb": {
+        const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+        const data = format === "gltf" ? new TextDecoder().decode(bytes) : bytes;
+        // Images inside the buffer skip the manager's handlers: the parser's own loader records them too.
+        const loader = new GLTFLoader(manager).register((parser) => {
+          (parser as unknown as { textureLoader: TextureRecorder }).textureLoader = recorder;
+          return { name: "gitgud_texture_records" };
+        });
+        const gltf = await loader.parseAsync(data, "");
+        root = gltf.scene;
+        clips = gltf.animations;
+        break;
+      }
     }
-    case "obj": {
-      const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
-      root = new OBJLoader(manager).parse(new TextDecoder().decode(bytes));
-      break;
-    }
-    case "gltf":
-    case "glb": {
-      const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
-      const data = format === "gltf" ? new TextDecoder().decode(bytes) : bytes;
-      // Images inside the buffer skip the manager's handlers: the parser's own loader records them too.
-      const loader = new GLTFLoader(manager).register((parser) => {
-        (parser as unknown as { textureLoader: TextureRecorder }).textureLoader = recorder;
-        return { name: "gitgud_texture_records" };
-      });
-      const gltf = await loader.parseAsync(data, "");
-      root = gltf.scene;
-      clips = gltf.animations;
-      break;
+    await Promise.all(recorder.reading);
+    return packScene(root, clips, (t) => recorder.records[t.userData.recorded as number] ?? {});
+  } finally {
+    for (const url of createdBlobs) {
+      URL.revokeObjectURL(url);
     }
   }
-  await Promise.all(recorder.reading);
-  return packScene(root, clips, (t) => recorder.records[t.userData.recorded as number] ?? {});
 }

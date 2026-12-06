@@ -24,7 +24,7 @@
   } = $props();
 
   /** Rows drawn before "Show more". */
-  const PAGE = 2000;
+  const PAGE = 200;
 
   // Raw: up to 20,000 rows of cells, never changed in place, so not worth proxying.
   let data = $state.raw<DataTables | null>(null);
@@ -65,6 +65,7 @@
 
   function pick(f: RowFilter) {
     filter = f;
+    shown = PAGE;
     setViewerChoice(path, "rows", f);
   }
 </script>
@@ -121,8 +122,14 @@
             {#each visible.slice(0, shown) as r, i (i)}
               <tr class={r.state}>
                 {#each r.cells as [old, now], c (c)}
-                  {#if r.state === "changed" && old !== null && now !== null && old !== now}
-                    <td class="mod">{old} <span class="arrow">→</span> {now}</td>
+                  {#if r.state === "changed" && old !== now}
+                    {#if old !== null && now !== null}
+                      <td class="mod">{old} <span class="arrow">→</span> {now}</td>
+                    {:else if old !== null}
+                      <td class="mod"><span class="del">{old}</span> <span class="arrow">→</span> ∅</td>
+                    {:else}
+                      <td class="mod">∅ <span class="arrow">→</span> {now}</td>
+                    {/if}
                   {:else}
                     <td>{now ?? old ?? ""}</td>
                   {/if}

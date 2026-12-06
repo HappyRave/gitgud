@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { type Sprite, type SpriteSheet, spriteSheet } from "$lib/api";
+  import { type BinaryMeta, type BinarySide, type Sprite, type SpriteSheet, spriteSheet } from "$lib/api";
   import { imageUrl } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
@@ -9,7 +9,9 @@
   import { FLAT_MODES, type FlatMode, swipeDrag } from "$lib/viewers/compare";
   import { SPRITE_LAYERS, type SpriteLayer, spriteBox, spriteCaption, spriteStates } from "$lib/viewers/sprites";
   import CompareModes from "./CompareModes.svelte";
+  import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
+  import SideError from "./SideError.svelte";
   import Icon from "./Icon.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -19,6 +21,8 @@
     before = null,
     after,
     bust = 0,
+    meta = null,
+    onfetch,
   }: {
     repoId: number;
     /** The texture (not its `.meta`). */
@@ -26,12 +30,15 @@
     before?: ModelSide | null;
     after: ModelSide;
     bust?: number;
+    meta?: BinaryMeta | null;
+    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
   const LABEL: Record<SpriteLayer, string> = { slices: "Slices", pixels: "Pixels", pivots: "Pivots" };
 
   let sheet = $state.raw<SpriteSheet | null>(null);
   let error = $state<string | null>(null);
+  let imgErrors = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
   let layer = $state<SpriteLayer>(untrack(() => viewerChoice(path, "sprites", SPRITE_LAYERS)));
   let mode = $state<FlatMode>("side");
   let split = $state(0.5);
@@ -46,6 +53,8 @@
     void versionKey(repoId, path, bust, before, after);
     sheet = null;
     error = null;
+    imgErrors = { before: null, after: null };
+    hover = null;
     sizes = { before: null, after: null };
     spriteSheet(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at)).then(
       (s) => {
@@ -60,6 +69,19 @@
       },
     );
   });
+
+  async function onImgError(k: "before" | "after", url: string) {
+    const token = seq;
+    imgErrors = { ...imgErrors, [k]: "Couldn't load texture image" };
+    try {
+      const r = await fetch(url);
+      if (token === seq && !r.ok) {
+        imgErrors = { ...imgErrors, [k]: (await r.text()) || `HTTP ${r.status}` };
+      }
+    } catch {
+      // keep fallback error message
+    }
+  }
 
   const states = $derived(sheet ? spriteStates(sheet) : new Map());
   const both = $derived(!!before);
@@ -108,17 +130,28 @@
       <div class="pages {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
         {#each sides as { key, side } (key)}
           {@const size = sizes[key]}
+          {@const imgErr = imgErrors[key]}
           <figure class="sheet {key}">
             <figcaption>{side.label}</figcaption>
             <div class="canvas">
-              <img
-                src={imageUrl(repoId, path, side.at, bust)}
-                alt="{side.label} texture"
-                onload={(e) => {
-                  const img = e.currentTarget as HTMLImageElement;
-                  sizes[key] = [img.naturalWidth, img.naturalHeight];
-                }}
-              />
+              {#if imgErr}
+                {#if (key === "after" ? meta?.after?.lfs : meta?.before?.lfs) && /isn't downloaded/.test(imgErr)}
+                  <LfsBinaryCard {path} {meta} {onfetch} />
+                {:else}
+                  <SideError label={side.label} error={imgErr} meta={key === "before" ? meta?.before : meta?.after} {onfetch} />
+                {/if}
+              {:else}
+                {@const url = imageUrl(repoId, path, side.at, bust)}
+                <img
+                  src={url}
+                  alt="{side.label} texture"
+                  onload={(e) => {
+                    const img = e.currentTarget as HTMLImageElement;
+                    sizes[key] = [img.naturalWidth, img.naturalHeight];
+                  }}
+                  onerror={() => onImgError(key, url)}
+                />
+              {/if}
               {#if size && layer !== "pixels"}
                 <svg viewBox="0 0 {size[0]} {size[1]}" preserveAspectRatio="none" aria-label="{side.label} slices">
                   {#each spritesOf(key) as s, si (si)}
@@ -235,14 +268,22 @@
   }
   .pages.swipe figcaption,
   .pages.onion figcaption {
-    visibility: hidden;
+    display: none;
   }
   .canvas {
     position: relative;
   }
+  .pages.swipe .canvas,
+  .pages.onion .canvas {
+    display: grid;
+    place-items: center;
+  }
   img {
     display: block;
     width: 100%;
+    height: auto;
+    max-height: 560px;
+    object-fit: contain;
     image-rendering: pixelated;
   }
   svg {

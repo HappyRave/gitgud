@@ -7,6 +7,7 @@
   import { versionKey } from "$lib/viewers/sides.svelte";
   import { previewTexture, setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
+  import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
   import ModelViewer from "./ModelViewer.svelte";
@@ -149,7 +150,12 @@
   {#if !views}
     <p class="state"><LoadingBar label="Reading the material…" /></p>
   {:else if views.error || !views.after}
-    <p class="state err" role="alert">{views.error}</p>
+    {@const errMsg = views.error ?? "Material couldn't be read"}
+    {#if meta?.after?.lfs && /isn't downloaded/.test(errMsg)}
+      <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
+    {:else}
+      <div class="state"><SideError label={after.label} error={errMsg} meta={meta?.after} {onfetch} /></div>
+    {/if}
   {:else}
     <div class="stage">
       <!-- One stage for every shape: switching reloads the models, not the WebGL context. -->
@@ -232,9 +238,6 @@
   .state {
     margin: 12px 10px;
     font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
   }
   .table {
     max-height: 40vh;

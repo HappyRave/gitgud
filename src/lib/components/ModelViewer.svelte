@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, type Snippet, untrack } from "svelte";
-  import type { Object3D } from "three";
+  import type { Material, Object3D } from "three";
   import type { BinaryMeta, BinarySide } from "$lib/api";
   import { type Change, type MergeSource, type ModelStats, stats, TINT } from "$lib/model/compare";
+  import type { LoadedModel } from "$lib/model/load";
   import type { ModelSide, Opened } from "$lib/model/open";
   import type { Summary } from "$lib/model/progress";
   import type { CompareMode, ModelStage } from "$lib/model/stage";
@@ -92,6 +93,34 @@
     return b > a ? `+${fmt(b - a)}` : `−${fmt(a - b)}`;
   }
 
+  function disposeLoaded(m: LoadedModel | null | undefined) {
+    if (!m) {
+      return;
+    }
+    const textures = new Set<{ dispose(): void }>();
+    m.root.traverse((o: Object3D) => {
+      const renderable = o as { geometry?: { userData?: { shared?: boolean }; dispose(): void }; material?: Material | Material[]; userData?: { lit?: Material | Material[] } };
+      if (renderable.geometry && !renderable.geometry.userData?.shared) {
+        renderable.geometry.dispose();
+      }
+      const mats = [renderable.userData?.lit ?? renderable.material].flat().filter(Boolean) as Material[];
+      for (const mat of mats) {
+        if (mat.userData?.shared) {
+          continue;
+        }
+        for (const v of Object.values(mat)) {
+          if (v && typeof v === "object" && (v as { isTexture?: boolean }).isTexture && !(v as { userData?: { shared?: boolean } }).userData?.shared) {
+            textures.add(v as { dispose(): void });
+          }
+        }
+        mat.dispose();
+      }
+    });
+    for (const t of textures) {
+      t.dispose();
+    }
+  }
+
   /** The load under way: aborted by the next one, or the viewer's end, so it asks for nothing more. */
   let run: AbortController | null = null;
 
@@ -130,12 +159,16 @@
     ]);
     const stageModule = await staged;
     if (token !== seq) {
+      disposeLoaded(b?.model);
+      disposeLoaded(a.model);
       return;
     }
     const absent = (o: Opened | null) => !!o?.error && /not in that version/.test(o.error);
     errors = { before: absent(b) ? null : (b?.error ?? null), after: a.error };
     lfsMissing = needsLfsFetch(errors.before) || needsLfsFetch(errors.after);
     if (!a.model || !canvas) {
+      disposeLoaded(b?.model);
+      disposeLoaded(a.model);
       stage?.clear();
       loading = false;
       return;
@@ -219,6 +252,8 @@
   function reload() {
     loading = true;
     filling = false;
+    filter = "";
+    notesOpen = false;
     status = { label: "Loading model…", value: null };
     run?.abort();
     run = new AbortController();
@@ -364,12 +399,13 @@
         </div>
       {/if}
       {#if !single}
-        <span class="lbl" class:ghost={mode === "onion"} style:left="8px">{mode === "onion" ? `ghost: ${before?.label}` : before?.label}</span>
+        {@const overlayGhost = mode === "onion" || mode === "merged"}
+        <span class="lbl" class:ghost={overlayGhost} style:left="8px">{overlayGhost ? `ghost: ${before?.label}` : before?.label}</span>
         <span
           class="lbl"
-          style:left={mode === "side" ? "calc(50% + 8px)" : mode === "onion" ? "8px" : undefined}
+          style:left={mode === "side" ? "calc(50% + 8px)" : overlayGhost ? "8px" : undefined}
           style:right={mode === "swipe" ? "8px" : undefined}
-          style:top={mode === "onion" ? "32px" : undefined}>{after.label}</span
+          style:top={overlayGhost ? "32px" : undefined}>{after.label}</span
         >
       {:else}
         <span class="lbl" style:left="8px">{after.label}</span>

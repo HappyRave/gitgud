@@ -124,20 +124,48 @@ export function drawGraph(
   rowHeight = ROW_HEIGHT,
 ) {
   ctx.clearRect(0, 0, width, height);
+  if (rows.length === 0) {
+    return;
+  }
   ctx.lineWidth = 2;
   ctx.lineCap = "round";
+  type Batch = {
+    color: string;
+    dashed: boolean;
+    faded: boolean;
+    items: { s: Segment; l: Line; node: number }[];
+  };
+  const batches = new Map<string, Batch>();
   for (const row of rows) {
     const y = row.index * rowHeight - scrollTop;
     for (const s of row.layout.segments) {
       const l = segmentLine(s, y, theme, rowHeight);
-      ctx.strokeStyle = l.color;
-      ctx.setLineDash(s.stroke === "dashed" ? DASH : []);
-      ctx.globalAlpha = s.stroke === "faded" ? FADED_ALPHA : 1;
-      ctx.beginPath();
-      traceSegment(ctx, s, l, row.layout.node);
-      ctx.stroke();
+      const dashed = s.stroke === "dashed";
+      const faded = s.stroke === "faded";
+      const key = `${l.color}|${dashed ? 1 : 0}|${faded ? 1 : 0}`;
+      let batch = batches.get(key);
+      if (!batch) {
+        batch = { color: l.color, dashed, faded, items: [] };
+        batches.set(key, batch);
+      }
+      batch.items.push({ s, l, node: row.layout.node });
     }
+  }
+  for (const batch of batches.values()) {
+    ctx.strokeStyle = batch.color;
+    ctx.setLineDash(batch.dashed ? DASH : []);
+    ctx.globalAlpha = batch.faded ? FADED_ALPHA : 1;
+    ctx.beginPath();
+    for (const item of batch.items) {
+      traceSegment(ctx, item.s, item.l, item.node);
+    }
+    ctx.stroke();
+  }
+  if (batches.size > 0) {
     ctx.setLineDash([]);
+  }
+  for (const row of rows) {
+    const y = row.index * rowHeight - scrollTop;
     ctx.globalAlpha = row.faded ? FADED_ALPHA : 1;
     const cx = laneX(row.layout.node);
     const cy = y + rowHeight / 2;

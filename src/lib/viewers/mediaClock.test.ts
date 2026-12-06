@@ -52,6 +52,12 @@ describe("MediaClock", () => {
 
     (lead as { ended: boolean }).ended = true;
     nextFrame();
+    expect(clock.playing).toBe(true);
+    follower.currentTime = 11;
+    nextFrame();
+    expect(clock.time).toBe(11);
+    (follower as { ended: boolean }).ended = true;
+    nextFrame();
     expect(clock.playing).toBe(false);
     expect(frames).toHaveLength(0);
   });

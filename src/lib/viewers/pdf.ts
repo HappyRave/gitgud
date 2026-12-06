@@ -32,13 +32,22 @@ export function matchPages(before: string[], after: string[]): PageMatch[] {
   const a = after.map(intern);
   const n = b.length;
   const m = a.length;
-  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i][j] = b[i] !== 0 && b[i] === a[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-    }
+  let prefix = 0;
+  while (prefix < n && prefix < m && b[prefix] !== 0 && b[prefix] === a[prefix]) {
+    prefix++;
   }
+  let suffix = 0;
+  while (n - 1 - suffix > prefix && m - 1 - suffix > prefix && b[n - 1 - suffix] !== 0 && b[n - 1 - suffix] === a[m - 1 - suffix]) {
+    suffix++;
+  }
+  const midB = b.slice(prefix, n - suffix);
+  const midA = a.slice(prefix, m - suffix);
+  const mn = midB.length;
+  const mm = midA.length;
   const out: PageMatch[] = [];
+  for (let p = 0; p < prefix; p++) {
+    out.push({ before: p, after: p, state: "same", noText: false });
+  }
   const gap = (bs: number[], as: number[]) => {
     const k = Math.min(bs.length, as.length);
     for (let x = 0; x < k; x++) {
@@ -51,25 +60,43 @@ export function matchPages(before: string[], after: string[]): PageMatch[] {
       out.push({ before: null, after: j, state: "added", noText: false });
     }
   };
-  let i = 0;
-  let j = 0;
-  let bs: number[] = [];
-  let as: number[] = [];
-  while (i < n || j < m) {
-    if (i < n && j < m && b[i] !== 0 && b[i] === a[j] && lcs[i][j] === lcs[i + 1][j + 1] + 1) {
-      gap(bs, as);
-      bs = [];
-      as = [];
-      out.push({ before: i, after: j, state: "same", noText: false });
-      i++;
-      j++;
-    } else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) {
-      as.push(j++);
+  if (mn > 0 || mm > 0) {
+    if (mn * mm > 250_000) {
+      gap(
+        midB.map((_, i) => prefix + i),
+        midA.map((_, j) => prefix + j),
+      );
     } else {
-      bs.push(i++);
+      const lcs = Array.from({ length: mn + 1 }, () => new Uint32Array(mm + 1));
+      for (let i = mn - 1; i >= 0; i--) {
+        for (let j = mm - 1; j >= 0; j--) {
+          lcs[i][j] = midB[i] !== 0 && midB[i] === midA[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+        }
+      }
+      let i = 0;
+      let j = 0;
+      let bs: number[] = [];
+      let as: number[] = [];
+      while (i < mn || j < mm) {
+        if (i < mn && j < mm && midB[i] !== 0 && midB[i] === midA[j] && lcs[i][j] === lcs[i + 1][j + 1] + 1) {
+          gap(bs, as);
+          bs = [];
+          as = [];
+          out.push({ before: prefix + i, after: prefix + j, state: "same", noText: false });
+          i++;
+          j++;
+        } else if (j < mm && (i >= mn || lcs[i][j + 1] >= lcs[i + 1][j])) {
+          as.push(prefix + j++);
+        } else {
+          bs.push(prefix + i++);
+        }
+      }
+      gap(bs, as);
     }
   }
-  gap(bs, as);
+  for (let s = 0; s < suffix; s++) {
+    out.push({ before: n - suffix + s, after: m - suffix + s, state: "same", noText: false });
+  }
   return out;
 }
 

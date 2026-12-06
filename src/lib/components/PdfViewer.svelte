@@ -48,6 +48,7 @@
   let boxes = $state<{ before: Box[]; after: Box[] }>({ before: [], after: [] });
   let width = $state(0);
   let drawSeq = 0;
+  let destroyed = false;
   /** Pages read per side, for the progress bar. */
   const read = { before: 0, after: 0 };
 
@@ -63,10 +64,11 @@
         progress = { ...progress, total: progress.total + doc.numPages };
       }
       const count = (n: number) => {
-        read[key] = n;
-        if (!signal.aborted) {
-          progress = { ...progress, done: read.before + read.after };
+        if (signal.aborted) {
+          return;
         }
+        read[key] = n;
+        progress = { ...progress, done: read.before + read.after };
       };
       return { doc, pages: await readPages(doc, count, () => !signal.aborted) };
     } catch (err) {
@@ -105,11 +107,34 @@
           d.after.pages.map((p) => p.text),
         )
       : d.after.pages.map((_, i) => ({ before: null, after: i, state: "same", noText: false }));
+    // Unchanged pages never highlight runs: drop them to avoid retaining all page run arrays.
+    for (const m of matched) {
+      if (m.state === "same") {
+        if (m.before !== null && d.before?.pages[m.before]) {
+          d.before.pages[m.before].runs = [];
+        }
+        if (m.after !== null && d.after.pages[m.after]) {
+          d.after.pages[m.after].runs = [];
+        }
+      }
+    }
     pages = matched;
     sel = Math.max(0, matched.findIndex((p) => p.state !== "same"));
   });
 
-  onDestroy(() => pair.clear());
+  onDestroy(() => {
+    destroyed = true;
+    drawSeq++;
+    const beforeCanvas = canvases.before;
+    const afterCanvas = canvases.after;
+    void import("$lib/viewers/pdfdoc")
+      .then(({ cancelRender }) => {
+        void cancelRender(beforeCanvas);
+        void cancelRender(afterCanvas);
+      })
+      .catch(() => {});
+    pair.clear();
+  });
 
   const compare = $derived(!!docs?.before);
   const current = $derived(pages[sel] ?? null);
@@ -119,21 +144,31 @@
     if (!stage) {
       return;
     }
-    const ro = new ResizeObserver(() => (width = stage?.clientWidth ?? 0));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ro = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => (width = stage?.clientWidth ?? 0), 80);
+    });
     ro.observe(stage);
     width = stage.clientWidth;
-    return () => ro.disconnect();
+    return () => {
+      clearTimeout(timer);
+      ro.disconnect();
+    };
   });
 
-  async function draw() {
-    const token = ++drawSeq;
+  async function draw(token: number) {
+    boxes = { before: [], after: [] };
     const d = docs;
     const p = current;
     await tick();
-    if (!d || !p || width === 0) {
+    if (destroyed || token !== drawSeq || !d || !p || width === 0) {
       return;
     }
     const { renderPage } = await import("$lib/viewers/pdfdoc");
+    if (destroyed || token !== drawSeq) {
+      return;
+    }
     const cols = mode === "side" && both ? 2 : 1;
     const w = Math.max(120, Math.floor((width - 24 - (cols - 1) * 12) / cols));
     const runs = (k: "before" | "after") => {
@@ -160,18 +195,25 @@
         continue;
       }
       const r = await renderPage(loaded.doc, i, canvas, w, runs(k));
-      if (!r || token !== drawSeq) {
+      if (!r || destroyed || token !== drawSeq) {
         return;
       }
       const hit = mark(k);
       next[k] = r.boxes.filter((_, n) => hit.has(n));
     }
-    boxes = next;
+    if (!destroyed && token === drawSeq) {
+      boxes = next;
+    }
   }
 
   $effect(() => {
     void [docs, current, width, mode];
-    draw().catch((e) => (drawError = errorText(e)));
+    const token = ++drawSeq;
+    draw(token).catch((e) => {
+      if (!destroyed && token === drawSeq) {
+        drawError = errorText(e);
+      }
+    });
   });
 
   function onkey(e: KeyboardEvent) {

@@ -14,6 +14,9 @@ const rendered: { doc: string; index: number; width: number }[] = [];
 const run = (str: string, x: number) => ({ str, t: [1, 0, 0, 10, x, 700], w: 40, h: 10 });
 const page = (runs: string[]): PdfPageText => ({ text: runs.join(" "), runs: runs.map((s, i) => run(s, i * 50)) });
 
+const renderDeferred: { resolve?: (v: unknown) => void; reject?: (e: unknown) => void } = {};
+let holdRenderForIndex: number | null = null;
+
 vi.mock("$lib/viewers/pdfdoc", () => ({
   openPdf: async (bytes: ArrayBuffer) => {
     const name = new TextDecoder().decode(bytes);
@@ -25,12 +28,23 @@ vi.mock("$lib/viewers/pdfdoc", () => ({
     return pages;
   },
   renderPage: async (doc: { name: string }, index: number, _canvas: HTMLCanvasElement, width: number, runs: { str: string }[]) => {
+    if (holdRenderForIndex === index) {
+      holdRenderForIndex = null;
+      return await new Promise((resolve, reject) => {
+        renderDeferred.resolve = resolve;
+        renderDeferred.reject = reject;
+      });
+    }
     rendered.push({ doc: doc.name, index, width });
     return { width, height: 100, boxes: runs.map((_, i) => ({ x: i * 50, y: 0, w: 40, h: 10 })) };
   },
+  cancelRender: vi.fn(async () => {}),
 }));
 
 beforeEach(() => {
+  holdRenderForIndex = null;
+  renderDeferred.resolve = undefined;
+  renderDeferred.reject = undefined;
   rendered.length = 0;
   texts.head = [["Intro"], ["Two tugs", "turn back"], ["Fuel"]];
   texts.worktree = [["Intro"], ["Two tugs", "follow"], ["Map"], ["Fuel"]];
@@ -85,5 +99,21 @@ describe("PdfViewer", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("Docs/GDD.pdf isn't in that version", { status: 404 })));
     render(PdfViewer, { repoId: 1, path: "Docs/GDD.pdf", before: null, after: DISK });
     expect(await screen.findByRole("alert")).toHaveTextContent("isn't in that version");
+  });
+
+  it("ignores stale renderPage rejections after switching pages", async () => {
+    mockCommands({});
+    holdRenderForIndex = 1;
+    render(PdfViewer, { repoId: 1, path: "Docs/GDD.pdf", before: HEAD, after: DISK });
+    await vi.waitFor(() => expect(renderDeferred.reject).toBeDefined());
+
+    const rail = screen.getAllByRole("button").filter((b) => b.classList.contains("page"));
+    await fireEvent.click(rail[0]);
+    await vi.waitFor(() => expect(rendered.some((r) => r.index === 0)).toBe(true));
+
+    renderDeferred.reject!(new Error("stale canvas failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -160,9 +160,12 @@
     }
     const caret = box.selectionStart;
     const atEdge = by === 1 ? !message.slice(0, caret).includes("\n") : !message.slice(caret).includes("\n");
+    if (!atEdge) {
+      return;
+    }
     const sent = sentMessages(prefs.commitHistory === "repo" ? root : null);
     const next = historyAt + by;
-    if (!atEdge || next < -1 || next >= sent.length) {
+    if (next < -1 || next >= sent.length) {
       return;
     }
     event.preventDefault();

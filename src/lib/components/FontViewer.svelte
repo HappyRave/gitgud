@@ -1,3 +1,7 @@
+<script lang="ts" module>
+  let nextFontId = 0;
+</script>
+
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { type BinaryMeta, type BinarySide, type FontInfo, fontInfo } from "$lib/api";
@@ -9,6 +13,7 @@
   import { fileUrl } from "$lib/viewers/route";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
+  import SideError from "./SideError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
@@ -42,15 +47,17 @@
   let tab = $state(untrack(() => viewerChoice(path, "tab", TABS)));
   let sample = $state(SAMPLE);
   let expanded = $state(false);
-  let showAll = $state(false);
+  let glyphLimit = $state(GRID_CAP);
   let axes = $state<Record<string, number>>({});
+  let appliedAxes = $state<Record<string, number>>({});
+  let axisRaf = 0;
   let seq = 0;
 
-  async function load(side: ModelSide, n: number): Promise<Loaded> {
+  async function load(id: number, filePath: string, fileBust: number, side: ModelSide): Promise<Loaded> {
     try {
-      const info = await fontInfo(repoId, path, toVersion(side.at));
-      const family = `gitgud-font-${n}-${seq}`;
-      const face = new FontFace(family, `url("${fileUrl(repoId, path, side.at, bust)}")`);
+      const info = await fontInfo(id, filePath, toVersion(side.at));
+      const family = `gitgud-font-${++nextFontId}`;
+      const face = new FontFace(family, `url("${fileUrl(id, filePath, side.at, fileBust)}")`);
       await face.load();
       document.fonts.add(face);
       return { info, family, face };
@@ -69,11 +76,16 @@
 
   $effect(() => {
     const token = ++seq;
-    void versionKey(repoId, path, bust, before, after);
+    const id = repoId;
+    const filePath = path;
+    const fileBust = bust;
+    const bSide = before;
+    const aSide = after;
+    void versionKey(id, filePath, fileBust, bSide, aSide);
     untrack(release);
     sides = null;
-    showAll = false;
-    Promise.all([before ? load(before, 0) : Promise.resolve(null), load(after, 1)]).then(([b, a]) => {
+    glyphLimit = GRID_CAP;
+    Promise.all([bSide ? load(id, filePath, fileBust, bSide) : Promise.resolve(null), load(id, filePath, fileBust, aSide)]).then(([b, a]) => {
       if (token !== seq) {
         for (const s of [b, a]) {
           if (s && "face" in s) {
@@ -83,13 +95,27 @@
         return;
       }
       sides = { before: b, after: a };
-      axes = Object.fromEntries(((a && "info" in a ? a.info : null)?.axes ?? []).map((x) => [x.tag, x.default]));
+      const initialAxes = Object.fromEntries(((a && "info" in a ? a.info : null)?.axes ?? []).map((x) => [x.tag, x.default]));
+      axes = initialAxes;
+      appliedAxes = initialAxes;
     });
   });
+
+  function updateAxis(tag: string, value: number) {
+    axes[tag] = value;
+    if (axisRaf) {
+      return;
+    }
+    axisRaf = requestAnimationFrame(() => {
+      axisRaf = 0;
+      appliedAxes = { ...axes };
+    });
+  }
 
   onDestroy(() => {
     // A load still running finds itself stale and removes its face.
     seq++;
+    cancelAnimationFrame(axisRaf);
     release();
   });
 
@@ -100,7 +126,7 @@
   const compare = $derived(bInfo !== null && aInfo !== null);
   const failed = $derived(sides ? (sides.after && "error" in sides.after ? sides.after.error : null) : null);
   const variation = $derived(
-    Object.entries(axes)
+    Object.entries(appliedAxes)
       .map(([t, v]) => `"${t}" ${v}`)
       .join(", "),
   );
@@ -138,7 +164,7 @@
     {#if !sides}
       <p class="state"><LoadingBar label="Reading the font…" /></p>
     {:else if failed}
-      {#if meta?.after?.lfs}
+      {#if meta?.after?.lfs && /isn't downloaded/.test(failed)}
         <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
       {:else}
         <p class="state err" role="alert">{failed}</p>
@@ -181,7 +207,7 @@
             <section class="col" aria-label={c.side.label}>
               <span class="lbl">{c.side.label}</span>
               {#if "error" in c.loaded}
-                <p class="err" role="alert">{c.loaded.error}</p>
+                <SideError label={c.side.label} error={c.loaded.error} meta={c.key === "before" ? meta?.before : meta?.after} {onfetch} />
               {:else}
                 {@const style = `font-family: "${c.loaded.family}", var(--mono); font-variation-settings: ${variation || "normal"}`}
                 {#if tab === "sample"}
@@ -199,12 +225,14 @@
                 {:else}
                   {@const grid = gridFor(c.key)}
                   <div class="glyphs" {style}>
-                    {#each showAll ? grid : grid.slice(0, GRID_CAP) as g (g.cp)}
+                    {#each grid.slice(0, glyphLimit) as g (g.cp)}
                       <span class={g.state} title="{name(g.cp)} {STATE_WORD[g.state]}">{String.fromCodePoint(g.cp)}</span>
                     {/each}
                   </div>
-                  {#if !showAll && grid.length > GRID_CAP}
-                    <button type="button" class="tbtn solo more" onclick={() => (showAll = true)}>Show all {fmt(grid.length)}</button>
+                  {#if grid.length > glyphLimit}
+                    <button type="button" class="tbtn solo more" onclick={() => (glyphLimit += GRID_CAP)}>
+                      Show {fmt(Math.min(GRID_CAP, grid.length - glyphLimit))} more of {fmt(grid.length - glyphLimit)}
+                    </button>
                   {/if}
                 {/if}
               {/if}
@@ -228,7 +256,15 @@
       {#each aInfo.axes as x (x.tag)}
         <label class="axis"
           >{x.name ?? x.tag}
-          <input type="range" min={x.min} max={x.max} step="any" bind:value={axes[x.tag]} aria-label="{x.name ?? x.tag} axis" />
+          <input
+            type="range"
+            min={x.min}
+            max={x.max}
+            step="any"
+            value={axes[x.tag] ?? x.default}
+            oninput={(e) => updateAxis(x.tag, +e.currentTarget.value)}
+            aria-label="{x.name ?? x.tag} axis"
+          />
           <span>{Math.round(axes[x.tag] ?? x.default)}</span></label
         >
       {/each}

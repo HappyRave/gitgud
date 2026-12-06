@@ -117,7 +117,12 @@
   $effect(() => {
     void probeKey;
     if (heavy && !binary) {
-      untrack(() => warmScene(repoId, target, openSides, bust));
+      const id = repoId;
+      const t = target;
+      const sides = openSides;
+      const b = bust;
+      const timer = setTimeout(() => warmScene(id, t, sides, b), 180);
+      return () => clearTimeout(timer);
     }
   });
 </script>
@@ -164,7 +169,7 @@
   {:else if shown === "curves"}
     <CurveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} />
   {:else if shown === "atlas"}
-    <SpriteViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} />
+    <SpriteViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
   {:else if shown === "video"}
     <VideoViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
   {:else if shown === "pdf"}

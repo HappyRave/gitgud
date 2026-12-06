@@ -58,6 +58,9 @@
   let diffError = $state<string | null>(null);
   /** The heatmap's worker while Diff shows, with the image pair it holds; plain, so it tracks nothing. */
   let heat: { worker: HeatmapWorker; b: HTMLImageElement; a: HTMLImageElement; w: number; h: number } | null = null;
+  let pairEl = $state<HTMLDivElement | null>(null);
+  let lastPath = "";
+  let loadSeq = 0;
   let stopDrag: (() => void) | null = null;
 
   function endDrag() {
@@ -76,14 +79,23 @@
   });
 
   $effect(() => {
+    const curPath = path;
     void before.url;
     void after.url;
+    loadSeq++;
     loaded = {};
     loadedImgs = {};
-    untrack(stopHeatmap);
+    untrack(() => {
+      if (curPath !== lastPath) {
+        lastPath = curPath;
+        zoom = "fit";
+        pan = { x: 0, y: 0 };
+      }
+      stopHeatmap();
+      fetches.reset();
+    });
     diffStats = null;
     diffError = null;
-    untrack(() => fetches.reset());
   });
 
   function onLoad(url: string, event: Event) {
@@ -94,14 +106,17 @@
 
   /** The protocol answers failures with a plain-text reason; show it. */
   async function onError(url: string) {
+    const seq = loadSeq;
     loaded[url] = { error: "not in this version" };
     try {
       const response = await fetch(url);
-      if (!response.ok) {
+      if (seq === loadSeq && !response.ok) {
         loaded[url] = { error: await response.text() };
       }
     } catch (err) {
-      console.error(`image ${url}:`, err);
+      if (seq === loadSeq) {
+        console.error(`image ${url}:`, err);
+      }
     }
   }
 
@@ -138,7 +153,7 @@
   const zoomLabel = $derived(zoom === "fit" ? "Fit" : `${Math.round(zoom * 100)}%`);
 
   const transformStyle = $derived(zoom === "fit" ? "" : `transform: translate(${pan.x}px, ${pan.y}px) scale(${zoom})`);
-  const imgStyle = $derived([filterCss ? `filter: ${filterCss}` : "", transformStyle].filter(Boolean).join("; "));
+  const sideImgStyle = $derived([transformStyle, filterCss ? `filter: ${filterCss}` : ""].filter(Boolean).join("; "));
 
   function stepZoom(dir: -1 | 1) {
     const current = zoom === "fit" ? 1 : zoom;
@@ -176,7 +191,7 @@
     }
     if (mode === "swipe" && zoom === "fit") {
       endDrag();
-      const box = event.currentTarget as HTMLElement;
+      const box = pairEl ?? (event.currentTarget as HTMLElement);
       const updateMix = (clientX: number) => {
         const rect = box.getBoundingClientRect();
         if (rect.width <= 0) return;
@@ -248,6 +263,9 @@
     const ch = channel;
     const gain = diffGain;
     // Channel and gain only paint again; the pixels are read once per image pair.
+    if (heat?.worker.dead) {
+      untrack(stopHeatmap);
+    }
     if (!heat || heat.b !== bImg || heat.a !== aImg || heat.w !== w || heat.h !== h) {
       heat ??= { worker: new HeatmapWorker(), b: bImg, a: aImg, w, h };
       Object.assign(heat, { b: bImg, a: aImg, w, h });
@@ -284,19 +302,19 @@
 
 <svg class="filters" aria-hidden="true" width="0" height="0">
   <defs>
-    <filter id="{filterUid}-rgb">
+    <filter id="{filterUid}-rgb" color-interpolation-filters="sRGB">
       <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" />
     </filter>
-    <filter id="{filterUid}-r">
+    <filter id="{filterUid}-r" color-interpolation-filters="sRGB">
       <feColorMatrix type="matrix" values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1" />
     </filter>
-    <filter id="{filterUid}-g">
+    <filter id="{filterUid}-g" color-interpolation-filters="sRGB">
       <feColorMatrix type="matrix" values="0 1 0 0 0  0 1 0 0 0  0 1 0 0 0  0 0 0 0 1" />
     </filter>
-    <filter id="{filterUid}-b">
+    <filter id="{filterUid}-b" color-interpolation-filters="sRGB">
       <feColorMatrix type="matrix" values="0 0 1 0 0  0 0 1 0 0  0 0 1 0 0  0 0 0 0 1" />
     </filter>
-    <filter id="{filterUid}-a">
+    <filter id="{filterUid}-a" color-interpolation-filters="sRGB">
       <feColorMatrix type="matrix" values="0 0 0 1 0  0 0 0 1 0  0 0 0 1 0  0 0 0 0 1" />
     </filter>
   </defs>
@@ -415,7 +433,7 @@
                 alt={item.side.label}
                 crossorigin="anonymous"
                 class:pixelated
-                style={imgStyle}
+                style={sideImgStyle}
                 onload={(e) => onLoad(item.side.url, e)}
                 onerror={() => onError(item.side.url)}
               />
@@ -495,19 +513,20 @@
       onpointerdown={onViewportPointerDown}
       ondblclick={resetView}
     >
-      <img src={before.url} alt={before.label} crossorigin="anonymous" class:pixelated style={imgStyle} />
-      <img
-        class="top"
-        class:swipe={mode === "swipe"}
-        class:pixelated
-        src={after.url}
-        alt={after.label}
-        crossorigin="anonymous"
-        style:opacity={mode === "onion" ? mix / 100 : 1}
-        style:filter={filterCss}
-        style:transform={zoom !== "fit" ? `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` : undefined}
-      />
-      {#if mode === "swipe"}<span class="line"></span>{/if}
+      <div class="pair" bind:this={pairEl} style={transformStyle}>
+        <img src={before.url} alt={before.label} crossorigin="anonymous" class:pixelated style:filter={filterCss} />
+        <img
+          class="top"
+          class:swipe={mode === "swipe"}
+          class:pixelated
+          src={after.url}
+          alt={after.label}
+          crossorigin="anonymous"
+          style:opacity={mode === "onion" ? mix / 100 : 1}
+          style:filter={filterCss}
+        />
+        {#if mode === "swipe"}<span class="line"></span>{/if}
+      </div>
     </div>
     <label class="slider">
       <span class="ab">{before.label}</span>
@@ -673,7 +692,8 @@
     -webkit-user-drag: none;
   }
   .zoomed img,
-  .zoomed canvas {
+  .zoomed canvas,
+  .zoomed .pair {
     max-width: none;
     max-height: none;
     transform-origin: center center;
@@ -711,10 +731,15 @@
   .stack {
     position: relative;
   }
-  .stack img {
+  .pair {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .pair img {
     grid-area: 1 / 1;
   }
-  .stack .top.swipe {
+  .pair .top.swipe {
     clip-path: inset(0 0 0 var(--mix));
   }
   .line {

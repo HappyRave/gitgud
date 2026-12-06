@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Texture } from "three";
+import { BufferAttribute, BufferGeometry, Group, Line, LineBasicMaterial, Mesh, MeshStandardMaterial, Points, PointsMaterial, Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelInfo, ModelMaterial } from "$lib/api";
 import { ModelCache, TRIM_DELAY } from "./cache";
@@ -92,6 +92,51 @@ describe("ModelCache", () => {
     expect(disposeMat).toHaveBeenCalled();
     expect(disposeGeo).toHaveBeenCalled();
     expect(cache.stats()).toEqual({ models: 0, materials: 0, bytes: 0 });
+  });
+
+  it("tracks Line and Points geometries/materials, trims on async texture load, and disposes evicted in-flight models", async () => {
+    const cache = new ModelCache();
+    cache.budget = 100;
+
+    const lineGeo = new BufferGeometry();
+    lineGeo.setAttribute("position", new BufferAttribute(new Float32Array(12), 3));
+    const lineMat = new LineBasicMaterial();
+    const ptsGeo = new BufferGeometry();
+    ptsGeo.setAttribute("position", new BufferAttribute(new Float32Array(6), 3));
+    const ptsMat = new PointsMaterial();
+    const root = new Group();
+    root.add(new Line(lineGeo, lineMat), new Points(ptsGeo, ptsMat));
+
+    await cache.model("lines", async () => ({ root, clips: [], approximated: [], missing: [] }));
+    expect(lineGeo.userData.shared).toBe(true);
+    expect(lineMat.userData.shared).toBe(true);
+    expect(ptsGeo.userData.shared).toBe(true);
+    expect(ptsMat.userData.shared).toBe(true);
+    expect(cache.stats().bytes).toBe(72);
+
+    const { textureEvents } = await import("./materials");
+    const tex = new Texture();
+    const asyncRoot = new Group();
+    asyncRoot.add(new Mesh(new BufferGeometry(), new MeshStandardMaterial({ map: tex })));
+    await cache.model("tex", async () => ({ root: asyncRoot, clips: [], approximated: [], missing: [] }));
+    expect(cache.stats().models).toBe(2);
+    tex.image = { width: 16, height: 16 };
+    textureEvents.dispatchEvent(new Event("load"));
+    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    expect(cache.stats().models).toBe(1);
+
+    let resolveInFlight!: (m: LoadedModel) => void;
+    const delayed = new Promise<LoadedModel>((r) => {
+      resolveInFlight = r;
+    });
+    const delayedModel = model(4);
+    const disposeDelayedGeo = vi.spyOn(meshOf(delayedModel).geometry, "dispose");
+    const p = cache.model("inflight", () => delayed);
+    cache.clear();
+    resolveInFlight(delayedModel);
+    await p;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(disposeDelayedGeo).toHaveBeenCalled();
   });
 });
 

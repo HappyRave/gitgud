@@ -47,12 +47,23 @@ export function packFbx(root: Object3D, scale: number, clips: AnimationClip[]): 
     }
     const g = mesh.geometry;
     const attributes = KEPT.flatMap((name) => {
-      const a = g.getAttribute(name) as BufferAttribute | undefined;
+      const a = g.getAttribute(name) as (BufferAttribute & { isInterleavedBufferAttribute?: boolean }) | undefined;
       if (!a) {
         return [];
       }
-      transfer.add(a.array.buffer as ArrayBuffer);
-      return [{ name, array: a.array as Typed, itemSize: a.itemSize, normalized: a.normalized }];
+      let array = a.array as Typed;
+      if (a.isInterleavedBufferAttribute) {
+        const Ctor = array.constructor as new (n: number) => Typed;
+        const out = new Ctor(a.count * a.itemSize);
+        for (let i = 0; i < a.count; i++) {
+          for (let k = 0; k < a.itemSize; k++) {
+            out[i * a.itemSize + k] = a.getComponent(i, k);
+          }
+        }
+        array = out;
+      }
+      transfer.add(array.buffer as ArrayBuffer);
+      return [{ name, array, itemSize: a.itemSize, normalized: a.normalized }];
     });
     const index = (g.index?.array as Uint32Array | Uint16Array | undefined) ?? null;
     if (index) {

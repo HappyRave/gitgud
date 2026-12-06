@@ -11,6 +11,7 @@ class StatsFeed {
   error = $state<string | null>(null);
   private users = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private inFlight = false;
 
   /** Starts polling for one viewer; returns the function that stops it. */
   subscribe(): () => void {
@@ -29,9 +30,10 @@ class StatsFeed {
   }
 
   async tick() {
-    if (document.visibilityState === "hidden") {
+    if (document.visibilityState === "hidden" || this.inFlight) {
       return;
     }
+    this.inFlight = true;
     try {
       const s = await appStats();
       this.latest = s;
@@ -41,6 +43,8 @@ class StatsFeed {
       this.latest = null;
       this.history = [];
       this.error = String(e);
+    } finally {
+      this.inFlight = false;
     }
   }
 }

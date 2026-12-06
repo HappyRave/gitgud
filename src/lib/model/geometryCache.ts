@@ -37,9 +37,12 @@ export async function fetchGeometry(
     const kept = await fetch(cache);
     if (kept.ok) {
       const buf = await kept.arrayBuffer();
-      return { packed: readPacked(buf), transfer: [buf] };
-    }
-    if (kept.status !== 404) {
+      try {
+        return { packed: readPacked(buf), transfer: [buf] };
+      } catch (e) {
+        console.error(`gitgud: kept meshes for ${url} are invalid, re-parsing:`, e);
+      }
+    } else if (kept.status !== 404) {
       console.error(`gitgud: kept meshes for ${url} can't be read: ${kept.status} ${await kept.text()}`);
     }
   }
