@@ -1,4 +1,4 @@
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gix::ObjectId;
@@ -7,6 +7,8 @@ use serde::Serialize;
 
 use super::{GraphOrder, Stroke};
 use crate::repo::{Error, Repo, read_err};
+
+const MAX_INCREMENTAL_COMMITS: usize = 2000;
 
 /// A ref pointing at a commit, as drawn on its graph row.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -49,6 +51,7 @@ pub struct Topology {
     hash: gix::hash::Kind,
     parent_start: Vec<u32>,
     parents: Vec<u32>,
+    commit_labels: HashMap<u32, Vec<RefLabel>>,
     extra_labels: HashMap<u32, Vec<RefLabel>>,
     wip: bool,
     asked_wip: bool,
@@ -70,8 +73,15 @@ pub struct Topology {
     history: Arc<History>,
 }
 
+pub(crate) enum TopologyUpdate {
+    Unchanged,
+    LabelsOnly(Topology),
+    Incremental(Topology),
+    Full(Topology),
+}
+
 /// Every commit the walk reached, by index, in no particular order.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct History {
     ids: Vec<ObjectId>,
     index_of: HashMap<ObjectId, u32>,
@@ -82,7 +92,7 @@ struct History {
     times: Vec<i64>,
     /// The refs' commits, deduplicated, in the order the refs were read.
     tips: Vec<u32>,
-    labels: HashMap<u32, Vec<RefLabel>>,
+    maximal_tips: Vec<ObjectId>,
     /// Stash and proposal rows: proposals first, then stashes, each above its base commit
     /// (on top without one).
     extras: Vec<(ObjectId, Option<u32>, ExtraRow)>,
@@ -218,6 +228,154 @@ impl Topology {
         Ok(snapshot(&labels_by_id) == self.refs)
     }
 
+    pub(crate) fn refresh(
+        &self,
+        repo: &Repo,
+        wip: bool,
+        order: GraphOrder,
+    ) -> Result<TopologyUpdate, Error> {
+        let stash_list = repo.stashes()?;
+        let active_proposals = crate::proposals::active_proposal_refs(repo)?;
+        let gix_repo = repo.gix();
+        let (new_tips, labels_by_id) = tips(&gix_repo)?;
+        let new_refs = snapshot(&labels_by_id);
+        let stash_refs: Vec<ObjectId> = stash_list
+            .iter()
+            .filter_map(|s| ObjectId::from_hex(s.id.as_bytes()).ok())
+            .collect();
+        let proposal_refs: Vec<ObjectId> =
+            active_proposals.iter().map(|(_, oid, _)| *oid).collect();
+
+        if wip == self.asked_wip
+            && order == self.order
+            && new_refs == self.refs
+            && stash_refs == self.stash_refs
+            && proposal_refs == self.proposal_refs
+        {
+            return Ok(TopologyUpdate::Unchanged);
+        }
+
+        if self.history.ids.is_empty()
+            || new_tips.is_empty()
+            || gix_repo.is_shallow().unwrap_or(true)
+        {
+            return Ok(TopologyUpdate::Full(Self::walk(repo, wip, order)?));
+        }
+
+        let mut queue = VecDeque::new();
+        let mut queued_new: HashSet<ObjectId> = HashSet::new();
+        let mut visited_order: Vec<(ObjectId, Vec<ObjectId>, i64)> = Vec::new();
+        let mut reached_old: HashSet<ObjectId> = HashSet::new();
+        for &t in &new_tips {
+            if self.history.index_of.contains_key(&t) {
+                continue;
+            }
+            if queued_new.insert(t) {
+                queue.push_back(t);
+            }
+        }
+
+        while let Some(id) = queue.pop_front() {
+            if visited_order.len() >= MAX_INCREMENTAL_COMMITS {
+                return Ok(TopologyUpdate::Full(Self::walk(repo, wip, order)?));
+            }
+            let Ok(commit) = gix_repo.find_commit(id) else {
+                return Ok(TopologyUpdate::Full(Self::walk(repo, wip, order)?));
+            };
+            let parent_ids: Vec<ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
+            let time = commit.time().map_or(0, |t| t.seconds);
+            visited_order.push((id, parent_ids.clone(), time));
+            for p in parent_ids {
+                if self.history.index_of.contains_key(&p) {
+                    reached_old.insert(p);
+                } else if queued_new.insert(p) {
+                    queue.push_back(p);
+                }
+            }
+        }
+
+        let new_tips_set: HashSet<ObjectId> = new_tips.iter().copied().collect();
+        if !self
+            .history
+            .maximal_tips
+            .iter()
+            .all(|m| new_tips_set.contains(m) || reached_old.contains(m))
+        {
+            return Ok(TopologyUpdate::Full(Self::walk(repo, wip, order)?));
+        }
+
+        let wip_parent_oid = if wip {
+            gix_repo.head_id().ok().map(gix::Id::detach)
+        } else {
+            None
+        };
+
+        if visited_order.is_empty()
+            && order == self.order
+            && wip == self.asked_wip
+            && stash_refs == self.stash_refs
+            && proposal_refs == self.proposal_refs
+        {
+            let new_wip_parent =
+                wip_parent_oid.and_then(|h| self.history.index_of.get(&h).copied());
+            let old_max_set: HashSet<ObjectId> =
+                self.history.maximal_tips.iter().copied().collect();
+            let mut seen_max = HashSet::new();
+            let new_max_ordered: Vec<ObjectId> = new_tips
+                .iter()
+                .copied()
+                .filter(|id| old_max_set.contains(id) && seen_max.insert(*id))
+                .collect();
+            if new_wip_parent == self.history.wip_parent
+                && new_max_ordered == self.history.maximal_tips
+            {
+                let commit_labels = build_commit_labels(labels_by_id, &self.history.index_of);
+                return Ok(TopologyUpdate::LabelsOnly(
+                    self.with_updated_labels(commit_labels, new_refs),
+                ));
+            }
+        }
+
+        let mut history = (*self.history).clone();
+        history.ids.reserve(visited_order.len());
+        history.times.reserve(visited_order.len());
+        history.parent_start.reserve(visited_order.len());
+        for &(id, _, time) in &visited_order {
+            let idx = to_u32(history.ids.len());
+            history.index_of.insert(id, idx);
+            history.ids.push(id);
+            history.times.push(time);
+        }
+        for (_, parent_ids, _) in visited_order {
+            history.parents.extend(
+                parent_ids
+                    .iter()
+                    .filter_map(|p| history.index_of.get(p).copied()),
+            );
+            history.parent_start.push(to_u32(history.parents.len()));
+        }
+
+        let mut seen = HashSet::new();
+        history.tips = new_tips
+            .iter()
+            .filter(|t| seen.insert(**t))
+            .filter_map(|t| history.index_of.get(t).copied())
+            .collect();
+        history.maximal_tips = compute_maximal_tips(&history);
+        history.wip_parent = wip_parent_oid.and_then(|h| history.index_of.get(&h).copied());
+        history.extras.clear();
+        populate_extras(&mut history, &active_proposals, &stash_list);
+        let commit_labels = build_commit_labels(labels_by_id, &history.index_of);
+
+        let mut topology = Self::assemble(Arc::new(history), order, self.hash);
+        topology.commit_labels = commit_labels;
+        topology.asked_wip = wip;
+        topology.refs = new_refs;
+        topology.stash_refs = stash_refs;
+        topology.proposal_refs = proposal_refs;
+        Ok(TopologyUpdate::Incremental(topology))
+    }
+
     pub fn same_refs(&self, other: &Topology) -> bool {
         self.refs == other.refs
             && self.stash_refs == other.stash_refs
@@ -286,36 +444,24 @@ impl Topology {
             .filter(|t| seen.insert(**t))
             .filter_map(|t| history.index_of.get(t).copied())
             .collect();
-        history.labels = labels_by_id
-            .into_iter()
-            .filter_map(|(id, mut labels)| {
-                labels.sort_by_key(label_order);
-                history.index_of.get(&id).map(|&i| (i, labels))
-            })
-            .collect();
+        history.maximal_tips = compute_maximal_tips(&history);
+        let commit_labels = build_commit_labels(labels_by_id, &history.index_of);
         history.wip_parent = wip_parent.and_then(|h| history.index_of.get(&h).copied());
 
         let mut stash_refs = Vec::with_capacity(stash_list.len());
         let mut proposal_refs = Vec::with_capacity(active_proposals.len());
-        for (pid, commit_oid, base_oid) in active_proposals {
-            proposal_refs.push(commit_oid);
-            let base = history.index_of.get(&base_oid).copied();
-            history
-                .extras
-                .push((commit_oid, base, ExtraRow::Proposal(pid)));
+        for (_, commit_oid, _) in &active_proposals {
+            proposal_refs.push(*commit_oid);
         }
-        for s in stash_list {
-            let Ok(oid) = ObjectId::from_hex(s.id.as_bytes()) else {
-                continue;
-            };
-            stash_refs.push(oid);
-            let base = ObjectId::from_hex(s.parent_id.as_bytes())
-                .ok()
-                .and_then(|p| history.index_of.get(&p).copied());
-            history.extras.push((oid, base, ExtraRow::Stash(s.index)));
+        for s in &stash_list {
+            if let Ok(oid) = ObjectId::from_hex(s.id.as_bytes()) {
+                stash_refs.push(oid);
+            }
         }
+        populate_extras(&mut history, &active_proposals, &stash_list);
 
         let mut topology = Self::assemble(Arc::new(history), order, repo.object_hash());
+        topology.commit_labels = commit_labels;
         topology.asked_wip = wip;
         topology.refs = refs;
         topology.stash_refs = stash_refs;
@@ -326,11 +472,39 @@ impl Topology {
     /// The same history in `order`, without walking it again. Drops a history plan's ghosts.
     pub fn reorder(&self, order: GraphOrder) -> Self {
         let mut topology = Self::assemble(self.history.clone(), order, self.hash);
+        topology.commit_labels = self.commit_labels.clone();
         topology.asked_wip = self.asked_wip;
         topology.refs = self.refs.clone();
         topology.stash_refs = self.stash_refs.clone();
         topology.proposal_refs = self.proposal_refs.clone();
         topology
+    }
+
+    fn with_updated_labels(
+        &self,
+        commit_labels: HashMap<u32, Vec<RefLabel>>,
+        refs: RefSnapshot,
+    ) -> Self {
+        Self {
+            row_source: self.row_source.clone(),
+            commit_to_row: self.commit_to_row.clone(),
+            hash: self.hash,
+            parent_start: self.parent_start.clone(),
+            parents: self.parents.clone(),
+            commit_labels,
+            extra_labels: self.extra_labels.clone(),
+            wip: self.wip,
+            asked_wip: self.asked_wip,
+            order: self.order,
+            refs,
+            strokes: self.strokes.clone(),
+            ghosts: self.ghosts.clone(),
+            stashes: self.stashes.clone(),
+            stash_refs: self.stash_refs.clone(),
+            proposals: self.proposals.clone(),
+            proposal_refs: self.proposal_refs.clone(),
+            history: self.history.clone(),
+        }
     }
 
     /// Rows from `history` in `order`: the working-copy row on top, stash and proposal rows
@@ -378,6 +552,7 @@ impl Topology {
             hash,
             parent_start: Vec::with_capacity(rows + 1),
             parents: Vec::with_capacity(history.parents.len() + rows - history.ids.len() + 1),
+            commit_labels: HashMap::new(),
             extra_labels: HashMap::with_capacity(history.extras.len()),
             wip: history.wip_parent.is_some(),
             asked_wip: false,
@@ -480,7 +655,7 @@ impl Topology {
 
     pub fn labels(&self, row: usize) -> &[RefLabel] {
         match self.row_source[row] {
-            RowSource::Commit(c) => self.history.labels.get(&c).map_or(&[], Vec::as_slice),
+            RowSource::Commit(c) => self.commit_labels.get(&c).map_or(&[], Vec::as_slice),
             RowSource::Extra(_) => self
                 .extra_labels
                 .get(&to_u32(row))
@@ -571,6 +746,7 @@ impl Topology {
             hash: self.hash,
             parent_start: Vec::with_capacity(self.len() + k + 1),
             parents: Vec::with_capacity(self.parents.len() + k),
+            commit_labels: self.commit_labels.clone(),
             extra_labels: self
                 .extra_labels
                 .iter()
@@ -630,6 +806,7 @@ impl Topology {
             hash: gix::hash::Kind::Sha1,
             parent_start: Vec::new(),
             parents: Vec::new(),
+            commit_labels: HashMap::new(),
             extra_labels: HashMap::new(),
             wip: false,
             asked_wip: false,
@@ -657,6 +834,55 @@ impl Topology {
         }
         t.parent_start.push(to_u32(t.parents.len()));
         t
+    }
+}
+
+fn compute_maximal_tips(history: &History) -> Vec<ObjectId> {
+    let mut has_child = vec![false; history.ids.len()];
+    for &p in &history.parents {
+        has_child[p as usize] = true;
+    }
+    history
+        .tips
+        .iter()
+        .copied()
+        .filter(|&t| !has_child[t as usize])
+        .map(|t| history.ids[t as usize])
+        .collect()
+}
+
+fn build_commit_labels(
+    labels_by_id: HashMap<ObjectId, Vec<RefLabel>>,
+    index_of: &HashMap<ObjectId, u32>,
+) -> HashMap<u32, Vec<RefLabel>> {
+    labels_by_id
+        .into_iter()
+        .filter_map(|(id, mut labels)| {
+            labels.sort_by_key(label_order);
+            index_of.get(&id).map(|&i| (i, labels))
+        })
+        .collect()
+}
+
+fn populate_extras(
+    history: &mut History,
+    active_proposals: &[(String, ObjectId, ObjectId)],
+    stash_list: &[crate::stash::StashEntry],
+) {
+    for (pid, commit_oid, base_oid) in active_proposals {
+        let base = history.index_of.get(base_oid).copied();
+        history
+            .extras
+            .push((*commit_oid, base, ExtraRow::Proposal(pid.clone())));
+    }
+    for s in stash_list {
+        let Ok(oid) = ObjectId::from_hex(s.id.as_bytes()) else {
+            continue;
+        };
+        let base = ObjectId::from_hex(s.parent_id.as_bytes())
+            .ok()
+            .and_then(|p| history.index_of.get(&p).copied());
+        history.extras.push((oid, base, ExtraRow::Stash(s.index)));
     }
 }
 
@@ -866,5 +1092,205 @@ mod tests {
                 prop_assert_eq!(rows(&reordered), rows(&Topology::walk(&repo, false, other).unwrap()));
             }
         }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct FullRow {
+        id: ObjectId,
+        parents: Vec<u32>,
+        labels: Vec<RefLabel>,
+        stroke: Stroke,
+        stash: Option<usize>,
+        proposal: Option<String>,
+        layout: crate::graph::RowLayout,
+    }
+
+    fn full_rows(t: &Topology) -> Vec<FullRow> {
+        let layout = crate::graph::Layout::build(t);
+        let row_layouts = layout.rows(t, 0, t.len());
+        (0..t.len())
+            .zip(row_layouts)
+            .map(|(r, rl)| FullRow {
+                id: t.id(r),
+                parents: t.parents(r).to_vec(),
+                labels: t.labels(r).to_vec(),
+                stroke: t.stroke(r),
+                stash: t.stash(r),
+                proposal: t.proposal(r).map(str::to_owned),
+                layout: rl,
+            })
+            .collect()
+    }
+
+    fn assert_matches_fresh_walk(t: &Topology, r: &Repo, wip: bool, order: GraphOrder) {
+        let expected = Topology::walk(r, wip, order).unwrap();
+        assert_eq!(full_rows(t), full_rows(&expected));
+    }
+
+    #[test]
+    fn incremental_refresh_handles_unchanged_labels_incremental_and_full_fallbacks() {
+        let test = TestRepo::init();
+        test.write("a.txt", "1\n").commit_all("c1");
+        test.write("a.txt", "2\n").commit_all("c2");
+        let r = crate::repo::open(test.path()).unwrap();
+
+        let mut topo = Topology::walk(&r, false, GraphOrder::Date).unwrap();
+
+        // 1. Unchanged
+        assert!(matches!(
+            topo.refresh(&r, false, GraphOrder::Date).unwrap(),
+            TopologyUpdate::Unchanged
+        ));
+
+        // 2. LabelsOnly: create branch on current tip, create/delete tag, delete branch
+        test.git(&["branch", "side"]);
+        let TopologyUpdate::LabelsOnly(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected LabelsOnly on same-tip branch create");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        test.git(&["tag", "v1"]);
+        let TopologyUpdate::LabelsOnly(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected LabelsOnly on tag create");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        test.git(&["tag", "-d", "v1"]);
+        let TopologyUpdate::LabelsOnly(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected LabelsOnly on tag delete");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        // 3. Incremental: WIP toggles, new commit on main, commit on side, merge commit, stash
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, true, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on WIP enable");
+        };
+        assert_matches_fresh_walk(&next, &r, true, GraphOrder::Date);
+        topo = next;
+
+        test.git(&["checkout", "-q", "side"]);
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on clean checkout + WIP off");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        test.write("side.txt", "s\n").commit_all("side c3");
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on side commit");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        // Clean checkout between existing maximal tips without changing tip order: LabelsOnly or Incremental both match fresh walk.
+        test.git(&["checkout", "-q", "main"]);
+        let updated = topo.refresh(&r, false, GraphOrder::Date).unwrap();
+        let next = match updated {
+            TopologyUpdate::LabelsOnly(t) | TopologyUpdate::Incremental(t) => t,
+            other => panic!(
+                "unexpected update variant: {}",
+                matches!(other, TopologyUpdate::Unchanged)
+            ),
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        test.write("main.txt", "m\n").commit_all("main c4");
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on main commit");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        test.git(&["merge", "--no-edit", "side"]);
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on merge commit");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        // Delete merged branch `side` (no maximal tip lost): LabelsOnly!
+        test.git(&["branch", "-d", "side"]);
+        let TopologyUpdate::LabelsOnly(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected LabelsOnly when deleting merged branch");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        // Stash add & drop: Incremental!
+        test.write("stash.txt", "dirty\n");
+        test.git(&["add", "stash.txt"]);
+        test.git(&["stash", "push", "-m", "wip"]);
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on stash push");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        test.git(&["stash", "drop"]);
+        let TopologyUpdate::Incremental(next) = topo.refresh(&r, false, GraphOrder::Date).unwrap()
+        else {
+            panic!("expected Incremental on stash drop");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Date);
+        topo = next;
+
+        // Order change: Incremental (re-sorted without walking)!
+        let TopologyUpdate::Incremental(next) =
+            topo.refresh(&r, false, GraphOrder::Ancestor).unwrap()
+        else {
+            panic!("expected Incremental on order change");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Ancestor);
+        topo = next;
+
+        // 4. Full fallback: amend / reset --hard drops maximal tip, unmerged branch delete drops maximal tip.
+        test.write("amend.txt", "x\n").commit_all("to-amend");
+        let TopologyUpdate::Incremental(next) =
+            topo.refresh(&r, false, GraphOrder::Ancestor).unwrap()
+        else {
+            panic!("expected Incremental before amend");
+        };
+        topo = next;
+
+        test.git(&["commit", "--amend", "-m", "amended"]);
+        let TopologyUpdate::Full(next) = topo.refresh(&r, false, GraphOrder::Ancestor).unwrap()
+        else {
+            panic!("expected Full fallback on commit --amend");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Ancestor);
+        topo = next;
+
+        test.git(&["checkout", "-q", "-b", "unmerged", "HEAD~1"]);
+        test.write("u.txt", "u\n").commit_all("unmerged commit");
+        let TopologyUpdate::Incremental(next) =
+            topo.refresh(&r, false, GraphOrder::Ancestor).unwrap()
+        else {
+            panic!("expected Incremental before unmerged delete");
+        };
+        topo = next;
+
+        test.git(&["checkout", "-q", "main"]);
+        let _ = topo.refresh(&r, false, GraphOrder::Ancestor).unwrap();
+        topo = Topology::walk(&r, false, GraphOrder::Ancestor).unwrap();
+        test.git(&["branch", "-D", "unmerged"]);
+        let TopologyUpdate::Full(next) = topo.refresh(&r, false, GraphOrder::Ancestor).unwrap()
+        else {
+            panic!("expected Full fallback on unmerged branch delete");
+        };
+        assert_matches_fresh_walk(&next, &r, false, GraphOrder::Ancestor);
     }
 }

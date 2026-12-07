@@ -1,7 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -15,6 +15,124 @@ use crate::repo::{Error, Repo, read_err};
 pub const DEBOUNCE: Duration = Duration::from_millis(100);
 /// A change storm is still reported at least this often.
 pub const MAX_WAIT: Duration = Duration::from_secs(1);
+/// Cap on distinct worktree paths tracked before falling back to a full status scan.
+pub const MAX_PATCH_PATHS: usize = 64;
+
+/// Changes observed by the watcher since a cached status epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchDelta {
+    Unchanged,
+    Paths(Vec<String>),
+    FullRescan,
+}
+
+/// Bounded set of worktree-relative paths dirty since each epoch.
+#[derive(Debug, Default)]
+pub struct WatchDirty {
+    epoch: u64,
+    full_rescan_epoch: u64,
+    paths: HashMap<String, u64>,
+}
+
+impl WatchDirty {
+    #[must_use]
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub fn mark_full(&mut self) -> u64 {
+        self.epoch += 1;
+        self.full_rescan_epoch = self.epoch;
+        self.paths.clear();
+        self.epoch
+    }
+
+    pub fn mark_path(&mut self, path: String) -> u64 {
+        self.epoch += 1;
+        if self.paths.len() >= MAX_PATCH_PATHS && !self.paths.contains_key(&path) {
+            self.full_rescan_epoch = self.epoch;
+            self.paths.clear();
+        } else {
+            self.paths.insert(path, self.epoch);
+        }
+        self.epoch
+    }
+
+    #[must_use]
+    pub fn changes_since(&self, cached_epoch: u64) -> WatchDelta {
+        if self.epoch == cached_epoch {
+            return WatchDelta::Unchanged;
+        }
+        if self.full_rescan_epoch > cached_epoch {
+            return WatchDelta::FullRescan;
+        }
+        let paths: Vec<String> = self
+            .paths
+            .iter()
+            .filter(|&(_, &epoch)| epoch > cached_epoch)
+            .map(|(path, _)| path.clone())
+            .collect();
+        if paths.is_empty() || paths.len() > MAX_PATCH_PATHS {
+            WatchDelta::FullRescan
+        } else {
+            WatchDelta::Paths(paths)
+        }
+    }
+
+    pub fn prune_through(&mut self, epoch: u64) {
+        self.paths.retain(|_, e| *e > epoch);
+    }
+}
+
+/// Whether `path` can safely be patched incrementally in status via `status_of`
+/// (normalized repo-relative path that cannot alter ignore/attribute/submodule rules).
+#[must_use]
+pub fn is_incremental_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\\') || path.starts_with('/') {
+        return false;
+    }
+    let p = Path::new(path);
+    let has_invalid = p.components().any(|c| match c {
+        Component::Normal(seg) => {
+            let s = seg.to_string_lossy();
+            if cfg!(windows) {
+                s.eq_ignore_ascii_case(".git")
+            } else {
+                s == ".git"
+            }
+        }
+        _ => true,
+    });
+    if has_invalid {
+        return false;
+    }
+    let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+        return true;
+    };
+    let is_meta_rule = if cfg!(windows) {
+        name.eq_ignore_ascii_case(".gitignore")
+            || name.eq_ignore_ascii_case(".gitattributes")
+            || name.eq_ignore_ascii_case(".gitmodules")
+    } else {
+        matches!(name, ".gitignore" | ".gitattributes" | ".gitmodules")
+    };
+    !is_meta_rule
+}
+
+fn rel_to_git_path(rel: &Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for component in rel.components() {
+        let Component::Normal(seg) = component else {
+            return None;
+        };
+        let s = seg.to_str()?;
+        parts.push(s);
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
 
 /// Watches a repository's work tree and refs, and calls back once per burst of
 /// changes. Ignored top-level folders (Unity's `Library/`, `Temp/`...) are not
@@ -23,7 +141,7 @@ pub struct RepoWatcher {
     _watcher: Arc<Mutex<RecommendedWatcher>>,
     paused: Arc<AtomicUsize>,
     refs_paused: Arc<AtomicUsize>,
-    worktree_epoch: Arc<AtomicU64>,
+    dirty: Arc<Mutex<WatchDirty>>,
 }
 
 /// While alive, changes are not reported: gitgud's own git operations refresh by
@@ -67,7 +185,7 @@ impl RepoWatcher {
         let ignored = Arc::new(Mutex::new(ignored_set));
         let paused = Arc::new(AtomicUsize::new(0));
         let refs_paused = Arc::new(AtomicUsize::new(0));
-        let worktree_epoch = Arc::new(AtomicU64::new(0));
+        let dirty = Arc::new(Mutex::new(WatchDirty::default()));
         let (tx, rx) = mpsc::channel();
 
         let filter = Filter {
@@ -75,7 +193,7 @@ impl RepoWatcher {
             git_dir: git_dir.clone(),
             common_dir: common_dir.clone(),
             ignored: ignored.clone(),
-            worktree_epoch: worktree_epoch.clone(),
+            dirty: dirty.clone(),
         };
         let handler_paused = paused.clone();
         let handler_refs_paused = refs_paused.clone();
@@ -134,7 +252,7 @@ impl RepoWatcher {
             _watcher: watcher,
             paused,
             refs_paused,
-            worktree_epoch,
+            dirty,
         })
     }
 
@@ -149,8 +267,8 @@ impl RepoWatcher {
     }
 
     #[must_use]
-    pub fn worktree_epoch(&self) -> Arc<AtomicU64> {
-        self.worktree_epoch.clone()
+    pub fn dirty(&self) -> Arc<Mutex<WatchDirty>> {
+        self.dirty.clone()
     }
 }
 
@@ -159,12 +277,33 @@ struct Filter {
     git_dir: PathBuf,
     common_dir: Option<PathBuf>,
     ignored: Arc<Mutex<HashSet<OsString>>>,
-    worktree_epoch: Arc<AtomicU64>,
+    dirty: Arc<Mutex<WatchDirty>>,
 }
 
 impl Filter {
+    fn mark_full(&self) {
+        self.dirty
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .mark_full();
+    }
+
+    fn mark_path(&self, path: String) {
+        self.dirty
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .mark_path(path);
+    }
+
     fn route(&self, event: &Event, tx: &Sender<Msg>, paused: bool, refs_paused: bool) {
         if matches!(event.kind, EventKind::Access(_)) {
+            return;
+        }
+        if event.need_rescan() {
+            self.mark_full();
+            if !paused {
+                let _ = tx.send(Msg::Changed);
+            }
             return;
         }
         let ignored = self
@@ -175,7 +314,7 @@ impl Filter {
         for path in &event.paths {
             if let Ok(rel) = path.strip_prefix(&self.git_dir) {
                 if !paused && !refs_paused && is_ref_change(rel) {
-                    self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
+                    self.mark_full();
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -184,7 +323,7 @@ impl Filter {
                 && let Ok(rel) = path.strip_prefix(common)
             {
                 if !paused && !refs_paused && is_ref_change(rel) {
-                    self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
+                    self.mark_full();
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -201,20 +340,29 @@ impl Filter {
             }
             let top_level = parts.next().is_none();
             if top_level && top.as_os_str() == ".gitignore" {
-                self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
+                self.mark_full();
                 let _ = tx.send(Msg::GitignoreChanged);
             }
-            if top_level
+            let new_top_dir = top_level
                 && matches!(
                     event.kind,
                     EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))
                 )
-                && path.is_dir()
-            {
+                && path.is_dir();
+            if new_top_dir {
                 let _ = tx.send(Msg::NewTopLevel(path.clone()));
             }
             if !paused && !ignored.contains(top.as_os_str()) {
-                self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
+                let is_rename = matches!(event.kind, EventKind::Modify(ModifyKind::Name(_)));
+                if !new_top_dir
+                    && !is_rename
+                    && let Some(git_path) = rel_to_git_path(rel)
+                    && is_incremental_path(&git_path)
+                {
+                    self.mark_path(git_path);
+                } else {
+                    self.mark_full();
+                }
                 let _ = tx.send(Msg::Changed);
             }
         }
@@ -494,13 +642,13 @@ mod tests {
     fn route_with_refs_paused_suppresses_git_ref_changes_but_routes_worktree_edits() {
         let root = PathBuf::from("repo");
         let git_dir = root.join(".git");
-        let epoch = Arc::new(AtomicU64::new(0));
+        let dirty = Arc::new(Mutex::new(WatchDirty::default()));
         let filter = Filter {
             root: root.clone(),
             git_dir: git_dir.clone(),
             common_dir: None,
             ignored: Arc::new(Mutex::new(HashSet::from([OsString::from("Library")]))),
-            worktree_epoch: epoch.clone(),
+            dirty: dirty.clone(),
         };
         let (tx, rx) = mpsc::channel();
         let ref_event = |path: PathBuf| Event {
@@ -521,15 +669,15 @@ mod tests {
             rx.try_recv().is_err(),
             "refs_paused should drop .git events"
         );
-        assert_eq!(epoch.load(Ordering::SeqCst), 0);
+        assert_eq!(dirty.lock().unwrap().epoch(), 0);
 
         filter.route(&ref_event(root.join("Library/cache.bin")), &tx, false, true);
         assert!(rx.try_recv().is_err(), "ignored dir must not bump epoch");
-        assert_eq!(epoch.load(Ordering::SeqCst), 0);
+        assert_eq!(dirty.lock().unwrap().epoch(), 0);
 
         filter.route(&ref_event(root.join("src/main.rs")), &tx, true, false);
         assert_eq!(
-            epoch.load(Ordering::SeqCst),
+            dirty.lock().unwrap().epoch(),
             0,
             "paused must not bump epoch"
         );
@@ -539,11 +687,137 @@ mod tests {
             matches!(rx.try_recv(), Ok(Msg::Changed)),
             "refs_paused must still route worktree edits"
         );
-        assert_eq!(epoch.load(Ordering::SeqCst), 1);
+        {
+            let d = dirty.lock().unwrap();
+            assert_eq!(d.epoch(), 1);
+            assert_eq!(
+                d.changes_since(0),
+                WatchDelta::Paths(vec!["src/main.rs".into()])
+            );
+        }
         assert!(rx.try_recv().is_err());
 
         filter.route(&ref_event(git_dir.join("FETCH_HEAD")), &tx, false, false);
         assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
-        assert_eq!(epoch.load(Ordering::SeqCst), 2);
+        {
+            let d = dirty.lock().unwrap();
+            assert_eq!(d.epoch(), 2);
+            assert_eq!(d.changes_since(0), WatchDelta::FullRescan);
+            assert_eq!(d.changes_since(1), WatchDelta::FullRescan);
+        }
+    }
+
+    #[test]
+    fn watch_dirty_tracks_paths_prunes_and_falls_back_on_overflow() {
+        let mut dirty = WatchDirty::default();
+        assert_eq!(dirty.changes_since(0), WatchDelta::Unchanged);
+
+        let e1 = dirty.mark_path("a.txt".into());
+        let e2 = dirty.mark_path("sub/b.txt".into());
+        let e3 = dirty.mark_path("a.txt".into());
+        assert_eq!(e1, 1);
+        assert_eq!(e2, 2);
+        assert_eq!(e3, 3);
+        assert_eq!(dirty.changes_since(3), WatchDelta::Unchanged);
+
+        let WatchDelta::Paths(mut paths) = dirty.changes_since(0) else {
+            panic!("expected Paths");
+        };
+        paths.sort();
+        assert_eq!(paths, vec!["a.txt", "sub/b.txt"]);
+        assert_eq!(
+            dirty.changes_since(1),
+            dirty.changes_since(1) // stable across calls
+        );
+        let WatchDelta::Paths(mut after_e1) = dirty.changes_since(1) else {
+            panic!("expected Paths after e1");
+        };
+        after_e1.sort();
+        assert_eq!(after_e1, vec!["a.txt", "sub/b.txt"]);
+
+        dirty.prune_through(2);
+        assert_eq!(
+            dirty.changes_since(2),
+            WatchDelta::Paths(vec!["a.txt".into()])
+        );
+
+        // Distinct paths up to MAX_PATCH_PATHS stay bounded, next one overflows to FullRescan.
+        let mut fresh = WatchDirty::default();
+        for i in 0..MAX_PATCH_PATHS {
+            fresh.mark_path(format!("f{i}.txt"));
+        }
+        assert!(
+            matches!(fresh.changes_since(0), WatchDelta::Paths(p) if p.len() == MAX_PATCH_PATHS)
+        );
+        let overflow_epoch = fresh.mark_path("overflow.txt".into());
+        assert_eq!(fresh.changes_since(0), WatchDelta::FullRescan);
+        assert_eq!(
+            fresh.changes_since(overflow_epoch - 1),
+            WatchDelta::FullRescan
+        );
+    }
+
+    #[test]
+    fn route_marks_full_rescan_on_renames_meta_files_and_rescan_flag() {
+        let root = PathBuf::from("repo");
+        let git_dir = root.join(".git");
+        let dirty = Arc::new(Mutex::new(WatchDirty::default()));
+        let filter = Filter {
+            root: root.clone(),
+            git_dir: git_dir.clone(),
+            common_dir: None,
+            ignored: Arc::new(Mutex::new(HashSet::new())),
+            dirty: dirty.clone(),
+        };
+        let (tx, rx) = mpsc::channel();
+
+        let rename_event = Event {
+            kind: EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Both)),
+            paths: vec![root.join("a.txt"), root.join("b.txt")],
+            attrs: Default::default(),
+        };
+        filter.route(&rename_event, &tx, false, false);
+        assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
+        assert_eq!(
+            dirty.lock().unwrap().changes_since(0),
+            WatchDelta::FullRescan
+        );
+
+        let e_before = dirty.lock().unwrap().epoch();
+        for special in [
+            ".gitignore",
+            ".gitattributes",
+            ".gitmodules",
+            "dir/.gitattributes",
+        ] {
+            let prev = dirty.lock().unwrap().epoch();
+            let ev = Event {
+                kind: EventKind::Modify(ModifyKind::Any),
+                paths: vec![root.join(special)],
+                attrs: Default::default(),
+            };
+            filter.route(&ev, &tx, false, false);
+            while rx.try_recv().is_ok() {}
+            assert_eq!(
+                dirty.lock().unwrap().changes_since(prev),
+                WatchDelta::FullRescan,
+                "{special}"
+            );
+        }
+        assert!(dirty.lock().unwrap().epoch() > e_before);
+
+        let prev = dirty.lock().unwrap().epoch();
+        let rescan_event = Event {
+            kind: EventKind::Other,
+            paths: vec![root.join("a.txt")],
+            attrs: Default::default(),
+        }
+        .set_flag(notify::event::Flag::Rescan);
+        filter.route(&rescan_event, &tx, false, false);
+        assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
+        assert_eq!(
+            dirty.lock().unwrap().changes_since(prev),
+            WatchDelta::FullRescan
+        );
     }
 }

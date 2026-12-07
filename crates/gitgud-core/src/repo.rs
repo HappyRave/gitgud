@@ -345,15 +345,22 @@ impl Repo {
     /// # Errors
     /// As [`Repo::status`].
     pub fn status_of(&self, paths: &[String]) -> Result<Status, Error> {
+        Ok(Status {
+            root: self.root().to_owned(),
+            head: self.head()?,
+            entries: self.status_entries_of_checked(paths)?.0,
+        })
+    }
+
+    pub(crate) fn status_entries_of_checked(
+        &self,
+        paths: &[String],
+    ) -> Result<(Vec<Entry>, bool), Error> {
         let specs = paths
             .iter()
             .map(|p| gix::bstr::BString::from(format!(":(literal){p}")))
             .collect();
-        Ok(Status {
-            root: self.root().to_owned(),
-            head: self.head()?,
-            entries: self.entries_in(specs)?,
-        })
+        self.entries_in_checked(specs)
     }
 
     /// Whether anything is staged, changed or untracked; stops at the first change.
@@ -380,10 +387,6 @@ impl Repo {
             .tree_index_track_renames(TrackRenames::Disabled)
             .into_iter(specs)
             .map_err(read_err)
-    }
-
-    fn entries_in(&self, specs: Vec<gix::bstr::BString>) -> Result<Vec<Entry>, Error> {
-        Ok(self.entries_in_checked(specs)?.0)
     }
 
     fn entries_in_checked(

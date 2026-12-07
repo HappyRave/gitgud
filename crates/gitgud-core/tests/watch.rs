@@ -303,3 +303,80 @@ fn watched_session_caches_status_across_readers_until_disk_edit_or_write_and_unw
         .unwrap();
     assert!(staged.index.is_some());
 }
+
+#[test]
+fn watcher_patches_file_edits_reverts_subdir_deletes_and_gitignore_rescan() {
+    let repo = unity_like();
+    repo.write("Assets/Sub/tracked.txt", "base\n");
+    repo.git(&["add", "Assets/Sub/tracked.txt"]);
+    repo.commit_all("track sub");
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let (tx, rx) = mpsc::channel();
+    session
+        .watch(id, move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+
+    // Seed clean watched cache.
+    assert!(session.repo_status(id).unwrap().entries.is_empty());
+
+    // Modify tracked file: watcher patches incrementally.
+    repo.write("Assets/Sub/tracked.txt", "dirty\n");
+    assert!(fires(&rx));
+    let s1 = session.repo_status(id).unwrap();
+    assert_eq!(s1.entries.len(), 1, "{:?}", s1.entries);
+    assert_eq!(s1.entries[0].path, "Assets/Sub/tracked.txt");
+
+    // Add untracked file: watcher adds it to cached status without losing tracked edit.
+    repo.write("Assets/untracked.tmp", "temp\n");
+    assert!(fires(&rx));
+    let s2 = session.repo_status(id).unwrap();
+    assert_eq!(s2.entries.len(), 2, "{:?}", s2.entries);
+
+    // Revert tracked edit on disk: watcher removes it cleanly.
+    repo.write("Assets/Sub/tracked.txt", "base\n");
+    assert!(fires(&rx));
+    let s3 = session.repo_status(id).unwrap();
+    assert_eq!(s3.entries.len(), 1);
+    assert_eq!(s3.entries[0].path, "Assets/untracked.tmp");
+
+    // Delete tracked file on disk: reports deleted.
+    std::fs::remove_file(repo.path().join("Assets/Sub/tracked.txt")).unwrap();
+    assert!(fires(&rx));
+    let s4 = session.repo_status(id).unwrap();
+    assert_eq!(s4.entries.len(), 2);
+
+    // Stage, unstage, and discard via Session preserve incremental status accuracy.
+    session
+        .stage(id, &["Assets/Sub/tracked.txt".to_owned()])
+        .unwrap();
+    let staged = session.repo_status(id).unwrap();
+    assert!(
+        staged
+            .entries
+            .iter()
+            .find(|e| e.path == "Assets/Sub/tracked.txt")
+            .unwrap()
+            .index
+            .is_some()
+    );
+
+    session
+        .unstage(id, &["Assets/Sub/tracked.txt".to_owned()])
+        .unwrap();
+    session
+        .discard(id, &["Assets/Sub/tracked.txt".to_owned()])
+        .unwrap();
+    assert_eq!(session.repo_status(id).unwrap().entries.len(), 1);
+
+    // Ignore rule added in .gitignore forces a full rescan so untracked.tmp disappears.
+    repo.write(".gitignore", "Library/\nTemp/\n*.log\n*.tmp\n");
+    assert!(fires(&rx));
+    let after_ignore = session.repo_status(id).unwrap();
+    assert_eq!(after_ignore.entries.len(), 1);
+    assert_eq!(after_ignore.entries[0].path, ".gitignore");
+}

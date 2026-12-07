@@ -212,8 +212,7 @@ replaying at most 255 rows (spike 4.3).
   the strip until the re-sorted graph is shown (`RepoSession.awaitRebuild`);
   the frontend keeps it in `prefs.graphOrder` (`GraphOrderToggle.svelte` in the History header) and
   sends a non-default choice at startup before tabs open. The CLI / MCP `log` stays in ancestor order.
-- **Refresh** rebuilds the graph only when refs / HEAD moved, the tree turned clean / dirty or the
-  graph order changed (`Graph::is_current`), and bumps `graphVersion`; the frontend remounts the graph on a new version
+- **Refresh** incrementally updates commit labels or walks only new frontier commits when reachable tips grow (`Graph::refresh`, falling back to `Topology::walk` on rewrites, unmerged deletes, or shallow repos; sharing `Layout` on label-only changes and avoiding a walk unless refs, WIP state, or order changed), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
   A repo tab (`RepoView`) wires plain state classes and sub-views: `RepoExtras` / `attachRepoEffects`
   (`$lib/repo/extras.svelte.ts`), `RepoActions` context (`$lib/repo/actions.svelte.ts`), `Conflicts`
@@ -233,10 +232,12 @@ replaying at most 255 rows (spike 4.3).
   once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs (`pause_refs` suppresses `.git` ref/config events during
-  network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), bumps
-  `worktree_epoch()` immediately on worktree/unpaused-ref events so watched `Session` status reads
+  network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), records bounded
+  dirty paths in `WatchDirty` (`MAX_PATCH_PATHS = 64`, marking full rescan for renames, `.git` refs,
+  or `.gitignore`/`.gitattributes`/`.gitmodules`) so watched `Session` status reads and scoped
+  writes (`stage`/`unstage`/`discard`/line- & hunk-ops) patch cached entries via `status_of` and
   share one cached `Status` across `refresh`, `repo_state`, `unity_meta_issues`, and `overlap`
-  (triggering background `git update-index -q --refresh` when `gix` reports stale stats) and unwatched
+  (triggering background `git update-index -q --refresh` when `gix` reports stale stats) while unwatched
   sessions always read live from disk, and the app emits `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`). `scene_watch::UnityScenesWatcher` watches a Unity
   project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
   emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.

@@ -4,10 +4,11 @@ mod topology;
 pub use layout::{Layout, MAX_LANES, Part, RowLayout, Segment, Stroke};
 pub use topology::{Ghost, RefLabel, Topology};
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use topology::TopologyUpdate;
 
 use crate::repo::{Error, Repo, read_err};
 
@@ -30,7 +31,7 @@ struct SearchRow {
 /// A repository's commit graph: topology and lane checkpoints, built once.
 pub struct Graph {
     topology: Topology,
-    layout: Layout,
+    layout: Arc<Layout>,
     search_rows: OnceLock<Vec<Option<SearchRow>>>,
 }
 
@@ -79,12 +80,36 @@ impl Graph {
     /// [`Error::Read`] when the history can't be read.
     pub fn build(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
         let topology = Topology::walk(repo, wip, order)?;
-        let layout = Layout::build(&topology);
+        let layout = Arc::new(Layout::build(&topology));
         Ok(Self {
             topology,
             layout,
             search_rows: OnceLock::new(),
         })
+    }
+
+    pub fn refresh(
+        &self,
+        repo: &Repo,
+        wip: bool,
+        order: GraphOrder,
+    ) -> Result<Option<Self>, Error> {
+        match self.topology.refresh(repo, wip, order)? {
+            TopologyUpdate::Unchanged => Ok(None),
+            TopologyUpdate::LabelsOnly(topology) => Ok(Some(Self {
+                topology,
+                layout: self.layout.clone(),
+                search_rows: OnceLock::new(),
+            })),
+            TopologyUpdate::Incremental(topology) | TopologyUpdate::Full(topology) => {
+                let layout = Arc::new(Layout::build(&topology));
+                Ok(Some(Self {
+                    topology,
+                    layout,
+                    search_rows: OnceLock::new(),
+                }))
+            }
+        }
     }
 
     pub fn order(&self) -> GraphOrder {
@@ -102,7 +127,7 @@ impl Graph {
     /// The same history in `order`, sorted in memory: no walk.
     pub fn reorder(&self, order: GraphOrder) -> Self {
         let topology = self.topology.reorder(order);
-        let layout = Layout::build(&topology);
+        let layout = Arc::new(Layout::build(&topology));
         Self {
             topology,
             layout,
@@ -133,7 +158,7 @@ impl Graph {
         let topology =
             self.topology
                 .with_ghosts(tip_row.min(base_row), ghosts, Some(base_row), &faded);
-        let layout = Layout::build(&topology);
+        let layout = Arc::new(Layout::build(&topology));
         Ok(Self {
             topology,
             layout,

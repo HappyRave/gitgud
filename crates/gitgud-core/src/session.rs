@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -38,7 +38,7 @@ use crate::task::{Cancel, Progress};
 use crate::unity::{self, MetaIssue, UnityInfo};
 use crate::unity_merge::{self, MergeCheck, MergeOffer, PropertyMerge, RowPick};
 use crate::unity_yaml::{self, UnityIntegrityIssue, UnityRepoSetupStatus, UnityYamlDiff};
-use crate::watch::{PausedRefs, RepoWatcher};
+use crate::watch::{self, PausedRefs, RepoWatcher, WatchDelta, WatchDirty};
 use crate::worktree::LineSelect;
 
 /// Local operation timing sample for diagnostics (no external telemetry).
@@ -235,27 +235,73 @@ fn status_key(repo: &Repo) -> StatusKey {
     }
 }
 
+fn path_matches_scope(entry_path: &str, scope: &str) -> bool {
+    if cfg!(windows) {
+        if entry_path.is_ascii() && scope.is_ascii() {
+            return entry_path.eq_ignore_ascii_case(scope)
+                || (entry_path.len() > scope.len()
+                    && entry_path.as_bytes()[scope.len()] == b'/'
+                    && entry_path[..scope.len()].eq_ignore_ascii_case(scope));
+        }
+        let e = entry_path.to_lowercase();
+        let s = scope.to_lowercase();
+        return e == s || e.strip_prefix(&s).is_some_and(|rest| rest.starts_with('/'));
+    }
+    entry_path == scope
+        || entry_path
+            .strip_prefix(scope)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn patch_status_entries(
+    entries: &mut Vec<crate::repo::Entry>,
+    scopes: &[String],
+    fresh: Vec<crate::repo::Entry>,
+) {
+    entries.retain(|e| {
+        !scopes.iter().any(|s| path_matches_scope(&e.path, s))
+            && !fresh.iter().any(|f| f.path == e.path)
+    });
+    entries.extend(fresh);
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+}
+
 struct InvalidateOnDrop<'a> {
     cache: &'a Mutex<Option<CachedStatus>>,
-    epoch: Option<Arc<AtomicU64>>,
+    dirty: Option<Arc<Mutex<WatchDirty>>>,
+    armed: bool,
 }
 
 impl<'a> InvalidateOnDrop<'a> {
-    fn new(cache: &'a Mutex<Option<CachedStatus>>, epoch: Option<Arc<AtomicU64>>) -> Self {
-        if let Some(counter) = &epoch {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }
+    fn new(
+        cache: &'a Mutex<Option<CachedStatus>>,
+        dirty: Option<Arc<Mutex<WatchDirty>>>,
+    ) -> (Self, u64) {
+        let enter_epoch = dirty.as_ref().map_or(0, |d| lock(d).mark_full());
         *lock(cache) = None;
-        Self { cache, epoch }
+        (
+            Self {
+                cache,
+                dirty,
+                armed: true,
+            },
+            enter_epoch,
+        )
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
     }
 }
 
 impl Drop for InvalidateOnDrop<'_> {
     fn drop(&mut self) {
-        if let Some(counter) = &self.epoch {
-            counter.fetch_add(1, Ordering::SeqCst);
+        if self.armed {
+            if let Some(d) = &self.dirty {
+                lock(d).mark_full();
+            }
+            *lock(self.cache) = None;
         }
-        *lock(self.cache) = None;
     }
 }
 
@@ -393,43 +439,83 @@ impl Session {
         id: u32,
         open: &OpenRepo,
         repo: &Repo,
-        force_fresh: bool,
+        force_full: bool,
     ) -> Result<crate::repo::Status, Error> {
-        let Some(epoch_counter) = self.watchers().get(&id).map(RepoWatcher::worktree_epoch) else {
+        let Some(dirty_arc) = self.watchers().get(&id).map(RepoWatcher::dirty) else {
             // Standalone / unwatched repos never serve cached status so direct disk edits in tests stay visible.
             return repo.status();
         };
-        let epoch = epoch_counter.load(Ordering::SeqCst);
+        let epoch_before = lock(&dirty_arc).epoch();
         let key = status_key(repo);
-        if !force_fresh {
-            let guard = lock(&open.status_cache);
-            if let Some(cached) = guard.as_ref()
-                && cached.epoch == epoch
-                && cached.head == key.head
-                && cached.head_name == key.head_name
-                && cached.index_stamp == key.index_stamp
-            {
-                return Ok(cached.status.clone());
+        let cached_snapshot = if force_full {
+            None
+        } else {
+            lock(&open.status_cache)
+                .as_ref()
+                .filter(|c| {
+                    c.head == key.head
+                        && c.head_name == key.head_name
+                        && c.index_stamp == key.index_stamp
+                })
+                .cloned()
+        };
+        if let Some(cached) = cached_snapshot {
+            let delta = lock(&dirty_arc).changes_since(cached.epoch);
+            match delta {
+                WatchDelta::Unchanged => return Ok(cached.status),
+                WatchDelta::Paths(paths) => {
+                    let mut patched = cached.status;
+                    let (fresh, has_stale_stats) = repo.status_entries_of_checked(&paths)?;
+                    patch_status_entries(&mut patched.entries, &paths, fresh);
+                    if lock(&dirty_arc).epoch() == epoch_before {
+                        let key_after = status_key(repo);
+                        if key_after.head == key.head
+                            && key_after.head_name == key.head_name
+                            && key_after.index_stamp == key.index_stamp
+                        {
+                            *lock(&open.status_cache) = Some(CachedStatus {
+                                epoch: epoch_before,
+                                head: key.head,
+                                head_name: key.head_name.clone(),
+                                index_stamp: key_after.index_stamp,
+                                status: patched.clone(),
+                            });
+                            lock(&dirty_arc).prune_through(epoch_before);
+                            if has_stale_stats {
+                                self.maybe_refresh_index_stats(
+                                    id,
+                                    open,
+                                    dirty_arc,
+                                    epoch_before,
+                                    key.head,
+                                    key.head_name,
+                                );
+                            }
+                        }
+                    }
+                    return Ok(patched);
+                }
+                WatchDelta::FullRescan => {}
             }
         }
         let (status, has_stale_stats) = repo.status_with_stale_check()?;
-        let epoch_after = epoch_counter.load(Ordering::SeqCst);
-        if epoch_after == epoch {
+        if lock(&dirty_arc).epoch() == epoch_before {
             let key_after = status_key(repo);
             if key_after.head == key.head && key_after.head_name == key.head_name {
                 *lock(&open.status_cache) = Some(CachedStatus {
-                    epoch,
+                    epoch: epoch_before,
                     head: key.head,
                     head_name: key.head_name.clone(),
                     index_stamp: key_after.index_stamp,
                     status: status.clone(),
                 });
+                lock(&dirty_arc).prune_through(epoch_before);
                 if has_stale_stats {
                     self.maybe_refresh_index_stats(
                         id,
                         open,
-                        epoch_counter,
-                        epoch,
+                        dirty_arc,
+                        epoch_before,
                         key.head,
                         key.head_name,
                     );
@@ -443,7 +529,7 @@ impl Session {
         &self,
         id: u32,
         open: &OpenRepo,
-        epoch_counter: Arc<AtomicU64>,
+        dirty: Arc<Mutex<WatchDirty>>,
         expected_epoch: u64,
         expected_head: Option<gix::ObjectId>,
         expected_head_name: Option<String>,
@@ -471,7 +557,7 @@ impl Session {
             let Ok(_one_writer) = locks.writing.try_lock() else {
                 return;
             };
-            if epoch_counter.load(Ordering::SeqCst) != expected_epoch {
+            if lock(&dirty).epoch() != expected_epoch {
                 return;
             }
             let key_now = status_key(&repo);
@@ -479,7 +565,7 @@ impl Session {
                 return;
             }
             let _ = git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None);
-            if epoch_counter.load(Ordering::SeqCst) == expected_epoch {
+            if lock(&dirty).epoch() == expected_epoch {
                 let mut cache = lock(&status_cache);
                 if let Some(cached) = cache.as_mut()
                     && cached.epoch == expected_epoch
@@ -612,7 +698,7 @@ impl Session {
             RefreshKind::Full => {
                 if self.watchers().contains_key(&id) {
                     !self
-                        .read_status_cached(id, &open, &repo, true)?
+                        .read_status_cached(id, &open, &repo, false)?
                         .entries
                         .is_empty()
                 } else {
@@ -622,7 +708,7 @@ impl Session {
             RefreshKind::RefsOnly => open.graph.asked_wip(),
         };
         let order = self.graph_order();
-        if open.graph.is_current(&repo, dirty, order)? {
+        let Some(fresh_graph) = open.graph.refresh(&repo, dirty, order)? else {
             if reload || stamp_changed {
                 let updated = OpenRepo {
                     repo,
@@ -638,12 +724,17 @@ impl Session {
                 return self.replace(id, updated);
             }
             return Ok(opened(id, &open));
-        }
+        };
+        let (final_stamp, final_hash) = if reload {
+            (config_stamp(&repo), config::config_meaningful_hash(&repo))
+        } else {
+            (stamp, new_hash)
+        };
         let fresh = OpenRepo {
-            config_stamp: config_stamp(&repo),
-            config_hash: config::config_meaningful_hash(&repo),
-            repo: repo.clone(),
-            graph: Arc::new(Graph::build(&repo, dirty, order)?),
+            config_stamp: final_stamp,
+            config_hash: final_hash,
+            repo,
+            graph: Arc::new(fresh_graph),
             graph_version: open.graph_version + 1,
             root_key: open.root_key.clone(),
             live_repo: open.live_repo.clone(),
@@ -844,6 +935,22 @@ impl Session {
         self.refresh(id)
     }
 
+    fn write_paths(
+        &self,
+        id: u32,
+        action: &str,
+        paths: &[String],
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive_paths(id, |open, git| {
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
+            Ok(((), paths.to_vec()))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
+    }
+
     /// As [`Session::write`], for an action that can lose work-tree content in
     /// `paths`: the work tree is snapshotted first, so Ctrl+Z gets it back.
     ///
@@ -857,9 +964,15 @@ impl Session {
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        self.exclusive(id, |open, git| {
-            OpLog::for_repo(&open.repo)
-                .record_destructive(&open.repo, git, action, paths, || op(&open.repo, git))
+        self.exclusive_paths(id, |open, git| {
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                action,
+                paths,
+                || op(&open.repo, git),
+            )?;
+            Ok(((), paths.to_vec()))
         })?;
         self.record_timing(action, started);
         self.refresh(id)
@@ -1916,7 +2029,9 @@ impl Session {
         hunk: crate::worktree::HunkHeader,
     ) -> Result<Opened, Error> {
         let action = format!("Stage hunk in {path}");
-        self.write(id, &action, |repo, git| repo.stage_hunk(git, path, hunk))
+        self.write_paths(id, &action, &[path.to_owned()], |repo, git| {
+            repo.stage_hunk(git, path, hunk)
+        })
     }
 
     /// Unstages `hunk` of `path` in repo `id`, undoable via Ctrl+Z.
@@ -1930,7 +2045,9 @@ impl Session {
         hunk: crate::worktree::HunkHeader,
     ) -> Result<Opened, Error> {
         let action = format!("Unstage hunk in {path}");
-        self.write(id, &action, |repo, git| repo.unstage_hunk(git, path, hunk))
+        self.write_paths(id, &action, &[path.to_owned()], |repo, git| {
+            repo.unstage_hunk(git, path, hunk)
+        })
     }
 
     /// Discards `hunk` of `path` in repo `id`, snapshotting first for Ctrl+Z.
@@ -2165,7 +2282,9 @@ impl Session {
     /// As [`Repo::stage_lines`].
     pub fn stage_lines(&self, id: u32, path: &str, select: &LineSelect) -> Result<Opened, Error> {
         let action = format!("Stage {} lines in {path}", select.lines.len());
-        self.write(id, &action, |repo, git| repo.stage_lines(git, path, select))
+        self.write_paths(id, &action, &[path.to_owned()], |repo, git| {
+            repo.stage_lines(git, path, select)
+        })
     }
 
     /// Unstages selected line indices within one hunk of `path`, undoable via Ctrl+Z.
@@ -2174,7 +2293,7 @@ impl Session {
     /// As [`Repo::unstage_lines`].
     pub fn unstage_lines(&self, id: u32, path: &str, select: &LineSelect) -> Result<Opened, Error> {
         let action = format!("Unstage {} lines in {path}", select.lines.len());
-        self.write(id, &action, |repo, git| {
+        self.write_paths(id, &action, &[path.to_owned()], |repo, git| {
             repo.unstage_lines(git, path, select)
         })
     }
@@ -2255,7 +2374,7 @@ impl Session {
             return Ok(opened(id, &self.get(id)?));
         }
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive_paths(id, |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) =
@@ -2267,7 +2386,7 @@ impl Session {
             };
             OpLog::for_repo(&open.repo)
                 .record(&open.repo, git, &action, || open.repo.stage(git, &expanded))?;
-            Ok(action)
+            Ok((action, expanded))
         })?;
         self.record_timing(&action, started);
         self.refresh(id)
@@ -2282,7 +2401,7 @@ impl Session {
             return Ok(opened(id, &self.get(id)?));
         }
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive_paths(id, |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) =
@@ -2295,7 +2414,7 @@ impl Session {
             OpLog::for_repo(&open.repo).record(&open.repo, git, &action, || {
                 open.repo.unstage(git, &expanded)
             })?;
-            Ok(action)
+            Ok((action, expanded))
         })?;
         self.record_timing(&action, started);
         self.refresh(id)
@@ -2310,7 +2429,7 @@ impl Session {
             return Ok(opened(id, &self.get(id)?));
         }
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive_paths(id, |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) =
@@ -2327,7 +2446,7 @@ impl Session {
                 &expanded,
                 || open.repo.discard(git, &expanded),
             )?;
-            Ok(action)
+            Ok((action, expanded))
         })?;
         self.record_timing(&action, started);
         self.refresh(id)
@@ -4025,20 +4144,75 @@ impl Session {
         id: u32,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
     ) -> Result<T, Error> {
+        self.exclusive_paths(id, |open, git| Ok((f(open, git)?, Vec::new())))
+    }
+
+    fn exclusive_paths<T>(
+        &self,
+        id: u32,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+    ) -> Result<T, Error> {
         let locks = self.get(id)?.locks;
         let git = self.git()?;
         let _one_writer = lock(&locks.writing);
         let open = self.get(id)?;
-        let (epoch, _paused) = {
+        let (dirty, _paused) = {
             let watchers = self.watchers();
             let watcher = watchers.get(&id);
             (
-                watcher.map(RepoWatcher::worktree_epoch),
+                watcher.map(RepoWatcher::dirty),
                 watcher.map(RepoWatcher::pause),
             )
         };
-        let _invalidate = InvalidateOnDrop::new(&open.status_cache, epoch);
-        f(&open, &git)
+        let key_before = status_key(&open.repo);
+        let prev_cache = if let Some(d) = &dirty {
+            lock(&open.status_cache).clone().filter(|c| {
+                c.head == key_before.head
+                    && c.head_name == key_before.head_name
+                    && c.index_stamp == key_before.index_stamp
+                    && lock(d).changes_since(c.epoch) == WatchDelta::Unchanged
+            })
+        } else {
+            None
+        };
+        let (mut invalidate, enter_epoch) =
+            InvalidateOnDrop::new(&open.status_cache, dirty.clone());
+        let (value, touched) = f(&open, &git)?;
+        if let (Some(mut cached), Some(dirty_arc)) = (prev_cache, dirty)
+            && !touched.is_empty()
+            && touched.len() <= watch::MAX_PATCH_PATHS
+            && touched.iter().all(|p| watch::is_incremental_path(p))
+        {
+            open.repo.invalidate_index_cache();
+            let key_after = status_key(&open.repo);
+            if key_after.head == cached.head
+                && key_after.head_name == cached.head_name
+                && lock(&dirty_arc).epoch() == enter_epoch
+                && let Ok((fresh, has_stale_stats)) = open.repo.status_entries_of_checked(&touched)
+            {
+                patch_status_entries(&mut cached.status.entries, &touched, fresh);
+                let mut d = lock(&dirty_arc);
+                if d.epoch() == enter_epoch {
+                    let exit_epoch = d.mark_full();
+                    drop(d);
+                    cached.epoch = exit_epoch;
+                    cached.index_stamp = key_after.index_stamp;
+                    *lock(&open.status_cache) = Some(cached);
+                    invalidate.disarm();
+                    if has_stale_stats {
+                        self.maybe_refresh_index_stats(
+                            id,
+                            &open,
+                            dirty_arc,
+                            exit_epoch,
+                            key_after.head,
+                            key_after.head_name,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(value)
     }
 
     /// The git CLI, located on first use from the Settings choice.
@@ -4214,5 +4388,93 @@ mod tests {
         assert!(!cancel.is_cancelled());
         session.close(o.id).unwrap();
         assert!(cancel.is_cancelled());
+    }
+
+    #[test]
+    fn patch_status_entries_handles_prefix_reverts_and_case() {
+        use crate::repo::{Change, Entry, EntryKind};
+
+        let entry = |path: &str, wt: Change| Entry {
+            path: path.into(),
+            kind: EntryKind::Tracked,
+            index: None,
+            worktree: Some(wt),
+        };
+        let mut entries = vec![
+            entry("a.txt", Change::Modified),
+            entry("dir/keep.txt", Change::Modified),
+            entry("other/b.txt", Change::Modified),
+        ];
+
+        // Scoping "dir" clears "dir/keep.txt" and inserts sorted fresh items; scoping "a.txt" with empty fresh removes it.
+        patch_status_entries(
+            &mut entries,
+            &["dir".into(), "a.txt".into()],
+            vec![entry("dir/new.txt", Change::Added)],
+        );
+        let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(paths, vec!["dir/new.txt", "other/b.txt"]);
+
+        if cfg!(windows) {
+            assert!(path_matches_scope("Assets/Sub/File.cs", "assets/sub"));
+            assert!(path_matches_scope("Assets/File.cs", "assets/file.cs"));
+        }
+        assert!(!path_matches_scope("assets2/File.cs", "assets"));
+    }
+
+    #[test]
+    fn watched_read_status_and_exclusive_paths_patch_incrementally() {
+        let session = Session::default();
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n");
+        repo.write("sub/b.txt", "2\n");
+        repo.commit_all("init");
+
+        let opened = session.open(repo.path()).unwrap();
+        session.watch(opened.id, || {}).unwrap();
+        let dirty = session.watchers().get(&opened.id).unwrap().dirty();
+
+        {
+            let _paused = session.watchers().get(&opened.id).unwrap().pause();
+
+            // Seed cache on clean tree.
+            assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
+
+            // Simulate incremental watcher path edit without hitting OS debounce timing.
+            repo.write("sub/b.txt", "changed\n");
+            let e1 = lock(&dirty).mark_path("sub/b.txt".into());
+            let s1 = session.repo_status(opened.id).unwrap();
+            assert_eq!(s1.entries.len(), 1);
+            assert_eq!(s1.entries[0].path, "sub/b.txt");
+            assert_eq!(lock(&dirty).epoch(), e1);
+            let cached_epoch = lock(&session.get(opened.id).unwrap().status_cache)
+                .as_ref()
+                .unwrap()
+                .epoch;
+            assert_eq!(cached_epoch, e1);
+
+            // Revert on disk + mark_path removes the entry from cached status.
+            repo.write("sub/b.txt", "2\n");
+            lock(&dirty).mark_path("sub/b.txt".into());
+            assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
+
+            // Edit via disk and test scoped stage/unstage/discard patching.
+            repo.write("a.txt", "edited\n");
+            lock(&dirty).mark_path("a.txt".into());
+            let s2 = session.repo_status(opened.id).unwrap();
+            assert_eq!(s2.entries.len(), 1);
+        }
+
+        session.stage(opened.id, &["a.txt".into()]).unwrap();
+        let after_stage = session.repo_status(opened.id).unwrap();
+        assert!(after_stage.entries[0].index.is_some());
+
+        session.unstage(opened.id, &["a.txt".into()]).unwrap();
+        let after_unstage = session.repo_status(opened.id).unwrap();
+        assert!(after_unstage.entries[0].index.is_none());
+        assert!(after_unstage.entries[0].worktree.is_some());
+
+        session.discard(opened.id, &["a.txt".into()]).unwrap();
+        assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
     }
 }
