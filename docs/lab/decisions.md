@@ -3,6 +3,61 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## W3 · From the hero to the graph (2026-12-07)
+
+Round: `docs/lab/website-w3.html`.
+
+- **Decided:** T1, the graph grows up (Max: "T1 graph grows up"; Claude's pick). The hero is a tall
+  graph beside the headline; scrolling squeezes it into the History pane, each dot gets its commit
+  title, the headline travels into the first commit's title, the details come in from the right.
+- **Came with it:** the app view drawn in the round: title bar (brand chip, Home / Changelog / Docs
+  tabs, GitHub, Download), History pane as the menu with HEAD following the scroll, commit details
+  as the content (features as changed-file rows), status strip. T2 (window zoom) and T3 (assembles)
+  not taken.
+- **Decided:** keep the dashed "Get gitgud · v0.7.1" row on top and the "Initial commit" row
+  (license, credits) at the bottom ("Keep both").
+- **Decided:** Changelog tab built from the GitHub releases' notes at build time; no Docs tab yet.
+- **Decided:** small screens get a slim top bar with the current commit's title; a tap drops down the
+  graph rows; the hero transition squeezes into that bar.
+
+## W2 · The website, git-graph themed (2026-12-07)
+
+Round: `docs/lab/website-w2.html` (A Spine, B Horizon, C Rail, Claude's pick C).
+
+- **Decided:** the site looks like gitgud, in spirit (Max: "I would prefer it to look like gitguds (not
+  a 1:1 clone, but the spirit of gitgud"): "the graph and commit titles for the navigation, and the
+  commit details for the features, text and images". Closest to C; A and B not taken as such.
+- **Open, next round (W3):** "a good way to transition from the hero landing, to the git graph view
+  by scrolling down".
+
+## W2 prep · What the website says (2026-12-07)
+
+Outline: `docs/lab/website-prep.html`. Max answered its questions one by one.
+
+- **Decided:** headline "Git, at a glance." (Claude's pick, taken).
+- **Decided:** section order as proposed: Hero → Simple → Fast → Intuitive → Under the hood → Unity
+  (side branch) → Download → Footer ("Keep as is").
+- **Decided:** "Under the hood" keeps all seven groups: History, Merging, Previews, Many repos,
+  Remotes, Safety, Agents.
+- **Decided:** speed numbers published as they are (README / e2e targets: 10k commits < 300 ms,
+  outside edits < 300 ms, 9,000 files staged in 2 s), not re-measured first.
+- **Decided:** screenshots from the real app on a demo repo built by a kept script, dark and light.
+- **Decided:** MIT license, "Copyright (c) 2026 HappyRave"; the site says open source.
+- **W1-A's problem was the words** (Max picked "The words" over look, layout and screenshots). So the
+  lanes look and layout are still on the table for W2.
+
+## W1 · The website (2026-12-07)
+
+Brief (Max): "let's build a professional website for gitgud. It's gonna be hosted as a github site."
+Same day: source in `site/` of this repo, SvelteKit static, pitched at everyone with Unity as a
+bonus, design round first. Round: `docs/lab/website.html`.
+
+- **Rejected:** all three (Max: "I like none of them", "Let's prepare this better").
+- **Kept:** the git-graph theme of A (Max: "I like the lanes design, something git graph themed").
+- **Decided:** undo is not the headline (Max: "Why you make such a big point for having ctrl z.
+  That's minor"). The pitch: "a simple, intuitive and fast git client that has some nice features
+  under the hood". So B's and C's undo-first copy and C's Ctrl+Z hero don't come back.
+
 ## Find bar that fits (2026-12-03)
 
 Brief (Max): "the findbox has a fixed width, which doesn't play well with resizing … the big empty spot

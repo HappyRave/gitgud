@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud lab · W2 · The website, git-graph themed</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --dec: #e3f5ea; --dec-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root.dark { --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --dec: #173326; --dec-ink: #7fd9a6; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: var(--dec); color: var(--dec-ink); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul, .v ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl a { color: var(--fg); }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v { padding: 26px 0 6px; display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 22px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v .head h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+.v .note { color: var(--muted); font-size: 13.5px; max-width: 110ch; margin: 0; }
+.browser { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); box-shadow: 0 8px 28px rgb(0 0 0 / .12); }
+.browser .bar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.browser .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.browser .bar span { margin-left: 10px; flex: 0 1 420px; font: 12px var(--mono); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; }
+.site { height: 780px; overflow-y: auto; position: relative; }
+
+/* -- The site's own palette, shared by the three mocks. */
+.s { --s-bg: #0f1218; --s-panel: #161b23; --s-line: #262d38; --s-fg: #e6eaf0; --s-muted: #8b95a5; --on-pri: #0b1420;
+  --s0: #56b4e9; --s1: #ff8c42; --s2: #2fd3a0; --s3: #e59bc8; --s4: #f0c040;
+  background: var(--s-bg); color: var(--s-fg); font: 16px/1.6 var(--body); min-height: 100%; }
+.s.light { --s-bg: #ffffff; --s-panel: #f6f7f9; --s-line: #e3e6ec; --s-fg: #141a24; --s-muted: #5d6879; --on-pri: #fff;
+  --s0: #0072b2; --s1: #d55e00; --s2: #009e73; --s3: #cc79a7; --s4: #c98a00; }
+.s h3, .s h4, .s h5 { margin: 0; font-family: var(--display); }
+.s p { margin: 0; }
+.s a { color: inherit; text-decoration: none; }
+.s ul { margin: 0; padding: 0; list-style: none; }
+.s .mut { color: var(--s-muted); }
+.s .mono { font-family: var(--mono); }
+.s .nav { display: flex; align-items: center; gap: 22px; padding: 16px 40px; font-size: 14px; }
+.s .brand { display: flex; align-items: center; gap: 9px; font: 700 17px var(--display); margin-right: auto; }
+.s .brand img { width: 26px; height: 26px; }
+.s .nav a.l { color: var(--s-muted); }
+.s .btn { display: inline-flex; align-items: center; gap: 9px; font: 600 15px var(--body); padding: 11px 20px; border-radius: 8px; border: 1px solid var(--s-line); white-space: nowrap; }
+.s .btn.pri { background: var(--s0); border-color: var(--s0); color: var(--on-pri); }
+.s .btn.sm { padding: 6px 13px; font-size: 13.5px; }
+.s .dlmeta { font: 12.5px var(--mono); color: var(--s-muted); margin-top: 10px; }
+.s .pill { display: inline-flex; gap: 8px; align-items: center; font: 12.5px var(--mono); padding: 3px 11px; border-radius: 99px; border: 1px solid var(--s-line); color: var(--s-muted); }
+.s .pill b { color: var(--s2); font-weight: 600; }
+.s .shot { display: block; width: 100%; border-radius: 10px; border: 1px solid var(--s-line); }
+.s .clip { aspect-ratio: 16 / 9; border-radius: 10px; border: 1px dashed var(--s-line); display: grid; place-items: center; color: var(--s-muted); font: 13px var(--mono); background: var(--s-panel); }
+.s .chip { font: 600 12px var(--mono); padding: 1px 8px; border-radius: 4px; border: 1px solid currentColor; }
+.s .kc { font: 600 12px var(--mono); padding: 0 6px; border: 1px solid var(--s-line); border-bottom-width: 2px; border-radius: 4px; background: var(--s-panel); }
+.s footer { display: flex; gap: 22px; padding: 26px 40px; border-top: 1px solid var(--s-line); font-size: 13.5px; color: var(--s-muted); }
+.s footer span:first-child { margin-right: auto; }
+.s svg.g path { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+.s svg.g .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .5s ease-out forwards; }
+.s svg.g circle { opacity: 0; animation: pop .25s ease-out forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes pop { from { opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(.3); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .s svg.g .draw, .s svg.g circle { animation-duration: 0s; animation-delay: 0s !important; } }
+
+/* ============ A · Spine ============ */
+.A { position: relative; }
+.A .spine { position: absolute; left: 0; top: 0; width: 140px; pointer-events: none; z-index: 1; }
+.A section { position: relative; padding: 56px 48px 56px 150px; border-top: 1px solid var(--s-line); }
+.A section.hero { border-top: 0; display: grid; grid-template-columns: 1fr 1.2fr; gap: 48px; align-items: center; padding-top: 40px; }
+.A .hero h3 { font-size: 64px; line-height: 1; letter-spacing: -.025em; margin: 16px 0 18px; }
+.A .hero p { font-size: 18px; color: var(--s-muted); margin-bottom: 26px; max-width: 46ch; }
+.A .hero .shot { box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+.A .ref { display: flex; gap: 10px; align-items: center; font: 12.5px var(--mono); color: var(--s-muted); margin-bottom: 10px; }
+.A section h4 { font-size: 32px; letter-spacing: -.015em; line-height: 1.15; margin-bottom: 22px; }
+.A .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; }
+.A .three h5 { font-size: 17px; margin: 12px 0 4px; }
+.A .three p { font-size: 14.5px; color: var(--s-muted); }
+.A .fast { display: grid; grid-template-columns: 1fr 1.1fr; gap: 40px; align-items: center; }
+.A .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 28px; }
+.A .nums b { display: block; font: 700 30px var(--display); letter-spacing: -.02em; color: var(--s2); }
+.A .nums span { font-size: 14px; color: var(--s-muted); }
+.A .four { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 40px; }
+.A .four b { display: block; font-size: 16.5px; }
+.A .four span { font-size: 14.5px; color: var(--s-muted); }
+.A .hood { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 40px; }
+.A .hood li { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--s-line); font-size: 14.5px; }
+.A .hood li b { font-weight: 600; }
+.A .hood li span { color: var(--s-muted); }
+.A section.unity { background: linear-gradient(90deg, color-mix(in srgb, var(--s1) 10%, var(--s-bg)), var(--s-bg) 70%); }
+.A .unity ul { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.A .unity li { font-size: 13.5px; padding: 4px 11px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--s1) 45%, var(--s-line)); }
+.A .dl { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
+
+/* ============ B · Horizon ============ */
+.B .hero { position: relative; padding: 0 0 10px; overflow: hidden; }
+.B .hero svg.g { display: block; width: 100%; height: 150px; margin-top: 6px; }
+.B .hero .copy { text-align: center; padding: 6px 40px 0; }
+.B .hero h3 { font-size: 72px; line-height: 1; letter-spacing: -.03em; margin: 18px 0 18px; }
+.B .hero p { font-size: 19px; color: var(--s-muted); max-width: 56ch; margin: 0 auto 28px; }
+.B .hero .btns { display: flex; gap: 12px; justify-content: center; }
+.B .stage { max-width: 1020px; margin: 48px auto 0; padding: 0 40px; }
+.B .stage .shot { box-shadow: 0 30px 80px rgb(0 0 0 / .3); }
+.B .rail { display: flex; align-items: center; gap: 12px; margin: 0 0 26px; font: 12.5px var(--mono); }
+.B .rail::after { content: ""; flex: 1; height: 3px; border-radius: 2px; background: var(--c); }
+.B .rail i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--s-bg); order: -1; }
+.B .rail .chip { color: var(--c); }
+.B section { padding: 64px 56px; }
+.B section h4 { font-size: 36px; letter-spacing: -.02em; line-height: 1.1; margin-bottom: 26px; max-width: 24ch; }
+.B .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.B .three > div { border: 1px solid var(--s-line); border-radius: 12px; overflow: hidden; background: var(--s-panel); }
+.B .three .shot { border: 0; border-radius: 0; border-bottom: 1px solid var(--s-line); height: 170px; object-fit: cover; object-position: left top; }
+.B .three h5 { font-size: 17px; margin: 14px 18px 4px; }
+.B .three p { font-size: 14.5px; color: var(--s-muted); margin: 0 18px 18px; }
+.B .numline { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; padding-top: 34px; }
+.B .numline::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 3px; background: var(--s2); border-radius: 2px; }
+.B .numline > div { position: relative; }
+.B .numline > div::before { content: ""; position: absolute; top: -34px; left: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--s2); box-shadow: 0 0 0 4px var(--s-bg); }
+.B .numline b { display: block; font: 700 32px var(--display); letter-spacing: -.02em; }
+.B .numline span { font-size: 14px; color: var(--s-muted); }
+.B .clipwrap { max-width: 760px; margin: 40px auto 0; }
+.B .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; }
+.B .four b { display: block; font-size: 16.5px; margin-bottom: 4px; }
+.B .four span { font-size: 14.5px; color: var(--s-muted); }
+.B .hood { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.B .hood li { padding: 16px 18px; border-radius: 10px; background: var(--s-panel); border-top: 3px solid var(--c); font-size: 14px; color: var(--s-muted); }
+.B .hood li b { display: block; color: var(--s-fg); font-size: 15.5px; margin-bottom: 3px; }
+.B .unity { margin: 0 56px; border-radius: 16px; padding: 44px 48px; border: 1px solid color-mix(in srgb, var(--s1) 40%, var(--s-line));
+  background: radial-gradient(90% 140% at 100% 0, color-mix(in srgb, var(--s1) 16%, transparent), transparent 60%), var(--s-panel); }
+.B .unity ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 28px; font-size: 14.5px; color: var(--s-muted); }
+.B .unity li::before { content: "● "; color: var(--s1); }
+.B .dl { text-align: center; }
+.B .dl h4 { margin: 0 auto 24px; }
+
+/* ============ C · Rail ============ */
+.C { display: grid; grid-template-columns: 250px 1fr; }
+.C .railnav { position: sticky; top: 0; height: 780px; border-right: 1px solid var(--s-line); padding: 18px 0 18px 0; display: flex; flex-direction: column; background: var(--s-bg); }
+.C .railnav .brand { padding: 0 20px 18px; margin: 0; }
+.C .railnav .hdr { padding: 6px 20px; font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--s-muted); }
+.C .rows { position: relative; }
+.C .rows svg { position: absolute; left: 0; top: 0; }
+.C .row { position: relative; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 58px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.C .row:hover { background: var(--s-panel); }
+.C .row.on { background: color-mix(in srgb, var(--s0) 16%, transparent); }
+.C .row .chip { font-size: 10.5px; padding: 0 5px; color: var(--s0); display: none; }
+.C .row.on .chip { display: inline; }
+.C .row.side { padding-left: 76px; }
+.C .railnav .foot { margin-top: auto; padding: 16px 20px 0; display: grid; gap: 8px; }
+.C .railnav .foot .btn { justify-content: center; }
+.C main { min-width: 0; }
+.C main .top { display: flex; justify-content: flex-end; gap: 22px; padding: 18px 40px 0; font-size: 14px; color: var(--s-muted); }
+.C section { padding: 48px 56px; border-bottom: 1px solid var(--s-line); }
+.C .hash { font: 12.5px var(--mono); color: var(--s-muted); display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.C .hero { padding-top: 34px; }
+.C .hero h3 { font-size: 68px; line-height: 1; letter-spacing: -.03em; margin-bottom: 18px; }
+.C .hero p { font-size: 18.5px; color: var(--s-muted); max-width: 54ch; margin-bottom: 26px; }
+.C .hero .shot { margin-top: 40px; box-shadow: 0 24px 70px rgb(0 0 0 / .3); }
+.C section h4 { font-size: 32px; letter-spacing: -.015em; line-height: 1.15; margin-bottom: 24px; }
+.C .files { border: 1px solid var(--s-line); border-radius: 10px; overflow: hidden; }
+.C .files li { display: grid; grid-template-columns: 26px 170px 1fr; gap: 10px; padding: 11px 16px; border-top: 1px solid var(--s-line); font-size: 14.5px; align-items: baseline; }
+.C .files li:first-child { border-top: 0; }
+.C .files li i { font: 700 12.5px var(--mono); font-style: normal; color: var(--s2); }
+.C .files li b { font-weight: 600; }
+.C .files li span { color: var(--s-muted); }
+.C .stat { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--s-line); border-radius: 10px; overflow: hidden; margin-bottom: 26px; }
+.C .stat > div { padding: 18px 20px; border-left: 1px solid var(--s-line); }
+.C .stat > div:first-child { border-left: 0; }
+.C .stat b { display: block; font: 700 28px var(--display); letter-spacing: -.02em; color: var(--s2); }
+.C .stat span { font-size: 13.5px; color: var(--s-muted); }
+.C .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.C .three h5 { font-size: 16.5px; margin: 10px 0 3px; }
+.C .three p { font-size: 14px; color: var(--s-muted); }
+.C .unity { background: linear-gradient(90deg, color-mix(in srgb, var(--s1) 10%, var(--s-bg)), var(--s-bg) 75%); }
+.C .unity .files li i { color: var(--s1); }
+.C .dl { display: flex; gap: 12px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow">gitgud lab · W2 · decided 2026-12-07: the spirit of gitgud, graph as navigation, details as content (next: W3)</span>
+  <h1>The website, git-graph themed</h1>
+  <div class="brief">
+    <div><b>From W1 and the prep (Max, 2026-12-07):</b> "I like the lanes design, something git graph themed"; undo is minor; W1-A's problem was the words.
+      The words and order are now decided (<a href="website-prep.html">prep page</a>): "Git, at a glance.", Hero → Simple → Fast → Intuitive → Under the hood → Unity → Download.</div>
+    <ul>
+      <li>Same words in all three; only how the graph carries the page changes. The hero graphs draw themselves on load (Replay to see it again).</li>
+      <li>Screenshots are <b>placeholders</b> (old, mostly light); the demo-repo ones come after this round. The clip is a placeholder box.</li>
+    </ul>
+  </div>
+  <div class="ctl">
+    <span>Mocks: <button class="b on" data-m="dark">Dark</button> <button class="b" data-m="light">Light</button> <button class="b" id="replay">Replay</button></span>
+    <span><button class="b" id="labTheme">Lab theme</button></span>
+    <span><a href="#a">A Spine</a> · <a href="#b">B Horizon</a> · <a href="#c">C Rail</a> · <a href="#q">Questions</a></span>
+  </div>
+
+  <section class="v" id="a">
+    <div class="head"><h2>W2-A · Spine</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">W1-A with the new words. At the top, four branches draw themselves and merge into one lane, which then runs down the page: each section is a commit
+      on it, Unity forks off on an orange branch and merges back, Download is the green tip. Quiet and readable; the graph stays a frame, never in the way.</p>
+    <div class="browser"><div class="bar"><i></i><i></i><i></i><span>happyrave.github.io/gitgud</span></div><div class="site"><div class="s A mock" id="mA"></div></div></div>
+  </section>
+
+  <section class="v" id="b">
+    <div class="head"><h2>W2-B · Horizon</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">The hero opens on a wide graph flowing left to right across the whole page, branches forking and merging into a HEAD dot, with the headline under it.
+      Each section starts on its own rail (a lane with a branch chip); the speed numbers sit as commits on one lane; Under the hood is seven cards, one lane colour each.
+      Loudest first impression; the rest is a classic product page.</p>
+    <div class="browser"><div class="bar"><i></i><i></i><i></i><span>happyrave.github.io/gitgud</span></div><div class="site"><div class="s B mock" id="mB"></div></div></div>
+  </section>
+
+  <section class="v" id="c">
+    <div class="head"><h2>W2-C · Rail</h2><span class="tag t-pick">Claude's pick</span><span class="tag t-prop">proposal</span></div>
+    <p class="note">The page is laid out like gitgud itself: the history on the left, the details on the right. The left rail is a small commit graph and it <i>is</i> the
+      navigation: one row per section, HEAD follows your scroll, a click jumps. Each section reads like an open commit (hash, then the body); Under the hood and Unity
+      are lists styled like a commit's changed files. <b>Why the pick:</b> a visitor uses a git graph to get around before installing anything, so "at a glance" is
+      shown, not claimed, and the page stays calm. Mobile: the rail folds into a top bar.</p>
+    <div class="browser"><div class="bar"><i></i><i></i><i></i><span>happyrave.github.io/gitgud</span></div><div class="site" id="siteC"><div class="s C mock" id="mC"></div></div></div>
+  </section>
+
+  <section class="v" id="q">
+    <div class="head"><h2>W2 · Open questions</h2><span class="tag t-prop">open</span></div>
+    <ol>
+      <li>Which variant, or which pieces (e.g. B's self-drawing hero on top of C's rail)?</li>
+      <li>Dark by default, light when the visitor's system is light? (Claude's pick.)</li>
+      <li>The hero graph: random-looking branches as drawn, or the real history of gitgud's own repo (read at build time)?</li>
+    </ol>
+  </section>
+</div>
+<script>
+const SUB = "gitgud is a free, open-source Git client for Windows. A clear history, easy staging and real git underneath, with a few things under the hood you'll be glad of.";
+const SIMPLE = [
+  ["See the history", "Branches, tags and every commit in one graph. Find by message, author, hash or file.", "working-copy-dark"],
+  ["Stage and commit", "Files, hunks or single lines. Amend or sign off right from the commit box.", "commit"],
+  ["Sync", "Fetch, pull and push with real progress, speed and a cancel button.", "plan"],
+];
+const FAST = [["< 300 ms", "to open a 10,000-commit repo and draw it"], ["< 300 ms", "for an edit made in another tool to show up"],
+  ["2 s", "to stage 9,000 files"], ["Lean LFS", "big LFS repos download only the files you use"]];
+const INTUITIVE = [["Ctrl+K does anything", "and shows the git command behind each action."], ["Conflicts, predicted", "before a merge, rebase or cherry-pick runs."],
+  ["Errors in plain English", "instead of git's wall of text."], ["Real git underneath", "hooks, signing and credentials work as in your terminal."]];
+const HOOD = [["History", "history editing plan, compare any two, file history and blame, tags, stacked branches"],
+  ["Merging", "three-column resolve, an arrow per hunk, every step undoable"],
+  ["Previews", "images (PSD, EXR, DDS…), 3D models, audio, video, PDF, fonts, CSV / JSON"],
+  ["Many repos", "a Library with folders and smart filters; your GitHub and Bitbucket repos in Clone"],
+  ["Remotes", "overlap radar, SSH keys managed, PR links"],
+  ["Safety", "Ctrl+Z for every local action, discarded files included"],
+  ["Agents", "coding agents propose changes over CLI / MCP; you approve"]];
+const UNITY = ["Prefabs and scenes merged property by property", "Prefabs, scenes and models previewed in 3D", "Partial LFS: only what your scenes use",
+  ".meta files kept with their assets", "Smart Merge set up for you", "LFS locks"];
+const UNITY_LINE = "If your repo is a Unity project, gitgud knows. No server, no new VCS.";
+const LANES = ["var(--s0)", "var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+
+const shot = (n, cls = "shot") => `<img class="${cls}${n === "working-copy-dark" ? " mshot" : ""}" src="../screenshots/${n}.png" data-l="../screenshots/working-copy.png" data-d="../screenshots/working-copy-dark.png" alt="">`;
+const brand = `<a class="brand" href="#"><img src="../../src-tauri/icons/app-icon.svg" alt="">gitgud</a>`;
+const dl = `<a class="btn pri" href="#">Download for Windows</a>`;
+const dlmeta = `<div class="dlmeta">v0.7.1 · Windows 10 / 11 · x64 · installer or portable</div>`;
+const pill = `<span class="pill"><b>v0.7.1</b> partial LFS downloads →</span>`;
+const foot = `<footer><span>gitgud · MIT license</span><a href="#">GitHub</a><a href="#">Releases</a><a href="#">Changelog</a></footer>`;
+
+// A seeded commit graph: lanes fork off and merge back, then everything merges into lane 0.
+function graph({ rows, lanes: max, seed, horizontal, step, gap, pad = 20, mergeAll = true }) {
+  let s = seed;
+  const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const active = [0], segs = [], dots = [];
+  const pos = (r, l) => horizontal ? [pad + r * step, pad + l * gap] : [pad + l * gap, pad + r * step];
+  for (let r = 0; r < rows; r++) {
+    const ending = mergeAll && r >= rows - active.length;
+    const free = [...Array(max).keys()].find(l => !active.includes(l));
+    let dot = active[Math.floor(rnd() * active.length)], from = null, to = null;
+    if (ending && active.length > 1) { const l = Math.max(...active); from = [r, l]; to = [r + 1, 0]; dot = l; }
+    else if (!ending && free !== undefined && rnd() < .32) { dot = active[Math.floor(rnd() * active.length)]; from = [r, dot]; to = [r + 1, free]; }
+    else if (!ending && active.length > 2 && rnd() < .3) { const l = active.filter(x => x).at(-1); from = [r, l]; to = [r + 1, 0]; dot = l; }
+    dots.push([r, dot]);
+    const next = active.filter(l => !(from && to[1] === 0 && l === from[1]));
+    if (from && to[1] !== 0) { next.push(to[1]); }
+    for (const l of active) { if (next.includes(l) && r < rows - 1) { segs.push([[r, l], [r + 1, l], l]); } }
+    if (from && r < rows - 1) { segs.push([from, to, to[1] || from[1]]); }
+    active.splice(0, active.length, ...next.sort((a, b) => a - b));
+  }
+  const path = ([r1, l1], [r2, l2]) => {
+    const [x1, y1] = pos(r1, l1), [x2, y2] = pos(r2, l2);
+    if (l1 === l2) { return `M${x1} ${y1} L${x2} ${y2}`; }
+    return horizontal ? `M${x1} ${y1} C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}` : `M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`;
+  };
+  const d = r => `animation-delay:${r * 70}ms`;
+  return segs.map(([a, b, l]) => `<path class="draw" pathLength="1" d="${path(a, b)}" stroke="${LANES[l]}" style="${d(a[0])}"/>`).join("")
+    + dots.map(([r, l]) => { const [x, y] = pos(r, l); return `<circle cx="${x}" cy="${y}" r="7" fill="${LANES[l]}" stroke="var(--s-bg)" stroke-width="3" style="${d(r) }"/>`; }).join("");
+}
+
+function renderA() {
+  const el = document.getElementById("mA");
+  el.innerHTML = `<svg class="spine g"></svg>
+    <nav class="nav" style="padding-left:150px">${brand}<a class="l" href="#">Features</a><a class="l" href="#">Unity</a><a class="l" href="#">Changelog</a><a class="l" href="#">GitHub</a><a class="btn sm pri" href="#">Download</a></nav>
+    <section class="hero"><div>${pill}<h3>Git, at a glance.</h3><p>${SUB}</p>${dl}${dlmeta}</div>${shot("working-copy-dark")}</section>
+    <section data-c="0"><div class="ref"><span class="chip" style="color:var(--s0)">main</span>simple</div><h4>Everything you do every day, in plain sight.</h4>
+      <div class="three">${SIMPLE.map(([h, p, i]) => `<div>${shot(i)}<h5>${h}</h5><p>${p}</p></div>`).join("")}</div></section>
+    <section data-c="0"><div class="ref"><span class="chip" style="color:var(--s0)">main</span>fast</div><h4>Fast, and we measured it.</h4>
+      <div class="fast"><div class="nums">${FAST.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div><div class="clip">clip · opening a big repo, scrolling</div></div></section>
+    <section data-c="0"><div class="ref"><span class="chip" style="color:var(--s0)">main</span>intuitive</div><h4>Knows what you mean.</h4>
+      <div class="four">${INTUITIVE.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div></section>
+    <section data-c="0"><div class="ref"><span class="chip" style="color:var(--s0)">main</span>under the hood</div><h4>And a lot under the hood.</h4>
+      <ul class="hood">${HOOD.map(([b, s]) => `<li><b>${b}</b><span>${s}</span></li>`).join("")}</ul></section>
+    <section class="unity" data-c="1"><div class="ref"><span class="chip" style="color:var(--s1)">unity</span>bonus</div><h4>Making games in Unity?</h4>
+      <p class="mut">${UNITY_LINE}</p><ul>${UNITY.map(u => `<li>${u}</li>`).join("")}</ul></section>
+    <section data-c="2"><div class="ref"><span class="chip" style="color:var(--s2)">HEAD</span>v0.7.1</div><h4>Get gitgud.</h4>
+      <div class="dl">${dl}<a class="btn" href="#">Portable zip</a></div>${dlmeta}<p class="mut" style="font-size:14px;margin-top:6px">Uses your git 2.45+ or its own bundled one. Updates itself.</p></section>
+    ${foot}`;
+}
+function spineA() {
+  const a = document.getElementById("mA"), svg = a.querySelector(".spine");
+  const H = a.offsetHeight, x = 40, bx = 78, top = el => el.offsetTop + 70;
+  const hero = a.querySelector(".hero"), u = a.querySelector(".unity");
+  const head = graph({ rows: 9, lanes: 4, seed: 7, horizontal: false, step: 46, gap: 26, pad: 0, mergeAll: true });
+  const hy = 26 + 8 * 46, u0 = u.offsetTop, u1 = u0 + u.offsetHeight;
+  const secs = [...a.querySelectorAll("section:not(.hero)")];
+  svg.setAttribute("height", H);
+  svg.innerHTML = `<g transform="translate(${x} 26)">${head}</g>
+    <path d="M${x} ${hy} V${H - 80}" stroke="var(--s0)"/>
+    <path d="M${x} ${u0 - 60} C${x} ${u0 + 10} ${bx} ${u0 - 10} ${bx} ${top(u) - 20} V${u1 - 60} C${bx} ${u1} ${x} ${u1 - 20} ${x} ${u1 + 40}" stroke="var(--s1)"/>
+    ${secs.map(el => `<circle style="opacity:1;animation:none" cx="${el.dataset.c === "1" ? bx : x}" cy="${top(el) - 2}" r="8" fill="${LANES[+el.dataset.c]}" stroke="var(--s-bg)" stroke-width="3"/>`).join("")}`;
+}
+
+function renderB() {
+  const el = document.getElementById("mB");
+  const rail = (name, c) => `<div class="rail" style="--c:${LANES[c]}"><i></i><span class="chip">${name}</span></div>`;
+  el.innerHTML = `<nav class="nav">${brand}<a class="l" href="#">Features</a><a class="l" href="#">Unity</a><a class="l" href="#">Changelog</a><a class="l" href="#">GitHub</a><a class="btn sm pri" href="#">Download</a></nav>
+    <div class="hero"><svg class="g" viewBox="0 0 1240 150" preserveAspectRatio="xMidYMin slice">${graph({ rows: 23, lanes: 5, seed: 3, horizontal: true, step: 54, gap: 28, pad: 18 })}</svg>
+      <div class="copy">${pill}<h3>Git, at a glance.</h3><p>${SUB}</p><div class="btns">${dl}<a class="btn" href="#">GitHub</a></div>${dlmeta}</div></div>
+    <div class="stage">${shot("working-copy-dark")}</div>
+    <section>${rail("simple", 0)}<h4>Everything you do every day, in plain sight.</h4>
+      <div class="three">${SIMPLE.map(([h, p, i]) => `<div>${shot(i)}<h5>${h}</h5><p>${p}</p></div>`).join("")}</div></section>
+    <section>${rail("fast", 2)}<h4>Fast, and we measured it.</h4>
+      <div class="numline">${FAST.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div><div class="clipwrap"><div class="clip">clip · opening a big repo, scrolling</div></div></section>
+    <section>${rail("intuitive", 3)}<h4>Knows what you mean.</h4>
+      <div class="four">${INTUITIVE.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div></section>
+    <section>${rail("under the hood", 4)}<h4>And a lot under the hood.</h4>
+      <ul class="hood">${HOOD.map(([b, s], i) => `<li style="--c:${LANES[i % 5]}"><b>${b}</b>${s}</li>`).join("")}</ul></section>
+    <div class="unity">${rail("unity", 1)}<h4 style="font-size:32px;margin-bottom:8px">Making games in Unity?</h4><p class="mut" style="margin-bottom:20px">${UNITY_LINE}</p>
+      <ul>${UNITY.map(u => `<li>${u}</li>`).join("")}</ul></div>
+    <section class="dl">${rail("HEAD", 2)}<h4>Get gitgud.</h4><div class="btns" style="display:flex;gap:12px;justify-content:center">${dl}<a class="btn" href="#">Portable zip</a></div>${dlmeta}</section>
+    ${foot}`;
+}
+
+const C_ROWS = [["hero", "Git, at a glance", "a1f3c09", 0], ["simple", "Everyday work", "3b8dcd2", 0], ["fast", "Fast, measured", "8eae4aa", 0], ["intuitive", "Knows what you mean", "419e085", 0],
+  ["hood", "Under the hood", "5aec60b", 0], ["unity", "Unity", "c4e2a71", 1], ["download", "Download", "v0.7.1", 2]];
+function renderC() {
+  const el = document.getElementById("mC");
+  const files = (rows, mark) => `<ul class="files">${rows.map(([b, s]) => `<li><i>${mark}</i><b>${b}</b><span>${s}</span></li>`).join("")}</ul>`;
+  const hash = (i, extra = "") => `<div class="hash"><span>${C_ROWS[i][2]}</span>${extra}</div>`;
+  el.innerHTML = `<aside class="railnav">${brand}<div class="hdr">History · this page</div><div class="rows">
+      ${C_ROWS.map(([id, t, , l], i) => `<div class="row${l === 1 ? " side" : ""}${i ? "" : " on"}" data-go="${id}">${t}<span class="chip">HEAD</span></div>`).join("")}<svg class="g"></svg></div>
+      <div class="foot">${dl.replace("btn pri", "btn pri sm")}<a class="btn sm" href="#">GitHub</a></div></aside>
+    <main><div class="top"><a href="#">Changelog</a><a href="#">Docs</a><a href="#">GitHub</a></div>
+      <section class="hero" id="c-hero">${hash(0, pill)}<h3>Git, at a glance.</h3><p>${SUB}</p>${dl}${dlmeta}${shot("working-copy-dark")}</section>
+      <section id="c-simple">${hash(1)}<h4>Everything you do every day, in plain sight.</h4>
+        <div class="three">${SIMPLE.map(([h, p, i]) => `<div>${shot(i)}<h5>${h}</h5><p>${p}</p></div>`).join("")}</div></section>
+      <section id="c-fast">${hash(2)}<h4>Fast, and we measured it.</h4><div class="stat">${FAST.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join("")}</div>
+        <div class="clip">clip · opening a big repo, scrolling</div></section>
+      <section id="c-intuitive">${hash(3)}<h4>Knows what you mean.</h4>${files(INTUITIVE, "+")}</section>
+      <section id="c-hood">${hash(4)}<h4>And a lot under the hood.</h4>${files(HOOD, "+")}</section>
+      <section class="unity" id="c-unity">${hash(5, `<span class="chip" style="color:var(--s1)">unity</span>`)}<h4>Making games in Unity?</h4><p class="mut" style="margin:-12px 0 20px">${UNITY_LINE}</p>
+        <ul class="files">${UNITY.map(u => `<li style="grid-template-columns:26px 1fr"><i>+</i><b>${u}</b></li>`).join("")}</ul></section>
+      <section id="c-download">${hash(6, `<span class="chip" style="color:var(--s2)">HEAD</span>`)}<h4>Get gitgud.</h4><div class="dl">${dl}<a class="btn" href="#">Portable zip</a></div>${dlmeta}
+        <p class="mut" style="font-size:14px;margin-top:6px">Uses your git 2.45+ or its own bundled one. Updates itself.</p></section>
+      ${foot}</main>`;
+  // The rail's graph: main down the middle, Unity forks off and merges back, Download is the green tip.
+  const svg = el.querySelector(".rows svg"), x = 30, bx = 50, y = i => 17 + i * 34;
+  svg.setAttribute("width", 70); svg.setAttribute("height", C_ROWS.length * 34);
+  svg.innerHTML = `<path d="M${x} ${y(0)} V${y(6)}" stroke="var(--s0)"/>
+    <path d="M${x} ${y(4)} C${x} ${y(4) + 20} ${bx} ${y(5) - 20} ${bx} ${y(5)} C${bx} ${y(5) + 20} ${x} ${y(6) - 20} ${x} ${y(6)}" stroke="var(--s1)"/>
+    ${C_ROWS.map(([, , , l], i) => `<circle style="opacity:1;animation:none" cx="${l === 1 ? bx : x}" cy="${y(i)}" r="7" fill="${LANES[l]}" stroke="var(--s-bg)" stroke-width="3"/>`).join("")}`;
+  const site = document.getElementById("siteC"), rows = [...el.querySelectorAll(".row")];
+  rows.forEach(r => r.onclick = () => { site.scrollTo({ top: el.querySelector("#c-" + r.dataset.go).offsetTop - 10, behavior: "smooth" }); });
+  site.onscroll = () => {
+    const at = site.scrollTop + 200;
+    let cur = 0;
+    C_ROWS.forEach(([id], i) => { if (el.querySelector("#c-" + id).offsetTop <= at) { cur = i; } });
+    rows.forEach((r, i) => r.classList.toggle("on", i === cur));
+  };
+}
+
+function renderAll() {
+  renderA(); renderB(); renderC();
+  const light = document.querySelector("[data-m=light]").classList.contains("on");
+  document.querySelectorAll(".mock").forEach(m => m.classList.toggle("light", light));
+  document.querySelectorAll(".mshot").forEach(i => i.src = light ? i.dataset.l : i.dataset.d);
+  document.querySelectorAll(".s a[href='#']").forEach(a => a.addEventListener("click", e => e.preventDefault()));
+  const imgs = [...document.querySelectorAll("#mA img")];
+  Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => i.onload = i.onerror = r))).then(spineA);
+}
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-m]").forEach(x => x.classList.toggle("on", x === b));
+  renderAll();
+});
+document.getElementById("replay").onclick = renderAll;
+document.getElementById("labTheme").onclick = () => document.documentElement.classList.toggle("dark");
+addEventListener("resize", spineA);
+renderAll();
+</script>
+</body>
+</html>

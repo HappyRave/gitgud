@@ -6,7 +6,8 @@
 
 <p align="center">
   A fast desktop Git client for Windows, built for Unity projects, big LFS repos and coding agents.<br>
-  Every local action undoable. Real git underneath.
+  Every local action undoable. Real git underneath.<br>
+  <a href="https://happyrave.github.io/gitgud/">happyrave.github.io/gitgud</a>
 </p>
 
 <p align="center">
@@ -178,6 +179,12 @@ pnpm e2e
 Core tests run against the real `git` in temporary repos, never a mock. `pnpm e2e` builds the debug app
 and drives the real window with Playwright over WebView2.
 
+### Website
+
+The website lives in `site/` (SvelteKit, static) and deploys to GitHub Pages on every push to `site/`
+and after each release. `pnpm dev` in `site/` serves it on port 5180. Its screenshots come from the
+debug app on generated demo repos: `node e2e/site-shots.ts`.
+
 ## Architecture
 
 ```
@@ -201,3 +208,7 @@ More detail in [`CLAUDE.md`](CLAUDE.md) and the product spec in [`docs/spec.md`]
 Actively developed and used daily on real Unity projects. Windows only for now; the code uses no
 Windows-only APIs outside packaging and process control, so macOS and Linux are a packaging job for later.
 Not yet supported: history edits over merge commits or the root commit.
+
+## License
+
+[MIT](LICENSE)

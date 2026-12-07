@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud lab · W1 · The website</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00; --bad-ink: #b3261e; --bad: #fde4df;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --t: .26s cubic-bezier(.2, .7, .2, 1);
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040; --bad-ink: #ff9d80; --bad: #3a1f1c;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) { :root { --t: 0s; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+p { margin: 0; max-width: 92ch; }
+code, kbd { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: color-mix(in srgb, var(--l2) 18%, var(--panel)); color: var(--l2); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul, .v ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl a { color: var(--fg); }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v { padding: 26px 0 6px; display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 22px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v .head h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+.v .note { color: var(--muted); font-size: 13.5px; max-width: 100ch; }
+
+/* -- A browser frame holding each site mock at real size. */
+.browser { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); box-shadow: 0 8px 28px rgb(0 0 0 / .12); }
+.browser .bar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.browser .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.browser .bar span { margin-left: 10px; flex: 0 1 420px; font: 12px var(--mono); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; }
+.site { height: 760px; overflow-y: auto; position: relative; scroll-behavior: smooth; }
+
+/* -- Shared bits of the site mocks. They always use the site's own palette, set per mock. */
+.s { --s-bg: #0f1218; --s-panel: #161b23; --s-line: #262d38; --s-fg: #e6eaf0; --s-muted: #8b95a5;
+  --s0: #56b4e9; --s1: #ff8c42; --s2: #2fd3a0; --s3: #e59bc8; --s4: #f0c040;
+  background: var(--s-bg); color: var(--s-fg); font: 16px/1.6 var(--body); min-height: 100%; }
+.s.light { --s-bg: #ffffff; --s-panel: #f6f7f9; --s-line: #e3e6ec; --s-fg: #141a24; --s-muted: #5d6879;
+  --s0: #0072b2; --s1: #d55e00; --s2: #009e73; --s3: #cc79a7; --s4: #c98a00; }
+.s h3, .s h4 { margin: 0; font-family: var(--display); }
+.s p { max-width: none; }
+.s a { color: inherit; text-decoration: none; }
+.s .nav { display: flex; align-items: center; gap: 22px; padding: 16px 40px; font-size: 14px; }
+.s .nav .brand { display: flex; align-items: center; gap: 9px; font: 700 17px var(--display); margin-right: auto; }
+.s .nav .brand img { width: 26px; height: 26px; }
+.s .nav a.l { color: var(--s-muted); }
+.s .nav a.l:hover { color: var(--s-fg); }
+.s .btn { display: inline-flex; align-items: center; gap: 9px; font: 600 15px var(--body); padding: 11px 20px; border-radius: 8px; border: 1px solid var(--s-line); cursor: pointer; white-space: nowrap; }
+.s .btn.pri { background: var(--s0); border-color: var(--s0); color: #fff; }
+.s.dark-site .btn.pri { color: #0b1420; }
+.s .btn small { font: 12px var(--mono); opacity: .75; font-weight: 400; }
+.s .btn.sm { padding: 6px 13px; font-size: 13.5px; }
+.s .kc { display: inline-block; font: 600 12px var(--mono); padding: 1px 7px; border: 1px solid var(--s-line); border-bottom-width: 2px; border-radius: 5px; background: var(--s-panel); }
+.s .shot { display: block; width: 100%; border-radius: 10px; border: 1px solid var(--s-line); }
+.s .mutedp { color: var(--s-muted); }
+.s .mono { font-family: var(--mono); }
+.s footer { display: flex; gap: 22px; padding: 28px 40px; border-top: 1px solid var(--s-line); font-size: 13.5px; color: var(--s-muted); }
+.s footer span:first-child { margin-right: auto; }
+
+/* ============ A · Lanes ============ */
+.A { position: relative; }
+.A .lanes { position: absolute; left: 0; top: 0; width: 120px; height: 100%; pointer-events: none; z-index: 1; }
+.A .hero { display: grid; grid-template-columns: 1fr 1.25fr; gap: 48px; align-items: center; padding: 60px 40px 70px 140px; }
+.A .hero h3 { font-size: 58px; line-height: 1.02; letter-spacing: -.02em; }
+.A .hero h3 em { font-style: normal; color: var(--s1); }
+.A .hero p.lead { font-size: 18.5px; color: var(--s-muted); margin: 20px 0 28px; }
+.A .meta { margin-top: 14px; font: 12.5px var(--mono); color: var(--s-muted); }
+.A .hero .shot { transform: perspective(1400px) rotateY(-9deg) rotateX(2deg); box-shadow: -30px 30px 80px rgb(0 0 0 / .45); }
+.A .commit { position: relative; padding: 46px 40px 46px 140px; display: grid; grid-template-columns: 1fr 1.25fr; gap: 48px; align-items: center; border-top: 1px solid var(--s-line); }
+.A .commit .ref { display: flex; gap: 8px; align-items: center; font: 12.5px var(--mono); color: var(--s-muted); margin-bottom: 10px; }
+.A .commit .ref b { font-weight: 600; padding: 1px 7px; border-radius: 4px; border: 1px solid currentColor; }
+.A .commit h4 { font-size: 30px; line-height: 1.15; letter-spacing: -.01em; margin-bottom: 12px; }
+.A .commit ul { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 15px; }
+.A .commit li::before { content: "+ "; font-family: var(--mono); color: var(--s2); }
+.A .commit.flip > :first-child { order: 2; }
+.A .unity { background: linear-gradient(180deg, color-mix(in srgb, var(--s1) 9%, var(--s-bg)), var(--s-bg)); }
+.A .cta { padding: 70px 40px 70px 140px; text-align: left; border-top: 1px solid var(--s-line); }
+.A .cta h4 { font-size: 40px; margin-bottom: 18px; }
+
+/* ============ B · Showroom ============ */
+.B .nav { border-bottom: 1px solid var(--s-line); }
+.B .hero { text-align: center; padding: 72px 40px 0; }
+.B .pill { display: inline-flex; gap: 8px; align-items: center; font: 12.5px var(--mono); padding: 4px 12px; border-radius: 99px; border: 1px solid var(--s-line); color: var(--s-muted); margin-bottom: 22px; }
+.B .pill b { color: var(--s2); font-weight: 600; }
+.B .hero h3 { font-size: 64px; line-height: 1.02; letter-spacing: -.025em; max-width: 15ch; margin: 0 auto; }
+.B .hero p.lead { font-size: 19px; color: var(--s-muted); max-width: 52ch; margin: 22px auto 30px; }
+.B .hero .btns { display: flex; justify-content: center; gap: 12px; }
+.B .stage { position: relative; margin: 56px auto 0; max-width: 1080px; padding: 0 40px; }
+.B .stage::before { content: ""; position: absolute; inset: 40px 0 -20px; border-radius: 40px; filter: blur(60px); opacity: .35;
+  background: linear-gradient(90deg, var(--s0), var(--s2) 45%, var(--s1)); }
+.B .stage .shot { position: relative; box-shadow: 0 30px 80px rgb(0 0 0 / .25); }
+.B .works { display: flex; justify-content: center; gap: 36px; padding: 44px 40px; font: 13px var(--mono); color: var(--s-muted); border-bottom: 1px solid var(--s-line); }
+.B .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--s-line); border-bottom: 1px solid var(--s-line); }
+.B .card { background: var(--s-bg); padding: 30px 32px; }
+.B .card .ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; margin-bottom: 14px; }
+.B .card h4 { font-size: 18px; margin-bottom: 6px; }
+.B .card p { font-size: 14.5px; color: var(--s-muted); }
+.B .row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 56px; align-items: center; padding: 70px 56px; }
+.B .row.flip > :first-child { order: 2; }
+.B .row h4 { font-size: 34px; line-height: 1.1; letter-spacing: -.015em; margin: 8px 0 14px; }
+.B .row .k { font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--s1); }
+.B .band { background: #0f1218; color: #e6eaf0; padding: 70px 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+.B .band h4 { font-size: 34px; letter-spacing: -.015em; margin: 8px 0 14px; }
+.B .band ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; font-size: 14.5px; color: #b5bdc9; }
+.B .band li b { display: block; color: #e6eaf0; font-size: 15px; }
+.B .cta { text-align: center; padding: 80px 40px; }
+.B .cta h4 { font-size: 44px; letter-spacing: -.02em; margin-bottom: 26px; }
+
+/* ============ C · Ctrl+Z ============ */
+.C .nav { font-family: var(--mono); font-size: 13px; }
+.C .hero { display: grid; grid-template-columns: .9fr 1.1fr; gap: 52px; align-items: center; padding: 56px 40px 64px; }
+.C .hero h3 { font-size: 60px; line-height: 1.02; letter-spacing: -.025em; }
+.C .hero h3 .z { display: inline-block; font: 700 .72em var(--mono); padding: 0 .22em; border: 2px solid var(--s-line); border-bottom-width: 6px; border-radius: 12px; background: var(--s-panel); transform: translateY(-.06em); }
+.C .hero p.lead { font-size: 18.5px; color: var(--s-muted); margin: 20px 0 28px; max-width: 44ch; }
+.C .demo { border: 1px solid var(--s-line); border-radius: 12px; background: var(--s-panel); overflow: hidden; box-shadow: 0 24px 70px rgb(0 0 0 / .35); font-size: 13px; }
+.C .demo .top { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--s-line); font: 12px var(--mono); color: var(--s-muted); }
+.C .demo .top .sp { flex: 1; }
+.C .demo .hdr { padding: 6px 12px; font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--s-muted); border-bottom: 1px solid var(--s-line); display: flex; }
+.C .demo .hdr span:first-child { flex: 1; }
+.C .file { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 12px; font-family: var(--mono); font-size: 12.5px;
+  transition: height var(--t), opacity var(--t), background var(--t); overflow: hidden; }
+.C .file .st { width: 14px; font-weight: 700; color: var(--s4); }
+.C .file .st.a { color: var(--s2); }
+.C .file .n { flex: 1; }
+.C .file .d { color: var(--s2); }
+.C .file .d s { color: var(--s1); text-decoration: none; margin-left: 6px; }
+.C .demo.gone .file { height: 0; opacity: 0; }
+.C .empty { height: 0; overflow: hidden; display: grid; place-items: center; color: var(--s-muted); font-size: 13px; transition: height var(--t); }
+.C .demo.gone .empty { height: 120px; }
+.C .acts { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--s-line); align-items: center; }
+.C .acts .btn.danger { color: var(--s1); border-color: color-mix(in srgb, var(--s1) 45%, var(--s-line)); }
+.C .acts .hint { margin-left: auto; font-size: 12.5px; color: var(--s-muted); display: flex; gap: 6px; align-items: center; }
+.C .demo.gone .acts .hint { color: var(--s-fg); animation: nudge 1.2s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: translateX(-4px); } }
+.C .log { border-top: 1px solid var(--s-line); padding: 8px 12px; font: 12px var(--mono); color: var(--s-muted); display: grid; gap: 2px; max-height: 88px; overflow: hidden; }
+.C .log b { color: var(--s-fg); font-weight: 600; }
+.C .trio { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--s-line); border-bottom: 1px solid var(--s-line); }
+.C .trio > div { padding: 30px 32px; border-left: 1px solid var(--s-line); }
+.C .trio > div:first-child { border-left: 0; }
+.C .trio .big { font: 700 34px var(--display); letter-spacing: -.02em; }
+.C .trio .big em { font-style: normal; color: var(--s2); }
+.C .trio p { font-size: 14.5px; color: var(--s-muted); margin-top: 4px; }
+.C .tour { display: grid; grid-template-columns: 260px 1fr; gap: 40px; padding: 60px 40px; }
+.C .tabs { display: grid; gap: 2px; align-content: start; position: sticky; top: 20px; }
+.C .tabs button { all: unset; cursor: pointer; padding: 10px 14px; border-radius: 8px; font-size: 15px; display: grid; }
+.C .tabs button small { font: 12px var(--mono); color: var(--s-muted); }
+.C .tabs button.on { background: var(--s-panel); box-shadow: inset 3px 0 0 var(--s0); }
+.C .pane h4 { font-size: 28px; letter-spacing: -.015em; margin-bottom: 8px; }
+.C .pane p { color: var(--s-muted); margin-bottom: 18px; max-width: 70ch; }
+.C table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.C td { padding: 9px 12px; border-top: 1px solid var(--s-line); vertical-align: top; }
+.C td:last-child { font-family: var(--mono); font-size: 12.5px; color: var(--s-muted); text-align: right; white-space: nowrap; }
+.C .unity { margin: 0 40px 60px; padding: 34px 36px; border-radius: 14px; border: 1px solid var(--s-line); display: grid; grid-template-columns: 1fr auto; gap: 30px; align-items: center;
+  background: radial-gradient(120% 140% at 100% 0, color-mix(in srgb, var(--s1) 14%, transparent), transparent 60%), var(--s-panel); }
+.C .unity h4 { font-size: 26px; margin-bottom: 6px; }
+.C .unity p { color: var(--s-muted); max-width: 70ch; }
+.C .cta { text-align: center; padding: 20px 40px 70px; }
+.C .cta .mono { color: var(--s-muted); font-size: 13px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow">gitgud lab · W1 · rejected 2026-12-07</span>
+  <div class="brief"><div><b>Verdict (Max, 2026-12-07):</b> "I like none of them." "I like the lanes design, something git graph themed."
+    "Why you make such a big point for having ctrl z. That's minor." The pitch: a simple, intuitive and fast git client with nice features under the hood.</div></div>
+  <h1>The website</h1>
+  <div class="brief">
+    <div><b>Brief (Max, 2026-12-07):</b> "let's build a professional website for gitgud. It's gonna be hosted as a github site."
+      Answers the same day: source in <code>site/</code> of this repo, SvelteKit static, pitched at everyone with Unity as a bonus, design round first.</div>
+    <ul>
+      <li>Three different ideas for the <b>whole page</b>: hero, feature sections, the Unity part, download. Each mock scrolls inside its frame.</li>
+      <li>Copy is a <b>proposal</b>; screenshots are <b>placeholders</b> (<code>docs/screenshots</code>, taken before the title bar round, so they'll be retaken).</li>
+      <li>Colours come from the app (lane colours, icon). Each variant has a light and a dark version: the switch below flips the mocks, not the lab.</li>
+    </ul>
+  </div>
+  <div class="ctl">
+    <span class="grp">Mocks: <button class="b on" data-m="dark">Dark</button><button class="b" data-m="light">Light</button></span>
+    <span class="grp">Lab: <button class="b" id="labTheme">Toggle lab theme</button></span>
+    <span class="grp"><a href="#a">A Lanes</a> · <a href="#b">B Showroom</a> · <a href="#c">C Ctrl+Z</a> · <a href="#q">Questions</a></span>
+  </div>
+
+  <!-- ===================================================== A -->
+  <section class="v" id="a">
+    <div class="head"><h2>W1-A · Lanes</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">The page is a commit graph. The icon's two lanes run down the left edge; every section is a commit on them, with a branch chip
+      and a hash. Unity sits on its own orange branch that forks off and merges back. Strong identity, quiet otherwise. Risk: the metaphor only
+      lands with people who already read graphs.</p>
+    <div class="browser"><div class="bar"><i></i><i></i><i></i><span>happyrave.github.io/gitgud</span></div>
+    <div class="site"><div class="s A mock">
+      <svg class="lanes" aria-hidden="true"></svg>
+      <nav class="nav"><a class="brand" href="#"><img src="../../src-tauri/icons/app-icon.svg" alt="">gitgud</a>
+        <a class="l" href="#">Features</a><a class="l" href="#">Unity</a><a class="l" href="#">Agents</a><a class="l" href="#">Docs</a><a class="l" href="#">GitHub</a>
+        <a class="btn sm pri" href="#">Download</a></nav>
+      <div class="hero">
+        <div>
+          <h3>Git, with an <em>undo</em> button.</h3>
+          <p class="lead">A fast desktop Git client for Windows. Every local action goes back with Ctrl+Z, and it's real git underneath, hooks and all.</p>
+          <a class="btn pri" href="#">Download for Windows <small>v0.7.1</small></a>
+          <div class="meta">installer · portable zip · free</div>
+        </div>
+        <img class="shot" src="../screenshots/working-copy-dark.png" alt="">
+      </div>
+      <div class="commit">
+        <div>
+          <div class="ref"><b style="color:var(--s0)">main</b>3b8dcd2</div>
+          <h4>Ctrl+Z for everything.</h4>
+          <p class="mutedp">An op log records HEAD, branch tips and the index around every write. Discards snapshot your files first, so even those come back.</p>
+          <ul><li>Undo a commit, a reset, a rebase step</li><li>Restore discarded files from the op log</li><li>Refuses when something changed outside, never guesses</li></ul>
+        </div>
+        <img class="shot" src="../screenshots/commit.png" alt="">
+      </div>
+      <div class="commit flip">
+        <div>
+          <div class="ref"><b style="color:var(--s0)">main</b>8eae4aa</div>
+          <h4>Rewrite history like a plan.</h4>
+          <p class="mutedp">Pick, reword, squash and drop in a list. Each step's conflicts are predicted before anything runs, and the new history is drawn in the graph.</p>
+          <ul><li>Conflict prediction for merge, rebase, cherry-pick</li><li>Stacked branches restacked in one go</li></ul>
+        </div>
+        <img class="shot" src="../screenshots/plan.png" alt="">
+      </div>
+      <div class="commit unity">
+        <div>
+          <div class="ref"><b style="color:var(--s1)">unity</b>5aec60b</div>
+          <h4>And if you make games in Unity…</h4>
+          <p class="mutedp">Prefabs merged property by property, scenes and models previewed in 3D, LFS that downloads only what your scenes use.</p>
+          <ul><li>Smart Merge set up for you</li><li>.meta files kept with their assets</li><li>LFS locks, partial downloads</li></ul>
+        </div>
+        <img class="shot" src="../screenshots/merge.png" alt="">
+      </div>
+      <div class="commit flip">
+        <div>
+          <div class="ref"><b style="color:var(--s0)">main</b>419e085</div>
+          <h4>Agents propose. You approve.</h4>
+          <p class="mutedp">A CLI and MCP server let coding agents read the repo and submit changes as proposals. You review them in gitgud; nothing lands without you.</p>
+        </div>
+        <img class="shot" src="../screenshots/palette.png" alt="">
+      </div>
+      <div class="cta"><h4>git gud.</h4><a class="btn pri" href="#">Download for Windows <small>v0.7.1</small></a></div>
+      <footer><span>gitgud · Windows 10/11 x64</span><a href="#">Releases</a><a href="#">GitHub</a><a href="#">Changelog</a></footer>
+    </div></div></div>
+  </section>
+
+  <!-- ===================================================== B -->
+  <section class="v" id="b">
+    <div class="head"><h2>W1-B · Showroom</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">The classic product page, done tidily: centred headline, one big screenshot on a glow of the lane colours, a six-card feature grid,
+      alternating screenshot rows, Unity as a dark band. Safe and readable; looks like many good dev-tool sites, which is also its weakness.</p>
+    <div class="browser"><div class="bar"><i></i><i></i><i></i><span>happyrave.github.io/gitgud</span></div>
+    <div class="site"><div class="s B mock">
+      <nav class="nav"><a class="brand" href="#"><img src="../../src-tauri/icons/app-icon.svg" alt="">gitgud</a>
+        <a class="l" href="#">Features</a><a class="l" href="#">Unity</a><a class="l" href="#">Changelog</a><a class="l" href="#">GitHub</a>
+        <a class="btn sm pri" href="#">Download</a></nav>
+      <div class="hero">
+        <div class="pill"><b>v0.7.1</b> partial LFS downloads →</div>
+        <h3>The Git client that lets you take it back.</h3>
+        <p class="lead">Fast on big repos, every local action undoable, and real git underneath so your hooks, credentials and SSH just work.</p>
+        <div class="btns"><a class="btn pri" href="#">Download for Windows</a><a class="btn" href="#">See every feature</a></div>
+      </div>
+      <div class="stage"><img class="shot mshot" data-l="../screenshots/working-copy.png" data-d="../screenshots/working-copy-dark.png" src="../screenshots/working-copy-dark.png" alt=""></div>
+      <div class="works"><span>works with GitHub</span><span>Bitbucket</span><span>any git remote</span><span>Git LFS</span><span>Claude Code · Codex · Gemini</span></div>
+      <div class="grid">
+        <div class="card"><div class="ic" style="background:color-mix(in srgb,var(--s0) 18%,transparent);color:var(--s0)">↶</div><h4>Undo anything</h4><p>Commits, resets, rebases, even discarded files. Ctrl+Z.</p></div>
+        <div class="card"><div class="ic" style="background:color-mix(in srgb,var(--s2) 18%,transparent);color:var(--s2)">⚡</div><h4>Fast on huge repos</h4><p>10k commits open in under 300 ms. 9,000 files staged in 2 s.</p></div>
+        <div class="card"><div class="ic" style="background:color-mix(in srgb,var(--s1) 18%,transparent);color:var(--s1)">⑂</div><h4>Conflicts, predicted</h4><p>Merge, rebase and cherry-pick tell you what will clash before they run.</p></div>
+        <div class="card"><div class="ic" style="background:color-mix(in srgb,var(--s3) 18%,transparent);color:var(--s3)">✎</div><h4>History as a plan</h4><p>Reorder, squash, reword. Preview the new graph first.</p></div>
+        <div class="card"><div class="ic" style="background:color-mix(in srgb,var(--s4) 18%,transparent);color:var(--s4)">◐</div><h4>Diffs for everything</h4><p>Images, 3D models, audio, video, PDF, fonts, data tables.</p></div>
+        <div class="card"><div class="ic" style="background:color-mix(in srgb,var(--s0) 18%,transparent);color:var(--s0)">✦</div><h4>Agents propose</h4><p>Coding agents submit proposals over MCP. You approve.</p></div>
+      </div>
+      <div class="row">
+        <div><span class="k">Undo</span><h4>Made a mess? Take it back.</h4><p class="mutedp">Every write is recorded before and after. Undo and redo step through them, and the op log shows exactly what each did.</p></div>
+        <img class="shot" src="../screenshots/commit.png" alt="">
+      </div>
+      <div class="row flip">
+        <div><span class="k">History</span><h4>Edit history without fear.</h4><p class="mutedp">Plan the rewrite, see every step's conflicts, watch the new graph appear before you press Start.</p></div>
+        <img class="shot" src="../screenshots/plan.png" alt="">
+      </div>
+      <div class="band">
+        <div><span class="k" style="color:#ff8c42;font:600 12px var(--mono);letter-spacing:.08em">FOR UNITY TEAMS</span><h4>Built for game repos, too.</h4>
+          <p style="color:#b5bdc9">If your project is Unity, gitgud knows. Nothing to install on the server, no new VCS.</p></div>
+        <ul><li><b>Merge by property</b>prefabs and scenes, row by row</li><li><b>3D previews</b>models, prefabs, scenes</li>
+          <li><b>Partial LFS</b>only what your scenes use</li><li><b>.meta guard</b>assets and metas move together</li></ul>
+      </div>
+      <div class="cta"><h4>Ready to git gud?</h4><a class="btn pri" href="#">Download for Windows</a></div>
+      <footer><span>gitgud · Windows 10/11 x64</span><a href="#">Releases</a><a href="#">GitHub</a><a href="#">Changelog</a></footer>
+    </div></div></div>
+  </section>
+
+  <!-- ===================================================== C -->
+  <section class="v" id="c">
+    <div class="head"><h2>W1-C · Ctrl+Z</h2><span class="tag t-pick">Claude's pick</span><span class="tag t-prop">proposal</span></div>
+    <p class="note">The hero is a live toy: a small working copy with a scary button. Click <b>Discard all</b>, the files vanish, the page asks for
+      <span class="kc" style="font:600 11px var(--mono)">Ctrl+Z</span>, and they come back. It shows the one thing no other client does in five seconds, then three numbers,
+      a tabbed tour (each feature with the git it runs, like the palette) and Unity as a card. <b>Why the pick:</b> a visitor <i>does</i> the pitch instead of reading it,
+      and it's the playful touch without being busy.</p>
+    <div class="browser"><div class="bar"><i></i><i></i><i></i><span>happyrave.github.io/gitgud</span></div>
+    <div class="site"><div class="s C mock">
+      <nav class="nav"><a class="brand" href="#"><img src="../../src-tauri/icons/app-icon.svg" alt="">gitgud</a>
+        <a class="l" href="#">features</a><a class="l" href="#">unity</a><a class="l" href="#">agents</a><a class="l" href="#">github</a>
+        <a class="btn sm pri" href="#">Download</a></nav>
+      <div class="hero">
+        <div>
+          <h3>Made a mess?<br><span class="z">Ctrl+Z</span></h3>
+          <p class="lead">gitgud is a fast Git client for Windows where every local action can be undone. Real git underneath, so hooks, credentials and SSH behave exactly as in your terminal.</p>
+          <a class="btn pri" href="#">Download for Windows <small>v0.7.1</small></a>
+        </div>
+        <div class="demo">
+          <div class="top"><span>skyhop</span><span>·</span><span>main ↑1</span><span class="sp"></span><span>try it →</span></div>
+          <div class="hdr"><span>Changes 4</span><span>working copy</span></div>
+          <div class="file"><span class="st">M</span><span class="n">Assets/Scripts/PlayerController.cs</span><span class="d">+12<s>−4</s></span></div>
+          <div class="file"><span class="st">M</span><span class="n">Assets/Scripts/Island.cs</span><span class="d">+3<s>−3</s></span></div>
+          <div class="file"><span class="st a">A</span><span class="n">Assets/Scripts/Checkpoint.cs</span><span class="d">+48</span></div>
+          <div class="file"><span class="st">M</span><span class="n">README.md</span><span class="d">+1<s>−1</s></span></div>
+          <div class="empty">Nothing to commit. Two hours of work, gone?</div>
+          <div class="acts"><a class="btn sm danger" href="#" data-discard>Discard all</a><a class="btn sm" href="#">Stage all</a>
+            <span class="hint">press <span class="kc">Ctrl+Z</span> or <a href="#" data-undo style="text-decoration:underline">click</a></span></div>
+          <div class="log"><span><b>op log</b> · Commit "Slower air control" · 2 min ago</span></div>
+        </div>
+      </div>
+      <div class="trio">
+        <div><div class="big"><em>&lt;</em> 300 ms</div><p>to open 10,000 commits and show the first rows</p></div>
+        <div><div class="big">9,000 files</div><p>staged in 2 s, not 30</p></div>
+        <div><div class="big">0 surprises</div><p>conflicts predicted before merge, rebase or cherry-pick run</p></div>
+      </div>
+      <div class="tour">
+        <div class="tabs">
+          <button class="on" data-t="0">History<small>graph · plan · compare</small></button>
+          <button data-t="1">Working copy<small>lines · hunks · files</small></button>
+          <button data-t="2">Merge &amp; rebase<small>predict · resolve</small></button>
+          <button data-t="3">Previews<small>images · 3D · audio · …</small></button>
+          <button data-t="4">Agents<small>CLI · MCP · proposals</small></button>
+        </div>
+        <div class="pane">
+          <h4>See history, then change it.</h4>
+          <p>A commit graph laid out in Rust and drawn on canvas, find across messages, authors and files, and a plan for rewriting it.</p>
+          <img class="shot" src="../screenshots/plan.png" alt="">
+          <table><tr><td>Reorder, squash, reword, drop, with a preview in the graph</td><td>git rebase -i --update-refs</td></tr>
+            <tr><td>Compare any two branches, tags, commits or the working copy</td><td>git diff A...B</td></tr>
+            <tr><td>File history and blame</td><td>git log --follow · git blame</td></tr></table>
+        </div>
+      </div>
+      <div class="unity">
+        <div><h4>Making a game in Unity? It gets better.</h4>
+          <p>Prefabs merged property by property, scenes and models diffed in 3D, LFS that downloads only what your scenes use, Smart Merge set up for you.</p></div>
+        <a class="btn" href="#">Unity features →</a>
+      </div>
+      <div class="cta"><a class="btn pri" href="#">Download for Windows <small>v0.7.1</small></a><div class="mono">Windows 10/11 · installer or portable · free</div></div>
+      <footer><span>gitgud</span><a href="#">Releases</a><a href="#">GitHub</a><a href="#">Changelog</a></footer>
+    </div></div></div>
+  </section>
+
+  <!-- ===================================================== Questions -->
+  <section class="v" id="q">
+    <div class="head"><h2>W1 · Open questions</h2><span class="tag t-prop">open</span></div>
+    <ol>
+      <li><b>Which variant</b>, or which pieces of which (e.g. C's hero with A's lanes)?</li>
+      <li><b>Dark or light by default?</b> Claude's pick: dark (matches the icon, screenshots read better), following the visitor's system setting.</li>
+      <li><b>Headline.</b> Candidates: "Made a mess? Ctrl+Z" (C), "Git, with an undo button" (A), "The Git client that lets you take it back" (B).</li>
+      <li><b>One page or more?</b> Claude's pick: one landing page now, plus a features page generated from the README's lists later.</li>
+      <li><b>License.</b> The repo has no LICENSE, so the site can't say "open source". Say "free" only, or add a license first?</li>
+      <li><b>Download button.</b> Release files carry the version in their name. Claude's pick: the site build reads the latest release from GitHub and links the installer directly; the release workflow re-deploys the site.</li>
+      <li><b>Screenshots</b> get retaken from the current app (title bar chip, new icons), dark and light. OK to drive the app's browser mock for that?</li>
+    </ol>
+  </section>
+</div>
+<script>
+document.getElementById("labTheme").onclick = () => document.documentElement.classList.toggle("dark");
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-m]").forEach(x => x.classList.toggle("on", x === b));
+  const light = b.dataset.m === "light";
+  document.querySelectorAll(".mock").forEach(m => { m.classList.toggle("light", light); m.classList.toggle("dark-site", !light); });
+  document.querySelectorAll(".mshot").forEach(i => i.src = light ? i.dataset.l : i.dataset.d);
+});
+document.querySelectorAll(".mock").forEach(m => m.classList.add("dark-site"));
+document.querySelectorAll(".s a[href='#']").forEach(a => a.addEventListener("click", e => e.preventDefault()));
+
+// A: one lane down the page, a dot per section, Unity on a branch that forks off and merges back.
+function drawLanes() {
+  const a = document.querySelector(".A"), svg = a.querySelector(".lanes");
+  const top = el => el.offsetTop + 56, H = a.offsetHeight, x = 64, bx = 100;
+  const u = a.querySelector(".unity"), u0 = u.offsetTop, u1 = u0 + u.offsetHeight;
+  const dots = [...a.querySelectorAll(".hero, .commit, .cta")].map(el => [el === u ? bx : x, top(el), el === u ? "var(--s1)" : el.classList.contains("cta") ? "var(--s2)" : "var(--s0)"]);
+  svg.setAttribute("height", H);
+  svg.innerHTML = `<path d="M${x} ${top(a.querySelector(".hero"))} V${H}" stroke="var(--s0)" stroke-width="4" fill="none"/>
+    <path d="M${x} ${u0 - 70} C${x} ${u0} ${bx} ${u0 - 20} ${bx} ${top(u)} V${u1 - 40} C${bx} ${u1 + 20} ${x} ${u1} ${x} ${u1 + 50}" stroke="var(--s1)" stroke-width="4" fill="none"/>
+    ${dots.map(([cx, cy, c]) => `<circle cx="${cx}" cy="${cy}" r="11" fill="var(--s-bg)"/><circle cx="${cx}" cy="${cy}" r="7" fill="${c}"/>`).join("")}`;
+}
+addEventListener("load", drawLanes);
+addEventListener("resize", drawLanes);
+
+const demo = document.querySelector(".C .demo"), log = demo.querySelector(".log");
+const note = t => log.insertAdjacentHTML("afterbegin", `<span><b>op log</b> · ${t} · just now</span>`);
+demo.querySelector("[data-discard]").onclick = () => { if (!demo.classList.contains("gone")) { demo.classList.add("gone"); note("Discard 4 files (snapshot kept)"); } };
+const undo = () => { if (demo.classList.contains("gone")) { demo.classList.remove("gone"); note("Undo: Discard 4 files"); } };
+demo.querySelector("[data-undo]").onclick = undo;
+addEventListener("keydown", e => { if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); } });
+
+const panes = [
+  ["See history, then change it.", "A commit graph laid out in Rust and drawn on canvas, find across messages, authors and files, and a plan for rewriting it.", "plan",
+    [["Reorder, squash, reword, drop, with a preview in the graph", "git rebase -i --update-refs"], ["Compare any two branches, tags, commits or the working copy", "git diff A...B"], ["File history and blame", "git log --follow · git blame"]]],
+  ["Stage exactly what you mean.", "Files, hunks or single lines, staged, unstaged or discarded (undoably). Commit with amend, sign-off, or a message drafted by your coding CLI.", "working-copy-dark",
+    [["Stage a line or a hunk", "git apply --cached"], ["Discard, with a snapshot first", "git checkout -- path"], ["Amend, sign off, skip hooks", "git commit --amend -s"]]],
+  ["Know before you merge.", "Merge, rebase and cherry-pick predict their conflicts first. When something stops, a three-column view with an arrow per hunk resolves it.", "merge",
+    [["Predict a merge's conflicts", "git merge-tree --write-tree"], ["Rebase step by step, every step undoable", "git rebase"], ["Push safely after a rewrite", "git push --force-with-lease"]]],
+  ["Diffs for files that aren't text.", "Side by side, swipe and onion skin for images, 3D models, audio, video, PDFs, fonts and data tables.", "commit",
+    [["Images incl. PSD, TGA, EXR, DDS", "heatmap · channels"], ["FBX, glTF, OBJ, Unity prefabs and scenes", "3D, synced cameras"], ["Audio, video, PDF, CSV / JSON", "A/B · frame step · cell diff"]]],
+  ["Agents propose. You approve.", "A CLI and MCP server let Claude Code, Codex or Gemini read the repo and submit proposals under hidden refs. You review; approving commits through git.", "palette",
+    [["Read status, diffs, history", "gitgud status · diff · log"], ["Submit a proposal without touching your index", "gitgud propose"], ["Approve, request changes, reject", "review inbox"]]],
+];
+const pane = document.querySelector(".C .pane");
+document.querySelectorAll(".C .tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".C .tabs button").forEach(x => x.classList.toggle("on", x === b));
+  const [h, p, img, rows] = panes[+b.dataset.t];
+  pane.innerHTML = `<h4>${h}</h4><p>${p}</p><img class="shot" src="../screenshots/${img}.png" alt=""><table>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`;
+});
+</script>
+</body>
+</html>

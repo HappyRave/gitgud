@@ -76,6 +76,7 @@ src-tauri/              thin Tauri layer: #[tauri::command]s in commands/{repo,d
 src/                    SvelteKit app; lib/api/* wraps invoke() by domain (re-exported from lib/api.ts);
                         lib/dev/mock.ts is a fake backend for `pnpm dev` + `/?mock` (or `?mock=merge`)
 e2e/                    real-app tests: Playwright attached to the debug build over WebView2 CDP
+site/                   the website (SvelteKit static, GitHub Pages), its own package and lockfile
 spikes/                 throwaway research code, not in the workspace
 package.json
 ```
@@ -591,6 +592,23 @@ replaying at most 255 rows (spike 4.3).
   The MCP server opens the repo once and runs each tool call on its own thread, so a long
   `proposal_wait` doesn't hold up `ping` or other calls.
 
+## Website
+
+`site/` is the public website (decided in `docs/lab/decisions.md` W1–W3), a standalone SvelteKit
+static package (Svelte 5, its own `pnpm-lock.yaml`, not part of the app's build). It looks like
+gitgud: a title bar, a History pane whose rows are the page's sections (`$lib/content.ts`
+`HOME_ROWS`, graph from `$lib/rail.ts`, HEAD follows the scroll), and commit-detail sections. The
+hero's graph grows into that pane as you scroll (W3 T1): `--p` on `:root` runs 0 → 1 over the top
+75vh, and `Hero.svelte` lerps the dots to the rows and the headline onto the first section's title
+(`$lib/motion.ts`). On phones the pane is a top bar with the current row and a dropdown. Release
+data is read from the GitHub API at build time (`$lib/release.ts`; `GITHUB_TOKEN` if set): the
+download links, and the Changelog page (notes without their title, Downloads and Verification
+sections). Pages serves it under `/gitgud` (`SITE_BASE` overrides; dev runs at the root).
+`.github/workflows/pages.yml` builds and deploys on pushes to `site/` and after each Release run.
+Screenshots in `site/static/shots/<name>-<dark|light>.png` come from `e2e/site-shots.ts`: the debug
+build on the repos `e2e/demo.ts` makes (`skyhop`, its prefab clash, a 50k-commit `starport`), each
+shot in both themes; the sync shot fetches through a throttled `ext::` transport to catch the meter.
+
 ## Commands
 
 ```bash
@@ -608,6 +626,8 @@ pnpm e2e                            # debug build, then e2e/*.test.ts against th
 pnpm release -Version 0.2.1 -Notes "..."   # checks, bump, commit, tag, push; CI builds and publishes (-DryRun: preflight only)
 pnpm dev                            # then /?mock or /?mock=merge: the UI on a fake backend, in a browser
                                     # (/?mock: Shift+E on a commit opens a history plan)
+cd site; pnpm install --ignore-workspace; pnpm dev   # the website on :5180 (pnpm test / check / build there)
+node e2e/site-shots.ts [name...]    # the website's screenshots, from the debug build on demo repos
 ```
 
 The first `pnpm dev` takes about a minute to pre-bundle dependencies before it listens.

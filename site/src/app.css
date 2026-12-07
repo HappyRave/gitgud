@@ -1,0 +1,143 @@
+/* gitgud's own tokens (src/app.css of the app), dark first, light when the visitor's system is light. */
+:root {
+  --bg: #0f1218;
+  --panel: #161b23;
+  --line: #262d38;
+  --fg: #e6eaf0;
+  --muted: #8b95a5;
+  --sel: #22324b;
+  --hover: #1b212b;
+  --on-pri: #0b1420;
+  --l0: #56b4e9;
+  --l1: #ff8c42;
+  --l2: #2fd3a0;
+  --l3: #e59bc8;
+  --l4: #f0c040;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, "SF Mono", monospace;
+  --bar-h: 40px;
+  --strip-h: 26px;
+  --row-h: 32px;
+  --pane-w: 330px;
+  /* Set by the hero while it turns into the app view: 0 = hero, 1 = app. */
+  --p: 1;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #ffffff;
+    --panel: #f6f7f9;
+    --line: #e3e6ec;
+    --fg: #141a24;
+    --muted: #5d6879;
+    --sel: #e4edfb;
+    --hover: #f0f2f6;
+    --on-pri: #ffffff;
+    --l0: #0072b2;
+    --l1: #d55e00;
+    --l2: #009e73;
+    --l3: #cc79a7;
+    --l4: #c98a00;
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.6 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--display);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--l0);
+  outline-offset: 2px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 14.5px var(--body);
+  padding: 10px 18px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--hover);
+}
+
+.btn.pri {
+  background: var(--l0);
+  border-color: var(--l0);
+  color: var(--on-pri);
+}
+
+.btn.pri:hover {
+  filter: brightness(1.08);
+}
+
+.btn.sm {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.chip {
+  font: 600 11px/17px var(--mono);
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+.muted {
+  color: var(--muted);
+}

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud lab · W2 prep · What the website says</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --dec: #e3f5ea; --dec-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --dec: #173326; --dec-ink: #7fd9a6; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0 0 8px; }
+p { margin: 0 0 8px; }
+code, kbd { font: 13px var(--mono); }
+ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: var(--dec); color: var(--dec-ink); }
+.box { padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
+.v { padding: 22px 0 4px; border-top: 1px solid var(--line); margin-top: 22px; }
+.note { color: var(--muted); font-size: 13.5px; }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; float: right; }
+
+/* -- The outline drawn as a commit graph: one dot per section, Unity on a side branch. */
+.outline { list-style: none; padding: 0; margin: 8px 0 0; display: block; }
+.outline > li { position: relative; padding: 0 0 22px 46px; }
+.outline > li::before { content: ""; position: absolute; left: 13px; top: 6px; bottom: -6px; width: 3px; background: var(--l0); }
+.outline > li:last-child::before { display: none; }
+.outline > li::after { content: ""; position: absolute; left: 7px; top: 4px; width: 11px; height: 11px; border-radius: 50%; background: var(--l0); border: 2px solid var(--bg); }
+.outline > li.side { padding-left: 76px; }
+.outline > li.side::after { left: 37px; background: var(--l1); }
+.outline > li.side > .fork { position: absolute; left: 16px; width: 27px; top: -12px; bottom: 6px; border: 3px solid var(--l1); border-left: 0; border-radius: 0 16px 16px 0; }
+.outline > li.tip::after { background: var(--l2); }
+.outline h3 { margin: 0 0 4px; font-size: 16px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.outline h3 .n { font: 600 12px var(--mono); color: var(--muted); }
+.outline .say { font-size: 14.5px; }
+.outline .say ul { margin-top: 4px; }
+.outline .why { font-size: 13px; color: var(--muted); margin-top: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+td, th { text-align: left; padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+th { font: 600 12px var(--mono); color: var(--muted); }
+.hl { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <button class="b" onclick="document.documentElement.classList.toggle('dark')">Theme</button>
+  <span class="eyebrow">gitgud lab · W2 prep · decided 2026-12-07</span>
+  <h1>What the website says</h1>
+  <p class="note">Words and order first, no visuals. Once this outline is OK'd, W2 draws it three ways, all git-graph themed. Previous round: <a href="website.html">W1, rejected</a>.</p>
+
+  <div class="box">
+    <p><span class="tag t-dec">decided 2026-12-07</span> Source in <code>site/</code> of this repo, SvelteKit static, GitHub Pages. Pitched at everyone, Unity as a bonus.</p>
+    <p><span class="tag t-dec">decided 2026-12-07</span> Git-graph themed (Max: "I like the lanes design, something git graph themed").</p>
+    <p style="margin:0"><span class="tag t-dec">decided 2026-12-07</span> The pitch is a simple, intuitive and fast git client with nice features under the hood. Undo is one feature among many (Max: "That's minor").</p>
+  </div>
+
+  <section class="v">
+    <h2>1 · The headline</h2>
+    <p>Candidates, all <span class="tag t-prop">proposal</span>:</p>
+    <table>
+      <tr><td class="hl">Git, at a glance.</td><td><span class="tag t-pick">Claude's pick</span> Short, says "simple" without the word, and the graph is the glance.</td></tr>
+      <tr><td class="hl">Git, without the friction.</td><td>Says what it removes; a bit generic.</td></tr>
+      <tr><td class="hl">The Git client that gets out of your way.</td><td>Classic, longer, used by others in some form.</td></tr>
+      <tr><td class="hl">See your repo. Ship your work.</td><td>Two beats, matches "see history" then "commit and push".</td></tr>
+    </table>
+    <p style="margin-top:10px"><b>Subline</b> <span class="tag t-prop">proposal</span>: "gitgud is a free, fast Git client for Windows. A clear history, easy staging and real git underneath, with a few things under the hood you'll be glad of."</p>
+  </section>
+
+  <section class="v">
+    <h2>2 · The page, top to bottom</h2>
+    <p class="note">Drawn as the graph it will become: each section is a commit on <code>main</code>; Unity sits on a side branch that merges back. About 600 words in total.</p>
+    <ol class="outline">
+      <li><h3><span class="n">1</span>Hero</h3>
+        <div class="say">Headline, subline, <b>Download for Windows</b> (version, "Windows 10 / 11 · x64" printed under it), GitHub link. A graph that draws itself with gitgud's real lane layout, next to the app.</div>
+        <div class="why">Version pill above the headline links to the latest release notes.</div></li>
+      <li><h3><span class="n">2</span>Simple: the three things you do every day</h3>
+        <div class="say"><ul><li><b>See the history</b>: the graph, branches, find. Crop of the graph.</li>
+          <li><b>Stage and commit</b>: files, hunks or single lines. Crop of the working copy.</li>
+          <li><b>Sync</b>: fetch, pull, push with real progress and cancel. Crop of the progress strip.</li></ul>
+          No setup: it uses your git, your credentials, your SSH keys.</div></li>
+      <li><h3><span class="n">3</span>Fast, with numbers</h3>
+        <div class="say"><ul><li>A 10,000-commit repo open and drawn in under 300 ms.</li>
+          <li>Edits made in another tool show up in under 300 ms.</li>
+          <li>9,000 files staged in 2 seconds.</li>
+          <li>Big LFS repos: download only what your scenes use (or plainly: "only the files you need").</li></ul>
+          Plus one short looping clip: opening a big repo and scrolling its history.</div>
+        <div class="why">None of the six sites studied backs "fast" with a number; this is where gitgud can stand out. Numbers re-measured on a release build before publishing.</div></li>
+      <li><h3><span class="n">4</span>Intuitive</h3>
+        <div class="say"><ul><li><b>Ctrl+K</b> does anything, and shows the git command behind each action.</li>
+          <li>Conflicts predicted before a merge, rebase or cherry-pick runs.</li>
+          <li>Git errors explained in plain English.</li>
+          <li>Real git underneath: hooks, signing, credentials behave as in your terminal.</li></ul></div></li>
+      <li><h3><span class="n">5</span>Under the hood</h3>
+        <div class="say">A dense checklist, grouped, one line each:
+          <ul><li><b>History</b>: history editing plan, compare any two, file history and blame, tags, stacked branches.</li>
+          <li><b>Merging</b>: three-column resolve, an arrow per hunk, every step undoable.</li>
+          <li><b>Previews</b>: images (PSD, EXR, DDS…), 3D models, audio, video, PDF, fonts, CSV / JSON.</li>
+          <li><b>Many repos</b>: a Library with folders and smart filters, your GitHub / Bitbucket repos listed in Clone.</li>
+          <li><b>Remotes</b>: overlap radar, SSH keys managed, PR links.</li>
+          <li><b>Safety</b>: Ctrl+Z for every local action, discarded files included.</li>
+          <li><b>Agents</b>: coding agents propose changes over CLI / MCP, you approve.</li></ul></div></li>
+      <li class="side"><span class="fork"></span><h3><span class="n">6</span>Making games in Unity?</h3>
+        <div class="say">A band on its own branch: merge prefabs and scenes property by property, prefabs and scenes in 3D, partial LFS, <code>.meta</code> files kept with their assets, Smart Merge set up, LFS locks.</div></li>
+      <li class="tip"><h3><span class="n">7</span>Download</h3>
+        <div class="say">Installer or portable zip, requirements (Windows 10 / 11, WebView2, any git ≥ 2.45 or the bundled one), updates itself, release notes link.</div></li>
+      <li class="tip"><h3><span class="n">8</span>Footer</h3>
+        <div class="say">GitHub, releases, license, "made by" line.</div></li>
+    </ol>
+  </section>
+
+  <section class="v">
+    <h2>3 · What the reference sites taught</h2>
+    <p class="note">Fork, Sublime Merge, Tower, Zed, Linear, GitHub Desktop, read 2026-12-07 for structure only, not looks.</p>
+    <table>
+      <tr><th>Mechanic</th><th>Seen on</th><th>Use here</th></tr>
+      <tr><td>"Fast" backed by real numbers</td><td>none (adjectives everywhere)</td><td>Section 3</td></tr>
+      <tr><td>Show the git command behind each action</td><td>Sublime Merge "Real Git"</td><td>Section 4, the palette</td></tr>
+      <tr><td>Plain feature checklist for depth</td><td>Fork</td><td>Section 5</td></tr>
+      <tr><td>Live UI or looping tour as hero, not a still</td><td>Sublime Merge, Linear, Zed</td><td>Hero: the self-drawing graph</td></tr>
+      <tr><td>OS version printed on the download button</td><td>Fork, Tower</td><td>Hero and section 7</td></tr>
+      <tr><td>Version pill → newest release notes</td><td>Linear, GitHub Desktop</td><td>Hero</td></tr>
+      <tr><td>Testimonials, logo walls, pricing</td><td>Tower, Linear</td><td>Skipped: nothing honest to put there yet</td></tr>
+    </table>
+  </section>
+
+  <section class="v">
+    <h2>4 · Material to make</h2>
+    <ul>
+      <li><b>Screenshots</b> from the real app on a <b>demo repo</b>, dark and light. The README's were made from a demo repo whose script wasn't kept, and the browser mock's data looks fake ("Older work 40"). <span class="tag t-pick">Claude's pick</span> a kept script (<code>scripts/demo-repo.ps1</code>) that builds the demo repo, so screenshots can be retaken each release. Taken after W2 decides the crops.</li>
+      <li><b>One clip</b>, ≤ 10 s, mp4 + webm: opening a big repo and scrolling.</li>
+      <li><b>The self-drawing graph</b>: gitgud's lane colours and layout, rendered in the site (no screenshot).</li>
+    </ul>
+  </section>
+
+  <section class="v">
+    <h2>5 · Answers (Max, 2026-12-07)</h2>
+    <ol>
+      <li>Headline: <span class="tag t-dec">decided</span> "Git, at a glance."</li>
+      <li>Section order: <span class="tag t-dec">decided</span> keep as is.</li>
+      <li>Under the hood: <span class="tag t-dec">decided</span> all seven groups stay.</li>
+      <li>Speed numbers: <span class="tag t-dec">decided</span> published as they are, not re-measured first.</li>
+      <li>Screenshots: <span class="tag t-dec">decided</span> a kept demo-repo script, real app, dark and light.</li>
+      <li>License: <span class="tag t-dec">decided</span> MIT, "Copyright (c) 2026 HappyRave"; the site says open source.</li>
+      <li>W1-A: <span class="tag t-dec">decided</span> it was the words, not the look, layout or screenshots.</li>
+    </ol>
+  </section>
+</div>
+</body>
+</html>
