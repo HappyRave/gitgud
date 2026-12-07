@@ -576,13 +576,19 @@ fn stats_counts_op_log_only_lfs_objects_and_reclaimable_preview() {
     arr[0]["time"] = serde_json::json!(expired);
     std::fs::write(&log_path, serde_json::to_vec(&raw).unwrap()).unwrap();
 
-    let index_len = |key: &str| {
-        raw[0][key]["index"]
-            .as_str()
-            .and_then(|name| std::fs::metadata(oplog_dir.join(name)).ok())
-            .map_or(0, |m| m.len())
-    };
-    let expected_entry0_index = index_len("before") + index_len("after");
+    let kept_indexes: std::collections::HashSet<&str> = ["before", "after"]
+        .into_iter()
+        .filter_map(|key| raw[1][key]["index"].as_str())
+        .collect();
+    let expected_entry0_index: u64 = ["before", "after"]
+        .into_iter()
+        .filter_map(|key| raw[0][key]["index"].as_str())
+        .filter(|name| !kept_indexes.contains(name))
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .filter_map(|name| std::fs::metadata(oplog_dir.join(name)).ok())
+        .map(|m| m.len())
+        .sum();
     let oplog_dir_bytes = dir_files_bytes(&oplog_dir);
 
     let stats = log.stats_with_limits(&r, 1, 30 * 24 * 60 * 60).unwrap();
@@ -643,4 +649,159 @@ fn outside_reflog_keeps_gitgud_mentions_in_user_commits_and_non_utf8_rebase_file
     );
     log.redo(&r, &git).unwrap();
     assert!(!rebase_dir.exists());
+}
+
+#[test]
+fn scoped_snapshots_reuse_clean_head_tree_and_capture_dirty_modifications_untracked_and_deletions()
+{
+    let repo = TestRepo::init();
+    repo.write("clean.txt", "clean\n")
+        .write("mod.txt", "v1\n")
+        .write("del.txt", "bye\n")
+        .commit_all("base");
+    let head_tree = repo.git(&["rev-parse", "HEAD^{tree}"]).trim().to_owned();
+
+    let r = gitgud_core::repo::open(repo.path()).unwrap();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let log = gitgud_core::oplog::OpLog::for_repo(&r);
+
+    // Clean destructive op reuses HEAD^{tree} directly (before & after).
+    log.record_destructive(&r, &git, "Clean pull", &paths(&["clean.txt"]), || Ok(()))
+        .unwrap();
+
+    // Dirty destructive op with modified, untracked, and deleted files in `paths`.
+    repo.write("mod.txt", "dirty\n")
+        .write("extra.txt", "untracked\n");
+    std::fs::remove_file(repo.path().join("del.txt")).unwrap();
+    log.record_destructive(
+        &r,
+        &git,
+        "Discard mix",
+        &paths(&["mod.txt", "extra.txt", "del.txt"]),
+        || {
+            repo.write("mod.txt", "v1\n").write("del.txt", "bye\n");
+            let _ = std::fs::remove_file(repo.path().join("extra.txt"));
+            Ok(())
+        },
+    )
+    .unwrap();
+
+    let raw: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(repo.path().join(".git/gitgud/oplog/log.json")).unwrap(),
+    )
+    .unwrap();
+    let arr = raw.as_array().unwrap();
+    assert_eq!(
+        arr[0]["before"]["worktree"].as_str(),
+        Some(head_tree.as_str())
+    );
+    assert_eq!(
+        arr[0]["after"]["worktree"].as_str(),
+        Some(head_tree.as_str())
+    );
+    assert_ne!(
+        arr[1]["before"]["worktree"].as_str(),
+        Some(head_tree.as_str())
+    );
+    assert_eq!(
+        arr[1]["after"]["worktree"].as_str(),
+        Some(head_tree.as_str())
+    );
+
+    // Undo puts modified + untracked + deleted back exactly as captured.
+    log.undo(&r, &git).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("mod.txt")).unwrap(),
+        "dirty\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("extra.txt")).unwrap(),
+        "untracked\n"
+    );
+    assert!(!repo.path().join("del.txt").exists());
+
+    // Redo discards them again, and restore_entry_files brings back the captured state too.
+    log.redo(&r, &git).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("mod.txt")).unwrap(),
+        "v1\n"
+    );
+    assert!(!repo.path().join("extra.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("del.txt")).unwrap(),
+        "bye\n"
+    );
+
+    let entry_id = log.entries().unwrap()[1].id;
+    log.restore_entry_files(&r, &git, entry_id).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("mod.txt")).unwrap(),
+        "dirty\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("extra.txt")).unwrap(),
+        "untracked\n"
+    );
+    assert!(!repo.path().join("del.txt").exists());
+}
+
+#[test]
+fn deduplicates_identical_oplog_index_files_and_refcounts_on_prune() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "1\n").commit_all("init");
+    let r = gitgud_core::repo::open(repo.path()).unwrap();
+    let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
+    let log = gitgud_core::oplog::OpLog::for_repo(&r);
+    let oplog_dir = repo.path().join(".git/gitgud/oplog");
+
+    // Two no-op index ops share one `idx-*.index` file instead of four duplicate copies.
+    log.record(&r, &git, "First noop", || Ok(())).unwrap();
+    log.record(&r, &git, "Second noop", || Ok(())).unwrap();
+    let shared_idx: Vec<_> = std::fs::read_dir(&oplog_dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "index"))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(shared_idx.len(), 1, "{shared_idx:?}");
+    assert!(shared_idx[0].starts_with("idx-"), "{shared_idx:?}");
+
+    // Third op changes `.git/index` so it owns a distinct `after` index file.
+    repo.write("b.txt", "new\n");
+    log.record(&r, &git, "Stage b.txt", || {
+        r.stage(&git, &paths(&["b.txt"]))
+    })
+    .unwrap();
+    let all_idx: Vec<_> = std::fs::read_dir(&oplog_dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "index"))
+        .collect();
+    assert_eq!(all_idx.len(), 2);
+
+    // Expire the first entry only: shared index stays because entry 2 & 3 still reference it.
+    let log_path = oplog_dir.join("log.json");
+    let mut raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&log_path).unwrap()).unwrap();
+    let expired = raw[0]["time"].as_i64().unwrap() - 40 * 24 * 60 * 60;
+    raw[0]["time"] = serde_json::json!(expired);
+    std::fs::write(&log_path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+    log.prune_now(&r, &git, 2, 30 * 24 * 60 * 60).unwrap();
+    assert!(oplog_dir.join(&shared_idx[0]).exists());
+
+    // Prune everything: both deduplicated index files are removed.
+    let mut raw2: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&log_path).unwrap()).unwrap();
+    for item in raw2.as_array_mut().unwrap() {
+        item["time"] = serde_json::json!(expired);
+    }
+    std::fs::write(&log_path, serde_json::to_vec(&raw2).unwrap()).unwrap();
+    log.prune_now(&r, &git, 0, 30 * 24 * 60 * 60).unwrap();
+    let remaining: Vec<_> = std::fs::read_dir(&oplog_dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "index"))
+        .collect();
+    assert!(remaining.is_empty(), "{remaining:?}");
 }

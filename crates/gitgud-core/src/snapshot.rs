@@ -1,8 +1,14 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use gix::object::tree::EntryKind;
 
 use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
+use crate::worktree::symlink_git_bytes;
+
+const MAX_SCOPED_DIRTY: usize = 500;
 
 /// The private ref that keeps every snapshot's content reachable, so `git gc`
 /// never prunes something an undo still needs.
@@ -39,41 +45,122 @@ impl Snapshots {
             .run_env(root, &["write-tree"], None, &env)?
             .trim()
             .to_owned();
+        let tree_oid = gix::ObjectId::from_hex(tree.as_bytes()).map_err(read_err)?;
+        pin_tree(repo, tree_oid)
+    }
 
-        for attempt in 0..3 {
-            let previous = repo
-                .gix()
-                .try_find_reference(SNAPSHOT_REF)
-                .map_err(read_err)?
-                .and_then(|r| r.target().try_id().map(|id| id.to_hex().to_string()));
-            // A fixed identity: snapshots are internal and must work without user.name.
-            let mut args = vec![
-                "-c",
-                "user.name=gitgud",
-                "-c",
-                "user.email=snapshots@gitgud.invalid",
-                "commit-tree",
-                tree.as_str(),
-                "-m",
-                "gitgud snapshot",
-            ];
-            if let Some(p) = &previous {
-                args.extend(["-p", p.as_str()]);
-            }
-            let commit = git.run(root, &args, None)?.trim().to_owned();
-            let mut update = vec!["update-ref", SNAPSHOT_REF, commit.as_str()];
-            if let Some(p) = &previous {
-                update.push(p.as_str());
-            }
-            match git.run(root, &update, None) {
-                Ok(_) => return Ok(tree),
-                Err(_) if attempt < 2 => {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+    /// Snapshots `paths` quickly for destructive actions (`pull`, `checkout`,
+    /// `discard`, ...): reuses `HEAD^{tree}` when none of `paths` differ from HEAD,
+    /// or patches only the dirty paths onto `HEAD^{tree}` in-process, falling back to
+    /// [`Snapshots::take`] for unborn HEAD, full-tree ops (`paths` empty), or large
+    /// dirty sets.
+    ///
+    /// # Errors
+    /// [`Error::Command`] or [`Error::Read`] when git or tree editing fails.
+    pub fn take_scoped(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        paths: &[String],
+    ) -> Result<String, Error> {
+        if paths.is_empty() || !paths.iter().all(|p| is_safe_repo_path(p)) {
+            return self.take(repo, git);
+        }
+        let gix_repo = repo.gix();
+        let Ok(head_tree) = gix_repo.head_tree() else {
+            return self.take(repo, git);
+        };
+        let head_tree_id = head_tree.id;
+
+        let path_set: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let status = if path_set.len() <= 64 {
+            let unique: Vec<String> = path_set.iter().map(|p| (*p).to_owned()).collect();
+            repo.status_of(&unique)?
+        } else {
+            repo.status()?
+        };
+        let dirty: Vec<&str> = status
+            .entries
+            .iter()
+            .map(|e| e.path.as_str())
+            .filter(|p| path_set.contains(p))
+            .collect();
+
+        if dirty.is_empty() {
+            return pin_tree(repo, head_tree_id);
+        }
+        if dirty.len() > MAX_SCOPED_DIRTY {
+            return self.take(repo, git);
+        }
+
+        let mut to_remove: Vec<&str> = Vec::new();
+        let mut to_symlink: Vec<(&str, Vec<u8>)> = Vec::new();
+        let mut to_hash: Vec<(&str, EntryKind)> = Vec::new();
+        for path in dirty {
+            let abs = repo.root().join(path);
+            let meta = match std::fs::symlink_metadata(&abs) {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    to_remove.push(path);
+                    continue;
                 }
-                Err(e) => return Err(e),
+                Err(_) => return self.take(repo, git),
+            };
+            let ft = meta.file_type();
+            if ft.is_symlink() {
+                let Ok(target) = std::fs::read_link(&abs) else {
+                    return self.take(repo, git);
+                };
+                to_symlink.push((path, symlink_git_bytes(&target)));
+            } else if ft.is_file() {
+                if path.contains(['\n', '\r', '"']) {
+                    return self.take(repo, git);
+                }
+                let kind = file_entry_kind(&meta, &head_tree, path);
+                to_hash.push((path, kind));
+            } else {
+                return self.take(repo, git);
             }
         }
-        Ok(tree)
+
+        let mut hashed_oids: Vec<gix::ObjectId> = Vec::with_capacity(to_hash.len());
+        if !to_hash.is_empty() {
+            let mut stdin = String::new();
+            for (path, _) in &to_hash {
+                stdin.push_str(path);
+                stdin.push('\n');
+            }
+            let out = git.run(
+                repo.root(),
+                &["hash-object", "-w", "--stdin-paths"],
+                Some(stdin.as_bytes()),
+            )?;
+            for line in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                let oid = gix::ObjectId::from_hex(line.as_bytes()).map_err(read_err)?;
+                hashed_oids.push(oid);
+            }
+            if hashed_oids.len() != to_hash.len() {
+                return Err(Error::Read(format!(
+                    "git hash-object returned {} ids for {} paths",
+                    hashed_oids.len(),
+                    to_hash.len()
+                )));
+            }
+        }
+
+        let mut editor = gix_repo.edit_tree(head_tree_id).map_err(read_err)?;
+        for path in to_remove {
+            editor.remove(path).map_err(read_err)?;
+        }
+        for (path, bytes) in to_symlink {
+            let id = gix_repo.write_blob(bytes).map_err(read_err)?.detach();
+            editor.upsert(path, EntryKind::Link, id).map_err(read_err)?;
+        }
+        for ((path, kind), oid) in to_hash.into_iter().zip(hashed_oids) {
+            editor.upsert(path, kind, oid).map_err(read_err)?;
+        }
+        let tree_id = editor.write().map_err(read_err)?.detach();
+        pin_tree(repo, tree_id)
     }
 
     /// Rewrites [`SNAPSHOT_REF`] so only trees in `kept_trees` (across all worktrees)
@@ -176,6 +263,15 @@ impl Snapshots {
     }
 }
 
+fn is_safe_repo_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\\') || path.starts_with('/') {
+        return false;
+    }
+    std::path::Path::new(path)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 fn worktree_key(path: &std::path::Path) -> PathBuf {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     #[cfg(windows)]
@@ -188,4 +284,66 @@ fn worktree_key(path: &std::path::Path) -> PathBuf {
     {
         resolved
     }
+}
+
+fn file_entry_kind(meta: &std::fs::Metadata, head_tree: &gix::Tree<'_>, path: &str) -> EntryKind {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = head_tree;
+        let _ = path;
+        if meta.permissions().mode() & 0o111 != 0 {
+            EntryKind::BlobExecutable
+        } else {
+            EntryKind::Blob
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        let was_exec = head_tree
+            .lookup_entry_by_path(path)
+            .ok()
+            .flatten()
+            .is_some_and(|e| e.mode().kind() == EntryKind::BlobExecutable);
+        if was_exec {
+            EntryKind::BlobExecutable
+        } else {
+            EntryKind::Blob
+        }
+    }
+}
+
+fn pin_tree(repo: &Repo, tree: gix::ObjectId) -> Result<String, Error> {
+    let gix_repo = repo.gix();
+    let tree_hex = tree.to_string();
+    for attempt in 0..3 {
+        let previous = gix_repo
+            .try_find_reference(SNAPSHOT_REF)
+            .map_err(read_err)?
+            .and_then(|r| r.target().try_id().map(ToOwned::to_owned));
+        if let Some(prev_id) = previous
+            && let Ok(commit) = gix_repo.find_commit(prev_id)
+            && commit.tree_id().is_ok_and(|id| id.detach() == tree)
+        {
+            return Ok(tree_hex);
+        }
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let time = format!("{secs} +0000");
+        let sig = gix::actor::SignatureRef {
+            name: "gitgud".into(),
+            email: "snapshots@gitgud.invalid".into(),
+            time: &time,
+        };
+        match gix_repo.commit_as(sig, sig, SNAPSHOT_REF, "gitgud snapshot", tree, previous) {
+            Ok(_) => return Ok(tree_hex),
+            Err(_) if attempt < 2 => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => return Err(read_err(e)),
+        }
+    }
+    Ok(tree_hex)
 }

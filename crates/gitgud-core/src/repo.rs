@@ -308,11 +308,19 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when gix can't read HEAD, the index or the work tree.
     pub fn status(&self) -> Result<Status, Error> {
-        Ok(Status {
-            root: self.root().to_owned(),
-            head: self.head()?,
-            entries: self.entries()?,
-        })
+        Ok(self.status_with_stale_check()?.0)
+    }
+
+    pub(crate) fn status_with_stale_check(&self) -> Result<(Status, bool), Error> {
+        let (entries, has_stale_stats) = self.entries_in_checked(Vec::new())?;
+        Ok((
+            Status {
+                root: self.root().to_owned(),
+                head: self.head()?,
+                entries,
+            },
+            has_stale_stats,
+        ))
     }
 
     fn head(&self) -> Result<Head, Error> {
@@ -374,15 +382,18 @@ impl Repo {
             .map_err(read_err)
     }
 
-    fn entries(&self) -> Result<Vec<Entry>, Error> {
-        self.entries_in(Vec::new())
+    fn entries_in(&self, specs: Vec<gix::bstr::BString>) -> Result<Vec<Entry>, Error> {
+        Ok(self.entries_in_checked(specs)?.0)
     }
 
-    fn entries_in(&self, specs: Vec<gix::bstr::BString>) -> Result<Vec<Entry>, Error> {
-        let iter = self.status_items(specs)?;
+    fn entries_in_checked(
+        &self,
+        specs: Vec<gix::bstr::BString>,
+    ) -> Result<(Vec<Entry>, bool), Error> {
+        let mut iter = self.status_items(specs)?;
 
         let mut by_path: BTreeMap<String, Entry> = BTreeMap::new();
-        for item in iter {
+        for item in &mut iter {
             match item.map_err(read_err)? {
                 Item::TreeIndex(change) => {
                     let kind = match &change {
@@ -432,8 +443,9 @@ impl Repo {
                 }
             }
         }
+        let has_stale_stats = iter.into_outcome().is_some_and(|o| o.has_changes());
 
-        Ok(by_path
+        let entries = by_path
             .into_values()
             .map(|mut e| {
                 if e.kind == EntryKind::Conflicted {
@@ -442,7 +454,8 @@ impl Repo {
                 }
                 e
             })
-            .collect())
+            .collect();
+        Ok((entries, has_stale_stats))
     }
 }
 

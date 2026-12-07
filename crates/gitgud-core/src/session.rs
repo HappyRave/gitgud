@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -96,6 +96,8 @@ pub struct Session {
     commit_graph_writes: Arc<Mutex<HashMap<PathBuf, bool>>>,
     /// Last background `git maintenance run --auto` start per repo root.
     last_auto_maintain: Mutex<HashMap<PathBuf, Instant>>,
+    /// Repo roots with a background `git update-index -q --refresh` in flight.
+    index_stat_refreshes: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 /// A history plan's prediction and the size of its graph preview.
@@ -119,6 +121,16 @@ pub struct OpenRepo {
     root_key: PathBuf,
     live_repo: Arc<Mutex<Weak<Repo>>>,
     locks: RepoLocks,
+    status_cache: Arc<Mutex<Option<CachedStatus>>>,
+}
+
+#[derive(Clone)]
+struct CachedStatus {
+    epoch: u64,
+    head: Option<gix::ObjectId>,
+    head_name: Option<String>,
+    index_stamp: Option<(std::time::SystemTime, u64)>,
+    status: crate::repo::Status,
 }
 
 /// Locks for one repository on disk, shared by every id it is open under (a
@@ -197,6 +209,67 @@ fn config_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
+fn index_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
+    let meta = std::fs::metadata(repo.gix().index_path()).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+struct StatusKey {
+    head: Option<gix::ObjectId>,
+    head_name: Option<String>,
+    index_stamp: Option<(std::time::SystemTime, u64)>,
+}
+
+fn status_key(repo: &Repo) -> StatusKey {
+    let gix_repo = repo.gix();
+    let head = gix_repo.head_id().ok().map(gix::Id::detach);
+    let head_name = gix_repo
+        .head_name()
+        .ok()
+        .flatten()
+        .map(|n| n.as_bstr().to_string());
+    StatusKey {
+        head,
+        head_name,
+        index_stamp: index_stamp(repo),
+    }
+}
+
+struct InvalidateOnDrop<'a> {
+    cache: &'a Mutex<Option<CachedStatus>>,
+    epoch: Option<Arc<AtomicU64>>,
+}
+
+impl<'a> InvalidateOnDrop<'a> {
+    fn new(cache: &'a Mutex<Option<CachedStatus>>, epoch: Option<Arc<AtomicU64>>) -> Self {
+        if let Some(counter) = &epoch {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+        *lock(cache) = None;
+        Self { cache, epoch }
+    }
+}
+
+impl Drop for InvalidateOnDrop<'_> {
+    fn drop(&mut self) {
+        if let Some(counter) = &self.epoch {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+        *lock(self.cache) = None;
+    }
+}
+
+struct StatRefreshSlotGuard {
+    active: Arc<Mutex<HashSet<PathBuf>>>,
+    key: PathBuf,
+}
+
+impl Drop for StatRefreshSlotGuard {
+    fn drop(&mut self) {
+        lock(&self.active).remove(&self.key);
+    }
+}
+
 /// The outcome of an undo or redo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -263,6 +336,7 @@ impl Session {
             root_key,
             live_repo,
             locks,
+            status_cache: Arc::new(Mutex::new(None)),
         };
         let opened = opened(id, &open);
         warm_guid_index(&open.repo);
@@ -308,9 +382,114 @@ impl Session {
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn repo_status(&self, id: u32) -> Result<crate::repo::Status, Error> {
         let started = Instant::now();
-        let status = self.get(id)?.repo.status()?;
+        let open = self.get(id)?;
+        let status = self.read_status_cached(id, &open, &open.repo, false)?;
         self.record_timing("status", started);
         Ok(status)
+    }
+
+    fn read_status_cached(
+        &self,
+        id: u32,
+        open: &OpenRepo,
+        repo: &Repo,
+        force_fresh: bool,
+    ) -> Result<crate::repo::Status, Error> {
+        let Some(epoch_counter) = self.watchers().get(&id).map(RepoWatcher::worktree_epoch) else {
+            // Standalone / unwatched repos never serve cached status so direct disk edits in tests stay visible.
+            return repo.status();
+        };
+        let epoch = epoch_counter.load(Ordering::SeqCst);
+        let key = status_key(repo);
+        if !force_fresh {
+            let guard = lock(&open.status_cache);
+            if let Some(cached) = guard.as_ref()
+                && cached.epoch == epoch
+                && cached.head == key.head
+                && cached.head_name == key.head_name
+                && cached.index_stamp == key.index_stamp
+            {
+                return Ok(cached.status.clone());
+            }
+        }
+        let (status, has_stale_stats) = repo.status_with_stale_check()?;
+        let epoch_after = epoch_counter.load(Ordering::SeqCst);
+        if epoch_after == epoch {
+            let key_after = status_key(repo);
+            if key_after.head == key.head && key_after.head_name == key.head_name {
+                *lock(&open.status_cache) = Some(CachedStatus {
+                    epoch,
+                    head: key.head,
+                    head_name: key.head_name.clone(),
+                    index_stamp: key_after.index_stamp,
+                    status: status.clone(),
+                });
+                if has_stale_stats {
+                    self.maybe_refresh_index_stats(
+                        id,
+                        open,
+                        epoch_counter,
+                        epoch,
+                        key.head,
+                        key.head_name,
+                    );
+                }
+            }
+        }
+        Ok(status)
+    }
+
+    fn maybe_refresh_index_stats(
+        &self,
+        id: u32,
+        open: &OpenRepo,
+        epoch_counter: Arc<AtomicU64>,
+        expected_epoch: u64,
+        expected_head: Option<gix::ObjectId>,
+        expected_head_name: Option<String>,
+    ) {
+        let Ok(git) = self.git() else {
+            return;
+        };
+        {
+            let mut active = lock(&self.index_stat_refreshes);
+            if !active.insert(open.root_key.clone()) {
+                return;
+            }
+        }
+        let guard = StatRefreshSlotGuard {
+            active: self.index_stat_refreshes.clone(),
+            key: open.root_key.clone(),
+        };
+        let refs_paused = self.pause_refs(id);
+        let locks = open.locks.clone();
+        let repo = open.repo.clone();
+        let status_cache = open.status_cache.clone();
+        std::thread::spawn(move || {
+            let _slot = guard;
+            let _refs_paused = refs_paused;
+            let Ok(_one_writer) = locks.writing.try_lock() else {
+                return;
+            };
+            if epoch_counter.load(Ordering::SeqCst) != expected_epoch {
+                return;
+            }
+            let key_now = status_key(&repo);
+            if key_now.head != expected_head || key_now.head_name != expected_head_name {
+                return;
+            }
+            let _ = git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None);
+            if epoch_counter.load(Ordering::SeqCst) == expected_epoch {
+                let mut cache = lock(&status_cache);
+                if let Some(cached) = cache.as_mut()
+                    && cached.epoch == expected_epoch
+                    && cached.head == expected_head
+                    && cached.head_name == expected_head_name
+                {
+                    cached.index_stamp = index_stamp(&repo);
+                }
+            }
+        });
     }
 
     /// Status, any stopped merge / rebase / cherry-pick, and the Undo / Redo labels of repo
@@ -430,7 +609,16 @@ impl Session {
             open.repo.clone()
         };
         let dirty = match kind {
-            RefreshKind::Full => repo.is_dirty()?,
+            RefreshKind::Full => {
+                if self.watchers().contains_key(&id) {
+                    !self
+                        .read_status_cached(id, &open, &repo, true)?
+                        .entries
+                        .is_empty()
+                } else {
+                    repo.is_dirty()?
+                }
+            }
             RefreshKind::RefsOnly => open.graph.asked_wip(),
         };
         let order = self.graph_order();
@@ -445,6 +633,7 @@ impl Session {
                     root_key: open.root_key.clone(),
                     live_repo: open.live_repo.clone(),
                     locks: open.locks.clone(),
+                    status_cache: open.status_cache.clone(),
                 };
                 return self.replace(id, updated);
             }
@@ -459,6 +648,7 @@ impl Session {
             root_key: open.root_key.clone(),
             live_repo: open.live_repo.clone(),
             locks: open.locks.clone(),
+            status_cache: open.status_cache.clone(),
         };
         if !open.graph.same_refs(&fresh.graph) {
             self.keep_commit_graph(&fresh);
@@ -2038,6 +2228,24 @@ impl Session {
         Ok(health)
     }
 
+    /// Applies or clears local large-repository git optimizations (`feature.manyFiles`
+    /// and `core.fsmonitor`) for repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Command`], or [`Error::Read`].
+    pub fn optimize_repo_git_config(
+        &self,
+        id: u32,
+        many_files: Option<bool>,
+        fsmonitor: Option<bool>,
+    ) -> Result<config::RepoConfigHealth, Error> {
+        let health = self.exclusive(id, |open, git| {
+            config::optimize_repo_git_config(&open.repo, git, many_files, fsmonitor)
+        })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
+        Ok(health)
+    }
+
     /// Stages `paths`, auto-pairing matching `.meta` <-> asset changes present in status.
     ///
     /// # Errors
@@ -2156,7 +2364,7 @@ impl Session {
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn unity_meta_issues(&self, id: u32) -> Result<Vec<MetaIssue>, Error> {
         let open = self.get(id)?;
-        let status = open.repo.status()?;
+        let status = self.read_status_cached(id, &open, &open.repo, false)?;
         Ok(unity::check_meta_issues(&open.repo, &status))
     }
 
@@ -2417,7 +2625,9 @@ impl Session {
     /// [`Error::UnknownRepo`], or git / read failures.
     pub fn overlap(&self, id: u32) -> Result<Option<Overlap>, Error> {
         let open = self.get(id)?;
-        overlap::overlap(&*self.git()?, &open.repo)
+        overlap::overlap_with(&*self.git()?, &open.repo, || {
+            self.read_status_cached(id, &open, &open.repo, false)
+        })
     }
 
     /// Whether the overlap radar also checks the main branch in repo `id` (default on).
@@ -3819,7 +4029,15 @@ impl Session {
         let git = self.git()?;
         let _one_writer = lock(&locks.writing);
         let open = self.get(id)?;
-        let _paused = self.watchers().get(&id).map(RepoWatcher::pause);
+        let (epoch, _paused) = {
+            let watchers = self.watchers();
+            let watcher = watchers.get(&id);
+            (
+                watcher.map(RepoWatcher::worktree_epoch),
+                watcher.map(RepoWatcher::pause),
+            )
+        };
+        let _invalidate = InvalidateOnDrop::new(&open.status_cache, epoch);
         f(&open, &git)
     }
 

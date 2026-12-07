@@ -240,6 +240,16 @@ function app(extra: Handlers & StateParts = {}) {
       untrackedCacheEnabled: false,
       indexVersion: 2,
     }),
+    optimize_repo_git_config: ({ manyFiles, fsmonitor }) => ({
+      configBytes: 1024,
+      staleLfsVerifyEntries: 0,
+      bitbucketLfsHost: null,
+      bitbucketAccessConfigured: false,
+      manyFilesEnabled: manyFiles ?? false,
+      fsmonitorEnabled: fsmonitor ?? false,
+      untrackedCacheEnabled: manyFiles ?? false,
+      indexVersion: manyFiles ? 4 : 2,
+    }),
     recent_timings: () => [],
     worktrees_list: () => [],
     propose_from_worktree: ({ worktreePath, message, why, agent }) => ({

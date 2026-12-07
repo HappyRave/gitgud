@@ -242,6 +242,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::tools::clear_repo_caches,
             commands::tools::repo_config_health,
             commands::tools::clean_repo_config,
+            commands::tools::optimize_repo_git_config,
             commands::media::warm_textures,
             commands::unity::worktree_unity_diff,
             commands::unity::commit_unity_diff,

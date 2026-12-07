@@ -66,11 +66,19 @@ struct Theirs {
 /// # Errors
 /// Git or read failures.
 pub fn overlap(git: &GitCli, repo: &Repo) -> Result<Option<Overlap>, Error> {
+    overlap_with(git, repo, || repo.status())
+}
+
+pub(crate) fn overlap_with(
+    git: &GitCli,
+    repo: &Repo,
+    read_status: impl FnOnce() -> Result<crate::repo::Status, Error>,
+) -> Result<Option<Overlap>, Error> {
     let targets = targets(git, repo)?;
     if targets.is_empty() {
         return Ok(None);
     }
-    let status = repo.status()?;
+    let status = read_status()?;
     let dirty: BTreeSet<String> = status.entries.into_iter().map(|e| e.path).collect();
     let mut seen = BTreeSet::new();
     let mut files = Vec::new();

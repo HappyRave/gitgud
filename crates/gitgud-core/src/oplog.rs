@@ -277,7 +277,7 @@ impl OpLog {
             .map(|e| e.id)
             .max()
             .map_or(1, |n| n + 1);
-        let snapshot = destructive.map(|_| git);
+        let snapshot = destructive.map(|paths| (git, paths));
         let before = self.capture(repo, snapshot, id, "before")?;
         let (value, label) = match op() {
             Ok(v) => (Ok(v), action.to_owned()),
@@ -286,7 +286,8 @@ impl OpLog {
         let after = match self.capture(repo, snapshot, id, "after") {
             Ok(after) => after,
             Err(capture) => {
-                self.remove_files(&before);
+                let kept = referenced_index_files(entries.iter().chain(&undone));
+                self.remove_files_unreferenced(&before, &kept);
                 return value.and(Err(capture));
             }
         };
@@ -294,8 +295,9 @@ impl OpLog {
         // A failed action that changed nothing isn't worth an entry; one that
         // stopped halfway is, so Ctrl+Z can take back what it did.
         if value.is_err() && self.same_state(&before, &after, hash_kind)? {
-            self.remove_files(&before);
-            self.remove_files(&after);
+            let kept = referenced_index_files(entries.iter().chain(&undone));
+            self.remove_files_unreferenced(&before, &kept);
+            self.remove_files_unreferenced(&after, &kept);
             return value;
         }
         let mut before = before;
@@ -312,16 +314,18 @@ impl OpLog {
         });
         let (pruned, pruned_snapshot) = self.prune_collect(&mut entries);
         if let Err(err) = self.save(&entries) {
-            if let Some(last) = entries.last() {
-                self.remove_files(&last.before);
-                self.remove_files(&last.after);
+            if let Some(last) = entries.pop() {
+                let kept = referenced_index_files(entries.iter().chain(&undone));
+                self.remove_files_unreferenced(&last.before, &kept);
+                self.remove_files_unreferenced(&last.after, &kept);
             }
             return Err(err);
         }
         let mut dropped_snapshot = false;
+        let kept = referenced_index_files(entries.iter());
         for e in pruned.iter().chain(&undone) {
-            self.remove_files(&e.before);
-            self.remove_files(&e.after);
+            self.remove_files_unreferenced(&e.before, &kept);
+            self.remove_files_unreferenced(&e.after, &kept);
             dropped_snapshot |= e.before.worktree.is_some() || e.after.worktree.is_some();
         }
         if dropped_snapshot || pruned_snapshot {
@@ -343,7 +347,7 @@ impl OpLog {
             && a.merge == b.merge
             && a.rebasing == b.rebasing
             && a.worktree == b.worktree
-            && index(a)? == index(b)?)
+            && (a.index == b.index || index(a)? == index(b)?))
     }
 
     /// Every entry, oldest first.
@@ -553,21 +557,19 @@ impl OpLog {
     fn capture(
         &self,
         repo: &Repo,
-        snapshot: Option<&GitCli>,
+        snapshot: Option<(&GitCli, &[String])>,
         id: u64,
         when: &str,
     ) -> Result<State, Error> {
         fs::create_dir_all(&self.dir).map_err(read_err)?;
         let index = self.git_dir.join("index");
         let copy = if index.exists() {
-            let name = format!("{id}-{when}.index");
-            fs::copy(&index, self.dir.join(&name)).map_err(read_err)?;
-            Some(name)
+            Some(self.store_index(&index, id, when)?)
         } else {
             None
         };
         let worktree = snapshot
-            .map(|git| Snapshots::for_repo(repo).take(repo, git))
+            .map(|(git, paths)| Snapshots::for_repo(repo).take_scoped(repo, git, paths))
             .transpose()?;
         let merge = self.merge_files()?;
         let rebase_head = merge
@@ -808,9 +810,10 @@ impl OpLog {
         if changed {
             fs::create_dir_all(&self.dir).map_err(read_err)?;
             self.save(&entries)?;
+            let kept = referenced_index_files(entries.iter());
             for old in &pruned {
-                self.remove_files(&old.before);
-                self.remove_files(&old.after);
+                self.remove_files_unreferenced(&old.before, &kept);
+                self.remove_files_unreferenced(&old.after, &kept);
             }
         }
         let synced = Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
@@ -839,14 +842,22 @@ impl OpLog {
         }
         let cutoff = now() - max_age_secs;
         let mut prune_end = 0usize;
-        let mut reclaimable_bytes = 0u64;
         for (idx, e) in entries.iter().enumerate() {
             if entries.len() - idx > keep_min && e.time < cutoff {
                 prune_end = idx + 1;
-                reclaimable_bytes +=
-                    self.state_file_size(&e.before) + self.state_file_size(&e.after);
             } else {
                 break;
+            }
+        }
+        let kept = referenced_index_files(entries[prune_end..].iter());
+        let mut counted_reclaim = HashSet::new();
+        let mut reclaimable_bytes = 0u64;
+        for e in &entries[..prune_end] {
+            for name in e.before.index.iter().chain(&e.after.index) {
+                let key = name.as_str();
+                if !kept.contains(key) && counted_reclaim.insert(key) {
+                    reclaimable_bytes += fs::metadata(self.dir.join(name)).map_or(0, |m| m.len());
+                }
             }
         }
         let (lfs_total, lfs_reclaimable) = oplog_only_lfs_bytes(repo, entries, prune_end);
@@ -856,14 +867,6 @@ impl OpLog {
             prunable_count: prune_end,
             reclaimable_bytes: reclaimable_bytes + lfs_reclaimable,
         }
-    }
-
-    fn state_file_size(&self, state: &State) -> u64 {
-        state
-            .index
-            .as_ref()
-            .and_then(|name| fs::metadata(self.dir.join(name)).ok())
-            .map_or(0, |m| m.len())
     }
 
     fn prune_collect(&self, entries: &mut Vec<Entry>) -> (Vec<Entry>, bool) {
@@ -881,17 +884,38 @@ impl OpLog {
     #[cfg(test)]
     fn prune(&self, entries: &mut Vec<Entry>) -> bool {
         let (pruned, dropped_snapshot) = self.prune_collect(entries);
+        let kept = referenced_index_files(entries.iter());
         for old in &pruned {
-            self.remove_files(&old.before);
-            self.remove_files(&old.after);
+            self.remove_files_unreferenced(&old.before, &kept);
+            self.remove_files_unreferenced(&old.after, &kept);
         }
         dropped_snapshot
     }
 
-    fn remove_files(&self, state: &State) {
-        if let Some(name) = &state.index {
+    fn remove_files_unreferenced(&self, state: &State, kept: &HashSet<&str>) {
+        if let Some(name) = &state.index
+            && !kept.contains(name.as_str())
+        {
             let _ = fs::remove_file(self.dir.join(name));
         }
+    }
+
+    fn store_index(&self, index_path: &Path, id: u64, when: &str) -> Result<String, Error> {
+        let bytes = fs::read(index_path).map_err(read_err)?;
+        let hash = xxhash_rust::xxh64::xxh64(&bytes, 0);
+        let dedup_name = format!("idx-{hash:016x}-{}.index", bytes.len());
+        let dedup_path = self.dir.join(&dedup_name);
+        if let Ok(existing) = fs::read(&dedup_path) {
+            if existing == bytes {
+                return Ok(dedup_name);
+            }
+            let fallback = format!("{id}-{when}.index");
+            crate::atomic_file::write_atomic(&self.dir.join(&fallback), &bytes, false)
+                .map_err(read_err)?;
+            return Ok(fallback);
+        }
+        crate::atomic_file::write_atomic(&dedup_path, &bytes, false).map_err(read_err)?;
+        Ok(dedup_name)
     }
 
     fn load(&self) -> Result<Vec<Entry>, Error> {
@@ -1846,6 +1870,13 @@ fn blob_lfs_oid(
     };
     blob_cache.insert(id, parsed.clone());
     parsed
+}
+
+fn referenced_index_files<'a>(entries: impl Iterator<Item = &'a Entry>) -> HashSet<&'a str> {
+    entries
+        .flat_map(|e| e.before.index.iter().chain(&e.after.index))
+        .map(String::as_str)
+        .collect()
 }
 
 fn stash_changed(entry: &Entry) -> bool {

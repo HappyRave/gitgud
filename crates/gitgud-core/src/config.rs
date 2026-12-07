@@ -408,6 +408,66 @@ fn write_config_key(
     }
 }
 
+/// Applies or clears local large-repository git optimizations (`feature.manyFiles`
+/// + `core.untrackedCache` + index v4, and `core.fsmonitor`).
+///
+/// # Errors
+/// [`Error::Command`] or [`Error::Read`] when updating git config or the index fails.
+pub fn optimize_repo_git_config(
+    repo: &Repo,
+    git: &GitCli,
+    many_files: Option<bool>,
+    fsmonitor: Option<bool>,
+) -> Result<RepoConfigHealth, Error> {
+    let root = repo.root();
+    if let Some(enable) = many_files {
+        if enable {
+            git.run(
+                root,
+                &["config", "--local", "--", "feature.manyFiles", "true"],
+                None,
+            )?;
+            git.run(
+                root,
+                &["config", "--local", "--", "core.untrackedCache", "true"],
+                None,
+            )?;
+            git.run(
+                root,
+                &["config", "--local", "--", "index.version", "4"],
+                None,
+            )?;
+            if repo.gix().index_path().is_file() && read_index_version(repo) != 4 {
+                git.run(root, &["update-index", "--index-version", "4"], None)?;
+            }
+        } else {
+            unset_config_key(git, root, Some("--local"), "feature.manyFiles")?;
+            unset_config_key(git, root, Some("--local"), "core.untrackedCache")?;
+            unset_config_key(git, root, Some("--local"), "index.version")?;
+            if repo.gix().index_path().is_file() && read_index_version(repo) == 4 {
+                git.run(root, &["update-index", "--index-version", "2"], None)?;
+            }
+        }
+    }
+    if let Some(enable) = fsmonitor {
+        if enable {
+            git.run(
+                root,
+                &["config", "--local", "--", "core.fsmonitor", "true"],
+                None,
+            )?;
+        } else {
+            git.run(
+                root,
+                &["config", "--local", "--", "core.fsmonitor", "false"],
+                None,
+            )?;
+            let _ = git.run_status(root, &["fsmonitor--daemon", "stop"], None);
+        }
+    }
+    inspect_repo_config_health(repo)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,5 +582,27 @@ mod tests {
         let repo = crate::repo::open(test.path()).unwrap();
         let err = clean_stale_lfs_verify_config(&repo, &cli, false).unwrap_err();
         assert!(matches!(err, Error::Refused(_)), "{err:?}");
+    }
+
+    #[test]
+    fn optimize_repo_git_config_toggles_many_files_and_fsmonitor() {
+        let test = TestRepo::init();
+        test.write("a.txt", "1\n").commit_all("init");
+        let info = git::locate().unwrap();
+        let cli = GitCli::new(&info);
+        let repo = crate::repo::open(test.path()).unwrap();
+
+        let enabled = optimize_repo_git_config(&repo, &cli, Some(true), Some(true)).unwrap();
+        assert!(enabled.many_files_enabled);
+        assert!(enabled.untracked_cache_enabled);
+        assert!(enabled.fsmonitor_enabled);
+        assert_eq!(enabled.index_version, 4);
+
+        // Turn both back off so index downgrades to v2 and any fsmonitor daemon stops before TempDir drops.
+        let disabled = optimize_repo_git_config(&repo, &cli, Some(false), Some(false)).unwrap();
+        assert!(!disabled.many_files_enabled);
+        assert!(!disabled.untracked_cache_enabled);
+        assert!(!disabled.fsmonitor_enabled);
+        assert_eq!(disabled.index_version, 2);
     }
 }

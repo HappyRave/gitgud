@@ -147,3 +147,6 @@ session_cmd!(repo_config_health(id: u32) -> RepoConfigHealth => |s| s.repo_confi
 session_cmd!(clean_repo_config(id: u32, set_bitbucket_access: Option<bool>) -> RepoConfigHealth => |s| {
     s.clean_repo_config(id, set_bitbucket_access.unwrap_or(true))
 });
+session_cmd!(optimize_repo_git_config(id: u32, many_files: Option<bool>, fsmonitor: Option<bool>) -> RepoConfigHealth => |s| {
+    s.optimize_repo_git_config(id, many_files, fsmonitor)
+});

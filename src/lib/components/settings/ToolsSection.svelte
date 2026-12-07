@@ -4,6 +4,7 @@
   import {
     aiProviders,
     cleanRepoConfig,
+    optimizeRepoGitConfig,
     recentTimings,
     refreshIndex,
     repoConfigHealth,
@@ -39,9 +40,11 @@
   let timings = $state<TimingSample[]>([]);
   let configHealth = $state<RepoConfigHealth | null>(null);
   let configCleanedMsg = $state<string | null>(null);
+  let configOptimizedMsg = $state<string | null>(null);
   let indexRefreshedMsg = $state<string | null>(null);
   const indexRefresh = new Action((m) => onerror(m));
   const configClean = new Action((m) => onerror(m));
+  const configOptimize = new Action((m) => onerror(m));
 
   function runRefreshIndex() {
     const id = activeRepoId;
@@ -67,6 +70,18 @@
     configClean.run(async () => {
       configHealth = await cleanRepoConfig(id, setAccess);
       configCleanedMsg = setAccess ? "Cleaned · Bitbucket LFS access set" : "Cleaned";
+    });
+  }
+
+  function runOptimize(opts: { manyFiles?: boolean; fsmonitor?: boolean }) {
+    const id = activeRepoId;
+    if (id == null) {
+      return;
+    }
+    configOptimizedMsg = null;
+    configOptimize.run(async () => {
+      configHealth = await optimizeRepoGitConfig(id, opts);
+      configOptimizedMsg = "Saved";
     });
   }
 
@@ -155,16 +170,40 @@
           <span class="ok">{configCleanedMsg ?? "Clean"}</span>
         {/if}
       </dd>
+      <dt>Large repo</dt>
+      <dd class="gcache">
+        <label class="chk">
+          <input
+            type="checkbox"
+            checked={configHealth.manyFilesEnabled}
+            disabled={configOptimize.running}
+            onchange={(e) => runOptimize({ manyFiles: e.currentTarget.checked })}
+          />
+          <span>manyFiles (index v{configHealth.indexVersion})</span>
+        </label>
+        <label class="chk">
+          <input
+            type="checkbox"
+            checked={configHealth.fsmonitorEnabled}
+            disabled={configOptimize.running}
+            onchange={(e) => runOptimize({ fsmonitor: e.currentTarget.checked })}
+          />
+          <span>fsmonitor</span>
+        </label>
+        {#if configOptimizedMsg}<span class="ok">{configOptimizedMsg}</span>{/if}
+      </dd>
     {/if}
   {/if}
 </dl>
-{#if updates.checking || indexRefresh.running || configClean.running}
+{#if updates.checking || indexRefresh.running || configClean.running || configOptimize.running}
   <LoadingBar
     label={updates.checking
       ? "Checking for updates…"
       : configClean.running
         ? "Cleaning Git config…"
-        : "Refreshing Git index…"}
+        : configOptimize.running
+          ? "Updating repo Git settings…"
+          : "Refreshing Git index…"}
   />
 {/if}
 {#if timings.length > 0}

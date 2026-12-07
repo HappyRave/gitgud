@@ -282,6 +282,10 @@ export interface SettingsCommands {
   recent_timings: { args: Record<string, never>; result: TimingSample[] };
   repo_config_health: { args: { id: number }; result: RepoConfigHealth };
   clean_repo_config: { args: { id: number; setBitbucketAccess?: boolean }; result: RepoConfigHealth };
+  optimize_repo_git_config: {
+    args: { id: number; manyFiles?: boolean | null; fsmonitor?: boolean | null };
+    result: RepoConfigHealth;
+  };
   update_check: { args: { manual: boolean }; result: UpdateInfo | null };
   update_install: { args: Record<string, never>; result: null };
 }
@@ -338,6 +342,15 @@ export const recentTimings = () => call("recent_timings", {});
 export const repoConfigHealth = (id: number) => call("repo_config_health", { id });
 export const cleanRepoConfig = (id: number, setBitbucketAccess = true) =>
   call("clean_repo_config", { id, setBitbucketAccess });
+export const optimizeRepoGitConfig = (
+  id: number,
+  opts: { manyFiles?: boolean; fsmonitor?: boolean },
+) =>
+  call("optimize_repo_git_config", {
+    id,
+    manyFiles: opts.manyFiles ?? null,
+    fsmonitor: opts.fsmonitor ?? null,
+  });
 export const updateCheck = (manual: boolean) => call("update_check", { manual });
 export const updateInstall = () => call("update_install", {});
 export const onUpdateProgress = (handler: (p: UpdateProgress) => void) =>

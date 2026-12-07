@@ -376,6 +376,16 @@ describe("SettingsModal", () => {
         untrackedCacheEnabled: false,
         indexVersion: 2,
       }),
+      optimize_repo_git_config: ({ manyFiles, fsmonitor }) => ({
+        configBytes: 1200,
+        staleLfsVerifyEntries: 0,
+        bitbucketLfsHost: null,
+        bitbucketAccessConfigured: false,
+        manyFilesEnabled: manyFiles ?? false,
+        fsmonitorEnabled: fsmonitor ?? false,
+        untrackedCacheEnabled: manyFiles ?? false,
+        indexVersion: manyFiles ? 4 : 2,
+      }),
       recent_timings: () => [{ op: "status", elapsedMs: 12, at: 1_700_000_000 }],
       cache_stats: () => stats(),
     });
@@ -468,5 +478,80 @@ describe("SettingsModal", () => {
       id: 7,
       setBitbucketAccess: true,
     });
+  });
+
+  it("toggles manyFiles and fsmonitor repo optimizations from ToolsSection", async () => {
+    let manyFiles = false;
+    let fsmonitor = false;
+    const calls = mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      git_inventory: () => ({
+        choice: { mode: "auto" },
+        active: { path: "C:/Git/cmd/git.exe", version: "2.48.1", source: "system" },
+        activeError: null,
+        system: null,
+        embedded: null,
+        custom: null,
+        minGit: "2.45.2",
+        settingsPath: null,
+      }),
+      unity_repo_setup_status: () => ({
+        isUnity: false,
+        hasGitignore: false,
+        gitignoreMissing: [],
+        hasGitattributes: false,
+        gitattributesMissing: [],
+        forceTextOk: false,
+        serializationMode: null,
+      }),
+      ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
+      recent_timings: () => [],
+      repo_config_health: () => ({
+        configBytes: 1200,
+        staleLfsVerifyEntries: 0,
+        bitbucketLfsHost: null,
+        bitbucketAccessConfigured: false,
+        manyFilesEnabled: manyFiles,
+        fsmonitorEnabled: fsmonitor,
+        untrackedCacheEnabled: manyFiles,
+        indexVersion: manyFiles ? 4 : 2,
+      }),
+      optimize_repo_git_config: ({ manyFiles: mf, fsmonitor: fm }) => {
+        if (mf !== null && mf !== undefined) {
+          manyFiles = mf;
+        }
+        if (fm !== null && fm !== undefined) {
+          fsmonitor = fm;
+        }
+        return {
+          configBytes: 1200,
+          staleLfsVerifyEntries: 0,
+          bitbucketLfsHost: null,
+          bitbucketAccessConfigured: false,
+          manyFilesEnabled: manyFiles,
+          fsmonitorEnabled: fsmonitor,
+          untrackedCacheEnabled: manyFiles,
+          indexVersion: manyFiles ? 4 : 2,
+        };
+      },
+    });
+
+    render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
+
+    const manyFilesBox = await screen.findByRole("checkbox", { name: /manyFiles \(index v2\)/ });
+    await fireEvent.click(manyFilesBox);
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByRole("checkbox", { name: /manyFiles \(index v4\)/ })).toBeChecked();
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: "fsmonitor" }));
+    expect(screen.getByRole("checkbox", { name: "fsmonitor" })).toBeChecked();
+    expect(
+      calls
+        .filter((c) => c.cmd === "optimize_repo_git_config")
+        .map((c) => c.args),
+    ).toEqual([
+      { id: 7, manyFiles: true, fsmonitor: null },
+      { id: 7, manyFiles: null, fsmonitor: true },
+    ]);
   });
 });

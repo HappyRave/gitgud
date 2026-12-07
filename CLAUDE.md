@@ -99,7 +99,8 @@ replaying at most 255 rows (spike 4.3).
   moves every ref in one `update-ref --stdin` transaction, so a refusal moves nothing. A write that
   fails after changing something is recorded as "<action> (failed)", so Ctrl+Z takes it back; one
   that changed nothing isn't, and leaves redo as it was. The spec says "under a private ref"; entries are
-  files instead so recording stays ≤ 10 ms on big indexes (open for Max). Entries also keep git's
+  files instead so recording stays ≤ 10 ms on big indexes (`store_index` deduplicates identical index
+  files as `idx-<hash>-<len>.index` with reference-counted cleanup on prune). Entries also keep git's
   merge files (`MERGE_HEAD`, `MERGE_MSG`, `MERGE_MODE`, `gitgud/merge.json`), so undo moves a
   merge into or out of progress exactly.
 - **Merge** (`merge.rs`): `git merge --no-edit` (a clean merge commits at once, hooks run);
@@ -127,10 +128,11 @@ replaying at most 255 rows (spike 4.3).
   hooks still run. The preview is `Graph::preview`: ghost rows spliced into the topology, edge
   strokes (`Stroke::Dashed` / `Faded`) carried down the layout's lanes; `preview_rows` serves it.
   The op log records every local branch tip, so undo also moves branches `--update-refs` moved.
-- **Destructive actions** (discard) go through `Session::write_destructive(id, action, paths, op)`:
-  `snapshot::Snapshots` records the whole work tree (tracked + untracked, not ignored) before and
-  after, via a persistent snapshot index and `add -A` / `write-tree`, chained under the private ref
-  `refs/gitgud/snapshots` so `git gc` keeps them. Undo restores only the action's `paths`, and
+- **Destructive actions** (discard, pull, checkout) go through `Session::write_destructive(id, action, paths, op)`:
+  `snapshot::Snapshots::take_scoped` reuses `HEAD^{tree}` directly when none of `paths` differ
+  from HEAD or patches only the dirty paths via `hash-object --stdin-paths` + `gix::Repository::edit_tree`,
+  falling back to `Snapshots::take` (`add -A` / `write-tree`) for unborn HEAD or large dirty sets,
+  pinned in-process under `refs/gitgud/snapshots` so `git gc` keeps them. Undo restores only the action's `paths`, and
   refuses if those files changed since (checked with `hash-object` on just those paths, no new
   snapshot). Pruned entries' snapshots are unlinked by `Snapshots::sync_kept` (`OpLog::prune_now`).
 - **Working copy** (`worktree.rs`): diffs per side (staged: HEAD → index; unstaged: index → work
@@ -147,8 +149,9 @@ replaying at most 255 rows (spike 4.3).
 - **Config & diagnostics** (`config.rs`): reads/writes `user.name` and `user.email` at global or
   repo-local scope (`Session::set_repo_identity` triggers config reload), caches `git lfs version`
   on `GitCli`, inspects/cleans bloated Bitbucket `[lfs ".../info/lfs/object/verify?upload_id=..."]`
-  sections (`repo_config_health`, `clean_repo_config`, `ToolsSection.svelte`), hashes `.git/config`
-  without ephemeral verify entries (`config_meaningful_hash`), and reports installed git and git-lfs paths/versions.
+  sections (`repo_config_health`, `clean_repo_config`, `ToolsSection.svelte`), toggles large-repo settings
+  (`optimize_repo_git_config`: `feature.manyFiles` / `core.untrackedCache` / index v4 / `core.fsmonitor`),
+  hashes `.git/config` without ephemeral verify entries (`config_meaningful_hash`), and reports installed git and git-lfs paths/versions.
 - **Git management** (`git_tools.rs`, `GitSettings.svelte`): `inventory` probes the system and
   embedded gits side by side (version, LFS, credential helper / GCM); `Session::set_git_choice`
   validates, saves and swaps the session's `Arc<GitCli>` at once; `latest_git` lists Git for
@@ -230,8 +233,11 @@ replaying at most 255 rows (spike 4.3).
   once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs (`pause_refs` suppresses `.git` ref/config events during
-  network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), and the app emits
-  `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`). `scene_watch::UnityScenesWatcher` watches a Unity
+  network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), bumps
+  `worktree_epoch()` immediately on worktree/unpaused-ref events so watched `Session` status reads
+  share one cached `Status` across `refresh`, `repo_state`, `unity_meta_issues`, and `overlap`
+  (triggering background `git update-index -q --refresh` when `gix` reports stale stats) and unwatched
+  sessions always read live from disk, and the app emits `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`). `scene_watch::UnityScenesWatcher` watches a Unity
   project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
   emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.
 - **Images** (`image.rs`, `src-tauri/src/images.rs`): the webview loads image versions from the

@@ -981,6 +981,16 @@ export function installMock(scenario: string) {
       untrackedCacheEnabled: false,
       indexVersion: 2,
     }),
+    optimize_repo_git_config: ({ manyFiles, fsmonitor }) => ({
+      configBytes: 1200,
+      staleLfsVerifyEntries: 0,
+      bitbucketLfsHost: null,
+      bitbucketAccessConfigured: false,
+      manyFilesEnabled: manyFiles ?? false,
+      fsmonitorEnabled: fsmonitor ?? false,
+      untrackedCacheEnabled: manyFiles ?? false,
+      indexVersion: manyFiles ? 4 : 2,
+    }),
     recent_timings: () => [
       { op: "status", elapsedMs: 14, at: now - 10 },
       { op: "graph_rows", elapsedMs: 6, at: now - 20 },

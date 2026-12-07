@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -23,6 +23,7 @@ pub struct RepoWatcher {
     _watcher: Arc<Mutex<RecommendedWatcher>>,
     paused: Arc<AtomicUsize>,
     refs_paused: Arc<AtomicUsize>,
+    worktree_epoch: Arc<AtomicU64>,
 }
 
 /// While alive, changes are not reported: gitgud's own git operations refresh by
@@ -66,6 +67,7 @@ impl RepoWatcher {
         let ignored = Arc::new(Mutex::new(ignored_set));
         let paused = Arc::new(AtomicUsize::new(0));
         let refs_paused = Arc::new(AtomicUsize::new(0));
+        let worktree_epoch = Arc::new(AtomicU64::new(0));
         let (tx, rx) = mpsc::channel();
 
         let filter = Filter {
@@ -73,6 +75,7 @@ impl RepoWatcher {
             git_dir: git_dir.clone(),
             common_dir: common_dir.clone(),
             ignored: ignored.clone(),
+            worktree_epoch: worktree_epoch.clone(),
         };
         let handler_paused = paused.clone();
         let handler_refs_paused = refs_paused.clone();
@@ -131,6 +134,7 @@ impl RepoWatcher {
             _watcher: watcher,
             paused,
             refs_paused,
+            worktree_epoch,
         })
     }
 
@@ -143,6 +147,11 @@ impl RepoWatcher {
         self.refs_paused.fetch_add(1, Ordering::SeqCst);
         PausedRefs(self.refs_paused.clone())
     }
+
+    #[must_use]
+    pub fn worktree_epoch(&self) -> Arc<AtomicU64> {
+        self.worktree_epoch.clone()
+    }
 }
 
 struct Filter {
@@ -150,6 +159,7 @@ struct Filter {
     git_dir: PathBuf,
     common_dir: Option<PathBuf>,
     ignored: Arc<Mutex<HashSet<OsString>>>,
+    worktree_epoch: Arc<AtomicU64>,
 }
 
 impl Filter {
@@ -165,6 +175,7 @@ impl Filter {
         for path in &event.paths {
             if let Ok(rel) = path.strip_prefix(&self.git_dir) {
                 if !paused && !refs_paused && is_ref_change(rel) {
+                    self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -173,6 +184,7 @@ impl Filter {
                 && let Ok(rel) = path.strip_prefix(common)
             {
                 if !paused && !refs_paused && is_ref_change(rel) {
+                    self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -189,6 +201,7 @@ impl Filter {
             }
             let top_level = parts.next().is_none();
             if top_level && top.as_os_str() == ".gitignore" {
+                self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
                 let _ = tx.send(Msg::GitignoreChanged);
             }
             if top_level
@@ -201,6 +214,7 @@ impl Filter {
                 let _ = tx.send(Msg::NewTopLevel(path.clone()));
             }
             if !paused && !ignored.contains(top.as_os_str()) {
+                self.worktree_epoch.fetch_add(1, Ordering::SeqCst);
                 let _ = tx.send(Msg::Changed);
             }
         }
@@ -480,11 +494,13 @@ mod tests {
     fn route_with_refs_paused_suppresses_git_ref_changes_but_routes_worktree_edits() {
         let root = PathBuf::from("repo");
         let git_dir = root.join(".git");
+        let epoch = Arc::new(AtomicU64::new(0));
         let filter = Filter {
             root: root.clone(),
             git_dir: git_dir.clone(),
             common_dir: None,
-            ignored: Arc::new(Mutex::new(HashSet::new())),
+            ignored: Arc::new(Mutex::new(HashSet::from([OsString::from("Library")]))),
+            worktree_epoch: epoch.clone(),
         };
         let (tx, rx) = mpsc::channel();
         let ref_event = |path: PathBuf| Event {
@@ -505,15 +521,29 @@ mod tests {
             rx.try_recv().is_err(),
             "refs_paused should drop .git events"
         );
+        assert_eq!(epoch.load(Ordering::SeqCst), 0);
+
+        filter.route(&ref_event(root.join("Library/cache.bin")), &tx, false, true);
+        assert!(rx.try_recv().is_err(), "ignored dir must not bump epoch");
+        assert_eq!(epoch.load(Ordering::SeqCst), 0);
+
+        filter.route(&ref_event(root.join("src/main.rs")), &tx, true, false);
+        assert_eq!(
+            epoch.load(Ordering::SeqCst),
+            0,
+            "paused must not bump epoch"
+        );
 
         filter.route(&ref_event(root.join("src/main.rs")), &tx, false, true);
         assert!(
             matches!(rx.try_recv(), Ok(Msg::Changed)),
             "refs_paused must still route worktree edits"
         );
+        assert_eq!(epoch.load(Ordering::SeqCst), 1);
         assert!(rx.try_recv().is_err());
 
         filter.route(&ref_event(git_dir.join("FETCH_HEAD")), &tx, false, false);
         assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
+        assert_eq!(epoch.load(Ordering::SeqCst), 2);
     }
 }

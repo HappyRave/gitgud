@@ -252,3 +252,54 @@ fn session_writes_do_not_echo_through_the_watcher() {
     repo.write("Assets/b.txt", "y");
     assert!(rx.recv_timeout(QUIET).is_err(), "closing stops the watch");
 }
+
+#[test]
+fn watched_session_caches_status_across_readers_until_disk_edit_or_write_and_unwatched_does_not() {
+    let repo = unity_like();
+    let session = Session::default();
+    let unwatched_id = session.open(repo.path()).unwrap().id;
+    assert!(
+        session
+            .repo_status(unwatched_id)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+
+    // Unwatched session must always see direct disk edits immediately.
+    repo.write("Assets/unwatched.txt", "direct\n");
+    let direct = session.repo_status(unwatched_id).unwrap();
+    assert_eq!(direct.entries.len(), 1);
+
+    let watched_id = session.open(repo.path()).unwrap().id;
+    let (tx, rx) = mpsc::channel();
+    session
+        .watch(watched_id, move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+
+    let s1 = session.repo_status(watched_id).unwrap();
+    let s2 = session.repo_status(watched_id).unwrap();
+    assert_eq!(s1, s2);
+    assert!(session.unity_meta_issues(watched_id).is_ok());
+
+    // Outside edit bumps worktree_epoch immediately before debounce finishes.
+    repo.write("Assets/edited.txt", "edited\n");
+    assert!(fires(&rx));
+    let s3 = session.repo_status(watched_id).unwrap();
+    assert_eq!(s3.entries.len(), 2);
+
+    // Session write invalidates cache and shows updated staged state.
+    session
+        .stage(watched_id, &["Assets/edited.txt".to_owned()])
+        .unwrap();
+    let s4 = session.repo_status(watched_id).unwrap();
+    let staged = s4
+        .entries
+        .iter()
+        .find(|e| e.path == "Assets/edited.txt")
+        .unwrap();
+    assert!(staged.index.is_some());
+}
