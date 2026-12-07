@@ -164,6 +164,7 @@
         opener={onMesh ? undefined : opener}
         variant="{shown}|{baseChoice}"
         chrome={shapes}
+        minHeight={0}
       />
     </div>
     <div class="table">
