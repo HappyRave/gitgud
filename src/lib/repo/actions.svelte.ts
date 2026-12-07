@@ -530,25 +530,39 @@ export class RepoActions {
   };
 
   startFetch = (prune = false) => {
-    const { session } = this.deps;
+    const { session, extras } = this.deps;
     return session.network("fetch", async (id) => {
       const next = await fetchRemotes(id, prune);
       if (!session.current(id)) {
         return null;
       }
-      await session.present(next);
+      await session.presentRefs(next);
+      extras.overlapBump++;
       return "Fetched";
     });
   };
 
   startPull = (strategy: PullStrategy, remember: boolean) => {
-    const { session, follow } = this.deps;
+    const { session, follow, extras } = this.deps;
     return session.network("pull", async (id) => {
       const { opened: next, outcome, lfs: followed } = await pull(id, strategy, remember);
       if (!session.current(id)) {
         return null;
       }
-      await session.present(next);
+      if (outcome.kind === "upToDate" || outcome.kind === "diverged") {
+        await session.presentRefs(next);
+        extras.overlapBump++;
+      } else {
+        session.progress(id, "pull", {
+          phase: "Refreshing working copy",
+          percent: 0,
+          done: 0,
+          total: 0,
+          bytes: null,
+          cancellable: false,
+        });
+        await session.present(next);
+      }
       if (outcome.kind === "diverged") {
         this.ask = { kind: "pull", ahead: outcome.ahead, behind: outcome.behind, upstream: outcome.upstream };
         return null;
@@ -570,16 +584,29 @@ export class RepoActions {
     return session.network("push", async (id) => {
       const next = await push(id, opts.remote, opts.branch, opts.remoteBranch, opts.setUpstream, opts.forceWithLease);
       const unlockFailed: string[] = [];
-      for (const path of opts.unlockPaths) {
-        await lfsUnlock(id, path, false).catch((err) => {
-          console.error(`unlock ${path} after push:`, err);
-          unlockFailed.push(path);
+      if (opts.unlockPaths.length > 0) {
+        session.progress(id, "push", {
+          phase: opts.unlockPaths.length === 1 ? "Unlocking LFS file" : `Unlocking ${opts.unlockPaths.length} LFS files`,
+          percent: 0,
+          done: 0,
+          total: 0,
+          bytes: null,
+          cancellable: false,
         });
+        await Promise.all(
+          opts.unlockPaths.map((path) =>
+            lfsUnlock(id, path, false).catch((err) => {
+              console.error(`unlock ${path} after push:`, err);
+              unlockFailed.push(path);
+            }),
+          ),
+        );
       }
       if (!session.current(id)) {
         return null;
       }
-      await session.present(next);
+      await session.presentRefs(next);
+      extras.overlapBump++;
       if (opts.unlockPaths.length > 0 && extras.locksSupported) {
         this.refreshLocks(id);
       }
@@ -973,7 +1000,16 @@ export class RepoActions {
   confirmDeleteBranch = (a: AskOf<"deleteBranch">) => {
     if (a.type === "remote" && a.remote) {
       const remote = a.remote;
-      void this.write((id) => deleteRemoteBranch(id, remote, a.branch), `Deleted ${remote}/${a.branch}`, `Deleting ${remote}/${a.branch}…`);
+      const { session, extras } = this.deps;
+      void session.task(`Deleting ${remote}/${a.branch}…`, async (id) => {
+        const next = await deleteRemoteBranch(id, remote, a.branch);
+        if (!session.current(id)) {
+          return null;
+        }
+        await session.presentRefs(next);
+        extras.overlapBump++;
+        return `Deleted ${remote}/${a.branch}`;
+      });
     } else {
       void this.write((id) => deleteBranch(id, a.branch, true), `Deleted ${a.branch} · Ctrl+Z undoes it`, `Deleting ${a.branch}…`);
     }

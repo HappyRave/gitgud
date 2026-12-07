@@ -113,8 +113,15 @@ impl Repo {
 
     /// Resolves git's configured `branch.<name>.rebase` / `pull.rebase` / `pull.ff` strategy,
     /// defaulting to [`PullStrategy::FfOnly`] when unconfigured (spec §3.2).
-    pub(crate) fn configured_pull_strategy(&self, _git: &GitCli) -> Result<PullStrategy, Error> {
-        let gix_repo = gix::open(self.root()).map_err(read_err)?;
+    pub(crate) fn configured_pull_strategy_with(
+        &self,
+        reload_config: bool,
+    ) -> Result<PullStrategy, Error> {
+        let gix_repo = if reload_config {
+            gix::open(self.root()).map_err(read_err)?
+        } else {
+            self.gix()
+        };
         let cfg = gix_repo.config_snapshot();
         let branch_rebase = match gix_repo.head_name().map_err(read_err)? {
             Some(head) => cfg
@@ -386,7 +393,7 @@ impl Repo {
         args.push("--end-of-options");
         args.push(remote);
         args.push(&refspec);
-        git.run_with_progress(self.root(), &args, on_progress, cancel)
+        git.run_push_with_progress(self.root(), &args, on_progress, cancel)
             .map(drop)
     }
 

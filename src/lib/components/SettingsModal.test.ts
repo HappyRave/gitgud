@@ -366,6 +366,16 @@ describe("SettingsModal", () => {
         return target === "claude" && withHooks ? `${base} + .claude/settings.local.json` : base;
       },
       refresh_index: () => ({ id: 7, root: "C:/work/boat", rows: 1, graphVersion: 0 }),
+      repo_config_health: () => ({
+        configBytes: 1200,
+        staleLfsVerifyEntries: 0,
+        bitbucketLfsHost: null,
+        bitbucketAccessConfigured: false,
+        manyFilesEnabled: false,
+        fsmonitorEnabled: false,
+        untrackedCacheEnabled: false,
+        indexVersion: 2,
+      }),
       recent_timings: () => [{ op: "status", elapsedMs: 12, at: 1_700_000_000 }],
       cache_stats: () => stats(),
     });
@@ -401,5 +411,62 @@ describe("SettingsModal", () => {
 
     expect(await screen.findByText(/Local latency \(1 recent ops\)/)).toBeInTheDocument();
     expect(screen.getByText("12 ms")).toBeInTheDocument();
+  });
+
+  it("surfaces stale Bitbucket LFS config entries and cleans them from ToolsSection", async () => {
+    const calls = mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      git_inventory: () => ({
+        choice: { mode: "auto" },
+        active: { path: "C:/Git/cmd/git.exe", version: "2.48.1", source: "system" },
+        activeError: null,
+        system: null,
+        embedded: null,
+        custom: null,
+        minGit: "2.45.2",
+        settingsPath: null,
+      }),
+      unity_repo_setup_status: () => ({
+        isUnity: false,
+        hasGitignore: false,
+        gitignoreMissing: [],
+        hasGitattributes: false,
+        gitattributesMissing: [],
+        forceTextOk: false,
+        serializationMode: null,
+      }),
+      ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
+      recent_timings: () => [],
+      repo_config_health: () => ({
+        configBytes: 1_118_208,
+        staleLfsVerifyEntries: 42,
+        bitbucketLfsHost: "https://bitbucket.org",
+        bitbucketAccessConfigured: false,
+        manyFilesEnabled: false,
+        fsmonitorEnabled: false,
+        untrackedCacheEnabled: false,
+        indexVersion: 2,
+      }),
+      clean_repo_config: () => ({
+        configBytes: 2048,
+        staleLfsVerifyEntries: 0,
+        bitbucketLfsHost: "https://bitbucket.org",
+        bitbucketAccessConfigured: true,
+        manyFilesEnabled: false,
+        fsmonitorEnabled: false,
+        untrackedCacheEnabled: false,
+        indexVersion: 2,
+      }),
+    });
+
+    render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
+
+    expect(await screen.findByText(/42 stale LFS entries/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Clean config" }));
+    expect(await screen.findByText("Cleaned · Bitbucket LFS access set")).toBeInTheDocument();
+    expect(calls.find((c) => c.cmd === "clean_repo_config")?.args).toEqual({
+      id: 7,
+      setBitbucketAccess: true,
+    });
   });
 });

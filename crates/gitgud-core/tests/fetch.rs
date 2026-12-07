@@ -321,3 +321,27 @@ fn session_refuses_a_second_fetch_while_one_runs() {
     });
     assert!(!session.cancel(id), "the task is gone once it ended");
 }
+
+#[test]
+fn fetch_keeps_repo_caches_when_bitbucket_verify_config_appended_and_reports_updating_view() {
+    let (local, _origin, other) = with_origin(2);
+    other.write("x.txt", "x\n").commit_all("remote work");
+    other.git(&["push", "-q", "origin", "main"]);
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    let before = session.get(id).unwrap().repo;
+
+    let cfg_path = local.path().join(".git/config");
+    let mut raw = std::fs::read_to_string(&cfg_path).unwrap();
+    raw.push_str(
+        "\n[lfs \"https://bitbucket.org/org/game.git/info/lfs/object/verify?upload_id=999\"]\n\taccess = basic\n",
+    );
+    std::fs::write(&cfg_path, raw).unwrap();
+
+    let mut phases = Vec::new();
+    session.fetch(id, false, |p| phases.push(p.phase)).unwrap();
+
+    let after = session.get(id).unwrap().repo;
+    assert!(std::sync::Arc::ptr_eq(&before, &after));
+    assert!(phases.iter().any(|p| p == "Updating view"), "{phases:?}");
+}

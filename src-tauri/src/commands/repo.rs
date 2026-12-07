@@ -91,6 +91,7 @@ pub async fn set_overlap_main_check<R: Runtime>(
 
 session_cmd!(repo_state(id: u32) -> RepoState => |s| s.repo_state(id));
 session_cmd!(refresh_repo(id: u32) -> Opened => |s| s.refresh(id));
+session_cmd!(refresh_refs(id: u32) -> Opened => |s| s.refresh_refs(id));
 session_cmd!(refresh_index(id: u32) -> Opened => |s| s.refresh_index(id));
 session_cmd!(graph_rows(id: u32, start: usize, count: usize) -> Vec<Row> => |s| s.graph_rows(id, start, count));
 session_cmd!(graph_find(id: u32, query: String) -> Vec<usize> => |s| {

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use gitgud_core::ai::AiProviderStatus;
 use gitgud_core::app_stats::{AppStats, ProcessMonitor};
 use gitgud_core::caches::{CacheStats, RepoCache};
+use gitgud_core::config::RepoConfigHealth;
 use gitgud_core::launch::{self, Editor, Finder, LaunchTools, Terminal};
 use gitgud_core::repo::Error;
 use gitgud_core::session::{Session, TimingSample};
@@ -141,4 +142,8 @@ session_cmd!(ai_draft_commit_message(id: u32, provider: Option<String>) -> Strin
 });
 session_cmd!(agent_setup(id: u32, target: String, with_hooks: Option<bool>) -> String => |s| {
     s.agent_setup(id, &target, with_hooks.unwrap_or(false))
+});
+session_cmd!(repo_config_health(id: u32) -> RepoConfigHealth => |s| s.repo_config_health(id));
+session_cmd!(clean_repo_config(id: u32, set_bitbucket_access: Option<bool>) -> RepoConfigHealth => |s| {
+    s.clean_repo_config(id, set_bitbucket_access.unwrap_or(true))
 });

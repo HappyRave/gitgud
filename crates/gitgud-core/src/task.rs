@@ -227,6 +227,61 @@ fn percent_of(done: u64, total: u64) -> u8 {
     u8::try_from((done.saturating_mul(100) / total).min(100)).unwrap_or(100)
 }
 
+/// State of a `git lfs pre-push` upload parsed from `GIT_LFS_PROGRESS` lines.
+#[derive(Debug, Default)]
+pub(crate) struct LfsUpload {
+    files_done: u64,
+    files_total: u64,
+    per_file: HashMap<String, (u64, u64)>,
+    rate: Rate,
+    last_report: Option<Instant>,
+}
+
+impl LfsUpload {
+    /// Records one `GIT_LFS_PROGRESS` line; returns `true` when it is an `"upload"` line.
+    pub(crate) fn file(&mut self, line: &crate::clone::LfsProgress) -> bool {
+        if line.state != "upload" {
+            return false;
+        }
+        self.files_done = self.files_done.max(line.files_done);
+        self.files_total = self.files_total.max(line.files_total);
+        let entry = self.per_file.entry(line.current_file.clone()).or_default();
+        entry.0 = entry.0.max(line.bytes_done);
+        entry.1 = entry.1.max(line.bytes_total);
+        true
+    }
+
+    pub(crate) fn due(&self, now: Instant) -> bool {
+        self.last_report
+            .is_none_or(|at| now.duration_since(at) >= BYTES_EVERY)
+    }
+
+    pub(crate) fn progress(&mut self, now: Instant) -> Progress {
+        self.last_report = Some(now);
+        let bytes_done: u64 = self.per_file.values().map(|(d, _)| *d).sum();
+        let bytes_total: u64 =
+            if self.files_total > 0 && self.per_file.len() as u64 >= self.files_total {
+                self.per_file.values().map(|(_, t)| *t).sum()
+            } else {
+                0
+            };
+        let bytes = self.rate.progress(now, bytes_done, bytes_total);
+        let percent = if bytes_total > 0 {
+            percent_of(bytes_done, bytes_total)
+        } else {
+            percent_of(self.files_done, self.files_total)
+        };
+        Progress {
+            phase: "Uploading LFS files".to_owned(),
+            percent,
+            done: self.files_done,
+            total: self.files_total,
+            bytes: Some(bytes),
+            cancellable: true,
+        }
+    }
+}
+
 /// Parses git's `--progress` lines, with or without the `remote: ` prefix.
 pub fn parse_progress(line: &str) -> Option<Progress> {
     let line = line.trim().strip_prefix("remote:").unwrap_or(line).trim();
@@ -247,6 +302,20 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
     })
 }
 
+/// Sweeping phase shown right after a `100%, done.` counter line when git still
+/// has synchronous post-counter work (remote hooks/unpack, ref updates, checkout hooks).
+pub(crate) fn tail_step_after(raw_line: &str, parsed: &Progress) -> Option<Progress> {
+    if parsed.percent != 100 || !raw_line.trim_end().ends_with("done.") {
+        return None;
+    }
+    match parsed.phase.as_str() {
+        "Writing objects" => Some(Progress::step("Waiting for remote")),
+        "Resolving deltas" => Some(Progress::step("Updating refs")),
+        "Updating files" => Some(Progress::uncancellable_step("Finishing checkout")),
+        _ => None,
+    }
+}
+
 impl GitCli {
     /// Runs `git <args>` with `--progress` output parsed into `on_progress`, and
     /// kills git and every process it started when `cancel` is set.
@@ -261,6 +330,43 @@ impl GitCli {
         cancel: &Cancel,
     ) -> Result<String, Error> {
         run_progress(self.command(cwd, args), args, on_progress, cancel)
+    }
+
+    /// Runs `git push <args>` with both git stderr `--progress` and `GIT_LFS_PROGRESS`
+    /// upload tracking during `pre-push`.
+    pub(crate) fn run_push_with_progress(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<String, Error> {
+        let file = crate::clone::TempProgressFile::create()?;
+        let mut cmd = self.command(cwd, args);
+        cmd.env("GIT_LFS_PROGRESS", &file.path);
+        let mut tail = crate::clone::LfsTail::open(&file.path);
+        let upload = RefCell::new(LfsUpload::default());
+        let report = RefCell::new(on_progress);
+        let mut on_meter = |p: Progress| {
+            (report.borrow_mut())(p);
+        };
+        let mut tick = || {
+            let lines = tail.poll_all();
+            if lines.is_empty() {
+                return;
+            }
+            let mut u = upload.borrow_mut();
+            let prev_done = u.files_done;
+            let mut saw_upload = false;
+            for line in &lines {
+                saw_upload |= u.file(line);
+            }
+            let now = Instant::now();
+            if saw_upload && (u.files_done > prev_done || u.due(now)) {
+                (report.borrow_mut())(u.progress(now));
+            }
+        };
+        run_meter(cmd, Meter::Stderr, args, &mut on_meter, &mut tick, cancel)
     }
 
     /// As [`GitCli::run_background`], killed with every process it started when
@@ -433,6 +539,19 @@ fn run_meter(
     });
 
     let mut messages = Vec::new();
+    let mut handle_line =
+        |line: String, on_progress: &mut dyn FnMut(Progress)| match parse_progress(&line) {
+            Some(p) => {
+                let tail = tail_step_after(&line, &p);
+                on_progress(p);
+                if let Some(step) = tail {
+                    on_progress(step);
+                }
+            }
+            None => messages.push(line),
+        };
+    let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
+    let mut disconnected = false;
     loop {
         if cancel.is_cancelled() {
             tree.kill();
@@ -440,21 +559,53 @@ fn run_meter(
             return Err(Error::Cancelled);
         }
         match rx.recv_timeout(POLL) {
-            Ok(line) => match parse_progress(&line) {
-                Some(p) => on_progress(p),
-                None => messages.push(line),
-            },
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+            Ok(line) => handle_line(line, on_progress),
+            Err(RecvTimeoutError::Timeout) => {
+                if exited.is_none()
+                    && let Some(status) = tree
+                        .child
+                        .try_wait()
+                        .map_err(|e| command_error(args, e.to_string()))?
+                {
+                    exited = Some((status, Instant::now()));
+                }
+                if exited
+                    .as_ref()
+                    .is_some_and(|(_, at)| at.elapsed() >= Duration::from_millis(200))
+                {
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                disconnected = true;
+                break;
+            }
         }
         tick();
     }
-    let status = tree
-        .child
-        .wait()
-        .map_err(|e| command_error(args, e.to_string()))?;
-    let _ = err_reader.join();
-    let rest = String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned();
+    let status = match exited {
+        Some((status, _)) => status,
+        None => tree
+            .child
+            .wait()
+            .map_err(|e| command_error(args, e.to_string()))?,
+    };
+    let rest = if disconnected {
+        let _ = err_reader.join();
+        String::from_utf8_lossy(&out_reader.join().unwrap_or_default()).into_owned()
+    } else {
+        while let Ok(line) = rx.try_recv() {
+            handle_line(line, on_progress);
+        }
+        tick();
+        let rest_bytes = if out_reader.is_finished() {
+            out_reader.join().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        // A detached grandchild may still hold the pipe handle: do not block on err_reader.
+        String::from_utf8_lossy(&rest_bytes).into_owned()
+    };
     let lines = messages.join("\n");
     let (stdout, stderr) = match meter {
         Meter::Stderr => (rest, lines),
@@ -499,7 +650,7 @@ impl Repo {
             .map(|r| crate::branches::reject_option_like(r, "remote"))
             .transpose()?;
         let started = SystemTime::now();
-        let mut args = vec!["fetch"];
+        let mut args = vec!["-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch"];
         if prune {
             args.push("--prune");
         }
@@ -549,6 +700,173 @@ impl Repo {
         if planned.is_some_and(|(files, _)| files == 0) {
             return Ok(());
         }
+        self.run_lfs_fetch(
+            git,
+            LfsFetchSpec {
+                remote,
+                rev,
+                quiet,
+                planned,
+            },
+            on_progress,
+            cancel,
+        )
+    }
+
+    /// Pull/prefetch variant of [`Repo::fetch_lfs`]: diffs `HEAD` against `rev` in-process
+    /// to skip spawning `git-lfs` when zero missing LFS pointers changed, and skips
+    /// `git lfs fetch --dry-run` unless `lfs.fetchinclude` or `lfs.fetchexclude` is set.
+    ///
+    /// # Errors
+    /// [`Error::Cancelled`], or [`Error::Command`] with git-lfs's message.
+    pub fn fetch_lfs_for_pull(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        rev: &str,
+        quiet: bool,
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<(), Error> {
+        let remote = crate::branches::reject_option_like(remote, "remote")?;
+        let rev = crate::branches::reject_option_like(rev, "revision")?;
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let (files, bytes) = self.missing_lfs_between(Some("HEAD"), rev)?;
+        if files == 0 {
+            return Ok(());
+        }
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if self.has_lfs_fetch_filters() {
+            on_progress(Progress::step("Checking LFS files"));
+            let planned = self.lfs_to_fetch(git, remote, rev, quiet, cancel)?;
+            if planned.is_some_and(|(f, _)| f == 0) {
+                return Ok(());
+            }
+            return self.run_lfs_fetch(
+                git,
+                LfsFetchSpec {
+                    remote,
+                    rev,
+                    quiet,
+                    planned,
+                },
+                on_progress,
+                cancel,
+            );
+        }
+        self.run_lfs_fetch(
+            git,
+            LfsFetchSpec {
+                remote,
+                rev,
+                quiet,
+                planned: Some((files, bytes)),
+            },
+            on_progress,
+            cancel,
+        )
+    }
+
+    fn has_lfs_fetch_filters(&self) -> bool {
+        let repo = self.gix();
+        let cfg = repo.config_snapshot();
+        let non_empty = |key: &str| {
+            cfg.string(key)
+                .is_some_and(|v| !v.to_string().trim().is_empty())
+        };
+        non_empty("lfs.fetchinclude") || non_empty("lfs.fetchexclude")
+    }
+
+    /// Counts distinct unhydrated LFS pointers added or modified between `from_rev`
+    /// (`None` or unborn HEAD = empty tree) and `to_rev`, returning `(files, bytes)`.
+    pub(crate) fn missing_lfs_between(
+        &self,
+        from_rev: Option<&str>,
+        to_rev: &str,
+    ) -> Result<(u64, u64), Error> {
+        use gix::object::tree::diff::ChangeDetached;
+
+        let repo = self.gix();
+        let new_tree = repo
+            .rev_parse_single(to_rev)
+            .map_err(read_err)?
+            .object()
+            .map_err(read_err)?
+            .peel_to_commit()
+            .map_err(read_err)?
+            .tree()
+            .map_err(read_err)?;
+        let old_tree = match from_rev {
+            None => repo.empty_tree(),
+            Some("HEAD") => match repo.head_tree() {
+                Ok(t) => t,
+                Err(_) if repo.head().map_err(read_err)?.is_unborn() => repo.empty_tree(),
+                Err(e) => return Err(read_err(e)),
+            },
+            Some(rev) => repo
+                .rev_parse_single(rev)
+                .map_err(read_err)?
+                .object()
+                .map_err(read_err)?
+                .peel_to_commit()
+                .map_err(read_err)?
+                .tree()
+                .map_err(read_err)?,
+        };
+        let changes = repo
+            .diff_tree_to_tree(
+                &old_tree,
+                &new_tree,
+                gix::diff::Options::default().with_rewrites(None),
+            )
+            .map_err(read_err)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut files = 0u64;
+        let mut bytes = 0u64;
+        for change in changes {
+            let (id, entry_mode) = match change {
+                ChangeDetached::Addition { id, entry_mode, .. }
+                | ChangeDetached::Modification { id, entry_mode, .. } => (id, entry_mode),
+                _ => continue,
+            };
+            if !entry_mode.is_blob() {
+                continue;
+            }
+            let Ok(header) = repo.find_header(id) else {
+                continue;
+            };
+            if header.size() > 512 {
+                continue;
+            }
+            let blob = repo.find_blob(id).map_err(read_err)?;
+            if let Some((oid, size)) = crate::lfs::parse_lfs_pointer(&blob.data)
+                && !crate::lfs::lfs_is_hydrated(self, &oid)
+                && seen.insert(oid)
+            {
+                files += 1;
+                bytes += size;
+            }
+        }
+        Ok((files, bytes))
+    }
+
+    fn run_lfs_fetch(
+        &self,
+        git: &GitCli,
+        spec: LfsFetchSpec<'_>,
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<(), Error> {
+        let LfsFetchSpec {
+            remote,
+            rev,
+            quiet,
+            planned,
+        } = spec;
         let (files, bytes) = planned.unwrap_or((0, 0));
         let download = RefCell::new(LfsDownload::new(files, bytes));
         on_progress(download.borrow_mut().progress(Instant::now()));
@@ -642,6 +960,14 @@ impl Repo {
             .peel_to_commit()
             .map_err(read_err)?;
         let root_tree = commit.tree().map_err(read_err)?;
+        if let Some(root_attrs) = root_tree.find_entry(".gitattributes")
+            && root_attrs.mode().is_blob()
+        {
+            let blob = repo.find_blob(root_attrs.object_id()).map_err(read_err)?;
+            if has_lfs_filter(&blob.data) {
+                return Ok(true);
+            }
+        }
         let mut stack = vec![root_tree.id];
         while let Some(tree_id) = stack.pop() {
             let tree = repo.find_tree(tree_id).map_err(read_err)?;
@@ -685,6 +1011,13 @@ fn has_lfs_filter(bytes: &[u8]) -> bool {
         let line = line.trim();
         !line.starts_with('#') && line.split_whitespace().skip(1).any(|t| t == "filter=lfs")
     })
+}
+
+struct LfsFetchSpec<'a> {
+    remote: &'a str,
+    rev: &'a str,
+    quiet: bool,
+    planned: Option<(u64, u64)>,
 }
 
 fn remove_partial_pack_file(path: &Path) {
@@ -837,5 +1170,136 @@ mod tests {
         ] {
             assert_eq!(parse_progress(line), None, "{line:?}");
         }
+    }
+
+    #[test]
+    fn tail_step_after_maps_done_counters_only() {
+        let writing = "Writing objects: 100% (12/12), 1.50 KiB | 1.50 MiB/s, done.";
+        assert_eq!(
+            tail_step_after(writing, &parse_progress(writing).unwrap()),
+            Some(Progress::step("Waiting for remote"))
+        );
+        let deltas = "remote: Resolving deltas: 100% (8/8), done.";
+        assert_eq!(
+            tail_step_after(deltas, &parse_progress(deltas).unwrap()),
+            Some(Progress::step("Updating refs"))
+        );
+        let updating = "Updating files: 100% (5/5), done.";
+        assert_eq!(
+            tail_step_after(updating, &parse_progress(updating).unwrap()),
+            Some(Progress::uncancellable_step("Finishing checkout"))
+        );
+        let in_progress = "Writing objects: 50% (6/12), done.";
+        assert_eq!(
+            tail_step_after(in_progress, &parse_progress(in_progress).unwrap()),
+            None
+        );
+        let not_done = "Writing objects: 100% (12/12), 1.50 KiB | 1.50 MiB/s";
+        assert_eq!(
+            tail_step_after(not_done, &parse_progress(not_done).unwrap()),
+            None
+        );
+    }
+
+    #[test]
+    fn lfs_upload_sums_bytes_across_uploaded_files() {
+        let t0 = Instant::now();
+        let mut up = LfsUpload::default();
+        assert!(!up.file(&lfs_line("ignored.bin", 100)));
+        assert!(up.file(&crate::clone::LfsProgress {
+            state: "upload".into(),
+            files_done: 1,
+            files_total: 2,
+            bytes_done: 300,
+            bytes_total: 1_000,
+            current_file: "a.bin".into(),
+        }));
+        let mid = up.progress(t0);
+        assert_eq!(mid.phase, "Uploading LFS files");
+        assert_eq!((mid.done, mid.total, mid.percent), (1, 2, 50));
+        assert_eq!(mid.bytes.as_ref().unwrap().total, 0);
+
+        assert!(up.file(&crate::clone::LfsProgress {
+            state: "upload".into(),
+            files_done: 1,
+            files_total: 2,
+            bytes_done: 700,
+            bytes_total: 1_000,
+            current_file: "b.bin".into(),
+        }));
+        let with_total = up.progress(t0 + Duration::from_millis(300));
+        assert_eq!(with_total.percent, 50);
+        assert_eq!(with_total.bytes.as_ref().unwrap().done, 1_000);
+        assert_eq!(with_total.bytes.as_ref().unwrap().total, 2_000);
+    }
+
+    #[test]
+    fn missing_lfs_between_counts_only_changed_unhydrated_pointers() {
+        let t = crate::testing::TestRepo::init();
+        let p1 = "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nsize 1200\n";
+        let p2 = "version https://git-lfs.github.com/spec/v1\noid sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\nsize 800\n";
+        t.write("base.bin", p1).commit_all("base");
+        t.git(&["branch", "upstream"]);
+        t.git(&["checkout", "-q", "upstream"]);
+        t.write("added.bin", p2)
+            .write("copy.bin", p2)
+            .write("plain.txt", "hello")
+            .commit_all("upstream change");
+        t.git(&["checkout", "-q", "main"]);
+
+        let repo = crate::repo::open(t.path()).unwrap();
+        assert_eq!(
+            repo.missing_lfs_between(Some("HEAD"), "main").unwrap(),
+            (0, 0)
+        );
+        // Same OID in two files is deduplicated to 1 object, 800 bytes.
+        assert_eq!(
+            repo.missing_lfs_between(Some("HEAD"), "upstream").unwrap(),
+            (1, 800)
+        );
+
+        let hydrated_path = crate::lfs::lfs_object_path(
+            &repo,
+            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+        );
+        std::fs::create_dir_all(hydrated_path.parent().unwrap()).unwrap();
+        std::fs::write(&hydrated_path, b"data").unwrap();
+        assert_eq!(
+            repo.missing_lfs_between(Some("HEAD"), "upstream").unwrap(),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn run_meter_returns_promptly_when_child_exits_with_detached_pipe_holder() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", "start /B ping -n 6 127.0.0.1"]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sh");
+            c.args(["-c", "sleep 5 &"]);
+            c
+        };
+        crate::cli::no_console_window(&mut cmd);
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+
+        let started = Instant::now();
+        run_meter(
+            cmd,
+            Meter::Stderr,
+            &["test"],
+            &mut |_| {},
+            &mut || {},
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "hung waiting on detached grandchild pipe handle: {:?}",
+            started.elapsed()
+        );
     }
 }

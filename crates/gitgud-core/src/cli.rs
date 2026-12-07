@@ -1,6 +1,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, OnceLock};
 
 use crate::git::{GitInfo, GitSource};
 use crate::repo::Error;
@@ -11,6 +12,7 @@ use crate::repo::Error;
 pub struct GitCli {
     path: PathBuf,
     extra_path: Option<PathBuf>,
+    lfs_version: Arc<OnceLock<Option<String>>>,
 }
 
 impl GitCli {
@@ -21,7 +23,25 @@ impl GitCli {
         Self {
             path: info.path.clone(),
             extra_path,
+            lfs_version: Arc::new(OnceLock::new()),
         }
+    }
+
+    /// Cached `git lfs version` output (runs in the temp folder once per CLI instance
+    /// so bloated per-repo `.git/config` files cannot slow it down).
+    #[must_use]
+    pub fn lfs_version(&self) -> Option<&str> {
+        self.lfs_version
+            .get_or_init(|| {
+                let temp = std::env::temp_dir();
+                let (code, out, _) = self.run_status(&temp, &["lfs", "version"], None).ok()?;
+                if code != 0 {
+                    return None;
+                }
+                let trimmed = out.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            })
+            .as_deref()
     }
 
     /// The git executable this runs.

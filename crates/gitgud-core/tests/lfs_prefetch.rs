@@ -88,6 +88,7 @@ fn a_pull_downloads_the_lfs_files_before_it_checks_them_out() {
                 "Downloading LFS files",
                 "Saving undo snapshot",
                 "Updating files",
+                "Updating view",
             ]
             .contains(s)
         })
@@ -96,11 +97,11 @@ fn a_pull_downloads_the_lfs_files_before_it_checks_them_out() {
         steps,
         [
             "Fetching origin",
-            "Checking LFS files",
             "Downloading LFS files",
             "Saving undo snapshot",
             "Updating files",
             "Saving undo snapshot",
+            "Updating view",
         ]
     );
     assert_eq!(
@@ -167,12 +168,8 @@ fn a_pull_whose_lfs_files_are_already_here_skips_the_download() {
         .unwrap();
 
     assert!(
-        seen.iter().any(|p| p.phase == "Checking LFS files"),
-        "{seen:?}"
-    );
-    assert!(
-        seen.iter().all(|p| p.phase != "Downloading LFS files"),
-        "{seen:?}"
+        seen.iter().all(|p| !p.phase.contains("LFS")),
+        "hydrated LFS objects skip both checking and downloading: {seen:?}"
     );
     assert_eq!(
         std::fs::read_to_string(local.path().join("new.bin")).unwrap(),

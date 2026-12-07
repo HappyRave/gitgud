@@ -145,8 +145,10 @@ replaying at most 255 rows (spike 4.3).
   list scrolls (the selected row is always drawn); `?mock&files=9000` loads a big working copy in the
   browser mock.
 - **Config & diagnostics** (`config.rs`): reads/writes `user.name` and `user.email` at global or
-  repo-local scope (`Session::set_repo_identity` triggers config reload), and reports installed git
-  and git-lfs paths/versions.
+  repo-local scope (`Session::set_repo_identity` triggers config reload), caches `git lfs version`
+  on `GitCli`, inspects/cleans bloated Bitbucket `[lfs ".../info/lfs/object/verify?upload_id=..."]`
+  sections (`repo_config_health`, `clean_repo_config`, `ToolsSection.svelte`), hashes `.git/config`
+  without ephemeral verify entries (`config_meaningful_hash`), and reports installed git and git-lfs paths/versions.
 - **Git management** (`git_tools.rs`, `GitSettings.svelte`): `inventory` probes the system and
   embedded gits side by side (version, LFS, credential helper / GCM); `Session::set_git_choice`
   validates, saves and swaps the session's `Arc<GitCli>` at once; `latest_git` lists Git for
@@ -184,20 +186,20 @@ replaying at most 255 rows (spike 4.3).
   draft's `model_info` / inline-mesh caches on each rebuild; the resolve drops the draft. Later picks
   show "Out of date · N picks since" (`picksSince`) until Rebuild (R). `ModelViewer`'s `sources`
   (`resultSources` → `bySource`) tints the result by where each object's change came from.
-- **Network** (`task.rs`, `job.rs`): long git runs parse `--progress` and cancel by killing a
-  Windows Job Object (git starts suspended, joins the job, resumes), which also ends grandchildren
-  `taskkill /T` misses. A cancelled fetch deletes its `tmp_pack_*` files. A pull runs `git lfs
-  fetch <remote> <upstream>` (`Repo::fetch_lfs`, skipped when the upstream's root `.gitattributes`
-  names no `filter=lfs`; `lfs.fetchinclude` applies) before it merges, so the checkout copies from
-  `.git/lfs` instead of the filter fetching each file in turn (Playfield, 2026-12-01: 9,200 files,
-  2.7 GB, 4 min with no progress). `GIT_LFS_FORCE_PROGRESS` puts git-lfs's meter on stdout
-  (`Meter::Stdout`) for the file count; bytes come from `GIT_LFS_PROGRESS` lines summed per file
-  against `git lfs fetch --dry-run --json`'s total (nothing listed: no download), with speed and
-  time left (`task::LfsDownload`, `Rate`). A pull names every step on the strip, silent ones as a
-  sweeping bar (`Progress::step`: Fetching / Checking LFS files / Downloading LFS files / Saving
-  undo snapshot / Updating files); `$lib/taskProgress.ts` writes the line. After each background fetch that moved something, `prefetch_upstream_lfs`
-  does the same quietly in the background task slot (a pull you start cancels it), unless
-  Settings › Background fetch (`prefs.lfsPrefetch`) is off.
+- **Network** (`task.rs`, `job.rs`): long git runs parse `--progress`, map `100%, done.` counters
+  to sweeping tail steps (`tail_step_after`), track `git lfs pre-push` uploads via `GIT_LFS_PROGRESS`
+  (`run_push_with_progress`), guard against detached grandchildren holding pipe handles on Windows,
+  disable inline `maintenance.auto` / `gc.auto` during fetch (deferred to rate-limited background
+  `maybe_auto_maintain`), and cancel by killing a Windows Job Object (git starts suspended, joins
+  the job, resumes), which also ends grandchildren `taskkill /T` misses. A cancelled fetch deletes
+  its `tmp_pack_*` files. A pull runs `Repo::fetch_lfs_for_pull` before merging, diffing `HEAD..rev`
+  in-process (`missing_lfs_between`) to skip `git-lfs` when 0 unhydrated pointers changed and skip
+  `--dry-run` when no fetch include/exclude filters are set (clone still uses `fetch_lfs`).
+  `GIT_LFS_FORCE_PROGRESS` puts git-lfs's fetch meter on stdout (`Meter::Stdout`); bytes come from
+  `GIT_LFS_PROGRESS` lines (`task::LfsDownload`, `LfsUpload`, `Rate`). `$lib/taskProgress.ts` formats
+  each phase including `"Updating view"` / `"Refreshing working copy"`. After a background fetch,
+  `prefetch_upstream_lfs` runs `fetch_lfs_for_pull` in the background slot unless `prefs.lfsPrefetch`
+  is off.
 - **Graph order** (`graph::GraphOrder`, Max 2026-12-01): `Date` (`--date-order`, the default) or
   `Ancestor` (`--topo-order`). The walk keeps what it read (`History`: commits, parents, commit
   times, tips) and sorts it itself with gix's topo algorithm (a property test checks it against gix,
@@ -220,13 +222,16 @@ replaying at most 255 rows (spike 4.3).
   After every open, write or outside change `RepoSession.present` (`$lib/repo/session.svelte.ts`,
   which also owns the write queue, `task()` and the one network run at a time) reads `repo_state` (`repo_state.rs`:
   status, stopped merge / rebase / cherry-pick, Undo / Redo labels) in one call; a read older than
-  the one already shown is dropped. The slower reads (Unity, LFS, tags, stacks, proposals,
+  the one already shown is dropped. Ref-only operations (`fetch`, `push`, `delete_remote_branch`,
+  `background_refresh`, up-to-date/diverged `pull`) use `refresh_refs` and `RepoSession.presentRefs`
+  so the working tree is not re-scanned. The slower reads (Unity, LFS, tags, stacks, proposals,
   worktrees, branches, overlap radar) follow `extrasRevision`: the visible tab's only, 250 ms after
   status reads settle; a hidden tab catches up when shown. LFS locks (a server round-trip) are read
   once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
-  folder, and `.git` HEAD / index / refs, debounced 150 ms (max 1 s in a storm), and the app emits
-  `repo-changed` with the repo id (spike 4.4). `scene_watch::UnityScenesWatcher` watches a Unity
+  folder, and `.git` HEAD / index / refs (`pause_refs` suppresses `.git` ref/config events during
+  network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), and the app emits
+  `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`). `scene_watch::UnityScenesWatcher` watches a Unity
   project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
   emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.
 - **Images** (`image.rs`, `src-tauri/src/images.rs`): the webview loads image versions from the

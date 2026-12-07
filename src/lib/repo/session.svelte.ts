@@ -152,6 +152,40 @@ export class RepoSession {
     this.#hooks.after?.(next, state);
   }
 
+  /** Updates ref/graph state without re-fetching working-copy status (for fetch/push/up-to-date pull). */
+  async presentRefs(next: Opened): Promise<void> {
+    if (this.#destroyed) {
+      return;
+    }
+    if (!this.status || !this.opened || next.id !== this.opened.id) {
+      return this.present(next);
+    }
+    if (next.graphVersion < this.opened.graphVersion) {
+      return;
+    }
+    const seq = ++this.#readSeq;
+    this.#shownSeq = seq;
+    const state: RepoState = {
+      status: this.status,
+      merge: this.merging,
+      rebase: this.rebasing,
+      sequencer: this.sequencer,
+      undo: this.lastAction,
+      redo: this.nextRedo,
+    };
+    this.#hooks.before?.(next, state);
+    this.opened = next;
+    this.refsRevision++;
+    if (
+      next.graphVersion > this.#rebuildFrom ||
+      (this.#rebuildTarget !== null && next.graphOrder === this.#rebuildTarget)
+    ) {
+      this.rebuilding = null;
+      this.#rebuildTarget = null;
+    }
+    this.#hooks.after?.(next, state);
+  }
+
   /** The backend rebuilds the graph (a new order): the strip shows `label` until a rebuilt graph is shown. */
   awaitRebuild(label: string, targetOrder?: GraphOrder) {
     if (!this.opened || (targetOrder !== undefined && this.opened.graphOrder === targetOrder)) {
@@ -184,10 +218,7 @@ export class RepoSession {
         this.#pending--;
         if (this.#pending === 0) {
           this.working = "Working…";
-          if (this.#refreshAfterBusy && !this.#destroyed && this.opened) {
-            this.#refreshAfterBusy = false;
-            void this.outsideChange(this.opened.id);
-          }
+          this.#drainDeferredRefresh();
         }
       });
     this.#queue = run.catch(() => {});
@@ -269,6 +300,7 @@ export class RepoSession {
       return false;
     } finally {
       this.fetching = null;
+      this.#drainDeferredRefresh();
     }
   }
 
@@ -300,6 +332,14 @@ export class RepoSession {
       throw err;
     } finally {
       this.fetching = null;
+      this.#drainDeferredRefresh();
+    }
+  }
+
+  #drainDeferredRefresh() {
+    if (this.#pending === 0 && !this.fetching && this.#refreshAfterBusy && !this.#destroyed && this.opened) {
+      this.#refreshAfterBusy = false;
+      void this.outsideChange(this.opened.id);
     }
   }
 
@@ -319,7 +359,7 @@ export class RepoSession {
     if (this.#destroyed || this.opened?.id !== id) {
       return;
     }
-    if (this.busy) {
+    if (this.busy || this.fetching) {
       this.#refreshAfterBusy = true;
       return;
     }

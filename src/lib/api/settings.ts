@@ -164,6 +164,17 @@ export interface ToolDiagnostics {
   lfsOk?: boolean;
 }
 
+export interface RepoConfigHealth {
+  configBytes: number;
+  staleLfsVerifyEntries: number;
+  bitbucketLfsHost: string | null;
+  bitbucketAccessConfigured: boolean;
+  manyFilesEnabled: boolean;
+  fsmonitorEnabled: boolean;
+  untrackedCacheEnabled: boolean;
+  indexVersion: number;
+}
+
 /** The terminal "Open terminal here" starts. */
 export type Terminal = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
 /** The editor "Open in editor" starts. */
@@ -269,6 +280,8 @@ export interface SettingsCommands {
   ai_draft_commit_message: { args: { id: number; provider?: string | null }; result: string };
   agent_setup: { args: { id: number; target: string; withHooks?: boolean }; result: string };
   recent_timings: { args: Record<string, never>; result: TimingSample[] };
+  repo_config_health: { args: { id: number }; result: RepoConfigHealth };
+  clean_repo_config: { args: { id: number; setBitbucketAccess?: boolean }; result: RepoConfigHealth };
   update_check: { args: { manual: boolean }; result: UpdateInfo | null };
   update_install: { args: Record<string, never>; result: null };
 }
@@ -322,6 +335,9 @@ export const aiDraftCommitMessage = (id: number, provider: string | null = null)
 export const agentSetup = (id: number, target: string, withHooks = false) =>
   call("agent_setup", withHooks ? { id, target, withHooks: true } : { id, target });
 export const recentTimings = () => call("recent_timings", {});
+export const repoConfigHealth = (id: number) => call("repo_config_health", { id });
+export const cleanRepoConfig = (id: number, setBitbucketAccess = true) =>
+  call("clean_repo_config", { id, setBitbucketAccess });
 export const updateCheck = (manual: boolean) => call("update_check", { manual });
 export const updateInstall = () => call("update_install", {});
 export const onUpdateProgress = (handler: (p: UpdateProgress) => void) =>

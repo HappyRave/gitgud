@@ -38,7 +38,7 @@ use crate::task::{Cancel, Progress};
 use crate::unity::{self, MetaIssue, UnityInfo};
 use crate::unity_merge::{self, MergeCheck, MergeOffer, PropertyMerge, RowPick};
 use crate::unity_yaml::{self, UnityIntegrityIssue, UnityRepoSetupStatus, UnityYamlDiff};
-use crate::watch::RepoWatcher;
+use crate::watch::{PausedRefs, RepoWatcher};
 use crate::worktree::LineSelect;
 
 /// Local operation timing sample for diagnostics (no external telemetry).
@@ -51,6 +51,14 @@ pub struct TimingSample {
 }
 
 const MAX_TIMING_SAMPLES: usize = 50;
+const AUTO_MAINTAIN_EVERY: Duration = Duration::from_secs(30 * 60);
+const AUTO_MAINTAIN_MIN_COMMITS: usize = 500;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefreshKind {
+    Full,
+    RefsOnly,
+}
 
 type FetchLocks = Mutex<HashMap<(u32, String), Arc<Mutex<()>>>>;
 
@@ -86,6 +94,8 @@ pub struct Session {
     /// Repo folders whose commit-graph is being written, and whether history moved
     /// meanwhile (one more write when it's done).
     commit_graph_writes: Arc<Mutex<HashMap<PathBuf, bool>>>,
+    /// Last background `git maintenance run --auto` start per repo root.
+    last_auto_maintain: Mutex<HashMap<PathBuf, Instant>>,
 }
 
 /// A history plan's prediction and the size of its graph preview.
@@ -105,6 +115,7 @@ pub struct OpenRepo {
     pub graph: Arc<Graph>,
     pub graph_version: u32,
     config_stamp: Option<(std::time::SystemTime, u64)>,
+    config_hash: Option<u64>,
     root_key: PathBuf,
     live_repo: Arc<Mutex<Weak<Repo>>>,
     locks: RepoLocks,
@@ -245,6 +256,7 @@ impl Session {
         };
         let open = OpenRepo {
             config_stamp: config_stamp(&repo),
+            config_hash: config::config_meaningful_hash(&repo),
             repo,
             graph: Arc::new(graph),
             graph_version: 0,
@@ -373,19 +385,41 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or a read error.
     pub fn refresh(&self, id: u32) -> Result<Opened, Error> {
-        self.refresh_inner(id, false)
+        self.refresh_inner(id, RefreshKind::Full, false)
     }
 
-    fn refresh_inner(&self, id: u32, force_reload: bool) -> Result<Opened, Error> {
+    /// Re-reads refs and commit graph of repo `id` without scanning the work tree.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], or a read error.
+    pub fn refresh_refs(&self, id: u32) -> Result<Opened, Error> {
+        self.refresh_inner(id, RefreshKind::RefsOnly, false)
+    }
+
+    fn refresh_inner(
+        &self,
+        id: u32,
+        kind: RefreshKind,
+        force_reload: bool,
+    ) -> Result<Opened, Error> {
         let started = Instant::now();
         let locks = self.get(id)?.locks;
         let _one_refresh = lock(&locks.refreshing);
         // Read after the lock: a refresh that just finished may have swapped it.
         let open = self.get(id)?;
-        open.repo.invalidate_index_cache();
-        unity_yaml::forget_guid_index(&open.repo);
+        if kind == RefreshKind::Full {
+            open.repo.invalidate_index_cache();
+            unity_yaml::forget_guid_index(&open.repo);
+        }
         let stamp = config_stamp(&open.repo);
-        let reload = force_reload || stamp != open.config_stamp;
+        let stamp_changed = stamp != open.config_stamp;
+        let new_hash = if force_reload || stamp_changed {
+            config::config_meaningful_hash(&open.repo)
+        } else {
+            open.config_hash
+        };
+        let reload =
+            force_reload || (stamp_changed && (new_hash.is_none() || new_hash != open.config_hash));
         let repo = if reload {
             let fresh_repo = repo::open(open.repo.root())?;
             fresh_repo.carry_over_from(&open.repo);
@@ -395,15 +429,19 @@ impl Session {
         } else {
             open.repo.clone()
         };
-        let dirty = repo.is_dirty()?;
+        let dirty = match kind {
+            RefreshKind::Full => repo.is_dirty()?,
+            RefreshKind::RefsOnly => open.graph.asked_wip(),
+        };
         let order = self.graph_order();
         if open.graph.is_current(&repo, dirty, order)? {
-            if reload {
+            if reload || stamp_changed {
                 let updated = OpenRepo {
                     repo,
                     graph: open.graph.clone(),
                     graph_version: open.graph_version,
                     config_stamp: stamp,
+                    config_hash: new_hash,
                     root_key: open.root_key.clone(),
                     live_repo: open.live_repo.clone(),
                     locks: open.locks.clone(),
@@ -414,6 +452,7 @@ impl Session {
         }
         let fresh = OpenRepo {
             config_stamp: config_stamp(&repo),
+            config_hash: config::config_meaningful_hash(&repo),
             repo: repo.clone(),
             graph: Arc::new(Graph::build(&repo, dirty, order)?),
             graph_version: open.graph_version + 1,
@@ -425,8 +464,41 @@ impl Session {
             self.keep_commit_graph(&fresh);
         }
         let opened = self.replace(id, fresh)?;
-        self.record_timing("refresh", started);
+        self.record_timing(
+            match kind {
+                RefreshKind::Full => "refresh",
+                RefreshKind::RefsOnly => "refresh_refs",
+            },
+            started,
+        );
         Ok(opened)
+    }
+
+    fn maybe_auto_maintain(&self, open: &OpenRepo) {
+        if open.graph.len() < AUTO_MAINTAIN_MIN_COMMITS {
+            return;
+        }
+        {
+            let mut last = lock(&self.last_auto_maintain);
+            if let Some(prev) = last.get(&open.root_key)
+                && prev.elapsed() < AUTO_MAINTAIN_EVERY
+            {
+                return;
+            }
+            last.insert(open.root_key.clone(), Instant::now());
+        }
+        let Ok(git) = self.git() else {
+            return;
+        };
+        let repo = open.repo.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = git.run_background(repo.root(), &["maintenance", "run", "--auto"]) {
+                eprintln!(
+                    "gitgud: background git maintenance failed for {}: {e}",
+                    repo.root().display()
+                );
+            }
+        });
     }
 
     /// Brings `repo`'s commit-graph up to date in the background (graph walks are ~10×
@@ -1058,7 +1130,7 @@ impl Session {
         self.exclusive(id, |open, git| {
             open.repo.set_upstream(git, branch, upstream)
         })?;
-        self.refresh_inner(id, true)
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)
     }
 
     /// Creates and checks out local branch `local_name` tracking `remote_branch`;
@@ -1296,11 +1368,20 @@ impl Session {
         mut on_progress: impl FnMut(Progress),
     ) -> Result<Opened, Error> {
         let open = self.get(id)?;
+        let prev_version = open.graph_version;
         let git = &self.git()?;
+        let _refs_paused = self.pause_refs(id);
         self.run_task(id, |cancel| {
             open.repo.fetch(git, prune, &mut on_progress, cancel)
         })?;
-        self.refresh(id)
+        on_progress(Progress::uncancellable_step("Updating view"));
+        let res = self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
+        if res.graph_version != prev_version
+            && let Ok(current) = self.get(id)
+        {
+            self.maybe_auto_maintain(&current);
+        }
+        Ok(res)
     }
 
     /// Fetches the current branch's upstream remote and integrates changes using
@@ -1320,7 +1401,8 @@ impl Session {
         let git = &self.git()?;
         open.repo.ensure_idle()?;
         let target = open.repo.pull_target()?;
-        self.run_task(id, |cancel| {
+        let refs_paused = self.pause_refs(id);
+        let behind = self.run_task(id, |cancel| {
             on_progress(Progress::step(&match &target.remote {
                 Some(remote) => format!("Fetching {remote}"),
                 None => "Fetching".to_owned(),
@@ -1332,29 +1414,40 @@ impl Session {
                 &mut on_progress,
                 cancel,
             )?;
+            let (_ahead, behind) = open.repo.upstream_counts(&target.upstream_full)?;
             // Downloaded up front: the checkout's LFS filter would fetch each file in turn.
-            match &target.remote {
-                Some(remote) if open.repo.upstream_counts(&target.upstream_full)?.1 > 0 => {
-                    open.repo.fetch_lfs(
-                        git,
-                        remote,
-                        &target.upstream_full,
-                        false,
-                        &mut on_progress,
-                        cancel,
-                    )
-                }
-                _ => Ok(()),
+            if behind > 0
+                && let Some(remote) = &target.remote
+            {
+                open.repo.fetch_lfs_for_pull(
+                    git,
+                    remote,
+                    &target.upstream_full,
+                    false,
+                    &mut on_progress,
+                    cancel,
+                )?;
             }
+            Ok(behind)
         })?;
+        if behind == 0 {
+            on_progress(Progress::uncancellable_step("Updating view"));
+            return Ok(PullResult {
+                opened: self.refresh_inner(id, RefreshKind::RefsOnly, false)?,
+                outcome: PullOutcome::UpToDate,
+                lfs: None,
+            });
+        }
+        drop(refs_paused);
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
             self.exclusive(id, |open, git| {
                 open.repo
                     .set_pull_rebase(git, strategy == PullStrategy::Rebase)
             })?;
         }
+        let reload_config = remember || config_stamp(&open.repo) != open.config_stamp;
         let effective = match strategy {
-            PullStrategy::Auto => open.repo.configured_pull_strategy(git)?,
+            PullStrategy::Auto => open.repo.configured_pull_strategy_with(reload_config)?,
             other => other,
         };
         // The fetch moved remote refs whatever happens next: the view follows either way.
@@ -1383,11 +1476,24 @@ impl Session {
                 Ok((outcome, followed.plan.take().map(|_| followed)))
             });
         match integrated {
-            Ok((outcome, lfs)) => Ok(PullResult {
-                opened: self.refresh(id)?,
-                outcome,
-                lfs,
-            }),
+            Ok((outcome, lfs)) => {
+                on_progress(Progress::uncancellable_step("Updating view"));
+                let opened = match outcome {
+                    PullOutcome::UpToDate | PullOutcome::Diverged { .. } => {
+                        let _refs_paused = self.pause_refs(id);
+                        self.refresh_inner(id, RefreshKind::RefsOnly, false)?
+                    }
+                    PullOutcome::FastForwarded
+                    | PullOutcome::Merged
+                    | PullOutcome::Rebased
+                    | PullOutcome::Conflicts => self.refresh(id)?,
+                };
+                Ok(PullResult {
+                    opened,
+                    outcome,
+                    lfs,
+                })
+            }
             Err(e) => {
                 let _ = self.refresh(id);
                 Err(e)
@@ -1412,8 +1518,6 @@ impl Session {
             if behind == 0 {
                 return Ok((PullOutcome::UpToDate, None));
             }
-            // The first snapshot of a big work tree hashes every file: minutes, silently.
-            on_progress(Progress::uncancellable_step("Saving undo snapshot"));
             if strategy == PullStrategy::FfOnly && ahead > 0 {
                 return Ok((
                     PullOutcome::Diverged {
@@ -1424,6 +1528,8 @@ impl Session {
                     None,
                 ));
             }
+            // The first snapshot of a big work tree hashes every file: minutes, silently.
+            on_progress(Progress::uncancellable_step("Saving undo snapshot"));
             let log = OpLog::for_repo(repo);
             if ahead == 0 || strategy == PullStrategy::FfOnly {
                 let paths = repo.merge_paths(git, upstream)?;
@@ -1499,6 +1605,7 @@ impl Session {
     ) -> Result<Opened, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
+        let _refs_paused = self.pause_refs(id);
         self.run_task(id, |cancel| {
             open.repo.push(
                 git,
@@ -1511,7 +1618,8 @@ impl Session {
                 cancel,
             )
         })?;
-        self.refresh_inner(id, set_upstream)
+        on_progress(Progress::uncancellable_step("Updating view"));
+        self.refresh_inner(id, RefreshKind::RefsOnly, set_upstream)
     }
 
     /// Deletes `branch` on `remote`. Irreversible remotely.
@@ -1526,11 +1634,12 @@ impl Session {
     ) -> Result<Opened, Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
+        let _refs_paused = self.pause_refs(id);
         self.run_task(id, |cancel| {
             open.repo
                 .delete_remote_branch_with_progress(git, remote, branch, &mut |_| {}, cancel)
         })?;
-        self.refresh(id)
+        self.refresh_inner(id, RefreshKind::RefsOnly, false)
     }
 
     fn run_task<T>(
@@ -1903,6 +2012,32 @@ impl Session {
         self.refresh(id)
     }
 
+    /// Inspects `.git/config` health (Bitbucket LFS verify bloat and performance flags) for repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Read`].
+    pub fn repo_config_health(&self, id: u32) -> Result<config::RepoConfigHealth, Error> {
+        let open = self.get(id)?;
+        config::inspect_repo_config_health(&open.repo)
+    }
+
+    /// Cleans stale Bitbucket LFS verify sections from `.git/config` and optionally sets
+    /// `lfs.<host>.access = basic` to stop future bloat.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Command`], or [`Error::Read`].
+    pub fn clean_repo_config(
+        &self,
+        id: u32,
+        set_bitbucket_access: bool,
+    ) -> Result<config::RepoConfigHealth, Error> {
+        let health = self.exclusive(id, |open, git| {
+            config::clean_stale_lfs_verify_config(&open.repo, git, set_bitbucket_access)
+        })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
+        Ok(health)
+    }
+
     /// Stages `paths`, auto-pairing matching `.meta` <-> asset changes present in status.
     ///
     /// # Errors
@@ -2151,6 +2286,7 @@ impl Session {
             }
         }
         // Gives way to a fetch, pull or push the user starts (they cancel it).
+        let _refs_paused = self.pause_refs(id);
         let Ok((_slot, cancel)) = self.start_task(id, true) else {
             return Ok(false);
         };
@@ -2159,7 +2295,15 @@ impl Session {
         let started = SystemTime::now();
         let res = git.run_background_cancellable(
             open.repo.root(),
-            &["fetch", "--all", "--prune"],
+            &[
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
+                "fetch",
+                "--all",
+                "--prune",
+            ],
             &cancel,
         );
         if matches!(res, Err(Error::Cancelled)) {
@@ -2169,7 +2313,7 @@ impl Session {
         let ok = res.is_ok();
         if ok {
             // As after a fetch you start: the repo and its caches stay.
-            self.refresh(id)?;
+            self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
         }
         Ok(ok)
     }
@@ -2197,7 +2341,7 @@ impl Session {
         let Ok((_slot, cancel)) = self.start_task(id, true) else {
             return Ok(false);
         };
-        match open.repo.fetch_lfs(
+        match open.repo.fetch_lfs_for_pull(
             git,
             remote,
             &target.upstream_full,
@@ -2349,6 +2493,7 @@ impl Session {
     ) -> Result<(), Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
+        let _refs_paused = self.pause_refs(id);
         self.run_task(id, |cancel| {
             open.repo
                 .push_tag_with_progress(git, remote, name, &mut on_progress, cancel)
@@ -2376,6 +2521,7 @@ impl Session {
     ) -> Result<(), Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
+        let _refs_paused = self.pause_refs(id);
         self.run_task(id, |cancel| {
             open.repo
                 .delete_remote_tag_with_progress(git, remote, name, &mut on_progress, cancel)
@@ -3723,6 +3869,10 @@ impl Session {
 
     fn watchers(&self) -> MutexGuard<'_, HashMap<u32, RepoWatcher>> {
         lock(&self.watchers)
+    }
+
+    fn pause_refs(&self, id: u32) -> Option<PausedRefs> {
+        self.watchers().get(&id).map(RepoWatcher::pause_refs)
     }
 }
 

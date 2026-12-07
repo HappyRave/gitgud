@@ -194,11 +194,8 @@ pub fn lfs_fetch_object(
 
 /// Collects LFS installation, tracked filter patterns (non-smudging), and remote lock support.
 pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
-    let (code, out, _) = git.run_status(repo.root(), &["lfs", "version"], None)?;
-    let installed = code == 0;
-    let version = installed
-        .then(|| out.trim().to_owned())
-        .filter(|s| !s.is_empty());
+    let version = git.lfs_version().map(str::to_owned);
+    let installed = version.is_some();
 
     let mut tracked_patterns = BTreeSet::new();
     for file in [

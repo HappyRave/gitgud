@@ -307,6 +307,7 @@ export function installMock(scenario: string) {
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),
+    refresh_refs: () => opened(),
     set_graph_order: () => null,
     repo_state: () => {
       const done = log.findIndex((e) => !e.undone);
@@ -960,6 +961,26 @@ export function installMock(scenario: string) {
     },
     stale_origin_commits: () => ["4592a21000000000000000000000000000000000"],
     refresh_index: () => opened(),
+    repo_config_health: () => ({
+      configBytes: 1200,
+      staleLfsVerifyEntries: 0,
+      bitbucketLfsHost: null,
+      bitbucketAccessConfigured: false,
+      manyFilesEnabled: false,
+      fsmonitorEnabled: false,
+      untrackedCacheEnabled: false,
+      indexVersion: 2,
+    }),
+    clean_repo_config: () => ({
+      configBytes: 1200,
+      staleLfsVerifyEntries: 0,
+      bitbucketLfsHost: null,
+      bitbucketAccessConfigured: false,
+      manyFilesEnabled: false,
+      fsmonitorEnabled: false,
+      untrackedCacheEnabled: false,
+      indexVersion: 2,
+    }),
     recent_timings: () => [
       { op: "status", elapsedMs: 14, at: now - 10 },
       { op: "graph_rows", elapsedMs: 6, at: now - 20 },

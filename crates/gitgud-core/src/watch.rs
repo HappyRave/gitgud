@@ -22,6 +22,7 @@ pub const MAX_WAIT: Duration = Duration::from_secs(1);
 pub struct RepoWatcher {
     _watcher: Arc<Mutex<RecommendedWatcher>>,
     paused: Arc<AtomicUsize>,
+    refs_paused: Arc<AtomicUsize>,
 }
 
 /// While alive, changes are not reported: gitgud's own git operations refresh by
@@ -29,6 +30,17 @@ pub struct RepoWatcher {
 pub struct Paused(Arc<AtomicUsize>);
 
 impl Drop for Paused {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// While alive, `.git` ref/config changes are not reported while work-tree
+/// edits continue to arrive: used by network operations that move refs without
+/// touching the working tree.
+pub struct PausedRefs(Arc<AtomicUsize>);
+
+impl Drop for PausedRefs {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
@@ -53,6 +65,7 @@ impl RepoWatcher {
         let ignored_set = ignored_top_level(&repo, &dirs)?;
         let ignored = Arc::new(Mutex::new(ignored_set));
         let paused = Arc::new(AtomicUsize::new(0));
+        let refs_paused = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = mpsc::channel();
 
         let filter = Filter {
@@ -62,10 +75,12 @@ impl RepoWatcher {
             ignored: ignored.clone(),
         };
         let handler_paused = paused.clone();
+        let handler_refs_paused = refs_paused.clone();
         let handler = move |event: notify::Result<Event>| {
             let is_paused = handler_paused.load(Ordering::SeqCst) > 0;
+            let is_refs_paused = handler_refs_paused.load(Ordering::SeqCst) > 0;
             if let Ok(event) = event {
-                filter.route(&event, &tx, is_paused);
+                filter.route(&event, &tx, is_paused, is_refs_paused);
             }
         };
         let watcher = Arc::new(Mutex::new(
@@ -115,12 +130,18 @@ impl RepoWatcher {
         Ok(Self {
             _watcher: watcher,
             paused,
+            refs_paused,
         })
     }
 
     pub fn pause(&self) -> Paused {
         self.paused.fetch_add(1, Ordering::SeqCst);
         Paused(self.paused.clone())
+    }
+
+    pub fn pause_refs(&self) -> PausedRefs {
+        self.refs_paused.fetch_add(1, Ordering::SeqCst);
+        PausedRefs(self.refs_paused.clone())
     }
 }
 
@@ -132,7 +153,7 @@ struct Filter {
 }
 
 impl Filter {
-    fn route(&self, event: &Event, tx: &Sender<Msg>, paused: bool) {
+    fn route(&self, event: &Event, tx: &Sender<Msg>, paused: bool, refs_paused: bool) {
         if matches!(event.kind, EventKind::Access(_)) {
             return;
         }
@@ -143,7 +164,7 @@ impl Filter {
             .clone();
         for path in &event.paths {
             if let Ok(rel) = path.strip_prefix(&self.git_dir) {
-                if !paused && is_ref_change(rel) {
+                if !paused && !refs_paused && is_ref_change(rel) {
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -151,7 +172,7 @@ impl Filter {
             if let Some(common) = &self.common_dir
                 && let Ok(rel) = path.strip_prefix(common)
             {
-                if !paused && is_ref_change(rel) {
+                if !paused && !refs_paused && is_ref_change(rel) {
                     let _ = tx.send(Msg::Changed);
                 }
                 continue;
@@ -453,5 +474,46 @@ mod tests {
         drop(tx);
         handle.join().unwrap();
         assert!(count.load(Ordering::SeqCst) >= 2);
+    }
+
+    #[test]
+    fn route_with_refs_paused_suppresses_git_ref_changes_but_routes_worktree_edits() {
+        let root = PathBuf::from("repo");
+        let git_dir = root.join(".git");
+        let filter = Filter {
+            root: root.clone(),
+            git_dir: git_dir.clone(),
+            common_dir: None,
+            ignored: Arc::new(Mutex::new(HashSet::new())),
+        };
+        let (tx, rx) = mpsc::channel();
+        let ref_event = |path: PathBuf| Event {
+            kind: EventKind::Modify(ModifyKind::Any),
+            paths: vec![path],
+            attrs: Default::default(),
+        };
+
+        for rel in [
+            "FETCH_HEAD",
+            "refs/remotes/origin/main",
+            "packed-refs",
+            "config",
+        ] {
+            filter.route(&ref_event(git_dir.join(rel)), &tx, false, true);
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "refs_paused should drop .git events"
+        );
+
+        filter.route(&ref_event(root.join("src/main.rs")), &tx, false, true);
+        assert!(
+            matches!(rx.try_recv(), Ok(Msg::Changed)),
+            "refs_paused must still route worktree edits"
+        );
+        assert!(rx.try_recv().is_err());
+
+        filter.route(&ref_event(git_dir.join("FETCH_HEAD")), &tx, false, false);
+        assert!(matches!(rx.try_recv(), Ok(Msg::Changed)));
     }
 }

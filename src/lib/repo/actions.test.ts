@@ -4,6 +4,7 @@ import { LfsFollow } from "$lib/lfs/follow.svelte";
 import { Conflicts } from "$lib/merge/conflicts.svelte";
 import { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { HistoryEdits } from "$lib/plan/edits.svelte";
+import { mockCommands } from "$lib/test/ipc";
 import { RepoActions } from "./actions.svelte";
 import { RepoExtras } from "./extras.svelte";
 import { RepoSession } from "./session.svelte";
@@ -107,5 +108,40 @@ describe("RepoActions", () => {
 
     actions.mergeItems(row)[0].run();
     expect(actions.ask).toEqual({ kind: "merge", rev: "feat", label: "feat" });
+  });
+
+  it("startFetch uses presentRefs (no repo_state) and bumps overlapBump", async () => {
+    const calls = mockCommands({
+      fetch: () => ({ id: 7, root: "C:/work/game", rows: 11, graphVersion: 2 }),
+    });
+    const { actions, session, extras } = makeActions();
+    const ok = await actions.startFetch();
+    expect(ok).toBe(true);
+    expect(calls.map((c) => c.cmd)).toEqual(["fetch"]);
+    expect(session.opened?.graphVersion).toBe(2);
+    expect(extras.overlapBump).toBe(1);
+    expect(session.notice).toBe("Fetched");
+  });
+
+  it("startPush unlocks multiple LFS paths in parallel with progress and uses presentRefs", async () => {
+    const calls = mockCommands({
+      push: () => ({ id: 7, root: "C:/work/game", rows: 10, graphVersion: 2 }),
+      lfs_unlock: () => null,
+    });
+    const { actions, session, extras } = makeActions();
+    const ok = await actions.startPush({
+      remote: "origin",
+      branch: "main",
+      remoteBranch: "main",
+      setUpstream: false,
+      forceWithLease: false,
+      unlockPaths: ["Assets/a.png", "Assets/b.png"],
+    });
+    expect(ok).toBe(true);
+    expect(calls.map((c) => c.cmd)).toEqual(["push", "lfs_unlock", "lfs_unlock"]);
+    expect(calls.filter((c) => c.cmd === "repo_state")).toHaveLength(0);
+    expect(session.opened?.graphVersion).toBe(2);
+    expect(extras.overlapBump).toBe(1);
+    expect(session.notice).toBe("Pushed main to origin/main");
   });
 });

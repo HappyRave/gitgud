@@ -449,6 +449,10 @@ impl Topology {
         self.order
     }
 
+    pub fn asked_wip(&self) -> bool {
+        self.asked_wip
+    }
+
     pub fn is_empty(&self) -> bool {
         self.row_source.is_empty()
     }

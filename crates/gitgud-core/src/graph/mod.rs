@@ -91,6 +91,10 @@ impl Graph {
         self.topology.order()
     }
 
+    pub fn asked_wip(&self) -> bool {
+        self.topology.asked_wip()
+    }
+
     pub fn same_refs(&self, other: &Graph) -> bool {
         self.topology.same_refs(&other.topology)
     }

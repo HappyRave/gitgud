@@ -218,3 +218,27 @@ fn honors_branch_rebase_pull_ff_true_and_matching_remote_override_push_info() {
         .unwrap();
     assert_eq!(info.remote_branch, "custom");
 }
+
+#[test]
+fn up_to_date_pull_emits_updating_view_and_keeps_repo_caches() {
+    let (local, _origin, _other) = with_remote();
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    let before = session.get(id).unwrap().repo;
+
+    let mut phases = Vec::new();
+    let res = session
+        .pull(id, PullStrategy::Auto, false, |p| phases.push(p.phase))
+        .unwrap();
+
+    assert_eq!(res.outcome, PullOutcome::UpToDate);
+    assert!(std::sync::Arc::ptr_eq(
+        &before,
+        &session.get(id).unwrap().repo
+    ));
+    assert!(phases.iter().any(|p| p == "Updating view"), "{phases:?}");
+    assert!(
+        !phases.iter().any(|p| p == "Saving undo snapshot"),
+        "{phases:?}"
+    );
+}

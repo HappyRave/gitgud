@@ -1,8 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { version } from "../../../../package.json";
-  import { aiProviders, recentTimings, refreshIndex, type AiProviderStatus, type TimingSample } from "$lib/api";
+  import {
+    aiProviders,
+    cleanRepoConfig,
+    recentTimings,
+    refreshIndex,
+    repoConfigHealth,
+    type AiProviderStatus,
+    type RepoConfigHealth,
+    type TimingSample,
+  } from "$lib/api";
   import { prefs, setUpdateEvery, UPDATE_EVERIES, type UpdateEvery } from "$lib/prefs.svelte";
+  import { formatBytes } from "$lib/text";
   import { checkForUpdates, updates } from "$lib/updates.svelte";
   import LoadingBar from "../LoadingBar.svelte";
   import { Action } from "./action.svelte";
@@ -27,8 +37,11 @@
   let aiChecked = $state(false);
   let aiError = $state(false);
   let timings = $state<TimingSample[]>([]);
+  let configHealth = $state<RepoConfigHealth | null>(null);
+  let configCleanedMsg = $state<string | null>(null);
   let indexRefreshedMsg = $state<string | null>(null);
   const indexRefresh = new Action((m) => onerror(m));
+  const configClean = new Action((m) => onerror(m));
 
   function runRefreshIndex() {
     const id = activeRepoId;
@@ -40,6 +53,20 @@
       await refreshIndex(id);
       indexRefreshedMsg = "Refreshed";
       timings = await recentTimings().catch(() => timings);
+    });
+  }
+
+  function runCleanConfig() {
+    const id = activeRepoId;
+    const h = configHealth;
+    if (id == null || !h) {
+      return;
+    }
+    const setAccess = !h.bitbucketAccessConfigured && h.bitbucketLfsHost != null;
+    configCleanedMsg = null;
+    configClean.run(async () => {
+      configHealth = await cleanRepoConfig(id, setAccess);
+      configCleanedMsg = setAccess ? "Cleaned · Bitbucket LFS access set" : "Cleaned";
     });
   }
 
@@ -61,6 +88,11 @@
         console.error("recent timings:", err);
         timings = [];
       });
+    if (activeRepoId != null) {
+      repoConfigHealth(activeRepoId)
+        .then((h) => (configHealth = h))
+        .catch(() => (configHealth = null));
+    }
   });
 </script>
 
@@ -108,10 +140,32 @@
       </button>
       {#if indexRefreshedMsg}<span class="ok">{indexRefreshedMsg}</span>{/if}
     </dd>
+    {#if configHealth}
+      <dt>Git config</dt>
+      <dd class="gcache">
+        {#if configHealth.staleLfsVerifyEntries > 0}
+          <span class="mono">
+            {configHealth.staleLfsVerifyEntries} stale LFS {configHealth.staleLfsVerifyEntries === 1 ? "entry" : "entries"} · {formatBytes(configHealth.configBytes)}
+          </span>
+          <button type="button" disabled={configClean.running} onclick={runCleanConfig}>
+            {configClean.running ? "Cleaning…" : "Clean config"}
+          </button>
+        {:else}
+          <span class="mono">{formatBytes(configHealth.configBytes)}</span>
+          <span class="ok">{configCleanedMsg ?? "Clean"}</span>
+        {/if}
+      </dd>
+    {/if}
   {/if}
 </dl>
-{#if updates.checking || indexRefresh.running}
-  <LoadingBar label={updates.checking ? "Checking for updates…" : "Refreshing Git index…"} />
+{#if updates.checking || indexRefresh.running || configClean.running}
+  <LoadingBar
+    label={updates.checking
+      ? "Checking for updates…"
+      : configClean.running
+        ? "Cleaning Git config…"
+        : "Refreshing Git index…"}
+  />
 {/if}
 {#if timings.length > 0}
   <details class="latency">

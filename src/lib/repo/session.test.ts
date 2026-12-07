@@ -242,4 +242,43 @@ describe("RepoSession", () => {
       vi.useRealTimers();
     }
   });
+
+  it("presentRefs updates opened and refsRevision without calling repo_state or bumping revision", async () => {
+    const calls = mockCommands({ open_repo: () => opened(0), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    const callsBefore = calls.length;
+
+    await session.presentRefs(opened(1));
+
+    expect(calls.slice(callsBefore)).toEqual([]);
+    expect(session.opened?.graphVersion).toBe(1);
+    expect(session.refsRevision).toBe(2);
+    expect(session.revision).toBe(1);
+  });
+
+  it("defers outsideChange while fetching is active and refreshes once network finishes", async () => {
+    const calls = mockCommands({
+      open_repo: () => opened(0),
+      refresh_repo: () => opened(2),
+      repo_state: () => state("main"),
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    const gate = deferred<void>();
+    const net = session.network("fetch", async () => {
+      await gate.promise;
+      return "Fetched";
+    });
+    expect(session.fetching?.op).toBe("fetch");
+
+    await session.outsideChange(1);
+    expect(calls.some((c) => c.cmd === "refresh_repo")).toBe(false);
+
+    gate.resolve();
+    await net;
+    await vi.waitFor(() => expect(session.opened?.graphVersion).toBe(2));
+    expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1);
+  });
 });

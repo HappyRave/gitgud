@@ -7,6 +7,7 @@ import {
   outsideReflog,
   prefetchUpstreamLfs,
   proposalsList,
+  refreshRefs,
   staleOriginCommits,
   tags,
   unityInfo,
@@ -256,9 +257,13 @@ export function attachRepoEffects(deps: RepoEffectsDeps) {
       if (deps.getActive() && session.current(id) && !session.fetching && !deps.getConflicted() && !session.busy) {
         deps.checkLfsFollow(id);
         backgroundRefresh(id, 110)
-          .then((ok) => {
+          .then(async (ok) => {
             if (ok && session.current(id)) {
-              session.outsideChange(id);
+              const next = await refreshRefs(id);
+              if (session.current(id)) {
+                await session.presentRefs(next);
+                extras.overlapBump++;
+              }
               if (extras.locksSupported) {
                 extras.refreshLocks(id, session);
               }
