@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud · Partial LFS tutorial · storyboard</title>
+<style>
+  :root {
+    --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --hover: #20262f;
+    --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040;
+    font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  }
+  body { background: var(--bg); color: var(--fg); margin: 0; padding: 28px 40px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h1 small { color: var(--muted); font-weight: 400; font-size: 14px; }
+  h2 { font-size: 15px; margin: 34px 0 10px; color: var(--l0); text-transform: uppercase; letter-spacing: .06em; }
+  .meta { color: var(--muted); margin-bottom: 18px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); margin-right: 4px; }
+  .tag.pick { border-color: var(--l2); color: var(--l2); }
+  .tag.open { border-color: var(--l4); color: var(--l4); }
+  .timeline { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 8px 0 4px; font-size: 11px; }
+  .timeline div { display: flex; align-items: center; justify-content: center; color: #0d1117; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .shot { display: grid; grid-template-columns: 52px 330px 1fr; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .num { font-size: 22px; font-weight: 700; color: var(--muted); }
+  .num small { display: block; font-size: 11px; font-weight: 400; }
+  .frame { aspect-ratio: 16/9; background: #0d1117; border: 1px solid var(--line); border-radius: 6px; position: relative; overflow: hidden; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame .zoom { position: absolute; border: 2px solid var(--l4); border-radius: 4px; box-shadow: 0 0 0 999px rgba(0,0,0,.45); }
+  .frame .cap { position: absolute; left: 8px; right: 8px; bottom: 6px; font-size: 11px; background: rgba(13,17,23,.85); padding: 3px 6px; border-radius: 4px; }
+  .sk { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 12px; }
+  .box { border: 1.5px solid var(--line); border-radius: 5px; padding: 5px 8px; background: var(--panel); }
+  .arrow { color: var(--muted); }
+  .donut { width: 84px; height: 84px; border-radius: 50%; background: conic-gradient(var(--l0) 0 29%, var(--l2) 29% 34%, var(--l3) 34% 47%, var(--hover) 47%); display: flex; align-items: center; justify-content: center; }
+  .donut b { width: 56px; height: 56px; border-radius: 50%; background: #0d1117; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+  .vo { color: var(--fg); }
+  .vo q { font-style: italic; }
+  .on { color: var(--muted); margin-top: 6px; }
+  .on b { color: var(--fg); font-weight: 600; }
+  ul.q { padding-left: 18px; }
+  ul.q li { margin-bottom: 8px; }
+  code { background: var(--hover); padding: 0 4px; border-radius: 3px; font-size: 12.5px; }
+  .ptr { font: 10px/1.4 Consolas, monospace; text-align: left; }
+</style>
+</head>
+<body>
+
+<h1>Partial LFS tutorial <small>· storyboard v1 · 2026-12-07</small></h1>
+<div class="meta">
+  <span class="tag pick">Claude's pick</span> everything on this page is a proposal until Max validates it.
+  &nbsp;Format: 1920 × 1080, 30 fps, dark theme, ~3 min 30 s, English. Built in Remotion 4 (same setup as KaijuTuto).
+</div>
+
+<div class="timeline">
+  <div style="flex:10;background:var(--l1)">Hook</div>
+  <div style="flex:40;background:var(--l3)">1 · Git LFS in 40 s</div>
+  <div style="flex:25;background:var(--l2)">2 · The idea</div>
+  <div style="flex:20;background:var(--l0)">3 · Where</div>
+  <div style="flex:45;background:var(--l4)">4 · The dialog</div>
+  <div style="flex:60;background:var(--l2)">5 · Workflows</div>
+  <div style="flex:10;background:var(--l1)">End</div>
+</div>
+<div class="meta">0:00 ─────────────────────────────────────────────────────────── 3:30</div>
+
+<h2>Look and method</h2>
+<div class="vo">
+  Diagrams are drawn natively in Remotion with gitgud's own tokens (dark theme, lane colours: scenes <span style="color:var(--l0)">blue</span>,
+  always <span style="color:var(--l2)">green</span>, shapes <span style="color:var(--l3)">pink</span>, kept <span style="color:var(--l4)">yellow</span>, cloud grey) and
+  SVG icons on the app's 11 px grid style. App shots are real high-res screenshots of gitgud (captured with Playwright), animated in Remotion:
+  slow push-in, a drawn cursor, yellow focus box dimming the rest, short callout labels. Each shot keeps its caption on screen so the video works muted.
+</div>
+
+<h2>Hook · 0:00 – 0:10</h2>
+<div class="shot">
+  <div class="num">0<small>10 s</small></div>
+  <div class="frame"><div class="sk"><div class="donut"><b>9.8 GB</b></div><div>Your scene needs<br><b style="color:var(--l0);font-size:18px">2.8 GB</b></div></div></div>
+  <div>
+    <div class="vo"><q>Your Unity project is 9.8 GB of art. The scene you work on uses 2.8. Why download the rest?</q></div>
+    <div class="on"><b>On screen:</b> a progress bar "Cloning mission-z-2 · 9.8 GB · 47 min" crawls, freezes, then the donut fills only its blue slice. Title card: <b>gitgud · Partial LFS</b>.</div>
+  </div>
+</div>
+
+<h2>1 · Git LFS in 40 seconds · 0:10 – 0:50</h2>
+<div class="shot">
+  <div class="num">1a<small>12 s</small></div>
+  <div class="frame"><div class="sk"><div class="box">v1 hero.psd 80 MB</div><div class="box">v2 80 MB</div><div class="box">v3 80 MB</div><div class="arrow">= 240 MB in .git</div></div></div>
+  <div>
+    <div class="vo"><q>Git keeps every version of every file. For code, that's tiny. For an 80 MB texture edited ten times, it's 800 MB on everyone's disk, forever.</q></div>
+    <div class="on"><b>On screen:</b> a commit line; each commit drops a fat texture block into a <code>.git</code> bucket that swells.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">1b<small>16 s</small></div>
+  <div class="frame"><div class="sk"><div class="box ptr">version https://git-lfs…<br>oid sha256:4d7a21…<br>size 83886080</div><div class="arrow">→ ☁</div><div class="box">LFS server<br>hero.psd 80 MB</div></div></div>
+  <div>
+    <div class="vo"><q>Git LFS swaps the big file for a three-line pointer. Git stores the pointer; the real file lives on the LFS server and comes down when you check out.</q></div>
+    <div class="on"><b>On screen:</b> the texture block shrinks into the pointer card (real pointer text), the payload flies up to a cloud. The <code>.gitattributes</code> line <code>*.psd filter=lfs diff=lfs merge=lfs -text</code> types itself in a corner.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">1c<small>12 s</small></div>
+  <div class="frame"><div class="sk"><div class="box">☁ 9.8 GB</div><div class="arrow">⇩⇩⇩⇩⇩</div><div class="box">your PC 9.8 GB</div></div></div>
+  <div>
+    <div class="vo"><q>The catch: a normal clone still downloads every LFS file of the current version. Every pack, every sandbox, every scene, whether you open them or not.</q></div>
+    <div class="on"><b>On screen:</b> all pack folders rain down onto a laptop; a red "disk 94 %" badge.</div>
+  </div>
+</div>
+
+<h2>2 · The idea: follow your scenes · 0:50 – 1:15</h2>
+<div class="shot">
+  <div class="num">2a<small>15 s</small></div>
+  <div class="frame"><div class="sk" style="font-size:11px"><div class="box" style="border-color:var(--l0)">Scene</div><div class="arrow">guid→</div><div class="box">Prefab</div><div class="arrow">→</div><div class="box">Material</div><div class="arrow">→</div><div class="box" style="border-color:var(--l0)">Texture</div></div></div>
+  <div>
+    <div class="vo"><q>gitgud reads your scenes the way Unity does: it follows every GUID, from scene to prefab to material to texture, and downloads only what they reach.</q></div>
+    <div class="on"><b>On screen:</b> a GUID graph grows from the Build Settings scenes; reached nodes light blue, the rest stays grey with a ☁.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">2b<small>10 s</small></div>
+  <div class="frame"><div class="sk"><div class="donut"><b>5 parts</b></div><div style="font-size:11px;line-height:1.7"><span style="color:var(--l0)">■</span> Your scenes<br><span style="color:var(--l2)">■</span> Always needed<br><span style="color:var(--l3)">■</span> Shapes of every model<br><span style="color:var(--l4)">■</span> Kept by you<br><span style="color:var(--muted)">■</span> In the cloud</div></div></div>
+  <div>
+    <div class="vo"><q>Plus what Unity always loads (code, Resources, Editor), plus the mesh of every model, so every prop keeps its shape in Unity. Everything else stays a pointer, in the cloud.</q></div>
+    <div class="on"><b>On screen:</b> the five colours introduced one by one; they're the legend for the rest of the video.</div>
+  </div>
+</div>
+
+<h2>3 · Where to find it · 1:15 – 1:35</h2>
+<div class="shot">
+  <div class="num">3a<small>10 s</small></div>
+  <div class="frame"><img src="tutorial-lfs/clone.jpg" alt=""><div class="zoom" style="left:35%;top:57%;width:30%;height:6%"></div><div class="cap">Clone › "LFS: download only what the build's scenes use"</div></div>
+  <div>
+    <div class="vo"><q>New project? In Clone, this box is on by default. You get the build's scenes, nothing more.</q></div>
+    <div class="on"><b>On screen:</b> push-in on the clone dialog, cursor ticks the box, Clone.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">3b<small>10 s</small></div>
+  <div class="frame"><div class="sk"><div class="box">Ctrl + K</div><div class="arrow">›</div><div class="box">LFS downloads</div></div></div>
+  <div>
+    <div class="vo"><q>Already cloned? Ctrl+K, "LFS downloads". It works on any repo, any time.</q></div>
+    <div class="on"><b>On screen:</b> real palette screenshot, keys flash on screen, the dialog opens.</div>
+  </div>
+</div>
+
+<h2>4 · Tour of the dialog · 1:35 – 2:20</h2>
+<div class="shot">
+  <div class="num">4a<small>12 s</small></div>
+  <div class="frame"><img src="tutorial-lfs/dialog.jpg" alt=""><div class="zoom" style="left:21%;top:14%;width:58%;height:18%"></div></div>
+  <div>
+    <div class="vo"><q>At the top: what's on this PC, by part. Here 6 GB isn't used by your scenes. One click, "Keep only what I use", and it's gone.</q></div>
+    <div class="on"><b>On screen:</b> focus on donut + legend, then on the blue button.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">4b<small>10 s</small></div>
+  <div class="frame"><img src="tutorial-lfs/dialog.jpg" alt=""><div class="zoom" style="left:21%;top:36%;width:58%;height:7%"></div></div>
+  <div>
+    <div class="vo"><q>Your scenes, as chips. Switch one off to stop following it, or add any scene, even one not in the build.</q></div>
+    <div class="on"><b>On screen:</b> cursor toggles a chip, sizes update; "+ Add a scene".</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">4c<small>15 s</small></div>
+  <div class="frame"><img src="tutorial-lfs/dialog.jpg" alt=""><div class="zoom" style="left:22%;top:53%;width:19%;height:20%"></div></div>
+  <div>
+    <div class="vo"><q>Every asset pack is a card: three clay previews of its prefabs, a gauge in the five colours, and one line on why it's here. Lean keeps only what's used and leaves meshes in the cloud, Auto follows your scenes, All downloads the whole pack.</q></div>
+    <div class="on"><b>On screen:</b> one card enlarged with labels on picture / gauge / why line / Lean · Auto · All. Filters (Partly here, In the cloud, Kept, New) and search flash below.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">4d<small>8 s</small></div>
+  <div class="frame"><img src="tutorial-lfs/card-open.jpg" alt=""><div class="zoom" style="left:21%;top:47%;width:58%;height:15%"></div></div>
+  <div>
+    <div class="vo"><q>Open a card to see its folders, with what's here and what isn't.</q></div>
+    <div class="on"><b>On screen:</b> card opens into its tree.</div>
+  </div>
+</div>
+
+<h2>5 · Workflows · 2:20 – 3:20</h2>
+<div class="shot">
+  <div class="num">5a<small>12 s</small></div>
+  <div class="frame"><div class="sk"><div class="box">Sam adds a crate<br>to your scene</div><div class="arrow">→ Pull →</div><div class="box" style="border-color:var(--l0)">⇩ 42 MB<br>for your scenes</div></div></div>
+  <div>
+    <div class="vo"><q>A teammate puts a prop from a pack you skipped into your scene. You pull: gitgud follows, and the crate's files come down with it. Nothing to do.</q></div>
+    <div class="on"><b>On screen:</b> pull, the strip reads "Downloaded 42 MB for your scenes". Also on checkout, merge and rebase. Above 500 MB it asks first (heads-up).</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">5b<small>10 s</small></div>
+  <div class="frame"><div class="sk"><div class="box">Unity opens<br>Cemetery.unity</div><div class="arrow">→</div><div class="box">gitgud: "Follow<br>Cemetery? 727 MB"</div></div></div>
+  <div>
+    <div class="vo"><q>Open another scene in Unity, and gitgud notices. It offers to follow it, once.</q></div>
+    <div class="on"><b>On screen:</b> Unity title bar (stylised, not a real capture) → gitgud heads-up with Follow / Not now.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">5c<small>14 s</small></div>
+  <div class="frame"><div class="sk"><div class="box" style="border-color:var(--l3)">grey prop<br>shape only</div><div class="arrow">→ pack: All →</div><div class="box" style="border-color:var(--l0)">textured prop</div></div></div>
+  <div>
+    <div class="vo"><q>Want a prop you've never used? Its shape is already in Unity, so you can find it and place it. Its textures arrive as soon as your scene uses it, or set the pack to All and get it right now.</q></div>
+    <div class="on"><b>On screen:</b> clay prop in a Project window sketch, then the card's "All" clicked, progress on the card, prop gets its textures.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">5d<small>12 s</small></div>
+  <div class="frame"><div class="sk"><div class="box">Pack → Lean<br>Scene off</div><div class="arrow">→</div><div class="box">Free… 3.1 GB</div></div></div>
+  <div>
+    <div class="vo"><q>Short on disk? Turn a pack to Lean or switch a scene off. Freeing is gathered in one "Free…" button, run with Unity closed. Files go back to pointers and can come down again any time.</q></div>
+    <div class="on"><b>On screen:</b> footer "Free…" button, Unity-closed note, the donut shrinks.</div>
+  </div>
+</div>
+<div class="shot">
+  <div class="num">5e<small>12 s</small></div>
+  <div class="frame"><div class="sk"><div class="box" style="border-color:var(--l4)">Your edits:<br>Kept by you</div><div class="box">Sourcetree · terminal<br>follow too</div></div></div>
+  <div>
+    <div class="vo"><q>Files you change are never skipped: they're kept. And because the choice is saved in git's own config, Sourcetree and the terminal follow it too.</q></div>
+    <div class="on"><b>On screen:</b> yellow "Kept" stamp on an edited file; a terminal running <code>git lfs pull</code> respecting it.</div>
+  </div>
+</div>
+
+<h2>End · 3:20 – 3:30</h2>
+<div class="shot">
+  <div class="num">6<small>10 s</small></div>
+  <div class="frame"><div class="sk" style="flex-direction:column;gap:4px"><b>Download what your scenes use.</b><span>It follows you. Nothing is ever lost.</span><span class="box">Ctrl + K › LFS downloads</span></div></div>
+  <div>
+    <div class="vo"><q>Download what your scenes use. It follows you as you work. And nothing is ever lost: it's all one click away.</q></div>
+    <div class="on"><b>On screen:</b> three-line recap, the shortcut, gitgud logo.</div>
+  </div>
+</div>
+
+<h2>Open questions <span class="tag open">open</span></h2>
+<ul class="q">
+  <li><b>Voice.</b> Captions only, or a voice-over too (XTTS like KaijuTuto)? <span class="tag pick">Claude's pick</span> captions burned in + an optional voice track, rendered as two files.</li>
+  <li><b>Screens.</b> The mock backend has the right UI but empty clay pictures and made-up numbers. <span class="tag pick">Claude's pick</span> capture the real app on <code>mission-z-2</code> (read-only: I open the dialog and screenshot, I click no Lean / All / Free), so the clay pictures and sizes are real. Mock as fallback.</li>
+  <li><b>Unity shots</b> (5b, 5c). Stylised Unity-like frames drawn in Remotion, or do you want to film/screenshot real Unity? <span class="tag pick">Claude's pick</span> stylised: no Unity session needed.</li>
+  <li><b>Length.</b> ~3:30 covers primer + tour + five workflows. Cut 1 (LFS primer) if the audience already knows LFS, → ~2:50.</li>
+  <li><b>Where the project lives.</b> <span class="tag pick">Claude's pick</span> a new folder <code>Documents/Projects/gitgud-tutorials/</code> (Remotion, its own node_modules), outside the gitgud repo.</li>
+</ul>
+
+</body>
+</html>
