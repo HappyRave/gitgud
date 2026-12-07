@@ -77,7 +77,7 @@ fn partial_clone() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
     let bare_dir = tempfile::tempdir().unwrap();
     let bare = bare_dir.path().join("origin.git");
     std::process::Command::new("git")
-        .args(["init", "-q", "--bare"])
+        .args(["init", "-q", "--bare", "-b", "main"])
         .arg(&bare)
         .status()
         .unwrap();
@@ -722,7 +722,7 @@ fn non_lfs_resources_prefab_pulls_referenced_lfs_asset_as_always() {
     let bare_dir = tempfile::tempdir().unwrap();
     let bare = bare_dir.path().join("origin.git");
     std::process::Command::new("git")
-        .args(["init", "-q", "--bare"])
+        .args(["init", "-q", "--bare", "-b", "main"])
         .arg(&bare)
         .status()
         .unwrap();

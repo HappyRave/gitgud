@@ -220,6 +220,26 @@ fn debounce(
     watched_top: &mut HashSet<PathBuf>,
     on_change: &dyn Fn(),
 ) {
+    debounce_with(
+        rx,
+        watcher,
+        root,
+        ignored,
+        watched_top,
+        (DEBOUNCE, MAX_WAIT),
+        on_change,
+    );
+}
+
+fn debounce_with(
+    rx: &mpsc::Receiver<Msg>,
+    watcher: &Weak<Mutex<RecommendedWatcher>>,
+    root: &Path,
+    ignored: &Mutex<HashSet<OsString>>,
+    watched_top: &mut HashSet<PathBuf>,
+    (quiet, max_wait): (Duration, Duration),
+    on_change: &dyn Fn(),
+) {
     let mut handle = |msg: Msg| -> bool {
         match msg {
             Msg::Changed => true,
@@ -283,10 +303,10 @@ fn debounce(
         let mut changed = handle(first);
         let burst = Instant::now();
         loop {
-            match rx.recv_timeout(DEBOUNCE) {
+            match rx.recv_timeout(quiet) {
                 Ok(msg) => {
                     changed |= handle(msg);
-                    if burst.elapsed() >= MAX_WAIT {
+                    if burst.elapsed() >= max_wait {
                         break;
                     }
                 }
@@ -373,5 +393,65 @@ mod tests {
         }
         assert!(!is_ref_change(Path::new("index.lock")));
         assert!(!is_ref_change(Path::new("objects/ab/cdef")));
+    }
+
+    #[test]
+    fn debounce_coalesces_a_burst_into_one_callback() {
+        let (tx, rx) = mpsc::channel();
+        let (cb_tx, cb_rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let weak: Weak<Mutex<RecommendedWatcher>> = Weak::new();
+            let ignored = Mutex::new(HashSet::new());
+            let mut watched = HashSet::new();
+            debounce_with(
+                &rx,
+                &weak,
+                Path::new(""),
+                &ignored,
+                &mut watched,
+                (Duration::from_millis(50), Duration::from_secs(1)),
+                &move || {
+                    let _ = cb_tx.send(());
+                },
+            );
+        });
+        for _ in 0..50 {
+            tx.send(Msg::Changed).unwrap();
+        }
+        assert!(cb_rx.recv_timeout(Duration::from_secs(2)).is_ok());
+        assert!(cb_rx.recv_timeout(Duration::from_millis(150)).is_err());
+        drop(tx);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn debounce_fires_during_a_sustained_storm_at_max_wait() {
+        let (tx, rx) = mpsc::channel();
+        let count = Arc::new(AtomicUsize::new(0));
+        let count_cb = count.clone();
+        let handle = std::thread::spawn(move || {
+            let weak: Weak<Mutex<RecommendedWatcher>> = Weak::new();
+            let ignored = Mutex::new(HashSet::new());
+            let mut watched = HashSet::new();
+            debounce_with(
+                &rx,
+                &weak,
+                Path::new(""),
+                &ignored,
+                &mut watched,
+                (Duration::from_millis(60), Duration::from_millis(120)),
+                &move || {
+                    count_cb.fetch_add(1, Ordering::SeqCst);
+                },
+            );
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && count.load(Ordering::SeqCst) < 2 {
+            tx.send(Msg::Changed).unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(tx);
+        handle.join().unwrap();
+        assert!(count.load(Ordering::SeqCst) >= 2);
     }
 }

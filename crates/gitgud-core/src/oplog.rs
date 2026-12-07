@@ -416,7 +416,7 @@ impl OpLog {
             redo: redo.clone(),
         };
         if let Ok(json) = serde_json::to_vec(&summary) {
-            let _ = crate::atomic_file::write_atomic(&head_path, &json, true);
+            let _ = crate::atomic_file::write_atomic(&head_path, &json, false);
         }
         Ok((undo, redo))
     }
@@ -915,8 +915,11 @@ impl OpLog {
                 redo,
             };
             if let Ok(head_json) = serde_json::to_vec(&head) {
-                let _ =
-                    crate::atomic_file::write_atomic(&self.dir.join("head.json"), &head_json, true);
+                let _ = crate::atomic_file::write_atomic(
+                    &self.dir.join("head.json"),
+                    &head_json,
+                    false,
+                );
             }
         }
         Ok(())

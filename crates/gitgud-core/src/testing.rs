@@ -96,6 +96,7 @@ impl TestRepo {
         self.clock.set(now);
         let date = format!("@{now} +0000");
         Command::new("git")
+            .args(["-c", "init.defaultBranch=master"])
             .args(args)
             .current_dir(self.path())
             .env("GIT_TERMINAL_PROMPT", "0")

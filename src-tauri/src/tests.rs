@@ -2105,7 +2105,7 @@ fn a_partial_clone_downloads_the_build_scenes_and_every_shape() {
         .commit_all("project");
     let bare_dir = tempfile::tempdir().unwrap();
     let bare = bare_dir.path().join("origin.git");
-    origin.git(&["init", "-q", "--bare", bare.to_str().unwrap()]);
+    origin.git(&["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
     origin.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
     origin.git(&["push", "-q", "origin", "main"]);
 

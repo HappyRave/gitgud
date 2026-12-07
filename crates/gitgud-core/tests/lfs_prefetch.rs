@@ -18,7 +18,7 @@ fn with_lfs_remote() -> (TestRepo, tempfile::TempDir, TestRepo) {
     let origin = tempfile::tempdir().unwrap();
     let bare = origin.path().join("origin.git");
     std::process::Command::new("git")
-        .args(["init", "-q", "--bare"])
+        .args(["init", "-q", "--bare", "-b", "main"])
         .arg(&bare)
         .status()
         .unwrap();
