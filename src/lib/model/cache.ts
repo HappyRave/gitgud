@@ -3,9 +3,11 @@ import type { LoadedModel } from "./load";
 import { textureEvents } from "./events";
 
 /** Roughly how much loaded model data the viewer keeps before dropping the least recently used. */
-export const MODEL_CACHE_BUDGET = 768 * 1024 * 1024;
+export const MODEL_CACHE_BUDGET = 256 * 1024 * 1024;
 /** How long after the last addition the cache is trimmed to its budget, in ms. */
 export const TRIM_DELAY = 250;
+/** How long the cache stays warm when no viewer is visible or the window is hidden, in ms. */
+export const IDLE_CLEAR_DELAY = 60_000;
 
 interface Entry<T> {
   value: T;
@@ -113,14 +115,69 @@ function disposeAll(geometries: BufferGeometry[], materials: Material[]) {
  */
 export class ModelCache {
   budget = MODEL_CACHE_BUDGET;
+  idleDelay = IDLE_CLEAR_DELAY;
   private models = new Map<string, Entry<Promise<LoadedModel>>>();
   /** Each loaded model's parts and geometry size, read once: a scene adds hundreds, each one trims. */
   private loaded = new Map<string, { geometries: BufferGeometry[]; materials: Material[]; textures: Texture[]; geometry: number }>();
   private materials = new Map<string, Entry<Material> & { textures: Texture[] }>();
   private clock = 0;
+  private viewers = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     textureEvents.addEventListener("load", () => this.scheduleTrim());
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => this.updateIdle());
+    }
+  }
+
+  /** Marks that a viewer is actively displaying cached models; returns a function to release the hold. */
+  retain(): () => void {
+    this.viewers += 1;
+    this.updateIdle();
+    let released = false;
+    return () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      this.viewers = Math.max(0, this.viewers - 1);
+      this.updateIdle();
+    };
+  }
+
+  private isDocumentHidden(): boolean {
+    return typeof document !== "undefined" && document.visibilityState === "hidden";
+  }
+
+  private cancelIdle() {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private updateIdle() {
+    if (this.models.size === 0 && this.materials.size === 0) {
+      this.cancelIdle();
+      return;
+    }
+    const hidden = this.isDocumentHidden();
+    if (this.viewers === 0 && hidden) {
+      this.cancelIdle();
+      this.clear();
+      return;
+    }
+    if (this.viewers === 0 || hidden) {
+      this.idleTimer ??= setTimeout(() => {
+        this.idleTimer = null;
+        if (this.viewers === 0 || this.isDocumentHidden()) {
+          this.clear();
+        }
+      }, this.idleDelay);
+      return;
+    }
+    this.cancelIdle();
   }
 
   /** The model `key` names, loaded once with `load`. A failed load isn't kept. */
@@ -134,6 +191,7 @@ export class ModelCache {
     }
     const entry: Entry<Promise<LoadedModel>> = { value: load(), used: ++this.clock };
     this.models.set(key, entry);
+    this.updateIdle();
     entry.value.then(
       (m) => {
         if (this.models.get(key) !== entry) {
@@ -146,10 +204,12 @@ export class ModelCache {
         const geometry = geometries.reduce((n, g) => n + geometryBytes(g), 0);
         this.loaded.set(key, { geometries, materials, textures: materials.flatMap(texturesOf), geometry });
         this.scheduleTrim();
+        this.updateIdle();
       },
       () => {
         if (this.models.get(key) === entry) {
           this.models.delete(key);
+          this.updateIdle();
         }
       },
     );
@@ -169,6 +229,7 @@ export class ModelCache {
     markShared([], [m]);
     this.materials.set(key, { value: m, used: ++this.clock, textures: texturesOf(m) });
     this.scheduleTrim();
+    this.updateIdle();
     return m;
   }
 
@@ -199,14 +260,39 @@ export class ModelCache {
 
   /** Frees everything; a viewer still showing a model re-uploads what it draws. */
   clear() {
+    this.cancelIdle();
     if (this.trimTimer !== null) {
       clearTimeout(this.trimTimer);
       this.trimTimer = null;
     }
+    const geometries = new Set<BufferGeometry>();
+    const materials = new Set<Material>();
     for (const m of this.loaded.values()) {
-      disposeAll(m.geometries, m.materials);
+      for (const g of m.geometries) {
+        geometries.add(g);
+      }
+      for (const mat of m.materials) {
+        materials.add(mat);
+      }
     }
-    disposeAll([], [...this.materials.values()].map((e) => e.value));
+    for (const e of this.materials.values()) {
+      materials.add(e.value);
+    }
+    const textures = new Set<Texture>();
+    for (const mat of materials) {
+      for (const t of texturesOf(mat)) {
+        textures.add(t);
+      }
+    }
+    for (const g of geometries) {
+      g.dispose();
+    }
+    for (const t of textures) {
+      t.dispose();
+    }
+    for (const mat of materials) {
+      mat.dispose();
+    }
     this.models.clear();
     this.loaded.clear();
     this.materials.clear();
@@ -218,6 +304,63 @@ export class ModelCache {
    */
   private trim() {
     let bytes = this.stats().bytes;
+    if (bytes <= this.budget || this.models.size + this.materials.size <= 1) {
+      return;
+    }
+    const sourceRefs = new Map<object, number>();
+    const materialRefs = new Map<Material, number>();
+    const countEntry = (mats: Material[], textures: Texture[]) => {
+      for (const m of new Set(mats)) {
+        materialRefs.set(m, (materialRefs.get(m) ?? 0) + 1);
+      }
+      const seenSources = new Set<object>();
+      for (const t of textures) {
+        if (!seenSources.has(t.source)) {
+          seenSources.add(t.source);
+          sourceRefs.set(t.source, (sourceRefs.get(t.source) ?? 0) + 1);
+        }
+      }
+    };
+    for (const m of this.loaded.values()) {
+      countEntry(m.materials, m.textures);
+    }
+    for (const e of this.materials.values()) {
+      countEntry([e.value], e.textures);
+    }
+
+    const releaseEntry = (mats: Material[], textures: Texture[]) => {
+      for (const m of new Set(mats)) {
+        const left = (materialRefs.get(m) ?? 0) - 1;
+        if (left <= 0) {
+          materialRefs.delete(m);
+          m.dispose();
+        } else {
+          materialRefs.set(m, left);
+        }
+      }
+      const bySource = new Map<object, Texture[]>();
+      for (const t of textures) {
+        const list = bySource.get(t.source);
+        if (list) {
+          list.push(t);
+        } else {
+          bySource.set(t.source, [t]);
+        }
+      }
+      for (const [source, list] of bySource) {
+        const left = (sourceRefs.get(source) ?? 0) - 1;
+        if (left <= 0) {
+          sourceRefs.delete(source);
+          bytes -= textureBytes(list[0]);
+          for (const t of list) {
+            t.dispose();
+          }
+        } else {
+          sourceRefs.set(source, left);
+        }
+      }
+    };
+
     const first = <T>(map: Map<string, T>) => map.entries().next().value;
     while (this.models.size + this.materials.size > 1 && bytes > this.budget) {
       const model = first(this.models);
@@ -225,14 +368,16 @@ export class ModelCache {
       if (model && (!material || model[1].used < material[1].used)) {
         const loaded = this.loaded.get(model[0]);
         if (loaded) {
-          bytes -= loaded.geometry + unseenBytes(loaded.textures, new Set());
-          disposeAll(loaded.geometries, loaded.materials);
+          bytes -= loaded.geometry;
+          for (const g of loaded.geometries) {
+            g.dispose();
+          }
+          releaseEntry(loaded.materials, loaded.textures);
         }
         this.loaded.delete(model[0]);
         this.models.delete(model[0]);
       } else if (material) {
-        bytes -= unseenBytes(material[1].textures, new Set());
-        disposeAll([], [material[1].value]);
+        releaseEntry([material[1].value], material[1].textures);
         this.materials.delete(material[0]);
       }
     }

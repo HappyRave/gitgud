@@ -415,7 +415,9 @@ replaying at most 255 rows (spike 4.3).
   MSIX-virtualized `%LOCALAPPDATA%` can hold a stale NSIS cache that breaks bundling.
 - **App stats** (`app_stats.rs`, `AppStatsBar.svelte`, `$lib/appStats.svelte.ts`, R8): `app_stats`
   samples gitgud's process tree with `sysinfo` (CPU as a share of the whole machine; RAM split app /
-  WebView2 / git and helpers); the frontend polls it every 2 s while the window is visible and keeps
+  WebView2 / git and helpers, using `PROCESS_MEMORY_COUNTERS_EX2` private working set on Windows so
+  shared Chromium/OS pages aren't counted per WebView2 process, falling back to `sysinfo` working set);
+  the frontend polls it every 2 s while the window is visible and keeps
   40 s of CPU for the trace. The cache stat is `repo_caches(roots)` (3D previews + GUID index per
   repo, an open repo's shared `Repo` reused, missing folders left out) plus the viewers' in-memory
   model cache; its popover's Clear is `clear_repo_caches(root)` (`Repo::clear_caches`) and
@@ -547,8 +549,9 @@ replaying at most 255 rows (spike 4.3).
   once (`InlineSource`) and keeps both sides of a compare. Every `model_info` carries a
   content `key` (blob id, or a work-tree file's size + time), and `$lib/model/cache.ts` / `shared.ts`
   share loaded model files and Unity materials by it across viewers (both compare sides, reopenings),
-  marked `userData.shared` so `ModelStage.release` leaves them; 768 MB budget, LRU, trimmed 250 ms
-  after additions settle (`TRIM_DELAY`), not once per mesh. A growing scene is compared once
+  marked `userData.shared` so `ModelStage.release` leaves them; 256 MB budget, LRU, trimmed 250 ms
+  after additions settle (`TRIM_DELAY`), not once per mesh, and cleared after `IDLE_CLEAR_DELAY` (60 s)
+  when no `ModelViewer` is visible or immediately on document hide when unretained. A growing scene is compared once
   complete (`setModels(.., growing)`), geometry keys cached per geometry. `cache_stats` /
   `clear_unity_caches` feed the Caches section with the commit graph and LFS objects. Dev builds
   optimize dependencies (`[profile.dev.package."*"]`).

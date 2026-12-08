@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Group, Line, LineBasicMaterial, Mesh, MeshStandardMaterial, Points, PointsMaterial, Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelInfo, ModelMaterial } from "$lib/api";
-import { ModelCache, TRIM_DELAY } from "./cache";
+import { IDLE_CLEAR_DELAY, MODEL_CACHE_BUDGET, ModelCache, TRIM_DELAY } from "./cache";
 import { loadShared, materialKey } from "./shared";
 import type { LoadedModel } from "./load";
 
@@ -137,6 +137,90 @@ describe("ModelCache", () => {
     await p;
     await new Promise((r) => setTimeout(r, 0));
     expect(disposeDelayedGeo).toHaveBeenCalled();
+  });
+
+  it("uses a 256 MiB default budget", () => {
+    expect(MODEL_CACHE_BUDGET).toBe(256 * 1024 * 1024);
+    expect(new ModelCache().budget).toBe(256 * 1024 * 1024);
+    expect(IDLE_CLEAR_DELAY).toBe(60_000);
+  });
+
+  it("counts and disposes shared textures across entries only once the last holder is evicted", async () => {
+    const cache = new ModelCache();
+    const sharedTex = image(4, 4); // 64 bytes
+    const mk = (verts: number) => {
+      const geo = new BufferGeometry();
+      geo.setAttribute("position", new BufferAttribute(new Float32Array(verts * 3), 3));
+      const root = new Group();
+      root.add(new Mesh(geo, new MeshStandardMaterial({ map: sharedTex })));
+      return { root, clips: [], approximated: [], missing: [] } satisfies LoadedModel;
+    };
+    // Total shared texture = 64 B. Each model's geometry = 10 * 12 = 120 B.
+    // Three models = 3 * 120 + 64 = 424 B. Budget = 200 B -> should evict 2 models (leaving 184 B),
+    // and keep sharedTex alive until the last holder is evicted.
+    cache.budget = 200;
+    const disposeTex = vi.spyOn(sharedTex, "dispose");
+    await cache.model("a", async () => mk(10));
+    await cache.model("b", async () => mk(10));
+    await cache.model("c", async () => mk(10));
+    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    expect(cache.stats().models).toBe(1);
+    expect(cache.stats().bytes).toBe(184);
+    expect(disposeTex).not.toHaveBeenCalled();
+
+    // Evicting the remaining holder by adding a larger unshared model disposes sharedTex.
+    await cache.model("d", async () => model(20)); // 240 + 32 = 272 B > 200 B
+    await new Promise((r) => setTimeout(r, TRIM_DELAY + 20));
+    expect(cache.stats().models).toBe(1);
+    expect(disposeTex).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears after idleDelay when unretained or hidden, and stays warm while retained and visible", async () => {
+    vi.useFakeTimers();
+    const origVis = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    let vis: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => vis });
+    try {
+      const cache = new ModelCache();
+      cache.idleDelay = 1000;
+      const release = cache.retain();
+      await cache.model("k1", async () => model(4));
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(cache.stats().models).toBe(1);
+
+      release();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(cache.stats().models).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cache.stats().models).toBe(0);
+
+      // Re-populate while retained, then hide document: waits idleDelay, then clears.
+      const release2 = cache.retain();
+      await cache.model("k2", async () => model(4));
+      vis = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(cache.stats().models).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cache.stats().models).toBe(0);
+
+      // Unretained + hidden clears immediately on visibilitychange.
+      vis = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      release2();
+      await cache.model("k3", async () => model(4));
+      vis = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(cache.stats().models).toBe(0);
+    } finally {
+      if (origVis) {
+        Object.defineProperty(document, "visibilityState", origVis);
+      } else {
+        delete (document as { visibilityState?: unknown }).visibilityState;
+      }
+      vi.useRealTimers();
+    }
   });
 });
 

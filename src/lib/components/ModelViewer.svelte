@@ -3,6 +3,7 @@
   import type { Material, Object3D } from "three";
   import type { BinaryMeta, BinarySide } from "$lib/api";
   import { type Change, type MergeSource, type ModelStats, stats, TINT } from "$lib/model/compare";
+  import { modelCache } from "$lib/model/cache";
   import type { LoadedModel } from "$lib/model/load";
   import type { ModelSide, Opened } from "$lib/model/open";
   import type { Summary } from "$lib/model/progress";
@@ -314,23 +315,45 @@
     }
   }
 
+  let releaseCache: (() => void) | null = null;
+
+  function setCacheRetained(keep: boolean) {
+    if (keep && !releaseCache) {
+      releaseCache = modelCache.retain();
+    } else if (!keep && releaseCache) {
+      releaseCache();
+      releaseCache = null;
+    }
+  }
+
   $effect(() => {
     if (!viewport) {
+      setCacheRetained(false);
       return;
     }
+    setCacheRetained(true);
     const ro = new ResizeObserver(resize);
     ro.observe(viewport);
-    const io = new IntersectionObserver(([e]) => stage?.setActive(e.isIntersecting));
+    const io = new IntersectionObserver((entries) => {
+      const [e] = entries;
+      if (!e) {
+        return;
+      }
+      stage?.setActive(e.isIntersecting);
+      setCacheRetained(e.isIntersecting);
+    });
     io.observe(viewport);
     return () => {
       ro.disconnect();
       io.disconnect();
+      setCacheRetained(false);
     };
   });
 
   onDestroy(() => {
     seq++;
     run?.abort();
+    setCacheRetained(false);
     stage?.dispose();
     stage = null;
   });

@@ -9,11 +9,11 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 pub struct AppStats {
     /// Share of the whole machine, 0–100 (100 = every core busy).
     pub cpu: f32,
-    /// Working set of gitgud's own process.
+    /// Private working set of gitgud's own process (working set where unavailable).
     pub app_bytes: u64,
-    /// Working set of the WebView2 processes drawing the window.
+    /// Private working set of the WebView2 processes drawing the window (working set where unavailable).
     pub view_bytes: u64,
-    /// Working set of everything else gitgud started: git and its helpers.
+    /// Private working set of everything else gitgud started: git and its helpers (working set where unavailable).
     pub git_bytes: u64,
 }
 
@@ -96,11 +96,50 @@ impl ProcessMonitor {
                 parent: p.parent().map(Pid::as_u32),
                 name: p.name().to_string_lossy().into_owned(),
                 cpu: p.cpu_usage(),
-                bytes: p.memory(),
+                bytes: process_bytes(p),
             })
             .collect();
         summarize(&procs, self.root, self.cores)
     }
+}
+
+#[cfg(windows)]
+fn private_working_set(pid: u32) -> Option<u64> {
+    use std::mem::{size_of, zeroed};
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // SAFETY: OpenProcess returns null on failure; the handle is closed before returning.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let cb = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS_EX2>()).expect("struct size fits u32");
+    // SAFETY: PROCESS_MEMORY_COUNTERS_EX2 is a plain repr(C) integer struct.
+    let mut counters: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { zeroed() };
+    counters.cb = cb;
+    // SAFETY: `counters` begins with the `PROCESS_MEMORY_COUNTERS` prefix and `cb` gives the full EX2 size.
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            handle,
+            (&raw mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+            cb,
+        )
+    };
+    // SAFETY: `handle` came from OpenProcess above and is closed once.
+    unsafe { CloseHandle(handle) };
+    (ok != 0).then(|| u64::try_from(counters.PrivateWorkingSetSize).unwrap_or(u64::MAX))
+}
+
+fn process_bytes(p: &sysinfo::Process) -> u64 {
+    #[cfg(windows)]
+    if let Some(private) = private_working_set(p.pid().as_u32()) {
+        return private;
+    }
+    p.memory()
 }
 
 /// Sums `root` and its descendants: WebView2 processes count as the view, `root` as the
@@ -201,5 +240,22 @@ mod tests {
         assert!(s.app_bytes > 0, "{s:?}");
         assert!(s.git_bytes > 0, "the child counts: {s:?}");
         assert!((0.0..=100.0).contains(&s.cpu), "{s:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn private_working_set_is_positive_and_within_working_set() {
+        let pid = std::process::id();
+        let priv_ws = private_working_set(pid).expect("current process private working set");
+        let mut sys = System::new().unwrap();
+        let sys_pid = Pid::from_u32(pid);
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[sys_pid]),
+            false,
+            ProcessRefreshKind::nothing().with_memory(),
+        );
+        let total_ws = sys.process(sys_pid).unwrap().memory();
+        assert!(priv_ws > 0, "{priv_ws}");
+        assert!(priv_ws <= total_ws, "private {priv_ws} > total {total_ws}");
     }
 }
