@@ -9,21 +9,23 @@ const FLUSH_ENTRIES = 32;
 const FLUSH_BYTES = 64 * 1024 * 1024;
 const pending: [string, ArrayBuffer][] = [];
 let pendingBytes = 0;
-let flushing = false;
+let flushing: Promise<void> | null = null;
 
-async function flush() {
+function flush(): Promise<void> {
   if (flushing) {
-    return;
+    return flushing;
   }
-  flushing = true;
-  try {
-    for (let next = pending.shift(); next; next = pending.shift()) {
-      pendingBytes -= next[1].byteLength;
-      await keepGeometry(...next);
+  flushing = (async () => {
+    try {
+      for (let next = pending.shift(); next; next = pending.shift()) {
+        pendingBytes -= next[1].byteLength;
+        await keepGeometry(...next);
+      }
+    } finally {
+      flushing = null;
     }
-  } finally {
-    flushing = false;
-  }
+  })();
+  return flushing;
 }
 
 function enqueueKeep(cache: string, bytes: ArrayBuffer) {
@@ -57,7 +59,8 @@ type Job = {
  */
 self.onmessage = async (e: MessageEvent<Job | { flush: true }>) => {
   if ("flush" in e.data) {
-    void flush();
+    await flush();
+    self.postMessage({ flushed: true });
     return;
   }
   const { id, url, kind, cache, scene } = e.data;

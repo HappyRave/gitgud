@@ -38,6 +38,7 @@ const PER_WORKER = 8;
 interface Slot {
   worker: Worker;
   busy: number;
+  flushing: boolean;
 }
 
 let workers: Slot[] | null = null;
@@ -58,8 +59,13 @@ export function preferNewest() {
 
 function spawn(): Slot {
   const worker = new Worker(new URL("./fbx.worker.ts", import.meta.url), { type: "module" });
-  const slot: Slot = { worker, busy: 0 };
-  worker.onmessage = (e: MessageEvent<{ id: number; error?: string } & Answer>) => {
+  const slot: Slot = { worker, busy: 0, flushing: false };
+  worker.onmessage = (e: MessageEvent<{ id: number; error?: string; flushed?: boolean } & Answer>) => {
+    if (e.data.flushed) {
+      slot.flushing = false;
+      maybeTerminate();
+      return;
+    }
     slot.busy--;
     const held = running.get(e.data.id);
     running.delete(e.data.id);
@@ -109,19 +115,66 @@ function pool() {
  * the protocol answers one request at a time, so keeping them mid-load would slow it.
  */
 const IDLE_MS = 1000;
+/** How long idle workers stay alive after flushing before being terminated to free V8 isolates. */
+export const TERMINATE_IDLE_MS = 30_000;
+const FLUSH_GRACE_MS = 10_000;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let terminateTimer: ReturnType<typeof setTimeout> | undefined;
+let flushGraceTimer: ReturnType<typeof setTimeout> | undefined;
+let terminateReady = false;
+
+function cancelIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  clearTimeout(terminateTimer);
+  terminateTimer = undefined;
+  clearTimeout(flushGraceTimer);
+  flushGraceTimer = undefined;
+  terminateReady = false;
+}
+
+function terminatePool() {
+  cancelIdle();
+  if (!workers || waiting.length > 0 || running.size > 0) {
+    return;
+  }
+  for (const slot of workers) {
+    slot.worker.terminate();
+  }
+  workers = null;
+}
+
+function maybeTerminate() {
+  if (!terminateReady || !workers || waiting.length > 0 || running.size > 0) {
+    return;
+  }
+  if (workers.every((slot) => !slot.flushing)) {
+    terminatePool();
+  }
+}
 
 function idleSoon() {
-  clearTimeout(idleTimer);
-  if (waiting.length > 0 || running.size > 0) {
+  cancelIdle();
+  if (!workers || waiting.length > 0 || running.size > 0) {
     return;
   }
   idleTimer = setTimeout(() => {
-    if (waiting.length === 0 && running.size === 0) {
-      for (const slot of pool()) {
-        slot.worker.postMessage({ flush: true });
-      }
+    idleTimer = undefined;
+    if (!workers || waiting.length > 0 || running.size > 0) {
+      return;
     }
+    for (const slot of workers) {
+      slot.flushing = true;
+      slot.worker.postMessage({ flush: true });
+    }
+    terminateTimer = setTimeout(() => {
+      terminateTimer = undefined;
+      terminateReady = true;
+      maybeTerminate();
+      if (workers && waiting.length === 0 && running.size === 0) {
+        flushGraceTimer = setTimeout(terminatePool, FLUSH_GRACE_MS);
+      }
+    }, TERMINATE_IDLE_MS);
   }, IDLE_MS);
 }
 
@@ -137,6 +190,7 @@ function take(): Job {
 
 /** Hands waiting jobs to the least-busy workers with room. */
 function dispatch() {
+  cancelIdle();
   const all = pool();
   while (waiting.length > 0) {
     let pick: Slot | null = null;

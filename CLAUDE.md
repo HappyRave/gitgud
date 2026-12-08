@@ -269,7 +269,7 @@ replaying at most 255 rows (spike 4.3).
   `packScene.ts` with the node tree, every attribute, skeletons, morphs, materials, lights and clips);
   `unpackScene` rebuilds it and loads the textures (FBX flipped, glTF not). Prefabs and scenes load
   FBX and Unity meshes `geometryOnly`: fetched and parsed on a pool
-  of six workers (`fbxPool.ts` queues jobs in the order asked, the newest opened model's first (`preferNewest`), at most eight per worker, a dead worker's jobs failed and the worker replaced;
+  of up to six workers (`fbxPool.ts` queues jobs in the order asked, the newest opened model's first (`preferNewest`), at most eight per worker, a dead worker's jobs failed and the worker replaced, terminated after `TERMINATE_IDLE_MS` (30 s) idle once flushed and respawned on demand;
   `fbx.worker.ts`, `readGeometry.ts`) and handed back as transferable buffers (`packFbx.ts`, which
   keeps each mesh's material names so a whole model file placed in a scene still gets its import's
   remapped materials).

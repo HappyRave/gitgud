@@ -15,15 +15,19 @@ class FakeWorker {
   terminate() {
     this.terminated = true;
   }
-  postMessage(data: { id: number; url: string; kind: string }) {
-    this.sent.push(data);
+  postMessage(data: { id: number; url: string; kind: string } | { flush: true }) {
+    this.sent.push(data as { id: number; url: string; kind: string });
   }
   answer(id: number, packed: Partial<PackedModel> | null) {
     this.onmessage?.({ data: packed ? { id, packed } : { id, error: "gone" } } as MessageEvent);
   }
+  ackFlush() {
+    this.onmessage?.({ data: { flushed: true } } as MessageEvent);
+  }
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetModules();
   FakeWorker.all = [];
@@ -170,5 +174,59 @@ describe("loadGeometry", () => {
     const next = loadGeometry("m://1", "fbx");
     FakeWorker.all[1].answer(FakeWorker.all[1].sent[0].id, { scale: 4, meshes: [], clips: [] });
     expect((await next).scale).toBe(4);
+  });
+
+  it("terminates idle workers after flushing and respawns them on demand", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 4 });
+    const { loadGeometry, TERMINATE_IDLE_MS } = await import("./fbxPool");
+
+    const first = loadGeometry("m://0", "fbx");
+    const [w0, w1] = FakeWorker.all;
+    expect(FakeWorker.all).toHaveLength(2);
+
+    w0.answer(w0.sent[0].id, { scale: 1, meshes: [], clips: [] });
+    await first;
+
+    // Flushes at 1 s, stays alive until TERMINATE_IDLE_MS after flush.
+    vi.advanceTimersByTime(1000);
+    expect(w0.sent.some((s) => "flush" in s)).toBe(true);
+    expect(w1.sent.some((s) => "flush" in s)).toBe(true);
+    w0.ackFlush();
+    w1.ackFlush();
+
+    vi.advanceTimersByTime(TERMINATE_IDLE_MS - 1);
+    expect(w0.terminated).toBe(false);
+    expect(w1.terminated).toBe(false);
+
+    vi.advanceTimersByTime(1);
+    expect(w0.terminated).toBe(true);
+    expect(w1.terminated).toBe(true);
+
+    // Respawns fresh workers for the next job.
+    const second = loadGeometry("m://1", "fbx");
+    expect(FakeWorker.all).toHaveLength(4);
+    const w2 = FakeWorker.all[2];
+    w2.answer(w2.sent[0].id, { scale: 5, meshes: [], clips: [] });
+    expect((await second).scale).toBe(5);
+  });
+
+  it("waits for an in-flight flush before terminating idle workers", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 3 });
+    const { loadGeometry, TERMINATE_IDLE_MS } = await import("./fbxPool");
+
+    const p = loadGeometry("m://0", "fbx");
+    const [w] = FakeWorker.all;
+    w.answer(w.sent[0].id, { scale: 1, meshes: [], clips: [] });
+    await p;
+
+    vi.advanceTimersByTime(1000 + TERMINATE_IDLE_MS);
+    expect(w.terminated).toBe(false);
+
+    w.ackFlush();
+    expect(w.terminated).toBe(true);
   });
 });
