@@ -340,6 +340,7 @@ describe("WorkingCopy views and filter (R20)", () => {
   afterEach(() => {
     setChangesView("list");
     changesFilterFor(STATUS.root).clear();
+    changesFilterFor(STATUS.root).folds = new Map();
   });
 
   const entries: Status["entries"] = [
@@ -405,6 +406,31 @@ describe("WorkingCopy views and filter (R20)", () => {
     expect(screen.getByRole("button", { name: "README.md" })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: ".md 1" }));
     expect(screen.getByRole("heading", { name: /^Changes 2/ })).toBeInTheDocument();
+  });
+
+  it("in a tree, Ctrl / Shift on a folder picks every file inside like the list does, opening its folds", async () => {
+    const tree: Status["entries"] = [...entries, { path: "zed.txt", kind: "tracked", index: null, worktree: "modified" }];
+    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    const onstage = vi.fn();
+    render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries: tree }, revision: 0, branch: "main", onstage, oncommit: vi.fn(async () => {}) });
+    await fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Tests" }));
+    expect(screen.queryByRole("button", { name: "A.cs" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "zed.txt" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }), { ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Tests" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Assets" })).toHaveAttribute("aria-expanded", "true");
+    await fireEvent.click(screen.getByRole("button", { name: "Stage 3" }));
+    expect(onstage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs", "zed.txt"]);
+
+    // Ctrl again takes the folder's files off; Shift picks the range from the anchor through the folder.
+    await fireEvent.click(screen.getByRole("button", { name: "Assets" }), { ctrlKey: true });
+    expect(screen.queryByRole("group", { name: "Selected files" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Boat.cs" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Tests" }), { shiftKey: true });
+    await fireEvent.click(screen.getByRole("button", { name: "Stage 2" }));
+    expect(onstage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs"]);
   });
 });
 

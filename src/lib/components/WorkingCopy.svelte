@@ -9,6 +9,7 @@
   import { lfsMatcher } from "$lib/unity";
   import {
     applyFileClick,
+    applyFolderClick,
     extendFileSelection,
     fileKey,
     selectedPathsForSide,
@@ -434,6 +435,13 @@
       onselectfile={(path, side, mods) => {
         applySelection(applyFileClick(order, currentSelection(), { path, side }, mods));
         diffOpen = !mods?.ctrl && !mods?.shift;
+      }}
+      onselectfolder={(paths, side, openKeys, mods) => {
+        filter.openFolds(openKeys);
+        const inside = new Set(paths);
+        const files = order.filter((f) => inside.has(f.path) && (!side || f.side === side));
+        applySelection(applyFolderClick(order, currentSelection(), files, mods));
+        diffOpen = false;
       }}
       onclearselection={() => applySelection(singleFileSelection(null))}
       {ondiscard}

@@ -116,6 +116,44 @@ export function applyFileClick(
   return { active: target, anchor: target, keys: next };
 }
 
+/** Ctrl / Shift on a folder row: as if each of its `files` (in list order) was clicked; Ctrl takes them all off when all are on. */
+export function applyFolderClick(
+  order: FileRef[],
+  current: FileSelection,
+  files: FileRef[],
+  mods: { ctrl?: boolean; shift?: boolean },
+): FileSelection {
+  if (files.length === 0) {
+    return current;
+  }
+  const side = files[0].side;
+  const own = files.filter((f) => f.side === side);
+  const keys = own.map((f) => fileKey(f.path, side));
+  const first = own[0];
+
+  if (mods.shift) {
+    const start = applyFileClick(order, current, first, mods);
+    const end = applyFileClick(order, current, own[own.length - 1], mods);
+    return { active: first, anchor: start.anchor, keys: new Set([...start.keys, ...end.keys]) };
+  }
+
+  const sameSide = current.active?.side === side && current.keys.size > 0;
+  if (!sameSide) {
+    return { active: first, anchor: first, keys: new Set(keys) };
+  }
+  if (keys.every((k) => current.keys.has(k))) {
+    const next = new Set([...current.keys].filter((k) => !keys.includes(k)));
+    if (next.size === 0) {
+      return { active: null, anchor: null, keys: next };
+    }
+    const remaining = order.filter((f) => f.side === side && next.has(fileKey(f.path, side)));
+    const gone = (f: FileRef | null) => !f || !next.has(fileKey(f.path, f.side));
+    const active = gone(current.active) ? remaining[remaining.length - 1] : current.active;
+    return { active, anchor: gone(current.anchor) ? active : current.anchor, keys: next };
+  }
+  return { active: first, anchor: first, keys: new Set([...current.keys, ...keys]) };
+}
+
 export function extendFileSelection(order: FileRef[], current: FileSelection, delta: -1 | 1): FileSelection {
   if (order.length === 0) {
     return { active: null, anchor: null, keys: new Set() };

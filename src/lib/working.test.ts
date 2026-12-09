@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Status } from "$lib/api";
 import {
   applyFileClick,
+  applyFolderClick,
   extendFileSelection,
   fileKey,
   fileOrder,
@@ -101,5 +102,22 @@ describe("multi-select helpers", () => {
     // Shrinking range back keeps anchor at a.txt.
     sel = extendFileSelection(order, sel, -1);
     expect(selectedPathsForSide(order, sel.keys, "unstaged")).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("Ctrl on a folder adds its files, again takes them off; Shift spans anchor to folder", () => {
+    const folder = [order[1], order[2]];
+    let sel = applyFileClick(order, singleFileSelection(null), { path: "u1.txt", side: "unstaged" });
+    sel = applyFolderClick(order, sel, folder, { ctrl: true });
+    expect(selectedPathsForSide(order, sel.keys, "unstaged")).toEqual(["a.txt", "b.txt", "u1.txt"]);
+
+    sel = applyFolderClick(order, sel, folder, { ctrl: true });
+    expect([...sel.keys]).toEqual([fileKey("u1.txt", "unstaged")]);
+    expect(sel.active).toEqual({ path: "u1.txt", side: "unstaged" });
+
+    // From u1.txt back over the folder; a folder on the other side starts afresh.
+    sel = applyFolderClick(order, sel, [order[1]], { shift: true });
+    expect(selectedPathsForSide(order, sel.keys, "unstaged")).toEqual(["a.txt", "b.txt", "u1.txt"]);
+    sel = applyFolderClick(order, sel, [order[0]], { ctrl: true });
+    expect([...sel.keys]).toEqual([fileKey("s1.txt", "staged")]);
   });
 });

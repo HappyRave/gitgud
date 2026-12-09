@@ -24,6 +24,14 @@ export class ChangesFilter {
     this.folds = new Map(this.folds).set(key, open);
   }
 
+  openFolds(keys: Iterable<string>) {
+    const next = new Map(this.folds);
+    for (const key of keys) {
+      next.set(key, true);
+    }
+    this.folds = next;
+  }
+
   clear() {
     this.text = "";
     this.exts = new Set();

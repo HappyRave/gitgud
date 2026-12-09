@@ -8,6 +8,7 @@
     itemPaths,
     NO_STATS,
     paneLists,
+    sideIn,
     statOf,
     type ChangesView,
     type ChangeStatsBySide,
@@ -51,6 +52,7 @@
     onstage,
     onunstage,
     onselectfile,
+    onselectfolder,
     onclearselection,
     ondiscard,
     onlock,
@@ -88,6 +90,8 @@
     onstage: (paths: string[]) => void;
     onunstage: (paths: string[]) => void;
     onselectfile?: (path: string, side: Side, mods?: { ctrl: boolean; shift: boolean }) => void;
+    /** Ctrl / Shift on a folder: its files on `side` (any side in the Ticks pane), after opening `openKeys`' folds. */
+    onselectfolder?: (paths: string[], side: Side | null, openKeys: string[], mods: { ctrl: boolean; shift: boolean }) => void;
     onclearselection?: () => void;
     /** Throws away unstaged changes; undoable with Ctrl+Z. */
     ondiscard?: (paths: string[]) => void;
@@ -266,6 +270,24 @@
   const countText = (l: PaneList) => (filtered ? `${l.paths.length} / ${l.total}` : `${l.total}`);
   const allLabel = (l: PaneList, verb: string) => (filtered ? `${verb} ${l.paths.length}` : `${verb} all`);
   const fileCount = (row: Extract<Row, { kind: "dir" }>) => row.paths.length;
+
+  function folderClick(e: MouseEvent, row: Extract<Row, { kind: "dir" }>) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const shift = e.shiftKey;
+    const paths = row.items.filter((i) => sideIn(i.entry, pane)).map((i) => i.entry.path);
+    if (!(ctrl || shift) || !onselectfolder || paths.length === 0) {
+      onfold?.(row.key, !row.open);
+      return;
+    }
+    // Every folder down to each file, so the picked rows are all drawn.
+    const openKeys = new Set<string>();
+    for (const path of paths) {
+      for (let at = path.indexOf("/", row.path.length); at > 0; at = path.indexOf("/", at + 1)) {
+        openKeys.add(`${pane}:${path.slice(0, at)}`);
+      }
+    }
+    onselectfolder(paths, paneSide, [...openKeys], { ctrl, shift });
+  }
 </script>
 
 <section class="pane" aria-label={pane === "all" ? "Changes" : main.title}>
@@ -472,7 +494,12 @@
       class:open={row.open}
       aria-expanded={row.open}
       title={row.path}
-      onclick={() => onfold?.(row.key, !row.open)}
+      onmousedown={(e) => {
+        if (e.shiftKey) {
+          e.preventDefault();
+        }
+      }}
+      onclick={(e) => folderClick(e, row)}
       ><span class="chev"><Icon name="chevronRight" size={9} /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
     >
     {#if row.hasMeta}
