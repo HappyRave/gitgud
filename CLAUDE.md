@@ -227,7 +227,9 @@ replaying at most 255 rows (spike 4.3).
   (progress throttled to 40 ms); `jobs_list` / `job_detail` / `cancel_job` / `jobs_dismiss`. The
   frontend keeps them in `jobCenter`; the strip's `JobIndicator` (S2: fixed columns, up to 3 bars, the
   shown repo's job first, failures of yours pinned) appears after 120 ms and lingers 400 ms (`Shown`),
-  a small `JobsButton` taking its place while nothing runs;
+  a small `JobsButton` taking its place while nothing runs; a bar with nothing counted yet (0 included)
+  sweeps (`.job-sweep` in `app.css`, also `LoadingBar`'s) and a queued one is dotted (`.job-queued`),
+  both image-only, since a scoped `.bar`'s `background` shorthand would outrank and wipe them (R21);
   `JobsDrawer` (Ctrl+J, above the strip, `prefs.panes.jobsHeight`) lists jobs with Steps / Files / Log.
   `RepoSession.network` no longer refuses a second run; the backend queues it. `?mock` fakes jobs
   (`$lib/dev/mockJobs.ts`). Ended jobs are saved to `jobs.json` beside `library.json`

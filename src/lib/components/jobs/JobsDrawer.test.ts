@@ -60,7 +60,12 @@ describe("JobsDrawer", () => {
 
     const drawer = screen.getByRole("region", { name: "Jobs" });
     expect(within(drawer).getByText("2 live")).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: /site Push main/ })).toHaveTextContent("after Fetch");
+    const queued = within(drawer).getByRole("button", { name: /site Push main/ });
+    expect(queued).toHaveTextContent("after Fetch");
+    // Waiting, not working: dotted, never the sweep.
+    expect(queued.querySelector(".bar")).toHaveClass("job-queued");
+    expect(queued.querySelector(".bar")).not.toHaveClass("job-sweep");
+    expect(within(drawer).getByRole("button", { name: /game Pull origin\/main/ }).querySelector(".bar")).toHaveClass("job-sweep");
 
     expect(await within(drawer).findByText(/\$ git lfs fetch origin main/)).toBeInTheDocument();
     await fireEvent.click(within(drawer).getByRole("tab", { name: "Steps" }));

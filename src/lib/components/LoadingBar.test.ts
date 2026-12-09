@@ -11,6 +11,15 @@ describe("LoadingBar", () => {
     expect(bar).not.toHaveClass("wide");
   });
 
+  it("sweeps without a value, and at 0 rather than showing an empty bar", () => {
+    for (const value of [null, 0, 0.001]) {
+      const { container, unmount } = render(LoadingBar, { label: "Cloning", value });
+      expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+      expect(container.querySelector(".bar")).toHaveClass("job-sweep");
+      unmount();
+    }
+  });
+
   it("keeps a fixed width when asked, for labels that change while it shows", () => {
     render(LoadingBar, { label: "Loading textures 3 / 132", wide: true });
     expect(screen.getByRole("progressbar")).toHaveClass("wide");

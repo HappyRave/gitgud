@@ -8,7 +8,7 @@
   let { job, selected, now, onselect }: { job: Job; selected: boolean; now: number; onselect: () => void } = $props();
 
   const fill = $derived(
-    job.state === "running" ? taskFraction(job.progress) : job.state === "queued" ? 0 : 1,
+    job.state === "running" ? taskFraction(job.progress) : job.state === "queued" ? null : 1,
   );
   const when = $derived(
     job.state === "running" && job.startedAt !== null
@@ -35,7 +35,7 @@
   </span>
   <span class="rt">{when}</span>
   <span class="t2">
-    <span class="bar" class:job-sweep={fill === null}>{#if fill !== null}<i style:width="{Math.round(fill * 100)}%"></i>{/if}</span>
+    <span class="bar" class:job-sweep={fill === null && job.state === "running"} class:job-queued={job.state === "queued"}>{#if fill !== null}<i style:width="{Math.round(fill * 100)}%"></i>{/if}</span>
     <span class="tx">{job.state === "running" ? (job.progress?.phase ?? "Starting…") : jobLine(job).slice(job.title.length).replace(/^ (· )?/, "")}</span>
   </span>
 </button>
@@ -129,7 +129,7 @@
     display: block;
     height: 4px;
     border-radius: 2px;
-    background: var(--line);
+    background-color: var(--line);
     overflow: hidden;
   }
   .bar i {
@@ -143,8 +143,7 @@
   .failed .bar i {
     background: var(--bad-ink);
   }
-  .cancelled .bar i,
-  .queued .bar i {
+  .cancelled .bar i {
     background: transparent;
   }
 </style>

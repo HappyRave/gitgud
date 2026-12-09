@@ -3,6 +3,21 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R21 · Busy bars (2026-12-09)
+
+Round: `docs/lab/busybar.html`. Brief (Max): fetching, staging, unstaging "just show an empty
+progress bar that never fills". Cause: the job bars' scoped `.bar { background }` outranked the
+global `.job-sweep` and wiped its gradient, so the sweep never drew; even drawn, its band was out of
+view ~¾ of the time and for the first 460 ms.
+
+- **Decided:** "let's keep sweep": the same sweep, drawn and always in view (band 32% of the bar,
+  image 232%, starting in view). Glint / wave / comet / breathe not taken. Built.
+- **Decided:** "no need to cheat": no fill during the strip's 400 ms linger after a job ends.
+- **Decided:** a count still at 0 sweeps (`taskFraction` → `null`). Built.
+- **Decided:** `LoadingBar` uses the same sweep, also for a value at 0. Built.
+- **Decided:** "go with dotted": a queued job's bar is Q1, still dots in faint blue (`.job-queued`),
+  in the strip and the drawer. Claude's pick was Q5 (drifting grey dashes), not taken. Built.
+
 ## R20 · Hundreds of changed files (2026-12-09)
 
 Brief (Max, 2026-12-09): "Nowadays, with AI, I often end up with dozens, or hundreds of modified

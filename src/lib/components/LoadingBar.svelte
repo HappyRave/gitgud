@@ -9,7 +9,11 @@
     wide = false,
     stacked = false,
   }: { label: string; value?: number | null; wide?: boolean; stacked?: boolean } = $props();
-  const pct = $derived(value === null ? null : Math.round(Math.min(1, Math.max(0, value)) * 100));
+  // Nothing counted yet sweeps too: an empty bar reads as stuck.
+  const pct = $derived.by(() => {
+    const p = value === null ? 0 : Math.round(Math.min(1, value) * 100);
+    return p > 0 ? p : null;
+  });
 </script>
 
 <span
@@ -23,7 +27,7 @@
   aria-valuenow={pct ?? undefined}
 >
   <span class="label" title={label}>{label}</span>
-  <span class="bar" aria-hidden="true"><i class:fill={pct !== null} style:width={pct === null ? undefined : `${pct}%`}></i></span>
+  <span class="bar" class:job-sweep={pct === null} aria-hidden="true">{#if pct !== null}<i style:width="{pct}%"></i>{/if}</span>
 </span>
 
 <style>
@@ -70,33 +74,13 @@
     width: 120px;
     height: 5px;
     border-radius: 3px;
-    background: var(--line);
+    background-color: var(--line);
     overflow: hidden;
   }
   .bar i {
     display: block;
-    width: 35%;
     height: 100%;
     background: var(--l0);
-    animation: sweep 1.1s ease-in-out infinite;
-  }
-  .bar i.fill {
-    animation: none;
     transition: width 0.15s linear;
-  }
-  @keyframes sweep {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(290%);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .bar i {
-      animation: none;
-      width: 100%;
-      opacity: 0.5;
-    }
   }
 </style>

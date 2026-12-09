@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · R21 busy bars</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --dec: #e3f5ea; --dec-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --dec: #173225; --dec-ink: #7fd9a6; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 34px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 22px; margin: 0; } h3 { font-size: 15px; margin: 0; }
+p { margin: 0; max-width: 84ch; }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: var(--dec); color: var(--dec-ink); }
+.t-open { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.sec { padding-top: 40px; display: grid; gap: 14px; }
+.sec > .fh { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: 8px; }
+.lab { font: 700 14px var(--mono); color: var(--accent); }
+.idea { color: var(--muted); font-size: 14px; }
+ol.q { margin: 0; padding-left: 22px; display: grid; gap: 10px; font-size: 14.5px; max-width: 90ch; }
+table.feat { border-collapse: collapse; font-size: 13.5px; width: 100%; }
+table.feat th, table.feat td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.feat th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+code { font: 12.5px var(--mono); }
+.cap { font-size: 13.5px; color: var(--muted); }
+button.replay { font: 500 13px var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+button.replay:hover { border-color: var(--fg); }
+.ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13.5px; }
+
+/* ---------- the app's two themes (src/app.css) ---------- */
+.dark  { --a-bg: #14181f; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-sel: #22324b; --a-l0: #56b4e9; color-scheme: dark; }
+.light { --a-bg: #f7f8fa; --a-line: #e3e6ec; --a-fg: #1b2330; --a-muted: #687386; --a-sel: #e4edfb; --a-l0: #0072b2; }
+.themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pane { background: var(--a-bg); color: var(--a-fg); border: 1px solid var(--a-line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 10px; font: 12px/1.35 var(--body);
+  --line: var(--a-line); --l0: var(--a-l0); --muted: var(--a-muted); }
+.pane .k { font: 10.5px var(--mono); color: var(--a-muted); text-transform: uppercase; letter-spacing: .06em; }
+
+.strip { display: flex; align-items: center; height: 24px; border-top: 1px solid var(--a-line); margin: 0 -12px; padding: 0 12px; }
+.ind { display: grid; grid-template-columns: 11px 96px 34px 240px 30px; column-gap: 7px; align-items: center; height: 20px; white-space: nowrap; }
+.ic { width: 11px; height: 11px; color: var(--a-muted); }
+.stack { display: grid; gap: 2px; align-content: center; height: 14px; }
+.bar { display: block; height: 3px; border-radius: 2px; background-color: var(--a-line); overflow: hidden; }
+.stack .bar:first-child { height: 4px; }
+.bar > i { display: block; height: 100%; border-radius: 2px; background: var(--a-l0); }
+.pct { font: 11px var(--mono); text-align: right; }
+.lbl { overflow: hidden; text-overflow: ellipsis; }
+.ghost { color: var(--a-muted); }
+.more { justify-self: end; font: 600 10.5px var(--mono); padding: 0 6px; height: 16px; line-height: 16px; border-radius: 8px; background: var(--a-line); }
+
+.row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 3px; padding: 6px 10px; border-left: 2px solid transparent; }
+.row.sel { border-left-color: var(--a-l0); background: var(--a-sel); border-radius: 0 4px 4px 0; }
+.row .ic { grid-row: 1 / 3; margin-top: 2px; }
+.row .rt { font: 11px var(--mono); color: var(--a-muted); }
+.row .t2 { grid-column: 2 / 4; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; }
+.row .t2 .bar { height: 4px; }
+.row .tx { color: var(--a-muted); font-size: 11.5px; }
+.lb { display: inline-flex; align-items: center; gap: 8px; }
+.lb .bar { width: 120px; height: 5px; border-radius: 3px; }
+
+/* ---------- busy: the sweep ---------- */
+/* Before: app.css's rule as the app actually drew it. The component's scoped `.bar { background: … }`
+   outranks the global class and wiped the gradient: a plain track, always. */
+.fx-before { }
+/* After: what app.css has now (image properties only; band 32% of the bar, image 232%). */
+.fx-sweep { background-image: linear-gradient(90deg, transparent 43.1%, var(--sweep, var(--l0)) 43.1% 56.9%, transparent 56.9%);
+  background-size: 232% 100%; animation: sweep 1.4s ease-in-out -0.35s infinite; }
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* ---------- queued: the options ---------- */
+.q1 { background-image: repeating-linear-gradient(90deg, color-mix(in srgb, var(--l0) 55%, var(--line)) 0 3px, transparent 3px 6px); }
+.q2 { background-color: transparent !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 70%, transparent); }
+.q3 { animation: q-breathe 2.4s ease-in-out infinite alternate; }
+@keyframes q-breathe { from { background-color: var(--line); } to { background-color: color-mix(in srgb, var(--muted) 55%, var(--line)); } }
+.q4 { visibility: hidden; }
+.q5 { background-image: repeating-linear-gradient(90deg, color-mix(in srgb, var(--muted) 70%, var(--line)) 0 6px, transparent 6px 10px);
+  animation: q-drift 1.6s linear infinite; }
+@keyframes q-drift { from { background-position: 0 0; } to { background-position: 10px 0; } }
+.q6 { --sweep: var(--muted); background-image: linear-gradient(90deg, transparent 43.1%, var(--sweep) 43.1% 56.9%, transparent 56.9%);
+  background-size: 232% 100%; animation: sweep 2.8s ease-in-out -0.7s infinite; }
+.q7 { background-color: color-mix(in srgb, var(--muted) 45%, var(--line)) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-sweep, .q6 { animation: none; background-image: linear-gradient(color-mix(in srgb, var(--sweep, var(--l0)) 50%, var(--line)) 0 0); }
+  .q3, .q5 { animation: none; }
+}
+
+.variant { display: grid; gap: 10px; }
+.variant .vh { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+@media (max-width: 900px) { .themes { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · R21 · busy bars · 2026-12-09</div>
+  <h1>A bar that never looks empty</h1>
+  <p>Max (2026-12-09): fetching, staging, unstaging "just show an empty progress bar that never fills. I don't want the bar to be empty, it should show traveling wave/glint whatever showing that something is being done."</p>
+  <div class="brief">
+    <div><b>Cause.</b> In the app, the sweep was never drawn at all. <code>.job-sweep</code> is a global class (specificity 0,1,0). The strip's and drawer's own <code>.bar { background: var(--line) }</code> compiles to <code>.bar.svelte-xxx</code> (0,2,0), so it won, and its <code>background</code> shorthand wiped the sweep's gradient. The animation kept running on an image that wasn't there.</div>
+    <div><b>Second cause.</b> Even when drawn, the sweep's band sat in the middle of an image four bars wide, so it was outside the bar about three quarters of the time and for the first 460 ms. A 280 ms stage stays on screen for 560 ms and would have shown the band for about 50 ms.</div>
+    <div><span class="tag t-dec">decided 2026-12-09</span> keep the sweep ("let's keep sweep"); no fill while the bar lingers ("no need to cheat"); a count at 0 sweeps; <code>LoadingBar</code> sweeps the same way. "go with dotted" for queued (Q1). All of this is built.</div>
+  </div>
+
+  <section class="sec">
+    <div class="fh"><span class="lab">1</span><h2>The sweep, before and after</h2><span class="idea">strip (one and three bars), drawer row, LoadingBar, both themes</span></div>
+    <div class="ctl">
+      <button class="replay" data-ms="280">Replay a stage (280 ms)</button>
+      <button class="replay" data-ms="1600">Replay the old unstage (1.6 s)</button>
+      <button class="replay" data-ms="5000">Replay a fetch step (5 s)</button>
+    </div>
+    <p class="cap">Replay draws each top strip the way the app does: the bar appears 120 ms into the job and goes 400 ms after it ends.</p>
+    <div id="busy" style="display:grid;gap:30px"></div>
+  </section>
+
+  <section class="sec">
+    <div class="fh"><span class="lab">2</span><h2>Queued: more options</h2><span class="idea">a job waiting behind another: strip (when it leads) and drawer row</span></div>
+    <p class="cap">Today it shows an empty bar in both places. The clock icon and "after Pull origin/main" already say "waiting", so the bar only has to agree and not look stuck. Its colour stays muted so it never passes for a running job.</p>
+    <div id="queued" style="display:grid;gap:30px"></div>
+  </section>
+
+  <section class="sec">
+    <div class="fh"><span class="lab">S</span><h2>Every source of an empty bar</h2><span class="idea">checked in the code, 2026-12-09</span></div>
+    <table class="feat">
+      <tr><th style="width:24%">Where</th><th style="width:40%">When it was empty</th><th>Now</th></tr>
+      <tr><td>Strip, <code>JobIndicator</code></td><td>Every running job with nothing to count: each write (stage, unstage, discard, commit, checkout, undo) and each network step without a count ("Fetching origin", "Waiting for remote", "Updating refs", "Checking LFS files", "Saving undo snapshot", "Updating files", "Updating view"). The sweep never drew.</td><td><span class="tag t-dec">built</span> <code>.bar</code> sets <code>background-color</code> only. The sweep is in view from the first frame, the whole cycle.</td></tr>
+      <tr><td>Drawer, <code>JobRow</code></td><td>Same rule, same jobs.</td><td><span class="tag t-dec">built</span> Same fix.</td></tr>
+      <tr><td>Counted, but at 0</td><td><code>Receiving objects: 0% (0/1234)</code>, git-lfs at 0 bytes: a 0% fill until the first count.</td><td><span class="tag t-dec">built</span> <code>taskFraction</code> returns <code>null</code> at 0%, so it sweeps.</td></tr>
+      <tr><td><code>LoadingBar</code> (viewers, Settings, compare, clone, LFS, the strip's busy fallback)</td><td>Its own sweep (a piece moved by <code>transform</code>) worked; with a value of 0 (clone at 0%, a 3D download or texture count at 0, a PDF at page 0) the fill was empty.</td><td><span class="tag t-dec">built</span> The same <code>.job-sweep</code>, also below 1%. The <code>transform</code> animation is gone.</td></tr>
+      <tr><td>Queued: strip (when it leads) and drawer row</td><td>An empty bar.</td><td><span class="tag t-dec">built</span> Q1, still dots (<code>.job-queued</code>).</td></tr>
+      <tr><td>Strip linger after a short job</td><td>400 ms of the last running state.</td><td>Unchanged: it now sweeps; no fake fill (Max).</td></tr>
+      <tr><td>Drawer › Files, cancelled jobs</td><td>A file of unknown size, a cancelled job.</td><td>Unchanged: not live work.</td></tr>
+    </table>
+  </section>
+
+  <section class="sec">
+    <div class="fh"><span class="lab">Q</span><h2>Question</h2></div>
+    <ol class="q">
+      <li><b>Which bar for a queued job?</b> Q1 dotted, Q2 hollow, Q3 slow pulse, Q4 no bar, Q5 drifting dashes, Q6 slow grey sweep, Q7 full grey. <span class="tag t-dec">decided 2026-12-09</span> <b>Q1, dotted</b> ("go with dotted"). <span class="tag t-pick">Claude's pick</span> was Q5, drifting dashes: A line of grey dashes creeping right reads as "in line, moving up". It isn't empty and isn't stuck, and it looks like neither a running job (blue sweep) nor a background job (grey sweep at full speed). Q6 is close behind but too near the background jobs' sweep. Q4 is the quietest but brings the empty slot back.</li>
+    </ol>
+  </section>
+</div>
+
+<script>
+const DL = '<svg class="ic" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M5.5 1.5v6M2.8 5l2.7 2.8L8.2 5M2 9.6h7"/></svg>';
+const EDIT = '<svg class="ic" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7.4 1.8l1.8 1.8-5.6 5.6H1.8V7.4z"/></svg>';
+const CLOCK = '<svg class="ic" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5.5" cy="5.5" r="4.2"/><path d="M5.5 3v2.7l1.7 1.1"/></svg>';
+
+const bar = (fx) => `<span class="bar ${fx}"></span>`;
+const fill = (p) => `<span class="bar"><i style="width:${p}%"></i></span>`;
+const strip = (icon, bars, label, more = "", ghost = false) =>
+  `<div class="ind">${icon}<span class="stack">${bars.join("")}</span><span class="pct"></span><span class="lbl${ghost ? " ghost" : ""}">${label}</span><span class="more" style="${more ? "" : "visibility:hidden"}">${more}</span></div>`;
+
+const BUSY = [
+  { id: "before", fx: "fx-before", name: "Before", tag: '<span class="tag t-open">what the app drew</span>', idea: "the sweep's gradient wiped by the component's own background: a plain track." },
+  { id: "after", fx: "fx-sweep", name: "After", tag: '<span class="tag t-dec">built</span>', idea: "the same sweep, drawn, and in view from the first frame through the whole cycle." },
+];
+
+const busyPane = (theme, v) => `<div class="pane ${theme}">
+  <div class="k">${theme} · strip, one job (replays)</div>
+  <div class="strip" data-replay="${v.fx}">${strip(EDIT, [bar(v.fx)], "Stage Assets/Boat.prefab")}</div>
+  <div class="k">strip, three jobs (busy, 42%, busy)</div>
+  <div class="strip">${strip(DL, [bar(v.fx), fill(42), bar(v.fx)], "Fetch origin · Waiting for remote", "+2")}</div>
+  <div class="k">drawer row</div>
+  <div class="row sel">${DL}<span><b>BoatAttack</b> Pull origin/main</span><span class="rt">0:03</span><span class="t2">${bar(v.fx)}<span class="tx">Updating refs</span></span></div>
+  <div class="k">LoadingBar</div>
+  <span class="lb"><span>Cloning · Receiving objects 0%</span>${bar(v.fx)}</span>
+</div>`;
+
+document.getElementById("busy").innerHTML = BUSY.map((v) => `
+  <div class="variant"><div class="vh"><h3>${v.name}</h3>${v.tag}<span class="idea">${v.idea}</span></div>
+  <div class="themes">${busyPane("dark", v)}${busyPane("light", v)}</div></div>`).join("");
+
+const QUEUED = [
+  { fx: "q1", name: "Q1 · Dotted", tag: "decided", idea: "still dots in a faint blue: waiting, not working." },
+  { fx: "q2", name: "Q2 · Hollow", tag: "proposal", idea: "an outline only: a slot kept for the job." },
+  { fx: "q3", name: "Q3 · Slow pulse", tag: "proposal", idea: "the track breathes grey, slowly." },
+  { fx: "q4", name: "Q4 · No bar", tag: "proposal", idea: "the clock and \"after Pull origin/main\" say it; the bar's slot stays blank." },
+  { fx: "q5", name: "Q5 · Drifting dashes", tag: "pick", idea: "grey dashes creep right: in line, moving up." },
+  { fx: "q6", name: "Q6 · Slow grey sweep", tag: "proposal", idea: "the sweep at half speed, in grey." },
+  { fx: "q7", name: "Q7 · Full grey", tag: "proposal", idea: "a full, still grey bar." },
+];
+const tagOf = (t) => t === "decided" ? '<span class="tag t-dec">decided</span>' : t === "pick" ? '<span class="tag t-pick">Claude\'s pick</span>' : '<span class="tag t-prop">proposal</span>';
+const queuedPane = (theme, v) => `<div class="pane ${theme}">
+  <div class="k">${theme} · strip, a queued job leads</div>
+  <div class="strip">${strip(CLOCK, [bar(v.fx)], "Push origin/main · after Pull origin/main", "", true)}</div>
+  <div class="k">drawer: running, then queued</div>
+  <div>
+    <div class="row sel">${DL}<span><b>BoatAttack</b> Pull origin/main</span><span class="rt">0:03</span><span class="t2">${bar("fx-sweep")}<span class="tx">Updating refs</span></span></div>
+    <div class="row">${CLOCK}<span class="ghost"><b>BoatAttack</b> Push origin/main</span><span class="rt"></span><span class="t2">${bar(v.fx)}<span class="tx">after Pull origin/main</span></span></div>
+  </div>
+</div>`;
+document.getElementById("queued").innerHTML = QUEUED.map((v) => `
+  <div class="variant"><div class="vh"><h3>${v.name}</h3>${tagOf(v.tag)}<span class="idea">${v.idea}</span></div>
+  <div class="themes">${queuedPane("dark", v)}${queuedPane("light", v)}</div></div>`).join("");
+
+const SHOW_AFTER = 120, HIDE_AFTER = 400;
+const timers = [];
+function replay(ms) {
+  timers.splice(0).forEach(clearTimeout);
+  for (const el of document.querySelectorAll("[data-replay]")) {
+    const fx = el.dataset.replay;
+    const shown = () => strip(EDIT, [bar(fx)], "Stage Assets/Boat.prefab");
+    el.innerHTML = "";
+    timers.push(setTimeout(() => { el.innerHTML = shown(); }, SHOW_AFTER));
+    timers.push(setTimeout(() => { el.innerHTML = `<span class="ghost">· idle</span>`; }, ms + HIDE_AFTER));
+    timers.push(setTimeout(() => { el.innerHTML = shown(); }, ms + HIDE_AFTER + 1400));
+  }
+}
+document.querySelectorAll("button.replay").forEach((b) => b.addEventListener("click", () => replay(+b.dataset.ms)));
+</script>

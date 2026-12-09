@@ -707,12 +707,23 @@ button.on {
   }
 }
 
-/* A job bar with nothing to count: a highlight (--sweep) runs across it. Moved by background-position,
-   which only repaints, so no compositor layer forms and the text around it keeps ClearType. */
+/* A bar with nothing to count: a highlight (--sweep) runs across it. Moved by background-position,
+   which only repaints, so no compositor layer forms and the text around it keeps ClearType.
+   Image properties only: a component's scoped `.bar` outranks this class, so it may set
+   `background-color` but never the `background` shorthand, which would wipe the gradient.
+   The band is 32% of the bar and the image 232%, so it enters as it leaves: never an empty bar. */
 .job-sweep {
-  background: linear-gradient(90deg, transparent 46%, var(--sweep, var(--l0)) 46% 54%, transparent 54%) var(--line);
-  background-size: 400% 100%;
-  animation: job-sweep 1.4s ease-in-out infinite;
+  background-image: linear-gradient(90deg, transparent 43.1%, var(--sweep, var(--l0)) 43.1% 56.9%, transparent 56.9%);
+  background-size: 232% 100%;
+  animation: job-sweep 1.4s ease-in-out -0.35s infinite;
+}
+/* A queued job's bar: still dots, waiting rather than working (R21 Q1). */
+.job-queued {
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sweep, var(--l0)) 55%, var(--line)) 0 3px,
+    transparent 3px 6px
+  );
 }
 @keyframes job-sweep {
   from {
@@ -735,6 +746,6 @@ button.on {
   }
   .job-sweep {
     animation: none;
-    background: color-mix(in srgb, var(--sweep, var(--l0)) 50%, var(--line));
+    background-image: linear-gradient(color-mix(in srgb, var(--sweep, var(--l0)) 50%, var(--line)) 0 0);
   }
 }

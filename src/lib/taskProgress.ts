@@ -46,11 +46,14 @@ export function taskText(verb: string, progress: Progress | null, percent = true
   return `${parts[0]}…`;
 }
 
-/** How full the bar is, 0–1, or `null` for a step with nothing to count (the bar sweeps). */
+/**
+ * How full the bar is, 0–1, or `null` (the bar sweeps) for a step with nothing to count, or
+ * nothing counted yet: `Receiving objects: 0% (0/1234)` would otherwise be an empty bar.
+ */
 export function taskFraction(progress: Progress | null): number | null {
   if (!progress) {
     return null;
   }
   const counted = progress.total > 0 || (progress.bytes?.total ?? 0) > 0;
-  return counted ? progress.percent / 100 : null;
+  return counted && progress.percent > 0 ? progress.percent / 100 : null;
 }

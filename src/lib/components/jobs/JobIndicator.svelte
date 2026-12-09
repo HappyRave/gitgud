@@ -25,7 +25,7 @@
     {#each view.bars as bar, i (i)}
       <span class="bar" class:job-sweep={bar === null}>{#if bar !== null}<i style:width="{Math.round(bar * 100)}%"></i>{/if}</span>
     {:else}
-      <span class="bar"></span>
+      <span class="bar" class:job-queued={lead.state === "queued"}></span>
     {/each}
   </span>
   <span class="pct">{percentText(lead)}</span>
@@ -71,7 +71,7 @@
     display: block;
     height: 3px;
     border-radius: 2px;
-    background: var(--line);
+    background-color: var(--line);
     overflow: hidden;
   }
   .bar:first-child {

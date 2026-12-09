@@ -74,4 +74,17 @@ describe("taskFraction", () => {
       }),
     ).toBe(0.25);
   });
+
+  it("sweeps while a counted step is still at 0, instead of an empty bar", () => {
+    expect(taskFraction({ phase: "Receiving objects", percent: 0, done: 0, total: 1234, bytes: null })).toBeNull();
+    expect(
+      taskFraction({
+        phase: "Downloading LFS files",
+        percent: 0,
+        done: 0,
+        total: 3,
+        bytes: { done: 0, total: 4096, perSec: 0, etaSecs: null },
+      }),
+    ).toBeNull();
+  });
 });
