@@ -47,8 +47,11 @@ export class RepoSession {
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   loading = $state(false);
   refreshing = $state(false);
-  /** The fetch, pull or push under way, with its last progress line. */
-  fetching = $state<{ op: TaskOp; progress: Progress | null } | null>(null);
+  /** The fetches, pulls and pushes asked for here and not ended: the backend runs or queues them. */
+  #networks = $state<{ key: number; op: TaskOp; progress: Progress | null }[]>([]);
+  #networkSeq = 0;
+  /** The first of them, with its last progress line. */
+  fetching = $derived(this.#networks[0] ?? null);
   /** What the queue is doing, for the status strip. */
   working = $state("Working…");
   /** What the strip shows a bar for until the graph is rebuilt, set by `awaitRebuild`. */
@@ -269,19 +272,29 @@ export class RepoSession {
     });
   }
 
+  /** A network run's entry while `run` goes: the backend queues it behind the repo's other one. */
+  async #network<T>(op: TaskOp, run: () => Promise<T>): Promise<T> {
+    const key = ++this.#networkSeq;
+    this.#networks = [...this.#networks, { key, op, progress: null }];
+    try {
+      return await run();
+    } finally {
+      this.#networks = this.#networks.filter((e) => e.key !== key);
+    }
+  }
+
   /**
-   * A fetch, pull or push: one at a time, outside the write queue, cancellable. `run` returns
-   * the notice, or `null` when the repo changed meanwhile.
+   * A fetch, pull or push: outside the write queue, cancellable, queued by the backend behind
+   * the repo's running one. `run` returns the notice, or `null` when the repo changed meanwhile.
    */
   async network(op: TaskOp, run: (id: number) => Promise<string | null>): Promise<boolean> {
-    if (this.#destroyed || !this.opened || this.fetching) {
+    if (this.#destroyed || !this.opened) {
       return false;
     }
     const id = this.opened.id;
-    this.fetching = { op, progress: null };
     this.error = null;
     try {
-      const done = await run(id);
+      const done = await this.#network(op, () => run(id));
       if (this.#destroyed) {
         return false;
       }
@@ -299,7 +312,6 @@ export class RepoSession {
       }
       return false;
     } finally {
-      this.fetching = null;
       this.#drainDeferredRefresh();
     }
   }
@@ -309,14 +321,10 @@ export class RepoSession {
     if (this.#destroyed || !this.opened) {
       throw new Error("no repository open");
     }
-    if (this.fetching) {
-      throw new Error("a remote operation is already running");
-    }
     const id = this.opened.id;
-    this.fetching = { op, progress: null };
     this.error = null;
     try {
-      const { value, notice } = await run(id);
+      const { value, notice } = await this.#network(op, () => run(id));
       if (!this.#destroyed && notice !== null) {
         this.notice = notice;
       }
@@ -331,7 +339,6 @@ export class RepoSession {
       }
       throw err;
     } finally {
-      this.fetching = null;
       this.#drainDeferredRefresh();
     }
   }
@@ -348,9 +355,14 @@ export class RepoSession {
     return this.opened?.id === id;
   }
 
+  /** A progress line for the run of kind `op` (the first run when `null`). */
   progress(id: number, op: TaskOp | null, progress: Progress) {
-    if (this.fetching && this.opened?.id === id) {
-      this.fetching = { op: op ?? this.fetching.op, progress };
+    if (this.opened?.id !== id) {
+      return;
+    }
+    const at = op === null ? 0 : this.#networks.findIndex((e) => e.op === op);
+    if (at >= 0 && at < this.#networks.length) {
+      this.#networks[at] = { ...this.#networks[at], progress };
     }
   }
 

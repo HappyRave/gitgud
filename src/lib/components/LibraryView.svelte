@@ -23,9 +23,12 @@
   import Splitter from "$lib/components/Splitter.svelte";
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
   import LoadingBar from "$lib/components/LoadingBar.svelte";
-  import { cloneTask } from "$lib/clone.svelte";
-  import { taskFraction, taskText } from "$lib/taskProgress";
-  import { repoName } from "$lib/text";
+  import JobIndicator from "$lib/components/jobs/JobIndicator.svelte";
+  import JobsButton from "$lib/components/jobs/JobsButton.svelte";
+  import JobsDrawer from "$lib/components/jobs/JobsDrawer.svelte";
+  import { jobCenter } from "$lib/jobs/center.svelte";
+  import { Shown } from "$lib/jobs/shown.svelte";
+  import { stripView } from "$lib/jobs/strip";
   import { libraryKey } from "$lib/library/keys";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
@@ -46,7 +49,6 @@
     libBusy = null,
     scanning = false,
     onlibactivity,
-    oncancelfetchmany,
     onopen,
     onadd,
     onscan,
@@ -67,7 +69,6 @@
     libBusy?: string | null;
     scanning?: boolean;
     onlibactivity?: <T>(label: string, run: () => Promise<T>) => Promise<T>;
-    oncancelfetchmany?: () => Promise<unknown> | void;
     onopen: (path: string) => void;
     onadd: (folderId?: string | null) => void;
     onscan: () => void;
@@ -89,44 +90,9 @@
   let draft = $state<FolderDraft | null>(null);
   let dragItem = $state<DragItem | null>(null);
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  let cancellingClone = $state(false);
-  let cancellingMany = $state(false);
   const refreshedOnce = new Set<string>();
   const refreshingSet = new Set<string>();
-
-  $effect(() => {
-    if (!cloneTask.running) {
-      cancellingClone = false;
-    }
-  });
-
-  $effect(() => {
-    if (!fetchingMany) {
-      cancellingMany = false;
-    }
-  });
-
-  function cancelCloneRun() {
-    if (cancellingClone) {
-      return;
-    }
-    cancellingClone = true;
-    cloneTask.cancel().catch((err) => {
-      cancellingClone = false;
-      onerror(String(err));
-    });
-  }
-
-  function cancelFetchVisibleRun() {
-    if (cancellingMany || !oncancelfetchmany) {
-      return;
-    }
-    cancellingMany = true;
-    Promise.resolve(oncancelfetchmany()).catch((err) => {
-      cancellingMany = false;
-      onerror(String(err));
-    });
-  }
+  const jobs = new Shown(() => stripView(jobCenter.jobs, null));
 
   const grouped = $derived(filterAndGroupRepos(library.folders, library.repos, selection, query, expandedGroups));
 
@@ -486,35 +452,15 @@
     </section>
   </div>
 
+  {#if active && jobCenter.open}
+    <JobsDrawer />
+  {/if}
   <footer class="strip" class:narrow>
-    {#if cloneTask.running}
-      <span class="task" aria-label="Clone progress">
-        <Icon name="kDown" />
-        <LoadingBar
-          label={taskText(`Cloning ${repoName(cloneTask.running.dest)}`, cloneTask.progress)}
-          value={taskFraction(cloneTask.progress)}
-        />
-        <button class="bare link" onclick={() => onclone()}>Show</button>
-        <button class="bare link" disabled={cancellingClone} onclick={cancelCloneRun}>{cancellingClone ? "Cancelling…" : "Cancel"}</button>
-      </span>
-      {#if fetchingMany}
-        <span class="chip-busy">· Fetching {fetchingMany.done}/{fetchingMany.total}</span>
-      {:else if libBusy}
-        <span class="chip-busy">· {libBusy}</span>
-      {/if}
-    {:else if fetchingMany}
-      <span class="task" aria-label="Fetch visible progress">
-        <Icon name="kDown" />
-        <LoadingBar
-          label={fetchingMany.done >= fetchingMany.total
-            ? "Refreshing visible statuses…"
-            : `Fetching visible repositories… ${fetchingMany.done} of ${fetchingMany.total}`}
-          value={fetchingMany.done >= fetchingMany.total ? null : fetchingMany.done / Math.max(1, fetchingMany.total)}
-        />
-        {#if oncancelfetchmany}
-          <button class="bare link" disabled={cancellingMany} onclick={cancelFetchVisibleRun}>{cancellingMany ? "Cancelling…" : "Cancel"}</button>
-        {/if}
-      </span>
+    {#if !jobs.value}
+      <JobsButton />
+    {/if}
+    {#if jobs.value}
+      <JobIndicator view={jobs.value} />
       {#if libBusy}
         <span class="chip-busy">· {libBusy}</span>
       {/if}
@@ -660,13 +606,6 @@
     font-size: 11.5px;
     white-space: nowrap;
     overflow: hidden;
-  }
-  .task {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    color: var(--fg);
   }
   .chip-busy {
     color: var(--muted);

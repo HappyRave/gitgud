@@ -206,6 +206,11 @@ export function isQuickSwitchKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "p";
 }
 
+/** Ctrl+J opens or closes the jobs drawer (R19). */
+export function isJobsKey(event: KeyboardEvent): boolean {
+  return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "j";
+}
+
 /** Ctrl+W closes the active repository tab (spec §5). */
 export function isCloseTabKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "w";

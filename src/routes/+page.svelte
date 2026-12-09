@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import {
-    cancelFetchMany,
     gitInfo,
     launchPath,
     libraryAddRepos,
@@ -36,6 +35,7 @@
   import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
+  import { jobCenter } from "$lib/jobs/center.svelte";
   import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { repoName } from "$lib/text";
   import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "$lib/updates.svelte";
@@ -44,6 +44,7 @@
     isCloseTabKey,
     isCommandPaletteKey,
     isQuickSwitchKey,
+    isJobsKey,
     isSettingsKey,
     isShortcutSheetKey,
     tabCycleKey,
@@ -327,10 +328,6 @@
     }
   }
 
-  function cancelFetchVisible() {
-    return cancelFetchMany();
-  }
-
   async function startClone(request: CloneRequest) {
     cloneError = null;
     try {
@@ -397,6 +394,11 @@
     if (appModalOpen) {
       return;
     }
+    if (isJobsKey(event)) {
+      event.preventDefault();
+      jobCenter.toggle();
+      return;
+    }
     if (isCloseTabKey(event) && activePath !== null) {
       event.preventDefault();
       closeTab(activePath);
@@ -418,6 +420,7 @@
     }
   });
 
+  listenWhileMounted(jobCenter.follow());
   listenWhileMounted(
     onFetchManyProgress((p) => {
       if (!fetchingMany) {
@@ -509,7 +512,6 @@
         {libBusy}
         {scanning}
         onlibactivity={runLibActivity}
-        oncancelfetchmany={cancelFetchVisible}
         onopen={openRepoTab}
         onadd={(folderId) => chooseAndOpenRepo(folderId)}
         onscan={runScanFolder}
@@ -535,7 +537,6 @@
           suspended={appModalOpen}
           {git}
           onopenother={() => chooseAndOpenRepo()}
-          onshowclone={() => (cloneOpen = true)}
           onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
           onopenfail={(msg) => onTabOpenFailed(tab.path, msg)}
           onopensettings={() => (settingsOpen = true)}

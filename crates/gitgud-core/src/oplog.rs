@@ -267,6 +267,7 @@ impl OpLog {
         destructive: Option<&[String]>,
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
+        crate::jobs::name_write(action);
         // Undone entries are dropped by a new action, but only once the log that
         // forgets them is saved: an action that fails leaves redo as it was.
         let (undone, mut entries): (Vec<Entry>, Vec<Entry>) =

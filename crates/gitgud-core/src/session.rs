@@ -17,6 +17,7 @@ use crate::diff::FileDiff;
 use crate::git;
 use crate::graph::{Graph, GraphOrder, Row};
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
+use crate::jobs::{self, JobId, JobKind, JobRun, JobSpec, JobState, Jobs};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
 use crate::merge::{MergeOutcome, MergeState, Side};
 use crate::oplog::{
@@ -69,9 +70,12 @@ pub struct Session {
     open: Mutex<HashMap<u32, OpenRepo>>,
     watchers: Mutex<HashMap<u32, RepoWatcher>>,
     scene_watchers: Mutex<HashMap<u32, UnityScenesWatcher>>,
-    /// The running network task of each repo root, so it can be cancelled.
-    tasks: Mutex<HashMap<PathBuf, Task>>,
+    /// The running network task of each repo root, so it can be cancelled, and
+    /// the network jobs waiting for their repo or a slot.
+    tasks: Mutex<Tasks>,
     tasks_cv: Condvar,
+    /// Every job gitgud runs: network, writes, background work.
+    jobs: Jobs,
     /// The LFS downloads plan being worked out for each repo; a newer one cancels it.
     lfs_plans: Mutex<HashMap<u32, Cancel>>,
     /// Cancels background texture warming when newer warming starts or the repo closes.
@@ -143,23 +147,83 @@ struct RepoLocks {
     refreshing: Arc<Mutex<()>>,
 }
 
+/// Network jobs the user started that run at once, across repos; the rest queue.
+pub const PARALLEL_NETWORK: usize = 3;
+
+#[derive(Default)]
+struct Tasks {
+    running: HashMap<PathBuf, Task>,
+    /// Queued network jobs, oldest first.
+    queue: Vec<Waiter>,
+}
+
 /// A running network task: the background fetch gives way to one the user started.
 #[derive(Clone)]
 struct Task {
     cancel: Cancel,
     background: bool,
+    /// Counts against [`PARALLEL_NETWORK`].
+    counted: bool,
+    /// The job it runs, with its title.
+    job: Option<(JobId, String)>,
+}
+
+struct Waiter {
+    key: PathBuf,
+    job: JobId,
+    title: String,
+    /// The job ahead of it on the same repo: when that one fails or is
+    /// cancelled, this one is skipped.
+    after: Option<(JobId, String)>,
+}
+
+/// How a network task gets its repo.
+enum Slot<'a> {
+    /// Gives way to the user's tasks; refused when anything runs or waits.
+    Background,
+    /// Refused when anything but a background task runs or waits.
+    Now,
+    /// Waits its turn as `job`.
+    Queue(&'a JobRun),
+}
+
+impl Tasks {
+    /// Why waiter `at` can't run yet, or `None` when it can.
+    fn holds(&self, at: usize) -> Option<String> {
+        let me = &self.queue[at];
+        if let Some(ahead) = self.queue[..at].iter().find(|w| w.key == me.key) {
+            return Some(format!("after {}", ahead.title));
+        }
+        if let Some(task) = self.running.get(&me.key)
+            && !task.background
+        {
+            return Some(match &task.job {
+                Some((_, title)) => format!("after {title}"),
+                None => "after another remote operation".to_owned(),
+            });
+        }
+        let busy = self.running.values().filter(|t| t.counted).count();
+        let ready_ahead = (0..at)
+            .filter(|&i| {
+                let w = &self.queue[i];
+                !self.queue[..i].iter().any(|v| v.key == w.key)
+                    && self.running.get(&w.key).is_none_or(|t| t.background)
+            })
+            .count();
+        (busy + ready_ahead >= PARALLEL_NETWORK).then(|| "waiting for a slot".to_owned())
+    }
 }
 
 /// Removes a task from [`Session::tasks`] when it ends, panicking or not.
 struct TaskSlot<'a> {
-    tasks: &'a Mutex<HashMap<PathBuf, Task>>,
+    tasks: &'a Mutex<Tasks>,
     tasks_cv: &'a Condvar,
     key: PathBuf,
 }
 
 impl Drop for TaskSlot<'_> {
     fn drop(&mut self) {
-        lock(self.tasks).remove(&self.key);
+        lock(self.tasks).running.remove(&self.key);
         self.tasks_cv.notify_all();
     }
 }
@@ -385,8 +449,8 @@ impl Session {
             status_cache: Arc::new(Mutex::new(None)),
         };
         let opened = opened(id, &open);
-        warm_guid_index(&open.repo);
-        prune_disk_cache(&open.repo);
+        warm_guid_index(&self.jobs, &open.repo);
+        prune_disk_cache(&self.jobs, &open.repo);
         self.keep_commit_graph(&open);
         self.lock().insert(id, open);
         self.record_timing("open", started);
@@ -551,6 +615,7 @@ impl Session {
         let locks = open.locks.clone();
         let repo = open.repo.clone();
         let status_cache = open.status_cache.clone();
+        let jobs = self.jobs.clone();
         std::thread::spawn(move || {
             let _slot = guard;
             let _refs_paused = refs_paused;
@@ -564,7 +629,17 @@ impl Session {
             if key_now.head != expected_head || key_now.head_name != expected_head_name {
                 return;
             }
-            let _ = git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None);
+            let job = jobs.start(
+                JobSpec::new(JobKind::Maintenance, "Refresh index stats")
+                    .root(repo.root())
+                    .background()
+                    .uncancellable(),
+            );
+            let res = {
+                let _current = jobs::enter(job.handle());
+                git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None)
+            };
+            job.finish(&res);
             if lock(&dirty).epoch() == expected_epoch {
                 let mut cache = lock(&status_cache);
                 if let Some(cached) = cache.as_mut()
@@ -772,13 +847,25 @@ impl Session {
             return;
         };
         let repo = open.repo.clone();
+        let jobs = self.jobs.clone();
         std::thread::spawn(move || {
-            if let Err(e) = git.run_background(repo.root(), &["maintenance", "run", "--auto"]) {
+            let job = jobs.start(
+                JobSpec::new(JobKind::Maintenance, "git maintenance")
+                    .root(repo.root())
+                    .background()
+                    .uncancellable(),
+            );
+            let res = {
+                let _current = jobs::enter(job.handle());
+                git.run_background(repo.root(), &["maintenance", "run", "--auto"])
+            };
+            if let Err(e) = &res {
                 eprintln!(
                     "gitgud: background git maintenance failed for {}: {e}",
                     repo.root().display()
                 );
             }
+            job.finish(&res);
         });
     }
 
@@ -807,6 +894,7 @@ impl Session {
         }
         let repo = repo.clone();
         let writes = self.commit_graph_writes.clone();
+        let jobs = self.jobs.clone();
         std::thread::spawn(move || {
             let mut guard = CommitGraphGuard {
                 writes: writes.clone(),
@@ -814,12 +902,23 @@ impl Session {
                 armed: true,
             };
             loop {
-                if let Err(e) = repo.update_commit_graph(&git) {
+                let job = jobs.start(
+                    JobSpec::new(JobKind::Maintenance, "Update commit-graph")
+                        .root(repo.root())
+                        .background()
+                        .uncancellable(),
+                );
+                let res = {
+                    let _current = jobs::enter(job.handle());
+                    repo.update_commit_graph(&git)
+                };
+                if let Err(e) = &res {
                     eprintln!(
                         "gitgud: cannot write the commit-graph of {}: {e}",
                         repo.root().display()
                     );
                 }
+                job.finish(&res);
                 let mut pending = lock(&writes);
                 if pending.get(&key) == Some(&true) {
                     pending.insert(key.clone(), false);
@@ -870,11 +969,14 @@ impl Session {
             let should_cancel = entry
                 .as_ref()
                 .is_some_and(|e| !open.values().any(|o| o.root_key == e.root_key));
-            if should_cancel
-                && let Some(e) = &entry
-                && let Some(task) = lock(&self.tasks).get(&e.root_key)
-            {
-                task.cancel.cancel();
+            if should_cancel && let Some(e) = &entry {
+                let tasks = lock(&self.tasks);
+                if let Some(task) = tasks.running.get(&e.root_key) {
+                    task.cancel.cancel();
+                }
+                for waiter in tasks.queue.iter().filter(|w| w.key == e.root_key) {
+                    self.jobs.cancel(waiter.job);
+                }
             }
             entry
         };
@@ -928,7 +1030,7 @@ impl Session {
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, action, |open, git| {
             OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))
         })?;
         self.record_timing(action, started);
@@ -943,7 +1045,7 @@ impl Session {
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        self.exclusive_paths(id, |open, git| {
+        self.exclusive_paths(id, action, |open, git| {
             OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
             Ok(((), paths.to_vec()))
         })?;
@@ -964,7 +1066,7 @@ impl Session {
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        self.exclusive_paths(id, |open, git| {
+        self.exclusive_paths(id, action, |open, git| {
             OpLog::for_repo(&open.repo).record_destructive(
                 &open.repo,
                 git,
@@ -991,7 +1093,7 @@ impl Session {
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, action, |open, git| {
             let paths = prepare(&open.repo, git)?;
             OpLog::for_repo(&open.repo)
                 .record_destructive(&open.repo, git, action, &paths, || op(&open.repo, git))
@@ -1215,7 +1317,7 @@ impl Session {
         update_refs: bool,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, "Edit history", |open, git| {
             let branch = open.repo.ensure_can_edit()?;
             let moved = open.repo.resolves_to(git, onto, base)?;
             let paths = open.repo.rebase_paths(git, onto)?;
@@ -1254,7 +1356,7 @@ impl Session {
     /// See [`Repo::quick_steps`] and [`Repo::run_plan`].
     pub fn quick_edit(&self, id: u32, commit: &str, action: Action) -> Result<Opened, Error> {
         let started = Instant::now();
-        let label = self.exclusive(id, |open, git| {
+        let label = self.exclusive(id, "Edit history", |open, git| {
             let (base, steps) = open.repo.quick_steps(git, commit, action)?;
             let subject = open.repo.subject(git, commit)?;
             let label = match action {
@@ -1297,7 +1399,7 @@ impl Session {
     /// [`Error::Refused`] when the entry is unknown or already undone, or a step
     /// is refused (the steps before it stay undone).
     pub fn restore_to(&self, id: u32, entry_id: u64) -> Result<Reverted, Error> {
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, "Restore", |open, git| {
             OpLog::for_repo(&open.repo).undo_to(&open.repo, git, entry_id)
         })?;
         Ok(Reverted {
@@ -1313,7 +1415,7 @@ impl Session {
     /// [`Error::Refused`] when the entry changed no files, or a write error.
     pub fn restore_files(&self, id: u32, entry_id: u64) -> Result<Opened, Error> {
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, "Restore files", |open, git| {
             let log = OpLog::for_repo(&open.repo);
             let entry = log
                 .entries()?
@@ -1335,7 +1437,7 @@ impl Session {
     /// # Errors
     /// See [`OpLog::undo`].
     pub fn undo(&self, id: u32) -> Result<Reverted, Error> {
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, "Undo", |open, git| {
             OpLog::for_repo(&open.repo).undo(&open.repo, git)
         })?;
         Ok(Reverted {
@@ -1349,7 +1451,7 @@ impl Session {
     /// # Errors
     /// See [`OpLog::redo`].
     pub fn redo(&self, id: u32) -> Result<Reverted, Error> {
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, "Redo", |open, git| {
             OpLog::for_repo(&open.repo).redo(&open.repo, git)
         })?;
         Ok(Reverted {
@@ -1373,7 +1475,7 @@ impl Session {
         let started = Instant::now();
         let trimmed = name.trim();
         let action = format!("Create branch {trimmed}");
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &action, |open, git| {
             let paths = if checkout {
                 match at {
                     Some(target) => open.repo.checkout_rev_paths(git, target)?,
@@ -1430,7 +1532,7 @@ impl Session {
         branch: &str,
         upstream: Option<&str>,
     ) -> Result<Opened, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &format!("Set upstream of {branch}"), |open, git| {
             open.repo.set_upstream(git, branch, upstream)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)
@@ -1573,7 +1675,7 @@ impl Session {
     /// See [`Repo::sequencer_step`].
     pub fn sequencer_step(&self, id: u32, step: SequencerStep) -> Result<Opened, Error> {
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, "Continue", |open, git| {
             let (kind, oid) = open
                 .repo
                 .sequencer_head()?
@@ -1674,11 +1776,18 @@ impl Session {
         let prev_version = open.graph_version;
         let git = &self.git()?;
         let _refs_paused = self.pause_refs(id);
-        self.run_task(id, |cancel| {
-            open.repo.fetch(git, prune, &mut on_progress, cancel)
+        let spec = JobSpec::new(JobKind::Fetch, "Fetch").steps(&["Fetch", "Update view"]);
+        let res = self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
+            job.step("Fetch");
+            open.repo.fetch(git, prune, &mut on_progress, cancel)?;
+            job.step("Update view");
+            on_progress(Progress::uncancellable_step("Updating view"));
+            self.refresh_inner(id, RefreshKind::RefsOnly, false)
         })?;
-        on_progress(Progress::uncancellable_step("Updating view"));
-        let res = self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
         if res.graph_version != prev_version
             && let Ok(current) = self.get(id)
         {
@@ -1705,7 +1814,19 @@ impl Session {
         open.repo.ensure_idle()?;
         let target = open.repo.pull_target()?;
         let refs_paused = self.pause_refs(id);
-        let behind = self.run_task(id, |cancel| {
+        let spec = JobSpec::new(JobKind::Pull, format!("Pull {}", target.upstream_short)).steps(&[
+            "Fetch",
+            "LFS files",
+            "Update files",
+            "Update view",
+        ]);
+        // One slot from the fetch to the end: a job queued behind this one waits for all of it.
+        self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
+            job.step("Fetch");
             on_progress(Progress::step(&match &target.remote {
                 Some(remote) => format!("Fetching {remote}"),
                 None => "Fetching".to_owned(),
@@ -1722,6 +1843,7 @@ impl Session {
             if behind > 0
                 && let Some(remote) = &target.remote
             {
+                job.step("LFS files");
                 open.repo.fetch_lfs_for_pull(
                     git,
                     remote,
@@ -1731,19 +1853,46 @@ impl Session {
                     cancel,
                 )?;
             }
-            Ok(behind)
-        })?;
-        if behind == 0 {
-            on_progress(Progress::uncancellable_step("Updating view"));
-            return Ok(PullResult {
-                opened: self.refresh_inner(id, RefreshKind::RefsOnly, false)?,
-                outcome: PullOutcome::UpToDate,
-                lfs: None,
-            });
-        }
-        drop(refs_paused);
+            if behind == 0 {
+                job.step("Update view");
+                on_progress(Progress::uncancellable_step("Updating view"));
+                return Ok(PullResult {
+                    opened: self.refresh_inner(id, RefreshKind::RefsOnly, false)?,
+                    outcome: PullOutcome::UpToDate,
+                    lfs: None,
+                });
+            }
+            drop(refs_paused);
+            job.step("Update files");
+            self.pull_integrate(
+                id,
+                &open,
+                &target,
+                strategy,
+                remember,
+                job,
+                cancel,
+                &mut on_progress,
+            )
+        })
+    }
+
+    /// The rest of [`Session::pull`] once the upstream is fetched: brings it in,
+    /// follows partial LFS, refreshes.
+    #[allow(clippy::too_many_arguments)]
+    fn pull_integrate(
+        &self,
+        id: u32,
+        open: &OpenRepo,
+        target: &crate::remote::PullTarget,
+        strategy: PullStrategy,
+        remember: bool,
+        job: &JobRun,
+        cancel: &Cancel,
+        on_progress: &mut dyn FnMut(Progress),
+    ) -> Result<PullResult, Error> {
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
-            self.exclusive(id, |open, git| {
+            self.exclusive(id, "Remember pull strategy", |open, git| {
                 open.repo
                     .set_pull_rebase(git, strategy == PullStrategy::Rebase)
             })?;
@@ -1755,7 +1904,7 @@ impl Session {
         };
         // The fetch moved remote refs whatever happens next: the view follows either way.
         let integrated = self
-            .integrate(id, &target, effective, &mut on_progress)
+            .integrate(id, target, effective, on_progress)
             .and_then(|outcome| {
                 if !matches!(
                     outcome,
@@ -1763,21 +1912,20 @@ impl Session {
                 ) {
                     return Ok((outcome, None));
                 }
-                let mut followed = self.run_task(id, |cancel| {
-                    self.exclusive(id, |open, git| {
-                        partial_lfs::update(
-                            git,
-                            &open.repo,
-                            None,
-                            Some(partial_lfs::ask_above()),
-                            &mut on_progress,
-                            cancel,
-                        )
-                    })
+                let mut followed = self.exclusive(id, "Follow LFS scenes", |open, git| {
+                    partial_lfs::update(
+                        git,
+                        &open.repo,
+                        None,
+                        Some(partial_lfs::ask_above()),
+                        on_progress,
+                        cancel,
+                    )
                 })?;
                 lock(&self.lfs_follow).remove(&id);
                 Ok((outcome, followed.plan.take().map(|_| followed)))
             });
+        job.step("Update view");
         match integrated {
             Ok((outcome, lfs)) => {
                 on_progress(Progress::uncancellable_step("Updating view"));
@@ -1815,7 +1963,7 @@ impl Session {
     ) -> Result<PullOutcome, Error> {
         let upstream = target.upstream_short.as_str();
         let started = Instant::now();
-        let (outcome, timing_label) = self.exclusive(id, |open, git| {
+        let (outcome, timing_label) = self.exclusive(id, "Update files", |open, git| {
             let repo = &open.repo;
             let (ahead, behind) = repo.upstream_counts(&target.upstream_full)?;
             if behind == 0 {
@@ -1909,7 +2057,18 @@ impl Session {
         let open = self.get(id)?;
         let git = &self.git()?;
         let _refs_paused = self.pause_refs(id);
-        self.run_task(id, |cancel| {
+        let title = match (force_with_lease, branch == remote_branch) {
+            (false, true) => format!("Push {branch}"),
+            (false, false) => format!("Push {branch} to {remote}/{remote_branch}"),
+            (true, _) => format!("Force-push {branch}"),
+        };
+        let spec = JobSpec::new(JobKind::Push, title).steps(&["Push", "Update view"]);
+        self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
+            job.step("Push");
             open.repo.push(
                 git,
                 remote,
@@ -1919,10 +2078,11 @@ impl Session {
                 force_with_lease,
                 &mut on_progress,
                 cancel,
-            )
-        })?;
-        on_progress(Progress::uncancellable_step("Updating view"));
-        self.refresh_inner(id, RefreshKind::RefsOnly, set_upstream)
+            )?;
+            job.step("Update view");
+            on_progress(Progress::uncancellable_step("Updating view"));
+            self.refresh_inner(id, RefreshKind::RefsOnly, set_upstream)
+        })
     }
 
     /// Deletes `branch` on `remote`. Irreversible remotely.
@@ -1938,69 +2098,188 @@ impl Session {
         let open = self.get(id)?;
         let git = &*self.git()?;
         let _refs_paused = self.pause_refs(id);
-        self.run_task(id, |cancel| {
-            open.repo
-                .delete_remote_branch_with_progress(git, remote, branch, &mut |_| {}, cancel)
-        })?;
-        self.refresh_inner(id, RefreshKind::RefsOnly, false)
+        let spec = JobSpec::new(JobKind::Push, format!("Delete {remote}/{branch}"));
+        self.run_task(id, spec, |_, cancel| {
+            open.repo.delete_remote_branch_with_progress(
+                git,
+                remote,
+                branch,
+                &mut |_| {},
+                cancel,
+            )?;
+            self.refresh_inner(id, RefreshKind::RefsOnly, false)
+        })
     }
 
+    /// Runs `f` as network job `spec` on repo `id`, once the job's turn comes
+    /// (see [`Session::start_task`]).
     fn run_task<T>(
         &self,
         id: u32,
-        f: impl FnOnce(&Cancel) -> Result<T, Error>,
+        spec: JobSpec,
+        f: impl FnOnce(&JobRun, &Cancel) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let (_slot, cancel) = self.start_task(id, false)?;
-        f(&cancel)
+        self.as_job(self.repo_job(id, spec)?, |job| {
+            let (_slot, cancel) = self.start_task(id, Slot::Queue(job))?;
+            f(job, &cancel)
+        })
+    }
+
+    /// `spec` for repo `id`.
+    fn repo_job(&self, id: u32, spec: JobSpec) -> Result<JobSpec, Error> {
+        Ok(spec.repo(id, self.get(id)?.repo.root()))
+    }
+
+    /// Runs `f` as `spec`'s job: this thread's job while it runs (git's output
+    /// goes to its log), ended with `f`'s result. Queued until `f` starts it.
+    fn as_job<T>(
+        &self,
+        spec: JobSpec,
+        f: impl FnOnce(&JobRun) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let job = self.jobs.add(spec);
+        let res = {
+            let _current = jobs::enter(job.handle());
+            f(&job)
+        };
+        job.finish(&res);
+        res
     }
 
     /// Registers repo `id`'s network task. One the user starts cancels the
-    /// background fetch and waits for it to stop; anything else already running
-    /// refuses it.
-    fn start_task(&self, id: u32, background: bool) -> Result<(TaskSlot<'_>, Cancel), Error> {
-        self.start_task_with(id, background, Cancel::default())
+    /// background fetch and waits for it to stop. A [`Slot::Queue`] task waits
+    /// behind anything else on its repo and for one of [`PARALLEL_NETWORK`] slots,
+    /// and starts its job; it is skipped ([`Error::Cancelled`]) when the job ahead
+    /// of it on the repo fails or is cancelled.
+    fn start_task(&self, id: u32, slot: Slot<'_>) -> Result<(TaskSlot<'_>, Cancel), Error> {
+        let cancel = match &slot {
+            Slot::Queue(job) => job.cancel_token().clone(),
+            _ => Cancel::default(),
+        };
+        self.start_task_with(id, slot, cancel)
     }
 
     fn start_task_with(
         &self,
         id: u32,
-        background: bool,
+        slot: Slot<'_>,
         cancel: Cancel,
     ) -> Result<(TaskSlot<'_>, Cancel), Error> {
         let key = self.get(id)?.root_key;
-        let give_up = Instant::now() + Duration::from_secs(5);
-        loop {
-            let tasks = lock(&self.tasks);
-            match tasks.get(&key) {
-                None => {
-                    let mut tasks = tasks;
-                    tasks.insert(
-                        key.clone(),
-                        Task {
-                            cancel: cancel.clone(),
-                            background,
-                        },
-                    );
-                    let slot = TaskSlot {
-                        tasks: &self.tasks,
-                        tasks_cv: &self.tasks_cv,
-                        key,
-                    };
-                    return Ok((slot, cancel));
-                }
-                Some(running) if running.background && !background && Instant::now() < give_up => {
-                    running.cancel.cancel();
-                    let wait = give_up
-                        .saturating_duration_since(Instant::now())
-                        .min(Duration::from_millis(25));
-                    let _ = self.tasks_cv.wait_timeout(tasks, wait);
-                }
-                Some(_) => {
-                    return Err(Error::Refused(
-                        "a remote operation is already running".into(),
-                    ));
+        let job = match slot {
+            Slot::Queue(job) => job,
+            Slot::Background | Slot::Now => {
+                let background = matches!(slot, Slot::Background);
+                let give_up = Instant::now() + Duration::from_secs(5);
+                loop {
+                    let mut tasks = lock(&self.tasks);
+                    let queued = tasks.queue.iter().any(|w| w.key == key);
+                    match tasks.running.get(&key) {
+                        None if !queued => {
+                            tasks.running.insert(
+                                key.clone(),
+                                Task {
+                                    cancel: cancel.clone(),
+                                    background,
+                                    counted: false,
+                                    job: None,
+                                },
+                            );
+                            return Ok((self.task_slot(key), cancel));
+                        }
+                        Some(running)
+                            if running.background && !background && Instant::now() < give_up =>
+                        {
+                            running.cancel.cancel();
+                            let _ = self.tasks_cv.wait_timeout(tasks, Duration::from_millis(25));
+                        }
+                        _ => {
+                            return Err(Error::Refused(
+                                "a remote operation is already running".into(),
+                            ));
+                        }
+                    }
                 }
             }
+        };
+        let mut tasks = lock(&self.tasks);
+        let after = tasks
+            .queue
+            .iter()
+            .rev()
+            .find(|w| w.key == key)
+            .map(|w| (w.job, w.title.clone()))
+            .or_else(|| {
+                tasks
+                    .running
+                    .get(&key)
+                    .filter(|t| !t.background)
+                    .and_then(|t| t.job.clone())
+            });
+        tasks.queue.push(Waiter {
+            key: key.clone(),
+            job: job.id(),
+            title: job.title(),
+            after,
+        });
+        loop {
+            let at = tasks
+                .queue
+                .iter()
+                .position(|w| w.job == job.id())
+                .expect("a waiter stays queued until it leaves");
+            let skip = tasks.queue[at].after.as_ref().and_then(|(ahead, title)| {
+                matches!(
+                    self.jobs.state_of(*ahead),
+                    Some(JobState::Failed | JobState::Cancelled)
+                )
+                .then(|| format!("Skipped: {title} didn't finish"))
+            });
+            if skip.is_some() || cancel.is_cancelled() {
+                tasks.queue.remove(at);
+                drop(tasks);
+                self.tasks_cv.notify_all();
+                if let Some(reason) = skip {
+                    job.note(reason);
+                }
+                return Err(Error::Cancelled);
+            }
+            match tasks.holds(at) {
+                None => {
+                    if let Some(bg) = tasks.running.get(&key) {
+                        // Only a background task can be here: it gives way.
+                        bg.cancel.cancel();
+                    } else {
+                        tasks.queue.remove(at);
+                        tasks.running.insert(
+                            key.clone(),
+                            Task {
+                                cancel: cancel.clone(),
+                                background: false,
+                                counted: true,
+                                job: Some((job.id(), job.title())),
+                            },
+                        );
+                        drop(tasks);
+                        job.start();
+                        return Ok((self.task_slot(key), cancel));
+                    }
+                }
+                Some(reason) => job.waiting(Some(reason)),
+            }
+            tasks = self
+                .tasks_cv
+                .wait_timeout(tasks, Duration::from_millis(50))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+
+    fn task_slot(&self, key: PathBuf) -> TaskSlot<'_> {
+        TaskSlot {
+            tasks: &self.tasks,
+            tasks_cv: &self.tasks_cv,
+            key,
         }
     }
 
@@ -2009,13 +2288,19 @@ impl Session {
         let Some(key) = self.get(id).ok().map(|o| o.root_key) else {
             return false;
         };
-        match lock(&self.tasks).get(&key) {
+        match lock(&self.tasks).running.get(&key) {
             Some(task) => {
                 task.cancel.cancel();
                 true
             }
             None => false,
         }
+    }
+
+    /// Every job, live first, then ended ones newest first.
+    #[must_use]
+    pub fn jobs(&self) -> &Jobs {
+        &self.jobs
     }
 
     /// Stages `hunk` of `path` in repo `id`, undoable via Ctrl+Z.
@@ -2086,7 +2371,7 @@ impl Session {
         url: &str,
         push: bool,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &format!("Set URL of {name}"), |open, git| {
             crate::remotes::set_url(git, open.repo.root(), name, url, push)?;
             crate::remotes::list(git, open.repo.root())
         })
@@ -2102,7 +2387,7 @@ impl Session {
         name: &str,
         url: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &format!("Add remote {name}"), |open, git| {
             crate::remotes::add(git, open.repo.root(), name, url)?;
             crate::remotes::list(git, open.repo.root())
         })
@@ -2118,7 +2403,7 @@ impl Session {
         from: &str,
         to: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &format!("Rename remote {from} to {to}"), |open, git| {
             crate::remotes::rename(git, open.repo.root(), from, to)?;
             crate::remotes::list(git, open.repo.root())
         })
@@ -2133,7 +2418,7 @@ impl Session {
         id: u32,
         name: &str,
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &format!("Remove remote {name}"), |open, git| {
             crate::remotes::remove(git, open.repo.root(), name)?;
             crate::remotes::list(git, open.repo.root())
         })
@@ -2185,6 +2470,48 @@ impl Session {
         if total == 0 {
             return Ok(Vec::new());
         }
+        let spec = JobSpec::new(
+            JobKind::Fetch,
+            if total == 1 {
+                "Fetch 1 repo".to_owned()
+            } else {
+                format!("Fetch {total} repos")
+            },
+        )
+        .cancel(cancel.clone());
+        self.as_job(spec, |job| {
+            job.start();
+            self.fetch_paths_in(job, library, paths, cancel, on_progress)
+        })
+    }
+
+    fn fetch_paths_in(
+        &self,
+        job: &JobRun,
+        library: &crate::library::LibraryStore,
+        paths: &[String],
+        cancel: &Cancel,
+        on_progress: impl Fn(FetchManyUpdate) + Send + Sync,
+    ) -> Result<Vec<crate::library::RepoSummary>, Error> {
+        let total = paths.len();
+        let on_progress = |update: FetchManyUpdate| {
+            let name = Path::new(&update.path)
+                .file_name()
+                .map_or_else(|| update.path.clone(), |n| n.to_string_lossy().into_owned());
+            match &update.error {
+                None => job.log(jobs::LogKind::Out, format!("fetched {name}")),
+                Some(e) => job.log(jobs::LogKind::Error, format!("{name}: {e}")),
+            }
+            job.progress(&Progress {
+                phase: "Fetching repos".to_owned(),
+                percent: u8::try_from(update.done * 100 / update.total.max(1)).unwrap_or(100),
+                done: update.done as u64,
+                total: update.total as u64,
+                bytes: None,
+                cancellable: true,
+            });
+            on_progress(update);
+        };
         let git = &*self.git()?;
         let done = std::sync::atomic::AtomicUsize::new(0);
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -2223,7 +2550,7 @@ impl Session {
                                     .find(|(_, o)| o.root_key == canonical)
                                     .map(|(&id, _)| id);
                                 let res = if let Some(id) = open_id {
-                                    match self.start_task_with(id, false, cancel.child()) {
+                                    match self.start_task_with(id, Slot::Now, cancel.child()) {
                                         Ok((_slot, task_cancel)) => git
                                             .run_with_progress(
                                                 r.root(),
@@ -2315,7 +2642,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Command`], or [`Error::Read`].
     pub fn set_repo_identity(&self, id: u32, name: &str, email: &str) -> Result<Opened, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, "Set your name and email", |open, git| {
             config::write_identity(git, Some(open.repo.root()), name, email)
         })?;
         self.refresh(id)
@@ -2340,7 +2667,7 @@ impl Session {
         id: u32,
         set_bitbucket_access: bool,
     ) -> Result<config::RepoConfigHealth, Error> {
-        let health = self.exclusive(id, |open, git| {
+        let health = self.exclusive(id, "Clean repo config", |open, git| {
             config::clean_stale_lfs_verify_config(&open.repo, git, set_bitbucket_access)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
@@ -2358,7 +2685,7 @@ impl Session {
         many_files: Option<bool>,
         fsmonitor: Option<bool>,
     ) -> Result<config::RepoConfigHealth, Error> {
-        let health = self.exclusive(id, |open, git| {
+        let health = self.exclusive(id, "Optimize git config", |open, git| {
             config::optimize_repo_git_config(&open.repo, git, many_files, fsmonitor)
         })?;
         self.refresh_inner(id, RefreshKind::RefsOnly, true)?;
@@ -2374,7 +2701,7 @@ impl Session {
             return Ok(opened(id, &self.get(id)?));
         }
         let started = Instant::now();
-        let action = self.exclusive_paths(id, |open, git| {
+        let action = self.exclusive_paths(id, "Stage", |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) =
@@ -2401,7 +2728,7 @@ impl Session {
             return Ok(opened(id, &self.get(id)?));
         }
         let started = Instant::now();
-        let action = self.exclusive_paths(id, |open, git| {
+        let action = self.exclusive_paths(id, "Unstage", |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) =
@@ -2429,7 +2756,7 @@ impl Session {
             return Ok(opened(id, &self.get(id)?));
         }
         let started = Instant::now();
-        let action = self.exclusive_paths(id, |open, git| {
+        let action = self.exclusive_paths(id, "Discard", |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) =
@@ -2470,7 +2797,7 @@ impl Session {
         id: u32,
         tool_path: Option<&str>,
     ) -> Result<UnityInfo, Error> {
-        let info = self.exclusive(id, |open, git| {
+        let info = self.exclusive(id, "Set up Unity Smart Merge", |open, git| {
             unity::configure_smart_merge(git, &open.repo, tool_path)
         })?;
         self.refresh(id)?;
@@ -2614,35 +2941,44 @@ impl Session {
         }
         // Gives way to a fetch, pull or push the user starts (they cancel it).
         let _refs_paused = self.pause_refs(id);
-        let Ok((_slot, cancel)) = self.start_task(id, true) else {
+        let Ok((_slot, cancel)) = self.start_task(id, Slot::Background) else {
             return Ok(false);
         };
         // Stamped once the task is running, so another poll doesn't pile up behind it.
         lock(&self.last_bg_refresh).insert(id, Instant::now());
         let started = SystemTime::now();
-        let res = git.run_background_cancellable(
-            open.repo.root(),
-            &[
-                "-c",
-                "maintenance.auto=false",
-                "-c",
-                "gc.auto=0",
-                "fetch",
-                "--all",
-                "--prune",
-            ],
-            &cancel,
-        );
-        if matches!(res, Err(Error::Cancelled)) {
-            open.repo.remove_partial_packs(started);
-            return Ok(false);
-        }
-        let ok = res.is_ok();
-        if ok {
+        let spec = JobSpec::new(JobKind::Fetch, "Auto fetch")
+            .background()
+            .cancel(cancel.clone());
+        let mut fetched = false;
+        let res = self.as_job(self.repo_job(id, spec)?, |job| {
+            job.start();
+            git.run_background_cancellable(
+                open.repo.root(),
+                &[
+                    "-c",
+                    "maintenance.auto=false",
+                    "-c",
+                    "gc.auto=0",
+                    "fetch",
+                    "--all",
+                    "--prune",
+                ],
+                &cancel,
+            )?;
+            fetched = true;
             // As after a fetch you start: the repo and its caches stay.
-            self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
+            self.refresh_inner(id, RefreshKind::RefsOnly, false)
+        });
+        match res {
+            Ok(_) => Ok(true),
+            Err(Error::Cancelled) => {
+                open.repo.remove_partial_packs(started);
+                Ok(false)
+            }
+            Err(e) if fetched => Err(e),
+            Err(_) => Ok(false),
         }
-        Ok(ok)
     }
 
     /// Quietly downloads the LFS objects the current branch's upstream needs when
@@ -2665,17 +3001,24 @@ impl Session {
         if open.repo.upstream_counts(&target.upstream_full)?.1 == 0 {
             return Ok(false);
         }
-        let Ok((_slot, cancel)) = self.start_task(id, true) else {
+        let Ok((_slot, cancel)) = self.start_task(id, Slot::Background) else {
             return Ok(false);
         };
-        match open.repo.fetch_lfs_for_pull(
-            git,
-            remote,
-            &target.upstream_full,
-            true,
-            &mut |_| {},
-            &cancel,
-        ) {
+        let spec = JobSpec::new(JobKind::Lfs, "LFS prefetch")
+            .background()
+            .cancel(cancel.clone());
+        let res = self.as_job(self.repo_job(id, spec)?, |job| {
+            job.start();
+            open.repo.fetch_lfs_for_pull(
+                git,
+                remote,
+                &target.upstream_full,
+                true,
+                &mut |p| job.progress(&p),
+                &cancel,
+            )
+        });
+        match res {
             Err(Error::Cancelled) => Ok(false),
             other => other.map(|()| true),
         }
@@ -2763,7 +3106,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or git failures.
     pub fn set_overlap_main_check(&self, id: u32, on: bool) -> Result<(), Error> {
-        self.exclusive(id, |open, git| overlap::set_main_check(git, &open.repo, on))
+        self.exclusive(id, "Overlap radar setting", |open, git| {
+            overlap::set_main_check(git, &open.repo, on)
+        })
     }
 
     /// Lists tags in repo `id`, newest first.
@@ -2786,7 +3131,7 @@ impl Session {
         target: Option<&str>,
         message: Option<&str>,
     ) -> Result<Opened, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, &format!("Create tag {name}"), |open, git| {
             open.repo.create_tag(git, name, target, message)
         })?;
         self.refresh(id)
@@ -2797,7 +3142,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn delete_tag(&self, id: u32, name: &str) -> Result<Opened, Error> {
-        self.exclusive(id, |open, git| open.repo.delete_tag(git, name))?;
+        self.exclusive(id, &format!("Delete tag {name}"), |open, git| {
+            open.repo.delete_tag(git, name)
+        })?;
         self.refresh(id)
     }
 
@@ -2823,7 +3170,12 @@ impl Session {
         let open = self.get(id)?;
         let git = &*self.git()?;
         let _refs_paused = self.pause_refs(id);
-        self.run_task(id, |cancel| {
+        let spec = JobSpec::new(JobKind::Push, format!("Push tag {name}"));
+        self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
             open.repo
                 .push_tag_with_progress(git, remote, name, &mut on_progress, cancel)
         })
@@ -2851,7 +3203,12 @@ impl Session {
         let open = self.get(id)?;
         let git = &*self.git()?;
         let _refs_paused = self.pause_refs(id);
-        self.run_task(id, |cancel| {
+        let spec = JobSpec::new(JobKind::Push, format!("Delete tag {name} on {remote}"));
+        self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
             open.repo
                 .delete_remote_tag_with_progress(git, remote, name, &mut on_progress, cancel)
         })
@@ -2900,7 +3257,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn op_log_prune(&self, id: u32) -> Result<OpLogStats, Error> {
-        self.exclusive(id, |open, git| {
+        self.exclusive(id, "Prune the op log", |open, git| {
             OpLog::for_repo(&open.repo).prune_now(&open.repo, git, 2000, 30 * 24 * 60 * 60)
         })
     }
@@ -2929,7 +3286,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn write_commit_graph(&self, id: u32) -> Result<(), Error> {
-        self.exclusive(id, |open, git| open.repo.write_commit_graph(git))
+        self.exclusive(id, "Write commit-graph", |open, git| {
+            open.repo.write_commit_graph(git)
+        })
     }
 
     /// See [`Repo::cache_stats`].
@@ -3227,7 +3586,7 @@ impl Session {
         picks: &[RowPick],
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        let action = self.exclusive(id, |open, git| {
+        let action = self.exclusive(id, &format!("Merge {path} by property"), |open, git| {
             let repo = &open.repo;
             let (merged, lfs) = unity_merge::conflict_merged(repo, path, picks)?;
             if merged.unresolved > 0 {
@@ -3286,7 +3645,7 @@ impl Session {
         write_gitignore: bool,
         write_gitattributes: bool,
     ) -> Result<UnityRepoSetupStatus, Error> {
-        self.exclusive(id, |open, _| {
+        self.exclusive(id, "Set up the Unity repo", |open, _| {
             unity_yaml::apply_unity_repo_setup(&open.repo, write_gitignore, write_gitattributes)
         })
     }
@@ -3326,7 +3685,7 @@ impl Session {
         selected_paths: &[String],
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        let label = self.exclusive(id, |open, git| {
+        let label = self.exclusive(id, "Approve proposal", |open, git| {
             let prop = proposals::get_proposal(&open.repo, proposal_id)?;
             let paths: Vec<String> = if selected_paths.is_empty() {
                 prop.files.clone()
@@ -3367,7 +3726,7 @@ impl Session {
         comment: &str,
         path: Option<&str>,
     ) -> Result<ProposalSummary, Error> {
-        self.exclusive(id, |open, _| {
+        self.exclusive(id, "Request changes", |open, _| {
             proposals::request_changes(&open.repo, proposal_id, comment, path)
         })
     }
@@ -3383,7 +3742,7 @@ impl Session {
         proposal_ids: &[String],
         reason: Option<&str>,
     ) -> Result<Opened, Error> {
-        let rejected = self.exclusive(id, |open, git| {
+        let rejected = self.exclusive(id, "Reject proposals", |open, git| {
             proposal_ids.iter().try_for_each(|proposal_id| {
                 proposals::reject_proposal(&open.repo, git, proposal_id, reason).map(drop)
             })
@@ -3457,21 +3816,36 @@ impl Session {
     /// [`Error::UnknownRepo`], [`Error::Cancelled`] when a newer plan took over, or
     /// git-lfs's error.
     pub fn lfs_partial_plan(&self, id: u32, state: Option<PartialState>) -> Result<LfsPlan, Error> {
+        self.lfs_plan_job(id, state, false)
+    }
+
+    fn lfs_plan_job(
+        &self,
+        id: u32,
+        state: Option<PartialState>,
+        background: bool,
+    ) -> Result<LfsPlan, Error> {
         let repo = self.get(id)?.repo;
         let state = match state {
             Some(s) => s,
             None => partial_lfs::load_state(&repo)?.unwrap_or_else(PartialState::build),
         };
-        let cancel = Cancel::default();
-        if let Some(older) = lock(&self.lfs_plans).insert(id, cancel.clone()) {
-            older.cancel();
-        }
-        let planned = partial_lfs::plan(&*self.git()?, &repo, &state, &cancel);
-        let mut plans = lock(&self.lfs_plans);
-        if plans.get(&id).is_some_and(|c| c.same(&cancel)) {
-            plans.remove(&id);
-        }
-        Ok(planned?.0)
+        let git = self.git()?;
+        let mut spec = self.repo_job(id, JobSpec::new(JobKind::Lfs, "Plan LFS downloads"))?;
+        spec.background = background;
+        self.as_job(spec, |job| {
+            job.start();
+            let cancel = job.cancel_token().clone();
+            if let Some(older) = lock(&self.lfs_plans).insert(id, cancel.clone()) {
+                older.cancel();
+            }
+            let planned = partial_lfs::plan(&git, &repo, &state, &cancel);
+            let mut plans = lock(&self.lfs_plans);
+            if plans.get(&id).is_some_and(|c| c.same(&cancel)) {
+                plans.remove(&id);
+            }
+            Ok(planned?.0)
+        })
     }
 
     /// Makes repo `id` partial with `state`, or whole again with `None`: downloads what it
@@ -3487,8 +3861,17 @@ impl Session {
         state: Option<PartialState>,
         mut on_progress: impl FnMut(Progress),
     ) -> Result<LfsPlan, Error> {
-        let plan = self.run_task(id, |cancel| {
-            self.exclusive(id, |open, git| {
+        let title = if state.is_some() {
+            "Apply LFS downloads"
+        } else {
+            "Download every LFS file"
+        };
+        let plan = self.run_task(id, JobSpec::new(JobKind::Lfs, title), |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
+            self.exclusive(id, title, |open, git| {
                 partial_lfs::apply(git, &open.repo, state.as_ref(), &mut on_progress, cancel)
             })
         })?;
@@ -3510,8 +3893,13 @@ impl Session {
         limit: Option<u64>,
         mut on_progress: impl FnMut(Progress),
     ) -> Result<Followed, Error> {
-        let followed = self.run_task(id, |cancel| {
-            self.exclusive(id, |open, git| {
+        let spec = JobSpec::new(JobKind::Lfs, "Download LFS files for your scenes");
+        let followed = self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
+            self.exclusive(id, "Download LFS files for your scenes", |open, git| {
                 partial_lfs::update(
                     git,
                     &open.repo,
@@ -3548,9 +3936,9 @@ impl Session {
         {
             return Ok(check.clone());
         }
-        let plan = self.lfs_partial_plan(id, Some(state))?;
+        let plan = self.lfs_plan_job(id, Some(state), true)?;
         let check = FollowCheck::of(&plan);
-        let key = self.exclusive(id, |open, git| {
+        let key = self.exclusive_background(id, "Follow LFS scenes", |open, git| {
             let changed = if let Some(mut disk_state) = partial_lfs::load_state(&open.repo)?
                 && partial_lfs::adopt(&mut disk_state, &plan)
             {
@@ -3574,7 +3962,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or disk read/write errors.
     pub fn lfs_partial_save_seen(&self, id: u32, seen: &[String]) -> Result<(), Error> {
-        let changed = self.exclusive(id, |open, _| partial_lfs::save_seen(&open.repo, seen))?;
+        let changed = self.exclusive(id, "Mark packs seen", |open, _| {
+            partial_lfs::save_seen(&open.repo, seen)
+        })?;
         if changed {
             lock(&self.lfs_follow).remove(&id);
         }
@@ -3586,7 +3976,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn lfs_prune(&self, id: u32) -> Result<LfsCacheStats, Error> {
-        self.exclusive(id, |open, git| lfs::lfs_prune(git, &open.repo))
+        self.exclusive(id, "Prune the LFS cache", |open, git| {
+            lfs::lfs_prune(git, &open.repo)
+        })
     }
 
     /// Downloads one unhydrated LFS object (`oid`) into repo `id`'s local cache, serializing
@@ -3656,7 +4048,18 @@ impl Session {
         if lfs::lfs_is_hydrated(&open.repo, &normalized) {
             return Ok(false);
         }
-        self.run_task(id, |cancel| {
+        let spec = JobSpec::new(
+            JobKind::Lfs,
+            path.map_or_else(
+                || "Download an LFS file".to_owned(),
+                |p| format!("Download {p}"),
+            ),
+        );
+        self.run_task(id, spec, |job, cancel| {
+            let mut on_progress = |p: Progress| {
+                job.progress(&p);
+                on_progress(p);
+            };
             lfs::lfs_fetch_object_with_progress(
                 git,
                 &open.repo,
@@ -4053,7 +4456,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn agent_setup(&self, id: u32, target: &str, with_hooks: bool) -> Result<String, Error> {
-        self.exclusive(id, |open, _| {
+        self.exclusive(id, "Set up coding agent", |open, _| {
             let root = open.repo.root();
             let rel = proposals::write_agent_setup(root, target)?;
             if with_hooks && target == "claude" {
@@ -4085,7 +4488,9 @@ impl Session {
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn refresh_index(&self, id: u32) -> Result<Opened, Error> {
         let started = Instant::now();
-        self.exclusive(id, |open, git| open.repo.refresh_index(git))?;
+        self.exclusive(id, "Refresh the index", |open, git| {
+            open.repo.refresh_index(git)
+        })?;
         self.record_timing("refresh_index", started);
         self.refresh(id)
     }
@@ -4111,7 +4516,7 @@ impl Session {
         why: Option<&str>,
         agent: Option<&str>,
     ) -> Result<ProposalSummary, Error> {
-        let summary = self.exclusive(id, |open, git| {
+        let summary = self.exclusive(id, "Propose from worktree", |open, git| {
             proposals::propose_from_worktree(&open.repo, git, worktree_path, message, why, agent)
         })?;
         self.refresh(id)?;
@@ -4138,16 +4543,60 @@ impl Session {
         });
     }
 
-    /// Runs `f` as the only write on repo `id`, with its watcher paused.
+    /// Runs `f` as the only write on repo `id`, with its watcher paused, as a
+    /// write job called `title` (or part of the job this thread already runs).
     fn exclusive<T>(
         &self,
         id: u32,
+        title: &str,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.exclusive_paths(id, |open, git| Ok((f(open, git)?, Vec::new())))
+        self.exclusive_paths(id, title, |open, git| Ok((f(open, git)?, Vec::new())))
     }
 
     fn exclusive_paths<T>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+    ) -> Result<T, Error> {
+        self.exclusive_job(id, title, false, f)
+    }
+
+    /// As [`Session::exclusive`], for work nobody asked for (a background job).
+    fn exclusive_background<T>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.exclusive_job(id, title, true, |open, git| Ok((f(open, git)?, Vec::new())))
+    }
+
+    fn exclusive_job<T>(
+        &self,
+        id: u32,
+        title: &str,
+        background: bool,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+    ) -> Result<T, Error> {
+        if jobs::current().is_some() {
+            return self.exclusive_inner(id, f);
+        }
+        let kind = if background {
+            JobKind::Maintenance
+        } else {
+            JobKind::Write
+        };
+        let mut spec = self.repo_job(id, JobSpec::new(kind, title).uncancellable())?;
+        spec.background = background;
+        self.as_job(spec, |job| {
+            job.start();
+            self.exclusive_inner(id, f)
+        })
+    }
+
+    fn exclusive_inner<T>(
         &self,
         id: u32,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
@@ -4321,20 +4770,42 @@ fn extension(path: &str) -> &str {
 
 /// Builds a Unity repo's GUID index in the background, so the first 3D preview
 /// or structural diff doesn't wait for it.
-fn warm_guid_index(repo: &Arc<repo::Repo>) {
+fn warm_guid_index(jobs: &Jobs, repo: &Arc<repo::Repo>) {
     if crate::unity::find_unity_root(repo.root()).is_none() {
         return;
     }
-    let repo = repo.clone();
-    std::thread::spawn(move || {
-        unity_yaml::repo_guid_index(&repo);
+    background_job(jobs, repo, "Index Unity GUIDs", |repo| {
+        unity_yaml::repo_guid_index(repo);
     });
 }
 
-fn prune_disk_cache(repo: &Arc<repo::Repo>) {
+fn prune_disk_cache(jobs: &Jobs, repo: &Arc<repo::Repo>) {
+    background_job(jobs, repo, "Prune the preview cache", |repo| {
+        crate::disk_cache::DiskCache::new(repo).prune(crate::disk_cache::BUDGET);
+    });
+}
+
+/// Runs `work` on its own thread as background job `title` on `repo`.
+fn background_job(
+    jobs: &Jobs,
+    repo: &Arc<repo::Repo>,
+    title: &str,
+    work: impl FnOnce(&repo::Repo) + Send + 'static,
+) {
+    let job = jobs.add(
+        JobSpec::new(JobKind::Maintenance, title)
+            .root(repo.root())
+            .background()
+            .uncancellable(),
+    );
     let repo = repo.clone();
     std::thread::spawn(move || {
-        crate::disk_cache::DiskCache::new(&repo).prune(crate::disk_cache::BUDGET);
+        job.start();
+        {
+            let _current = jobs::enter(job.handle());
+            work(&repo);
+        }
+        job.finish(&Ok::<(), Error>(()));
     });
 }
 
@@ -4384,10 +4855,226 @@ mod tests {
         assert_eq!(session.set_graph_order(GraphOrder::Date), Vec::<u32>::new());
         assert_eq!(session.set_graph_order(GraphOrder::Ancestor), vec![o.id]);
 
-        let (_slot, cancel) = session.start_task(o.id, false).unwrap();
+        let (_slot, cancel) = session.start_task(o.id, Slot::Now).unwrap();
         assert!(!cancel.is_cancelled());
         session.close(o.id).unwrap();
         assert!(cancel.is_cancelled());
+    }
+
+    fn net(title: &str) -> JobSpec {
+        JobSpec::new(JobKind::Fetch, title)
+    }
+
+    fn open_repos(session: &Session, n: usize) -> (Vec<crate::testing::TestRepo>, Vec<u32>) {
+        let repos: Vec<_> = (0..n)
+            .map(|_| {
+                let r = crate::testing::TestRepo::init();
+                r.write("a.txt", "a\n").commit_all("init");
+                r
+            })
+            .collect();
+        let ids = repos
+            .iter()
+            .map(|r| session.open(r.path()).unwrap().id)
+            .collect();
+        (repos, ids)
+    }
+
+    /// Waits until job `id` is queued with `reason`.
+    fn wait_for(session: &Session, id: JobId, reason: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let job = session.jobs.list().into_iter().find(|j| j.id == id);
+            if job.as_ref().and_then(|j| j.waiting.as_deref()) == Some(reason) {
+                return;
+            }
+            assert!(Instant::now() < until, "never waited {reason:?}: {job:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_second_task_on_a_repo_queues_behind_the_first() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, 1);
+        let first = session.jobs.add(net("Pull origin/main"));
+        let (slot, _) = session.start_task(ids[0], Slot::Queue(&first)).unwrap();
+        assert_eq!(first.state(), JobState::Running);
+        let second = session.jobs.add(net("Push main"));
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| session.start_task(ids[0], Slot::Queue(&second)).map(drop));
+            wait_for(&session, second.id(), "after Pull origin/main");
+            assert_eq!(second.state(), JobState::Queued);
+            drop(slot);
+            waiting.join().unwrap().unwrap();
+        });
+        assert_eq!(second.state(), JobState::Running);
+        first.finish(&Ok::<(), Error>(()));
+        second.finish(&Ok::<(), Error>(()));
+    }
+
+    #[test]
+    fn a_queued_task_is_skipped_when_the_one_ahead_fails() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, 1);
+        let first = session.jobs.add(net("Pull origin/main"));
+        let (slot, _) = session.start_task(ids[0], Slot::Queue(&first)).unwrap();
+        let second = session.jobs.add(net("Push main"));
+        let second_id = second.id();
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| session.start_task(ids[0], Slot::Queue(&second)).map(drop));
+            wait_for(&session, second_id, "after Pull origin/main");
+            first.finish(&Err::<(), _>(Error::Refused("rejected".into())));
+            assert!(matches!(waiting.join().unwrap(), Err(Error::Cancelled)));
+            drop(slot);
+        });
+        second.finish(&Err::<(), _>(Error::Cancelled));
+        let job = session.jobs.detail(second_id).unwrap().job;
+        assert_eq!(job.state, JobState::Cancelled);
+        assert_eq!(
+            job.error.as_deref(),
+            Some("Skipped: Pull origin/main didn't finish")
+        );
+    }
+
+    #[test]
+    fn only_three_network_jobs_run_at_once() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, PARALLEL_NETWORK + 1);
+        let runs: Vec<_> = (0..PARALLEL_NETWORK)
+            .map(|i| session.jobs.add(net(&format!("Fetch {i}"))))
+            .collect();
+        let mut slots: Vec<_> = runs
+            .iter()
+            .zip(&ids)
+            .map(|(run, &id)| session.start_task(id, Slot::Queue(run)).unwrap().0)
+            .collect();
+        let last = session.jobs.add(net("Fetch last"));
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| {
+                session
+                    .start_task(ids[PARALLEL_NETWORK], Slot::Queue(&last))
+                    .map(drop)
+            });
+            wait_for(&session, last.id(), "waiting for a slot");
+            slots.pop();
+            waiting.join().unwrap().unwrap();
+        });
+        assert_eq!(last.state(), JobState::Running);
+        drop(slots);
+        for run in runs {
+            run.finish(&Ok::<(), Error>(()));
+        }
+        last.finish(&Ok::<(), Error>(()));
+    }
+
+    #[test]
+    fn background_tasks_give_way_and_are_refused_while_others_wait() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, 1);
+        let (bg_slot, bg_cancel) = session.start_task(ids[0], Slot::Background).unwrap();
+        let mine = session.jobs.add(net("Fetch"));
+        let mine_slot = std::thread::scope(|s| {
+            let waiting = s.spawn(|| session.start_task(ids[0], Slot::Queue(&mine)).map(|r| r.0));
+            let until = Instant::now() + Duration::from_secs(10);
+            while !bg_cancel.is_cancelled() {
+                assert!(
+                    Instant::now() < until,
+                    "the background task was never cancelled"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(session.start_task(ids[0], Slot::Background).is_err());
+            drop(bg_slot);
+            waiting.join().unwrap().unwrap()
+        });
+        assert!(session.start_task(ids[0], Slot::Background).is_err());
+        drop(mine_slot);
+        assert!(session.start_task(ids[0], Slot::Background).is_ok());
+        mine.finish(&Ok::<(), Error>(()));
+    }
+
+    #[test]
+    fn cancelling_a_queued_job_takes_it_out_of_the_queue() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, 1);
+        let first = session.jobs.add(net("Fetch"));
+        let (_slot, _) = session.start_task(ids[0], Slot::Queue(&first)).unwrap();
+        let second = session.jobs.add(net("Push main"));
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| session.start_task(ids[0], Slot::Queue(&second)).map(drop));
+            wait_for(&session, second.id(), "after Fetch");
+            assert!(session.jobs.cancel(second.id()));
+            assert!(matches!(waiting.join().unwrap(), Err(Error::Cancelled)));
+        });
+        assert!(lock(&session.tasks).queue.is_empty());
+        first.finish(&Ok::<(), Error>(()));
+        second.finish(&Err::<(), _>(Error::Cancelled));
+    }
+
+    #[test]
+    fn every_write_is_a_job_named_after_its_action_with_git_in_its_log() {
+        let session = Session::default();
+        let (repos, ids) = open_repos(&session, 1);
+        repos[0].write("b.txt", "b\n");
+        session.stage(ids[0], &["b.txt".to_owned()]).unwrap();
+        let job = session
+            .jobs
+            .list()
+            .into_iter()
+            .find(|j| j.kind == JobKind::Write)
+            .expect("a write job");
+        assert_eq!(job.title, label_paths("Stage", &["b.txt".to_owned()]));
+        assert_eq!(
+            (job.state, job.repo, job.cancellable),
+            (JobState::Done, Some(ids[0]), false)
+        );
+        let log = session.jobs.detail(job.id).unwrap().log;
+        assert!(
+            log.iter()
+                .any(|l| l.kind == jobs::LogKind::Command && l.text.starts_with("git ")),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn a_fetch_is_a_job_with_its_steps_and_git_output() {
+        let session = Session::default();
+        let upstream = crate::testing::TestRepo::init();
+        upstream.write("a.txt", "a\n").commit_all("init");
+        let (repos, ids) = open_repos(&session, 1);
+        repos[0].git(&[
+            "remote",
+            "add",
+            "origin",
+            &upstream.path().display().to_string(),
+        ]);
+        session.fetch(ids[0], false, |_| {}).unwrap();
+        let job = session
+            .jobs
+            .list()
+            .into_iter()
+            .find(|j| j.kind == JobKind::Fetch)
+            .expect("a fetch job");
+        assert_eq!(job.state, JobState::Done);
+        let steps: Vec<_> = job
+            .steps
+            .iter()
+            .map(|s| (s.name.as_str(), s.state))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                ("Fetch", jobs::StepState::Done),
+                ("Update view", jobs::StepState::Done)
+            ]
+        );
+        let log = session.jobs.detail(job.id).unwrap().log;
+        assert!(
+            log.iter()
+                .any(|l| l.text.starts_with("git ") && l.text.contains("fetch")),
+            "{log:?}"
+        );
     }
 
     #[test]

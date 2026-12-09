@@ -57,7 +57,7 @@ test("Cancel stops a hanging fetch and every process it started", async (t) => {
   await page.getByText("first", { exact: true }).waitFor({ timeout: 10_000 });
 
   await page.keyboard.press("Control+Shift+F");
-  await page.getByLabel("Fetch progress").waitFor();
+  await page.getByRole("button", { name: /^Jobs: Fetch/ }).waitFor();
   let started: string[] = [];
   for (let i = 0; i < 100 && started.length < 2; i++) {
     await page.waitForTimeout(100);
@@ -69,7 +69,8 @@ test("Cancel stops a hanging fetch and every process it started", async (t) => {
   }
   assert.equal(started.length, 2, "the hanging remote started");
 
-  await page.getByLabel("Fetch progress").getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.press("Control+J");
+  await page.getByRole("region", { name: "Jobs" }).getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("status").filter({ hasText: "Fetch cancelled" }).waitFor({ timeout: 5_000 });
   await page.waitForTimeout(300);

@@ -71,6 +71,8 @@ export interface PaneSizes {
   conflictListWidth: number | null;
   /** The history's height when a narrow window stacks it over the inspector (R14). */
   stackHistoryHeight: number | null;
+  /** The jobs drawer above the strip (Ctrl+J). */
+  jobsHeight: number | null;
 }
 
 const DEFAULT_PANES: PaneSizes = {
@@ -82,6 +84,7 @@ const DEFAULT_PANES: PaneSizes = {
   commitListsHeight: null,
   conflictListWidth: null,
   stackHistoryHeight: null,
+  jobsHeight: null,
 };
 
 function readStorage(key: string): string | null {
@@ -114,6 +117,7 @@ function readPanes(): PaneSizes {
       commitListsHeight: pick("commitListsHeight"),
       conflictListWidth: pick("conflictListWidth"),
       stackHistoryHeight: pick("stackHistoryHeight"),
+      jobsHeight: pick("jobsHeight"),
     };
   } catch {
     return { ...DEFAULT_PANES };

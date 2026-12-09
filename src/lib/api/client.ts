@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { JobCommands } from "./jobs";
 import type { LibraryCommands } from "./library";
 import type { MergeCommands } from "./merge";
 import type { RepoCommands } from "./repo";
@@ -50,6 +51,7 @@ export interface WindowCommands {
 
 /** Every command the frontend invokes: its arguments and its Ok value. Errors arrive as strings. */
 export type Commands = RepoCommands &
+  JobCommands &
   MergeCommands &
   LibraryCommands &
   ViewerCommands &

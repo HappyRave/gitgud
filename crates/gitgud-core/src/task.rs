@@ -9,8 +9,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
-use crate::cli::{GitCli, command_error, failure_message};
+use crate::cli::{GitCli, command_error, failure_message, redact_credentials};
 use crate::job::ProcessTree;
+use crate::jobs::LogKind;
 use crate::repo::{Error, Repo, read_err};
 
 /// How often a running task checks whether it was cancelled.
@@ -178,7 +179,9 @@ impl LfsDownload {
     /// A `GIT_LFS_PROGRESS` line.
     pub fn file(&mut self, line: &crate::clone::LfsProgress) {
         let seen = self.per_file.entry(line.current_file.clone()).or_default();
+        let before = *seen;
         *seen = (*seen).max(line.bytes_done);
+        crate::jobs::lfs_file(line, before);
     }
 
     /// Whether a byte update is worth sending at `now`.
@@ -246,6 +249,7 @@ impl LfsUpload {
         self.files_done = self.files_done.max(line.files_done);
         self.files_total = self.files_total.max(line.files_total);
         let entry = self.per_file.entry(line.current_file.clone()).or_default();
+        crate::jobs::lfs_file(line, entry.0);
         entry.0 = entry.0.max(line.bytes_done);
         entry.1 = entry.1.max(line.bytes_total);
         true
@@ -542,13 +546,20 @@ fn run_meter(
     let mut handle_line =
         |line: String, on_progress: &mut dyn FnMut(Progress)| match parse_progress(&line) {
             Some(p) => {
+                // A meter rewrites its line: the log keeps only the finished one.
+                if line.trim_end().ends_with("done.") {
+                    crate::jobs::log(LogKind::Out, || line.trim().to_owned());
+                }
                 let tail = tail_step_after(&line, &p);
                 on_progress(p);
                 if let Some(step) = tail {
                     on_progress(step);
                 }
             }
-            None => messages.push(line),
+            None => {
+                crate::jobs::log(LogKind::Out, || redact_credentials(line.trim_end()));
+                messages.push(line);
+            }
         };
     let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
     let mut disconnected = false;
@@ -606,6 +617,13 @@ fn run_meter(
         // A detached grandchild may still hold the pipe handle: do not block on err_reader.
         String::from_utf8_lossy(&rest_bytes).into_owned()
     };
+    crate::jobs::log_lines(LogKind::Out, &redact_credentials(&rest));
+    if !status.success() {
+        crate::jobs::log(LogKind::Out, || match status.code() {
+            Some(code) => format!("exit {code}"),
+            None => "git was killed".to_owned(),
+        });
+    }
     let lines = messages.join("\n");
     let (stdout, stderr) = match meter {
         Meter::Stderr => (rest, lines),

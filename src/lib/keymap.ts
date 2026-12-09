@@ -19,6 +19,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: "F6 / Shift+F6", label: "Cycle panes" },
       { keys: "Ctrl+Tab", label: "Switch open tabs" },
       { keys: "Ctrl+W", label: "Close repository tab" },
+      { keys: "Ctrl+J", label: "Jobs" },
       { keys: "Ctrl+F", label: "Find in graph" },
       { keys: "Ctrl+Shift+B", label: "Sidebar (narrow window)" },
     ],

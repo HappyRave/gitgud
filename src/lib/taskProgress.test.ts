@@ -10,6 +10,9 @@ const step = (phase: string): Progress => ({ phase, percent: 0, done: 0, total: 
 describe("taskText", () => {
   it("names the verb alone before any step", () => {
     expect(taskText("Pulling", null)).toBe("Pulling…");
+    const counted = { phase: "Receiving objects", percent: 45, done: 45, total: 100, bytes: null };
+    expect(taskText("Fetch", counted)).toBe("Fetch · Receiving objects 45% (45 / 100)");
+    expect(taskText("Fetch", counted, false)).toBe("Fetch · Receiving objects (45 / 100)");
   });
 
   it("names a step with nothing to count", () => {

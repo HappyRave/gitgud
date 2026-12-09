@@ -204,6 +204,29 @@ replaying at most 255 rows (spike 4.3).
   each phase including `"Updating view"` / `"Refreshing working copy"`. After a background fetch,
   `prefetch_upstream_lfs` runs `fetch_lfs_for_pull` in the background slot unless `prefs.lfsPrefetch`
   is off.
+- **Jobs** (R19, `jobs.rs`, `commands/jobs.rs`, `$lib/jobs/*`, `components/jobs/*`): every network
+  run, clone, LFS download, update, background task and write is a `Job` in `Session::jobs()` (kind,
+  title, state Queued / Running / Done / Failed / Cancelled, steps, progress, waiting reason), with a
+  2,000-line log and per-file rows; `cli.rs` / `task.rs` log git's commands and output into the
+  thread's current job (`jobs::enter`), and the op log renames a write's job after its action.
+  `Session::exclusive*` takes a title and makes a Write job unless one is current. A second network
+  run on a repo queues behind the first (`Slot::Queue`, "after Pull origin/main") and is skipped when
+  that one fails or is cancelled; at most `PARALLEL_NETWORK` (3) run at once across repos; background
+  runs give way and are refused while anything else holds or waits. The app emits `job` on each change
+  (progress throttled to 40 ms); `jobs_list` / `job_detail` / `cancel_job` / `jobs_dismiss`. The
+  frontend keeps them in `jobCenter`; the strip's `JobIndicator` (S2: fixed columns, up to 3 bars, the
+  shown repo's job first, failures of yours pinned) appears after 120 ms and lingers 400 ms (`Shown`),
+  a small `JobsButton` taking its place while nothing runs;
+  `JobsDrawer` (Ctrl+J, above the strip, `prefs.panes.jobsHeight`) lists jobs with Steps / Files / Log.
+  `RepoSession.network` no longer refuses a second run; the backend queues it. `?mock` fakes jobs
+  (`$lib/dev/mockJobs.ts`). Ended jobs are saved to `jobs.json` beside `library.json`
+  (`Jobs::keep_history`, `job_history.rs`: a writer thread, 300 ms after the last change, logs cut
+  to 500 lines; repo ids dropped on load). `job_history::keep` (mirrored by `keep` in
+  `$lib/jobs/center.svelte.ts`) keeps your failures until dismissed, then the newest 200 of your
+  jobs and 50 background ones within 7 days. The taskbar button follows `Jobs::taskbar()` (your
+  live transfers; writes and background jobs left out), set from the job listener in
+  `commands/jobs.rs` only when it changes. A failure of yours seen live while the window isn't
+  focused sends a Windows notification (`JobCenter.upsert`).
 - **Graph order** (`graph::GraphOrder`, Max 2026-12-01): `Date` (`--date-order`, the default) or
   `Ancestor` (`--topo-order`). The walk keeps what it read (`History`: commits, parents, commit
   times, tips) and sorts it itself with gix's topo algorithm (a property test checks it against gix,

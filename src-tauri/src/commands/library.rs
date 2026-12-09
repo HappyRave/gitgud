@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use gitgud_core::clone::clone_into_library;
+use gitgud_core::jobs::{JobKind, JobSpec};
 use gitgud_core::library::{
     AddRepoEntry, DEFAULT_SCAN_DEPTH, LibrarySnapshot, LibraryStore, OpenTabState, RepoSummary,
     ScanResult, scan_folder as core_scan_folder,
@@ -69,17 +70,30 @@ pub async fn clone_repo<R: Runtime>(
         let cancel = claim_cancel(&active.0, "a clone is already in progress")?;
         let _clear = ClearCancel(&active.0);
         let git = &*session.git()?;
-        clone_into_library(
-            git,
-            &library,
-            &url,
-            Path::new(&dest),
-            folder_path,
-            long_paths,
-            lfs_partial.unwrap_or(false),
-            &cancel,
-            &mut |p: Progress| crate::emit(app, crate::CLONE_PROGRESS, p),
-        )
+        let dest = Path::new(&dest);
+        let name = dest.file_name().map_or_else(
+            || dest.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let spec = JobSpec::new(JobKind::Clone, format!("Clone {name}"))
+            .root(dest)
+            .cancel(cancel.clone());
+        session.jobs().run(spec, |job| {
+            clone_into_library(
+                git,
+                &library,
+                &url,
+                dest,
+                folder_path,
+                long_paths,
+                lfs_partial.unwrap_or(false),
+                &cancel,
+                &mut |p: Progress| {
+                    job.progress(&p);
+                    crate::emit(app, crate::CLONE_PROGRESS, p);
+                },
+            )
+        })
     })
     .await
 }

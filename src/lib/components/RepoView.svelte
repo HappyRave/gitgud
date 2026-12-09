@@ -28,6 +28,8 @@
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
   import StatusStrip from "$lib/components/StatusStrip.svelte";
+  import JobsDrawer from "$lib/components/jobs/JobsDrawer.svelte";
+  import { jobCenter } from "$lib/jobs/center.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { LfsFollow } from "$lib/lfs/follow.svelte";
   import { listenWhileMounted } from "$lib/listen";
@@ -53,7 +55,6 @@
     suspended = false,
     git,
     onopenother,
-    onshowclone,
     onstatuschange,
     onopenfail,
     onopensettings,
@@ -63,7 +64,6 @@
     suspended?: boolean;
     git: ReturnType<typeof gitInfo>;
     onopenother: () => void;
-    onshowclone?: () => void;
     onstatuschange?: (dirtyCount: number) => void;
     onopenfail?: (message: string) => void;
     onopensettings?: () => void;
@@ -177,19 +177,16 @@
   const fetching = $derived(session.fetching);
   const pulling = $derived(fetching?.op === "pull");
   const busy = $derived(session.busy || pulling);
-  const stripBusy = $derived(
-    session.loading || session.busy || !!session.rebuilding || session.refreshing || !!session.activeActivity,
-  );
+  // Writes and network runs are jobs, shown by the strip's job indicator.
+  const stripBusy = $derived(session.loading || !!session.rebuilding || session.refreshing || !!session.activeActivity);
   const stripWorking = $derived(
     session.loading
       ? "Opening repository…"
-      : session.busy
-        ? session.working
-        : session.rebuilding
-          ? session.rebuilding
-          : session.refreshing
-            ? "Refreshing repository…"
-            : (session.activeActivity ?? session.working),
+      : session.rebuilding
+        ? session.rebuilding
+        : session.refreshing
+          ? "Refreshing repository…"
+          : (session.activeActivity ?? session.working),
   );
   /** A stopped merge, rebase step or cherry-pick: the conflict view replaces graph and inspector. */
   const conflicted = $derived(conflicts.view);
@@ -509,21 +506,20 @@
     </div>
   {/if}
 
+  {#if active && jobCenter.open}
+    <JobsDrawer />
+  {/if}
   <StatusStrip
     {repoId}
     root={opened?.root ?? null}
-    {fetching}
     busy={stripBusy}
     working={stripWorking}
-    writeWorking={session.busy ? session.working : null}
     notice={session.notice}
     upstreamLine={actions.upstreamLine}
     radar={watch.radar}
     {active}
     {git}
     {onopensettings}
-    {onshowclone}
-    onerror={actions.reportError}
   />
 </main>
 

@@ -15,8 +15,11 @@ export function formatEta(secs: number): string {
   return m === 0 ? `${h} h left` : `${h} h ${m} min left`;
 }
 
-/** The status strip's line for a running fetch, pull or push: `verb` is "Pulling" etc. */
-export function taskText(verb: string, progress: Progress | null): string {
+/**
+ * The line for a running fetch, pull or push: `verb` is "Pulling" etc. Without `percent` the
+ * counted form leaves the percentage out, for a place that shows it in its own column.
+ */
+export function taskText(verb: string, progress: Progress | null, percent = true): string {
   if (!progress) {
     return `${verb}…`;
   }
@@ -36,7 +39,9 @@ export function taskText(verb: string, progress: Progress | null): string {
     return parts.join(" · ");
   }
   if (progress.total > 0) {
-    return `${parts[0]} ${progress.percent}% (${progress.done} / ${progress.total})`;
+    return percent
+      ? `${parts[0]} ${progress.percent}% (${progress.done} / ${progress.total})`
+      : `${parts[0]} (${progress.done} / ${progress.total})`;
   }
   return `${parts[0]}…`;
 }

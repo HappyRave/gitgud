@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { cancelTask, gitInfo, type Overlap, type Progress, type TaskOp } from "$lib/api";
-  import { cloneTask } from "$lib/clone.svelte";
+  import { gitInfo, type Overlap } from "$lib/api";
   import AppStatsBar from "$lib/components/AppStatsBar.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import GlyphText from "$lib/components/GlyphText.svelte";
   import LoadingBar from "$lib/components/LoadingBar.svelte";
+  import JobIndicator from "$lib/components/jobs/JobIndicator.svelte";
+  import JobsButton from "$lib/components/jobs/JobsButton.svelte";
+  import { jobCenter } from "$lib/jobs/center.svelte";
+  import { Shown } from "$lib/jobs/shown.svelte";
+  import { stripView } from "$lib/jobs/strip";
   import { stripLabel } from "$lib/overlap/radar";
-  import { taskFraction, taskText } from "$lib/taskProgress";
   import { repoName } from "$lib/text";
   import { ReactiveHold } from "$lib/hold.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -14,77 +17,30 @@
   let {
     repoId,
     root,
-    fetching,
     busy,
     working,
-    writeWorking = null,
     notice,
     upstreamLine,
     radar,
     active,
     git,
     onopensettings,
-    onshowclone,
-    onerror,
   }: {
     repoId: number | null;
     root: string | null;
-    fetching: { op: TaskOp; progress: Progress | null } | null;
+    /** Work that isn't a job: opening, re-sorting or refreshing the repo. */
     busy: boolean;
-    /** What the write queue or active background work is doing. */
     working: string;
-    /** Currently running write-queue label when shown alongside `fetching`. */
-    writeWorking?: string | null;
     notice: string | null;
     upstreamLine: string | null;
     radar: Overlap | null;
     active: boolean;
     git: ReturnType<typeof gitInfo>;
     onopensettings?: () => void;
-    onshowclone?: () => void;
-    onerror?: (message: string) => void;
   } = $props();
 
   const radarLabel = $derived(stripLabel(radar));
-  let cancelling = $state(false);
-  let cancellingOp = $state<TaskOp | null>(null);
-  let cancellingClone = $state(false);
-
-  $effect(() => {
-    const op = fetching?.op ?? null;
-    if (op === null || op !== cancellingOp) {
-      cancelling = false;
-      cancellingOp = op;
-    }
-  });
-
-  $effect(() => {
-    if (!cloneTask.running) {
-      cancellingClone = false;
-    }
-  });
-
-  function doCancelTask(id: number) {
-    if (cancelling) {
-      return;
-    }
-    cancelling = true;
-    cancelTask(id).catch((err) => {
-      cancelling = false;
-      onerror?.(String(err));
-    });
-  }
-
-  function doCancelClone() {
-    if (cancellingClone) {
-      return;
-    }
-    cancellingClone = true;
-    cloneTask.cancel().catch((err) => {
-      cancellingClone = false;
-      onerror?.(String(err));
-    });
-  }
+  const jobs = new Shown(() => stripView(jobCenter.jobs, repoId));
 
   // R14: a short window gives the strip's row back; a running task or a notice floats over the
   // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.
@@ -96,43 +52,18 @@
   const noStats = $derived(holds.stats.value || floating);
 </script>
 
-{#snippet cloneChip()}
-  {#if cloneTask.running}
-    <span class="chip-task">
-      Cloning {repoName(cloneTask.running.dest)}…
-      {#if onshowclone}<button type="button" class="bare link" onclick={onshowclone}>Show</button>{/if}
-      <button type="button" class="bare link" disabled={cancellingClone} onclick={doCancelClone}>{cancellingClone ? "Cancelling…" : "Cancel"}</button>
-    </span>
-  {/if}
-{/snippet}
-
 <div class="slot" class:floating>
-<footer class="strip" class:idle={!fetching && !busy && !notice && !cloneTask.running} class:no-stats={noStats}>
-  {#if fetching && repoId !== null}
-    {@const id = repoId}
-    {@const opLabel = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" }[fetching.op]}
-    {@const verb = { fetch: "Fetching", pull: "Pulling", push: "Pushing", lfs: "Downloading" }[fetching.op]}
-    <span class="task" aria-label="{opLabel} progress">
-      <Icon name={fetching.op === "push" ? "kUp" : "kDown"} />
-      <LoadingBar label={taskText(verb, fetching.progress)} value={taskFraction(fetching.progress)} />
-      {#if fetching.progress?.cancellable !== false}
-        <button class="bare link" disabled={cancelling} onclick={() => doCancelTask(id)}>{cancelling ? "Cancelling…" : "Cancel"}</button>
-      {/if}
-    </span>
-    {#if writeWorking}
-      <span class="chip-busy" title={writeWorking}>· {writeWorking}</span>
+<footer class="strip" class:idle={!jobs.value && !busy && !notice} class:no-stats={noStats}>
+  {#if !jobs.value}
+    <JobsButton />
+  {/if}
+  {#if jobs.value}
+    <JobIndicator view={jobs.value} />
+    {#if busy}
+      <span class="chip-busy" title={working}>· {working}</span>
     {/if}
-    {@render cloneChip()}
   {:else if busy}
     <LoadingBar label={working} />
-    {@render cloneChip()}
-  {:else if cloneTask.running}
-    <span class="task" aria-label="Clone progress">
-      <Icon name="kDown" />
-      <LoadingBar label={taskText(`Cloning ${repoName(cloneTask.running.dest)}`, cloneTask.progress)} value={taskFraction(cloneTask.progress)} />
-      {#if onshowclone}<button type="button" class="bare link" onclick={onshowclone}>Show</button>{/if}
-      <button type="button" class="bare link" disabled={cancellingClone} onclick={doCancelClone}>{cancellingClone ? "Cancelling…" : "Cancel"}</button>
-    </span>
   {:else if notice}
     <span role="status">{notice}</span>
   {:else if upstreamLine}
@@ -241,24 +172,9 @@
     background: var(--bad);
     color: var(--bad-ink);
   }
-  .task {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    color: var(--fg);
-  }
   .chip-busy {
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .chip-task {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--muted);
-    border-left: 1px solid var(--line);
-    padding-left: 10px;
   }
 </style>

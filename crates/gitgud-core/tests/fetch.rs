@@ -299,7 +299,9 @@ fn a_fetch_you_start_stops_a_hanging_background_fetch() {
 }
 
 #[test]
-fn session_refuses_a_second_fetch_while_one_runs() {
+fn session_queues_a_second_fetch_and_skips_it_when_the_first_is_cancelled() {
+    use gitgud_core::jobs::JobState;
+
     let local = TestRepo::init();
     local.write("a.txt", "a").commit_all("a");
     let pids_file = hanging_remote(&local);
@@ -309,17 +311,40 @@ fn session_refuses_a_second_fetch_while_one_runs() {
     std::thread::scope(|s| {
         let _stop = OnUnwind(|| {
             session.cancel(id);
+            for job in session.jobs().list() {
+                session.jobs().cancel(job.id);
+            }
         });
         let running = s.spawn(|| session.fetch(id, false, |_| {}));
         wait_for(&pids_file, 2, || {
             session.cancel(id);
         });
-        let second = session.fetch(id, false, |_| {});
-        assert!(matches!(second, Err(Error::Refused(_))), "{second:?}");
+        let second = s.spawn(|| session.fetch(id, false, |_| {}));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !session
+            .jobs()
+            .list()
+            .iter()
+            .any(|j| j.state == JobState::Queued && j.waiting.as_deref() == Some("after Fetch"))
+        {
+            assert!(
+                std::time::Instant::now() < until,
+                "{:?}",
+                session.jobs().list()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(session.cancel(id));
         assert!(matches!(running.join().unwrap(), Err(Error::Cancelled)));
+        assert!(matches!(second.join().unwrap(), Err(Error::Cancelled)));
     });
     assert!(!session.cancel(id), "the task is gone once it ended");
+    let skipped = session.jobs().list()[0].clone();
+    assert_eq!(skipped.state, JobState::Cancelled);
+    assert_eq!(
+        skipped.error.as_deref(),
+        Some("Skipped: Fetch didn't finish")
+    );
 }
 
 #[test]

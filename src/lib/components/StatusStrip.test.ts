@@ -1,20 +1,41 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
-import type { GitInfo, Progress } from "$lib/api";
-import { cloneTask } from "$lib/clone.svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GitInfo, Job } from "$lib/api";
 import StatusStrip from "$lib/components/StatusStrip.svelte";
+import { jobCenter } from "$lib/jobs/center.svelte";
+import { HIDE_AFTER_MS, SHOW_AFTER_MS } from "$lib/jobs/shown.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
 const MB = 1024 ** 2;
 
-function strip(progress: Progress | null) {
+function job(over: Partial<Job>): Job {
+  return {
+    id: 1,
+    repo: 1,
+    root: "C:/work/repo",
+    kind: "pull",
+    title: "Pull origin/main",
+    background: false,
+    cancellable: true,
+    state: "running",
+    waiting: null,
+    steps: [],
+    progress: null,
+    error: null,
+    queuedAt: 0,
+    startedAt: 0,
+    endedAt: null,
+    ...over,
+  };
+}
+
+function strip(notice: string | null = null) {
   return render(StatusStrip, {
     repoId: 1,
     root: "C:/work/repo",
-    fetching: { op: "pull", progress },
     busy: false,
     working: "",
-    notice: null,
+    notice,
     upstreamLine: null,
     radar: null,
     active: false,
@@ -22,96 +43,84 @@ function strip(progress: Progress | null) {
   });
 }
 
-describe("StatusStrip task", () => {
-  it("sweeps the bar under a step that has nothing to count", () => {
-    strip({ phase: "Saving undo snapshot", percent: 0, done: 0, total: 0, bytes: null });
-    expect(screen.getByLabelText("Pull progress")).toHaveTextContent("Pulling · Saving undo snapshot…");
-    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+describe("StatusStrip jobs", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mockCommands({ jobs_dismiss: () => null });
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    for (const j of jobCenter.live) {
+      jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
+    }
+    await jobCenter.dismiss();
+    jobCenter.toggle(false);
   });
 
-  it("fills the bar by bytes while LFS files download, with the time left", () => {
-    strip({
-      phase: "Downloading LFS files",
-      percent: 40,
-      done: 3,
-      total: 10,
-      bytes: { done: 360 * MB, total: 900 * MB, perSec: 20 * MB, etaSecs: 27 },
-    });
-    expect(screen.getByLabelText("Pull progress")).toHaveTextContent(
-      "Pulling · Downloading LFS files · 360 MB / 900 MB · 3 / 10 files · 20 MB/s · 27 s left",
+  it("shows a job once it has lasted a moment, with its line, percent and the others' count", async () => {
+    strip("Fetched");
+    jobCenter.upsert(
+      job({
+        progress: {
+          phase: "Downloading LFS files",
+          percent: 40,
+          done: 3,
+          total: 10,
+          bytes: { done: 360 * MB, total: 900 * MB, perSec: 20 * MB, etaSecs: 27 },
+        },
+      }),
     );
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+    jobCenter.upsert(job({ id: 2, repo: 2, title: "Fetch", kind: "fetch" }));
+    await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS - 20);
+    expect(screen.queryByRole("button", { name: /^Jobs:/ })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Fetched");
+
+    await vi.advanceTimersByTimeAsync(40);
+    const ind = screen.getByRole("button", { name: /^Jobs:/ });
+    expect(ind).toHaveTextContent(
+      "Pull origin/main · Downloading LFS files · 360 MB / 900 MB · 3 / 10 files · 20 MB/s · 27 s left",
+    );
+    expect(ind).toHaveTextContent("40%");
+    expect(ind).toHaveTextContent("+1");
+    expect(ind.querySelectorAll(".bar")).toHaveLength(2);
   });
 
-  it("hides Cancel when uncancellable and shows Cancelling… after clicking Cancel", async () => {
-    mockCommands({ cancel_task: () => new Promise(() => {}) });
-    const view = render(StatusStrip, {
-      repoId: 1,
-      root: "C:/work/repo",
-      fetching: {
-        op: "pull",
-        progress: { phase: "Saving undo snapshot", percent: 0, done: 0, total: 0, bytes: null, cancellable: false },
-      },
-      busy: false,
-      working: "",
-      writeWorking: "Committing…",
-      notice: null,
-      upstreamLine: null,
-      radar: null,
-      active: false,
-      git: new Promise<GitInfo>(() => {}),
-    });
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-    expect(screen.getByText(/Committing…/)).toBeInTheDocument();
+  it("keeps the indicator between back-to-back jobs, then gives the line back", async () => {
+    strip("Committed");
+    jobCenter.upsert(job({ kind: "write", title: "Commit" }));
+    await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS);
+    jobCenter.upsert(job({ kind: "write", title: "Commit", state: "done", endedAt: 1 }));
+    await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS / 2);
+    jobCenter.upsert(job({ id: 3, kind: "write", title: "Stage" }));
+    await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS);
+    expect(screen.getByRole("button", { name: /^Jobs:/ })).toHaveTextContent("Stage");
 
-    await view.rerender({
-      repoId: 1,
-      root: "C:/work/repo",
-      fetching: { op: "fetch", progress: { phase: "Receiving objects", percent: 10, done: 1, total: 10, bytes: null, cancellable: true } },
-      busy: false,
-      working: "",
-      notice: null,
-      upstreamLine: null,
-      radar: null,
-      active: false,
-      git: new Promise<GitInfo>(() => {}),
-    });
-    const cancel = screen.getByRole("button", { name: "Cancel" });
-    await fireEvent.click(cancel);
-    expect(screen.getByRole("button", { name: "Cancelling…" })).toBeDisabled();
+    jobCenter.upsert(job({ id: 3, kind: "write", title: "Stage", state: "done", endedAt: 2 }));
+    await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS);
+    expect(screen.queryByRole("button", { name: /^Jobs:/ })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Committed");
   });
 
-  it("shows running clone progress across tabs with Show and Cancel", async () => {
-    let finish!: (p: string) => void;
-    mockCommands({
-      clone_repo: () => new Promise<string>((r) => (finish = r)),
-      cancel_clone: () => true,
-    });
-    const cloning = cloneTask.run({
-      url: "https://example.invalid/repo.git",
-      dest: "C:/work/my-game",
-      folderPath: null,
-      longPaths: false,
-      lfsPartial: false,
-    });
-    render(StatusStrip, {
-      repoId: 1,
-      root: "C:/work/repo",
-      fetching: null,
-      busy: false,
-      working: "",
-      notice: null,
-      upstreamLine: null,
-      radar: null,
-      active: true,
-      git: new Promise<GitInfo>(() => {}),
-      onshowclone: () => {},
-    });
-    expect(await screen.findByLabelText("Clone progress")).toHaveTextContent("Cloning my-game");
-    expect(screen.getByRole("button", { name: "Show" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-    finish("C:/work/my-game");
-    await cloning;
+  it("offers a Jobs button while nothing runs, in the indicator's place", async () => {
+    strip("Fetched");
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs" }));
+    expect(jobCenter.open).toBe(true);
+    expect(screen.getByRole("status")).toHaveTextContent("Fetched");
+
+    jobCenter.upsert(job({ id: 7, title: "Fetch" }));
+    await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS);
+    expect(screen.queryByRole("button", { name: "Jobs" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Jobs:/ })).toBeInTheDocument();
+  });
+
+  it("keeps a failure of yours with a red mark until dismissed, and opens the drawer on click", async () => {
+    strip();
+    jobCenter.upsert(job({ state: "failed", endedAt: 1, title: "Push main", error: "rejected\nhint: pull" }));
+    await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS);
+    const ind = screen.getByRole("button", { name: /^Jobs:/ });
+    expect(ind).toHaveTextContent("Push main failed · rejected");
+    expect(ind).toHaveTextContent("!");
+    await fireEvent.click(ind);
+    expect(jobCenter.open).toBe(true);
   });
 });

@@ -22,6 +22,7 @@ import type {
   Status,
   TagInfo,
 } from "$lib/api";
+import { MockJobs } from "./mockJobs";
 
 /**
  * Dev-only fake backend so the UI can be looked at in a plain browser:
@@ -30,6 +31,7 @@ import type {
  */
 export function installMock(scenario: string) {
   const now = Math.floor(Date.now() / 1000);
+  const jobs = new MockJobs();
   let graphVersion = 0;
   let commitGraphBuilt = false;
   let gitChoice: GitChoice = { mode: "auto" };
@@ -488,9 +490,20 @@ export function installMock(scenario: string) {
     redo: () => ({ opened: opened(), action: log[0].action }),
     restore_to: () => ({ opened: opened(), action: log[1].action }),
     restore_files: () => opened(),
-    fetch: () => new Promise<Opened>((r) => setTimeout(() => r(opened()), 1500)),
+    fetch: () => jobs.run("fetch", "Fetch", ["Fetch", "Update view"], [], opened),
     cancel_task: () => true,
-    pull: () => ({ opened: opened(), outcome: { kind: "fastForwarded" } }),
+    jobs_list: jobs.list,
+    job_detail: jobs.detail,
+    cancel_job: jobs.cancel,
+    jobs_dismiss: jobs.dismiss,
+    pull: () =>
+      jobs.run(
+        "pull",
+        "Pull origin/master",
+        ["Fetch", "LFS files", "Update files", "Update view"],
+        ["Assets/Art/Boat/hull_albedo.png", "Assets/Art/Boat/hull_normal.png", "Assets/Art/Sky/clouds.psd", "Assets/Models/boat.fbx"],
+        () => ({ opened: opened(), outcome: { kind: "fastForwarded" as const } }),
+      ),
     push_info: () => ({
       branch: "master",
       remote: "origin",
@@ -503,7 +516,7 @@ export function installMock(scenario: string) {
       remotes: ["origin"],
       prUrl: "https://github.com/Max/boat/pull/new/master",
     }),
-    push: () => opened(),
+    push: () => jobs.run("push", "Push master", ["Push", "Update view"], [], opened),
     delete_remote_branch: () => opened(),
     create_branch: () => opened(),
     rename_branch: () => opened(),

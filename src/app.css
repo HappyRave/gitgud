@@ -707,6 +707,22 @@ button.on {
   }
 }
 
+/* A job bar with nothing to count: a highlight (--sweep) runs across it. Moved by background-position,
+   which only repaints, so no compositor layer forms and the text around it keeps ClearType. */
+.job-sweep {
+  background: linear-gradient(90deg, transparent 46%, var(--sweep, var(--l0)) 46% 54%, transparent 54%) var(--line);
+  background-size: 400% 100%;
+  animation: job-sweep 1.4s ease-in-out infinite;
+}
+@keyframes job-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --fold: 0s;
@@ -716,5 +732,9 @@ button.on {
   }
   .skel {
     animation: none;
+  }
+  .job-sweep {
+    animation: none;
+    background: color-mix(in srgb, var(--sweep, var(--l0)) 50%, var(--line));
   }
 }

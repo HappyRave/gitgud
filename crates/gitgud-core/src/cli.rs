@@ -130,7 +130,7 @@ impl GitCli {
             cmd.stdout(Stdio::null());
         }
         let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
-        std::thread::scope(|s| {
+        let output = std::thread::scope(|s| {
             if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
                 // A separate thread, so a git that writes before it has read all
                 // of stdin can't deadlock against us.
@@ -138,7 +138,9 @@ impl GitCli {
             }
             child.wait_with_output()
         })
-        .map_err(|e| fail(e.to_string()))
+        .map_err(|e| fail(e.to_string()))?;
+        log_output(&output.status, &output.stderr);
+        Ok(output)
     }
 
     /// Runs `git <args>` in `cwd` while streaming stdin from `writer` on a concurrent thread.
@@ -177,6 +179,7 @@ impl GitCli {
         });
         write_res?;
         let output = wait_res.map_err(|e| fail(e.to_string()))?;
+        log_output(&output.status, &output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         if output.status.success() {
             return Ok(stdout);
@@ -256,6 +259,7 @@ impl GitCli {
         non_interactive(&mut cmd, cwd);
         let fail = |message: String| command_error(args, message);
         let output = cmd.output().map_err(|e| fail(e.to_string()))?;
+        log_output(&output.status, &output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         if output.status.success() {
             return Ok(stdout);
@@ -268,6 +272,7 @@ impl GitCli {
 
     /// `git <args>` in `cwd` with piped output, no console window and no prompts.
     pub(crate) fn command(&self, cwd: &Path, args: &[&str]) -> Command {
+        crate::jobs::log_command(args);
         let mut cmd = Command::new(&self.path);
         cmd.args(args)
             .current_dir(cwd)
@@ -284,6 +289,22 @@ impl GitCli {
         }
         no_console_window(&mut cmd);
         cmd
+    }
+}
+
+/// Hands a finished git's stderr (hook output, warnings) and a failing exit code
+/// to the thread's job log.
+pub(crate) fn log_output(status: &std::process::ExitStatus, stderr: &[u8]) {
+    use crate::jobs::{LogKind, log, log_lines};
+    log_lines(
+        LogKind::Out,
+        &redact_credentials(&String::from_utf8_lossy(stderr)),
+    );
+    if !status.success() {
+        log(LogKind::Out, || match status.code() {
+            Some(code) => format!("exit {code}"),
+            None => "git was killed".to_owned(),
+        });
     }
 }
 
@@ -320,7 +341,7 @@ pub(crate) fn command_error(args: &[&str], message: String) -> Error {
     }
 }
 
-fn redact_credentials(input: &str) -> String {
+pub(crate) fn redact_credentials(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(sep) = rest.find("://") {

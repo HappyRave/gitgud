@@ -194,15 +194,16 @@ export class RepoActions {
   can = $derived.by(() => {
     const { session, conflicts, edits } = this.deps;
     const opened = !!session.opened;
-    const fetching = !!session.fetching;
     const pulling = session.fetching?.op === "pull";
     const busy = session.busy || pulling;
     const conflicted = !!conflicts.view;
     const planning = !!edits.planning;
+    // A network action while another runs queues behind it in the backend (R19).
+    const remote = opened && !session.busy && !conflicted && !planning;
     return {
-      fetch: opened && !fetching,
-      pull: opened && !fetching && !busy && !conflicted && !planning && !!this.deps.extras.currentBranch?.upstream,
-      push: opened && !fetching && !busy && !conflicted && !planning && session.status?.head.kind === "branch",
+      fetch: opened,
+      pull: remote && !!this.deps.extras.currentBranch?.upstream,
+      push: remote && session.status?.head.kind === "branch",
       stash: opened && !busy && !conflicted && !planning && !!session.status?.entries.length,
       undo: opened && !planning && !pulling,
       redo: opened && !planning && !pulling,

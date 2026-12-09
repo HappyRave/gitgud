@@ -31,6 +31,7 @@ macro_rules! library_cmd {
 }
 
 pub mod git;
+pub mod jobs;
 pub mod lfs;
 pub mod library;
 pub mod media;

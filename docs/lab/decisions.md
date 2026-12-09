@@ -3,6 +3,42 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R19 · Job center (2026-12-09)
+
+Round: `docs/lab/jobs.html`. Every long run becomes a job in one app-wide list (state, steps, meter,
+per-file LFS rows, raw git log); answered question by question, all on Claude's picks unless noted.
+
+- **Decided:** B, the bottom drawer ("B · Bottom drawer"): jobs left, steps / files / log right,
+  resizable, same in every tab. A (popover) and C (Jobs tab) not taken.
+- **Decided:** S2, stacked bars in the strip ("S2 · Stacked bars"): fixed slot icon | one thin bar per
+  running job (max 3, top = the job described, the shown tab's first) | % | phase line | +N (red with
+  "!" when one failed). Only the phase line's text changes; it ellipsizes in its own cell.
+- **Decided, then reversed the same day:** background jobs (auto fetch, LFS prefetch, commit-graph,
+  GUID index, maintenance) on the strip only past 3 s. Now: every background job shows in the strip
+  and the drawer, whatever its length (Max: "all background jobs, and all writes, appears in the job
+  bar, regardless of time"). The strip keeps `LoadingBar`'s 120 ms fade-in against flashes.
+- **Decided:** a second network action on a busy repo queues ("Queue it"): "Push main · after Pull",
+  skipped (cancelled) if the job before it fails.
+- **Decided:** 3 network jobs at once across repos, the rest "waiting for a slot" ("3 at once");
+  background jobs yield to yours.
+- **Decided, then reversed the same day:** writes as jobs only past 1 s. Now: every write (stage,
+  commit, checkout, discard, merge, rebase…) is a job in the strip and the drawer, whatever its
+  length (same words as above), with hook output in its log.
+- **Decided:** finished jobs kept on disk for 7 days ("On disk, last 7 days"); failed ones pinned until
+  dismissed. Caps (~200 jobs, 2,000 log lines each) are placeholders.
+- **Decided:** taskbar button progress, and a Windows notification on failures only ("Taskbar
+  progress", "Notify on failures only"; Claude had picked notify on any job > 10 s).
+- **Decided:** `Ctrl+J` toggles the drawer ("Ctrl+J").
+- **Decided:** no percentage in the strip's line, since the % column shows it (Max: "drop the % from
+  the line", 2026-12-09).
+- **Claude's pick, built:** Cancel lives in the drawer, not on the strip (S2's slot has none). The
+  keep rule: your failures until dismissed, then the newest 200 of your jobs and 50 background ones,
+  within 7 days; logs cut to 500 lines on disk. The taskbar leaves out writes and background jobs;
+  the failure notification only fires when the window isn't focused.
+- **Open:** tab underline / green / red dot per repo tab (B4, drawn, not asked); drawer on short
+  windows (R14) as an overlay.
+- **Applied** (2026-12-09): all of the above except the open items.
+
 ## W3 · From the hero to the graph (2026-12-07)
 
 Round: `docs/lab/website-w3.html`.

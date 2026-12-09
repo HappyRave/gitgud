@@ -27,6 +27,7 @@ impl Ipc {
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
+        crate::commands::jobs::forward(app.handle());
         Self {
             _library_dir: dir,
             app,
@@ -2669,5 +2670,82 @@ fn lfs_partial_save_seen_and_cancel_fetch_many_answer_over_ipc() {
     assert_eq!(
         ipc.call("cancel_fetch_many", json!({})).unwrap(),
         json!(false)
+    );
+}
+
+#[test]
+fn jobs_through_ipc_list_detail_emit_and_dismiss() {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+
+    let ipc = Ipc::new();
+    let local = history();
+    let origin = tempfile::tempdir().unwrap();
+    let bare = origin.path().join("o.git");
+    local.git(&["clone", "-q", "--bare", ".", bare.to_str().unwrap()]);
+    local.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let sink = events.clone();
+    ipc.app.listen_any(JOB, move |e| {
+        sink.lock()
+            .unwrap()
+            .push(serde_json::from_str(e.payload()).unwrap());
+    });
+    let id = open(&ipc, &local)["id"].clone();
+    ipc.call("fetch", json!({ "id": id })).unwrap();
+
+    let jobs = ipc.call("jobs_list", json!({})).unwrap();
+    let fetch = jobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["kind"] == "fetch")
+        .expect("a fetch job")
+        .clone();
+    assert_eq!(fetch["state"], "done");
+    assert_eq!(fetch["repo"], id);
+    assert_eq!(fetch["steps"][0]["name"], "Fetch");
+    let states: Vec<_> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|j| j["id"] == fetch["id"])
+        .map(|j| j["state"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(states.first().map(String::as_str), Some("queued"));
+    assert_eq!(states.last().map(String::as_str), Some("done"));
+
+    let detail = ipc
+        .call("job_detail", json!({ "id": fetch["id"] }))
+        .unwrap();
+    assert!(
+        detail["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["kind"] == "command" && l["text"].as_str().unwrap().contains("fetch")),
+        "{detail}"
+    );
+    assert_eq!(
+        ipc.call("cancel_job", json!({ "id": fetch["id"] }))
+            .unwrap(),
+        false
+    );
+
+    ipc.call("jobs_dismiss", json!({ "ids": [fetch["id"]] }))
+        .unwrap();
+    assert_eq!(
+        ipc.call("job_detail", json!({ "id": fetch["id"] }))
+            .unwrap(),
+        Value::Null
+    );
+    ipc.call("jobs_dismiss", json!({})).unwrap();
+    assert!(
+        ipc.call("jobs_list", json!({}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|j| j["state"] == "running" || j["state"] == "queued")
     );
 }

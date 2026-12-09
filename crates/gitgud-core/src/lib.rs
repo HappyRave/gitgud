@@ -24,6 +24,8 @@ pub mod history;
 pub mod hosting;
 pub mod image;
 mod job;
+pub mod job_history;
+pub mod jobs;
 pub mod launch;
 pub mod lfs;
 pub mod library;

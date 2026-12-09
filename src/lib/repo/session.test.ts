@@ -88,27 +88,32 @@ describe("RepoSession", () => {
     expect(session.notice).toBeNull();
   });
 
-  it("runs one network task at a time and says when it was cancelled", async () => {
+  it("sends a second network task to the backend to queue, and says when one was cancelled", async () => {
     mockCommands({ open_repo: () => opened(), repo_state: () => state("main") });
     const session = new RepoSession();
     await session.load("C:/work/repo");
 
     const gate = deferred<void>();
-    const second = vi.fn();
+    const queued = deferred<string>();
     const pull = session.network("pull", async () => {
       await gate.promise;
       throw "cancelled";
     });
-    await session.network("fetch", second);
+    const push = session.network("push", () => queued.promise);
     expect(session.fetching?.op).toBe("pull");
+    session.progress(1, "push", { phase: "Writing objects", percent: 10, done: 1, total: 10, bytes: null });
     session.progress(1, null, { phase: "Receiving objects", percent: 40, done: 4, total: 10, bytes: null });
     expect(session.fetching?.progress?.percent).toBe(40);
 
     gate.resolve();
     await pull;
-    expect(second).not.toHaveBeenCalled();
-    expect(session.fetching).toBeNull();
     expect(session.notice).toBe("Pull cancelled");
+    expect(session.fetching).toMatchObject({ op: "push", progress: { percent: 10 } });
+
+    queued.resolve("Pushed");
+    expect(await push).toBe(true);
+    expect(session.fetching).toBeNull();
+    expect(session.notice).toBe("Pushed");
     expect(session.error).toBeNull();
   });
 

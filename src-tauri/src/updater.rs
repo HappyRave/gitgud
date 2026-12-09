@@ -1,8 +1,10 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use gitgud_core::jobs::{JobKind, JobSpec};
+use gitgud_core::session::Session;
 use serde::Serialize;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const UPDATE_PROGRESS: &str = "update-progress";
@@ -91,11 +93,19 @@ pub async fn update_install<R: Runtime>(
     let update = lock_pending(&pending)
         .take()
         .ok_or("no update to install; check again")?;
+    let job = app.state::<Session>().jobs().start(
+        JobSpec::new(
+            JobKind::Update,
+            format!("Update gitgud to {}", update.version),
+        )
+        .uncancellable(),
+    );
     let mut downloaded = 0u64;
     if let Err(e) = update
         .download_and_install(
             |chunk, total| {
                 downloaded += chunk as u64;
+                job.progress(&download_progress(downloaded, total));
                 crate::emit(&app, UPDATE_PROGRESS, Progress { downloaded, total });
             },
             || {},
@@ -106,9 +116,34 @@ pub async fn update_install<R: Runtime>(
         if slot.is_none() {
             *slot = Some(update);
         }
-        return Err(format!("cannot install the update: {e}"));
+        let message = format!("cannot install the update: {e}");
+        job.finish(&Err::<(), _>(gitgud_core::repo::Error::Read(
+            message.clone(),
+        )));
+        return Err(message);
     }
+    job.finish(&Ok::<(), gitgud_core::repo::Error>(()));
     app.restart()
+}
+
+/// The job meter for `downloaded` bytes of the installer.
+fn download_progress(downloaded: u64, total: Option<u64>) -> gitgud_core::task::Progress {
+    let total = total.unwrap_or(0);
+    gitgud_core::task::Progress {
+        phase: "Downloading the installer".to_owned(),
+        percent: (downloaded.min(total) * 100)
+            .checked_div(total)
+            .map_or(0, |p| u8::try_from(p).unwrap_or(100)),
+        done: 0,
+        total: 0,
+        bytes: Some(gitgud_core::task::ByteProgress {
+            done: downloaded,
+            total,
+            per_sec: 0,
+            eta_secs: None,
+        }),
+        cancellable: false,
+    }
 }
 
 #[cfg(test)]

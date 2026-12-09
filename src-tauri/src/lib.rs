@@ -29,6 +29,8 @@ pub(crate) const OVERLAP_CHANGED: &str = "overlap-changed";
 /// Emitted while fetch, pull, push, tag, or partial-LFS runs: `{ id, op, progress }`.
 pub(crate) const TASK_PROGRESS: &str = "task-progress";
 pub(crate) const CLONE_PROGRESS: &str = "clone-progress";
+/// Emitted with the job each time one is added or changes (`gitgud_core::jobs::Job`).
+pub(crate) const JOB: &str = "job";
 pub(crate) const FETCH_MANY_PROGRESS: &str = "fetch-many-progress";
 
 #[derive(Clone, serde::Serialize)]
@@ -115,6 +117,10 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::redo,
             commands::git::fetch,
             commands::git::cancel_task,
+            commands::jobs::jobs_list,
+            commands::jobs::job_detail,
+            commands::jobs::cancel_job,
+            commands::jobs::jobs_dismiss,
             commands::git::pull,
             commands::git::push_info,
             commands::git::push,
@@ -334,9 +340,12 @@ pub fn run() {
             if let Some(parent) = library_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
+            let jobs_path = library_path.with_file_name("jobs.json");
             let store = LibraryStore::load(library_path)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             app.manage(store);
+            app.state::<Session>().jobs().keep_history(jobs_path);
+            commands::jobs::forward(app.handle());
             std::thread::spawn(gitgud_core::preview::clean_stale_open_copies);
 
             #[cfg(windows)]

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { emit } from "@tauri-apps/api/event";
-import { describe, expect, it, vi } from "vitest";
-import type { Commands, MergeRow, MergeState, OverlapFile, ProposalSummary, RebaseState, Row, SequencerState, Status } from "$lib/api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Commands, Job, MergeRow, MergeState, OverlapFile, ProposalSummary, RebaseState, Row, SequencerState, Status } from "$lib/api";
+import { jobCenter } from "$lib/jobs/center.svelte";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import Page from "./+page.svelte";
@@ -35,6 +36,32 @@ interface StateParts {
   merge_state?: Answer<MergeState | null>;
   rebase_state?: Answer<RebaseState | null>;
   sequencer_state?: Answer<SequencerState | null>;
+}
+
+// The job store outlives each page: a job a failed test left running must not leak into the next.
+afterEach(() => {
+  for (const j of jobCenter.live) {
+    jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
+  }
+});
+
+function job(over: Partial<Job> & Pick<Job, "id" | "title">): Job {
+  return {
+    repo: 1,
+    root: "C:/work/repo",
+    kind: "fetch",
+    background: false,
+    cancellable: true,
+    state: "running",
+    waiting: null,
+    steps: [],
+    progress: null,
+    error: null,
+    queuedAt: 0,
+    startedAt: 0,
+    endedAt: null,
+    ...over,
+  };
 }
 
 function mergeRow(over: Partial<MergeRow> & Pick<MergeRow, "id" | "source">): MergeRow {
@@ -72,6 +99,8 @@ function app(extra: Handlers & StateParts = {}) {
     app_stats: () => ({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 }),
     repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, unityBytes: 0, metaFiles: 0 })),
     launch_path: () => null,
+    jobs_list: () => [],
+    job_detail: () => null,
     update_check: () => null,
     git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false }),
     open_repo: ({ path }: Commands["open_repo"]["args"]) => ({ id: next++, root: path, rows: 1, graphVersion: 0 }),
@@ -702,13 +731,17 @@ describe("start page: sidebar", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Undid: Stage a.txt");
 
     await fireEvent.dblClick(within(branches).getByRole("button", { name: /login/ }));
+    await emit("job", job({ id: 50, kind: "write", title: "Check out feature/login" }));
 
     const strip = () => view.container.querySelector(".view:not([hidden]) footer.strip") as HTMLElement;
-    await vi.waitFor(() => expect(within(strip()).getByRole("progressbar")).toHaveAccessibleName("Checking out feature/login…"));
+    await vi.waitFor(() =>
+      expect(within(strip()).getByRole("button", { name: /^Jobs:/ })).toHaveTextContent("Check out feature/login"),
+    );
     expect(strip()).not.toHaveTextContent("Undid");
 
     finish();
-    await vi.waitFor(() => expect(within(strip()).queryByRole("progressbar")).toBeNull());
+    await emit("job", job({ id: 50, kind: "write", title: "Check out feature/login", state: "done", endedAt: 1 }));
+    await vi.waitFor(() => expect(within(strip()).queryByRole("button", { name: /^Jobs:/ })).toBeNull());
   });
 
   it("the toolbar shows the repo, the branch with ahead / behind, or a detached HEAD", async () => {
@@ -961,15 +994,18 @@ describe("start page: fetch", () => {
     await screen.findByText("first commit");
 
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
-    expect(screen.getByLabelText("Fetch progress")).toHaveTextContent("Fetching…");
-    expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fetch" })).toBeEnabled();
 
-    await emit("task-progress", { id: 1, op: "fetch", progress: { phase: "Receiving objects", percent: 42, done: 42, total: 100, bytes: null } });
-    await vi.waitFor(() => expect(screen.getByLabelText("Fetch progress")).toHaveTextContent("Receiving objects 42%"));
+    const receiving = { phase: "Receiving objects", percent: 42, done: 42, total: 100, bytes: null };
+    await emit("job", job({ id: 60, title: "Fetch", progress: receiving }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Jobs:/ })).toHaveTextContent("42% Fetch · Receiving objects (42 / 100)"),
+    );
 
     finish();
+    await emit("job", job({ id: 60, title: "Fetch", state: "done", endedAt: 1 }));
     expect(await screen.findByRole("status")).toHaveTextContent("Fetched");
-    expect(screen.queryByLabelText("Fetch progress")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Jobs:/ })).not.toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "fetch")?.args).toEqual({ id: 1 });
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(2));
   });
@@ -1005,12 +1041,12 @@ describe("start page: fetch", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "fetch")).toBe(true));
   });
 
-  it("Cancel stops it and says so, without an error", async () => {
+  it("Cancel in the jobs drawer stops it and says so, without an error", async () => {
     let reject!: (e: string) => void;
     const calls = app({
       launch_path: () => "C:/work/repo",
       fetch: () => new Promise((_, r) => (reject = r)),
-      cancel_task: () => {
+      cancel_job: () => {
         reject("cancelled");
         return true;
       },
@@ -1018,12 +1054,18 @@ describe("start page: fetch", () => {
     render(Page);
     await screen.findByText("first commit");
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
+    await emit("job", job({ id: 61, title: "Fetch" }));
 
-    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await fireEvent.click(await screen.findByRole("button", { name: /^Jobs:/ }));
+    const drawer = await screen.findByRole("region", { name: "Jobs" });
+    await fireEvent.click(within(drawer).getByRole("button", { name: "Cancel" }));
+    await emit("job", job({ id: 61, title: "Fetch", state: "cancelled", endedAt: 1 }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Fetch cancelled");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "cancel_task")?.args).toEqual({ id: 1 });
+    expect(calls.find((c) => c.cmd === "cancel_job")?.args).toEqual({ id: 61 });
+    await fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+    expect(screen.queryByRole("region", { name: "Jobs" })).not.toBeInTheDocument();
   });
 
   it("shows git's error when the fetch fails", async () => {
@@ -1041,15 +1083,14 @@ describe("start page: fetch", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not resolve host");
   });
 
-  it("ignores progress for another repo", async () => {
-    app({ launch_path: () => "C:/work/repo", fetch: () => new Promise(() => {}) });
+  it("a second Fetch while one runs goes to the backend, which queues it", async () => {
+    const calls = app({ launch_path: () => "C:/work/repo", fetch: () => new Promise(() => {}) });
     render(Page);
     await screen.findByText("first commit");
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
 
-    await emit("task-progress", { id: 9, op: "fetch", progress: { phase: "Receiving objects", percent: 99, done: 99, total: 100, bytes: null } });
-
-    expect(screen.getByLabelText("Fetch progress")).not.toHaveTextContent("99%");
+    expect(calls.filter((c) => c.cmd === "fetch")).toHaveLength(2);
   });
 });
 

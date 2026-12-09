@@ -106,10 +106,11 @@ try {
     // The progress sits in the strip; a small window keeps it readable on a card.
     await page.setViewportSize(CARD);
     await page.getByRole("button", { name: "Fetch" }).click();
-    await page.getByLabel("Fetch progress").getByText(/Receiving/).waitFor(WAIT);
+    await page.getByRole("button", { name: /^Jobs: Fetch/ }).getByText(/Receiving/).waitFor(WAIT);
     await page.waitForTimeout(3000);
     await shoot(page, "sync");
-    await page.getByLabel("Fetch progress").getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("Control+J");
+    await page.getByRole("region", { name: "Jobs" }).getByRole("button", { name: "Cancel" }).click();
   }
   await app.close();
   app = undefined;

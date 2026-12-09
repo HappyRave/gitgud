@@ -1,0 +1,448 @@
+<script lang="ts">
+  import type { JobDetail } from "$lib/api";
+  import Icon from "$lib/components/Icon.svelte";
+  import Splitter from "$lib/components/Splitter.svelte";
+  import { DETAIL_EVERY_MS, jobCenter } from "$lib/jobs/center.svelte";
+  import { duration, isLive, jobLine } from "$lib/jobs/strip";
+  import { prefs, setPaneSize } from "$lib/prefs.svelte";
+  import { formatBytes, repoName } from "$lib/text";
+  import JobRow from "./JobRow.svelte";
+
+  const DEFAULT_HEIGHT = 260;
+  const MIN_HEIGHT = 140;
+
+  let tab = $state<"steps" | "files" | "log">("log");
+  let detail = $state<JobDetail | null>(null);
+  let now = $state(Date.now());
+  let logEl = $state<HTMLElement | null>(null);
+  let follow = $state(true);
+  let dragStart = 0;
+  let drawerEl = $state<HTMLElement | null>(null);
+  let cancelling = $state<number | null>(null);
+
+  const height = $derived(prefs.panes.jobsHeight ?? DEFAULT_HEIGHT);
+  const job = $derived(jobCenter.get(jobCenter.selected));
+  const endedCount = $derived(jobCenter.jobs.filter((j) => !isLive(j)).length);
+
+  function clamp(px: number): number {
+    const max = Math.max(MIN_HEIGHT, window.innerHeight - 160);
+    return Math.min(max, Math.max(MIN_HEIGHT, Math.round(px)));
+  }
+
+  const anyLive = $derived(jobCenter.live.length > 0);
+
+  $effect(() => {
+    if (!anyLive) {
+      return;
+    }
+    now = Date.now();
+    const t = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+
+  // The selected job's files and log: read when it changes, and every half second while it runs.
+  const jobState = $derived(job?.state);
+
+  $effect(() => {
+    const id = jobCenter.selected;
+    const live = jobState === "queued" || jobState === "running";
+    if (id === null) {
+      detail = null;
+      return;
+    }
+    let stale = false;
+    const read = () =>
+      jobCenter
+        .detail(id)
+        .then((d) => {
+          if (!stale) {
+            detail = d;
+          }
+        })
+        .catch((err) => console.error("job detail", err));
+    void read();
+    if (!live) {
+      return () => (stale = true);
+    }
+    const t = setInterval(read, DETAIL_EVERY_MS);
+    return () => {
+      stale = true;
+      clearInterval(t);
+    };
+  });
+
+  $effect(() => {
+    void detail?.log.length;
+    if (follow && logEl) {
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  });
+
+  function onLogScroll() {
+    if (logEl) {
+      follow = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 24;
+    }
+  }
+
+  async function cancel(id: number) {
+    cancelling = id;
+    try {
+      await jobCenter.cancel(id);
+    } finally {
+      cancelling = null;
+    }
+  }
+
+  function copyLog() {
+    if (!detail) {
+      return;
+    }
+    const text = detail.log.map((l) => (l.kind === "command" ? `$ ${l.text}` : l.text)).join("\n");
+    void navigator.clipboard.writeText(text);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      jobCenter.toggle(false);
+    }
+  }
+
+  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="drawer" bind:this={drawerEl} style:height="{height}px" aria-label="Jobs" {onkeydown}>
+  <Splitter
+    orientation="horizontal"
+    label="Resize jobs"
+    class="jobs-split"
+    onstart={() => (dragStart = drawerEl?.offsetHeight ?? height)}
+    ondrag={(d) => setPaneSize("jobsHeight", clamp(dragStart - d))}
+    onstep={(d) => setPaneSize("jobsHeight", clamp(height - d))}
+    onreset={() => setPaneSize("jobsHeight", null)}
+  />
+  <div class="list">
+    <header>
+      <b>Jobs</b>
+      <span class="count">{jobCenter.live.length} live</span>
+      <span class="sp"></span>
+      {#if endedCount}
+        <button class="bare link" onclick={() => jobCenter.dismiss()}>Clear finished</button>
+      {/if}
+    </header>
+    <div class="rows" role="list">
+      {#each jobCenter.jobs as j (j.id)}
+        <JobRow job={j} selected={j.id === jobCenter.selected} {now} onselect={() => (jobCenter.selected = j.id)} />
+      {:else}
+        <p class="empty">Nothing yet. Fetches, pulls, pushes, LFS downloads and every write show here.</p>
+      {/each}
+    </div>
+  </div>
+  <div class="detail">
+    {#if job}
+      <header>
+        <span class="head">
+          {#if job.root}<b>{repoName(job.root)}</b>{/if}
+          <span class="title">{job.title}</span>
+          <span class="state {job.state}">{job.state}</span>
+          {#if job.waiting}<span class="muted">· {job.waiting}</span>{/if}
+        </span>
+        <span class="seg" role="tablist">
+          <button role="tab" aria-selected={tab === "steps"} class:on={tab === "steps"} onclick={() => (tab = "steps")}>Steps</button>
+          <button role="tab" aria-selected={tab === "files"} class:on={tab === "files"} onclick={() => (tab = "files")}>
+            Files{detail?.files.length ? ` ${detail.files.length}` : ""}
+          </button>
+          <button role="tab" aria-selected={tab === "log"} class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
+        </span>
+        {#if isLive(job) && job.cancellable}
+          <button class="bare link" disabled={cancelling === job.id} onclick={() => cancel(job.id)}>
+            {cancelling === job.id ? "Cancelling…" : "Cancel"}
+          </button>
+        {:else if !isLive(job)}
+          <button class="bare link" onclick={() => jobCenter.dismiss([job.id])}>Dismiss</button>
+        {/if}
+        <button class="bare icon-btn" aria-label="Close jobs" title="Close (Esc)" onclick={() => jobCenter.toggle(false)}>
+          <Icon name="close" />
+        </button>
+      </header>
+      {#if job.state === "failed" && job.error}
+        <p class="err" role="alert">{jobLine(job)}</p>
+      {/if}
+      <div class="body">
+        {#if tab === "steps"}
+          {#if job.steps.length}
+            <ol class="steps">
+              {#each job.steps as step (step.name)}
+                <li class={step.state}>
+                  <span class="dot"></span>
+                  <span>{step.name}</span>
+                  <span class="ms">{step.ms !== null ? duration(step.ms) : step.state === "running" ? "…" : ""}</span>
+                </li>
+              {/each}
+            </ol>
+          {:else}
+            <p class="empty">One step: {job.title}.</p>
+          {/if}
+        {:else if tab === "files"}
+          {#if detail?.files.length}
+            <div class="files">
+              {#each detail.files as f (f.path)}
+                <span class="path" title={f.path}>{f.path}</span>
+                <span class="fbar"><i style:width="{f.total ? Math.round((f.done / f.total) * 100) : 0}%"></i></span>
+                <span class="size">{f.total ? formatBytes(f.total) : ""}</span>
+              {/each}
+            </div>
+          {:else}
+            <p class="empty">No files counted for this job.</p>
+          {/if}
+        {:else}
+          <div class="log" bind:this={logEl} onscroll={onLogScroll}>
+            {#if detail?.logDropped}
+              <div class="dropped">… {detail.logDropped} earlier lines</div>
+            {/if}
+            {#each detail?.log ?? [] as line, i (i)}
+              <div class="ln {line.kind}"><span class="at">{time(line.at)}</span>{line.kind === "command" ? "$ " : ""}{line.text}</div>
+            {:else}
+              <p class="empty">No output yet.</p>
+            {/each}
+          </div>
+          {#if detail?.log.length}
+            <button class="bare link copy" onclick={copyLog}>Copy log</button>
+          {/if}
+        {/if}
+      </div>
+    {:else}
+      <p class="empty">Select a job.</p>
+    {/if}
+  </div>
+</section>
+
+<style>
+  .drawer {
+    position: relative;
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(240px, 34%) minmax(0, 1fr);
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    min-height: 0;
+    font-size: 12px;
+  }
+  .drawer :global(.jobs-split) {
+    position: absolute;
+    top: -3px;
+    left: 0;
+    right: 0;
+    z-index: var(--z-sticky);
+  }
+  .list,
+  .detail {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  .list {
+    border-right: 1px solid var(--line);
+  }
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .count,
+  .muted {
+    color: var(--muted);
+  }
+  .sp {
+    flex: 1;
+  }
+  .rows {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  /* Chromium keeps ClearType inside a scroller only when it paints an opaque background. */
+  .rows,
+  .steps,
+  .files,
+  .log {
+    background: var(--panel);
+  }
+  .head {
+    flex: 1;
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .state {
+    font: 10.5px var(--mono);
+    color: var(--muted);
+  }
+  .state.failed {
+    color: var(--bad-ink);
+  }
+  .state.done {
+    color: var(--add-ink);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .seg button {
+    all: unset;
+    padding: 1px 8px;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .seg button.on {
+    background: var(--sel);
+    color: var(--fg);
+  }
+  .icon-btn {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 3px;
+  }
+  .icon-btn:hover {
+    background: var(--hover);
+  }
+  .err {
+    margin: 0;
+    padding: 6px 10px;
+    background: var(--bad);
+    color: var(--bad-ink);
+    border-bottom: 1px solid var(--line);
+  }
+  .body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .empty {
+    margin: 0;
+    padding: 12px 10px;
+    color: var(--muted);
+  }
+  .steps {
+    list-style: none;
+    margin: 0;
+    padding: 8px 10px;
+    display: grid;
+    gap: 4px;
+    overflow-y: auto;
+  }
+  .steps li {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) 70px;
+    gap: 8px;
+    align-items: center;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid var(--muted);
+  }
+  .steps .running .dot {
+    border-color: var(--l0);
+    background: var(--l0);
+  }
+  .steps .done .dot {
+    border-color: var(--add-ink);
+    background: var(--add-ink);
+  }
+  .steps .failed .dot {
+    border-color: var(--bad-ink);
+    background: var(--bad-ink);
+  }
+  .steps .pending,
+  .steps .skipped {
+    color: var(--muted);
+  }
+  .steps .skipped span:nth-child(2) {
+    text-decoration: line-through;
+  }
+  .ms {
+    font: 11px var(--mono);
+    color: var(--muted);
+    text-align: right;
+  }
+  .files {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 80px 64px;
+    gap: 3px 10px;
+    align-items: center;
+    padding: 6px 10px;
+    overflow-y: auto;
+  }
+  .path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+  }
+  .fbar {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .fbar i {
+    display: block;
+    height: 100%;
+    background: var(--l0);
+  }
+  .size {
+    font: 11px var(--mono);
+    color: var(--muted);
+    text-align: right;
+  }
+  .log {
+    flex: 1;
+    overflow: auto;
+    padding: 6px 10px;
+    font: 11px/17px var(--mono);
+    user-select: text;
+  }
+  .ln {
+    white-space: pre;
+  }
+  .ln.command {
+    color: var(--l0);
+  }
+  .ln.error {
+    color: var(--bad-ink);
+  }
+  .at {
+    color: var(--muted);
+    margin-right: 8px;
+  }
+  .dropped {
+    color: var(--muted);
+  }
+  .copy {
+    position: absolute;
+    right: 14px;
+    bottom: 6px;
+    background: var(--panel);
+    padding: 0 4px;
+  }
+</style>
