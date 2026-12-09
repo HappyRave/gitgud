@@ -32,6 +32,22 @@ const byName = (changes: { name: string; kind: string; note: string }[]) =>
   Object.fromEntries(changes.map((c) => [c.name, `${c.kind}: ${c.note}`]));
 
 describe("compare", () => {
+  it("pairs two different files' top objects whatever their names", () => {
+    const prefab = (name: string, body: number) => {
+      const root = new Group();
+      const top = new Group();
+      top.name = name;
+      top.add(mesh("Body", body), mesh("Gun"));
+      root.add(top);
+      return root;
+    };
+    const a = prefab("Enemy_A", 1);
+    const b = prefab("Enemy_B", 2);
+
+    expect(byName(compare(a, b).changes)).toEqual({ Enemy_B: "added: with 2 children", Enemy_A: "removed: with 2 children" });
+    expect(byName(compare(a, b, true).changes)).toEqual({ Body: "modified: mesh changed" });
+  });
+
   it("names repeated siblings apart", () => {
     expect([...namePaths(boat("new")).keys()]).toEqual([
       "Hull",

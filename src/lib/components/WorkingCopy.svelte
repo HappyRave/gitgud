@@ -1,22 +1,27 @@
 <script lang="ts">
   import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
   import { changesHeight, clampList, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
-  import { workingKey } from "$lib/keys";
-  import { setPaneSize } from "$lib/prefs.svelte";
+  import { isFindKey, workingKey } from "$lib/keys";
+  import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
+  import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
+  import { changesFilterFor } from "$lib/changes/state.svelte";
   import { getRepoActions } from "$lib/repo/actions.svelte";
   import { lfsMatcher } from "$lib/unity";
   import {
     applyFileClick,
     extendFileSelection,
     fileKey,
-    fileOrder,
     selectedPathsForSide,
     singleFileSelection,
     stepFile,
     type FileRef,
     type FileSelection,
   } from "$lib/working";
+  import type { PickedFile } from "$lib/compare/files";
+  import type { ImageAt } from "$lib/images";
+  import ChangesBar from "./ChangesBar.svelte";
   import CommitBox from "./CommitBox.svelte";
+  import FileCompare from "./FileCompare.svelte";
   import Splitter from "./Splitter.svelte";
   import StatusLane, { type LaneNotice } from "./StatusLane.svelte";
   import StatusList from "./StatusList.svelte";
@@ -57,7 +62,15 @@
     ondraft = actions?.draftCommitMessage,
     onstash = actions?.openStash,
     foldDiff = false,
+    stats = NO_STATS,
+    reviewed = new Set(),
+    onreview,
   }: {
+    /** Lines added / removed per changed file (R20 W2). */
+    stats?: ChangeStatsBySide;
+    /** Files ticked as reviewed (R20 W1). */
+    reviewed?: ReadonlySet<string>;
+    onreview?: (paths: string[], on: boolean) => void;
     /** A short or stacked window (R14): the diff opens over the lists on a file click instead of under them. */
     foldDiff?: boolean;
     repoId: number;
@@ -100,13 +113,47 @@
   } = $props();
 
   const isLfsPath = $derived(lfsMatcher(lfsPatterns));
-  const order = $derived(fileOrder(status));
+  const filter = $derived(changesFilterFor(status.root));
+  const view = $derived(prefs.changesView);
+  const ticks = $derived(view === "ticks");
+  const paneOptions: PaneOptions = $derived({
+    view,
+    query: filter.query,
+    exts: filter.exts,
+    hideReviewed: filter.hideReviewed && !ticks,
+    reviewed,
+    isLfs: isLfsPath,
+    stats,
+    folds: filter.folds,
+    foldMeta: true,
+  });
+  /** The files the arrow keys walk, as drawn: filtered, folded folders skipped. */
+  const lists = $derived(
+    ticks ? paneLists(status, "all", paneOptions) : [...paneLists(status, "staged", paneOptions), ...paneLists(status, "changes", paneOptions)],
+  );
+  const order = $derived(visibleFiles(lists));
+  const chips = $derived(chipCounts(status, true));
+  let bar = $state<ReturnType<typeof ChangesBar> | null>(null);
+
+  /** Ctrl+F with focus in the working copy filters its files; elsewhere it finds in the history. */
+  function filterKey(el: HTMLElement) {
+    const onkey = (e: KeyboardEvent) => {
+      if (isFindKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        bar?.focus();
+      }
+    };
+    el.addEventListener("keydown", onkey);
+    return () => el.removeEventListener("keydown", onkey);
+  }
 
   let pane = $state<HTMLElement | null>(null);
   let dragStart = 0;
   let lineStart = { staged: 0, changes: 0 };
-  /** Everything but the pane being resized: header, the other list, splitters, the smallest diff, lane and commit box. */
-  const fixedRest = (other: number) => 28 + other + 2 * SPLIT_PX + 140 + 26 + 106;
+  /** Everything but the pane being resized: header, view / filter bar, the other list, splitters, the smallest diff, lane and commit box. */
+  const fixedRest = (other: number) => 28 + BAR_PX + other + 2 * SPLIT_PX + 140 + 26 + 106;
+  const BAR_PX = 55;
 
   function resizeChanges(h: number) {
     setPaneSize("workingChangesHeight", clampList(h, pane?.clientHeight || 800, fixedRest(stagedHeight())));
@@ -162,6 +209,26 @@
     anchor = next.anchor;
     multiSide = next.active?.side ?? null;
     multiKeys = next.keys;
+    if (next.keys.size < 2) {
+      comparing = null;
+    }
+  }
+
+  /** Files shown side by side in the diff's place (right-click › Compare), until the selection is one file again. */
+  let comparing = $state.raw<PickedFile[] | null>(null);
+
+  /** The version a row shows: staged files from the index, the rest from disk; a deleted file from before it went. */
+  function rowVersion(path: string, side: Side): ImageAt {
+    const entry = status.entries.find((e) => e.path === path);
+    if (side === "staged") {
+      return { at: entry?.index === "deleted" ? "head" : "index" };
+    }
+    return { at: entry?.worktree === "deleted" ? "index" : "worktree" };
+  }
+
+  function compareFiles(paths: string[], side: Side) {
+    comparing = paths.map((path) => ({ path, at: rowVersion(path, side) }));
+    diffOpen = true;
   }
 
   function currentSelection(): FileSelection {
@@ -297,7 +364,7 @@
         }
         break;
       case "stageAll": {
-        const paths = status.entries.filter((e) => e.worktree || e.kind === "untracked").map((e) => e.path);
+        const paths = lists.filter((l) => l.title === "Changes" || l.title === "Untracked").flatMap((l) => l.paths);
         if (paths.length && !busy) {
           onstage(paths);
         }
@@ -322,15 +389,46 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="wc" class:fold={foldDiff} class:open={foldDiff && diffOpen && !!selected} bind:this={pane} tabindex="-1" role="group" aria-label="Working copy pane">
+<div
+  class="wc"
+  class:fold={foldDiff}
+  class:open={foldDiff && diffOpen && !!selected}
+  class:ticks
+  bind:this={pane}
+  tabindex="-1"
+  role="group"
+  aria-label="Working copy pane"
+  {@attach filterKey}
+>
   <div class="ph" title={status.root}>
     Working copy <span class="ct">· <span data-testid="head" class:detached={status.head.kind === "detached"}>{headText(status.head)}</span></span>
     <span class="r">Ctrl+1</span>
   </div>
-  {#snippet list(which: "changes" | "staged")}
+  <ChangesBar
+    bind:this={bar}
+    {filter}
+    {view}
+    {chips}
+    reviewedCount={reviewed.size}
+    onview={(v) => {
+      setChangesView(v);
+      applySelection(singleFileSelection(selected));
+    }}
+  />
+  {#snippet list(which: "changes" | "staged" | "all")}
     <StatusList
       {status}
       pane={which}
+      {view}
+      query={filter.query}
+      exts={filter.exts}
+      hideReviewed={paneOptions.hideReviewed}
+      folds={filter.folds}
+      {stats}
+      {reviewed}
+      {onreview}
+      onfold={(key, open) => filter.setFold(key, open)}
+      onclearfilter={() => filter.clear()}
       {busy}
       {selected}
       {selectedKeys}
@@ -352,19 +450,24 @@
       {ondiscard}
       {onlock}
       {onunlock}
+      oncompare={compareFiles}
     />
   {/snippet}
-  <div class="slot staged" style:--h="{stagedHeight()}px">{@render list("staged")}</div>
-  <Splitter
-    orientation="horizontal"
-    label="Resize staged list"
-    class="wc-split1"
-    onstart={() => (lineStart = currentLists())}
-    ondrag={(d) => moveStaged(lineStart, d)}
-    onstep={(d) => moveStaged(currentLists(), d)}
-    onreset={() => setPaneSize("workingStagedHeight", null)}
-  />
-  <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>
+  {#if ticks}
+    <div class="slot changes" style:--h="{stagedHeight() + SPLIT_PX + changesHeight()}px">{@render list("all")}</div>
+  {:else}
+    <div class="slot staged" style:--h="{stagedHeight()}px">{@render list("staged")}</div>
+    <Splitter
+      orientation="horizontal"
+      label="Resize staged list"
+      class="wc-split1"
+      onstart={() => (lineStart = currentLists())}
+      ondrag={(d) => moveStaged(lineStart, d)}
+      onstep={(d) => moveStaged(currentLists(), d)}
+      onreset={() => setPaneSize("workingStagedHeight", null)}
+    />
+    <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>
+  {/if}
   <Splitter
     orientation="horizontal"
     label="Resize changes list"
@@ -381,7 +484,9 @@
         <span class="ab">Esc</span>
       </div>
     {/if}
-    {#if selected}
+    {#if comparing}
+      <FileCompare {repoId} files={comparing} bust={revision} onclose={() => (comparing = null)} />
+    {:else if selected}
       {@const file = selected}
       <WorkingFileDiff
         bind:this={diffView}
@@ -487,6 +592,7 @@
     flex: 1 1 0;
   }
   .fold.open > .slot,
+  .fold.open > :global(.cbar),
   .fold.open > :global(.wc-split1),
   .fold.open > :global(.lane),
   .fold.open > :global(form) {
@@ -522,9 +628,10 @@
     .wc {
       display: grid;
       grid-template-columns: minmax(320px, 2fr) 3fr;
-      grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+      grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
       grid-template-areas:
         "ph ph"
+        "bar diff"
         "staged diff"
         "split diff"
         "changes diff"
@@ -533,6 +640,9 @@
     }
     .ph {
       grid-area: ph;
+    }
+    .wc > :global(.cbar) {
+      grid-area: bar;
     }
     .staged {
       grid-area: staged;

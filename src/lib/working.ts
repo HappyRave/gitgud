@@ -44,6 +44,12 @@ export function singleFileSelection(file: FileRef | null): FileSelection {
   return { active: file, anchor: file, keys: new Set([fileKey(file.path, file.side)]) };
 }
 
+/** The selected paths on `side` in the order they were picked (a range: in list order). */
+export function pickedPaths(keys: ReadonlySet<string>, side: Side): string[] {
+  const prefix = fileKey("", side);
+  return [...keys].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+}
+
 export function selectedPathsForSide(order: FileRef[], keys: ReadonlySet<string>, side: Side): string[] {
   return order.filter((f) => f.side === side && keys.has(fileKey(f.path, side))).map((f) => f.path);
 }

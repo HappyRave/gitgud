@@ -3,17 +3,42 @@
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
+  import { markRuns, parseFilter, type FilterQuery } from "$lib/changes/filter";
+  import {
+    itemPaths,
+    NO_STATS,
+    paneLists,
+    statOf,
+    type ChangesView,
+    type ChangeStatsBySide,
+    type Item,
+    type ListTitle,
+    type PaneKind,
+    type PaneList,
+    type Row,
+  } from "$lib/changes/rows";
   import { launchItems } from "$lib/launch";
   import { lfsMatcher } from "$lib/unity";
   import { overlapLookup } from "$lib/overlap/radar";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
-  import { fileKey, fileOrder, selectedPathsForSide } from "$lib/working";
+  import { canCompare } from "$lib/viewers/route";
+  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide } from "$lib/working";
+  import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
   import OverlapMark from "./OverlapMark.svelte";
+
+  const EMPTY_QUERY = parseFilter("");
 
   let {
     status,
     pane = "changes",
+    view = "list",
+    query = EMPTY_QUERY,
+    exts = new Set(),
+    hideReviewed = false,
+    folds = new Map(),
+    stats = NO_STATS,
+    reviewed = new Set(),
     busy = false,
     selected = null,
     selectedKeys = null,
@@ -32,10 +57,24 @@
     ondiscard,
     onlock,
     onunlock,
+    oncompare,
+    onfold,
+    onreview,
+    onclearfilter,
   }: {
     status: Status;
-    /** Changes (with untracked files and conflicts) or Staged. */
-    pane?: "changes" | "staged";
+    /** Changes (with untracked files and conflicts), Staged, or the Ticks view's one pane. */
+    pane?: PaneKind;
+    view?: ChangesView;
+    /** The filter field, read; `exts` are the picked type chips. */
+    query?: FilterQuery;
+    exts?: ReadonlySet<string>;
+    hideReviewed?: boolean;
+    /** Folders folded or opened by hand, by row key. */
+    folds?: ReadonlyMap<string, boolean>;
+    stats?: ChangeStatsBySide;
+    /** Files ticked as reviewed (R20 W1). */
+    reviewed?: ReadonlySet<string>;
     busy?: boolean;
     /** The file whose diff is shown, and on which side. */
     selected?: { path: string; side: Side } | null;
@@ -60,11 +99,24 @@
     ondiscard?: (paths: string[]) => void;
     onlock?: (path: string) => void;
     onunlock?: (path: string, force: boolean) => void;
+    /** Opens the selected files side by side, the first picked against the others. */
+    oncompare?: (paths: string[], side: Side) => void;
+    onfold?: (key: string, open: boolean) => void;
+    onreview?: (paths: string[], on: boolean) => void;
+    /** "Clear filter" on a pane the filter emptied. */
+    onclearfilter?: () => void;
   } = $props();
 
   const lockByPath = $derived(new Map(locks.map((l) => [l.path, l])));
+  const ownIsLfs = $derived(givenIsLfs ?? lfsMatcher(lfsPatterns));
 
-  /** Rows drawn per group at first, and added each time the list scrolls near its end:
+  const lists: PaneList[] = $derived(
+    paneLists(status, pane, { view, query, exts, hideReviewed, reviewed, isLfs: ownIsLfs, stats, folds, foldMeta: true }),
+  );
+  const main = $derived(lists[0]);
+  const filtered = $derived(lists.some((l) => l.paths.length !== l.total) || exts.size > 0 || hideReviewed);
+
+  /** Rows drawn per list at first, and added each time the list scrolls near its end:
    * 9,000 rows cost ~0.5 s to draw on every status read (they are all still selectable,
    * stageable and counted; only drawing waits). */
   const ROWS_STEP = 300;
@@ -95,7 +147,7 @@
       return;
     }
     for (const g of lists) {
-      const at = g.rows.findIndex((e) => e.path === path);
+      const at = g.rows.findIndex((r) => r.kind === "file" && r.item.entry.path === path);
       if (at >= shownOf(g.title)) {
         shown[g.title] = (Math.floor(at / ROWS_STEP) + 1) * ROWS_STEP;
       }
@@ -119,11 +171,22 @@
 
   let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
-  function openFileMenu(event: MouseEvent, entry: Entry) {
+  function openFileMenu(event: MouseEvent, entry: Entry, side: Side | null) {
     event.preventDefault();
     const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
     const onDisk = entry.worktree !== "deleted" && !(entry.index === "deleted" && entry.worktree === null);
-    fileMenu = { x: event.clientX, y: event.clientY, items: launchItems(status.root, entry.path, fail, { onDisk }) };
+    const compare = side ? compareItems(entry.path, side) : [];
+    fileMenu = { x: event.clientX, y: event.clientY, items: [...compare, ...launchItems(status.root, entry.path, fail, { onDisk })] };
+  }
+
+  /** "Compare N files" when the row is one of several selected on its side. */
+  function compareItems(path: string, side: Side): MenuItem[] {
+    const picked = selectedKeys ? pickedPaths(selectedKeys, side) : [];
+    if (!oncompare || picked.length < 2 || !picked.includes(path)) {
+      return [];
+    }
+    const ok = canCompare(picked);
+    return [{ label: `Compare ${picked.length} files`, hint: ok ? undefined : "not one kind", disabled: !ok, run: () => oncompare(picked, side) }];
   }
 
   function isRowSelected(path: string, side: Side | null): boolean {
@@ -138,80 +201,63 @@
 
   const overlapOf = $derived(overlapLookup(overlap));
   const ownOrder = $derived(givenOrder ?? fileOrder(status));
-  const paneSide: Side = $derived(pane === "staged" ? "staged" : "unstaged");
+  /** The side the header's actions work on; the Ticks pane has none. */
+  const paneSide: Side | null = $derived(pane === "staged" ? "staged" : pane === "changes" ? "unstaged" : null);
 
   /** Two or more rows selected in this pane: their actions take the header's "all" spot. */
-  const multiPaths = $derived(selectedKeys && selectedKeys.size > 1 ? selectedPathsForSide(ownOrder, selectedKeys, paneSide) : []);
+  const multiPaths = $derived(
+    paneSide && selectedKeys && selectedKeys.size > 1 ? selectedPathsForSide(ownOrder, selectedKeys, paneSide) : [],
+  );
 
-  function batchFor(path: string, side: Side | null): string[] {
-    if (side === paneSide && multiPaths.length > 1 && selectedKeys?.has(fileKey(path, side))) {
+  function batchFor(item: Item, side: Side | null): string[] {
+    const path = item.entry.path;
+    if (side && side === paneSide && multiPaths.length > 1 && selectedKeys?.has(fileKey(path, side))) {
       return multiPaths;
     }
-    return [path];
+    return itemPaths(item);
   }
 
-  const ownIsLfs = $derived(givenIsLfs ?? lfsMatcher(lfsPatterns));
-  const isLfsPath = (path: string) => ownIsLfs(path);
+  const VERBS: Record<ListTitle, { verb: string; all: string | null; side: Side | null }> = {
+    Staged: { verb: "Unstage", all: "Unstage", side: "staged" },
+    Changes: { verb: "Stage", all: "Stage", side: "unstaged" },
+    Untracked: { verb: "Stage", all: "Stage", side: "unstaged" },
+    Conflicts: { verb: "Mark resolved", all: null, side: null },
+  };
 
-  interface List {
-    title: string;
-    rows: Entry[];
-    change: (e: Entry) => string;
-    verb: string;
-    all: string | null;
-    act: (paths: string[]) => void;
-    side: Side | null;
+  function act(title: ListTitle, paths: string[]) {
+    (title === "Staged" ? onunstage : onstage)(paths);
   }
 
-  const main: List = $derived(
-    pane === "staged"
-      ? {
-          title: "Staged",
-          rows: status.entries.filter((e) => e.index),
-          change: (e: Entry) => CHANGE_LETTER[e.index!],
-          verb: "Unstage",
-          all: "Unstage all",
-          act: onunstage,
-          side: "staged",
-        }
-      : {
-          title: "Changes",
-          rows: status.entries.filter((e) => e.worktree),
-          change: (e: Entry) => CHANGE_LETTER[e.worktree!],
-          verb: "Stage",
-          all: "Stage all",
-          act: onstage,
-          side: "unstaged",
-        },
-  );
+  function letter(entry: Entry, title: ListTitle): string {
+    if (title === "Conflicts") {
+      return "!";
+    }
+    const change = title === "Staged" ? entry.index : pane === "all" ? (entry.worktree ?? entry.index) : entry.worktree;
+    return change ? CHANGE_LETTER[change] : "?";
+  }
 
-  /** Lists under their own small header, after the pane's main list. */
-  const subs: List[] = $derived(
-    pane === "staged"
-      ? []
-      : [
-          {
-            title: "Untracked",
-            rows: status.entries.filter((e) => e.kind === "untracked"),
-            change: () => "?",
-            verb: "Stage",
-            all: "Stage all",
-            act: onstage,
-            side: "unstaged" as Side,
-          },
-          {
-            title: "Conflicts",
-            rows: status.entries.filter((e) => e.kind === "conflicted"),
-            change: () => "!",
-            verb: "Mark resolved",
-            all: null,
-            act: onstage,
-            side: null,
-          },
-        ].filter((g) => g.rows.length > 0),
-  );
+  /** In the Ticks view: ticked = staged as a whole, half = some of it staged. */
+  function tickState(entries: Entry[]): "on" | "off" | "part" {
+    let on = 0;
+    let part = 0;
+    for (const e of entries) {
+      if (e.index && !e.worktree) {
+        on++;
+      } else if (e.index) {
+        part++;
+      }
+    }
+    return on === entries.length ? "on" : on + part === 0 ? "off" : "part";
+  }
 
-  const lists = $derived([main, ...subs].filter((g) => g.rows.length > 0));
+  const entryByPath = $derived(new Map(status.entries.map((e) => [e.path, e])));
+  const entriesOf = (paths: string[]) => paths.map((p) => entryByPath.get(p)).filter((e): e is Entry => !!e);
+
+  function tick(paths: string[], state: "on" | "off" | "part") {
+    (state === "on" ? onunstage : onstage)(paths);
+  }
+
+  const stagedCount = $derived(status.entries.filter((e) => e.index).length);
 
   /** "Discard all" waits for a second click within 3 s. */
   const discardArmed = new ArmedConfirm();
@@ -221,14 +267,20 @@
     if (!discardArmed.confirm(true)) {
       return;
     }
-    ondiscard?.(main.rows.map((e) => e.path));
+    ondiscard?.(main.paths);
   }
+
+  const countText = (l: PaneList) => (filtered ? `${l.paths.length} / ${l.total}` : `${l.total}`);
+  const allLabel = (l: PaneList, verb: string) => (filtered ? `${verb} ${l.paths.length}` : `${verb} all`);
+  const fileCount = (row: Extract<Row, { kind: "dir" }>) => row.paths.length;
 </script>
 
-<section class="pane" aria-label={main.title}>
+<section class="pane" aria-label={pane === "all" ? "Changes" : main.title}>
   <h2 class="grp">
-    {main.title} <span class="count">{main.rows.length}</span>
-    {#if multiPaths.length > 1}
+    {main.title} <span class="count" class:filtered>{countText(main)}</span>
+    {#if pane === "all"}
+      <span class="r">{stagedCount} to commit</span>
+    {:else if multiPaths.length > 1}
       <span class="sel-acts" role="group" aria-label="Selected files">
         {#if paneSide === "unstaged"}
           <button type="button" class="pri sm" disabled={busy} onclick={() => onstage(multiPaths)}>Stage {multiPaths.length}</button>
@@ -242,7 +294,7 @@
           <button type="button" class="sm" disabled={busy} onclick={onclearselection}>Clear</button>
         {/if}
       </span>
-    {:else if main.all && main.rows.length}
+    {:else if main.paths.length}
       {#if paneSide === "unstaged" && ondiscard}
         <button
           class="bare all discard"
@@ -250,7 +302,7 @@
           disabled={busy}
           title={discardArmed.value ? "Click again to discard every change in this list (Ctrl+Z undoes it)" : "Discard every change in this list"}
           aria-label={discardArmed.value ? `Confirm discard all (${main.title})` : `Discard all (${main.title})`}
-          onclick={discardAllClick}>{discardArmed.value ? `Discard ${main.rows.length}?` : "Discard all"}</button
+          onclick={discardAllClick}>{discardArmed.value ? `Discard ${main.paths.length}?` : allLabel(main, "Discard")}</button
         >
       {/if}
       {@render allButton(main)}
@@ -258,116 +310,217 @@
   </h2>
 
   <div class="body" bind:this={bodyEl}>
-    {#if pane === "changes" && status.entries.length === 0}
+    {#if pane !== "staged" && status.entries.length === 0}
       <div class="empty">
         <b>Nothing to commit, working tree clean.</b>
         {#if lastAction}
           <span class="ab">Last action: {lastAction} · Ctrl+Z undoes it</span>
         {/if}
       </div>
-    {:else if lists.length === 0}
-      <p class="empty ab">{pane === "staged" ? "Nothing staged · Space stages the selected file" : "No unstaged changes"}</p>
+    {:else if lists.every((l) => l.paths.length === 0)}
+      {#if lists.some((l) => l.total > 0) && onclearfilter}
+        <p class="empty nomatch ab">No file matches the filter · <button type="button" class="bare link" onclick={onclearfilter}>Clear filter</button></p>
+      {:else}
+        <p class="empty ab">{pane === "staged" ? "Nothing staged · Space stages the selected file" : "No unstaged changes"}</p>
+      {/if}
     {/if}
 
     {#each lists as group (group.title)}
+      {@const verbs = VERBS[group.title]}
       {#if group !== main}
         <h3 class="grp sub">
-          {group.title} <span class="count">{group.rows.length}</span>
-          {#if group.all}
+          {group.title} <span class="count">{countText(group)}</span>
+          {#if verbs.all && group.paths.length}
             {@render allButton(group)}
           {/if}
         </h3>
       {/if}
-      <ul aria-label={group.title}>
-        {#each group.rows.slice(0, shownOf(group.title)) as entry (entry.path)}
-          {@const letter = group.change(entry)}
-          {@const cut = entry.path.lastIndexOf("/") + 1}
-          {@const lock = lockByPath.get(entry.path)}
-          {@const lfs = isLfsPath(entry.path)}
-          {@const rowSelected = isRowSelected(entry.path, group.side)}
-          {@const theirs = overlapOf(entry.path)}
-          <li class:selected={rowSelected} class:overlap-bad={theirs?.risk === "wontMerge"} oncontextmenu={(e) => openFileMenu(e, entry)}>
-            <span class="badge l-{letter === '?' ? 'q' : letter === '!' ? 'x' : letter}">{letter}</span>
-            {#if group.side && onselectfile}
-              {@const side = group.side}
-              <button
-                class="bare path"
-                data-file-row
-                class:current={selected?.path === entry.path && selected.side === side}
-                aria-pressed={rowSelected}
-                title={entry.path}
-                onmousedown={(e) => {
-                  if (e.shiftKey) {
-                    e.preventDefault();
-                  }
-                }}
-                onclick={(e) => {
-                  const ctrl = e.ctrlKey || e.metaKey;
-                  const shift = e.shiftKey;
-                  if (ctrl || shift) {
-                    onselectfile(entry.path, side, { ctrl, shift });
-                  } else {
-                    onselectfile(entry.path, side);
-                  }
-                }}><span class="dir">{entry.path.slice(0, cut)}</span>{entry.path.slice(cut)}</button
-              >
+      {#if group.paths.length}
+        <ul aria-label={group.title}>
+          {#each group.rows.slice(0, shownOf(group.title)) as row (row.kind === "dir" ? row.key : row.item.entry.path)}
+            {#if row.kind === "dir"}
+              {@render dirRow(row, group)}
             {:else}
-              <span class="path" title={entry.path}><span class="dir">{entry.path.slice(0, cut)}</span>{entry.path.slice(cut)}</span>
+              {@render fileRow(row, group)}
             {/if}
-            {#if theirs}
-              <OverlapMark file={theirs} />
-            {/if}
-            {#if lfs}
-              <span class="lfs-tag" title="Tracked by Git LFS">LFS</span>
-            {/if}
-            {#if lock}
-              <span class="lock-tag" class:theirs={!lock.ours} title="Locked by {lock.owner} since {lock.lockedAt}"
-                ><LockIcon size={10} /> {lock.ours ? "Locked (you)" : `Locked by ${lock.owner}`}</span
-              >
-            {/if}
-            {#if locksSupported && (lock || lfs) && (onlock || onunlock)}
-              {#if lock && onunlock}
-                <button
-                  type="button"
-                  class="act"
-                  disabled={busy}
-                  aria-label="Unlock {entry.path}"
-                  onclick={() => onunlock(entry.path, !lock.ours)}>Unlock</button
-                >
-              {:else if !lock && onlock}
-                <button type="button" class="act" disabled={busy} aria-label="Lock {entry.path}" onclick={() => onlock(entry.path)}
-                  >Lock</button
-                >
-              {/if}
-            {/if}
-            {#if group.side === "unstaged" && ondiscard}
-              <button class="act" disabled={busy} aria-label="Discard {entry.path}" onclick={() => ondiscard(batchFor(entry.path, group.side))}
-                >Discard</button
-              >
-            {/if}
-            <button
-              class="act"
-              disabled={busy}
-              aria-label="{group.verb} {entry.path}"
-              onclick={() => group.act(batchFor(entry.path, group.side))}>{group.verb}</button
-            >
-          </li>
-        {/each}
-        {#if group.rows.length > shownOf(group.title)}
-          {@const more = group.rows.length - shownOf(group.title)}
-          <li class="more" {@attach nearView(() => showMore(group.title))}>
-            <button type="button" class="bare" onclick={() => showMore(group.title)}>{more.toLocaleString("en-US")} more…</button>
-          </li>
-        {/if}
-      </ul>
+          {/each}
+          {#if group.rows.length > shownOf(group.title)}
+            {@const more = group.rows.length - shownOf(group.title)}
+            <li class="more" {@attach nearView(() => showMore(group.title))}>
+              <button type="button" class="bare" onclick={() => showMore(group.title)}>{more.toLocaleString("en-US")} more…</button>
+            </li>
+          {/if}
+        </ul>
+      {/if}
     {/each}
   </div>
 </section>
 
-{#snippet allButton(group: List)}
-  <button class="bare all" disabled={busy} aria-label="{group.all} ({group.title})" onclick={() => group.act(group.rows.map((e) => e.path))}
-    >{group.all}</button
+{#snippet marked(text: string)}{#each markRuns(text, query.words) as run, i (i)}{#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}{/snippet}
+
+{#snippet stat(added: number, removed: number)}
+  {#if added || removed}
+    <span class="stat"
+      >{#if added}<span class="add">+{added}</span>{/if}{#if added && removed}{" "}{/if}{#if removed}<span class="del">−{removed}</span>{/if}</span
+    >
+  {/if}
+{/snippet}
+
+{#snippet checkbox(paths: string[], label: string)}
+  {@const state = tickState(entriesOf(paths))}
+  <button
+    type="button"
+    class="cb {state}"
+    role="checkbox"
+    aria-checked={state === "on" ? "true" : state === "part" ? "mixed" : "false"}
+    aria-label={label}
+    disabled={busy}
+    onclick={(e) => {
+      e.stopPropagation();
+      tick(paths, state);
+    }}>{#if state === "on"}<Icon name="check" size={9} />{/if}</button
   >
+{/snippet}
+
+{#snippet fileRow(row: Extract<Row, { kind: "file" }>, group: PaneList)}
+  {@const entry = row.item.entry}
+  {@const path = entry.path}
+  {@const side = row.side}
+  {@const l = letter(entry, group.title)}
+  {@const lock = lockByPath.get(path)}
+  {@const lfs = ownIsLfs(path)}
+  {@const rowSelected = isRowSelected(path, side)}
+  {@const theirs = overlapOf(path)}
+  {@const s = statOf(stats, entry, pane)}
+  {@const seen = reviewed.has(path)}
+  {@const verbs = VERBS[group.title]}
+  <li
+    class:selected={rowSelected}
+    class:seen
+    class:overlap-bad={theirs?.risk === "wontMerge"}
+    class:nested={row.depth > 0}
+    style:--depth={row.depth}
+    oncontextmenu={(e) => openFileMenu(e, entry, side)}
+  >
+    {#if pane === "all" && side}
+      {@render checkbox(itemPaths(row.item), `Commit ${path}`)}
+    {:else if onreview && side}
+      <button
+        type="button"
+        class="tick"
+        class:on={seen}
+        aria-pressed={seen}
+        aria-label="Reviewed {path}"
+        title={seen ? "Reviewed · click to clear (a new change clears it too)" : "Mark reviewed"}
+        onclick={() => onreview(itemPaths(row.item), !seen)}>{#if seen}<Icon name="check" size={8} />{/if}</button
+      >
+    {/if}
+    <span class="badge l-{l === '?' ? 'q' : l === '!' ? 'x' : l}">{l}</span>
+    {#if side && onselectfile}
+      <button
+        class="bare path"
+        data-file-row
+        class:current={selected?.path === path && selected.side === side}
+        aria-pressed={rowSelected}
+        title={path}
+        onmousedown={(e) => {
+          if (e.shiftKey) {
+            e.preventDefault();
+          }
+        }}
+        onclick={(e) => {
+          const ctrl = e.ctrlKey || e.metaKey;
+          const shift = e.shiftKey;
+          if (ctrl || shift) {
+            onselectfile(path, side, { ctrl, shift });
+          } else {
+            onselectfile(path, side);
+          }
+        }}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</button
+      >
+    {:else}
+      <span class="path" title={path}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</span>
+    {/if}
+    {#if row.item.meta}
+      <span class="tag" title="{row.item.meta.path} changed too; it stages with its asset">+meta</span>
+    {/if}
+    {#if theirs}
+      <OverlapMark file={theirs} />
+    {/if}
+    {#if lfs}
+      <span class="tag" title="Tracked by Git LFS">LFS</span>
+    {/if}
+    {#if s?.eolOnly}
+      <span class="tag eol" title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
+    {/if}
+    {#if lock}
+      <span class="lock-tag" class:theirs={!lock.ours} title="Locked by {lock.owner} since {lock.lockedAt}"
+        ><LockIcon size={10} /> {lock.ours ? "Locked (you)" : `Locked by ${lock.owner}`}</span
+      >
+    {/if}
+    {#if s && !lfs && !s.binary && !s.eolOnly}
+      {@render stat(s.added, s.removed)}
+    {/if}
+    {#if locksSupported && (lock || lfs) && (onlock || onunlock)}
+      {#if lock && onunlock}
+        <button type="button" class="act" disabled={busy} aria-label="Unlock {path}" onclick={() => onunlock(path, !lock.ours)}>Unlock</button>
+      {:else if !lock && onlock}
+        <button type="button" class="act" disabled={busy} aria-label="Lock {path}" onclick={() => onlock(path)}>Lock</button>
+      {/if}
+    {/if}
+    {#if side === "unstaged" && ondiscard}
+      <button class="act" disabled={busy} aria-label="Discard {path}" onclick={() => ondiscard(batchFor(row.item, side))}>Discard</button>
+    {/if}
+    {#if pane !== "all" || group.title === "Conflicts"}
+      <button class="act" disabled={busy} aria-label="{verbs.verb} {path}" onclick={() => act(group.title, batchFor(row.item, side))}
+        >{verbs.verb}</button
+      >
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet dirRow(row: Extract<Row, { kind: "dir" }>, group: PaneList)}
+  {@const seenN = row.items.filter((i) => reviewed.has(i.entry.path)).length}
+  {@const n = fileCount(row)}
+  <li class="dirrow" class:nested={row.depth > 0} style:--depth={row.depth}>
+    {#if pane === "all"}
+      {@render checkbox(row.paths, `Commit ${row.path}`)}
+    {/if}
+    <button
+      type="button"
+      class="bare fold"
+      class:open={row.open}
+      aria-expanded={row.open}
+      title={row.path}
+      onclick={() => onfold?.(row.key, !row.open)}
+      ><span class="chev"><Icon name="chevronRight" size={9} /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
+    >
+    {#if row.hasMeta}
+      <span class="tag" title="The folder's .meta changed too">+meta</span>
+    {/if}
+    {#if row.eolOnly}
+      <span class="tag eol" title="Every file here only changed line endings">line endings</span>
+    {/if}
+    <span class="dcount">{n}</span>
+    {#if seenN}
+      <span class="seen-n" title="{seenN} of {row.items.length} reviewed">{seenN}/{row.items.length} ✓</span>
+    {/if}
+    {@render stat(row.added, row.removed)}
+    {#if pane !== "all"}
+      <button class="act" disabled={busy} aria-label="{VERBS[group.title].verb} {row.path}/" onclick={() => act(group.title, row.paths)}
+        >{VERBS[group.title].verb} {n}</button
+      >
+    {/if}
+  </li>
+{/snippet}
+
+{#snippet allButton(group: PaneList)}
+  {@const verbs = VERBS[group.title]}
+  {#if verbs.all}
+    <button class="bare all" disabled={busy} aria-label="{verbs.all} all ({group.title})" onclick={() => act(group.title, group.paths)}
+      >{allLabel(group, verbs.all)}</button
+    >
+  {/if}
 {/snippet}
 
 {#if fileMenu}
@@ -403,6 +556,9 @@
   .count {
     font-weight: 400;
   }
+  .count.filtered {
+    color: var(--l0);
+  }
   .all {
     border: 0;
     background: transparent;
@@ -437,6 +593,16 @@
     margin: 0;
     padding: 8px 10px;
   }
+  .empty.nomatch {
+    display: block;
+    white-space: nowrap;
+  }
+  .link {
+    display: inline;
+    padding: 0;
+    color: var(--l0);
+    font: inherit;
+  }
   ul {
     list-style: none;
     margin: 0;
@@ -447,7 +613,19 @@
     align-items: center;
     gap: 6px;
     height: var(--row-h, 24px);
-    padding: 0 6px 0 10px;
+    padding: 0 6px 0 calc(10px + var(--depth, 0) * 14px);
+    position: relative;
+  }
+  /* A guide line under each open folder's chevron. */
+  li.nested::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 15px;
+    width: calc(var(--depth) * 14px - 5px);
+    background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 14px 100% repeat-x;
+    pointer-events: none;
   }
   li:hover {
     background: var(--hover);
@@ -459,7 +637,8 @@
   li.selected:has(.current) {
     box-shadow: inset 2px 0 0 var(--l0);
   }
-  .sel-acts {
+  .sel-acts,
+  .grp .r {
     margin-left: auto;
     display: flex;
     align-items: center;
@@ -519,13 +698,128 @@
   .dir {
     color: var(--muted);
   }
-  .lfs-tag {
+  mark {
+    background: color-mix(in srgb, var(--l0) 22%, transparent);
+    color: inherit;
+    border-radius: 2px;
+  }
+  li.seen .path {
+    color: var(--muted);
+  }
+  li.seen .badge {
+    opacity: 0.45;
+  }
+  .tag {
     flex: none;
     font: 600 9.5px var(--mono);
     padding: 0 4px;
     border-radius: 3px;
     background: var(--hover);
     color: var(--muted);
+  }
+  .tag.eol {
+    font-weight: 500;
+    background: var(--warn);
+    color: var(--warn-ink);
+  }
+  .stat,
+  .dcount,
+  .seen-n {
+    flex: none;
+    font: 10.5px var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .stat .add,
+  .seen-n {
+    color: var(--add-ink);
+  }
+  .stat .del {
+    color: var(--bad-ink);
+  }
+  .tick {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    padding: 0;
+    border: 1.5px solid var(--muted);
+    border-radius: 50%;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    color: var(--panel);
+    opacity: 0;
+  }
+  li:hover .tick,
+  .tick:focus-visible,
+  .tick.on {
+    opacity: 1;
+  }
+  .tick.on {
+    background: var(--add-ink);
+    border-color: var(--add-ink);
+  }
+  .cb {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    border: 1.5px solid var(--muted);
+    border-radius: 3px;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    color: var(--on-l0);
+  }
+  .cb.on {
+    background: var(--l0);
+    border-color: var(--l0);
+  }
+  .cb.part {
+    border-color: var(--l0);
+  }
+  .cb.part::after {
+    content: "";
+    width: 6px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--l0);
+  }
+  .fold {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: default;
+  }
+  .fold > :global(svg) {
+    flex: none;
+    color: var(--muted);
+  }
+  .chev {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 10px;
+    color: var(--muted);
+    transition: transform 0.15s;
+  }
+  .fold.open .chev {
+    transform: rotate(90deg);
+  }
+  .dname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .lock-tag {
     flex: none;
@@ -565,5 +859,15 @@
     padding: 0 7px;
     border-width: 1px;
     opacity: 1;
+  }
+  li:hover .stat,
+  li:focus-within .stat,
+  li.selected .stat {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chev {
+      transition: none;
+    }
   }
 </style>

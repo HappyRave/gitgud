@@ -30,7 +30,7 @@
     onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
-  const pair = new VersionPair<MaterialView>((side) => materialView(repoId, path, toVersion(side.at)));
+  const pair = new VersionPair<MaterialView>((side) => materialView(repoId, side.path ?? path, toVersion(side.at)));
   let users = $state<string[]>([]);
   let user = $state<string | null>(null);
   let shape = $state<MaterialShape>(untrack(() => viewerChoice(path, "shape", SHAPES)));
@@ -44,7 +44,7 @@
       users = [];
       showAll = false;
       void pair.load(before, after);
-      materialUsers(repoId, path, toVersion(after.at))
+      materialUsers(repoId, after.path ?? path, toVersion(after.at))
         .then((u) => {
           if (token === seq) {
             users = u;

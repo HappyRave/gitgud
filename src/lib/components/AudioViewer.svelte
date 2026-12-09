@@ -58,14 +58,15 @@
   let lanes = $state<HTMLDivElement>();
 
   function mediaUrl(side: ModelSide) {
-    if (!needsWav(path)) {
-      return fileUrl(repoId, path, side.at, bust);
+    const p = side.path ?? path;
+    if (!needsWav(p)) {
+      return fileUrl(repoId, p, side.at, bust);
     }
-    return protocolUrl("audio", versionQuery(repoId, path, side.at, bust));
+    return protocolUrl("audio", versionQuery(repoId, p, side.at, bust));
   }
 
   async function open(key: Key, side: ModelSide, signal: AbortSignal): Promise<Side> {
-    const info = await audioInfo(repoId, path, toVersion(side.at));
+    const info = await audioInfo(repoId, side.path ?? path, toVersion(side.at));
     const url = await fetchBlobUrl(mediaUrl(side), signal);
     const el = document.createElement("audio");
     el.preload = "auto";

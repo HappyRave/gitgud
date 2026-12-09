@@ -14,6 +14,8 @@ import { meshFileKind, modelUrl, refUrl, toVersion } from "./source";
 export interface ModelSide {
   label: string;
   at: ImageAt;
+  /** The file this side shows, when it isn't the viewer's own path (two files compared). */
+  path?: string;
 }
 
 /**

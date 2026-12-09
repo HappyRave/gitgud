@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · R20 hundreds of changed files</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  /* the app's tokens (src/app.css), dark */
+  --a-bg: #14181f; --a-panel: #1a1f28; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-hover: #20262f; --a-sel: #22324b;
+  --a-add: #173326; --a-add-ink: #7fd9a6; --a-del: #3a1f1c; --a-warn: #3a2b12; --a-warn-ink: #f2c46a; --a-bad: #3d1f18; --a-bad-ink: #ff9d80;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 34px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font-size: 22px; margin: 0; } h3 { font-size: 15px; margin: 0; }
+p { margin: 0; max-width: 82ch; }
+code { font: 0.9em var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-open { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.sec { padding-top: 40px; display: grid; gap: 14px; }
+.sec > .fh { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; border-bottom: 2px solid var(--line); padding-bottom: 8px; }
+.lab { font: 700 14px var(--mono); color: var(--accent); }
+.idea { color: var(--muted); font-size: 14px; }
+ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.pickline { background: var(--pick); color: var(--pick-ink); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+ol.q { margin: 0; padding-left: 22px; display: grid; gap: 8px; font-size: 14.5px; max-width: 90ch; }
+table.feat { border-collapse: collapse; font-size: 13.5px; width: 100%; }
+table.feat th, table.feat td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.feat th { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.vrow { display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 28px; align-items: start; }
+.vrow .notes-col { display: grid; gap: 10px; font-size: 14px; align-content: start; }
+.vrow .notes-col h4 { margin: 6px 0 0; font: 600 11.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.knobs { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13.5px; }
+.knobs label { display: flex; gap: 5px; align-items: center; }
+.try { font-size: 13.5px; color: var(--muted); }
+.try b { color: var(--fg); font-weight: 600; }
+
+/* ---------- the inspector mock ---------- */
+.insp { width: 430px; height: 820px; background: var(--a-panel); color: var(--a-fg); border: 1px solid var(--a-line); border-radius: 8px; overflow: hidden;
+  display: flex; flex-direction: column; font: 12px/1.35 var(--body); position: relative; user-select: none; }
+.wtool { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--a-line); flex: none; }
+.seg { display: flex; border: 1px solid var(--a-line); border-radius: 5px; overflow: hidden; flex: none; }
+.seg button { all: unset; height: 20px; padding: 0 7px; font-size: 11px; color: var(--a-muted); cursor: pointer; display: flex; gap: 4px; align-items: center; }
+.seg button + button { border-left: 1px solid var(--a-line); }
+.seg button:hover { color: var(--a-fg); }
+.seg button.on { background: var(--a-sel); color: var(--a-fg); }
+.ff { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; border: 1px solid var(--a-line); border-radius: 5px; background: var(--a-bg); color: var(--a-muted); }
+.ff:focus-within { border-color: var(--l0); }
+.ff input { all: unset; flex: 1; min-width: 0; color: var(--a-fg); font: 11.5px var(--body); }
+.ff input::placeholder { color: var(--a-muted); }
+.ff kbd { font: 10px var(--mono); color: var(--a-muted); }
+.fbtn { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border: 1px solid var(--a-line); border-radius: 5px; color: var(--a-fg); font-size: 11px; flex: none; }
+.fbtn.on { border-color: var(--l0); background: var(--a-sel); }
+.fbtn i { font-style: normal; font: 600 10px var(--mono); background: var(--l0); color: #0b1520; border-radius: 7px; padding: 0 5px; }
+.dyn { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.chips { display: flex; gap: 4px; padding: 5px 8px; flex-wrap: wrap; border-bottom: 1px solid var(--a-line); flex: none; }
+.chip { all: unset; cursor: pointer; font: 10.5px var(--mono); padding: 0 6px; height: 17px; line-height: 17px; border-radius: 9px; border: 1px solid var(--a-line); color: var(--a-muted); }
+.chip b { color: var(--a-fg); font-weight: 500; }
+.chip:hover { border-color: var(--a-muted); }
+.chip.on { background: var(--a-sel); border-color: var(--l0); }
+.chip.tog { margin-left: auto; font-family: var(--body); }
+.pane { display: flex; flex-direction: column; min-height: 0; }
+.pane.st { height: 150px; flex: none; } .pane.ch { flex: 1; }
+.grp { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; font: 600 10.5px var(--mono); letter-spacing: .05em; text-transform: uppercase;
+  color: var(--a-muted); background: var(--a-bg); border-block: 1px solid var(--a-line); flex: none; }
+.grp .cnt { font-weight: 400; } .grp .cnt.f { color: var(--l0); }
+.grp .r { margin-left: auto; display: flex; gap: 10px; text-transform: none; letter-spacing: 0; font: 500 11px var(--body); }
+.lnk { all: unset; cursor: pointer; color: var(--l0); } .lnk.mut { color: var(--a-muted); }
+.lnk:hover { text-decoration: underline; }
+.body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0; scrollbar-width: thin; scrollbar-color: var(--a-line) transparent; }
+.row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 calc(10px + var(--d, 0) * 14px); cursor: default; white-space: nowrap; position: relative; }
+.row:hover { background: var(--a-hover); }
+.row.sel { background: var(--a-sel); box-shadow: inset 2px 0 0 var(--l0); }
+.row.guide::before { content: ""; position: absolute; top: 0; bottom: 0; left: 15px; width: calc(var(--d, 0) * 14px - 5px);
+  background: linear-gradient(to right, var(--a-line) 1px, transparent 1px) 0 0 / 14px 100% repeat-x; pointer-events: none; }
+.seg.icons button { padding: 0 6px; } .seg.icons button span { display: none; }
+.sub { height: 20px; display: flex; align-items: center; gap: 6px; padding: 0 10px; font: 600 9.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--a-muted); }
+.sub .r { margin-left: auto; text-transform: none; letter-spacing: 0; font: 500 11px var(--body); }
+.badge { font: 600 10.5px var(--mono); width: 14px; text-align: center; flex: none; color: var(--a-muted); }
+.l-M { color: var(--l4); } .l-A { color: var(--l2); } .l-D { color: var(--a-bad-ink); }
+.nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nm .dir { color: var(--a-muted); }
+.nm .hit { background: #56b4e933; color: var(--a-fg); border-radius: 2px; }
+.row.dir .nm { color: var(--a-fg); }
+.row.g0 .nm { font-weight: 600; }
+.row .note { color: var(--a-muted); font-size: 11px; flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.tg { flex: none; font: 600 9.5px var(--mono); padding: 0 4px; border-radius: 3px; background: var(--a-hover); color: var(--a-muted); }
+.tg.eol { background: var(--a-warn); color: var(--a-warn-ink); font-weight: 500; }
+.stat { flex: none; font: 10.5px var(--mono); color: var(--a-muted); font-variant-numeric: tabular-nums; }
+.stat .p { color: var(--a-add-ink); } .stat .m { color: var(--a-bad-ink); }
+.cnt2 { font: 10.5px var(--mono); color: var(--a-muted); flex: none; }
+.seen2 { font: 10.5px var(--mono); color: var(--a-add-ink); flex: none; }
+.acts { display: none; gap: 4px; flex: none; }
+.row:hover .acts { display: flex; }
+.row:hover .stat, .row:hover .note, .row:hover .seen2 { display: none; }
+.act { all: unset; cursor: pointer; height: 18px; line-height: 18px; padding: 0 7px; border: 1px solid var(--a-line); border-radius: 4px; font-size: 11px; color: var(--a-fg); background: var(--a-bg); }
+.act:hover { border-color: var(--a-muted); }
+.act.pri { border-color: var(--l0); color: var(--l0); }
+.chev { width: 10px; height: 10px; flex: none; color: var(--a-muted); display: grid; place-items: center; transition: transform .15s; }
+.row.open .chev { transform: rotate(90deg); }
+.fic { width: 12px; flex: none; color: var(--a-muted); display: grid; place-items: center; }
+.tick { all: unset; cursor: pointer; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--a-muted); flex: none; display: grid; place-items: center; visibility: hidden; color: #0b1520; }
+.row:hover .tick, .tick.on { visibility: visible; }
+.tick.on { background: var(--a-add-ink); border-color: var(--a-add-ink); }
+.row.seen .nm { color: var(--a-muted); } .row.seen .badge { opacity: .45; }
+.cb { width: 12px; height: 12px; border: 1.5px solid var(--a-muted); border-radius: 3px; flex: none; display: grid; place-items: center; cursor: pointer; color: #0b1520; }
+.cb:hover { border-color: var(--a-fg); }
+.cb.on { background: var(--l0); border-color: var(--l0); }
+.cb.part { border-color: var(--l0); } .cb.part::after { content: ""; width: 6px; height: 2px; background: var(--l0); border-radius: 1px; }
+.empty { padding: 10px; color: var(--a-muted); }
+.diff { height: 128px; flex: none; border-top: 1px solid var(--a-line); background: var(--a-bg); font: 11px/1.55 var(--mono); overflow: hidden; }
+.diff .dh { font: 11.5px var(--body); padding: 0 10px; height: 24px; color: var(--a-fg); border-bottom: 1px solid var(--a-line); background: var(--a-panel); display: flex; gap: 8px; align-items: center; }
+.diff .dh .dir { color: var(--a-muted); }
+.diff .ln { padding: 0 10px; white-space: pre; overflow: hidden; } .ln.a { background: var(--a-add); color: #b7ecc9; } .ln.d { background: var(--a-del); color: #f4b9ad; } .ln.h { color: var(--a-muted); }
+.diff .card { margin: 12px; padding: 8px 10px; border: 1px dashed var(--a-line); border-radius: 6px; color: var(--a-muted); font: 11.5px/1.45 var(--body); }
+.diff .card b { color: var(--a-fg); font-weight: 600; }
+.lane { height: 26px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-top: 1px solid var(--a-line); color: var(--a-muted); font-size: 11px; white-space: nowrap; overflow: hidden; }
+.lane kbd { font: 10px var(--mono); color: var(--a-fg); border: 1px solid var(--a-line); border-radius: 3px; padding: 0 3px; }
+.cbox { height: 72px; flex: none; border-top: 1px solid var(--a-line); padding: 8px 10px; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.cbox .msg { align-self: stretch; border: 1px solid var(--a-line); border-radius: 5px; background: var(--a-bg); color: var(--a-muted); padding: 5px 8px; }
+.cbox .go { background: var(--l0); color: #0b1520; font-weight: 600; border-radius: 4px; padding: 3px 12px; white-space: nowrap; }
+.cbox .go.off { background: var(--a-line); color: var(--a-muted); }
+.pop { position: absolute; z-index: 5; background: var(--a-panel); border: 1px solid var(--a-line); border-radius: 7px; box-shadow: 0 14px 40px #0009; overflow: hidden; }
+.pop.sug { left: 8px; right: 8px; top: 2px; }
+.pop.sug .it { display: flex; gap: 8px; align-items: center; height: 24px; padding: 0 10px; cursor: pointer; }
+.pop.sug .it:hover, .pop.sug .it.on { background: var(--a-sel); }
+.pop.sug .it code { color: var(--l0); font: 11.5px var(--mono); } .pop.sug .it .d { color: var(--a-muted); flex: 1; }
+.pop.sug .it .n { font: 10.5px var(--mono); color: var(--a-muted); }
+.pop.sug .ft { padding: 5px 10px; color: var(--a-muted); font-size: 11px; border-top: 1px solid var(--a-line); }
+.pop.fac { left: 8px; right: 8px; top: 2px; padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.pop.fac h5 { margin: 0 0 4px; font: 600 9.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--a-muted); }
+.pop.fac .o { display: flex; align-items: center; gap: 7px; height: 20px; cursor: pointer; }
+.pop.fac .o .n { margin-left: auto; font: 10.5px var(--mono); color: var(--a-muted); }
+.pop.fac .ft { grid-column: 1 / 3; display: flex; justify-content: space-between; border-top: 1px solid var(--a-line); padding-top: 8px; }
+</style>
+<body>
+<div class="wrap">
+
+<span class="eyebrow">gitgud lab · R20 · 2026-12-09 · decided — List | Tree | Ticks, F1, path only, W1 kept, tag + fold; verdicts in decisions.md</span>
+<h1>Hundreds of changed files</h1>
+<p class="idea">The working copy as it reads after an agent session: 180 files in one list. Every mock below is live: switch views, type in the filter, click the chips, stage and unstage folders, tick files as reviewed. Each mock has its own copy of the changes.</p>
+
+<div class="brief">
+  <div><b>Brief</b> (Max, 2026-12-09): "Nowadays, with AI, I often end up with dozens, or hundreds of modified files. Skimming through endless lists of changed files is hard, and error prone. I want to mockup some better ways of presenting the changes, like a hierarchy, worktree, idk, something clearer, easier to navigate, stage/unstage." · "The plain list of files view should stay, but we should have a selector for a better view."</div>
+  <div><b>Sam's ask</b> (via Max): "a file filter, ie only see all the .fbx that changed, or all files that contain 'test'".</div>
+  <div><b>Example</b>: BoatAttack after two agent runs (buoyancy rewrite, new buoys, a race ghost, tests) on top of yesterday's own work, plus 36 shaders that only changed line endings (an <code>autocrlf</code> flip). Paths and numbers invented.</div>
+  <div><span class="tag t-pick">Claude's pick</span> marks my choice. <span class="tag t-prop">proposal</span> marks rules and numbers I made up. Nothing here is decided.</div>
+</div>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">0</span><h2>Today: one list per pane</h2><span class="idea">what the inspector shows now (R13-B slots: Staged, Changes with Untracked under it, diff, lane, commit box)</span></div>
+  <div class="vrow">
+    <div id="m-now"></div>
+    <div class="notes-col">
+      <h4>Where it hurts</h4>
+      <ul class="notes">
+        <li><b>No shape.</b> 178 rows sorted by path. Nothing says the work sits in four folders, or that <code>Assets/Shaders</code> is 36 rows of nothing.</li>
+        <li><b>Noise between the work.</b> Line-ending-only shaders and import-settings-only <code>.meta</code> files look exactly like real edits: same letter, same colour.</li>
+        <li><b>Every new file twice.</b> Each new asset has a <code>.meta</code> row beside it; they already stage together, so the second row is pure reading.</li>
+        <li><b>Group actions are clicks.</b> Staging "just the tests" is 27 Ctrl-clicks, or Stage all and then unstaging the rest.</li>
+        <li><b>New files are elsewhere.</b> Untracked sits below 90 modified rows, split from the folder it belongs to.</li>
+        <li><b>No sense of size.</b> A one-line fix and a 200-line rewrite are the same row.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">A</span><h2>Tree</h2><span class="tag t-pick">Claude's pick</span><span class="idea">folders you can fold and stage whole, each with its count and size of change.</span></div>
+  <div class="vrow">
+    <div id="m-a"></div>
+    <div class="notes-col">
+      <p class="try">Try: fold <b>Assets/Scripts</b>, hover a folder and <b>Stage</b> it, type <b>test</b> then <b>Stage 27</b> in the header, click the <b>.fbx</b> chip, tick a few files (the circle left of the letter).</p>
+      <h4>How it reads</h4>
+      <ul class="notes">
+        <li><b>Compact folders:</b> a folder with a single subfolder and no files of its own joins it on one row (<code>com.boatattack.water/Runtime/Scripts</code> under Packages), like VS Code. Depth stays low.</li>
+        <li><b>Each folder row:</b> file count and <code>+added −removed</code> over the lines inside, so the big ones stand out before you open them.</li>
+        <li><b>Hover a folder:</b> Stage N / Unstage N. With a filter on, N is only the files shown.</li>
+        <li><b>New files sit in their folder</b>, marked <code>?</code> as today; no separate Untracked list in this view.</li>
+        <li><b><code>.meta</code> folded</b> into its asset (W3): a <code>+meta</code> tag, one row. A folder's own <code>.meta</code> folds into the folder row. A lone <code>.meta</code> (import settings only) stays a row.</li>
+        <li><b>Folders where every file only changed line endings start folded</b> <span class="tag t-prop">proposal</span>: <code>Assets/Shaders</code> is one row with a yellow tag until you open it.</li>
+        <li>Staged is a tree too, folded on its own. The fold state is kept per repo until the files are gone <span class="tag t-prop">proposal</span>.</li>
+        <li>Keys: <code>←</code> / <code>→</code> fold and unfold (and jump to the parent), <code>Space</code> stages the row or the whole folder, ↑↓ as today.</li>
+      </ul>
+      <h4>Why the pick</h4>
+      <p>An agent's work is shaped like the project: "scripts in Boat/, tests, new buoys". The tree shows that shape for free and turns the most common act, "stage this part", into one click. It is also the view every other tool has taught people (VS Code, Rider, Fork), so nothing to learn.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">B</span><h2>By type</h2><span class="tag t-prop">proposal</span><span class="idea">groups by kind of file, in Unity's order: code, scenes, prefabs, models, textures…</span></div>
+  <div class="vrow">
+    <div id="m-b"></div>
+    <div class="notes-col">
+      <ul class="notes">
+        <li>One group per kind: Code, Scenes, Prefabs, Models, Textures, Materials, Shaders, Data &amp; settings, Docs, and lone <code>.meta</code> files. Inside, the full path as today.</li>
+        <li>Answers Sam's ".fbx only" by layout: Models is one group, foldable and stageable.</li>
+        <li>An artist's view more than a coder's: "what art changed?" is one glance.</li>
+      </ul>
+      <h4>Claude's take</h4>
+      <p>The filter's type chips (F1) give the same answer without a mode of their own, and inside a tree. I'd leave B out of the selector unless Sam or the artists want it as a view.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">C</span><h2>One list with ticks</h2><span class="tag t-prop">proposal</span><span class="idea">a single tree; ticked = staged. Bold: undoes R13-B's two panes for this view.</span></div>
+  <div class="vrow">
+    <div id="m-c"></div>
+    <div class="notes-col">
+      <ul class="notes">
+        <li>Every file is in one place. Ticking stages it; a half tick means some hunks are staged (<code>MathExt.cs</code>). A folder's box is ticked, empty or half.</li>
+        <li>The Staged pane is gone in this view; its height goes to the list. The commit button counts the ticks.</li>
+        <li>No "which pane is it in?", no file jumping between lists while you work (R13's complaint, from another side).</li>
+      </ul>
+      <h4>Against it</h4>
+      <ul class="notes">
+        <li>"What am I about to commit?" is no longer one short list. It would need a "Ticked only" toggle.</li>
+        <li>R13-B was decided with Staged above Changes (2026-12-02). This reverses it for one view; two layouts to keep steady.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">D</span><h2>Triage</h2><span class="tag t-prop">proposal</span><span class="idea">groups by what the change is, noise folded at the bottom.</span></div>
+  <div class="vrow">
+    <div id="m-d"></div>
+    <div class="notes-col">
+      <ul class="notes">
+        <li>Edited · New · Deleted · Binary changed (look in the viewer) · Import settings only (<code>.meta</code> without its asset) · Line endings only.</li>
+        <li>The last two are folded with one line of why, and <b>Discard N</b> on the group: 47 rows of noise become two.</li>
+        <li>"Line endings only" means the diff is empty once CR / LF are ignored. That costs one diff per changed file, read in the background after the status (gix, ~200 diffs) <span class="tag t-prop">proposal</span>; until it lands those files sit in Edited.</li>
+      </ul>
+      <h4>Claude's take</h4>
+      <p>The noise detection is the strong part, and it doesn't need a mode: the tree already folds line-endings-only folders and tags each file. If one view had to go with A in the selector, I'd pick this one over B, C and E.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">E</span><h2>By time</h2><span class="tag t-prop">proposal</span><span class="idea">groups by when the file last changed on disk: "what did the agent just touch?"</span></div>
+  <div class="vrow">
+    <div id="m-e"></div>
+    <div class="notes-col">
+      <ul class="notes">
+        <li>Files cluster by modified time; a gap of more than 15 minutes starts a new group <span class="tag t-prop">proposal</span>. Here: the agent's last turn (2–6 min ago), its first run (38–52 min), yesterday's own work.</li>
+        <li>Review an agent turn by turn: stage a turn, commit it, the next one is what's left.</li>
+        <li>Cheap: the time is in the status read already (file stat). Doesn't know <i>who</i> changed a file, only when.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">F</span><h2>The filter</h2><span class="idea">Sam's ask. One field over both panes; the headers say "27 / 178" and "Stage all" becomes "Stage 27".</span></div>
+  <table class="feat">
+    <tr><th></th><th>What you type or click</th><th>Notes</th></tr>
+    <tr><td><b>F1</b> <span class="tag t-pick">Claude's pick</span></td><td>A field (<code>fbx</code>, <code>test</code>, <code>*.prefab</code>) plus chips of the file types that changed, with counts. Chips add up (<code>.fbx</code> + <code>.png</code>).</td><td>In A–E above. Text matches anywhere in the path; <code>*</code> / <code>?</code> make it a pattern. The F2 words work typed here too, without the menu.</td></tr>
+    <tr><td><b>F2</b></td><td>Search words: <code>ext:fbx is:new dir:Tests text</code>, with a menu as you type.</td><td>Precise, keyboard only, nothing to click; you have to know the words.</td></tr>
+    <tr><td><b>F3</b></td><td>A Filter button opening checkboxes: types, kinds of change.</td><td>Discoverable; one more click each time, and the active filter hides behind a badge.</td></tr>
+  </table>
+  <ul class="notes">
+    <li><b>Same for every view</b> and both panes. The selected file stays selected when filtered out of view, so the diff doesn't jump.</li>
+    <li><code>Ctrl+F</code> with focus in the inspector goes to the filter; in the history it stays Find. <code>Esc</code> clears <span class="tag t-prop">proposal</span>.</li>
+    <li>Matching text is marked in the rows (as Find does in the history).</li>
+    <li>"Contain test": these mocks match the <b>path</b>. Searching the changed lines too is possible (Q3).</li>
+  </ul>
+  <div class="vrow">
+    <div id="m-f2"></div>
+    <div class="notes-col">
+      <h4>F2 · search words</h4>
+      <p class="try">Click into the field: the menu lists the words, with how many files each would keep. Click one to add it.</p>
+      <ul class="notes">
+        <li><code>ext:</code> file type · <code>is:new</code> <code>is:mod</code> <code>is:del</code> <code>is:lfs</code> <code>is:eol</code> · <code>dir:</code> folder · anything else: text in the path.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="vrow">
+    <div id="m-f3"></div>
+    <div class="notes-col">
+      <h4>F3 · facets</h4>
+      <p class="try">The panel is open; tick a few boxes, then Done. The button keeps a count of what's active.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">W</span><h2>Workflow, in every view</h2></div>
+  <table class="feat">
+    <tr><th></th><th>What</th><th>Why</th><th></th></tr>
+    <tr><td><b>W1</b></td><td><b>Reviewed ticks.</b> A circle left of each file; tick it once you've read its diff. The row dims, folders say <code>3/14 ✓</code>, "Hide reviewed" drops them. A tick clears itself when the file changes again. Kept per repo in <code>.git/gitgud</code>.</td><td>Reviewing 180 agent files is the real job; today you can't tell where you got to. GitHub's "Viewed" box, for the working copy.</td><td><span class="tag t-pick">pick</span></td></tr>
+    <tr><td><b>W2</b></td><td><b>+/− per row and folder.</b> Lines added and removed; binary files show their LFS tag instead.</td><td>Size tells you where to look first.</td><td><span class="tag t-pick">pick</span></td></tr>
+    <tr><td><b>W3</b></td><td><b><code>.meta</code> folded into its asset.</b> One row with <code>+meta</code>; stage / discard already pair them. A lone <code>.meta</code> stays a row.</td><td>Unity doubles every new-file list. ~50 rows gone here (folder <code>.meta</code>s included).</td><td><span class="tag t-pick">pick</span></td></tr>
+    <tr><td><b>W4</b></td><td><b>Line-endings-only tag</b> on files, and their folders start folded.</td><td>The largest kind of noise after an <code>autocrlf</code> change or an editor that rewrites files.</td><td><span class="tag t-pick">pick</span></td></tr>
+    <tr><td><b>W5</b></td><td><b>Stage what's shown.</b> Filter, then the header's Stage N.</td><td>"Commit the tests first" in two keystrokes and a click.</td><td><span class="tag t-pick">pick</span></td></tr>
+    <tr><td><b>W6</b></td><td><b>The view is one global choice</b>, remembered (like Date | Ancestor in the history).</td><td>Alternative: List switches itself to Tree past N files. Magic that moves rows under you; not my pick.</td><td><span class="tag t-pick">pick</span></td></tr>
+  </table>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">P</span><h2>Play: every view on the same changes</h2><span class="idea">the selector with all five views, F1, and W1–W3 switchable.</span></div>
+  <div class="knobs">
+    <label><input type="checkbox" data-x="stat" checked> W2 +/− counts</label>
+    <label><input type="checkbox" data-x="meta" checked> W3 .meta folded</label>
+    <label><input type="checkbox" data-x="rev" checked> W1 reviewed ticks</label>
+  </div>
+  <div class="vrow">
+    <div id="m-play"></div>
+    <div class="notes-col">
+      <h4>Where the selector lives</h4>
+      <p>A row of its own at the top of the inspector, above Staged: view switch, then the filter field. It is one fixed slot (R13-B: nothing moves while you work); the chips row under it shows only once there are 3+ file types <span class="tag t-prop">proposal</span>.</p>
+      <p>On narrow inspectors (R14) the view names fold to their icons, then the switch goes into the filter field's <code>⋯</code>.</p>
+      <div class="pickline"><b>Claude's pick:</b> selector <b>List | Tree</b> (A), filter <b>F1</b> with F2's words accepted, and <b>W1–W6</b>. D's noise detection lives in the tree (W4) instead of as its own view. B, C and E stay proposals unless you want them.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================== -->
+<section class="sec">
+  <div class="fh"><span class="lab">Q</span><h2>Questions</h2></div>
+  <ol class="q">
+    <li><b>Which views go in the selector?</b> Claude's pick: List | Tree. Add Triage (D), By type (B), By time (E), One list (C)?</li>
+    <li><b>Filter: F1, F2 or F3?</b> Claude's pick: F1, with F2's words working when typed.</li>
+    <li><b>"Files that contain test"</b>: the path only (as mocked), or also the changed lines (a <code>Path | Diff</code> switch in the field; reads every diff, slower on 200 files)? Worth asking Sam what he meant.</li>
+    <li><b>C, one list with ticks</b>: worth undoing R13-B's two panes for that view, or not?</li>
+    <li><b>Reviewed ticks (W1)</b>: yes? Kept across restarts (my pick) or for the session only?</li>
+    <li><b>The filter's life</b>: kept per repo until you clear it (my pick), or cleared after each commit?</li>
+    <li><b>Line endings only</b>: fold and tag them (W4, my pick), or go further and offer "Discard N line-ending changes" on the folder?</li>
+  </ol>
+</section>
+
+</div>
+
+<script>
+// ---------------------------------------------------------------- icons
+const SVG = {
+  chev: '<svg viewBox="0 0 11 11" width="10" height="10"><path d="M4 2.5 7 5.5 4 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  dir: '<svg viewBox="0 0 11 11" width="12" height="12"><path d="M1 2.5h3.2l1 1.2H10v5.3H1z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+  find: '<svg viewBox="0 0 11 11" width="11" height="11"><circle cx="4.6" cy="4.6" r="3.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m7 7 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  ok: '<svg viewBox="0 0 11 11" width="8" height="8"><path d="m2 5.7 2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  list: '<svg viewBox="0 0 11 11" width="11" height="11"><path d="M1.5 2.5h8M1.5 5.5h8M1.5 8.5h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  tree: '<svg viewBox="0 0 11 11" width="11" height="11"><path d="M1.5 2h5M4 5h5.5M4 8.5h5.5M2.5 3v5.5H4M2.5 5H4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  type: '<svg viewBox="0 0 11 11" width="11" height="11"><rect x="1.5" y="1.5" width="3.3" height="3.3" rx=".6" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="6.2" y="1.5" width="3.3" height="3.3" rx=".6" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="1.5" y="6.2" width="3.3" height="3.3" rx=".6" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="6.2" y="6.2" width="3.3" height="3.3" rx=".6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>',
+  triage: '<svg viewBox="0 0 11 11" width="11" height="11"><path d="M1.5 2h8L6.3 5.8v3.4L4.7 8.4V5.8z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+  when: '<svg viewBox="0 0 11 11" width="11" height="11"><circle cx="5.5" cy="5.5" r="4" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M5.5 3v2.7l1.8 1.1" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>',
+  check: '<svg viewBox="0 0 11 11" width="11" height="11"><rect x="1.5" y="1.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="m3.3 5.6 1.6 1.6 3-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  filter: '<svg viewBox="0 0 11 11" width="11" height="11"><path d="M1.5 2h8L6.3 5.8v3.4L4.7 8.4V5.8z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+};
+const VIEWS = { list: 'List', tree: 'Tree', type: 'Type', triage: 'Triage', when: 'Time', check: 'Ticks' };
+
+// ---------------------------------------------------------------- data
+let seed = 11;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const R = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const ext = (p) => { const b = p.slice(p.lastIndexOf('/') + 1); const d = b.lastIndexOf('.'); return d < 0 ? '' : b.slice(d + 1).toLowerCase(); };
+const base = (p) => p.slice(p.lastIndexOf('/') + 1);
+const BIN = new Set(['fbx', 'png']);
+const TIMES = { last: [2, 6], run: [38, 52], old: [1310, 1490] };
+const DATA = [];
+function put(path, ch, when, o = {}) {
+  const e = ext(path), bin = BIN.has(e) || !!o.bin;
+  const f = { path, ch, t: R(...TIMES[when]), lfs: BIN.has(e) || !!o.lfs, bin, eol: !!o.eol, st: 'u', add: 0, del: 0 };
+  if (f.eol) { f.add = f.del = R(40, 320); }
+  else if (bin) { }
+  else if (e === 'meta') { f.add = ch === 'A' ? R(8, 30) : ch === 'D' ? 0 : R(1, 4); f.del = ch === 'A' ? 0 : ch === 'D' ? R(8, 30) : f.add; }
+  else if (ch === 'A') f.add = R(18, 220);
+  else if (ch === 'D') f.del = R(30, 140);
+  else { f.add = R(2, 90); f.del = R(0, 45); }
+  DATA.push(f);
+  if (path.startsWith('Assets/') && e !== 'meta' && (ch === 'A' || ch === 'D')) put(path + '.meta', ch, when);
+}
+function many(dir, names, ch, when, o) { for (const n of names.split(' ')) put(dir + '/' + n, ch, when, o); }
+const S = 'Assets/Scripts';
+many(S + '/Boat', 'BoatController.cs Engine.cs Rudder.cs BoatAudio.cs AlignToWater.cs InputController.cs', 'M', 'run');
+many(S + '/Boat', 'WaveRider.cs', 'A', 'run');
+many(S + '/Boat/Buoyancy', 'BuoyantObject.cs', 'M', 'run');
+many(S + '/Boat/Buoyancy', 'WaterQuery.cs VoxelGrid.cs BuoyancyJobs.cs', 'A', 'run');
+many(S + '/Race', 'RaceManager.cs Checkpoint.cs RaceUI.cs', 'M', 'run');
+many(S + '/Race', 'LapTimer.cs', 'A', 'run');
+put(S + '/Race/Ghost.meta', 'A', 'last'); many(S + '/Race/Ghost', 'GhostRecorder.cs GhostPlayback.cs GhostData.cs', 'A', 'last');
+many(S + '/AI', 'AiController.cs WaypointGroup.cs', 'M', 'run');
+put(S + '/AI/Steering.meta', 'A', 'last'); many(S + '/AI/Steering', 'SteeringSolver.cs AvoidanceProbe.cs', 'A', 'last');
+many(S + '/UI', 'MainMenu.cs PauseMenu.cs', 'M', 'run');
+many(S + '/UI/HUD', 'Speedometer.cs Minimap.cs', 'M', 'run'); many(S + '/UI/HUD', 'PositionBadge.cs', 'A', 'run');
+many(S + '/Utility', 'MathExt.cs', 'M', 'run'); many(S + '/Utility', 'Pool.cs', 'A', 'run'); many(S + '/Utility', 'DebugDraw.cs LegacyInput.cs', 'D', 'run');
+put('Assets/Tests.meta', 'A', 'last');
+put('Assets/Tests/EditMode.meta', 'A', 'last');
+many('Assets/Tests/EditMode', 'EditMode.asmdef EngineTests.cs BuoyancyTests.cs WaterQueryTests.cs LapTimerTests.cs PoolTests.cs SteeringTests.cs MathExtTests.cs', 'A', 'last');
+put('Assets/Tests/PlayMode.meta', 'A', 'last');
+many('Assets/Tests/PlayMode', 'PlayMode.asmdef RaceFlowTests.cs GhostTests.cs TestTrack.unity', 'A', 'last');
+put('Assets/Art/Models/Buoys.meta', 'A', 'run'); many('Assets/Art/Models/Buoys', 'Buoy_A.fbx Buoy_B.fbx Buoy_C.fbx Buoy_Marker.fbx', 'A', 'run');
+many('Assets/Art/Models/Boats', 'Interceptor.fbx Renegade.fbx', 'M', 'old');
+many('Assets/Art/Models/Props', 'Pier_01.fbx Lighthouse.fbx', 'M', 'run'); many('Assets/Art/Models/Props', 'Crate_Stack.fbx Rope_Coil.fbx', 'A', 'run');
+put('Assets/Art/Textures/Buoys.meta', 'A', 'run'); many('Assets/Art/Textures/Buoys', 'Buoy_Albedo.png Buoy_Normal.png Buoy_Mask.png Marker_Albedo.png', 'A', 'run');
+many('Assets/Art/Textures/Boats', 'Interceptor_Albedo.png Interceptor_Normal.png', 'M', 'old');
+many('Assets/Art/Textures/Boats', 'Renegade_Albedo.png.meta Renegade_Normal.png.meta Renegade_Mask.png.meta Interceptor_Mask.png.meta', 'M', 'old');
+many('Assets/Art/Textures/Environment', 'Rock_Albedo.png.meta Rock_Normal.png.meta Sand_Albedo.png.meta Sand_Normal.png.meta Palm_Albedo.png.meta Water_Foam.png.meta Water_Caustics.png.meta', 'M', 'old');
+many('Assets/Art/Materials', 'Buoy.mat Buoy_Marker.mat Crate.mat', 'A', 'run'); many('Assets/Art/Materials', 'Interceptor.mat Water.mat', 'M', 'run');
+put('Assets/Prefabs/Buoys.meta', 'A', 'run'); many('Assets/Prefabs/Buoys', 'Buoy_A.prefab Buoy_B.prefab Buoy_C.prefab Buoy_Marker.prefab', 'A', 'run');
+many('Assets/Prefabs/Boats', 'Interceptor.prefab Renegade.prefab', 'M', 'run'); many('Assets/Prefabs/Race', 'Checkpoint.prefab StartLine.prefab', 'M', 'run');
+many('Assets/Scenes', 'Island.unity MainMenu.unity', 'M', 'run'); put('Assets/Scenes/Island/LightingData.asset', 'M', 'old', { lfs: true, bin: true });
+const EOL = { eol: true };
+many('Assets/Shaders/Water', 'Water.shader WaterCommon.hlsl WaterInput.hlsl WaterLighting.hlsl GerstnerWaves.hlsl Caustics.shader CausticsCommon.hlsl InfiniteWater.shader WaterFX.shader SeaFoam.shader Wake.shader Underwater.shader UnderwaterEffect.hlsl', 'M', 'old', EOL);
+many('Assets/Shaders/Boat', 'BoatHull.shader BoatTrails.shader Decal.shader', 'M', 'old', EOL);
+many('Assets/Shaders/Terrain', 'TerrainLit.shader TerrainCommon.hlsl Splatmap.hlsl', 'M', 'old', EOL);
+many('Assets/Shaders/Foliage', 'Foliage.shader WindCommon.hlsl Grass.shader', 'M', 'old', EOL);
+many('Assets/Shaders/Sky', 'Skybox.shader Clouds.shader Stars.hlsl', 'M', 'old', EOL);
+many('Assets/Shaders/Post', 'ColorGrade.shader Vignette.hlsl Sharpen.shader', 'M', 'old', EOL);
+many('Assets/Shaders/Common', 'Noise.hlsl Util.hlsl Fog.hlsl Depth.hlsl Lighting.hlsl Shadows.hlsl Packing.hlsl Random.hlsl', 'M', 'old', EOL);
+many('Packages', 'manifest.json packages-lock.json', 'M', 'run');
+many('Packages/com.boatattack.water/Runtime/Scripts', 'WaterSystem.cs GerstnerWavesJobs.cs', 'M', 'run');
+many('ProjectSettings', 'ProjectSettings.asset TagManager.asset DynamicsManager.asset', 'M', 'old');
+put('docs/physics.md', 'A', 'run'); put('README.md', 'M', 'run');
+const STAGED = { 'README.md': 's', 'docs/physics.md': 's', [S + '/Utility/MathExt.cs']: 'b', [S + '/Utility/Pool.cs']: 's', [S + '/Utility/Pool.cs.meta']: 's' };
+for (const f of DATA) f.st = STAGED[f.path] || 'u';
+DATA.sort((a, b) => a.path < b.path ? -1 : 1);
+
+const CODE = ['    public float Thrust => m_Throttle * m_MaxThrust;', '    [SerializeField] float m_MaxThrust = 1400f;', '    void FixedUpdate()', '    {', '        var depth = WaterQuery.DepthAt(transform.position);',
+  '        if (depth <= 0f) return;', '        m_Body.AddForceAtPosition(force, point, ForceMode.Force);', '    }', '    readonly List<Voxel> m_Voxels = new();', '        foreach (var v in m_Voxels) Submerge(v);',
+  '    public void Reset() => m_Lap = 0;', '        Assert.That(engine.Thrust, Is.EqualTo(700f).Within(0.01f));', '    [Test] public void HalfThrottleGivesHalfThrust()', '        yield return null;'];
+
+// ---------------------------------------------------------------- helpers
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const allOf = (i) => [i.f, ...i.metas];
+const countOf = (items) => items.reduce((n, i) => n + 1 + i.metas.length, 0);
+const byPath = (a, b) => a.path < b.path ? -1 : 1;
+function letter(f, side) { return side === 'unstaged' && f.ch === 'A' ? '?' : f.ch; }
+function lcls(L) { return L === '?' ? 'l-q' : 'l-' + L; }
+function globRe(w) { return new RegExp('^' + w.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'); }
+function parseQ(q) {
+  const t = { text: [], ext: [], is: [], dir: [] };
+  for (const w of q.trim().split(/\s+/).filter(Boolean)) {
+    const m = /^(ext|is|dir):(.*)$/i.exec(w);
+    if (m) { if (m[2]) t[m[1].toLowerCase()].push(m[2].toLowerCase().replace(/^\./, '')); } else t.text.push(w.toLowerCase());
+  }
+  return t;
+}
+function matches(i, s, q) {
+  const p = i.path.toLowerCase(), f = i.f;
+  for (const w of q.text) {
+    if (/[*?]/.test(w)) { const re = globRe(w); if (!re.test(p) && !re.test(base(p))) return false; }
+    else if (!p.includes(w)) return false;
+  }
+  if (q.ext.length && !q.ext.includes(ext(p))) return false;
+  if (q.dir.length && !q.dir.some((d) => p.startsWith(d) || p.includes('/' + d))) return false;
+  for (const k of q.is) {
+    if ((k === 'new' && f.ch !== 'A') || (k === 'mod' && f.ch !== 'M') || (k === 'del' && f.ch !== 'D') || (k === 'lfs' && !f.lfs) || (k === 'eol' && !f.eol)) return false;
+  }
+  if (s.chips.size && !s.chips.has(ext(p))) return false;
+  if (s.kinds.size && !s.kinds.has(f.eol ? 'eol' : f.ch)) return false;
+  if (s.x.rev && s.hideRev && s.rev.has(i.path)) return false;
+  return true;
+}
+function hiText(text, q) {
+  const words = q.text.filter((w) => !/[*?]/.test(w));
+  if (!words.length) return esc(text);
+  const low = text.toLowerCase(); let out = '', k = 0;
+  while (k < text.length) {
+    let hit = null;
+    for (const w of words) if (low.startsWith(w, k)) { hit = w; break; }
+    if (hit) { out += '<span class="hit">' + esc(text.slice(k, k + hit.length)) + '</span>'; k += hit.length; } else { out += esc(text[k]); k++; }
+  }
+  return out;
+}
+function statOf(items) {
+  let a = 0, d = 0;
+  for (const i of items) for (const f of allOf(i)) if (!f.bin && !f.eol) { a += f.add; d += f.del; }
+  if (!a && !d) return '';
+  return `<span class="stat">${a ? `<span class="p">+${a}</span>` : ''}${a && d ? ' ' : ''}${d ? `<span class="m">−${d}</span>` : ''}</span>`;
+}
+function fold(files, on) {
+  const items = files.map((f) => ({ f, path: f.path, metas: [] }));
+  if (!on) return items;
+  const by = new Map(items.map((i) => [i.path, i]));
+  return items.filter((i) => {
+    if (!i.path.endsWith('.meta')) return true;
+    const a = by.get(i.path.slice(0, -5));
+    if (a) { a.metas.push(i.f); return false; }
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------- view builders: items → rows
+function treeRows(items, side, s, d0 = 0) {
+  const root = { name: '', path: '', dirs: new Map(), items: [], metas: [] };
+  for (const i of items) {
+    const parts = i.path.split('/'); let n = root;
+    for (let k = 0; k < parts.length - 1; k++) {
+      if (!n.dirs.has(parts[k])) n.dirs.set(parts[k], { name: parts[k], path: parts.slice(0, k + 1).join('/'), dirs: new Map(), items: [], metas: [] });
+      n = n.dirs.get(parts[k]);
+    }
+    n.items.push(i);
+  }
+  if (s.x.meta) {
+    const attach = (n) => {
+      n.items = n.items.filter((i) => {
+        if (!i.path.endsWith('.meta')) return true;
+        const child = n.dirs.get(base(i.path).slice(0, -5));
+        if (child) { child.metas.push(i); return false; }
+        return true;
+      });
+      for (const c of n.dirs.values()) attach(c);
+    };
+    attach(root);
+  }
+  const collect = (n) => [...n.metas, ...n.items, ...[...n.dirs.values()].flatMap(collect)];
+  const rows = [];
+  const walk = (n, d) => {
+    for (const c of [...n.dirs.values()].sort((a, b) => a.name < b.name ? -1 : 1)) {
+      let node = c, label = c.name;
+      while (node.dirs.size === 1 && node.items.length === 0 && node.metas.length === 0) { node = [...node.dirs.values()][0]; label += '/' + node.name; }
+      const its = collect(node);
+      const key = side + ':' + node.path;
+      const open = s.open.has(key) ? s.open.get(key) : !its.every((i) => i.f.eol);
+      rows.push({ kind: 'dir', key, label, d, items: its, metas: node.metas, open, allEol: its.every((i) => i.f.eol) });
+      if (open) walk(node, d + 1);
+    }
+    for (const i of n.items.slice().sort(byPath)) rows.push({ kind: 'file', i, d, label: base(i.path) });
+  };
+  walk(root, d0);
+  return rows;
+}
+function groupRows(groups, side, s) {
+  const rows = [];
+  for (const g of groups) {
+    if (!g.items.length) continue;
+    const key = side + ':g:' + g.name;
+    const open = s.open.has(key) ? s.open.get(key) : !g.closed;
+    rows.push({ kind: 'dir', g0: true, key, label: g.name, d: 0, items: g.items, metas: [], open, note: g.note, discard: g.discard });
+    if (open) for (const i of g.items.slice().sort(byPath)) rows.push({ kind: 'file', i, d: 1, full: true });
+  }
+  return rows;
+}
+const KINDS = [['Code', 'cs asmdef'], ['Scenes', 'unity'], ['Prefabs', 'prefab'], ['Models', 'fbx'], ['Textures', 'png'], ['Materials', 'mat'], ['Shaders', 'shader hlsl'], ['Data & settings', 'asset json'], ['Docs', 'md'], ['.meta files', 'meta']];
+function typeRows(items, side, s) {
+  return groupRows(KINDS.map(([name, exts]) => {
+    const set = exts.split(' ');
+    const its = items.filter((i) => set.includes(ext(i.path)));
+    return { name, items: its, closed: its.length && its.every((i) => i.f.eol) };
+  }), side, s);
+}
+function triageOf(i) {
+  const f = i.f;
+  if (f.eol) return 'Line endings only';
+  if (i.path.endsWith('.meta') && f.ch === 'M') return 'Import settings only';
+  if (f.ch === 'D') return 'Deleted';
+  if (f.ch === 'A') return 'New';
+  if (f.bin) return 'Binary changed';
+  return 'Edited';
+}
+function triageRows(items, side, s) {
+  const order = [['Edited'], ['New'], ['Deleted'], ['Binary changed', 'open in the viewer'], ['Import settings only', '.meta changed, asset didn\'t', true, true], ['Line endings only', 'LF → CRLF, nothing visible', true, true]];
+  return groupRows(order.map(([name, note, closed, discard]) => ({ name, note, closed, discard, items: items.filter((i) => triageOf(i) === name) })), side, s);
+}
+function whenRows(items, side, s) {
+  const sorted = items.slice().sort((a, b) => a.f.t - b.f.t);
+  const groups = []; let cur = null;
+  for (const i of sorted) {
+    if (!cur || (i.f.t - cur.hi > 15 && cur.lo < 1000)) { cur = { lo: i.f.t, hi: i.f.t, items: [] }; groups.push(cur); }
+    cur.hi = i.f.t; cur.items.push(i);
+  }
+  const fmt = (g) => g.lo >= 1000 ? 'Yesterday' : g.lo === g.hi ? `${g.lo} min ago` : `${g.lo}–${g.hi} min ago`;
+  return groupRows(groups.map((g) => ({ name: fmt(g), items: g.items })), side, s);
+}
+function listRows(items, side) {
+  if (side === 'staged') return items.map((i) => ({ kind: 'file', i, d: 0, full: true }));
+  const main = items.filter((i) => i.f.ch !== 'A'), unt = items.filter((i) => i.f.ch === 'A');
+  const rows = main.map((i) => ({ kind: 'file', i, d: 0, full: true }));
+  if (unt.length) { rows.push({ kind: 'sub', label: 'Untracked', items: unt }); for (const i of unt) rows.push({ kind: 'file', i, d: 0, full: true }); }
+  return rows;
+}
+
+// ---------------------------------------------------------------- mount one mock
+function mount(id, cfg) {
+  const el = document.getElementById(id);
+  const s = {
+    cfg, files: DATA.map((f) => ({ ...f })), view: cfg.view, query: cfg.query || '', chips: new Set(cfg.chips || []), kinds: new Set(),
+    open: new Map(), rev: new Set(cfg.rev || []), hideRev: false, x: { ...cfg.x }, more: false, pop: false, facet: !!cfg.facet,
+    sel: { path: 'Assets/Scripts/Boat/Engine.cs', side: 'unstaged' }, H: [],
+  };
+  const views = cfg.views || [cfg.view];
+  const seg = views.length > 1 ? `<span class="seg ${views.length > 3 ? 'icons' : ''}">${views.map((v) => `<button data-v="${v}" class="${v === s.view ? 'on' : ''}" title="${VIEWS[v]} view">${SVG[v]}<span>${VIEWS[v]}</span></button>`).join('')}</span>` : '';
+  const ph = cfg.filter === 'f2' ? 'ext:fbx  is:new  dir:Tests  text' : 'Filter files · fbx, test, *.prefab';
+  const field = cfg.filter ? `<label class="ff">${SVG.find}<input value="${esc(s.query)}" placeholder="${ph}" spellcheck="false"><kbd>Ctrl+F</kbd></label>` : '';
+  const fbtn = cfg.filter === 'f3' ? `<button class="fbtn">${SVG.filter}Filter<i hidden></i></button>` : '';
+  el.innerHTML = `<div class="insp">${seg || field ? `<div class="wtool">${seg}${field}${fbtn}</div>` : ''}<div class="dyn"></div></div>`;
+  const dyn = el.querySelector('.dyn'), input = el.querySelector('input');
+  const on = (fn) => s.H.push(fn) - 1;
+
+  el.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+    s.view = b.dataset.v; el.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); render();
+  }));
+  if (input) {
+    input.addEventListener('input', () => { s.query = input.value; render(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { input.value = s.query = ''; render(); } });
+    if (cfg.filter === 'f2') {
+      input.addEventListener('focus', () => { s.pop = true; render(); });
+      input.addEventListener('blur', () => { s.pop = false; render(); });
+    }
+  }
+  const fb = el.querySelector('.fbtn');
+  if (fb) fb.addEventListener('click', () => { s.facet = !s.facet; render(); });
+  dyn.addEventListener('mousedown', (e) => { if (e.target.closest('.pop.sug')) e.preventDefault(); });
+  dyn.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-h]');
+    if (!t || !dyn.contains(t)) return;
+    s.H[+t.dataset.h](e); render();
+  });
+
+  function stage(fs) { for (const f of fs) f.st = 's'; }
+  function unstage(fs) { for (const f of fs) f.st = 'u'; }
+  function discard(fs) { const gone = new Set(fs); for (const f of fs) if (f.st === 'b') { f.st = 's'; gone.delete(f); } s.files = s.files.filter((f) => !gone.has(f)); }
+  const filesOf = (items) => items.flatMap(allOf);
+
+  function paneItems(side) {
+    const fs = s.files.filter((f) => side === 'all' ? true : side === 'staged' ? f.st !== 'u' : f.st !== 's');
+    return fold(fs, s.x.meta);
+  }
+  function rowsFor(view, items, side) {
+    if (view === 'tree' || view === 'check') return treeRows(items, side, s);
+    if (view === 'type') return typeRows(items, side, s);
+    if (view === 'triage') return triageRows(items, side, s);
+    if (view === 'when') return whenRows(items, side, s);
+    return listRows(items, side);
+  }
+
+  function fileRow(r, side, q) {
+    const i = r.i, f = i.f, sel = s.sel && s.sel.path === i.path && (s.sel.side === side || side === 'all');
+    const seen = s.x.rev && s.rev.has(i.path);
+    let nm;
+    if (r.full) { const cut = i.path.lastIndexOf('/') + 1; nm = `<span class="dir">${hiText(i.path.slice(0, cut), q)}</span>${hiText(i.path.slice(cut), q)}`; }
+    else nm = hiText(r.label, q);
+    const L = side === 'all' ? f.ch : letter(f, side);
+    let pre = '';
+    if (s.x.rev && side !== 'all') pre += `<button class="tick ${seen ? 'on' : ''}" title="${seen ? 'Reviewed · click to clear' : 'Mark reviewed'}" data-h="${on((e) => { e.stopPropagation(); s.rev.has(i.path) ? s.rev.delete(i.path) : s.rev.add(i.path); })}">${seen ? SVG.ok : ''}</button>`;
+    if (side === 'all') { const fs = allOf(i); const st = fs.every((x) => x.st === 's') ? 'on' : fs.some((x) => x.st !== 'u') ? 'part' : ''; pre += `<span class="cb ${st}" data-h="${on(() => st === 'on' ? unstage(fs) : stage(fs))}">${st === 'on' ? SVG.ok : ''}</span>`; }
+    let tags = '';
+    if (i.metas.length) tags += '<span class="tg">+meta</span>';
+    if (f.lfs) tags += '<span class="tg">LFS</span>';
+    if (f.eol) tags += '<span class="tg eol">line endings</span>';
+    const stat = s.x.stat ? statOf([i]) : '';
+    const fs = allOf(i);
+    const acts = side === 'unstaged' ? `<button class="act" data-h="${on(() => discard(fs))}">Discard</button><button class="act pri" data-h="${on(() => stage(fs))}">Stage</button>`
+      : side === 'staged' ? `<button class="act pri" data-h="${on(() => unstage(fs))}">Unstage</button>` : '';
+    return `<div class="row file ${sel ? 'sel' : ''} ${seen ? 'seen' : ''} ${r.d ? 'guide' : ''}" style="--d:${r.d}" title="${esc(i.path)}" data-h="${on(() => { s.sel = { path: i.path, side: side === 'all' ? 'unstaged' : side }; })}">${pre}<span class="badge ${lcls(L)}">${L}</span><span class="nm">${nm}</span>${tags}${stat}<span class="acts">${acts}</span></div>`;
+  }
+  function dirRow(r, side) {
+    const n = countOf(r.items), fs = filesOf(r.items);
+    const toggle = on(() => s.open.set(r.key, !r.open));
+    let pre = '';
+    if (side === 'all') { const st = fs.every((x) => x.st === 's') ? 'on' : fs.some((x) => x.st !== 'u') ? 'part' : ''; pre = `<span class="cb ${st}" data-h="${on((e) => { e.stopPropagation(); st === 'on' ? unstage(fs) : stage(fs); })}">${st === 'on' ? SVG.ok : ''}</span>`; }
+    const seenN = s.x.rev ? r.items.filter((i) => s.rev.has(i.path)).length : 0;
+    const tags = (r.metas && r.metas.length ? '<span class="tg">+meta</span>' : '') + (r.allEol && !r.g0 ? '<span class="tg eol">line endings</span>' : '');
+    const icon = r.g0 ? '' : `<span class="fic">${SVG.dir}</span>`;
+    let acts = '';
+    if (side === 'unstaged') acts = (r.discard ? `<button class="act" data-h="${on(() => discard(fs))}">Discard ${n}</button>` : '') + `<button class="act pri" data-h="${on(() => stage(fs))}">Stage ${n}</button>`;
+    if (side === 'staged') acts = `<button class="act pri" data-h="${on(() => unstage(fs))}">Unstage ${n}</button>`;
+    return `<div class="row dir ${r.open ? 'open' : ''} ${r.g0 ? 'g0' : ''} ${r.d ? 'guide' : ''}" style="--d:${r.d}" data-h="${toggle}">${pre}<span class="chev">${SVG.chev}</span>${icon}<span class="nm">${esc(r.label)}</span>${tags}<span class="cnt2">${n}</span>${seenN ? `<span class="seen2">${seenN}/${r.items.length} ✓</span>` : ''}${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}${s.x.stat ? statOf(r.items) : ''}<span class="acts">${acts}</span></div>`;
+  }
+
+  function pane(title, side, cls, q) {
+    const all = paneItems(side), shown = all.filter((i) => matches(i, s, q));
+    const total = countOf(all), n = countOf(shown), filtered = n !== total;
+    const fs = filesOf(shown);
+    let r = '';
+    if (side === 'unstaged' && n) r = `<button class="lnk mut" data-h="${on(() => discard(fs))}">${filtered ? 'Discard ' + n : 'Discard all'}</button><button class="lnk" data-h="${on(() => stage(fs))}">${filtered ? 'Stage ' + n : 'Stage all'}</button>`;
+    if (side === 'staged' && n) r = `<button class="lnk" data-h="${on(() => unstage(fs))}">${filtered ? 'Unstage ' + n : 'Unstage all'}</button>`;
+    if (side === 'all') { const k = s.files.filter((f) => f.st !== 'u').length; r = `<span style="color:var(--a-muted)">${k} ticked to commit</span>`; }
+    const rows = rowsFor(s.view, shown, side);
+    const body = rows.map((row) => row.kind === 'dir' ? dirRow(row, side)
+      : row.kind === 'sub' ? `<div class="sub">${row.label} <span style="font-weight:400">${countOf(row.items)}</span><span class="r"><button class="lnk" data-h="${on(() => stage(filesOf(row.items)))}">Stage all</button></span></div>`
+      : fileRow(row, side, q)).join('');
+    const empty = !total ? (side === 'staged' ? 'Nothing staged · Space stages the selected file' : 'Nothing to commit') : !n ? `No file matches · <button class="lnk" data-h="${on(() => { s.query = ''; if (input) input.value = ''; s.chips.clear(); s.kinds.clear(); })}">Clear filter</button>` : '';
+    return `<section class="pane ${cls}"><h2 class="grp">${title} <span class="cnt ${filtered ? 'f' : ''}">${filtered ? n + ' / ' + total : total}</span><span class="r">${r}</span></h2><div class="body">${empty ? `<div class="empty">${empty}</div>` : body}</div></section>`;
+  }
+
+  function chips() {
+    if (cfg.filter !== 'f1') return '';
+    const counts = new Map();
+    for (const i of fold(s.files, s.x.meta)) { const e = ext(i.path); counts.set(e, (counts.get(e) || 0) + 1); }
+    const list = [...counts].sort((a, b) => b[1] - a[1]);
+    const shown = s.more ? list : list.slice(0, 6);
+    let h = shown.map(([e, n]) => `<button class="chip ${s.chips.has(e) ? 'on' : ''}" data-h="${on(() => s.chips.has(e) ? s.chips.delete(e) : s.chips.add(e))}">.${e} <b>${n}</b></button>`).join('');
+    if (list.length > 6) h += `<button class="chip" data-h="${on(() => { s.more = !s.more; })}">${s.more ? 'less' : '+' + (list.length - 6)}</button>`;
+    if (s.x.rev && s.view !== 'check') h += `<button class="chip tog ${s.hideRev ? 'on' : ''}" data-h="${on(() => { s.hideRev = !s.hideRev; })}">Hide reviewed ${s.rev.size}</button>`;
+    return `<div class="chips">${h}</div>`;
+  }
+
+  function suggest(q) {
+    if (!s.pop) return '';
+    const fs = fold(s.files, s.x.meta);
+    const words = s.query.split(/\s+/); const last = (words[words.length - 1] || '').toLowerCase();
+    const cand = [['ext:fbx', 'models'], ['ext:cs', 'code'], ['ext:prefab', 'prefabs'], ['ext:png', 'textures'], ['is:new', 'new files'], ['is:mod', 'modified'], ['is:del', 'deleted'], ['is:lfs', 'in Git LFS'], ['is:eol', 'line endings only'], ['dir:Assets/Tests', 'folder'], ['dir:Assets/Art', 'folder']];
+    const its = cand.filter(([c]) => !last || c.startsWith(last) || c.split(':')[1].startsWith(last)).slice(0, 8).map(([c, d]) => {
+      const n = countOf(fs.filter((i) => matches(i, { ...s, chips: new Set(), kinds: new Set() }, parseQ(c))));
+      return `<div class="it" data-h="${on(() => { const w = s.query.split(/\s+/); w[w.length - 1] = c; s.query = w.join(' ') + ' '; input.value = s.query; input.focus(); })}"><code>${c}</code><span class="d">${d}</span><span class="n">${n}</span></div>`;
+    }).join('');
+    return `<div class="pop sug">${its || '<div class="it"><span class="d">Text matches anywhere in the path</span></div>'}<div class="ft">Words combine · text matches the path · Esc clears</div></div>`;
+  }
+  function facets() {
+    if (!s.facet) return '';
+    const fs = fold(s.files, s.x.meta);
+    const counts = new Map(); for (const i of fs) { const e = ext(i.path); counts.set(e, (counts.get(e) || 0) + 1); }
+    const box = (onn, label, n, fn) => `<div class="o" data-h="${on(fn)}"><span class="cb ${onn ? 'on' : ''}">${onn ? SVG.ok : ''}</span>${label}<span class="n">${n}</span></div>`;
+    const types = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 9).map(([e, n]) => box(s.chips.has(e), '.' + e, n, () => s.chips.has(e) ? s.chips.delete(e) : s.chips.add(e))).join('');
+    const kc = (k) => fs.filter((i) => (i.f.eol ? 'eol' : i.f.ch) === k).length;
+    const kinds = [['A', 'New'], ['M', 'Modified'], ['D', 'Deleted'], ['eol', 'Line endings only']].map(([k, l]) => box(s.kinds.has(k), l, kc(k), () => s.kinds.has(k) ? s.kinds.delete(k) : s.kinds.add(k))).join('');
+    return `<div class="pop fac"><div><h5>Type</h5>${types}</div><div><h5>Change</h5>${kinds}</div><div class="ft"><button class="lnk mut" data-h="${on(() => { s.chips.clear(); s.kinds.clear(); })}">Clear</button><button class="lnk" data-h="${on(() => { s.facet = false; })}">Done</button></div></div>`;
+  }
+
+  function diff() {
+    const f = s.files.find((x) => x.path === s.sel.path);
+    if (!f) return '<div class="diff"><div class="card">Select a file to see its diff.</div></div>';
+    const cut = f.path.lastIndexOf('/') + 1;
+    const head = `<div class="dh"><span><span class="dir">${esc(f.path.slice(0, cut))}</span>${esc(f.path.slice(cut))}</span>${statOf([{ f, metas: [] }])}</div>`;
+    if (f.eol) return `<div class="diff">${head}<div class="card"><b>Only line endings changed</b>: LF → CRLF on all ${f.add} lines. Nothing you would see in the file.</div></div>`;
+    if (f.bin) return `<div class="diff">${head}<div class="card"><b>Binary · Git LFS</b> · opens in the ${ext(f.path) === 'fbx' ? '3D' : 'image'} viewer.</div></div>`;
+    let h = 0; for (const c of f.path) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const lines = [`<div class="ln h">@@ -${h % 80 + 10},7 +${h % 80 + 10},${7 + (f.add - f.del > 0 ? 3 : 0)} @@</div>`];
+    for (let k = 0; k < 6; k++) { const kind = f.ch === 'A' ? 'a' : f.ch === 'D' ? 'd' : k === 2 ? 'd' : k === 3 || k === 4 ? 'a' : ''; lines.push(`<div class="ln ${kind}">${kind === 'a' ? '+' : kind === 'd' ? '-' : ' '}${esc(CODE[(h + k * 3) % CODE.length])}</div>`); }
+    return `<div class="diff">${head}${lines.join('')}</div>`;
+  }
+
+  function lane() {
+    const k = (a, b) => `<span><kbd>${a}</kbd> ${b}</span>`;
+    if (s.view === 'list') return `<div class="lane">${k('Space', 'stage')}${k('Del', 'discard')}${cfg.filter ? k('Ctrl+F', 'filter') : ''}</div>`;
+    return `<div class="lane">${k('← →', 'fold')}${k('Space', 'stage row or folder')}${cfg.filter ? k('Ctrl+F', 'filter') : ''}</div>`;
+  }
+
+  function render() {
+    s.H = [];
+    const q = parseQ(s.query);
+    const staged = s.files.filter((f) => f.st !== 'u').length;
+    const panes = s.view === 'check' ? pane('Changes', 'all', 'ch', q) : pane('Staged', 'staged', 'st', q) + pane('Changes', 'unstaged', 'ch', q);
+    dyn.innerHTML = chips() + panes + diff() + lane() +
+      `<div class="cbox"><div class="msg">Commit message</div><span class="go ${staged ? '' : 'off'}">Commit${staged ? ' ' + staged : ''}</span></div>` +
+      suggest(q) + facets();
+    if (fb) { const n = s.chips.size + s.kinds.size; fb.classList.toggle('on', s.facet || n > 0); const i = fb.querySelector('i'); i.hidden = !n; i.textContent = n; }
+  }
+  s.render = render;
+  render();
+  return s;
+}
+
+const X_PICK = { stat: true, meta: true, rev: true };
+const REV = ['Assets/Scripts/Boat/Rudder.cs', 'Assets/Scripts/Boat/BoatAudio.cs', 'Assets/Scripts/Boat/InputController.cs'];
+mount('m-now', { view: 'list', x: {} });
+mount('m-a', { view: 'tree', views: ['list', 'tree'], filter: 'f1', x: X_PICK, rev: REV });
+mount('m-b', { view: 'type', views: ['list', 'type'], filter: 'f1', x: { stat: true, meta: true } });
+mount('m-c', { view: 'check', views: ['list', 'check'], filter: 'f1', x: { stat: true, meta: true } });
+mount('m-d', { view: 'triage', views: ['list', 'triage'], filter: 'f1', x: { stat: true, meta: true } });
+mount('m-e', { view: 'when', views: ['list', 'when'], filter: 'f1', x: { stat: true, meta: true } });
+mount('m-f2', { view: 'tree', views: ['list', 'tree'], filter: 'f2', query: 'is:new dir:Assets/Tests', x: { stat: true, meta: true } });
+mount('m-f3', { view: 'tree', views: ['list', 'tree'], filter: 'f3', facet: true, x: { stat: true, meta: true } });
+const play = mount('m-play', { view: 'tree', views: ['list', 'tree', 'type', 'triage', 'when', 'check'], filter: 'f1', x: X_PICK, rev: REV });
+document.querySelectorAll('.knobs input').forEach((c) => c.addEventListener('change', () => { play.x[c.dataset.x] = c.checked; play.render(); }));
+</script>
+</body>
+</html>

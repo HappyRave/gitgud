@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { fileUrl, formatKey, metaTarget, viewerFor, viewModes } from "./route";
+import { canCompare, compareGroup, fileUrl, formatKey, metaTarget, viewerFor, viewModes } from "./route";
 
 describe("viewer routing", () => {
+  it("compares two files only when one viewer opens both", () => {
+    expect(canCompare(["A/Enemy.prefab", "B/Boss.FBX", "Level.unity"])).toBe(true);
+    expect(canCompare(["UI/a.png", "UI/b.tga"])).toBe(true);
+    expect(canCompare(["UI/a.png", "Boat.fbx"])).toBe(false);
+    expect(canCompare(["a.wav", "b.ogg"])).toBe(true);
+    expect(canCompare(["Boat.fbx"])).toBe(false);
+    expect(canCompare(["a.csv", "b.csv"])).toBe(false);
+    expect(canCompare(["Hull.asset", "Mast.asset"])).toBe(false);
+    expect(canCompare(["Boat.fbx.meta", "Ship.fbx.meta"])).toBe(false);
+    expect(canCompare(["a.cs", "b.cs"])).toBe(false);
+    expect(compareGroup("Level.unity")).toBe("model");
+  });
+
   it("picks a viewer by extension, and a .meta opens its asset's viewer", () => {
     expect(viewerFor("Art/Boat.FBX")).toBe("model");
     expect(viewerFor("Prefabs/Skiff.prefab")).toBe("model");

@@ -52,9 +52,9 @@
   let axisRaf = 0;
 
   async function open(side: ModelSide): Promise<Loaded> {
-    const info = await fontInfo(repoId, path, toVersion(side.at));
+    const info = await fontInfo(repoId, side.path ?? path, toVersion(side.at));
     const family = `gitgud-font-${++nextFontId}`;
-    const face = new FontFace(family, `url("${fileUrl(repoId, path, side.at, bust)}")`);
+    const face = new FontFace(family, `url("${fileUrl(repoId, side.path ?? path, side.at, bust)}")`);
     await face.load();
     document.fonts.add(face);
     return { info, family, face };

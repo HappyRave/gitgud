@@ -93,6 +93,8 @@ export const ICONS = {
   stash: icon(line("M1.5 1.5H9.5V3.5H1.5ZM2.5 3.5V9.5H8.5V3.5M4.5 5.5H6.5")),
   sparkle: icon(solid("M5.5 0.5C6 4 7 5 10.5 5.5C7 6 6 7 5.5 10.5C5 7 4 6 0.5 5.5C4 5 5 4 5.5 0.5Z")),
   list: icon(line("M1.5 2.5H9.5M1.5 5.5H9.5M1.5 8.5H9.5")),
+  tree: icon(line("M1.5 2.5H9.5M1.5 4.5V8.5M4.5 5.5H9.5M4.5 8.5H9.5")),
+  ticks: icon(line(rect(1.5, 1.5, 8, 8)), line("M3.3 5.6L4.8 7.1L7.7 4")),
   sidebar: icon(line(rect(0.5, 1.5, 10, 8)), line("M3.5 1.5V9.5")),
   clock: icon(line(circle(5.5, 5.5, 4)), line("M5.5 3V5.5H7.5")),
   star: icon(solid(STAR)),

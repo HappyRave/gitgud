@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileDiff, Status } from "$lib/api";
+import { changesFilterFor } from "$lib/changes/state.svelte";
+import { prefs, setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import WorkingCopy from "./WorkingCopy.svelte";
 
@@ -331,5 +333,106 @@ describe("WorkingCopy layout", () => {
     expect(screen.getByRole("status")).toHaveTextContent("This LFS asset isn't locked yet.");
     await fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Lock file" }));
     expect(onlock).toHaveBeenCalledWith("Hero.psd");
+  });
+});
+
+describe("WorkingCopy views and filter (R20)", () => {
+  afterEach(() => {
+    setChangesView("list");
+    changesFilterFor(STATUS.root).clear();
+  });
+
+  const entries: Status["entries"] = [
+    { path: "Assets/Tests/A.cs", kind: "tracked", index: null, worktree: "modified" },
+    { path: "Assets/Boat.cs", kind: "tracked", index: null, worktree: "modified" },
+    { path: "README.md", kind: "tracked", index: "modified", worktree: null },
+  ];
+  const show = () => {
+    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries }, revision: 0, branch: "main", onstage: vi.fn(), oncommit: vi.fn(async () => {}) });
+  };
+
+  it("switches List / Tree / Ticks for every repo and remembers it; Ticks has one pane", async () => {
+    show();
+    expect(screen.getByRole("radio", { name: "List" })).toBeChecked();
+    await fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
+    expect(prefs.changesView).toBe("tree");
+    expect(localStorage.getItem("gitgud.changes.view")).toBe("tree");
+    expect(screen.getByRole("button", { name: "Assets" })).toHaveAttribute("aria-expanded", "true");
+
+    await fireEvent.click(screen.getByRole("radio", { name: "Ticks" }));
+    expect(screen.queryByRole("region", { name: "Staged" })).toBeNull();
+    expect(screen.getAllByRole("checkbox")).not.toHaveLength(0);
+  });
+
+  it("Ctrl+F in the working copy goes to the filter; the arrows then walk only what it shows", async () => {
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: "Assets/Boat.cs" }));
+    await fireEvent.keyDown(screen.getByRole("button", { name: "Assets/Boat.cs" }), { key: "f", ctrlKey: true });
+    const field = screen.getByRole("textbox", { name: "Filter changed files" });
+    expect(field).toHaveFocus();
+
+    const changes = () => within(screen.getByRole("list", { name: "Changes" }));
+    await fireEvent.input(field, { target: { value: "tests" } });
+    expect(changes().queryByRole("button", { name: "Assets/Boat.cs" })).toBeNull();
+    changes().getByRole("button", { name: "Assets/Tests/A.cs" }).focus();
+    await key({ key: "ArrowDown" });
+    expect(changes().getByRole("button", { name: "Assets/Tests/A.cs" })).toHaveAttribute("aria-pressed", "true");
+
+    await fireEvent.keyDown(field, { key: "Escape" });
+    expect(field).toHaveValue("");
+    expect(changes().getByRole("button", { name: "Assets/Boat.cs" })).toBeInTheDocument();
+  });
+
+  it("keeps the repo's filter, and keeps filtering, after the pane closed and opened again", async () => {
+    show();
+    await fireEvent.input(screen.getByRole("textbox", { name: "Filter changed files" }), { target: { value: "boat" } });
+    cleanup();
+
+    show();
+    const field = screen.getByRole("textbox", { name: "Filter changed files" });
+    expect(field).toHaveValue("boat");
+    expect(screen.getByRole("heading", { name: /^Changes 1 \/ 2/ })).toBeInTheDocument();
+    await fireEvent.input(field, { target: { value: "tests" } });
+    expect(within(screen.getByRole("list", { name: "Changes" })).getByRole("button", { name: "Assets/Tests/A.cs" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Changes" })).queryByRole("button", { name: "Assets/Boat.cs" })).toBeNull();
+  });
+
+  it("a type chip keeps only that type, until clicked again", async () => {
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: ".md 1" }));
+    expect(screen.getByRole("heading", { name: /^Changes 0 \/ 2/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "README.md" })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: ".md 1" }));
+    expect(screen.getByRole("heading", { name: /^Changes 2/ })).toBeInTheDocument();
+  });
+});
+
+describe("WorkingCopy compare", () => {
+  it("compares the picked files in the diff's place, first picked on the left, until one file is selected again", async () => {
+    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    const entries: Status["entries"] = [
+      { path: "UI/new.png", kind: "untracked", index: null, worktree: null },
+      { path: "UI/old.png", kind: "tracked", index: null, worktree: "deleted" },
+      { path: "UI/hud.png", kind: "tracked", index: null, worktree: "modified" },
+    ];
+    render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries }, revision: 0, branch: "main", onstage: vi.fn(), oncommit: vi.fn(async () => {}) });
+
+    await fireEvent.click(screen.getByRole("button", { name: "UI/new.png" }));
+    await fireEvent.click(screen.getByRole("button", { name: "UI/old.png" }), { ctrlKey: true });
+    await fireEvent.click(screen.getByRole("button", { name: "UI/hud.png" }), { ctrlKey: true });
+    await fireEvent.contextMenu(screen.getByRole("button", { name: "UI/old.png" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Compare 3 files" }));
+
+    const pane = screen.getByRole("region", { name: "Compare files" });
+    const src = (alt: string) => decodeURIComponent(within(pane).getAllByAltText(alt)[0].getAttribute("src")!);
+    expect(src("new.png")).toMatch(/path=UI\/new\.png&at=worktree/);
+    expect(src("old.png")).toMatch(/path=UI\/old\.png&at=index/);
+
+    await fireEvent.change(within(pane).getByRole("combobox", { name: "Compare with" }), { target: { value: "2" } });
+    expect(src("hud.png")).toMatch(/path=UI\/hud\.png&at=worktree/);
+
+    await fireEvent.click(screen.getByRole("button", { name: "UI/hud.png" }));
+    expect(screen.queryByRole("region", { name: "Compare files" })).not.toBeInTheDocument();
   });
 });

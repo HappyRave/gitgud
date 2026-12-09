@@ -31,7 +31,7 @@
     error = null;
     try {
       await repoProgress.activity("Opening file…", () =>
-        openVersion(repoId, path, toVersion(side.at), side.label),
+        openVersion(repoId, side.path ?? path, toVersion(side.at), side.label),
       );
     } catch (err) {
       error = String(err);

@@ -74,8 +74,9 @@
   let scanRun: AbortController | null = null;
 
   async function open(key: Key, side: ModelSide, signal: AbortSignal): Promise<Side> {
-    const info = hasBoxes(path) ? await videoInfo(repoId, path, toVersion(side.at)) : null;
-    return { key, side, info, url: await fetchBlobUrl(fileUrl(repoId, path, side.at, bust), signal) };
+    const p = side.path ?? path;
+    const info = hasBoxes(p) ? await videoInfo(repoId, p, toVersion(side.at)) : null;
+    return { key, side, info, url: await fetchBlobUrl(fileUrl(repoId, p, side.at, bust), signal) };
   }
 
   $effect(() => {

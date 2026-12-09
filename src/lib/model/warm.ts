@@ -12,7 +12,7 @@ import { toVersion } from "./source";
 export function warmScene(repoId: number, path: string, sides: ModelSide[], bust: number) {
   for (const side of sides) {
     const version = toVersion(side.at);
-    warmSceneInfo(repoId, path, version, bust).then(
+    warmSceneInfo(repoId, side.path ?? path, version, bust).then(
       (info) => {
         const paths = [...new Set(info.materials.flatMap((m) => [m.baseMap, m.normalMap]).filter((p): p is string => !!p))];
         if (paths.length > 0 && prefs.textureMax > 0) {

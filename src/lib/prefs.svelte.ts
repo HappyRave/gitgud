@@ -1,4 +1,5 @@
 import type { GraphOrder } from "$lib/api";
+import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
 import { supportsBc } from "$lib/model/gpuFormats";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 
@@ -25,6 +26,7 @@ const EDITOR_KEY = "gitgud.tools.editor";
 const EDITOR_PROGRAM_KEY = "gitgud.tools.editorProgram";
 const GRAPH_ORDER_KEY = "gitgud.graph.order";
 const COMMIT_HISTORY_KEY = "gitgud.commit.historyScope";
+const CHANGES_VIEW_KEY = "gitgud.changes.view";
 
 export type TerminalChoice = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
 export const TERMINALS: readonly TerminalChoice[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
@@ -216,7 +218,14 @@ export const prefs = $state({
   graphOrder: readChoice(GRAPH_ORDER_KEY, GRAPH_ORDERS, "date"),
   /** Which sent messages Up / Down recall in the commit box (Max, 2026-12-03: global by default, per repo as a setting). */
   commitHistory: readChoice(COMMIT_HISTORY_KEY, COMMIT_HISTORIES, "global"),
+  /** The working copy's view, for every repo (R20, Max 2026-12-09: List | Tree | Ticks). */
+  changesView: readChoice(CHANGES_VIEW_KEY, CHANGES_VIEWS, "list"),
 });
+
+export function setChangesView(view: ChangesView) {
+  prefs.changesView = view;
+  writeStorage(CHANGES_VIEW_KEY, view);
+}
 
 export function setCommitHistory(scope: CommitHistory) {
   prefs.commitHistory = scope;

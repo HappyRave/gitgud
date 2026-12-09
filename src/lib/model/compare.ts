@@ -67,22 +67,36 @@ function transformKey(o: Object3D): string {
 
 const signature = (o: Object3D) => `${geometryKey(o)}|${materialKey(o)}|${transformKey(o)}`;
 
-/** Every object under `root` by its name path; repeated sibling names get `#2`, `#3`. */
-export function namePaths(root: Object3D): Map<string, Object3D> {
+/**
+ * Every object under `root` by its name path; repeated sibling names get `#2`, `#3`.
+ * The first `unnamed` levels (each an only child) are keyed without their names.
+ */
+export function namePaths(root: Object3D, unnamed = 0): Map<string, Object3D> {
   const out = new Map<string, Object3D>();
-  const walk = (o: Object3D, prefix: string) => {
+  const walk = (o: Object3D, prefix: string, depth: number) => {
     const seen = new Map<string, number>();
     for (const child of o.children) {
-      const base = child.name || child.type;
+      const base = depth < unnamed ? "*" : child.name || child.type;
       const n = (seen.get(base) ?? 0) + 1;
       seen.set(base, n);
       const key = `${prefix}${n > 1 ? `${base}#${n}` : base}`;
       out.set(key, child);
-      walk(child, `${key}/`);
+      walk(child, `${key}/`, depth + 1);
     }
   };
-  walk(root, "");
+  walk(root, "", 0);
   return out;
+}
+
+/** How many levels down both trees go through only children, which pair up as each other. */
+function onlyChildDepth(a: Object3D, b: Object3D): number {
+  let depth = 0;
+  while (a.children.length === 1 && b.children.length === 1) {
+    a = a.children[0];
+    b = b.children[0];
+    depth++;
+  }
+  return depth;
 }
 
 function why(before: Object3D, after: Object3D): string {
@@ -117,11 +131,13 @@ function childNote(o: Object3D): string {
 /**
  * Matches objects across two versions by name path. Each object of either side
  * gets a status; `changes` lists the topmost added / removed objects and every
- * modified one, in tree order.
+ * modified one, in tree order. `pairRoots` (two different files): the chain of only
+ * children at the top of each tree pairs up whatever its names.
  */
-export function compare(before: Object3D, after: Object3D): Comparison {
-  const a = namePaths(before);
-  const b = namePaths(after);
+export function compare(before: Object3D, after: Object3D, pairRoots = false): Comparison {
+  const unnamed = pairRoots ? onlyChildDepth(before, after) : 0;
+  const a = namePaths(before, unnamed);
+  const b = namePaths(after, unnamed);
   const status = new Map<Object3D, Status>();
   const changes: Change[] = [];
   const parentKey = (k: string) => k.slice(0, Math.max(0, k.lastIndexOf("/")));

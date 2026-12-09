@@ -10,6 +10,10 @@
   import { prefs, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
   import ChangeBadge from "./ChangeBadge.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import type { PickedFile } from "$lib/compare/files";
+  import { canCompare } from "$lib/viewers/route";
+  import { applyFileClick, pickedPaths, singleFileSelection, type FileSelection } from "$lib/working";
+  import FileCompare from "./FileCompare.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
   import Splitter from "./Splitter.svelte";
   import Icon from "./Icon.svelte";
@@ -94,6 +98,8 @@
     void revision;
     detail = null;
     file = null;
+    picks = singleFileSelection(null);
+    comparing = null;
     error = null;
     let stale = false;
     untrack(load).then(
@@ -121,10 +127,39 @@
 
   const sides = $derived(detail ? versions(detail) : null);
 
+  /** Ctrl / Shift-click picks several files, as in the working copy (one list, so one side). */
+  let picks = $state.raw<FileSelection>(singleFileSelection(null));
+  const picked = $derived(pickedPaths(picks.keys, "unstaged"));
+  let comparing = $state.raw<PickedFile[] | null>(null);
+
+  function clickFile(event: MouseEvent, path: string) {
+    const ctrl = event.ctrlKey || event.metaKey;
+    const shift = event.shiftKey;
+    const order = (detail?.files ?? []).map((f) => ({ path: f.path, side: "unstaged" as const }));
+    const current = picks.keys.size || !file ? picks : singleFileSelection({ path: file, side: "unstaged" });
+    picks = applyFileClick(order, current, { path, side: "unstaged" }, { ctrl, shift });
+    file = picks.active?.path ?? file;
+    if (picks.keys.size < 2) {
+      comparing = null;
+    }
+  }
+
+  function compareItems(path: string): MenuItem[] {
+    if (picked.length < 2 || !picked.includes(path) || !detail || !sides) {
+      return [];
+    }
+    const ok = canCompare(picked);
+    const { before, after } = sides;
+    const changes = new Map(detail.files.map((f) => [f.path, f.change]));
+    const at = (p: string) => (changes.get(p) === "deleted" && before ? before.at : after.at);
+    const files = picked.map((p) => ({ path: p, at: at(p) }));
+    return [{ label: `Compare ${picked.length} files`, hint: ok ? undefined : "not one kind", disabled: !ok, run: () => (comparing = files) }];
+  }
+
   let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   function openFileMenu(event: MouseEvent, path: string) {
-    const items: MenuItem[] = [];
+    const items: MenuItem[] = compareItems(path);
     if (onhistory) {
       items.push({ label: "History", run: () => onhistory(path) });
     }
@@ -195,8 +230,16 @@
         {#each fileBlocks as block, b (b)}
           {#if filesShown.drawn.has(b)}
             {#each block as f (f.path)}
+              {@const multi = picked.length > 1 && picked.includes(f.path)}
               <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
-                <button class="bare" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
+                <button
+                  class="bare"
+                  class:current={f.path === file}
+                  class:picked={multi}
+                  aria-pressed={multi || f.path === file}
+                  title={f.path}
+                  onmousedown={(e) => e.shiftKey && e.preventDefault()}
+                  onclick={(e) => clickFile(e, f.path)}>
                   <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="fp"
                     >{#each pathParts(f.path, findQuery) as part, i (i)}{#if part.mark}<mark class:dir={part.dir}>{part.text}</mark>{:else if part.dir}<span
                           class="dir">{part.text}</span
@@ -223,7 +266,9 @@
     />
 
     <div class="diff-col">
-      {#if file && sides}
+      {#if comparing}
+        <FileCompare {repoId} files={comparing} onclose={() => (comparing = null)} />
+      {:else if file && sides}
         {@const path = file}
         <FileDiffPane
           {repoId}
@@ -327,8 +372,12 @@
   .files button:hover {
     background: var(--hover);
   }
-  .files button.current {
+  .files button.current,
+  .files button.picked {
     background: var(--sel);
+  }
+  .files button.picked.current {
+    box-shadow: inset 2px 0 0 var(--l0);
   }
   .fp {
     overflow: hidden;

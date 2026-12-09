@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud Lab · R20 Tree icon</title>
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #ffffff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #29313d; --fg: #e4e8ef; --muted: #96a0b0;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+p { margin: 0; max-width: 84ch; }
+code { font: 0.9em var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-was { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; }
+.v { display: grid; grid-template-columns: 250px 1fr 1fr 220px; gap: 16px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.v .lab { font: 700 14px var(--mono); color: var(--accent); }
+.v .idea { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.v .ctx { display: grid; gap: 8px; }
+.big { display: flex; gap: 14px; align-items: end; color: var(--fg); }
+/* 8x on a pixel grid: a stroke on the grid fills whole cells, one off it smears across two */
+.grid { width: 90px; height: 90px; border: 1px solid var(--line); background-color: var(--panel);
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 8px 8px; background-position: 0 0; }
+.grid svg { display: block; }
+.real { display: flex; gap: 6px; align-items: center; font: 11px var(--mono); color: var(--muted); }
+.real svg { display: block; }
+
+/* the app's ChangesBar selector, both themes */
+.bar { --a-bg: #14181f; --a-panel: #1a1f28; --a-line: #2a313c; --a-fg: #dde2ea; --a-muted: #8b95a5; --a-sel: #22324b;
+  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; background: var(--a-panel);
+  border: 1px solid var(--a-line); border-radius: 6px; }
+.bar.light { --a-bg: #f7f8fa; --a-panel: #ffffff; --a-line: #e3e6ec; --a-fg: #1b2330; --a-muted: #687386; --a-sel: #dfe8f7; }
+.seg { display: flex; border: 1px solid var(--a-line); border-radius: 5px; overflow: hidden; }
+.seg span { display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; color: var(--a-muted); font: 11px var(--body); }
+.seg span + span { border-left: 1px solid var(--a-line); }
+.seg span.on { background: var(--a-sel); color: var(--a-fg); }
+.seg svg { display: block; }
+.field { flex: 1; height: 22px; border: 1px solid var(--a-line); border-radius: 5px; background: var(--a-bg); color: var(--a-muted);
+  font: 11.5px var(--body); display: flex; align-items: center; padding: 0 8px; white-space: nowrap; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; font: 12px var(--body); color: var(--a-fg);
+  background: var(--a-panel); border: 1px solid var(--a-line); border-radius: 6px; }
+.row .muted { color: var(--a-muted); }
+.row.light { --a-panel: #ffffff; --a-line: #e3e6ec; --a-fg: #1b2330; --a-muted: #687386; }
+</style>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · R20 · working-copy view selector · 2026-12-09</div>
+  <h1>The Tree icon</h1>
+  <div class="brief">
+    <p><b>Problem (Max, 2026-12-09):</b> "the tree one looks weird".</p>
+    <p><b>Why:</b> the first Tree icon put two strokes at y = 5. On the 11 px grid a 1 px stroke must sit on a half pixel (2.5, 5.5, 8.5) to fill one row of pixels; at y = 5 it smears over two rows as grey. Its stubs also stopped short of the child lines, so it read as broken dashes.</p>
+    <p>Each row: the selector at real size in dark (Tree on) and light (List on), a folder row from the tree it stands for, then the icon at 8× on a pixel grid, and at 1× / 2×. List and Ticks stay as they are.</p>
+    <p><span class="tag t-was">previous</span> the first build · <span class="tag t-pick">Claude's pick</span> B, in the app now · <span class="tag t-prop">proposal</span> the rest</p>
+  </div>
+  <div id="rows"></div>
+</div>
+
+<script>
+const LIST = [{ d: "M1.5 2.5H9.5M1.5 5.5H9.5M1.5 8.5H9.5" }];
+const TICKS = [{ d: "M1.5 1.5h8v8h-8Z" }, { d: "M3.3 5.6L4.8 7.1L7.7 4" }];
+const FOLDER = [{ d: "M1.5 2.5H4.5L5.5 3.5H9.5V9.5H1.5Z" }];
+const CHEVRON = [{ d: "M3 4.5L5.5 7L8 4.5" }];
+
+const variants = [
+  { id: "Was", name: "First build", was: true,
+    idea: "Strokes at y = 5 (off grid), stubs that miss the child lines. Blurry and broken.",
+    parts: [{ d: "M1.5 1.5H6.5M2.5 1.5V8.5H4.5M2.5 5H4.5M5.5 5H9.5M5.5 8.5H9.5" }] },
+  { id: "B", name: "Indented list", pick: true,
+    idea: "List's three lines, the last two indented under a guide, like the tree's own guide lines. Every stroke on the grid; clearly List's sibling.",
+    parts: [{ d: "M1.5 2.5H9.5M1.5 4.5V8.5M4.5 5.5H9.5M4.5 8.5H9.5" }] },
+  { id: "A", name: "Elbows",
+    idea: "Trunk and elbows run straight into the children, no gaps. Crisp, but at 11 px it reads as an E.",
+    parts: [{ d: "M1.5 2.5H7.5M2.5 2.5V8.5H9.5M2.5 5.5H9.5" }] },
+  { id: "D", name: "First build, on grid",
+    idea: "The first shape moved onto half pixels, with a clean 1 px gap between stub and child. Crisp, still a little busy.",
+    parts: [{ d: "M1.5 2.5H6.5M2.5 2.5V8.5H3.5M2.5 5.5H3.5M5.5 5.5H9.5M5.5 8.5H9.5" }] },
+  { id: "E", name: "Folder with children",
+    idea: "A small folder on top (the tree's folder rows use the same folder), two files indented under it. Says 'folders' outright; the tightest fit of all.",
+    parts: [{ d: "M1.5 1.5H3.5L4.5 2.5H7.5V4.5H1.5Z" }, { d: "M2.5 5.5V8.5M4.5 6.5H9.5M4.5 9.5H9.5" }] },
+  { id: "F", name: "Nodes",
+    idea: "Solid squares for a parent and two children, linked by elbows. A bit of playfulness; reads as 'hierarchy' more than 'files'.",
+    parts: [{ d: "M1 1h3v3h-3Z", fill: true }, { d: "M2.5 4V8.5H5M2.5 4.5H5" }, { d: "M6 3h3v3h-3Z", fill: true }, { d: "M6 7h3v3h-3Z", fill: true }] },
+];
+
+function svg(parts, px) {
+  return `<svg width="${px}" height="${px}" viewBox="0 0 11 11" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts
+    .map((p) => `<path d="${p.d}" fill="${p.fill ? "currentColor" : "none"}" stroke="${p.fill ? "none" : "currentColor"}"/>`)
+    .join("")}</svg>`;
+}
+const bar = (tree, cls, on) => `<div class="bar ${cls}"><span class="seg">
+  <span class="${on === "list" ? "on" : ""}">${svg(LIST, 11)}List</span>
+  <span class="${on === "tree" ? "on" : ""}">${svg(tree, 11)}Tree</span>
+  <span>${svg(TICKS, 11)}Ticks</span></span><span class="field">Filter files · fbx, test, *.prefab</span></div>`;
+const folderRow = (cls) => `<div class="row ${cls}"><span class="muted">${svg(CHEVRON, 11)}</span>${svg(FOLDER, 11)}Assets/Tests<span class="muted" style="margin-left:auto">13 +232</span></div>`;
+
+document.getElementById("rows").innerHTML = variants.map((v) => `<div class="v">
+  <div><div class="lab">${v.id} · ${v.name} ${v.pick ? `<span class="tag t-pick">Claude's pick</span>` : v.was ? `<span class="tag t-was">previous</span>` : `<span class="tag t-prop">proposal</span>`}</div>
+    <div class="idea">${v.idea}</div></div>
+  <div class="ctx">${bar(v.parts, "", "tree")}${folderRow("")}</div>
+  <div class="ctx">${bar(v.parts, "light", "list")}${folderRow("light")}</div>
+  <div class="big"><div class="grid">${svg(v.parts, 88)}</div><div class="real">${svg(v.parts, 11)}${svg(v.parts, 22)}</div></div>
+</div>`).join("");
+</script>
+</div>
+</body>
+</html>

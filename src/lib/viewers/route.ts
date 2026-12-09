@@ -82,6 +82,30 @@ export function viewModes(path: string): ViewMode[] {
   return visual ? ["visual", "source"] : ["source"];
 }
 
+/** Viewers that open each side on its own, so their two sides can be two different files. */
+const COMPARABLE = new Set<ViewerKind>(["model", "scene", "material", "audio", "video", "pdf", "font"]);
+
+/** What two files must share to be compared side by side; null when `path` can't be. */
+export function compareGroup(path: string): string | null {
+  if (metaTarget(path)) {
+    return null;
+  }
+  if (isImage(path)) {
+    return "image";
+  }
+  const kind = viewerFor(path);
+  if (!kind || !COMPARABLE.has(kind)) {
+    return null;
+  }
+  return kind === "scene" ? "model" : kind;
+}
+
+/** Whether `paths` (two or more) open in one viewer, side by side. */
+export function canCompare(paths: string[]): boolean {
+  const group = paths.length > 1 ? compareGroup(paths[0]) : null;
+  return group !== null && paths.every((p) => compareGroup(p) === group);
+}
+
 /** The key a remembered view is stored under: one per format (R7: per format). */
 export const formatKey = (path: string) => ext(metaTarget(path) ?? path) + (metaTarget(path) ? ".meta" : "");
 

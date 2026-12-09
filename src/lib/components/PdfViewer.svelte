@@ -55,7 +55,7 @@
 
   async function load(side: ModelSide, key: "before" | "after", signal: AbortSignal): Promise<Loaded> {
     const { openPdf, readPages } = await import("$lib/viewers/pdfdoc");
-    const res = await fetch(fileUrl(repoId, path, side.at, bust), { signal });
+    const res = await fetch(fileUrl(repoId, side.path ?? path, side.at, bust), { signal });
     if (!res.ok) {
       throw new Error(await res.text());
     }

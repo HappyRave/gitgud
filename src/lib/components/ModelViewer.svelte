@@ -160,9 +160,9 @@
       at.before
         ? at.opener
           ? at.opener(at.before)
-          : openSide(at.repoId, at.path, at.before, at.bust, progress, piece, signal)
+          : openSide(at.repoId, at.before.path ?? at.path, at.before, at.bust, progress, piece, signal)
         : Promise.resolve(null),
-      at.opener ? at.opener(at.after) : openSide(at.repoId, at.path, at.after, at.bust, progress, piece, signal),
+      at.opener ? at.opener(at.after) : openSide(at.repoId, at.after.path ?? at.path, at.after, at.bust, progress, piece, signal),
     ]);
     const stageModule = await staged;
     if (token !== seq) {
@@ -190,6 +190,7 @@
     }
     const growing = !!(b?.load || a.load);
     stage.setSources(untrack(() => sources));
+    stage.pairRoots = !!at.before && (at.before.path ?? at.path) !== (at.after.path ?? at.path);
     stage.setModels(b?.model ?? null, a.model, growing);
     single = stage.single;
     // A scene shows at once and fills in; what depends on all of it waits until then.

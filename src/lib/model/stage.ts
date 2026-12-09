@@ -70,6 +70,8 @@ export class ModelStage {
   comparison: Comparison = { status: new Map(), changes: [] };
   /** When set, the Changes shading tints by merge source instead of comparing the sides. */
   private sources: Map<string, MergeSource> | null = null;
+  /** The sides are two different files: their top objects pair up whatever their names. */
+  pairRoots = false;
   mode: CompareMode = "side";
   shading: Shading = "textured";
   wire = false;
@@ -345,7 +347,7 @@ export class ModelStage {
     if (this.sources) {
       return bySource(after, this.sources);
     }
-    return before ? compare(before, after) : { status: new Map(), changes: [] };
+    return before ? compare(before, after, this.pairRoots) : { status: new Map(), changes: [] };
   }
 
   /** Tints the shown model by merge source (`null`: compare the sides as usual). */

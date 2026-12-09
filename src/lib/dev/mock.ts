@@ -22,6 +22,7 @@ import type {
   Status,
   TagInfo,
 } from "$lib/api";
+import { agentEntries, mockChangeStats } from "./mockAgent";
 import { MockJobs } from "./mockJobs";
 
 /**
@@ -227,6 +228,10 @@ export function installMock(scenario: string) {
       ).sort((a, b) => a.path.localeCompare(b.path)),
     };
   }
+  if (new URLSearchParams(globalThis.location?.search ?? "").has("agent")) {
+    status = { ...status, entries: agentEntries() };
+  }
+  let reviewedPaths = new Set<string>();
   /** Stage / unstage move entries between the sides, as the real backend's status would. */
   function moveSide(paths: string[], toIndex: boolean) {
     const set = new Set(paths);
@@ -668,6 +673,19 @@ export function installMock(scenario: string) {
       detectedEditors: ["C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe"],
     }),
     unity_meta_issues: () => [],
+    change_stats: () => mockChangeStats(status.entries),
+    reviewed: () => [...reviewedPaths].filter((p) => status.entries.some((e) => e.path === p)),
+    set_reviewed: ({ paths, on }) => {
+      reviewedPaths = new Set(reviewedPaths);
+      for (const p of paths) {
+        if (on) {
+          reviewedPaths.add(p);
+        } else {
+          reviewedPaths.delete(p);
+        }
+      }
+      return [...reviewedPaths];
+    },
     unity_remerge_conflicts: () => opened(),
     unity_confirm_verify: () => opened(),
     unity_check_open_assets: () => false,

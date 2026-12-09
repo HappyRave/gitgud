@@ -89,6 +89,34 @@ describe("CommitDetail", () => {
     expect(onblame).toHaveBeenCalledWith("tests/frob.rs", ID);
   });
 
+  it("compares Ctrl+clicked files side by side, each at its own version", async () => {
+    const files: Detail["files"] = [
+      { path: "Art/a.png", change: "added" },
+      { path: "Art/b.png", change: "modified" },
+      { path: "Art/c.png", change: "deleted" },
+      { path: "src/frob.rs", change: "modified" },
+    ];
+    mockCommands({ commit_detail: () => ({ ...DETAIL, files }), commit_file_diff: ({ path }) => diffOf(path) });
+    render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });
+
+    await fireEvent.click(await screen.findByTitle("Art/c.png"), { ctrlKey: true });
+    await fireEvent.contextMenu(screen.getByTitle("Art/c.png"));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Compare 2 files" }));
+
+    const pane = screen.getByRole("region", { name: "Compare files" });
+    const src = (alt: string) => decodeURIComponent(within(pane).getAllByAltText(alt)[0].getAttribute("src")!);
+    expect(src("a.png")).toMatch(/path=Art\/a\.png&at=commit&commit=a{40}/);
+    expect(src("c.png")).toMatch(/path=Art\/c\.png&at=parent&commit=a{40}/);
+
+    await fireEvent.click(screen.getByTitle("src/frob.rs"), { ctrlKey: true });
+    await fireEvent.contextMenu(screen.getByTitle("src/frob.rs"));
+    expect(screen.getByRole("menuitem", { name: /Compare 3 files/ })).toBeDisabled();
+    await fireEvent.keyDown(window, { key: "Escape" });
+
+    await fireEvent.click(screen.getByTitle("Art/b.png"));
+    expect(screen.queryByRole("region", { name: "Compare files" })).not.toBeInTheDocument();
+  });
+
   it("shows the commit's actions in a row under the diff", async () => {
     mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
     const revert = vi.fn();

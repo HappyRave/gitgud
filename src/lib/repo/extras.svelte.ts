@@ -1,6 +1,9 @@
 import {
   backgroundRefresh,
   branchStacks,
+  changeStats,
+  reviewedFiles,
+  setReviewed,
   lfsInfo,
   lfsLocks,
   opLogStats,
@@ -25,6 +28,7 @@ import {
   type UnityInfo,
   type WorktreeInfo,
 } from "$lib/api";
+import { NO_STATS, type ChangeStatsBySide } from "$lib/changes/rows";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { prefs } from "$lib/prefs.svelte";
 import type { RepoSession } from "./session.svelte";
@@ -53,6 +57,27 @@ export class RepoExtras {
   extrasRevision = $state(0);
   extrasRefsRevision = $state(0);
   overlapBump = $state(0);
+  /** Lines added / removed per changed file (R20 W2). */
+  stats = $state.raw<ChangeStatsBySide>(NO_STATS);
+  /** Changed files ticked as reviewed (R20 W1). */
+  reviewed = $state.raw<ReadonlySet<string>>(new Set());
+
+  /** Ticks or clears `paths` at once, then takes the backend's list. */
+  review(id: number, paths: string[], on: boolean) {
+    const next = new Set(this.reviewed);
+    for (const p of paths) {
+      if (on) {
+        next.add(p);
+      } else {
+        next.delete(p);
+      }
+    }
+    this.reviewed = next;
+    setReviewed(id, paths, on).then(
+      (list) => (this.reviewed = new Set(list)),
+      (err) => console.error("set reviewed:", err),
+    );
+  }
 
   syncRevision(active: boolean, rev: number): (() => void) | undefined {
     if (!active) {
@@ -106,6 +131,25 @@ export class RepoExtras {
 
   loadStatusExtras(id: number, isUnity: boolean): () => void {
     let stale = false;
+    changeStats(id).then(
+      (s) => {
+        if (!stale) {
+          this.stats = {
+            staged: new Map(s.staged.map((f) => [f.path, f])),
+            unstaged: new Map(s.unstaged.map((f) => [f.path, f])),
+          };
+        }
+      },
+      (err) => console.error("change stats:", err),
+    );
+    reviewedFiles(id).then(
+      (list) => {
+        if (!stale) {
+          this.reviewed = new Set(list);
+        }
+      },
+      (err) => console.error("reviewed files:", err),
+    );
     proposalsList(id).then(
       (list) => {
         if (!stale) {

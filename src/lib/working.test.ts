@@ -5,6 +5,7 @@ import {
   extendFileSelection,
   fileKey,
   fileOrder,
+  pickedPaths,
   selectedPathsForSide,
   singleFileSelection,
   stepFile,
@@ -63,6 +64,14 @@ describe("multi-select helpers", () => {
     ],
   };
   const order = fileOrder(MULTI);
+
+  it("gives Ctrl+clicked files in the order they were picked", () => {
+    let sel = applyFileClick(order, singleFileSelection(null), { path: "u1.txt", side: "unstaged" });
+    sel = applyFileClick(order, sel, { path: "a.txt", side: "unstaged" }, { ctrl: true });
+    sel = applyFileClick(order, sel, { path: "b.txt", side: "unstaged" }, { ctrl: true });
+    expect(pickedPaths(sel.keys, "unstaged")).toEqual(["u1.txt", "a.txt", "b.txt"]);
+    expect(pickedPaths(sel.keys, "staged")).toEqual([]);
+  });
 
   it("toggles same-side items with Ctrl+click and resets when switching sides", () => {
     let sel = applyFileClick(order, singleFileSelection(null), { path: "a.txt", side: "unstaged" });

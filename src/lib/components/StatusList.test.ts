@@ -2,6 +2,7 @@ import { fireEvent, render as renderComponent, screen, within } from "@testing-l
 import type { ComponentProps } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { Entry, Status } from "$lib/api";
+import { parseFilter } from "$lib/changes/filter";
 import { mockCommands } from "$lib/test/ipc";
 import StatusList from "./StatusList.svelte";
 
@@ -251,6 +252,120 @@ describe("StatusList actions", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Stage all (Untracked)" }));
     expect(onstage.mock.calls[0][0]).toHaveLength(1000);
+  });
+
+  it("shows +/− per file from the stats, a line-endings tag instead for those, nothing for LFS files", () => {
+    const stats = {
+      staged: new Map(),
+      unstaged: new Map([
+        ["a.cs", { path: "a.cs", added: 12, removed: 3, binary: false, eolOnly: false }],
+        ["b.shader", { path: "b.shader", added: 40, removed: 40, binary: false, eolOnly: true }],
+      ]),
+    };
+    const entries: Entry[] = [
+      { path: "a.cs", kind: "tracked", index: null, worktree: "modified" },
+      { path: "b.shader", kind: "tracked", index: null, worktree: "modified" },
+    ];
+    renderComponent(StatusList, { status: status(entries), stats, onstage: vi.fn(), onunstage: vi.fn() });
+
+    const row = (path: string) => screen.getByText(path, { exact: false }).closest("li")!;
+    expect(row("a.cs").querySelector(".stat")).toHaveTextContent("+12 −3");
+    expect(row("b.shader").querySelector(".stat")).toBeNull();
+    expect(within(row("b.shader")).getByText("line endings")).toBeInTheDocument();
+  });
+
+  it("folds a .meta into its asset: one row, staged together", async () => {
+    const onstage = vi.fn();
+    const entries: Entry[] = [
+      { path: "Assets/Buoy.fbx", kind: "untracked", index: null, worktree: null },
+      { path: "Assets/Buoy.fbx.meta", kind: "untracked", index: null, worktree: null },
+    ];
+    renderComponent(StatusList, { status: status(entries), onstage, onunstage: vi.fn() });
+
+    expect(rows("Untracked")).toEqual(["?Assets/Buoy.fbx"]);
+    expect(screen.getByText("+meta")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Untracked 2/ })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Stage Assets/Buoy.fbx" }));
+    expect(onstage).toHaveBeenCalledWith(["Assets/Buoy.fbx", "Assets/Buoy.fbx.meta"]);
+  });
+
+  it("in a tree, folds and stages a folder whole", async () => {
+    const onstage = vi.fn();
+    const onfold = vi.fn();
+    const entries: Entry[] = [
+      { path: "Assets/Tests/A.cs", kind: "tracked", index: null, worktree: "modified" },
+      { path: "Assets/Tests/B.cs", kind: "untracked", index: null, worktree: null },
+      { path: "README.md", kind: "tracked", index: null, worktree: "modified" },
+    ];
+    renderComponent(StatusList, { status: status(entries), view: "tree", onstage, onunstage: vi.fn(), onfold });
+
+    const folder = screen.getByRole("button", { name: "Assets/Tests" });
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    await fireEvent.click(folder);
+    expect(onfold).toHaveBeenCalledWith("changes:Assets/Tests", false);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Stage Assets/Tests/" }));
+    expect(onstage).toHaveBeenCalledWith(["Assets/Tests/A.cs", "Assets/Tests/B.cs"]);
+    expect(screen.getByRole("button", { name: "Stage Assets/Tests/" })).toHaveTextContent("Stage 2");
+  });
+
+  it("filtered, counts what's shown of what's there and stages only that", async () => {
+    const onstage = vi.fn();
+    renderComponent(StatusList, {
+      status: status(ENTRIES),
+      query: parseFilter("gone"),
+      onstage,
+      onunstage: vi.fn(),
+      onclearfilter: vi.fn(),
+    });
+
+    expect(screen.getByRole("heading", { name: /^Changes 1 \/ 2/ })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Stage all (Changes)" }));
+    expect(onstage).toHaveBeenCalledWith(["gone.txt"]);
+    expect(screen.getByRole("button", { name: "Stage all (Changes)" })).toHaveTextContent("Stage 1");
+    expect(screen.getByText("gone", { selector: "mark" })).toBeInTheDocument();
+  });
+
+  it("says when the filter left nothing, with a way out", async () => {
+    const onclearfilter = vi.fn();
+    renderComponent(StatusList, { status: status(ENTRIES), query: parseFilter("nothing-like-this"), onstage: vi.fn(), onunstage: vi.fn(), onclearfilter });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(onclearfilter).toHaveBeenCalledTimes(1);
+  });
+
+  it("ticks a file as reviewed; ticked rows dim and their folder counts them", async () => {
+    const onreview = vi.fn();
+    const entries: Entry[] = [
+      { path: "A/a.cs", kind: "tracked", index: null, worktree: "modified" },
+      { path: "A/b.cs", kind: "tracked", index: null, worktree: "modified" },
+    ];
+    renderComponent(StatusList, { status: status(entries), view: "tree", reviewed: new Set(["A/a.cs"]), onreview, onstage: vi.fn(), onunstage: vi.fn() });
+
+    expect(screen.getByRole("button", { name: "Reviewed A/a.cs" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("1/2 ✓")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Reviewed A/b.cs" }));
+    expect(onreview).toHaveBeenCalledWith(["A/b.cs"], true);
+    await fireEvent.click(screen.getByRole("button", { name: "Reviewed A/a.cs" }));
+    expect(onreview).toHaveBeenLastCalledWith(["A/a.cs"], false);
+  });
+
+  it("in the Ticks pane, a box stages or unstages, half ticked when part is staged", async () => {
+    const onstage = vi.fn();
+    const onunstage = vi.fn();
+    renderComponent(StatusList, { status: status(ENTRIES), pane: "all", onstage, onunstage });
+
+    const box = (name: string) => screen.getByRole("checkbox", { name });
+    expect(box("Commit both.txt")).toHaveAttribute("aria-checked", "mixed");
+    expect(box("Commit new.txt")).toHaveAttribute("aria-checked", "true");
+    expect(box("Commit stray.txt")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("heading", { name: /^Changes 5/ })).toHaveTextContent("3 to commit");
+
+    await fireEvent.click(box("Commit both.txt"));
+    await fireEvent.click(box("Commit new.txt"));
+    expect(onstage).toHaveBeenCalledWith(["both.txt"]);
+    expect(onunstage).toHaveBeenCalledWith(["new.txt"]);
+    expect(rows("Conflicts")).toEqual(["!conflict.txt"]);
   });
 
   it("right-click on a file offers Explorer, a terminal in its folder, the editor and its path", async () => {

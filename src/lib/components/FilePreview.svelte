@@ -69,7 +69,7 @@
   let probeError = $state<string | null>(null);
 
   // A string, so a parent passing equal versions as new objects doesn't re-probe (and remount the viewer).
-  const probeKey = $derived(`${repoId}:${target}:${JSON.stringify(before?.at)}:${JSON.stringify(after.at)}:${bust}`);
+  const probeKey = $derived(`${repoId}:${target}:${JSON.stringify(before)}:${JSON.stringify(after)}:${bust}`);
   // Keyed, so the previous file's result never decides this file's view, not even for one frame.
   const info = $derived(probed?.key === probeKey ? probed : null);
 
@@ -80,7 +80,7 @@
       return;
     }
     untrack(() => {
-      const read = (side: ModelSide) => unityAssetInfo(repoId, target, toVersion(side.at));
+      const read = (side: ModelSide) => unityAssetInfo(repoId, side.path ?? target, toVersion(side.at));
       // The earlier version may be unreadable (an LFS object not here): the view still
       // opens on the shown one, whose failure is reported.
       Promise.all([before ? read(before).catch(() => null) : null, read(after)]).then(

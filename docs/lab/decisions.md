@@ -3,6 +3,38 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R20 · Hundreds of changed files (2026-12-09)
+
+Brief (Max, 2026-12-09): "Nowadays, with AI, I often end up with dozens, or hundreds of modified
+files. Skimming through endless lists of changed files is hard, and error prone." Sam (via Max): "a
+file filter, ie only see all the .fbx that changed, or all files that contain 'test'". "The plain,
+list of files view should stay, but we should have a selector for a better view." Round:
+`docs/lab/changes.html`; answered question by question.
+
+- **Decided:** the selector offers List, Tree (A) and Ticks (C) (Max picked "Tree" for Q1, then
+  "Yes, as a view" for C). By type (B), Triage (D) and By time (E) not taken.
+- **Decided:** Tree as mocked in A: compact single-child folders, count and +/− per folder,
+  Stage N / Unstage N per folder, new files inside their folder, in both the Staged and Changes panes.
+- **Decided:** C, one tree where ticked = staged, as its own view ("Yes, as a view"); in that view
+  there is no Staged pane. R13-B's two panes stay for List and Tree.
+- **Decided:** filter F1, a field plus chips of the changed file types ("F1 field + chips"); F2's
+  words (`ext:` / `is:` / `dir:`) work when typed, without a menu (part of the recommended option).
+- **Decided:** the filter's text matches the path only ("Path only").
+- **Decided:** the filter stays on its repo tab until cleared ("Until cleared, per repo").
+- **Decided:** reviewed ticks (W1), kept across restarts per repo in `.git/gitgud`, cleared when the
+  file changes again ("Yes, kept across restarts").
+- **Decided:** line-endings-only files get a tag, and folders where every file is
+  line-endings-only start folded ("Tag + fold"); no Discard N for them.
+- **Claude's pick, not asked:** +/− per row and folder (W2), `.meta` folded into its asset (W3),
+  header Stage N acting on what the filter shows (W5), the view as one global, remembered choice (W6),
+  the selector + filter as a fixed row above Staged, `Ctrl+F` in the inspector focusing the filter.
+  The chips row is always drawn (one line, scrolling sideways), not "from 3+ types": R13-B's fixed
+  slots don't let a row come and go.
+- **Open:** a "Ticked only" toggle for the Ticks view; how the selector folds on narrow inspectors
+  (R14); ← / → folding in the tree (mocked, not built).
+- **Applied 2026-12-09:** `ChangesBar`, `StatusList` views, `$lib/changes/*`, `change_stats.rs`,
+  `reviewed.rs`; `?mock&agent` shows the lab's agent session.
+
 ## R19 · Job center (2026-12-09)
 
 Round: `docs/lab/jobs.html`. Every long run becomes a job in one app-wide list (state, steps, meter,

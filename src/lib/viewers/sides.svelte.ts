@@ -2,7 +2,7 @@ import type { ModelSide } from "$lib/model/open";
 
 /** What names a viewer's two versions: a change loads them again. */
 export function versionKey(repoId: number, path: string, bust: number, before: ModelSide | null, after: ModelSide): string {
-  return JSON.stringify([repoId, path, bust, before?.at ?? null, after.at]);
+  return JSON.stringify([repoId, path, bust, before?.at ?? null, after.at, before?.path ?? null, after.path ?? null]);
 }
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
