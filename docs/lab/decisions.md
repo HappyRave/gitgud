@@ -32,6 +32,8 @@ list of files view should stay, but we should have a selector for a better view.
   slots don't let a row come and go.
 - **Open:** a "Ticked only" toggle for the Ticks view; how the selector folds on narrow inspectors
   (R14); ← / → folding in the tree (mocked, not built).
+- **Decided:** the Tree icon is B, the indented list (`docs/lab/viewicons.html`; Max: "current one
+  is fine, let's keep it"). The first one sat off the pixel grid.
 - **Applied 2026-12-09:** `ChangesBar`, `StatusList` views, `$lib/changes/*`, `change_stats.rs`,
   `reviewed.rs`; `?mock&agent` shows the lab's agent session.
 
