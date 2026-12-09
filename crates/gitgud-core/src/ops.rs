@@ -52,7 +52,8 @@ impl Repo {
         if unborn {
             self.with_paths(git, &["rm", "--cached", "-f", "-r", "-q"], paths)
         } else {
-            self.with_paths(git, &["restore", "--staged"], paths)
+            // Not `restore --staged`: it runs the post-checkout hook (git-lfs's: 1+ s).
+            self.with_paths(git, &["reset", "-q"], paths)
         }
     }
 

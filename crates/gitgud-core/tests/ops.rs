@@ -178,6 +178,21 @@ fn unstage_returns_the_index_to_head_and_keeps_the_work_tree() {
 }
 
 #[test]
+fn unstage_runs_no_post_checkout_hook() {
+    let repo = committed();
+    repo.write("a.txt", "changed\n");
+    // git-lfs installs a post-checkout hook that costs over a second on a big repo.
+    hook(&repo, "post-checkout", "touch post-checkout-ran");
+    let r = open(&repo);
+    r.stage(&cli(), &paths(&["a.txt"])).unwrap();
+
+    r.unstage(&cli(), &paths(&["a.txt"])).unwrap();
+
+    assert!(!repo.path().join("post-checkout-ran").exists());
+    assert_eq!(entries(&repo), [unstaged("a.txt", Change::Modified)]);
+}
+
+#[test]
 fn unstage_works_before_the_first_commit() {
     let repo = TestRepo::init();
     repo.write("first.txt", "1\n").git(&["add", "first.txt"]);
