@@ -215,6 +215,8 @@ replaying at most 255 rows (spike 4.3).
   sends a non-default choice at startup before tabs open. The CLI / MCP `log` stays in ancestor order.
 - **Refresh** incrementally updates commit labels or walks only new frontier commits when reachable tips grow (`Graph::refresh`, falling back to `Topology::walk` on rewrites, unmerged deletes, or shallow repos; sharing `Layout` on label-only changes and avoiding a walk unless refs, WIP state, or order changed), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
+  Tabs open through `openQueue` (`$lib/repo/openQueue.ts`): the shown tab at once, hidden ones (restored
+  at launch) one at a time once no shown tab is opening, a hidden tab jumping the queue when selected.
   A repo tab (`RepoView`) wires plain state classes and sub-views: `RepoExtras` / `attachRepoEffects`
   (`$lib/repo/extras.svelte.ts`), `RepoActions` context (`$lib/repo/actions.svelte.ts`), `Conflicts`
   (`$lib/merge/conflicts.svelte.ts`), `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch`

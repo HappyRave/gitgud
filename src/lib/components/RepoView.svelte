@@ -40,6 +40,7 @@
   import { RepoActions, setRepoActions } from "$lib/repo/actions.svelte";
   import { setRepoProgress } from "$lib/repo/activity";
   import { attachRepoEffects, RepoExtras } from "$lib/repo/extras.svelte";
+  import { openQueue, type OpenTicket } from "$lib/repo/openQueue";
   import { clampHistory, clampInspector, clampSidebar, measuredHistoryH, measuredInspectorW, measuredSidebarW } from "$lib/repo/paneSizing";
   import { RepoSession } from "$lib/repo/session.svelte";
   import { repoName } from "$lib/text";
@@ -271,8 +272,17 @@
   );
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 
-  onMount(() => session.load(path, onopenfail));
+  let openTicket: OpenTicket | null = null;
+  onMount(() => {
+    openTicket = openQueue.open(active, () => session.load(path, onopenfail));
+  });
+  $effect(() => {
+    if (active) {
+      openTicket?.promote();
+    }
+  });
   onDestroy(() => {
+    openTicket?.cancel();
     follow.destroy();
     session.destroy();
   });

@@ -2489,6 +2489,7 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     };
     const calls = app({
       library_load: () => LIB,
+      open_repo: ({ path }) => ({ id: path.endsWith("alpha") ? 1 : 2, root: path, rows: 1, graphVersion: 0 }),
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
     render(Page);
@@ -2496,9 +2497,13 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     expect(await screen.findByText("beta commit")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Library" })).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("tab", { name: /beta/ })).toHaveAttribute("aria-selected", "true");
-    expect(calls.filter((c) => c.cmd === "open_repo").map((c) => c.args)).toEqual([
-      { path: "C:/work/alpha" },
-      { path: "C:/work/beta" },
+    // The shown tab opens first; the hidden one waits until it is done.
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "open_repo")).toHaveLength(2));
+    expect(calls.filter((c) => c.cmd === "open_repo" || c.cmd === "repo_state").map((c) => [c.cmd, c.args])).toEqual([
+      ["open_repo", { path: "C:/work/beta" }],
+      ["repo_state", { id: 2 }],
+      ["open_repo", { path: "C:/work/alpha" }],
+      ["repo_state", { id: 1 }],
     ]);
   });
 
@@ -2522,6 +2527,7 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
         undoAction: null,
         redoAction: null,
       }),
+      open_repo: ({ path }) => ({ id: path.endsWith("alpha") ? 1 : 2, root: path, rows: 1, graphVersion: 0 }),
       refresh_repo: ({ id }) => ({ id, root: id === 1 ? "C:/work/alpha" : "C:/work/beta", rows: 1, graphVersion: 0 }),
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
@@ -2531,6 +2537,8 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     render(Page);
     await screen.findByText("beta commit");
     await vi.waitFor(() => expect(tagsFor(2)).toBe(1));
+    // The hidden tab opens after the shown one; wait until it shows its graph.
+    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "graph_rows" && (c.args as { id: number }).id === 1)).toBe(true));
 
     await emit("repo-changed", 1);
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state" && (c.args as { id: number }).id === 1)).toHaveLength(2));
