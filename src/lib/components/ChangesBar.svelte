@@ -8,14 +8,12 @@
     filter,
     view,
     chips,
-    reviewedCount = 0,
     onview,
   }: {
     filter: ChangesFilter;
     view: ChangesView;
     /** File types of the changed files with their counts, most first. */
     chips: [string, number][];
-    reviewedCount?: number;
     onview: (view: ChangesView) => void;
   } = $props();
 
@@ -85,15 +83,6 @@
         >
       {/each}
     </div>
-    {#if view !== "ticks" && (reviewedCount > 0 || filter.hideReviewed)}
-      <button
-        type="button"
-        class="chip tog"
-        class:on={filter.hideReviewed}
-        aria-pressed={filter.hideReviewed}
-        onclick={() => (filter.hideReviewed = !filter.hideReviewed)}>Hide reviewed <b>{reviewedCount}</b></button
-      >
-    {/if}
   </div>
 </div>
 
@@ -219,8 +208,5 @@
   .chip.on {
     background: var(--sel);
     border-color: var(--l0);
-  }
-  .chip.tog {
-    font-family: var(--body);
   }
 </style>

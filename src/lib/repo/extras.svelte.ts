@@ -2,8 +2,6 @@ import {
   backgroundRefresh,
   branchStacks,
   changeStats,
-  reviewedFiles,
-  setReviewed,
   lfsInfo,
   lfsLocks,
   opLogStats,
@@ -59,25 +57,6 @@ export class RepoExtras {
   overlapBump = $state(0);
   /** Lines added / removed per changed file (R20 W2). */
   stats = $state.raw<ChangeStatsBySide>(NO_STATS);
-  /** Changed files ticked as reviewed (R20 W1). */
-  reviewed = $state.raw<ReadonlySet<string>>(new Set());
-
-  /** Ticks or clears `paths` at once, then takes the backend's list. */
-  review(id: number, paths: string[], on: boolean) {
-    const next = new Set(this.reviewed);
-    for (const p of paths) {
-      if (on) {
-        next.add(p);
-      } else {
-        next.delete(p);
-      }
-    }
-    this.reviewed = next;
-    setReviewed(id, paths, on).then(
-      (list) => (this.reviewed = new Set(list)),
-      (err) => console.error("set reviewed:", err),
-    );
-  }
 
   syncRevision(active: boolean, rev: number): (() => void) | undefined {
     if (!active) {
@@ -141,14 +120,6 @@ export class RepoExtras {
         }
       },
       (err) => console.error("change stats:", err),
-    );
-    reviewedFiles(id).then(
-      (list) => {
-        if (!stale) {
-          this.reviewed = new Set(list);
-        }
-      },
-      (err) => console.error("reviewed files:", err),
     );
     proposalsList(id).then(
       (list) => {

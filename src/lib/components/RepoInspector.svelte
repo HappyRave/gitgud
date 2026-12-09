@@ -113,8 +113,6 @@
     bind:this={workingCopy}
     repoId={opened.id}
     stats={extras.stats}
-    reviewed={extras.reviewed}
-    onreview={(paths, on) => extras.review(opened.id, paths, on)}
     {status}
     foldDiff={foldsDiff(layout, windowSize.height)}
     {revision}

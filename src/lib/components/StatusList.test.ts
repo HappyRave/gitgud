@@ -334,22 +334,6 @@ describe("StatusList actions", () => {
     expect(onclearfilter).toHaveBeenCalledTimes(1);
   });
 
-  it("ticks a file as reviewed; ticked rows dim and their folder counts them", async () => {
-    const onreview = vi.fn();
-    const entries: Entry[] = [
-      { path: "A/a.cs", kind: "tracked", index: null, worktree: "modified" },
-      { path: "A/b.cs", kind: "tracked", index: null, worktree: "modified" },
-    ];
-    renderComponent(StatusList, { status: status(entries), view: "tree", reviewed: new Set(["A/a.cs"]), onreview, onstage: vi.fn(), onunstage: vi.fn() });
-
-    expect(screen.getByRole("button", { name: "Reviewed A/a.cs" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("1/2 ✓")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Reviewed A/b.cs" }));
-    expect(onreview).toHaveBeenCalledWith(["A/b.cs"], true);
-    await fireEvent.click(screen.getByRole("button", { name: "Reviewed A/a.cs" }));
-    expect(onreview).toHaveBeenLastCalledWith(["A/a.cs"], false);
-  });
-
   it("in the Ticks pane, a box stages or unstages, half ticked when part is staged", async () => {
     const onstage = vi.fn();
     const onunstage = vi.fn();

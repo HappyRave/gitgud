@@ -21,8 +21,8 @@ list of files view should stay, but we should have a selector for a better view.
   words (`ext:` / `is:` / `dir:`) work when typed, without a menu (part of the recommended option).
 - **Decided:** the filter's text matches the path only ("Path only").
 - **Decided:** the filter stays on its repo tab until cleared ("Until cleared, per repo").
-- **Decided:** reviewed ticks (W1), kept across restarts per repo in `.git/gitgud`, cleared when the
-  file changes again ("Yes, kept across restarts").
+- **Reversed 2026-12-09:** reviewed ticks (W1) are removed (Max: "remove the reviewed ticks"). They
+  had been decided as kept across restarts per repo in `.git/gitgud` ("Yes, kept across restarts").
 - **Decided:** line-endings-only files get a tag, and folders where every file is
   line-endings-only start folded ("Tag + fold"); no Discard N for them.
 - **Claude's pick, not asked:** +/− per row and folder (W2), `.meta` folded into its asset (W3),
@@ -34,8 +34,8 @@ list of files view should stay, but we should have a selector for a better view.
   (R14); ← / → folding in the tree (mocked, not built).
 - **Decided:** the Tree icon is B, the indented list (`docs/lab/viewicons.html`; Max: "current one
   is fine, let's keep it"). The first one sat off the pixel grid.
-- **Applied 2026-12-09:** `ChangesBar`, `StatusList` views, `$lib/changes/*`, `change_stats.rs`,
-  `reviewed.rs`; `?mock&agent` shows the lab's agent session.
+- **Applied 2026-12-09:** `ChangesBar`, `StatusList` views, `$lib/changes/*`, `change_stats.rs`;
+  `?mock&agent` shows the lab's agent session.
 
 ## R19 · Job center (2026-12-09)
 

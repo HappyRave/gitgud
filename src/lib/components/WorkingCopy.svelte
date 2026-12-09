@@ -63,14 +63,9 @@
     onstash = actions?.openStash,
     foldDiff = false,
     stats = NO_STATS,
-    reviewed = new Set(),
-    onreview,
   }: {
     /** Lines added / removed per changed file (R20 W2). */
     stats?: ChangeStatsBySide;
-    /** Files ticked as reviewed (R20 W1). */
-    reviewed?: ReadonlySet<string>;
-    onreview?: (paths: string[], on: boolean) => void;
     /** A short or stacked window (R14): the diff opens over the lists on a file click instead of under them. */
     foldDiff?: boolean;
     repoId: number;
@@ -120,8 +115,6 @@
     view,
     query: filter.query,
     exts: filter.exts,
-    hideReviewed: filter.hideReviewed && !ticks,
-    reviewed,
     isLfs: isLfsPath,
     stats,
     folds: filter.folds,
@@ -409,7 +402,6 @@
     {filter}
     {view}
     {chips}
-    reviewedCount={reviewed.size}
     onview={(v) => {
       setChangesView(v);
       applySelection(singleFileSelection(selected));
@@ -422,11 +414,8 @@
       {view}
       query={filter.query}
       exts={filter.exts}
-      hideReviewed={paneOptions.hideReviewed}
       folds={filter.folds}
       {stats}
-      {reviewed}
-      {onreview}
       onfold={(key, open) => filter.setFold(key, open)}
       onclearfilter={() => filter.clear()}
       {busy}

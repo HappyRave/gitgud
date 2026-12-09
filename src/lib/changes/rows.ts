@@ -66,8 +66,6 @@ export interface PaneOptions {
   view: ChangesView;
   query: FilterQuery;
   exts: ReadonlySet<string>;
-  hideReviewed: boolean;
-  reviewed: ReadonlySet<string>;
   isLfs: (path: string) => boolean;
   stats: ChangeStatsBySide;
   /** Folders the user folded or opened, by row key; the rest use their default. */
@@ -150,9 +148,6 @@ export function paneLists(status: Status, pane: PaneKind, o: PaneOptions): PaneL
 
 function passes(item: Item, pane: PaneKind, o: PaneOptions): boolean {
   const path = item.entry.path;
-  if (o.hideReviewed && o.reviewed.has(path)) {
-    return false;
-  }
   return matchesFilter(path, o.query, o.exts, () => {
     const side = sideIn(item.entry, pane) ?? "unstaged";
     const change = changeOn(item.entry, side);

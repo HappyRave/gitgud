@@ -80,7 +80,7 @@ fn blocking_work_runs_off_the_async_workers_and_a_panic_comes_back_as_an_error()
 }
 
 #[test]
-fn change_stats_and_reviewed_ticks_answer_over_ipc() {
+fn change_stats_answer_over_ipc() {
     let ipc = Ipc::new();
     let repo = history();
     repo.write("a.txt", "b\nc\n").write("new.md", "1\n2\n");
@@ -92,18 +92,6 @@ fn change_stats_and_reviewed_ticks_answer_over_ipc() {
     assert_eq!(new["added"], 2);
     assert_eq!(new["eolOnly"], false);
     assert_eq!(stats["staged"], json!([]));
-
-    let ticked = ipc
-        .call(
-            "set_reviewed",
-            json!({ "id": id, "paths": ["a.txt"], "on": true }),
-        )
-        .unwrap();
-    assert_eq!(ticked, json!(["a.txt"]));
-    assert_eq!(
-        ipc.call("reviewed", json!({ "id": id })).unwrap(),
-        json!(["a.txt"])
-    );
 }
 
 #[test]

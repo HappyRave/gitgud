@@ -3102,26 +3102,6 @@ impl Session {
         crate::change_stats::change_stats(&*self.git()?, &open.repo, &status)
     }
 
-    /// The changed files of repo `id` ticked as reviewed.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`], or the record can't be read.
-    pub fn reviewed(&self, id: u32) -> Result<Vec<String>, Error> {
-        let open = self.get(id)?;
-        let status = self.read_status_cached(id, &open, &open.repo, false)?;
-        crate::reviewed::reviewed(&open.repo, &status)
-    }
-
-    /// Ticks or clears `paths` as reviewed in repo `id`; returns the ticked files.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`], or the record can't be read or written.
-    pub fn set_reviewed(&self, id: u32, paths: &[String], on: bool) -> Result<Vec<String>, Error> {
-        let open = self.get(id)?;
-        let status = self.read_status_cached(id, &open, &open.repo, false)?;
-        crate::reviewed::set_reviewed(&open.repo, &status, paths, on)
-    }
-
     /// Whether the overlap radar also checks the main branch in repo `id` (default on).
     ///
     /// # Errors

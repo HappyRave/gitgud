@@ -35,10 +35,8 @@
     view = "list",
     query = EMPTY_QUERY,
     exts = new Set(),
-    hideReviewed = false,
     folds = new Map(),
     stats = NO_STATS,
-    reviewed = new Set(),
     busy = false,
     selected = null,
     selectedKeys = null,
@@ -59,7 +57,6 @@
     onunlock,
     oncompare,
     onfold,
-    onreview,
     onclearfilter,
   }: {
     status: Status;
@@ -69,12 +66,9 @@
     /** The filter field, read; `exts` are the picked type chips. */
     query?: FilterQuery;
     exts?: ReadonlySet<string>;
-    hideReviewed?: boolean;
     /** Folders folded or opened by hand, by row key. */
     folds?: ReadonlyMap<string, boolean>;
     stats?: ChangeStatsBySide;
-    /** Files ticked as reviewed (R20 W1). */
-    reviewed?: ReadonlySet<string>;
     busy?: boolean;
     /** The file whose diff is shown, and on which side. */
     selected?: { path: string; side: Side } | null;
@@ -102,7 +96,6 @@
     /** Opens the selected files side by side, the first picked against the others. */
     oncompare?: (paths: string[], side: Side) => void;
     onfold?: (key: string, open: boolean) => void;
-    onreview?: (paths: string[], on: boolean) => void;
     /** "Clear filter" on a pane the filter emptied. */
     onclearfilter?: () => void;
   } = $props();
@@ -111,10 +104,10 @@
   const ownIsLfs = $derived(givenIsLfs ?? lfsMatcher(lfsPatterns));
 
   const lists: PaneList[] = $derived(
-    paneLists(status, pane, { view, query, exts, hideReviewed, reviewed, isLfs: ownIsLfs, stats, folds, foldMeta: true }),
+    paneLists(status, pane, { view, query, exts, isLfs: ownIsLfs, stats, folds, foldMeta: true }),
   );
   const main = $derived(lists[0]);
-  const filtered = $derived(lists.some((l) => l.paths.length !== l.total) || exts.size > 0 || hideReviewed);
+  const filtered = $derived(lists.some((l) => l.paths.length !== l.total) || exts.size > 0);
 
   /** Rows drawn per list at first, and added each time the list scrolls near its end:
    * 9,000 rows cost ~0.5 s to draw on every status read (they are all still selectable,
@@ -392,11 +385,9 @@
   {@const rowSelected = isRowSelected(path, side)}
   {@const theirs = overlapOf(path)}
   {@const s = statOf(stats, entry, pane)}
-  {@const seen = reviewed.has(path)}
   {@const verbs = VERBS[group.title]}
   <li
     class:selected={rowSelected}
-    class:seen
     class:overlap-bad={theirs?.risk === "wontMerge"}
     class:nested={row.depth > 0}
     style:--depth={row.depth}
@@ -404,16 +395,6 @@
   >
     {#if pane === "all" && side}
       {@render checkbox(itemPaths(row.item), `Commit ${path}`)}
-    {:else if onreview && side}
-      <button
-        type="button"
-        class="tick"
-        class:on={seen}
-        aria-pressed={seen}
-        aria-label="Reviewed {path}"
-        title={seen ? "Reviewed · click to clear (a new change clears it too)" : "Mark reviewed"}
-        onclick={() => onreview(itemPaths(row.item), !seen)}>{#if seen}<Icon name="check" size={8} />{/if}</button
-      >
     {/if}
     <span class="badge l-{l === '?' ? 'q' : l === '!' ? 'x' : l}">{l}</span>
     {#if side && onselectfile}
@@ -480,7 +461,6 @@
 {/snippet}
 
 {#snippet dirRow(row: Extract<Row, { kind: "dir" }>, group: PaneList)}
-  {@const seenN = row.items.filter((i) => reviewed.has(i.entry.path)).length}
   {@const n = fileCount(row)}
   <li class="dirrow" class:nested={row.depth > 0} style:--depth={row.depth}>
     {#if pane === "all"}
@@ -502,9 +482,6 @@
       <span class="tag eol" title="Every file here only changed line endings">line endings</span>
     {/if}
     <span class="dcount">{n}</span>
-    {#if seenN}
-      <span class="seen-n" title="{seenN} of {row.items.length} reviewed">{seenN}/{row.items.length} ✓</span>
-    {/if}
     {@render stat(row.added, row.removed)}
     {#if pane !== "all"}
       <button class="act" disabled={busy} aria-label="{VERBS[group.title].verb} {row.path}/" onclick={() => act(group.title, row.paths)}
@@ -703,12 +680,6 @@
     color: inherit;
     border-radius: 2px;
   }
-  li.seen .path {
-    color: var(--muted);
-  }
-  li.seen .badge {
-    opacity: 0.45;
-  }
   .tag {
     flex: none;
     font: 600 9.5px var(--mono);
@@ -723,41 +694,17 @@
     color: var(--warn-ink);
   }
   .stat,
-  .dcount,
-  .seen-n {
+  .dcount {
     flex: none;
     font: 10.5px var(--mono);
     font-variant-numeric: tabular-nums;
     color: var(--muted);
   }
-  .stat .add,
-  .seen-n {
+  .stat .add {
     color: var(--add-ink);
   }
   .stat .del {
     color: var(--bad-ink);
-  }
-  .tick {
-    flex: none;
-    width: 11px;
-    height: 11px;
-    padding: 0;
-    border: 1.5px solid var(--muted);
-    border-radius: 50%;
-    background: transparent;
-    display: grid;
-    place-items: center;
-    color: var(--panel);
-    opacity: 0;
-  }
-  li:hover .tick,
-  .tick:focus-visible,
-  .tick.on {
-    opacity: 1;
-  }
-  .tick.on {
-    background: var(--add-ink);
-    border-color: var(--add-ink);
   }
   .cb {
     flex: none;

@@ -12,8 +12,6 @@ const opts = (o: Partial<PaneOptions> = {}): PaneOptions => ({
   view: "tree",
   query: parseFilter(""),
   exts: new Set(),
-  hideReviewed: false,
-  reviewed: new Set(),
   isLfs: () => false,
   stats: NO_STATS,
   folds: new Map(),
@@ -94,12 +92,6 @@ describe("working-copy rows", () => {
     const s = status([mod("A/x.cs"), fresh("A/y.cs")]);
     expect(paneLists(s, "changes", opts()).map((l) => l.title)).toEqual(["Changes"]);
     expect(paneLists(s, "changes", opts({ view: "list" })).map((l) => l.title)).toEqual(["Changes", "Untracked"]);
-  });
-
-  it("hides reviewed files when asked", () => {
-    const s = status([mod("a.cs"), mod("b.cs")]);
-    const [list] = paneLists(s, "changes", opts({ view: "list", reviewed: new Set(["a.cs"]), hideReviewed: true }));
-    expect(list.paths).toEqual(["b.cs"]);
   });
 
   it("gives the Ticks pane every file once, each opening the side it has changes on", () => {

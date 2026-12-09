@@ -5,7 +5,6 @@ import { isEmptyQuery, parseFilter } from "./filter";
 export class ChangesFilter {
   text = $state("");
   exts = $state.raw<ReadonlySet<string>>(new Set());
-  hideReviewed = $state(false);
   folds = $state.raw<ReadonlyMap<string, boolean>>(new Map());
 
   // Getters, not $derived: the first reader is a component, and a $derived made inside it dies with it.
@@ -14,7 +13,7 @@ export class ChangesFilter {
   }
 
   get active() {
-    return !isEmptyQuery(this.query) || this.exts.size > 0 || this.hideReviewed;
+    return !isEmptyQuery(this.query) || this.exts.size > 0;
   }
 
   toggleExt(ext: string) {
@@ -28,7 +27,6 @@ export class ChangesFilter {
   clear() {
     this.text = "";
     this.exts = new Set();
-    this.hideReviewed = false;
   }
 }
 
