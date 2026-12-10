@@ -672,6 +672,8 @@ export interface RepoCommands {
   unity_configure_smart_merge: { args: { id: number; toolPath?: string | null }; result: UnityInfo };
   unity_meta_issues: { args: { id: number }; result: MetaIssue[] };
   change_stats: { args: { id: number }; result: ChangeStats };
+  commit_stats: { args: { id: number; commit: string }; result: FileStat[] };
+  stash_stats: { args: { id: number; index: number }; result: FileStat[] };
   unity_check_open_assets: { args: { id: number; range: string }; result: boolean };
   unity_repo_setup_status: { args: { id: number }; result: UnityRepoSetupStatus };
   unity_apply_repo_setup: {
@@ -816,6 +818,8 @@ export const unityConfigureSmartMerge = (id: number, toolPath: string | null = n
   call("unity_configure_smart_merge", { id, toolPath });
 export const unityMetaIssues = (id: number) => call("unity_meta_issues", { id });
 export const changeStats = (id: number) => call("change_stats", { id });
+export const commitStats = (id: number, commit: string) => call("commit_stats", { id, commit });
+export const stashStats = (id: number, index: number) => call("stash_stats", { id, index });
 export const unityCheckOpenAssets = (id: number, range: string) => call("unity_check_open_assets", { id, range });
 export const unityRepoSetupStatus = (id: number) => call("unity_repo_setup_status", { id });
 export const unityApplyRepoSetup = (id: number, writeGitignore: boolean, writeGitattributes: boolean) =>

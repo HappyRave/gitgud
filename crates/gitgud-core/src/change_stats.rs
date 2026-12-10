@@ -54,11 +54,17 @@ pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<Change
     };
     let mut staged = Vec::new();
     if status.entries.iter().any(|e| e.index.is_some()) {
-        staged = side_stats(git, repo.root(), true, &modified(|e| e.index))?;
+        staged = side_stats(
+            git,
+            repo.root(),
+            &["diff", "--cached"],
+            &[],
+            &modified(|e| e.index),
+        )?;
     }
     let mut unstaged = Vec::new();
     if status.entries.iter().any(|e| e.worktree.is_some()) {
-        unstaged = side_stats(git, repo.root(), false, &modified(|e| e.worktree))?;
+        unstaged = side_stats(git, repo.root(), &["diff"], &[], &modified(|e| e.worktree))?;
     }
     for e in status
         .entries
@@ -72,26 +78,92 @@ pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<Change
     Ok(ChangeStats { staged, unstaged })
 }
 
+/// [`FileStat`]s of commit `id` against its first parent. LFS files are left out.
+///
+/// # Errors
+/// [`Error::Read`] when `id` isn't a commit; git failures.
+pub fn commit_stats(git: &GitCli, repo: &Repo, id: &str) -> Result<Vec<FileStat>, Error> {
+    let detail = repo.commit_detail(id)?;
+    tree_stats(
+        git,
+        repo.root(),
+        detail.parents.first().map(String::as_str),
+        &detail.id,
+        &modified_in(&detail.files),
+    )
+}
+
+/// [`FileStat`]s of `stash@{index}`, its `-u` untracked files included. LFS files are left out.
+///
+/// # Errors
+/// [`Error::Refused`] when the stash doesn't exist; git failures.
+pub fn stash_stats(git: &GitCli, repo: &Repo, index: usize) -> Result<Vec<FileStat>, Error> {
+    let detail = repo.stash_detail(index)?;
+    let mut stats = tree_stats(
+        git,
+        repo.root(),
+        detail.parents.first().map(String::as_str),
+        &detail.id,
+        &modified_in(&detail.files),
+    )?;
+    let untracked = repo
+        .stash_untracked_parent(&detail.id)?
+        .map(|u| tree_stats(git, repo.root(), None, &u, &HashSet::new()))
+        .transpose()?
+        .unwrap_or_default();
+    let seen: HashSet<String> = stats.iter().map(|s| s.path.clone()).collect();
+    stats.extend(untracked.into_iter().filter(|s| !seen.contains(&s.path)));
+    Ok(stats)
+}
+
+fn modified_in(files: &[crate::diff::FileChange]) -> HashSet<&str> {
+    files
+        .iter()
+        .filter(|f| f.change == Change::Modified)
+        .map(|f| f.path.as_str())
+        .collect()
+}
+
+/// `from` → `to` (commits); `None` diffs `to` against nothing, as for a root commit.
+fn tree_stats(
+    git: &GitCli,
+    root: &Path,
+    from: Option<&str>,
+    to: &str,
+    modified: &HashSet<&str>,
+) -> Result<Vec<FileStat>, Error> {
+    let revs = match from {
+        Some(from) => vec![from, to],
+        None => vec!["--root", to],
+    };
+    side_stats(
+        git,
+        root,
+        &["diff-tree", "-r", "--no-commit-id"],
+        &revs,
+        modified,
+    )
+}
+
 /// One side's numstat ignoring CR at line ends. A modified text file missing from it changed
 /// only line endings, or nothing git would show (a mode change): the plain numstat of just those
-/// files tells which.
+/// files tells which. `cmd` is the diff command, `revs` what it compares.
 fn side_stats(
     git: &GitCli,
     root: &Path,
-    cached: bool,
+    cmd: &[&str],
+    revs: &[&str],
     modified: &HashSet<&str>,
 ) -> Result<Vec<FileStat>, Error> {
-    let mut args = vec![
-        "diff",
+    let mut args = cmd.to_vec();
+    args.extend([
         "--numstat",
         "-z",
         "--no-renames",
         "--no-ext-diff",
         "--ignore-cr-at-eol",
-    ];
-    if cached {
-        args.push("--cached");
-    }
+    ]);
+    args.extend(revs);
     args.extend(["--", ".", NOT_LFS]);
     let mut stats = parse_numstat(&git.run_bytes(root, &args, None)?);
     let seen: HashSet<&str> = stats.iter().map(|s| s.path.as_str()).collect();
@@ -104,10 +176,9 @@ fn side_stats(
     let mut eol = Vec::new();
     for chunk in chunks(&missing) {
         let specs: Vec<String> = chunk.iter().map(|p| format!(":(literal){p}")).collect();
-        let mut args = vec!["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff"];
-        if cached {
-            args.push("--cached");
-        }
+        let mut args = cmd.to_vec();
+        args.extend(["--numstat", "-z", "--no-renames", "--no-ext-diff"]);
+        args.extend(revs);
         args.extend(["--", NOT_LFS]);
         args.extend(specs.iter().map(String::as_str));
         eol.extend(parse_numstat(&git.run_bytes(root, &args, None)?));
@@ -259,6 +330,56 @@ mod tests {
         );
         assert!(get(&s.unstaged, "blob.bin").binary);
         assert!(get(&s.unstaged, "new.bin").binary);
+    }
+
+    fn git_repo(t: &TestRepo) -> (GitCli, Repo) {
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        (git, crate::repo::open(t.path()).unwrap())
+    }
+
+    #[test]
+    fn counts_a_commit_against_its_first_parent_and_a_root_commit_against_nothing() {
+        let t = TestRepo::init();
+        t.write("code.cs", "a\nb\n")
+            .write("eol.shader", "x\ny\n")
+            .write("gone.txt", "1\n2\n")
+            .write(
+                ".gitattributes",
+                "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+            )
+            .write("art.psd", "v1");
+        t.commit_all("init");
+        let root = t.git(&["rev-parse", "HEAD"]).trim().to_owned();
+        t.write("code.cs", "a\nB\nc\n")
+            .write("eol.shader", "x\r\ny\r\n")
+            .write("art.psd", "v2")
+            .remove("gone.txt");
+        t.commit_all("change");
+        let head = t.git(&["rev-parse", "HEAD"]).trim().to_owned();
+        let (git, repo) = git_repo(&t);
+
+        let s = commit_stats(&git, &repo, &head).unwrap();
+        let code = get(&s, "code.cs");
+        assert_eq!((code.added, code.removed, code.eol_only), (2, 1, false));
+        assert!(get(&s, "eol.shader").eol_only);
+        assert_eq!(get(&s, "gone.txt").removed, 2);
+        assert!(s.iter().all(|f| f.path != "art.psd"), "{s:?}");
+
+        let first = commit_stats(&git, &repo, &root).unwrap();
+        assert_eq!(get(&first, "code.cs").added, 2);
+    }
+
+    #[test]
+    fn counts_a_stash_with_its_untracked_files() {
+        let t = TestRepo::init();
+        t.write("a.txt", "1\n").commit_all("init");
+        t.write("a.txt", "1\n2\n").write("new.md", "x\ny\nz\n");
+        t.git(&["stash", "push", "-u"]);
+        let (git, repo) = git_repo(&t);
+
+        let s = stash_stats(&git, &repo, 0).unwrap();
+        assert_eq!(get(&s, "a.txt").added, 1);
+        assert_eq!(get(&s, "new.md").added, 3);
     }
 
     #[test]

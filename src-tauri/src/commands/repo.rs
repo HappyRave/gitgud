@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use gitgud_core::blame::{BlameLine, FileCommit};
-use gitgud_core::change_stats::ChangeStats;
+use gitgud_core::change_stats::{ChangeStats, FileStat};
 use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::graph::{GraphOrder, Row};
@@ -147,6 +147,8 @@ session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<Fi
 session_cmd!(blame_file(id: u32, path: String, rev: Option<String>) -> Vec<BlameLine> => |s| s.blame_file(id, &path, rev.as_deref()));
 session_cmd!(overlap(id: u32) -> Option<Overlap> => |s| s.overlap(id));
 session_cmd!(change_stats(id: u32) -> ChangeStats => |s| s.change_stats(id));
+session_cmd!(commit_stats(id: u32, commit: String) -> Vec<FileStat> => |s| s.commit_stats(id, &commit));
+session_cmd!(stash_stats(id: u32, index: usize) -> Vec<FileStat> => |s| s.stash_stats(id, index));
 session_cmd!(overlap_main_check(id: u32) -> bool => |s| s.overlap_main_check(id));
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
 session_cmd!(proposals_list(id: u32) -> Vec<ProposalSummary> => |s| s.proposals_list(id));

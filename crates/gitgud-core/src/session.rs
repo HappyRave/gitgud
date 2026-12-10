@@ -3102,6 +3102,32 @@ impl Session {
         crate::change_stats::change_stats(&*self.git()?, &open.repo, &status)
     }
 
+    /// Line counts of commit `commit`'s files in repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Read`] for an unknown commit, or git failures.
+    pub fn commit_stats(
+        &self,
+        id: u32,
+        commit: &str,
+    ) -> Result<Vec<crate::change_stats::FileStat>, Error> {
+        let open = self.get(id)?;
+        crate::change_stats::commit_stats(&*self.git()?, &open.repo, commit)
+    }
+
+    /// Line counts of `stash@{index}`'s files in repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Refused`] for an unknown stash, or git failures.
+    pub fn stash_stats(
+        &self,
+        id: u32,
+        index: usize,
+    ) -> Result<Vec<crate::change_stats::FileStat>, Error> {
+        let open = self.get(id)?;
+        crate::change_stats::stash_stats(&*self.git()?, &open.repo, index)
+    }
+
     /// Whether the overlap radar also checks the main branch in repo `id` (default on).
     ///
     /// # Errors

@@ -119,6 +119,17 @@ impl Repo {
         }])
     }
 
+    /// The commit holding a stash's `-u` untracked files, when it has one.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when `id` isn't a commit.
+    pub fn stash_untracked_parent(&self, id: &str) -> Result<Option<String>, Error> {
+        let repo = self.gix();
+        let oid = ObjectId::from_hex(id.as_bytes()).map_err(read_err)?;
+        let commit = repo.find_commit(oid).map_err(read_err)?;
+        Ok(commit.parent_ids().nth(2).map(|p| p.to_string()))
+    }
+
     /// Files and metadata of `stash@{index}`, including `-u` untracked files.
     ///
     /// # Errors

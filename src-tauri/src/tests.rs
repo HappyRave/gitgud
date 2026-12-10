@@ -92,6 +92,25 @@ fn change_stats_answer_over_ipc() {
     assert_eq!(new["added"], 2);
     assert_eq!(new["eolOnly"], false);
     assert_eq!(stats["staged"], json!([]));
+
+    let head = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    let commit = ipc
+        .call("commit_stats", json!({ "id": id, "commit": head }))
+        .unwrap();
+    assert_eq!(commit[0]["path"], "a.txt");
+    assert_eq!(commit[0]["added"], 1);
+
+    repo.git(&["stash", "push", "-u"]);
+    let stash = ipc
+        .call("stash_stats", json!({ "id": id, "index": 0 }))
+        .unwrap();
+    assert!(
+        stash
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["path"] == "new.md")
+    );
 }
 
 #[test]
