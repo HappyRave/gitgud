@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { fade, slide } from "svelte/transition";
   import {
     gitInfo,
@@ -76,11 +76,10 @@
   let dragStartInspector = 420;
   let dragStartHistory = 300;
 
-  let layout = $state<BodyLayout>(settleLayout(null, windowSize.width, windowSize.height));
-  $effect.pre(() => {
-    const prev = untrack(() => layout);
-    layout = settleLayout(prev, windowSize.width, windowSize.height);
-  });
+  // Derived, not written from an effect: a write mid-flush reaches clean branches (`data-layout`) only
+  // after the morph's `$effect` has measured, so the panes would jump instead of gliding.
+  let settled: BodyLayout | null = null;
+  const layout = $derived((settled = settleLayout(settled, windowSize.width, windowSize.height)));
   /** The sidebar drawer of a narrow window. */
   let sideOpen = $state(false);
   /** The pane a narrow, short window shows. */
