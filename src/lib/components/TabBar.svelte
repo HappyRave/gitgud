@@ -582,19 +582,6 @@
     align-self: center;
     height: 22px;
   }
-  /* × and + share one whole-pixel row (12 px down), between the hints' and the tab names' cap centres;
-     centring alone left them on half pixels, 1 px apart. */
-  .cls :global(svg),
-  .add :global(svg) {
-    display: block;
-    position: relative;
-  }
-  .cls :global(svg) {
-    top: 0.5px;
-  }
-  .add :global(svg) {
-    top: 1.5px;
-  }
   .add:hover {
     background: var(--hover);
     color: var(--fg);

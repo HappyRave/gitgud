@@ -3,6 +3,41 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Icons · On the text's centreline (2026-12-10)
+
+Round: `docs/lab/icon-fit.html`. Brief (Max): "redrawing icons to work with our text, instead of
+drawing the text at weird font sizes"; "pixel perfect text with sharp icons, and perfect alignment,
+every time".
+
+- **Decided:** icons are refitted per screen scale to device pixels and placed so their ink centre
+  lands on the label's capitals; text stays the fixed reference. Built (`iconFit.ts`,
+  `iconOutline.ts`, `iconPlace.ts`, `Icon.svelte`, re-fit on a scale change, `e2e/icons.test.ts`).
+- **Claude's picks, built** (Max: "mark the docs"): Q1 A, strokes 1 px at 100 / 125 %, 2 px at
+  150–200 % (`strokeFor`); Q2 A, a lone "−" of the wrong parity stays thin, half a pixel off;
+  Q3 A, round line ends.
+- **Not done:** centring the label itself on the button (button heights of the cap height's
+  parity, padding per component); numbers to come.
+
+## Audit · Buttons (2026-12-10)
+
+Round: `docs/lab/buttons.html`. Max: "Go with your picks, and fix the styles".
+
+- **Decided:** the shared button font applies (500 12px; Q1 A); four sizes, base 24 / `sm` 22 /
+  `xs` 20 / `xxs` 18 (Q2); `ghost`, `chip`, `outline`, and `.it` as the shared list row (Q3);
+  a selected segment is sel + bold (Q4, look 1); a key hint in a flex button drops 1 px onto its
+  label's line (F3). Built.
+- **Reversed (2026-12-10, Max: "I think I preferred the 400 weight"):** button labels are 400, not
+  Q1's 500; a selected segment stays 600 and Sync B's count bold. Buttons sit on `vertical-align:
+  top`, so one starting with an icon no longer rides 1 px high. The image diff's modes use the shared
+  segmented look (Max: "Use CompareModes"), Pixelated stays a chip.
+- **Claude's call, from earlier decisions** (Max gave no pick): primary labels stay 500, only Sync
+  B's count is bold (Q5); key hints stay plain in buttons and keycaps in the title bar, as H4
+  decided (Q6).
+- **Left local on purpose:** the title bar's buttons (pixel-tuned, N2 / H4), History's Find
+  button (inherits the header's type), the strip's cache stat and job indicator, Sidebar's rows
+  (its `.it` also styles `div` rows), menu-like lists (hover = keyboard highlight), and the
+  one-offs listed on the page.
+
 ## Sync · Something to pull or push (2026-12-10)
 
 Round: `docs/lab/syncbar.html`. Brief (Max): "I'd like more visibility that there's a pull or push

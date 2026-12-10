@@ -250,23 +250,13 @@
     background: var(--hover);
   }
   .it {
-    width: 100%;
-    display: flex;
-    align-items: center;
     gap: 6px;
     min-height: var(--row-h-sm, 22px);
     padding: 2px 10px;
-    border: 0;
-    background: transparent;
     color: var(--fg);
-    text-align: left;
     font-size: 12px;
   }
-  .it:hover {
-    background: var(--hover);
-  }
   .it.sel {
-    background: var(--sel);
     font-weight: 600;
   }
   .it.drop {

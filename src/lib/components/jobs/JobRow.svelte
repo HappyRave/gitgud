@@ -63,7 +63,6 @@
   }
   .job > :global(.icon) {
     grid-row: 1 / 3;
-    margin-top: 2px;
     color: var(--muted);
   }
   .job.failed > :global(.icon) {

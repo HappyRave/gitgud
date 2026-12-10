@@ -42,7 +42,7 @@
 <ModalShell label="Keyboard shortcuts" overlayClass="center" cardClass="shortcut-sheet" onkeydown={onKeydown} {onclose}>
   <div class="hdr">
       <h2>Keyboard shortcuts</h2>
-      <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+      <button type="button" class="ghost icon sm" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
     </div>
 
     <div class="search">
@@ -57,7 +57,7 @@
       {#if query}
         <button
           type="button"
-          class="bare clr"
+          class="ghost icon xxs"
           aria-label="Clear filter"
           onclick={() => {
             query = "";
@@ -136,15 +136,6 @@
     background: transparent;
     border: 0;
   }
-  .clr {
-    color: var(--muted);
-    padding: 2px 4px;
-    border-radius: 3px;
-  }
-  .clr:hover {
-    color: var(--fg);
-    background: var(--hover);
-  }
   .grid {
     flex: 1;
     min-height: 0;
@@ -183,15 +174,6 @@
     background: var(--bg);
     font: 11px var(--mono);
     white-space: nowrap;
-  }
-  .x {
-    padding: 2px 6px;
-    border-radius: 4px;
-    color: var(--muted);
-  }
-  .x:hover {
-    background: var(--hover);
-    color: var(--fg);
   }
   .empty {
     margin: 18px 0;

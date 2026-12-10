@@ -510,7 +510,7 @@
       ><Icon name="kUpDown" /> files · Space stage / unstage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span
     >
     {#if onstash && status.entries.length}
-      <button class="stashbtn" disabled={busy} onclick={onstash}>Stash…</button>
+      <button class="stashbtn xxs" disabled={busy} onclick={onstash}>Stash…</button>
     {/if}
   </StatusLane>
   <CommitBox bind:this={commitBox} {repoId} root={status.root} staged={stagedCount} {branch} {busy} {oncommit} {ondraft} />
@@ -616,9 +616,6 @@
   }
   .stashbtn {
     flex: none;
-    height: 18px;
-    padding: 0 7px;
-    font: 11px var(--body);
   }
   /* Ultrawide (R1, decided): lists, lane and commit box | diff. */
   @media (min-width: 2400px) {

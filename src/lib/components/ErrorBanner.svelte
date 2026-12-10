@@ -28,7 +28,7 @@
       {/if}
       <span class="exp">{explained.explanation}</span>
       {#if fix}
-        <button type="button" class="fix" onclick={() => onfix?.(fix.id)}>{fix.label}</button>
+        <button type="button" class="fix xs" onclick={() => onfix?.(fix.id)}>{fix.label}</button>
       {/if}
     </div>
     {#if explained.raw.trim() && explained.raw.trim() !== explained.explanation.trim()}
@@ -75,9 +75,6 @@
     color: var(--fg);
   }
   .fix {
-    height: 20px;
-    padding: 0 8px;
-    font-size: 11px;
     border-color: color-mix(in srgb, var(--bad-ink) 40%, var(--line));
   }
   .raw {

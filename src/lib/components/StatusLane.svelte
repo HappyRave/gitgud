@@ -58,7 +58,7 @@
       {n.text}
     </span>
     {#each n.actions ?? [] as a (a.label)}
-      <button type="button" class="sm" class:pri={a.primary} disabled={a.disabled} onclick={a.run}>{a.label}</button>
+      <button type="button" class="xxs" class:pri={a.primary} disabled={a.disabled} onclick={a.run}>{a.label}</button>
     {/each}
   </span>
 {/snippet}
@@ -124,11 +124,8 @@
     color: var(--fg);
     margin-right: 3px;
   }
-  .sm {
+  .xxs {
     flex: none;
-    height: 18px;
-    padding: 0 7px;
-    font: 11px var(--body);
   }
   .more {
     border: 0;

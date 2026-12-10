@@ -17,6 +17,23 @@
   border-radius: 8px;
   background: rgb(16 19 24 / 0.82);
 }
+/* Buttons over the dark 3D stage, the material viewer's shape pill included. */
+.model .chrome .seg,
+.model .chrome .tbtn.solo {
+  border-color: rgb(255 255 255 / 0.16);
+}
+.model .chrome .tbtn {
+  color: #c9d0da;
+  border-color: rgb(255 255 255 / 0.16);
+}
+.model .chrome .tbtn.on {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+.model .chrome .tbtn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}
 
 :where(.viewer .cap, .cap) {
   display: flex;

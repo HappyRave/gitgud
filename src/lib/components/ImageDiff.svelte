@@ -323,11 +323,11 @@
 
 <section class="imgdiff" aria-label="Image diff">
   <div class="toolbar">
-    <div class="modes" role="radiogroup" aria-label="Compare">
+    <div class="seg" role="radiogroup" aria-label="Compare">
       {#each [["side", "Side by side"], ["swipe", "Swipe"], ["onion", "Onion"], ["diff", "Diff"]] as [m, label] (m)}
         <button
           type="button"
-          class="bare chip"
+          class="bare tbtn"
           class:on={mode === m}
           role="radio"
           aria-checked={mode === m}
@@ -359,7 +359,7 @@
 
       <button
         type="button"
-        class="bare chip"
+        class="chip xs"
         class:on={pixelated}
         aria-pressed={pixelated}
         title="Nearest-neighbor pixel scaling"
@@ -556,7 +556,6 @@
     align-items: center;
     gap: 6px;
   }
-  .modes,
   .tools {
     display: flex;
     flex-wrap: wrap;
@@ -568,22 +567,6 @@
   }
   .tbtn {
     padding: 1px 6px;
-  }
-  .chip {
-    background: transparent;
-    font-size: 11px;
-    font-weight: 400;
-    font-family: inherit;
-    padding: 1px 9px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    cursor: default;
-  }
-  .chip.on {
-    border-color: transparent;
-  }
-  .chip:disabled {
-    opacity: 0.45;
   }
   .badge {
     font: 700 10px var(--mono);

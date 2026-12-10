@@ -92,28 +92,11 @@
     border-top: 0;
   }
   .it {
-    border: 0;
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    border-radius: 0;
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
     gap: 6px;
-    width: 100%;
     height: 24px;
     padding: 0 10px;
     white-space: nowrap;
     overflow: hidden;
-    cursor: default;
-  }
-  .it:hover {
-    background: var(--hover);
-  }
-  .it.sel {
-    background: var(--sel);
   }
   .st {
     font: 600 10.5px var(--mono);

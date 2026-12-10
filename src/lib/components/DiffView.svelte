@@ -204,16 +204,16 @@
                   <td colspan={split ? 4 : 3}>
                     {header(hunk)}
                     {#each hunkActions as action (action.label)}
-                      <button disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
+                      <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
                         >{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</button
                       >
                     {/each}
                     {#if selectedHunk === h && selectedLines.size > 0 && lineActions.length > 0}
-                      <button type="button" class="clear-sel" disabled={busy} onclick={clearSelection} title="Clear line selection"
+                      <button type="button" class="clear-sel xs" disabled={busy} onclick={clearSelection} title="Clear line selection"
                         >Clear ({selectedLines.size})</button
                       >
                       {#each lineActions as la, ai (ai)}
-                        <button type="button" class="line-act" disabled={busy} onclick={() => runLineAction(hunk, la)}
+                        <button type="button" class="line-act xs on" disabled={busy} onclick={() => runLineAction(hunk, la)}
                           >{actionLabel(la.label, selectedLines.size)}</button
                         >
                       {/each}
@@ -287,13 +287,6 @@
   .hunk button {
     float: right;
     margin-left: 6px;
-    height: 20px;
-    padding: 0 7px;
-    font-size: 11px;
-  }
-  .hunk .line-act {
-    background: var(--sel);
-    border-color: var(--l0);
   }
   .added {
     background: var(--add);

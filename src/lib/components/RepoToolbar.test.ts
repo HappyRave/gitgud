@@ -30,43 +30,43 @@ function show(branch: Partial<Branch>, allowed = can) {
 describe("RepoToolbar sync buttons", () => {
   it("lights nothing when the branch is up to date", () => {
     const { pull, push } = show({});
-    expect(pull).not.toHaveClass("go");
-    expect(push).not.toHaveClass("go");
-    expect(push).not.toHaveClass("then");
+    expect(pull).not.toHaveClass("pri");
+    expect(push).not.toHaveClass("pri");
+    expect(push).not.toHaveClass("outline");
   });
 
   it("lights Push with its count when there are commits to push", () => {
     const { pull, push } = show({ ahead: 1 });
-    expect(push).toHaveClass("go");
+    expect(push).toHaveClass("pri");
     expect(push).toHaveTextContent("Push1");
-    expect(pull).not.toHaveClass("go");
+    expect(pull).not.toHaveClass("pri");
   });
 
   it("lights Pull with its count when the upstream has new commits", () => {
     const { pull, push } = show({ behind: 3 });
-    expect(pull).toHaveClass("go");
+    expect(pull).toHaveClass("pri");
     expect(pull).toHaveTextContent("Pull3");
-    expect(push).not.toHaveClass("go");
+    expect(push).not.toHaveClass("pri");
   });
 
   it("lights Pull and outlines Push when the branch has diverged", () => {
     const { pull, push } = show({ ahead: 2, behind: 3 });
-    expect(pull).toHaveClass("go");
-    expect(push).toHaveClass("then");
-    expect(push).not.toHaveClass("go");
+    expect(pull).toHaveClass("pri");
+    expect(push).toHaveClass("outline");
+    expect(push).not.toHaveClass("pri");
     expect(push.title).toContain("pull first");
   });
 
   it("offers a lit Publish for a branch with no upstream", () => {
     const { push } = show({ upstream: null });
     expect(push).toHaveTextContent("Publish");
-    expect(push).toHaveClass("go");
+    expect(push).toHaveClass("pri");
   });
 
   it("doesn't light Publish when there is nowhere to push", () => {
     const { push } = show({ upstream: null }, { ...can, push: false });
     expect(push).toHaveTextContent("Publish");
-    expect(push).not.toHaveClass("go");
+    expect(push).not.toHaveClass("pri");
   });
 
   it("no longer repeats ahead / behind in the branch pill", () => {

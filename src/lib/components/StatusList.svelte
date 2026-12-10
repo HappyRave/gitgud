@@ -298,15 +298,15 @@
     {:else if multiPaths.length > 1}
       <span class="sel-acts" role="group" aria-label="Selected files">
         {#if paneSide === "unstaged"}
-          <button type="button" class="pri sm" disabled={busy} onclick={() => onstage(multiPaths)}>Stage {multiPaths.length}</button>
+          <button type="button" class="pri xxs" disabled={busy} onclick={() => onstage(multiPaths)}>Stage {multiPaths.length}</button>
           {#if ondiscard}
-            <button type="button" class="sm" disabled={busy} onclick={() => ondiscard(multiPaths)}>Discard {multiPaths.length}</button>
+            <button type="button" class="xxs" disabled={busy} onclick={() => ondiscard(multiPaths)}>Discard {multiPaths.length}</button>
           {/if}
         {:else}
-          <button type="button" class="pri sm" disabled={busy} onclick={() => onunstage(multiPaths)}>Unstage {multiPaths.length}</button>
+          <button type="button" class="pri xxs" disabled={busy} onclick={() => onunstage(multiPaths)}>Unstage {multiPaths.length}</button>
         {/if}
         {#if onclearselection}
-          <button type="button" class="sm" disabled={busy} onclick={onclearselection}>Clear</button>
+          <button type="button" class="xxs" disabled={busy} onclick={onclearselection}>Clear</button>
         {/if}
       </span>
     {:else if main.paths.length}
@@ -500,7 +500,7 @@
         }
       }}
       onclick={(e) => folderClick(e, row)}
-      ><span class="chev"><Icon name="chevronRight" size={9} /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
+      ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
     >
     {#if row.hasMeta}
       <span class="tag" title="The folder's .meta changed too">+meta</span>
@@ -650,11 +650,6 @@
     text-transform: none;
     letter-spacing: 0;
   }
-  .sm {
-    height: 18px;
-    padding: 0 7px;
-    font: 11px var(--body);
-  }
   .badge {
     border: 0;
     background: transparent;
@@ -774,8 +769,7 @@
     text-align: left;
     cursor: default;
   }
-  .fold > :global(svg) {
-    flex: none;
+  .fold > :global(.icon) {
     color: var(--muted);
   }
   .chev {

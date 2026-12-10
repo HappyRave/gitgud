@@ -196,9 +196,4 @@
     font-size: 11.5px;
     color: var(--bad-ink);
   }
-  .acts button,
-  .add button {
-    height: 24px;
-    font-size: 11.5px;
-  }
 </style>

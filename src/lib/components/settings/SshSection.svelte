@@ -370,10 +370,6 @@
     align-items: center;
     gap: 8px;
   }
-  button {
-    height: 24px;
-    font-size: 11.5px;
-  }
   .inl {
     justify-self: start;
   }

@@ -233,21 +233,21 @@
         <ViewSwitch path={file} />
       {/if}
       {#if file && onhistory}
-        <button type="button" class="close" title="File history" onclick={() => file && onhistory(file)}>History</button>
+        <button type="button" class="xs" title="File history" onclick={() => file && onhistory(file)}>History</button>
       {/if}
       {#if file && onblame && detail}
         {@const rev = detail.id}
-        <button type="button" class="close" title="Annotate file at this {kind.toLowerCase()}" onclick={() => file && onblame(file, rev)}>Blame</button>
+        <button type="button" class="xs" title="Annotate file at this {kind.toLowerCase()}" onclick={() => file && onblame(file, rev)}>Blame</button>
       {/if}
       <button
         type="button"
-        class="close"
+        class="xs"
         class:on={prefs.ignoreWhitespace}
         aria-pressed={prefs.ignoreWhitespace}
         title="Ignore whitespace changes"
         onclick={toggleIgnoreWhitespace}>±ws</button
       >
-      <button class="close" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
+      <button class="xs" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
     </span>
   </div>
 
@@ -358,11 +358,6 @@
   .diff-col > :global(*) {
     flex: 1;
     min-height: 0;
-  }
-  .close {
-    height: 20px;
-    padding: 0 7px;
-    font-size: 11px;
   }
   .pad,
   .note {

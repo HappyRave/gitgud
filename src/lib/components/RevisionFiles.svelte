@@ -110,7 +110,7 @@
       title={row.path}
       onmousedown={(e) => e.shiftKey && e.preventDefault()}
       onclick={(e) => onfolder(e, row)}
-      ><span class="chev"><Icon name="chevronRight" size={9} /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
+      ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
     >
     {#if row.hasMeta}
       <span class="tag" title="The folder's .meta changed too">+meta</span>
@@ -204,8 +204,7 @@
   .fold {
     gap: 5px;
   }
-  .fold > :global(svg) {
-    flex: none;
+  .fold > :global(.icon) {
     color: var(--muted);
   }
   .fp,

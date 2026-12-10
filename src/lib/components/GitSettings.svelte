@@ -248,7 +248,7 @@
     {#each MODES as m (m.mode)}
       <button
         type="button"
-        class="segb"
+        class="sm"
         class:on={inv?.choice.mode === m.mode}
         aria-pressed={inv?.choice.mode === m.mode}
         title={m.title}

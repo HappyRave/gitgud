@@ -157,9 +157,21 @@ pre {
   font-family: var(--mono);
 }
 
-button {
+:where(button) {
   font: inherit;
   color: inherit;
+}
+/* .pill, .tbtn and .mono are text styles; a button wearing one keeps the type it inherits. */
+button:where(.pill, .tbtn, .mono) {
+  font: inherit;
+  color: inherit;
+}
+button.tbtn:hover:not(:disabled),
+button.tbtn.on {
+  color: var(--fg);
+}
+button.tbtn.on {
+  font-weight: 600;
 }
 
 :focus-visible {
@@ -187,9 +199,12 @@ button {
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--fg);
-  font: 500 12px var(--body);
+  /* An odd line box keeps a label on its icon's line (16 px drops it half a pixel). */
+  font: 400 12px/17px var(--body);
   white-space: nowrap;
   cursor: default;
+  /* Not on the baseline: a button that starts with an icon would take the icon's bottom as its baseline. */
+  vertical-align: top;
 }
 :where(button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)):hover:not(:disabled) {
   background: var(--hover);
@@ -197,6 +212,58 @@ button {
 :where(button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)):disabled {
   opacity: 0.5;
 }
+/* Ghost: no border or fill until hovered. Chip: round, toggled with .on. */
+:where(button.ghost) {
+  border-color: transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+:where(button.ghost):hover:not(:disabled) {
+  color: var(--fg);
+}
+:where(button.ghost.icon) {
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+}
+:where(button.chip) {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+:where(button.chip):hover:not(:disabled) {
+  background: transparent;
+  border-color: var(--muted);
+  color: var(--fg);
+}
+
+/* List rows that are buttons: excluded from the look above; each list sets its own height and padding. */
+:where(button.it) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+  cursor: default;
+}
+:where(button.it):hover:not(:disabled) {
+  background: var(--hover);
+}
+:where(button.it):disabled {
+  color: var(--muted);
+}
+:where(button.it.sel) {
+  background: var(--sel);
+}
+
 :where(button.sm) {
   height: 22px;
   padding: 0 8px;
@@ -207,10 +274,10 @@ button {
   padding: 0 6px;
   font-size: 11px;
 }
-:where(.fetchbtn) {
-  height: 24px;
-  padding: 0 9px;
-  font-size: 11.5px;
+:where(button.xxs) {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 :where(.link) {
   color: var(--l0);
@@ -243,13 +310,31 @@ button.pri.bad:hover:not(:disabled) {
   background: var(--pri-bad-hover);
   border-color: var(--pri-bad-hover);
 }
+button.outline {
+  border-color: var(--l0);
+  color: var(--l0);
+}
 button.on {
   background: var(--sel);
   border-color: var(--l0);
 }
+button.chip.on {
+  color: var(--fg);
+}
+button.ghost.on {
+  background: var(--sel);
+  border-color: transparent;
+  color: var(--fg);
+}
 .k {
   font: 10.5px var(--mono);
   opacity: 0.7;
+}
+/* A flex button centres each piece's box, and Cascadia Mono sits its baseline higher in its box than
+   Segoe UI: 1 px puts a key on its label's line. Inline buttons (.bare and the like) align baselines already. */
+:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)) > .k {
+  position: relative;
+  top: 1px;
 }
 
 :where(input[type="text"], input[type="search"], input[type="email"], select, textarea) {
@@ -330,15 +415,29 @@ button.on {
 :where(.tbtn:disabled) {
   opacity: 0.4;
 }
-:where(.segb) {
-  height: 22px;
-  padding: 0 9px;
-  font-size: 11px;
+/* Any other button in a .seg is a segment: size it with .sm / .xs / .xxs. */
+:where(.seg > button:not(.tbtn)) {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
 }
-:where(.segb.on) {
+:where(.seg > button:not(.tbtn):last-child) {
+  border-right: 0;
+}
+:where(.seg > button:not(.tbtn)):hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+:where(.seg > button.on) {
   background: var(--sel);
-  color: var(--l0);
+  color: var(--fg);
   font-weight: 600;
+}
+/* button.on's blue border is for standalone toggles; in a .seg it would colour the divider. */
+.seg > button.on {
+  border-color: var(--line);
 }
 
 /* Pills, chips, tags & dots */
@@ -362,7 +461,8 @@ button.on {
   background: var(--warn);
   color: var(--warn-ink);
 }
-:where(.chip) {
+/* Tag chips; a button.chip is styled with the buttons above. */
+:where(.chip:not(button)) {
   display: inline-flex;
   align-items: center;
   font: 600 10px var(--mono);
@@ -372,11 +472,11 @@ button.on {
   background: var(--hover);
   color: var(--muted);
 }
-:where(.chip.w) {
+:where(.chip.w:not(button)) {
   background: var(--warn);
   color: var(--warn-ink);
 }
-:where(.chip.on) {
+:where(.chip.on:not(button)) {
   background: var(--sel);
   color: var(--fg);
 }
@@ -540,6 +640,7 @@ button.on {
 }
 :where(.banner button) {
   height: 22px;
+  color: inherit;
 }
 
 :where(.headsup) {

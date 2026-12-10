@@ -311,8 +311,8 @@
     <RepoBanners {merging} {planning} {rebasing} {sequencer} branchName={actions.branchName} {conflicts} {busy} />
     {#if layout === "switch" && !conflicted && !actions.comparing}
       <div class="switchbar" role="tablist" aria-label="Pane" transition:slide={{ duration: slideMs(), easing: foldEase }}>
-        <button role="tab" class="bare" class:on={shownPane === "history"} aria-selected={shownPane === "history"} onclick={() => (shownPane = "history")}>History</button>
-        <button role="tab" class="bare" class:on={shownPane === "inspector"} aria-selected={shownPane === "inspector"} onclick={() => (shownPane = "inspector")}>
+        <button role="tab" class="ghost" class:on={shownPane === "history"} aria-selected={shownPane === "history"} onclick={() => (shownPane = "history")}>History</button>
+        <button role="tab" class="ghost" class:on={shownPane === "inspector"} aria-selected={shownPane === "inspector"} onclick={() => (shownPane = "inspector")}>
           {#if planning}Plan{:else if actions.detail}Details{:else if actions.inspector === "oplog"}Op log{:else}Changes <span class="n">{status.entries.length}</span>{/if}
         </button>
       </div>
@@ -610,20 +610,6 @@
     padding: 0 6px;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
-  }
-  .switchbar button {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 10px;
-    border-radius: 5px;
-    color: var(--muted);
-    font-weight: 500;
-  }
-  .switchbar button.on {
-    background: var(--sel);
-    color: var(--fg);
   }
   .switchbar .n {
     font: 10.5px var(--mono);

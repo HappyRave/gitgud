@@ -514,7 +514,7 @@
     <div class="left">
     <div class="pills" role="group" aria-label="Show">
       {#each FILTERS as f (f.id)}
-        <button type="button" class="pill" class:on={filter === f.id} aria-pressed={filter === f.id} onclick={() => (filter = f.id)}>
+        <button type="button" class="chip sm" class:on={filter === f.id} aria-pressed={filter === f.id} onclick={() => (filter = f.id)}>
           {f.label} <span class="n">{f.count(merge)}</span>
         </button>
       {/each}
@@ -646,9 +646,6 @@
     gap: 6px;
     flex: none;
   }
-  .sm {
-    font-size: 11px;
-  }
   .pills {
     display: flex;
     gap: 5px;
@@ -656,16 +653,7 @@
     border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
   }
-  .pill {
-    height: 22px;
-    padding: 0 9px;
-    font-size: 11.5px;
-    color: var(--muted);
-  }
-  .pill.on {
-    color: var(--fg);
-  }
-  .pill .n {
+  .chip .n {
     font: 10.5px var(--mono);
     margin-left: 3px;
   }
@@ -826,7 +814,7 @@
   .res {
     white-space: nowrap;
   }
-  .chip {
+  span.chip {
     font: 600 9.5px var(--mono);
     padding: 0 5px;
     border-radius: 8px;

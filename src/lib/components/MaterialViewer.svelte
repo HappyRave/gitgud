@@ -296,29 +296,6 @@
     font-size: 11px;
     color: var(--muted);
   }
-  .seg {
-    border-color: rgb(255 255 255 / 0.16);
-  }
-  .tbtn {
-    color: #c9d0da;
-    border-right-color: rgb(255 255 255 / 0.16);
-  }
-  .tbtn.on {
-    background: rgb(255 255 255 / 0.18);
-    color: #fff;
-  }
-  .tbtn:hover:not(:disabled) {
-    background: rgb(255 255 255 / 0.1);
-    color: #fff;
-  }
-  .cap .tbtn.solo {
-    color: var(--muted);
-    border-color: var(--line);
-  }
-  .cap .tbtn.solo:hover {
-    background: var(--hover);
-    color: var(--fg);
-  }
   .users {
     font-size: 10.5px;
     max-width: 180px;

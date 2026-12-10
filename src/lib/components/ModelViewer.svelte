@@ -613,22 +613,6 @@
     border-radius: 8px;
     background: rgb(16 19 24 / 0.82);
   }
-  .chrome .seg,
-  .chrome .tbtn.solo {
-    border-color: rgb(255 255 255 / 0.16);
-  }
-  .chrome .tbtn {
-    color: #c9d0da;
-    border-color: rgb(255 255 255 / 0.16);
-  }
-  .chrome .tbtn.on {
-    background: rgb(255 255 255 / 0.18);
-    color: #fff;
-  }
-  .chrome .tbtn:hover:not(:disabled) {
-    background: rgb(255 255 255 / 0.1);
-    color: #fff;
-  }
   .legend {
     position: absolute;
     top: 34px;

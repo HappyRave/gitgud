@@ -522,7 +522,7 @@
     <h3>
       Branches <span class="ct">{data?.local.length ?? ""}</span>
       {#if oncreatebranch}
-        <button class="bare add" title="New branch (Ctrl+B)" aria-label="New branch" disabled={busy || merging} onclick={() => oncreatebranch()}
+        <button class="add ghost icon xxs" title="New branch (Ctrl+B)" aria-label="New branch" disabled={busy || merging} onclick={() => oncreatebranch()}
           ><Icon name="add" /></button
         >
       {/if}
@@ -634,7 +634,7 @@
         {#if oncreatetag}
           <button
             type="button"
-            class="bare add"
+            class="add ghost icon xxs"
             title="New tag"
             aria-label="New tag"
             disabled={busy || merging}
@@ -690,7 +690,7 @@
         Locks
         <span class="ct">{locks.length}</span>
         {#if onrefreshlocks}
-          <button type="button" class="add" disabled={busy || refreshingLocks} aria-label="Refresh locks" title="Refresh LFS locks" onclick={onrefreshlocks}
+          <button type="button" class="add ghost icon xxs" disabled={busy || refreshingLocks} aria-label="Refresh locks" title="Refresh LFS locks" onclick={onrefreshlocks}
             ><Icon name="refresh" /></button
           >
         {/if}
@@ -709,7 +709,7 @@
                 {#if onunlock}
                   <button
                     type="button"
-                    class="add"
+                    class="add ghost icon xxs"
                     disabled={busy}
                     aria-label="Unlock {lock.path}"
                     title="Unlock {lock.path}"
@@ -754,20 +754,9 @@
     margin-left: auto;
     font-weight: 400;
   }
+  /* Overlaps the header's padding so the 18 px button doesn't make the header row taller. */
   .add {
-    border: 0;
-    background: transparent;
-    height: auto;
-    cursor: default;
-    padding: 0 4px;
-    border-radius: 3px;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1;
-  }
-  .add:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
+    margin: -2px 0;
   }
   ul {
     list-style: none;

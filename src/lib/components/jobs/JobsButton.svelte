@@ -6,7 +6,7 @@
 <!-- The strip's way into the drawer while nothing runs; the job indicator takes its place otherwise. -->
 <button
   type="button"
-  class="jobs-btn"
+  class="jobs-btn ghost icon xs"
   class:on={jobCenter.open}
   title="Jobs (Ctrl+J)"
   aria-label="Jobs"
@@ -18,20 +18,7 @@
 
 <style>
   .jobs-btn {
-    all: unset;
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
     margin-left: -6px;
     margin-right: -8px;
-    border-radius: 4px;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .jobs-btn:hover,
-  .jobs-btn.on {
-    background: var(--hover);
-    color: var(--fg);
   }
 </style>

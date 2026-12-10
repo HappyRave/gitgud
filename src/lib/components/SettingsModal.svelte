@@ -134,7 +134,7 @@
 <ModalShell {open} label="Settings" overlayClass="center" cardClass="settings-modal" bind:cardEl={modalEl} {onclose}>
   <div class="hdr">
     <h2>Settings</h2>
-    <button type="button" class="bare x" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+    <button type="button" class="ghost icon sm" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
   </div>
 
     {#if error}
@@ -334,15 +334,6 @@
     background: var(--bad);
     color: var(--bad-ink);
     font-size: 12px;
-  }
-  .x {
-    padding: 2px 6px;
-    border-radius: 4px;
-    color: var(--muted);
-  }
-  .x:hover {
-    background: var(--hover);
-    color: var(--fg);
   }
 
   /* What every section shares. */

@@ -129,19 +129,19 @@
     <span class="r actions">
       <button
         type="button"
-        class="tab"
+        class="xs"
         class:on={mode === "history"}
         aria-pressed={mode === "history"}
         onclick={() => (mode = "history")}>History</button
       >
       <button
         type="button"
-        class="tab"
+        class="xs"
         class:on={mode === "blame"}
         aria-pressed={mode === "blame"}
         onclick={() => (mode = "blame")}>Blame</button
       >
-      <button type="button" class="tab" aria-label="Close file inspector" onclick={onclose}><Icon name="close" /> Close</button>
+      <button type="button" class="xs" aria-label="Close file inspector" onclick={onclose}><Icon name="close" /> Close</button>
     </span>
   </div>
 
@@ -159,7 +159,7 @@
             {#if histShown.drawn.has(b)}
               {#each block as item (item.id)}
                 <li>
-                  <button type="button" class="hrow" onclick={() => onselectcommit?.(item.id)}>
+                  <button type="button" class="hrow it" onclick={() => onselectcommit?.(item.id)}>
                     <span class="badge c-{CHANGE_BADGE[item.change] ?? 'M'}">{CHANGE_BADGE[item.change] ?? "M"}</span>
                     <span class="sha mono">{item.shortId}</span>
                     <span class="subj">{item.subject}</span>
@@ -239,16 +239,6 @@
     gap: 4px;
     flex: none;
   }
-  .tab {
-    height: 20px;
-    padding: 0 7px;
-    font-size: 11px;
-  }
-  .tab.on {
-    background: var(--sel);
-    border-color: var(--l0);
-    color: var(--l0);
-  }
   .mono {
     font-family: var(--mono);
   }
@@ -263,24 +253,10 @@
     padding: 2px 0;
   }
   .hrow {
-    border: 0;
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    height: auto;
-    border-radius: 0;
-    box-sizing: border-box;
-    width: 100%;
     display: grid;
     grid-template-columns: 16px 58px minmax(0, 1fr) auto;
-    align-items: center;
     gap: 8px;
     padding: 4px 10px;
-    cursor: default;
-  }
-  .hrow:hover {
-    background: var(--hover);
   }
   .badge {
     border: 0;

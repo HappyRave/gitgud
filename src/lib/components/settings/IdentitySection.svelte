@@ -54,12 +54,12 @@
 <div class="sec-h">
   <h3>Git Identity</h3>
   <div class="seg" role="group" aria-label="Identity scope">
-    <button type="button" class="segb" class:on={scope === "global"} aria-pressed={scope === "global"} onclick={() => load("global")}
+    <button type="button" class="sm" class:on={scope === "global"} aria-pressed={scope === "global"} onclick={() => load("global")}
       >Global</button
     >
     <button
       type="button"
-      class="segb"
+      class="sm"
       class:on={scope === "local"}
       aria-pressed={scope === "local"}
       disabled={activeRepoId === null}

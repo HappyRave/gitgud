@@ -201,11 +201,11 @@
   </span>
   {#if !compact}
     <span class="navs" transition:foldX>
-      <button class="bare nav" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}><Icon name="kUp" /></button>
-      <button class="bare nav" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}><Icon name="kDown" /></button>
+      <button class="ghost icon xs" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}><Icon name="kUp" /></button>
+      <button class="ghost icon xs" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}><Icon name="kDown" /></button>
     </span>
   {/if}
-  <button class="bare nav" aria-label="Close find" title="Esc" onclick={close}><Icon name="close" /></button>
+  <button class="ghost icon xs" aria-label="Close find" title="Esc" onclick={close}><Icon name="close" /></button>
 </div>
 
 <style>
@@ -301,24 +301,5 @@
     50% {
       opacity: 0.3;
     }
-  }
-  .nav {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    color: inherit;
-    font: inherit;
-    width: 20px;
-    text-align: center;
-    border-radius: 3px;
-    cursor: default;
-  }
-  .nav:hover:not(:disabled) {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .nav:disabled {
-    opacity: 0.4;
   }
 </style>

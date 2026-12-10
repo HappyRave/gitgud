@@ -49,11 +49,6 @@
     color: var(--muted);
     font-size: 11.5px;
   }
-  .fetchbtn {
-    height: 24px;
-    padding: 0 9px;
-    font-size: 11.5px;
-  }
   .ferr {
     color: var(--bad-ink);
     font-size: 11px;

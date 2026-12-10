@@ -45,6 +45,7 @@
           type="button"
           role="radio"
           aria-checked={view === v}
+          class="xs"
           class:on={view === v}
           title={LABELS[v].title}
           onclick={() => onview(v)}><Icon name={LABELS[v].icon} /><span>{LABELS[v].label}</span></button
@@ -81,7 +82,7 @@
       {#each chips as [ext, n] (ext)}
         <button
           type="button"
-          class="chip"
+          class="chip xxs"
           class:on={filter.exts.has(ext)}
           aria-pressed={filter.exts.has(ext)}
           onclick={() => filter.toggleExt(ext)}>{ext ? `.${ext}` : "no type"} <b>{n}</b></button
@@ -105,32 +106,6 @@
   }
   .seg {
     flex: none;
-    display: flex;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
-  }
-  .seg button {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 20px;
-    padding: 0 7px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--muted);
-    font: 11px var(--body);
-  }
-  .seg button + button {
-    border-left: 1px solid var(--line);
-  }
-  .seg button:hover {
-    color: var(--fg);
-  }
-  .seg button.on {
-    background: var(--sel);
-    color: var(--fg);
   }
   .field {
     flex: 1;
@@ -194,24 +169,10 @@
   }
   .chip {
     flex: none;
-    height: 18px;
-    padding: 0 6px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: transparent;
-    color: var(--muted);
     font: 10.5px var(--mono);
-    white-space: nowrap;
   }
   .chip b {
     font-weight: 500;
     color: var(--fg);
-  }
-  .chip:hover {
-    border-color: var(--muted);
-  }
-  .chip.on {
-    background: var(--sel);
-    border-color: var(--l0);
   }
 </style>

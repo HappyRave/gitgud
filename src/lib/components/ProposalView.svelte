@@ -142,7 +142,7 @@
       >
     {/if}
     <span class="r">
-      <button type="button" class="close" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
+      <button type="button" class="xs" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
     </span>
   </div>
 
@@ -236,7 +236,7 @@
       <button type="button" disabled={busy || !feedback.trim()} onclick={submitFeedback}>Request changes</button>
     </div>
     <div class="btn-row">
-      <button type="button" class="danger" disabled={busy} title="Reject proposal (Ctrl+Shift+X)" onclick={onreject}>Reject</button>
+      <button type="button" class="bad" disabled={busy} title="Reject proposal (Ctrl+Shift+X)" onclick={onreject}>Reject</button>
       <button type="button" class="pri" disabled={!canApprove} title="Approve and commit selected files (Ctrl+Enter)" onclick={submitApprove}
         >Approve & commit</button
       >
@@ -250,11 +250,6 @@
     flex-direction: column;
     min-height: 0;
     height: 100%;
-  }
-  .close {
-    height: 20px;
-    padding: 0 7px;
-    font-size: 11px;
   }
   .pill {
     padding: 1px 6px;
@@ -413,9 +408,6 @@
     display: flex;
     justify-content: flex-end;
     gap: 6px;
-  }
-  .danger {
-    color: var(--bad-ink);
   }
   @media (min-width: 2400px) {
     .actions {

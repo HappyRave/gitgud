@@ -79,7 +79,7 @@
   const behind = $derived(currentBranch?.upstream ? currentBranch.behind : 0);
   const ahead = $derived(currentBranch?.upstream ? currentBranch.ahead : 0);
   const publish = $derived(!!currentBranch && !currentBranch.upstream);
-  const pushLit = $derived(publish ? (can.push ? "go" : "") : ahead ? (behind ? "then" : "go") : "");
+  const pushLit = $derived(publish ? (can.push ? "pri" : "") : ahead ? (behind ? "outline" : "pri") : "");
 
   function openMore(event: MouseEvent) {
     const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -131,7 +131,7 @@
       >
     {/if}
     <button
-      class:go={behind > 0}
+      class:pri={behind > 0}
       disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={onpull}
@@ -143,7 +143,7 @@
       disabled={!can.push}
       title={publish
         ? "Publish this branch: push it and set its upstream (Ctrl+Shift+P)"
-        : pushLit === "then"
+        : pushLit === "outline"
           ? "Push (Ctrl+Shift+P) · pull first: the remote has commits you don't"
           : "Push (Ctrl+Shift+P)"}
       onclick={onpush}
@@ -242,21 +242,8 @@
     padding: 0 4px;
     background: var(--panel);
   }
-  .go {
-    background: var(--l0);
-    border-color: var(--l0);
-    color: var(--on-l0);
-    font-weight: 600;
-  }
-  .go:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--l0) 85%, #000);
-  }
-  .then {
-    border-color: var(--l0);
-    color: var(--l0);
-  }
-  .go .ab,
-  .then .ab {
+  .pri .ab,
+  .outline .ab {
     color: inherit;
     font-weight: 700;
   }

@@ -15,10 +15,11 @@
 </script>
 
 {#if modes.length > 1}
-  <span class="switch" role="radiogroup" aria-label="View">
+  <span class="seg" role="radiogroup" aria-label="View">
     {#each modes as m (m)}
       <button
         type="button"
+        class="tbtn"
         role="radio"
         aria-checked={current === m}
         class:on={current === m}
@@ -30,39 +31,16 @@
 {/if}
 
 <style>
-  .switch {
-    display: inline-flex;
+  .seg {
     flex: none;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    overflow: hidden;
     font: 500 10.5px var(--body);
   }
-  button {
-    border: 0;
-    background: transparent;
-    border-radius: 0;
-    height: auto;
-    font: inherit;
+  .tbtn {
     padding: 1px 8px;
     color: var(--muted);
-    border-right: 1px solid var(--line);
-    cursor: default;
   }
-  button:last-child {
-    border-right: 0;
-  }
-  button:hover {
-    background: var(--hover);
+  .tbtn.on,
+  .tbtn:hover {
     color: var(--fg);
-  }
-  button.on {
-    background: var(--sel);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--l0);
-    outline-offset: -2px;
   }
 </style>

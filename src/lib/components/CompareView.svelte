@@ -237,6 +237,7 @@
         type="button"
         role="radio"
         aria-checked={mode === "brings"}
+        class="xs"
         class:on={mode === "brings"}
         title="B against where A and B split: what merging B would bring"
         onclick={() => (mode = "brings")}>What B brings</button
@@ -245,6 +246,7 @@
         type="button"
         role="radio"
         aria-checked={mode === "snapshot"}
+        class="xs"
         class:on={mode === "snapshot"}
         title="The two snapshots against each other, changes on both sides included"
         onclick={() => (mode = "snapshot")}>Snapshot difference</button
@@ -310,8 +312,8 @@
           {n(result.files.length)}
           {result.files.length === 1 ? "file" : "files"}
           <span class="r seg" role="radiogroup" aria-label="File list">
-            <button type="button" role="radio" aria-checked={!flat} class:on={!flat} onclick={() => (flat = false)}>Folders</button>
-            <button type="button" role="radio" aria-checked={flat} class:on={flat} onclick={() => (flat = true)}>Flat</button>
+            <button type="button" role="radio" aria-checked={!flat} class="xs" class:on={!flat} onclick={() => (flat = false)}>Folders</button>
+            <button type="button" role="radio" aria-checked={flat} class="xs" class:on={flat} onclick={() => (flat = true)}>Flat</button>
           </span>
         </h3>
         {#if fileKinds.length}
@@ -329,7 +331,7 @@
             {#each result.files.slice(0, FLAT_MAX) as f (f.path)}
               {@const cut = f.path.lastIndexOf("/") + 1}
               <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
-                <button type="button" class="row" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
+                <button type="button" class="row it" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
                   <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="p"><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span>
                 </button>
               </li>
@@ -343,13 +345,13 @@
                 {#each block as r (r.kind + r.path)}
                   <li oncontextmenu={(e) => openFileMenu(e, r.path)}>
                     {#if r.kind === "dir"}
-                      <button type="button" class="row" style:padding-left="{8 + r.depth * 14}px" aria-expanded={r.open} onclick={() => toggleFolder(r.path)}>
+                      <button type="button" class="row it" style:padding-left="{8 + r.depth * 14}px" aria-expanded={r.open} onclick={() => toggleFolder(r.path)}>
                         <span class="tw"><Icon name={r.open ? "folderOpen" : "folder"} /></span><span class="p dirname">{r.name}</span><span class="cnt">{n(r.count)}</span>
                       </button>
                     {:else}
                       <button
                         type="button"
-                        class="row"
+                        class="row it"
                         class:current={r.path === file}
                         aria-pressed={r.path === file}
                         style:padding-left="{8 + r.depth * 14}px"
@@ -432,22 +434,6 @@
   }
   .sp {
     flex: 1;
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
-    border-radius: 0;
-    height: auto;
-    font-family: inherit;
-    cursor: default;
-    padding: 1px 8px;
-    font-size: 11.5px;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .seg button.on {
-    background: var(--sel);
-    color: var(--fg);
   }
   .pred {
     font-size: 11.5px;
@@ -607,23 +593,10 @@
     overflow-y: auto;
   }
   .row {
-    border: 0;
-    background: transparent;
-    border-radius: 0;
-    color: inherit;
-    text-align: left;
-    box-sizing: border-box;
-    display: flex;
     gap: 6px;
-    align-items: center;
-    width: 100%;
     height: var(--row-h-sm, 20px);
     padding: 0 10px 0 8px;
-    cursor: default;
     font: 12px var(--mono);
-  }
-  .row:hover {
-    background: var(--hover);
   }
   .row.current {
     background: var(--sel);

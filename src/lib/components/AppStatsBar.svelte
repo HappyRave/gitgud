@@ -194,7 +194,7 @@
               <b>{formatBytes(diskOf(c))}</b>
               <button
                 type="button"
-                class="mini"
+                class="mini xxs"
                 disabled={diskOf(c) === 0 || clearing !== null}
                 aria-label="Clear {nameOf(c.root)}"
                 onclick={() => clear([c.root], false, c.root)}>{clearing === c.root ? "…" : "Clear"}</button
@@ -232,7 +232,7 @@
           {/if}
           <button
             type="button"
-            class="danger"
+            class="bad"
             disabled={total === 0 || clearing !== null}
             onclick={() => clear(roots, true, all ? "all" : "repo")}
           >
@@ -408,31 +408,7 @@
     color: var(--muted);
     font-size: 11px;
   }
-  .pop button {
+  .keep .link {
     font: 600 12px var(--body);
-    color: var(--fg);
-    background: var(--hover);
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    padding: 3px 10px;
-    cursor: default;
-  }
-  .pop button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .pop button.danger {
-    color: var(--bad-ink);
-  }
-  .pop button.mini {
-    font-size: 11px;
-    padding: 0 7px;
-  }
-  .pop button.link {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    color: var(--l0);
   }
 </style>

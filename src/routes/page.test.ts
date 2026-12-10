@@ -786,9 +786,9 @@ describe("start page: sidebar", () => {
       toolbar = view.container.querySelector(".view:not([hidden]) header.tb") as HTMLElement;
       expect(within(toolbar).getByRole("button", { name: /^Pull/ })).toHaveTextContent("Pull1");
     });
-    expect(within(toolbar).getByRole("button", { name: /^Pull/ })).toHaveClass("go");
+    expect(within(toolbar).getByRole("button", { name: /^Pull/ })).toHaveClass("pri");
     expect(within(toolbar).getByRole("button", { name: /^Push/ })).toHaveTextContent("Push2");
-    expect(within(toolbar).getByRole("button", { name: /^Push/ })).toHaveClass("then");
+    expect(within(toolbar).getByRole("button", { name: /^Push/ })).toHaveClass("outline");
     expect(within(toolbar).getByRole("button", { name: "Open repository…" })).toHaveTextContent("repo");
     expect(view.container.querySelector(".view:not([hidden]) footer.strip")).toHaveTextContent(
       "2 1 against origin/main · fetched 5 min ago",

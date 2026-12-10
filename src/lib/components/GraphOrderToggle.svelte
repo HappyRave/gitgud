@@ -34,9 +34,9 @@
   }
 </script>
 
-<span class="order" role="group" aria-label="Graph order">
+<span class="seg order" role="group" aria-label="Graph order">
   {#each options as o (o.order)}
-    <button type="button" class:on={prefs.graphOrder === o.order} aria-pressed={prefs.graphOrder === o.order} title={o.title} onclick={() => choose(o.order)}
+    <button type="button" class="tbtn" class:on={prefs.graphOrder === o.order} aria-pressed={prefs.graphOrder === o.order} title={o.title} onclick={() => choose(o.order)}
       >{o.label}</button
     >
   {/each}
@@ -44,32 +44,13 @@
 
 <style>
   .order {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    overflow: hidden;
     text-transform: none;
     letter-spacing: 0;
     font-weight: 400;
     flex: none;
   }
-  button {
-    border: 0;
-    background: transparent;
-    border-radius: 0;
-    height: auto;
-    font: inherit;
-    color: inherit;
+  .tbtn {
     padding: 0 6px;
     line-height: 16px;
-    cursor: default;
-  }
-  button:hover {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  button.on {
-    background: var(--hover);
-    color: var(--fg);
   }
 </style>

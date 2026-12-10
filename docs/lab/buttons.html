@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · Buttons audit</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --warn: #fff0d9; --warn-ink: #8a5300; --bad-ink: #a32f17; --pri-bad: #b8321c; --add-ink: #1d6b3f;
+  --l0: #0072b2; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --fact: #e2f3ea; --fact-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --warn: #3a2b12; --warn-ink: #f2c46a; --bad-ink: #ff9d80; --pri-bad: #c93b25; --add-ink: #7fd9a6;
+  --l0: #56b4e9; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --fact: #15301f; --fact-ink: #7fd9a6; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 92ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-fact { background: var(--fact); color: var(--fact-ink); }
+.t-open { background: var(--line); color: var(--fg); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl a { color: var(--l0); text-decoration: none; font-size: 13px; }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v { padding: 22px 0 6px; display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 18px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v .note { color: var(--muted); font-size: 13.5px; max-width: 92ch; }
+.v ul { margin: 0; padding-left: 20px; font-size: 14px; display: grid; gap: 3px; max-width: 92ch; }
+.nums { display: flex; gap: 10px; flex-wrap: wrap; }
+.num { padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.num b { display: block; font: 700 22px var(--mono); }
+.num span { font-size: 12.5px; color: var(--muted); }
+
+/* -- Specimens: the app's own base rule, as it behaves today (font and colour inherited). */
+.app { font: 12.5px/1.4 var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+.app .r { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 12px; align-items: center; }
+.app .r > .lab { font: 11px var(--mono); color: var(--muted); text-align: right; }
+.app .r > .lab b { color: var(--fg); font-weight: 600; }
+.app .s { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.app button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 5px; border: 1px solid var(--line);
+  background: var(--panel); color: inherit; font: inherit; white-space: nowrap; cursor: default; }
+.app button:hover { background: var(--hover); }
+.app button.pri { background: var(--l0); border-color: var(--l0); color: var(--on-l0); }
+.app button.pri.bad { background: var(--pri-bad); border-color: var(--pri-bad); color: #fff; }
+.app button.bad { color: var(--bad-ink); }
+.app button.on { background: var(--sel); border-color: var(--l0); }
+.app .k { font: 10.5px var(--mono); opacity: .7; }
+.app .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.app .seg button { border: 0; border-radius: 0; height: auto; }
+.app .dark-stage { background: #2b2f36; padding: 8px; border-radius: 6px; display: flex; gap: 6px; }
+.app svg { width: 11px; height: 11px; flex: none; }
+.app .src { font: 10.5px var(--mono); color: var(--muted); }
+
+table { border-collapse: collapse; font-size: 13.5px; width: 100%; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 11.5px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+td code { font-size: 12px; }
+.qs { display: grid; gap: 8px; font-size: 14px; }
+.qs > div { padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.qs b { font-family: var(--mono); color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · audit · 2026-12-10</div>
+  <h1>Buttons audit</h1>
+  <p>Every <code>&lt;button&gt;</code> in <code>src/</code>, and every style a component puts on top of the shared rule in <code>app.css</code>. Specimens below are drawn from the CSS each component actually ships, at real size, in a 12.5 px app context. Hover them: hover states are live.</p>
+  <div class="brief">
+    <div><span class="tag t-fact">measured</span> read from the code or the running app · <span class="tag t-prop">proposal</span> a way to consolidate · <span class="tag t-pick">Claude's pick</span> where there's a choice · <span class="tag t-open">open</span> yours to decide</div>
+    <div>Nothing on this page is decided. The questions at the end are what I need before migrating anything.</div>
+  </div>
+  <div class="ctl">
+    Theme <button class="b on" data-theme="dark">Dark</button><button class="b" data-theme="light">Light</button>
+    <span style="width:14px"></span>
+    <a href="#f1">Findings</a><a href="#sizes">Sizes</a><a href="#pri">Primary</a><a href="#on">On</a><a href="#seg">Segmented</a><a href="#ghost">Ghost</a><a href="#link">Link</a><a href="#chip">Chips</a><a href="#row">Rows</a><a href="#dark">On dark</a><a href="#k">Key hint</a><a href="#local">Keep local</a><a href="#plan">Plan</a><a href="#q">Questions</a>
+  </div>
+
+  <section class="v">
+    <div class="head"><h2>In numbers</h2><span class="tag t-fact">measured</span></div>
+    <div class="nums">
+      <div class="num"><b>373</b><span>buttons in 101 components</span></div>
+      <div class="num"><b>69</b><span>plain, no class at all</span></div>
+      <div class="num"><b>57</b><span>components restyle buttons locally</span></div>
+      <div class="num"><b>5</b><span>heights in use: 26 / 24 / 22 / 20 / 18</span></div>
+      <div class="num"><b>4</b><span>looks for a segmented "on"</span></div>
+      <div class="num"><b>~15</b><span>hand-made borderless "ghost" buttons</span></div>
+    </div>
+    <p class="note">The shared layer is real: <code>button</code> (24 px), <code>.sm</code> / <code>.xs</code>, <code>.pri</code>, <code>.bad</code>, <code>.on</code>, <code>.link</code>, <code>.bare</code>, <code>.seg</code> + <code>.tbtn</code>, <code>.k</code>. <code>.pri</code> is used in 40 files, <code>.on</code> in 33, <code>.bare</code> in 30. The drift is in what's missing from it: ghost buttons, chips, list rows, a fourth size. Each component invented its own.</p>
+  </section>
+
+  <section class="v" id="f1">
+    <div class="head"><h2>F1 · The shared font never applies</h2><span class="tag t-fact">measured</span></div>
+    <p class="note"><code>app.css</code> has <code>button { font: inherit; color: inherit }</code> (specificity 0,0,1) and then the shared look in <code>:where(button:not(…)) { font: 500 12px var(--body); color: var(--fg) }</code> (specificity 0). The first wins, so every button takes the font of whatever it sits in: the body's 12.5 px / 400 almost everywhere (measured on the update dialog: 12.5 px, line-height 17.5 px), another size wherever a container sets its own. The mock's 500 12px only shows where a component sets it again.</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>today</b> · inherits 12.5 / 400</span><span class="s"><button>Later <span class="k">Esc</span></button><button class="pri">Install and restart</button><button>Skip this version</button></span></div>
+      <div class="r"><span class="lab"><b>as written</b> · 500 12px</span><span class="s" style="font:500 12px var(--body)"><button>Later <span class="k">Esc</span></button><button class="pri">Install and restart</button><button>Skip this version</button></span></div>
+    </div>
+  </section>
+
+  <section class="v" id="f2">
+    <div class="head"><h2>F2 · <code>.sm</code> means two sizes</h2><span class="tag t-fact">measured</span></div>
+    <p class="note">Globally <code>.sm</code> is 22 px / 11.5 px. <code>StatusLane</code> and <code>StatusList</code> redefine <code>.sm</code> locally as 18 px / 11 px. Same class name, different button. Nine other files use the global one.</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>.sm</b> · app.css</span><span class="s"><button style="height:22px;padding:0 8px;font-size:11.5px">Stage all</button></span></div>
+      <div class="r"><span class="lab"><b>.sm</b> · StatusList, StatusLane</span><span class="s"><button style="height:18px;padding:0 7px;font:11px var(--body)">Stage all</button></span></div>
+    </div>
+  </section>
+
+  <section class="v" id="f3">
+    <div class="head"><h2>F3 · The key hint sits 1 px high</h2><span class="tag t-fact">measured</span></div>
+    <p class="note">In every <code>Label <span class="k">Key</span></code> button, today included, the hint's baseline is 0.9–1 px above the label's (measured at 11, 12 and 12.5 px). The button centres each piece's box, and Cascadia Mono sits its baseline higher in its box than Segoe UI does. A 1 px nudge on <code>.k</code> lines them up at every size we use (measured: 0 to 0.08 px off).</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>today</b></span><span class="s" style="font:500 12px var(--body)"><button>Later <span class="k">Esc</span></button><button>Undo <span class="k">Ctrl+Z</span></button><button>Cancel <span class="k">Esc</span></button></span></div>
+      <div class="r"><span class="lab"><b>.k</b> · relative, top 1px</span><span class="s" style="font:500 12px var(--body)"><button>Later <span class="k" style="position:relative;top:1px">Esc</span></button><button>Undo <span class="k" style="position:relative;top:1px">Ctrl+Z</span></button><button>Cancel <span class="k" style="position:relative;top:1px">Esc</span></button></span></div>
+    </div>
+    <p class="note"><span class="tag t-pick">Claude's pick</span> the nudge, one line on <code>.k</code> in <code>app.css</code>. Aligning the button's items on their baselines instead would stop them being centred in the button.</p>
+  </section>
+
+  <section class="v" id="sizes">
+    <div class="head"><h2>Sizes · the ladder as it is</h2><span class="tag t-fact">measured</span></div>
+    <p class="note">Five heights, and inside each, several font sizes and paddings. Most local rules re-type a global size by hand.</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>26</b> · RepoToolbar .pill</span><span class="s"><button style="height:26px;gap:6px;border-radius:6px;background:var(--bg)">hyperdash</button><span class="src">toolbar-only box; keep local</span></span></div>
+      <div class="r"><span class="lab"><b>24</b> · base</span><span class="s"><button>Fetch</button><button style="font-size:11.5px">Fetch LFS object</button><button style="font-size:11.5px">Test</button><span class="src">base · .fetchbtn (app.css + SideError copy) · SshSection / RemotesSection 11.5</span></span></div>
+      <div class="r"><span class="lab"><b>22</b> · .sm</span><span class="s"><button style="height:22px;padding:0 8px;font-size:11.5px">.sm</button><button style="height:22px;padding:0 9px;font-size:11.5px">RevisionDetail .acts</button><button style="height:22px;padding:0 9px;font-size:11.5px">UnityMergeTable .pill</button><button style="height:22px;padding:0 9px;font-size:11px">.segb</button><button style="height:22px">banner button</button></span></div>
+      <div class="r"><span class="lab"><b>20</b> · .xs</span><span class="s"><button style="height:20px;padding:0 6px;font-size:11px">.xs</button><button style="height:20px;padding:0 7px;font-size:11px">.close ×3</button><button style="height:20px;padding:0 7px;font-size:11px">FileHistory .tab</button><button style="height:20px;padding:0 7px;font-size:11px">Diff .hunk</button><button style="height:20px;padding:0 8px;font-size:11px">Error .fix</button></span></div>
+      <div class="r"><span class="lab"><b>18</b> · no name</span><span class="s"><button style="height:18px;padding:0 7px;font:11px var(--body)">local .sm ×2</button><button style="height:18px;padding:0 7px;font:11px var(--body)">.stashbtn</button><button style="height:18px;padding:0 5px;font:10px var(--mono)">.edit</button></span></div>
+    </div>
+    <p class="note"><span class="tag t-pick">Claude's pick</span> four named steps, each with one font size and padding: base 24 / 12, <code>sm</code> 22 / 11.5, <code>xs</code> 20 / 11, <code>xxs</code> 18 / 11. Every local copy above becomes one of these classes. The toolbar's 26 stays local.</p>
+  </section>
+
+  <section class="v" id="pri">
+    <div class="head"><h2>Primary, danger, outline</h2><span class="tag t-fact">measured</span></div>
+    <div class="app">
+      <div class="r"><span class="lab"><b>.pri</b> · 40 files</span><span class="s"><button class="pri">Commit</button><button class="pri bad">Delete branch</button><button class="bad">Discard</button></span></div>
+      <div class="r"><span class="lab"><b>copies</b></span><span class="s"><button style="background:var(--l0);border-color:var(--l0);color:var(--on-l0);font-weight:600">Pull ↓3</button><span class="src">RepoToolbar .go = .pri + 600</span>
+        <button style="color:var(--bad-ink)">Remove</button><span class="src">.danger in AppStatsBar, ProposalView = .bad</span></span></div>
+      <div class="r"><span class="lab"><b>outline</b> · used once</span><span class="s"><button style="border-color:var(--l0);color:var(--l0)">Push ↑2</button><span class="src">RepoToolbar .then (Push when diverged)</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> <code>.go</code> → <code>.pri</code> (decide whether primary text is 600 everywhere or nowhere), <code>.danger</code> → <code>.bad</code>, <code>.then</code> → a shared <code>.outline</code>.</p>
+  </section>
+
+  <section class="v" id="on">
+    <div class="head"><h2>Toggled "on"</h2><span class="tag t-fact">measured</span></div>
+    <div class="app">
+      <div class="r"><span class="lab"><b>button.on</b> · 33 files</span><span class="s"><button class="on">Wrap</button><button>Wrap</button></span></div>
+      <div class="r"><span class="lab"><b>copies</b></span><span class="s">
+        <button style="background:var(--sel);border-color:var(--l0)">Select lines</button><span class="src">DiffView .line-act</span>
+        <button style="height:20px;padding:0 7px;font-size:11px;background:var(--sel);border-color:var(--l0);color:var(--l0)">History</button><span class="src">FileHistoryBlame .tab.on (+ blue text)</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> all of them use <code>.on</code>; FileHistoryBlame's blue text goes, or becomes the shared look.</p>
+  </section>
+
+  <section class="v" id="seg">
+    <div class="head"><h2>Segmented controls</h2><span class="tag t-fact">measured</span></div>
+    <p class="note">The shared one is <code>.seg</code> with <code>.tbtn</code> (viewers) or <code>.segb</code> (Git settings). Six components rebuild it with <code>.seg button</code> or their own markup, and the "on" segment has four looks.</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>1</b> sel + bold</span><span class="s"><span class="seg"><button style="padding:1px 7px;font-size:10.5px;background:var(--sel);font-weight:600">Side by side</button><button style="padding:1px 7px;font-size:10.5px;color:var(--muted)">Swipe</button><button style="padding:1px 7px;font-size:10.5px;color:var(--muted)">Onion</button></span><span class="src">.tbtn.on (12 viewers) · ViewSwitch</span></span></div>
+      <div class="r"><span class="lab"><b>2</b> sel</span><span class="s"><span class="seg"><button style="height:20px;padding:0 7px;font-size:11px;background:var(--sel)">List</button><button style="height:20px;padding:0 7px;font-size:11px;color:var(--muted)">Tree</button><button style="height:20px;padding:0 7px;font-size:11px;color:var(--muted)">Ticks</button></span><span class="src">ChangesBar · CompareView · JobsDrawer · RepoView .switchbar</span></span></div>
+      <div class="r"><span class="lab"><b>3</b> sel + blue + bold</span><span class="s"><span class="seg"><button style="height:22px;padding:0 9px;font-size:11px;background:var(--sel);color:var(--l0);font-weight:600">Auto</button><button style="height:22px;padding:0 9px;font-size:11px">System</button><button style="height:22px;padding:0 9px;font-size:11px">Embedded</button></span><span class="src">.segb.on (GitSettings)</span></span></div>
+      <div class="r"><span class="lab"><b>4</b> hover grey</span><span class="s"><span class="seg"><button style="padding:0 6px;background:var(--hover)">Date</button><button style="padding:0 6px">Ancestor</button></span><span class="src">GraphOrderToggle</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-pick">Claude's pick</span> one <code>.seg</code> with one "on": <b>1</b>, sel + bold. It's already the most used one (12 viewers), and the bold shows the choice without relying on a faint tint alone. Sizes come from the ladder.</p>
+  </section>
+
+  <section class="v" id="ghost">
+    <div class="head"><h2>Ghost buttons (no border, hover fill)</h2><span class="tag t-fact">measured</span></div>
+    <p class="note">The shared <code>.bare</code> strips everything, including the hover. So each component rebuilds the same thing: transparent, muted text, a hover fill, a radius of 3, 4 or 5 px, its own padding. About fifteen copies.</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>close ×</b></span><span class="s">
+        <button style="border:0;background:transparent;height:auto;padding:2px 6px;border-radius:4px;color:var(--muted)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">×</button><span class="src">.x · SettingsModal, ShortcutSheet, ErrorBanner</span>
+        <button style="border:0;background:transparent;height:auto;padding:2px 4px;border-radius:3px;font-size:10.5px;color:var(--muted)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">×</button><span class="src">TabBar .cls</span></span></div>
+      <div class="r"><span class="lab"><b>add +</b></span><span class="s">
+        <button style="border:0;background:transparent;height:22px;padding:0 8px;border-radius:4px;color:var(--muted)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">+</button><span class="src">TabBar</span>
+        <button style="border:0;background:transparent;height:auto;padding:0 4px;border-radius:3px;font-size:13px;color:var(--muted)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">+</button><span class="src">Sidebar</span>
+        <button style="border:0;background:transparent;height:auto;padding:0 4px;border-radius:3px;font:500 11px var(--body);color:var(--l0)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">+ Folder</button><span class="src">LibrarySidebar</span></span></div>
+      <div class="r"><span class="lab"><b>text / icon</b></span><span class="s">
+        <button style="border:0;background:transparent;height:24px;padding:0 6px;border-radius:5px;color:var(--muted);font:12px var(--body)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">Repos</button><span class="src">TabBar .hb</span>
+        <button style="border:0;background:transparent;height:auto;padding:2px 8px;border-radius:4px;color:var(--muted);font:11.5px var(--mono)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">Ctrl+P</button><span class="src">TabBar .quick</span>
+        <button style="border:0;background:transparent;height:auto;padding:0 4px;border-radius:3px" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">Find</button><span class="src">HistoryHeader .findbtn</span>
+        <button style="border:0;background:transparent;height:20px;padding:0 6px;border-radius:4px;color:var(--muted)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">Jobs</button><span class="src">JobsButton · JobIndicator</span>
+        <button style="border:0;background:transparent;height:auto;padding:1px 6px;border-radius:4px;color:var(--muted)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">Cache 120 MB</button><span class="src">AppStatsBar .cache</span>
+        <button style="border:0;background:transparent;height:auto;padding:6px 10px;border-radius:5px;color:var(--muted);font:500 12px var(--body)" onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='transparent'">Git Identity</button><span class="src">SettingsModal .rail-btn</span></span></div>
+      <div class="r"><span class="lab"><b>also</b></span><span class="s"><span class="src">FindBar .nav · JobsDrawer .icon-btn · ShortcutSheet .clr · GraphOrderToggle</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> a shared <code>.ghost</code>: no border, transparent, muted text, hover fill + full text colour, radius 4. Heights from the ladder; <code>.ghost.icon</code> for the square ×/+ ones. Settings' rail is a list, so it goes to <a href="#row" style="color:var(--l0)">rows</a>.</p>
+  </section>
+
+  <section class="v" id="link">
+    <div class="head"><h2>Link buttons</h2><span class="tag t-fact">measured</span></div>
+    <div class="app">
+      <div class="r"><span class="lab"><b>.link</b> · app.css, 10 files</span><span class="s"><button style="border:0;background:transparent;padding:0;height:auto;color:var(--l0)" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">Create branch…</button></span></div>
+      <div class="r"><span class="lab"><b>copies</b></span><span class="s">
+        <button style="border:0;background:transparent;padding:0;height:auto;color:var(--l0);font:inherit">.link ×4</button><span class="src">RemoteRepoList, RevisionFiles, StatusList, AppStatsBar re-declare it</span>
+        <button style="border:0;background:transparent;padding:0;height:auto;color:var(--l0);font:500 11px var(--body)">Stage all</button><span class="src">StatusList .all</span>
+        <button style="border:0;background:transparent;padding:0 6px;height:auto;color:var(--l0);font-size:11px">Restore</button><span class="src">OpLogPanel .lk</span>
+        <button style="border:0;background:transparent;padding:0;height:auto;color:var(--l0);font-size:11px">Show more</button><span class="src">CommitDetail .more</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> all use <code>.link</code>, with <code>sm</code> / <code>xs</code> for the 11 px ones. The local re-declarations go.</p>
+  </section>
+
+  <section class="v" id="chip">
+    <div class="head"><h2>Chips (rounded, toggleable)</h2><span class="tag t-fact">measured</span></div>
+    <div class="app">
+      <div class="r"><span class="lab"><b>five shapes</b></span><span class="s">
+        <button style="height:18px;padding:0 6px;border-radius:9px;background:transparent;color:var(--muted);font:10.5px var(--mono)">.cs <b style="font-weight:500;color:var(--fg)">12</b></button><span class="src">ChangesBar</span>
+        <button style="height:auto;padding:1px 9px;border-radius:999px;background:transparent;font-size:11px">R</button><span class="src">ImageDiff</span>
+        <button style="height:22px;padding:0 9px;border-radius:11px;font-size:11.5px;background:var(--sel);border-color:var(--l0)">Scenes</button><span class="src">LfsDownloadsDialog .pill</span>
+        <button style="height:auto;padding:3px 8px;border-radius:14px;font-size:12px;background:var(--bg)">Main.unity</button><span class="src">LfsScenesBar .scn</span>
+        <button style="height:auto;padding:2px 9px 2px 7px;border-radius:999px;font-size:11px;background:color-mix(in srgb,var(--panel) 88%,transparent)">Changed</button><span class="src">ModelViewer .legend</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> a shared <code>.chip</code>: fully round, line border, transparent, 11 px; <code>.on</code> as everywhere. Heights from the ladder. The scene chip keeps its own switch inside.</p>
+  </section>
+
+  <section class="v" id="row">
+    <div class="head"><h2>List rows that are buttons</h2><span class="tag t-fact">measured</span></div>
+    <p class="note">Twelve lists make each row a button, then undo the shared look (border, background, height, radius, font) before styling it. Selected is <code>--sel</code> everywhere, but hover is <code>--hover</code> in some and <code>--sel</code> in others (ContextMenu, SuggestInput, QuickSwitch), and the radius is 0, 4 or 6. One of them, <code>.it</code>, is already excluded from the shared rule, so someone started this.</p>
+    <div class="app">
+      <div class="r"><span class="lab"><b>where</b></span><span class="s"><span class="src">.it (Sidebar, LibrarySidebar, ConflictList) · .row (CommandPalette, CompareView, OpLogPanel, QuickSwitch, RemoteRepoList) · .hrow · RefPicker li button · TabBar .mi · ContextMenu · SuggestInput · JobRow .job</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> <code>.it</code> becomes the shared row: excluded from the base like today, full width, start-aligned, hover <code>--hover</code>, <code>.sel</code> <code>--sel</code>. Each list keeps its own height and padding.</p>
+  </section>
+
+  <section class="v" id="dark">
+    <div class="head"><h2>Buttons over the 3D stage</h2><span class="tag t-fact">measured</span></div>
+    <div class="app">
+      <div class="r"><span class="lab"><b>copied in two files</b></span><span class="s"><span class="dark-stage">
+        <button style="padding:1px 7px;font-size:10.5px;color:#c9d0da;background:transparent;border-color:rgb(255 255 255 / .16)">Textured</button>
+        <button style="padding:1px 7px;font-size:10.5px;color:#fff;background:rgb(255 255 255 / .18);border-color:rgb(255 255 255 / .16)">Changes</button></span><span class="src">ModelViewer .chrome .tbtn · MaterialViewer .tbtn</span></span></div>
+    </div>
+    <p class="note"><span class="tag t-prop">proposal</span> one rule in <code>viewers.css</code> for a <code>.tbtn</code> inside a dark stage.</p>
+  </section>
+
+  <section class="v" id="k">
+    <div class="head"><h2>Key hint</h2><span class="tag t-fact">measured</span></div>
+    <div class="app">
+      <div class="r"><span class="lab"><b>.k</b> · app.css</span><span class="s"><button>Later <span class="k">Esc</span></button><button>Undo <span class="k">Ctrl+Z</span></button></span></div>
+      <div class="r"><span class="lab"><b>.pill .k</b> · RepoToolbar</span><span class="s"><button style="height:26px;gap:6px;border-radius:6px;background:var(--bg)">Undo <span style="font:10.5px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px;background:var(--panel)">Ctrl+Z</span></button></span></div>
+    </div>
+    <p class="note">Two looks: plain faded text, or a keycap. <span class="tag t-open">open</span> which one is the hint.</p>
+  </section>
+
+  <section class="v" id="local">
+    <div class="head"><h2>Keep local</h2><span class="tag t-pick">Claude's pick</span></div>
+    <p class="note">Genuinely one-off controls that only happen to be buttons. They stay as they are: PdfViewer <code>.page</code> thumbnails, StatusList <code>.cb</code> checkbox, LfsScenesBar <code>.tg</code> switch, TextMerge <code>.arrow</code>, UnityMergeTable <code>.v</code> / <code>.card</code>, TabBar <code>.tab</code> and its +N <code>.chip</code>, WindowControls, the <code>.play</code> buttons, ModelViewer <code>.warn-btn</code>, StatusLane <code>.more</code> counter, Sidebar <code>.sact</code>, LfsPackTree <code>.caret</code>, the toolbar's 26 px <code>.pill</code>.</p>
+  </section>
+
+  <section class="v" id="plan">
+    <div class="head"><h2>Plan</h2><span class="tag t-prop">proposal</span></div>
+    <table>
+      <tr><th>Step</th><th>What</th><th>Touches</th></tr>
+      <tr><td>1</td><td>Fix F1: make the shared font apply (or decide it inherits, and drop it from the rule). Fix F3: nudge <code>.k</code></td><td><code>app.css</code>; every plain button may move by 0.5 px of font</td></tr>
+      <tr><td>2</td><td>Size ladder: <code>sm</code> / <code>xs</code> / <code>xxs</code>, one font each; local <code>.sm</code> renamed; copies replaced</td><td>~14 components</td></tr>
+      <tr><td>3</td><td><code>.ghost</code>, <code>.chip</code>, <code>.outline</code>; <code>.it</code> as the shared row</td><td>~30 components</td></tr>
+      <tr><td>4</td><td>One <code>.seg</code>; copies of <code>.pri</code> / <code>.bad</code> / <code>.on</code> / <code>.link</code> / <code>.fetchbtn</code> / dark-stage <code>.tbtn</code> removed</td><td>~15 components</td></tr>
+    </table>
+    <p class="note">CSS and class names only, no new Svelte components. One commit per step; each checked with <code>pnpm check</code>, vitest and screenshots of the touched screens before and after, so any change that isn't intended shows.</p>
+  </section>
+
+  <section class="v" id="q">
+    <div class="head"><h2>Questions</h2><span class="tag t-open">open</span></div>
+    <div class="qs">
+      <div><b>Q1</b> Base font: <b>A</b> apply the mock's 500 12px everywhere (dialog buttons get slightly smaller and heavier), or <b>B</b> keep inheriting and delete the dead declaration. <span class="tag t-pick">Claude's pick</span> A: it's what the mocks were drawn with, and buttons then look the same wherever they sit.</div>
+      <div><b>Q2</b> Sizes: four steps 24 / 22 / 20 / 18, or fold 20 into 22 and 18 into 20 (three steps)? <span class="tag t-pick">Claude's pick</span> four: the 18s live in dense lists where 20 would push rows taller.</div>
+      <div><b>Q3</b> Names: <code>xxs</code>, <code>ghost</code>, <code>chip</code>, <code>outline</code>, and <code>.it</code> for rows. OK, or other names?</div>
+      <div><b>Q4</b> Segmented "on": look 1 (sel + bold), 2, 3 or 4?</div>
+      <div><b>Q5</b> Primary text: 600 everywhere (like the toolbar's Pull) or 400/500 (like every dialog)?</div>
+      <div><b>Q6</b> Key hint: plain faded text, or the keycap?</div>
+    </div>
+  </section>
+</div>
+<script>
+const root = document.documentElement;
+root.classList.add("dark");
+for (const b of document.querySelectorAll("[data-theme]")) {
+  b.addEventListener("click", () => {
+    root.classList.toggle("dark", b.dataset.theme === "dark");
+    document.querySelectorAll("[data-theme]").forEach((x) => x.classList.toggle("on", x === b));
+  });
+}
+</script>
+</body>
+</html>

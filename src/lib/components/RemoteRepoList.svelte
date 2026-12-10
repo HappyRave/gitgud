@@ -82,7 +82,7 @@
         {@const slash = r.fullName.indexOf("/")}
         <li><button
           type="button"
-          class="row"
+          class="row it"
           class:sel={picked === r.httpsUrl || picked === r.sshUrl}
           {disabled}
           title={r.description || r.fullName}
@@ -120,17 +120,6 @@
   .bad {
     color: var(--bad-ink);
   }
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--l0);
-    cursor: default;
-    font: inherit;
-  }
-  .link:hover {
-    text-decoration: underline;
-  }
   .list {
     margin: 0;
     padding: 0;
@@ -142,25 +131,11 @@
     background: var(--bg);
   }
   .row {
-    display: flex;
     gap: 8px;
     align-items: baseline;
-    width: 100%;
     height: var(--row-h-sm);
     padding: 0 8px;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    color: inherit;
-    text-align: left;
     font-size: 12px;
-    cursor: default;
-  }
-  .row:hover:not(:disabled) {
-    background: var(--hover);
-  }
-  .row.sel {
-    background: var(--sel);
   }
   .name {
     flex: 1;

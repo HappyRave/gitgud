@@ -35,7 +35,7 @@ describe("Sidebar", () => {
     await screen.findByText("stack");
 
     expect(branchRows()).toEqual(["master1", "conflict/", "ours", "feature/", "stack3 2"]);
-    expect(screen.getByRole("button", { current: true }).querySelectorAll("svg.icon")).toHaveLength(2);
+    expect(screen.getByRole("button", { current: true }).querySelectorAll(".icon")).toHaveLength(2);
     expect(calls).toEqual([
       { cmd: "branches", args: { id: 4 } },
       { cmd: "stashes", args: { id: 4 } },

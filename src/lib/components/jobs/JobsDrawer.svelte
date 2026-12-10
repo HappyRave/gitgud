@@ -149,11 +149,11 @@
           {#if job.waiting}<span class="muted">· {job.waiting}</span>{/if}
         </span>
         <span class="seg" role="tablist">
-          <button role="tab" aria-selected={tab === "steps"} class:on={tab === "steps"} onclick={() => (tab = "steps")}>Steps</button>
-          <button role="tab" aria-selected={tab === "files"} class:on={tab === "files"} onclick={() => (tab = "files")}>
+          <button role="tab" aria-selected={tab === "steps"} class="xs" class:on={tab === "steps"} onclick={() => (tab = "steps")}>Steps</button>
+          <button role="tab" aria-selected={tab === "files"} class="xs" class:on={tab === "files"} onclick={() => (tab = "files")}>
             Files{detail?.files.length ? ` ${detail.files.length}` : ""}
           </button>
-          <button role="tab" aria-selected={tab === "log"} class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
+          <button role="tab" aria-selected={tab === "log"} class="xs" class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
         </span>
         {#if isLive(job) && job.cancellable}
           <button class="bare link" disabled={cancelling === job.id} onclick={() => cancel(job.id)}>
@@ -162,7 +162,7 @@
         {:else if !isLive(job)}
           <button class="bare link" onclick={() => jobCenter.dismiss([job.id])}>Dismiss</button>
         {/if}
-        <button class="bare icon-btn" aria-label="Close jobs" title="Close (Esc)" onclick={() => jobCenter.toggle(false)}>
+        <button class="ghost icon xs" aria-label="Close jobs" title="Close (Esc)" onclick={() => jobCenter.toggle(false)}>
           <Icon name="close" />
         </button>
       </header>
@@ -246,6 +246,9 @@
   .list {
     border-right: 1px solid var(--line);
   }
+  .link {
+    color: inherit;
+  }
   header {
     flex: none;
     display: flex;
@@ -296,30 +299,6 @@
   }
   .state.done {
     color: var(--add-ink);
-  }
-  .seg {
-    display: inline-flex;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    overflow: hidden;
-  }
-  .seg button {
-    all: unset;
-    padding: 1px 8px;
-    cursor: pointer;
-    color: var(--muted);
-  }
-  .seg button.on {
-    background: var(--sel);
-    color: var(--fg);
-  }
-  .icon-btn {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: 3px;
-  }
-  .icon-btn:hover {
-    background: var(--hover);
   }
   .err {
     margin: 0;

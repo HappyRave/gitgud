@@ -276,7 +276,7 @@
       <div class="filter">
         <input class="find" type="search" placeholder="Find a pack, prop or file…" aria-label="Find a pack, prop or file" bind:value={query} />
         {#each counts as [f, n] (f)}
-          <button type="button" class="pill" class:on={filter === f} aria-pressed={filter === f} onclick={() => (filter = f)}>{FILTER_LABEL[f]} {n}</button>
+          <button type="button" class="chip sm" class:on={filter === f} aria-pressed={filter === f} onclick={() => (filter = f)}>{FILTER_LABEL[f]} {n}</button>
         {/each}
         <span class="sp"></span>
         <span class="mu">by size</span>
@@ -395,16 +395,6 @@
     max-width: 260px;
     min-width: 140px;
   }
-  .pill {
-    height: 22px;
-    padding: 0 9px;
-    border-radius: 11px;
-    font-size: 11.5px;
-  }
-  .pill.on {
-    background: var(--sel);
-    border-color: var(--l0);
-  }
   .shelf {
     position: relative;
     max-height: min(46vh, 520px);
@@ -415,9 +405,6 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
     gap: 10px;
-  }
-  .ghost {
-    background: none;
   }
   .warn {
     color: var(--warn-ink);

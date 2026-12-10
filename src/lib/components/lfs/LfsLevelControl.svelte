@@ -29,7 +29,7 @@
     {#each LEVELS as level (level)}
       <button
         type="button"
-        class="tbtn"
+        class="sm"
         role="radio"
         aria-checked={pack.level === level}
         class:on={pack.level === level}
@@ -62,18 +62,13 @@
     gap: 8px;
     align-items: center;
   }
-  .seg .tbtn {
-    height: 22px;
-    padding: 0 9px;
-    font-size: 11.5px;
-  }
   .hint {
     margin-left: auto;
     font-size: 11px;
     color: var(--muted);
     white-space: nowrap;
   }
-  .acts .sm {
+  .acts > .sm {
     margin-left: auto;
   }
 </style>
