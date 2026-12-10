@@ -1,20 +1,21 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
-  import type { CommitDetail, FileDiff, UnityYamlDiff } from "$lib/api";
-  import { CHANGE_LETTER } from "$lib/changes";
-  import { pathParts } from "$lib/graph/match";
+  import type { CommitDetail, FileDiff, FileStat, UnityYamlDiff } from "$lib/api";
+  import { chipCounts, revisionEntries, revisionList, visibleFiles, type ChangesView, type Row } from "$lib/changes/rows";
+  import { revisionFilterFor } from "$lib/changes/state.svelte";
+  import { isFindKey } from "$lib/keys";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
-  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import { prefs, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
-  import ChangeBadge from "./ChangeBadge.svelte";
+  import { prefs, setChangesView, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
+  import ChangesBar from "./ChangesBar.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import type { PickedFile } from "$lib/compare/files";
   import { canCompare } from "$lib/viewers/route";
-  import { applyFileClick, pickedPaths, singleFileSelection, type FileSelection } from "$lib/working";
+  import { applyFileClick, applyFolderClick, pickedPaths, singleFileSelection, type FileSelection } from "$lib/working";
   import FileCompare from "./FileCompare.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
+  import RevisionFiles from "./RevisionFiles.svelte";
   import Splitter from "./Splitter.svelte";
   import Icon from "./Icon.svelte";
   import ViewSwitch from "./ViewSwitch.svelte";
@@ -25,6 +26,7 @@
     tag,
     revision,
     load,
+    loadStats,
     loadDiff,
     loadUnity,
     versions,
@@ -48,6 +50,8 @@
     /** Names the revision; a new one loads again. */
     revision: string;
     load: () => Promise<CommitDetail>;
+    /** Lines added and removed per file; the rows show them once they arrive. */
+    loadStats: () => Promise<FileStat[]>;
     loadDiff: (path: string, ignoreWs: boolean) => Promise<FileDiff>;
     loadUnity?: (path: string) => Promise<UnityYamlDiff>;
     /** A file's two versions, for the visual viewers and image diffs. */
@@ -66,37 +70,25 @@
   } = $props();
 
   let detail = $state.raw<CommitDetail | null>(null);
+  let stats = $state.raw<ReadonlyMap<string, FileStat>>(new Map());
   let file = $state<string | null>(null);
   let error = $state<string | null>(null);
-  const FILES_BLOCK = 120;
-  const fileBlocks = $derived(detail ? blocks(detail.files, FILES_BLOCK) : []);
-  const filesShown = new DrawnBlocks();
-  let filesEl = $state<HTMLUListElement | null>(null);
 
-  $effect(() => {
-    void detail;
-    untrack(() => filesShown.reset());
-  });
-  $effect(() => {
-    if (filesEl) {
-      return filesShown.watch(filesEl);
-    }
-  });
-  $effect(() => {
-    const f = file;
-    const files = detail?.files;
-    if (!f || !files) {
-      return;
-    }
-    const at = files.findIndex((x) => x.path === f);
-    if (at >= 0) {
-      untrack(() => filesShown.draw(Math.floor(at / FILES_BLOCK)));
-    }
-  });
+  /** List or Tree, the working copy's choice (Ticks draws the tree); the filter is the details' own (Max 2026-12-10). */
+  const VIEWS: readonly ChangesView[] = ["list", "tree"];
+  const view = $derived<ChangesView>(prefs.changesView === "list" ? "list" : "tree");
+  const filter = $derived(revisionFilterFor(repoId));
+  const entries = $derived(detail ? revisionEntries(detail.files) : []);
+  const list = $derived(revisionList(entries, { view, query: filter.query, exts: filter.exts, stats, folds: filter.folds }));
+  const chips = $derived(chipCounts({ entries }, true));
+  /** The rows Ctrl / Shift-click spans, as drawn. Every file sits on the one "staged" side. */
+  const order = $derived(visibleFiles([list]));
+  let bar = $state<ReturnType<typeof ChangesBar> | null>(null);
 
   $effect(() => {
     void revision;
     detail = null;
+    stats = new Map();
     file = null;
     picks = singleFileSelection(null);
     comparing = null;
@@ -108,7 +100,7 @@
           detail = d;
           const q = untrack(() => findQuery)?.trim().toLowerCase();
           const match = q ? d.files.find((f) => f.path.toLowerCase().includes(q)) : undefined;
-          file = (match ?? d.files[0])?.path ?? null;
+          file = match?.path ?? untrack(() => order)[0]?.path ?? d.files[0]?.path ?? null;
           if (match) {
             tick().then(() => detailEl?.querySelector(".files button.current")?.scrollIntoView?.({ block: "nearest" }));
           }
@@ -120,6 +112,14 @@
         }
       },
     );
+    untrack(loadStats).then(
+      (s) => {
+        if (!stale) {
+          stats = new Map(s.map((x) => [x.path, x]));
+        }
+      },
+      (err) => console.error(`Line counts of ${kind.toLowerCase()} ${tag}:`, err),
+    );
     return () => {
       stale = true;
     };
@@ -129,19 +129,55 @@
 
   /** Ctrl / Shift-click picks several files, as in the working copy (one list, so one side). */
   let picks = $state.raw<FileSelection>(singleFileSelection(null));
-  const picked = $derived(pickedPaths(picks.keys, "unstaged"));
+  const picked = $derived(pickedPaths(picks.keys, "staged"));
   let comparing = $state.raw<PickedFile[] | null>(null);
 
-  function clickFile(event: MouseEvent, path: string) {
-    const ctrl = event.ctrlKey || event.metaKey;
-    const shift = event.shiftKey;
-    const order = (detail?.files ?? []).map((f) => ({ path: f.path, side: "unstaged" as const }));
-    const current = picks.keys.size || !file ? picks : singleFileSelection({ path: file, side: "unstaged" });
-    picks = applyFileClick(order, current, { path, side: "unstaged" }, { ctrl, shift });
+  function applyPicks(next: FileSelection) {
+    picks = next;
     file = picks.active?.path ?? file;
     if (picks.keys.size < 2) {
       comparing = null;
     }
+  }
+
+  const currentPicks = () => (picks.keys.size || !file ? picks : singleFileSelection({ path: file, side: "staged" }));
+
+  function clickFile(event: MouseEvent, path: string) {
+    const mods = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
+    applyPicks(applyFileClick(order, currentPicks(), { path, side: "staged" }, mods));
+  }
+
+  /** A plain click folds; Ctrl / Shift-click picks every file inside, opening the folders on the way. */
+  function clickFolder(event: MouseEvent, row: Extract<Row, { kind: "dir" }>) {
+    const mods = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
+    const paths = row.items.map((i) => i.entry.path);
+    if (!(mods.ctrl || mods.shift)) {
+      filter.setFold(row.key, !row.open);
+      return;
+    }
+    const pane = row.key.slice(0, -row.path.length);
+    const openKeys = new Set([row.key]);
+    for (const path of paths) {
+      for (let at = path.indexOf("/", row.path.length + 1); at > 0; at = path.indexOf("/", at + 1)) {
+        openKeys.add(pane + path.slice(0, at));
+      }
+    }
+    filter.openFolds(openKeys);
+    const inside = new Set(paths);
+    applyPicks(applyFolderClick(order, currentPicks(), order.filter((f) => inside.has(f.path)), mods));
+  }
+
+  /** Ctrl+F with focus in the details filters their files; elsewhere it finds in the history. */
+  function filterKey(el: HTMLElement) {
+    const onkey = (e: KeyboardEvent) => {
+      if (isFindKey(e) && bar) {
+        e.preventDefault();
+        e.stopPropagation();
+        bar.focus();
+      }
+    };
+    el.addEventListener("keydown", onkey);
+    return () => el.removeEventListener("keydown", onkey);
   }
 
   function compareItems(path: string): MenuItem[] {
@@ -189,7 +225,7 @@
   }
 </script>
 
-<section class="detail insp-wide" bind:this={detailEl} aria-label={kind}>
+<section class="detail insp-wide" bind:this={detailEl} aria-label={kind} {@attach filterKey}>
   <div class="ph">
     {kind} <span class="ct">· {tag}</span>
     <span class="r">
@@ -225,34 +261,24 @@
         <div class="cbd">{@render card(detail)}</div>
       </div>
 
-      <div class="grp">{detail.files.length} {detail.files.length === 1 ? "file" : "files"}</div>
-      <ul class="files" bind:this={filesEl} aria-label={filesLabel}>
-        {#each fileBlocks as block, b (b)}
-          {#if filesShown.drawn.has(b)}
-            {#each block as f (f.path)}
-              {@const multi = picked.length > 1 && picked.includes(f.path)}
-              <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
-                <button
-                  class="bare"
-                  class:current={f.path === file}
-                  class:picked={multi}
-                  aria-pressed={multi || f.path === file}
-                  title={f.path}
-                  onmousedown={(e) => e.shiftKey && e.preventDefault()}
-                  onclick={(e) => clickFile(e, f.path)}>
-                  <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="fp"
-                    >{#each pathParts(f.path, findQuery) as part, i (i)}{#if part.mark}<mark class:dir={part.dir}>{part.text}</mark>{:else if part.dir}<span
-                          class="dir">{part.text}</span
-                        >{:else}{part.text}{/if}{/each}</span
-                  >
-                </button>
-              </li>
-            {/each}
-          {:else}
-            <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:filesShown.spacer={b}></li>
-          {/if}
-        {/each}
-      </ul>
+      <ChangesBar bind:this={bar} {filter} {view} {chips} views={VIEWS} label="File view" onview={setChangesView} />
+      <div class="grp">
+        {#if filter.active}<span class="filtered">{list.paths.length} / {list.total}</span>{:else}{list.total}{/if}
+        {list.total === 1 ? "file" : "files"}
+      </div>
+      <RevisionFiles
+        {list}
+        {stats}
+        current={file}
+        {picked}
+        {findQuery}
+        words={filter.query.words}
+        label={filesLabel}
+        onfile={clickFile}
+        onfolder={clickFolder}
+        onmenu={openFileMenu}
+        onclearfilter={() => filter.clear()}
+      />
     </div>
 
     <Splitter
@@ -343,55 +369,8 @@
     padding: 0 10px;
     color: var(--muted);
   }
-  .files {
-    list-style: none;
-    margin: 0;
-    padding: 2px 0;
-    overflow-y: auto;
-    flex: 1;
-    min-height: 0;
-  }
-  .files button {
-    border: 0;
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    border-radius: 0;
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    height: var(--row-h, 24px);
-    padding: 0 10px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    cursor: default;
-  }
-  .files button:hover {
-    background: var(--hover);
-  }
-  .files button.current,
-  .files button.picked {
-    background: var(--sel);
-  }
-  .files button.picked.current {
-    box-shadow: inset 2px 0 0 var(--l0);
-  }
-  .fp {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .dir {
-    color: var(--muted);
-  }
-  /* The history's find match, as the graph marks it. */
-  mark {
-    color: inherit;
-    background: color-mix(in srgb, var(--l4) 26%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--l4) 45%, transparent);
-    border-radius: 2px;
+  .filtered {
+    color: var(--l0);
   }
   @media (min-width: 2400px) {
     .acts {
@@ -400,7 +379,7 @@
     :global(.cd-split) {
       display: none;
     }
-    .meta-col .files {
+    .meta-col :global(.files) {
       grid-area: auto;
       height: auto !important;
     }

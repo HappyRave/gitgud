@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { commitDetail, commitFileDiff, commitUnityDiff, type CommitDetail } from "$lib/api";
+  import { commitDetail, commitFileDiff, commitStats, commitUnityDiff, type CommitDetail } from "$lib/api";
   import type { MenuItem } from "./ContextMenu.svelte";
   import RevisionDetail from "./RevisionDetail.svelte";
 
@@ -67,6 +67,7 @@
   tag={commit.slice(0, 7)}
   revision={commit}
   load={() => commitDetail(repoId, commit)}
+  loadStats={() => commitStats(repoId, commit)}
   loadDiff={(path, ws) => commitFileDiff(repoId, commit, path, ws)}
   loadUnity={(path) => commitUnityDiff(repoId, commit, path)}
   versions={(d) => ({

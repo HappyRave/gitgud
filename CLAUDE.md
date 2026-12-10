@@ -157,7 +157,12 @@ replaying at most 255 rows (spike 4.3).
   working copy focuses it. `change_stats` is two `git diff --numstat` runs per side (LFS excluded):
   `--ignore-cr-at-eol` first, then a plain one over the modified files missing from it, which marks
   them `eolOnly` (a "line endings" tag; folders of nothing else start folded); untracked text files are
-  counted from disk (≤ 4 MiB). `?mock&agent` loads the lab's agent session (`$lib/dev/mockAgent.ts`).
+  counted from disk (≤ 4 MiB). `?mock&agent` loads the lab's agent session (`$lib/dev/mockAgent.ts`;
+  every mock commit then holds those files). Commit and stash details get the same bar with List | Tree
+  only (the working copy's choice; Ticks draws the tree), their own filter and folds per repo kept across
+  revisions (`revisionFilterFor`), rows from `revisionList` (`paneLists` over the files as one side) in
+  `RevisionFiles.svelte`, and +/− from `commit_stats` / `stash_stats` (`diff-tree` numstats against the
+  first parent, or `--root`; a stash's `-u` files from its third parent), loaded after the files.
 - **Config & diagnostics** (`config.rs`): reads/writes `user.name` and `user.email` at global or
   repo-local scope (`Session::set_repo_identity` triggers config reload), caches `git lfs version`
   on `GitCli`, inspects/cleans bloated Bitbucket `[lfs ".../info/lfs/object/verify?upload_id=..."]`

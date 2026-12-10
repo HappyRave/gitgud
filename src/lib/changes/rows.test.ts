@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, FileStat, Status } from "$lib/api";
 import { parseFilter } from "./filter";
-import { chipCounts, foldMetas, NO_STATS, paneLists, visibleFiles, type PaneOptions, type Row } from "./rows";
+import { chipCounts, foldMetas, NO_STATS, paneLists, revisionEntries, revisionList, visibleFiles, type PaneOptions, type Row } from "./rows";
 
 const mod = (path: string, index: Entry["index"] = null): Entry => ({ path, kind: "tracked", index, worktree: "modified" });
 const staged = (path: string): Entry => ({ path, kind: "tracked", index: "modified", worktree: null });
@@ -114,5 +114,27 @@ describe("working-copy rows", () => {
   it("counts chips once per changed file, .metas with their asset", () => {
     const s = status([mod("a.cs", "modified"), fresh("b.fbx"), fresh("b.fbx.meta"), mod("c.png.meta")]);
     expect(chipCounts(s, true)).toEqual([["cs", 1], ["fbx", 1], ["meta", 1]]);
+  });
+});
+
+describe("revision rows", () => {
+  const files = [
+    { path: "Assets/A.cs", change: "added" as const },
+    { path: "Assets/A.cs.meta", change: "added" as const },
+    { path: "Assets/B.cs", change: "deleted" as const },
+    { path: "README.md", change: "modified" as const },
+  ];
+  const o = { query: parseFilter(""), exts: new Set<string>(), folds: new Map(), stats: new Map([["Assets/A.cs", stat("Assets/A.cs", 5, 0)]]) };
+
+  it("draws a commit's files as a tree, Ticks included, with its line counts", () => {
+    const list = revisionList(revisionEntries(files), { ...o, view: "ticks" });
+    expect(draw(list.rows)).toEqual(["Assets/ 3", "  A.cs", "  B.cs", "README.md"]);
+    expect(list.rows[0]).toMatchObject({ added: 5, removed: 0 });
+  });
+
+  it("lists them flat and filters with is: words over each file's change", () => {
+    const list = revisionList(revisionEntries(files), { ...o, view: "list", query: parseFilter("is:del") });
+    expect(list.rows.map((r) => (r.kind === "file" ? r.item.entry.path : r.path))).toEqual(["Assets/B.cs"]);
+    expect(list.total).toBe(4);
   });
 });

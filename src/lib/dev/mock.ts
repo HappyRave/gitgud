@@ -1,5 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
+  Change,
   Commands,
   Conflict,
   GitChoice,
@@ -228,9 +229,17 @@ export function installMock(scenario: string) {
       ).sort((a, b) => a.path.localeCompare(b.path)),
     };
   }
+  let commitFiles: { path: string; change: Change }[] = [
+    { path: "Assets/Prefabs/ReplayCameras.prefab", change: "modified" },
+    { path: "Assets/Scripts/Camera/ClearShot.cs", change: "added" },
+  ];
   if (new URLSearchParams(globalThis.location?.search ?? "").has("agent")) {
     status = { ...status, entries: agentEntries() };
+    // Every commit holds the agent session's files, for the commit view's tree and filter.
+    commitFiles = agentEntries().map((e) => ({ path: e.path, change: e.worktree ?? e.index ?? "added" }));
   }
+  const commitStats = () =>
+    mockChangeStats(commitFiles.map((f) => ({ path: f.path, kind: "tracked" as const, index: f.change, worktree: null }))).staged;
   /** Stage / unstage move entries between the sides, as the real backend's status would. */
   function moveSide(paths: string[], toIndex: boolean) {
     const set = new Set(paths);
@@ -426,11 +435,10 @@ export function installMock(scenario: string) {
       author: { name: "Max", email: "max@example.invalid", time: now - 120 },
       committer: { name: "Max", email: "max@example.invalid", time: now - 120 },
       parents: ["a1b2c3d".padEnd(40, "0")],
-      files: [
-        { path: "Assets/Prefabs/ReplayCameras.prefab", change: "modified" },
-        { path: "Assets/Scripts/Camera/ClearShot.cs", change: "added" },
-      ],
+      files: commitFiles,
     }),
+    commit_stats: commitStats,
+    stash_stats: () => [],
     commit_file_diff: ({ path }) => ({
       path,
       binary: false,

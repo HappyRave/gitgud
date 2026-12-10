@@ -1,4 +1,4 @@
-import type { Change, Entry, FileStat, Side, Status } from "$lib/api";
+import type { Change, Entry, FileChange, FileStat, Side, Status } from "$lib/api";
 import { byName } from "$lib/tree";
 import type { FileRef } from "$lib/working";
 import { extCounts, matchesFilter, type FilterQuery } from "./filter";
@@ -120,7 +120,7 @@ export function foldMetas(entries: readonly Entry[], on = true): Item[] {
 }
 
 /** The lists one pane draws, in order: the main list (always), then Untracked and Conflicts when they have files. */
-export function paneLists(status: Status, pane: PaneKind, o: PaneOptions): PaneList[] {
+export function paneLists(status: Pick<Status, "entries">, pane: PaneKind, o: PaneOptions): PaneList[] {
   const entries = status.entries;
   const conflicts = entries.filter((e) => e.kind === "conflicted");
   const sources: [ListTitle, Entry[]][] = [];
@@ -286,6 +286,29 @@ export function visibleFiles(lists: readonly PaneList[]): FileRef[] {
 }
 
 /** The filter's type chips: file types of every changed file once (`.meta`s with their asset), most first. */
-export function chipCounts(status: Status, foldMeta: boolean): [string, number][] {
+export function chipCounts(status: Pick<Status, "entries">, foldMeta: boolean): [string, number][] {
   return extCounts(foldMetas(status.entries, foldMeta).map((i) => i.entry.path));
+}
+
+/** A commit's or stash's files as entries of one side, so they draw like a working-copy pane. */
+export const revisionEntries = (files: readonly FileChange[]): Entry[] =>
+  files.map((f) => ({ path: f.path, kind: "tracked", index: f.change, worktree: null }));
+
+export interface RevisionOptions {
+  view: ChangesView;
+  query: FilterQuery;
+  exts: ReadonlySet<string>;
+  stats: ReadonlyMap<string, FileStat>;
+  folds: ReadonlyMap<string, boolean>;
+}
+
+/** A commit's or stash's files, listed or in folders (Ticks draws the tree), filtered, `.meta`s folded in (Max 2026-12-10). */
+export function revisionList(entries: Entry[], o: RevisionOptions): PaneList {
+  return paneLists({ entries }, "staged", {
+    ...o,
+    view: o.view === "list" ? "list" : "tree",
+    isLfs: () => false,
+    stats: { staged: o.stats, unstaged: new Map() },
+    foldMeta: true,
+  })[0];
 }

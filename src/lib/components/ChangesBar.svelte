@@ -9,12 +9,17 @@
     view,
     chips,
     onview,
+    views = CHANGES_VIEWS,
+    label = "Working copy view",
   }: {
     filter: ChangesFilter;
     view: ChangesView;
     /** File types of the changed files with their counts, most first. */
     chips: [string, number][];
     onview: (view: ChangesView) => void;
+    /** The views offered: a commit has no Ticks. */
+    views?: readonly ChangesView[];
+    label?: string;
   } = $props();
 
   const LABELS: Record<ChangesView, { label: string; icon: IconName; title: string }> = {
@@ -34,8 +39,8 @@
 
 <div class="cbar">
   <div class="top">
-    <div class="seg" role="radiogroup" aria-label="Working copy view">
-      {#each CHANGES_VIEWS as v (v)}
+    <div class="seg" role="radiogroup" aria-label={label}>
+      {#each views as v (v)}
         <button
           type="button"
           role="radio"

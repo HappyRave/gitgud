@@ -47,6 +47,10 @@ list of files view should stay, but we should have a selector for a better view.
   slots don't let a row come and go.
 - **Open:** a "Ticked only" toggle for the Ticks view; how the selector folds on narrow inspectors
   (R14); ← / → folding in the tree (mocked, not built).
+- **Decided 2026-12-10:** commit (and stash) details get the tree and filter (Max: "I want tree and
+  filter in commit details too"): List | Tree shared with the working copy's choice ("Shared"), their
+  own filter per repo kept across commits until cleared ("Own, kept"), +/− per file and folder ("Yes,
+  add them"), `.meta` folded into its asset ("Fold").
 - **Decided:** the Tree icon is B, the indented list (`docs/lab/viewicons.html`; Max: "current one
   is fine, let's keep it"). The first one sat off the pixel grid.
 - **Applied 2026-12-09:** `ChangesBar`, `StatusList` views, `$lib/changes/*`, `change_stats.rs`;

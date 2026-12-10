@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommitDetail as Detail, FileDiff } from "$lib/api";
+import { revisionFilterFor } from "$lib/changes/state.svelte";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import CommitDetail from "./CommitDetail.svelte";
@@ -31,6 +32,7 @@ function setup(extra: Parameters<typeof mockCommands>[0] = {}) {
   const calls = mockCommands({
     commit_detail: () => DETAIL,
     commit_file_diff: ({ path }) => diffOf(path),
+    commit_stats: () => [],
     ...extra,
   });
   const onclose = vi.fn();
@@ -50,7 +52,7 @@ describe("CommitDetail", () => {
   });
 
   it("opens on the first file matching the history's find, scrolled to and marked", async () => {
-    const calls = mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    const calls = mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     try {
@@ -69,13 +71,13 @@ describe("CommitDetail", () => {
   });
 
   it("opens on the first file when nothing matches the find", async () => {
-    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), findQuery: "frobnicator" });
     expect(await screen.findByTitle("src/frob.rs")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("right-click on a file offers its History and Blame at this commit", async () => {
-    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
     const onhistory = vi.fn();
     const onblame = vi.fn();
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), onhistory, onblame });
@@ -96,7 +98,7 @@ describe("CommitDetail", () => {
       { path: "Art/c.png", change: "deleted" },
       { path: "src/frob.rs", change: "modified" },
     ];
-    mockCommands({ commit_detail: () => ({ ...DETAIL, files }), commit_file_diff: ({ path }) => diffOf(path) });
+    mockCommands({ commit_detail: () => ({ ...DETAIL, files }), commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });
 
     await fireEvent.click(await screen.findByTitle("Art/c.png"), { ctrlKey: true });
@@ -118,7 +120,7 @@ describe("CommitDetail", () => {
   });
 
   it("shows the commit's actions in a row under the diff", async () => {
-    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path) });
+    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
     const revert = vi.fn();
     const actions = vi.fn((d: Detail) => [
       { label: "New branch here…", run: vi.fn() },
@@ -134,7 +136,7 @@ describe("CommitDetail", () => {
   });
 
   it("keeps the two body lines for a commit without a body", async () => {
-    mockCommands({ commit_detail: () => ({ ...DETAIL, body: "" }), commit_file_diff: ({ path }) => diffOf(path) });
+    mockCommands({ commit_detail: () => ({ ...DETAIL, body: "" }), commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });
 
     const body = await screen.findByText("No description");
@@ -214,6 +216,117 @@ describe("CommitDetail", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     expect(screen.getByRole("heading", { name: "Other" })).toBeInTheDocument();
+  });
+
+  describe("tree and filter", () => {
+    const FILES: Detail["files"] = [
+      { path: "Assets/Docs/Boat.md", change: "modified" },
+      { path: "Assets/Docs/Boat.md.meta", change: "modified" },
+      { path: "Assets/Scripts/Boat.cs", change: "modified" },
+      { path: "Assets/Scripts/Wave.cs", change: "added" },
+      { path: "README.md", change: "modified" },
+    ];
+    const STATS = [
+      { path: "Assets/Scripts/Boat.cs", added: 4, removed: 1, binary: false, eolOnly: false },
+      { path: "Assets/Scripts/Wave.cs", added: 10, removed: 0, binary: false, eolOnly: false },
+      { path: "README.md", added: 2, removed: 2, binary: false, eolOnly: true },
+    ];
+    const filterField = () => screen.getByRole("textbox", { name: "Filter changed files" });
+
+    afterEach(() => {
+      revisionFilterFor(2).clear();
+      revisionFilterFor(2).folds = new Map();
+      prefs.changesView = "list";
+    });
+
+    function setupTree() {
+      prefs.changesView = "tree";
+      return setup({ commit_detail: () => ({ ...DETAIL, files: FILES }), commit_stats: () => STATS });
+    }
+
+    it("draws folders with their counts and line totals, a .meta in its asset's row, +/− per file", async () => {
+      setupTree();
+
+      const scripts = await screen.findByRole("button", { name: "Scripts", expanded: true });
+      const row = scripts.closest("li")!;
+      expect(row).toHaveTextContent("2");
+      await vi.waitFor(() => expect(row).toHaveTextContent("+14 −1"));
+      expect(screen.getByTitle("Assets/Docs/Boat.md").closest("li")).toHaveTextContent("+meta");
+      expect(screen.queryByTitle("Assets/Docs/Boat.md.meta")).toBeNull();
+      expect(screen.getByTitle("README.md").closest("li")).toHaveTextContent("line endings");
+
+      await fireEvent.click(scripts);
+      expect(screen.queryByTitle("Assets/Scripts/Boat.cs")).toBeNull();
+    });
+
+    it("offers List and Tree only, shared with the working copy's choice; Ticks draws the tree", async () => {
+      prefs.changesView = "ticks";
+      setup({ commit_detail: () => ({ ...DETAIL, files: FILES }) });
+
+      const views = await screen.findByRole("radiogroup", { name: "File view" });
+      expect(within(views).getAllByRole("radio").map((r) => r.textContent)).toEqual(["List", "Tree"]);
+      expect(within(views).getByRole("radio", { name: "Tree" })).toHaveAttribute("aria-checked", "true");
+
+      await fireEvent.click(within(views).getByRole("radio", { name: "List" }));
+      expect(prefs.changesView).toBe("list");
+      expect(screen.queryByRole("button", { name: "Scripts" })).toBeNull();
+    });
+
+    it("filters by path and type, counts what shows, and keeps the filter for the next commit", async () => {
+      const { view } = setupTree();
+      await screen.findByTitle("Assets/Scripts/Boat.cs");
+
+      await fireEvent.input(filterField(), { target: { value: "boat" } });
+      expect(screen.queryByTitle("Assets/Scripts/Wave.cs")).toBeNull();
+      expect(screen.getByTitle("Assets/Scripts/Boat.cs")).toBeInTheDocument();
+      expect(screen.getByText("3 / 5")).toBeInTheDocument();
+
+      await fireEvent.click(screen.getByRole("button", { name: /^\.cs/ }));
+      expect(screen.queryByTitle("Assets/Docs/Boat.md")).toBeNull();
+
+      await view.rerender({ repoId: 2, commit: "c".repeat(40), onclose: vi.fn() });
+      expect(await screen.findByTitle("Assets/Scripts/Boat.cs")).toBeInTheDocument();
+      expect(filterField()).toHaveValue("boat");
+      expect(screen.queryByTitle("README.md")).toBeNull();
+    });
+
+    it("says when nothing matches, and Clear filter brings the files back", async () => {
+      setupTree();
+      await screen.findByTitle("README.md");
+
+      await fireEvent.input(filterField(), { target: { value: "nothing-here" } });
+      const note = screen.getByText(/No file matches the filter/);
+      await fireEvent.click(within(note).getByRole("button", { name: "Clear filter" }));
+      expect(screen.getByTitle("README.md")).toBeInTheDocument();
+    });
+
+    it("opens on the first file the filter shows", async () => {
+      revisionFilterFor(2).text = "wave";
+      setupTree();
+
+      expect(await screen.findByTitle("Assets/Scripts/Wave.cs")).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("Ctrl+F inside the details focuses the filter", async () => {
+      setupTree();
+      const row = await screen.findByTitle("README.md");
+
+      await fireEvent.keyDown(row, { key: "f", ctrlKey: true });
+      expect(filterField()).toHaveFocus();
+    });
+
+    it("Ctrl+click on a folder picks every file inside, opening its folds", async () => {
+      setupTree();
+      const scripts = await screen.findByRole("button", { name: "Scripts" });
+      await fireEvent.click(scripts);
+      expect(scripts).toHaveAttribute("aria-expanded", "false");
+
+      await fireEvent.click(scripts, { ctrlKey: true });
+      expect(scripts).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByTitle("Assets/Scripts/Boat.cs")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTitle("Assets/Scripts/Wave.cs")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTitle("README.md")).toHaveAttribute("aria-pressed", "false");
+    });
   });
 
   it("shows a loading bar while a slow structural diff loads", async () => {

@@ -39,12 +39,18 @@ export class ChangesFilter {
 }
 
 const byRoot = new Map<string, ChangesFilter>();
+const byRepo = new Map<number, ChangesFilter>();
 
-export function changesFilterFor(root: string): ChangesFilter {
-  let state = byRoot.get(root);
+function filterIn<K>(map: Map<K, ChangesFilter>, key: K): ChangesFilter {
+  let state = map.get(key);
   if (!state) {
     state = new ChangesFilter();
-    byRoot.set(root, state);
+    map.set(key, state);
   }
   return state;
 }
+
+export const changesFilterFor = (root: string) => filterIn(byRoot, root);
+
+/** Commit and stash details' own filter and folds, kept across the revisions shown until cleared (Max 2026-12-10). */
+export const revisionFilterFor = (repoId: number) => filterIn(byRepo, repoId);
