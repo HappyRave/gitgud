@@ -770,7 +770,7 @@ describe("start page: sidebar", () => {
     await vi.waitFor(() => expect(within(strip()).queryByRole("button", { name: /^Jobs:/ })).toBeNull());
   });
 
-  it("the toolbar shows the repo, the branch with ahead / behind, or a detached HEAD", async () => {
+  it("the toolbar shows the repo, the branch, and ahead / behind on lit Pull / Push", async () => {
     app({
       launch_path: () => "C:/work/repo",
       branches: () => ({
@@ -784,8 +784,11 @@ describe("start page: sidebar", () => {
     let toolbar!: HTMLElement;
     await vi.waitFor(() => {
       toolbar = view.container.querySelector(".view:not([hidden]) header.tb") as HTMLElement;
-      expect(toolbar).toHaveTextContent("main 2 1");
+      expect(within(toolbar).getByRole("button", { name: /^Pull/ })).toHaveTextContent("Pull1");
     });
+    expect(within(toolbar).getByRole("button", { name: /^Pull/ })).toHaveClass("go");
+    expect(within(toolbar).getByRole("button", { name: /^Push/ })).toHaveTextContent("Push2");
+    expect(within(toolbar).getByRole("button", { name: /^Push/ })).toHaveClass("then");
     expect(within(toolbar).getByRole("button", { name: "Open repository…" })).toHaveTextContent("repo");
     expect(view.container.querySelector(".view:not([hidden]) footer.strip")).toHaveTextContent(
       "2 1 against origin/main · fetched 5 min ago",

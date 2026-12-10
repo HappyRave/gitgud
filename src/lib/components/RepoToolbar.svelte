@@ -75,6 +75,12 @@
   const tucked = $derived(holds.tuck.value);
   const short = $derived(holds.short.value);
 
+  // Sync B: the next step lights up; diverged, Push is outlined since git refuses it before a pull.
+  const behind = $derived(currentBranch?.upstream ? currentBranch.behind : 0);
+  const ahead = $derived(currentBranch?.upstream ? currentBranch.ahead : 0);
+  const publish = $derived(!!currentBranch && !currentBranch.upstream);
+  const pushLit = $derived(publish ? (can.push ? "go" : "") : ahead ? (behind ? "then" : "go") : "");
+
   function openMore(event: MouseEvent) {
     const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
     more = { x: r.left, y: r.bottom + 2 };
@@ -113,14 +119,9 @@
         <button class="bare link" disabled={busy} onclick={onnewbranch}>Create branch…</button>
       </span>
     {:else}
-      <span class="pill br" title="Current branch: {branchName}">
+      <span class="pill br" title="Current branch: {branchName}{currentBranch?.upstream ? ` · tracks ${currentBranch.upstream}` : ' · not published'}">
         <Icon name="branch" />
         <span class="nm">{middleTruncate(branchName, 44)}</span>
-        {#if !tucked && currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
-          <span class="ab" title="Ahead / behind {currentBranch.upstream}" transition:foldX
-            ><Icon name="kUp" />{currentBranch.ahead} <Icon name="kDown" />{currentBranch.behind}</span
-          >
-        {/if}
         {#if merging}<span class="ab">· merging</span>{/if}
       </span>
     {/if}
@@ -130,17 +131,25 @@
       >
     {/if}
     <button
+      class:go={behind > 0}
       disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={onpull}
     >
-      <Icon name="pull" />{#if !lblOff}<span class="lbl" transition:foldX>Pull</span>{/if}{#if currentBranch?.behind}<span class="ab"
-          ><Icon name="kDown" />{currentBranch.behind}</span
-        >{/if}
+      <Icon name="pull" />{#if !lblOff}<span class="lbl" transition:foldX>Pull</span>{/if}{#if behind}<span class="ab"><Icon name="kDown" />{behind}</span>{/if}
     </button>
-    <button disabled={!can.push} title="Push (Ctrl+Shift+P)" onclick={onpush}>
-      <Icon name="push" />{#if !lblOff}<span class="lbl" transition:foldX>Push</span>{/if}{#if currentBranch?.ahead}<span class="ab"
-          ><Icon name="kUp" />{currentBranch.ahead}</span
+    <button
+      class={pushLit}
+      disabled={!can.push}
+      title={publish
+        ? "Publish this branch: push it and set its upstream (Ctrl+Shift+P)"
+        : pushLit === "then"
+          ? "Push (Ctrl+Shift+P) · pull first: the remote has commits you don't"
+          : "Push (Ctrl+Shift+P)"}
+      onclick={onpush}
+    >
+      <Icon name="push" />{#if !lblOff}<span class="lbl" transition:foldX>{publish ? "Publish" : "Push"}</span>{/if}{#if ahead}<span class="ab"
+          ><Icon name="kUp" />{ahead}</span
         >{/if}
     </button>
     {#if !tucked}
@@ -232,6 +241,24 @@
     border-radius: 3px;
     padding: 0 4px;
     background: var(--panel);
+  }
+  .go {
+    background: var(--l0);
+    border-color: var(--l0);
+    color: var(--on-l0);
+    font-weight: 600;
+  }
+  .go:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--l0) 85%, #000);
+  }
+  .then {
+    border-color: var(--l0);
+    color: var(--l0);
+  }
+  .go .ab,
+  .then .ab {
+    color: inherit;
+    font-weight: 700;
   }
   .side.on {
     background: var(--sel);

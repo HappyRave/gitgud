@@ -3,6 +3,18 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Sync · Something to pull or push (2026-12-10)
+
+Round: `docs/lab/syncbar.html`. Brief (Max): "I'd like more visibility that there's a pull or push
+to do."
+
+- **Decided:** "go with B": the next step lights up. Pull / Push turn primary blue with a bold count
+  when owed; diverged, Pull is solid and Push outlined (git refuses the push before a pull); a
+  branch with no upstream shows a lit **Publish** (unlit when there's no remote). The branch pill
+  drops its ↑↓ and names the upstream in its tooltip. Built. C (bubble), D (words in the pill) and
+  E (one Sync button) not taken.
+- **Not taken:** T (ahead / behind in the repo tabs), offered as an add-on.
+
 ## R21 · Busy bars (2026-12-09)
 
 Round: `docs/lab/busybar.html`. Brief (Max): fetching, staging, unstaging "just show an empty
