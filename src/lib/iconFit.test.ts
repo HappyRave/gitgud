@@ -222,6 +222,16 @@ describe("fitLines", () => {
     }
   });
 
+  it("keeps the more icon's three dots equal and evenly spaced, at every scale", () => {
+    for (const scale of SCALES) {
+      const subs = fitLines(ICONS.more, { scale, stroke: strokeFor(scale), parity: 1 }).parts[0].subs;
+      const dots = subs.map((s) => arcCentre(s.start, s.segs[0] as Extract<Sub["segs"][number], { t: "A" }>));
+      const [a, b, c] = dots.map((d) => d.cx).sort((p, q) => p - q);
+      expect({ scale, step: c - b }).toEqual({ scale, step: b - a });
+      expect(new Set(dots.map((d) => d.rx)).size, `${scale}`).toBe(1);
+    }
+  });
+
   it("centres a knob on its line and keeps it square, at every scale", () => {
     const slider: IconDef = { box: 11, parts: [{ d: "M1 3H10" }, { d: "M6 1.5h3v3h-3z", fill: true }] };
     for (const scale of SCALES) {

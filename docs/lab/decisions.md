@@ -72,7 +72,8 @@ try sliders?", "the sliders have different sizes on certain resolutions".
   exact place (a triangle's tip no longer leans half a pixel); a filled rectangle keeps one device size
   and only its centre is snapped (equal knobs, dots, bars stay equal and evenly spaced); a filled knob
   or a ring centred on a stroke line takes that line's centre, its size the stroke's parity (a ring's
-  even), shrinking between two sizes; a square block stays square. Clock and commit now keep their
+  even), shrinking between two sizes; a square block stays square; equal circles in a row (the ⋯ dots,
+  uneven at 100 %, Max: "the three dots are not regularly spaced") keep one step. Clock and commit now keep their
   ring on its line and can sit half a pixel off the text, as a lone "−" does.
 
 ## Audit · Buttons (2026-12-10)

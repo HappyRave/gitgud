@@ -205,6 +205,39 @@ export function fitLines(def: IconDef, opts: FitOptions): { w: number; h: number
   };
   const blocks = fitBlocks(def, x, y, onLine);
 
+  // A circle stays round: a stretch changes its diameter instead. Its extremes sit on the grid (pixel
+  // edges for a fill, stroke centres for a stroke), so an odd diameter moves its centre half a pixel.
+  // A dot or ring centred on a stroke line (a slider's knob, a commit) straddles it evenly, like a block
+  // does, even when that leaves the icon half a pixel off the text, as a lone "−" is.
+  const sizeCircle = (c: Pt, r: number, fill: boolean) => {
+    const parity = fill ? stroke % 2 : 0;
+    const lx = onLine(0, c[0], 2 * r * k, parity);
+    const ly = onLine(1, c[1], 2 * r * ky, parity);
+    return { lx, ly, d: (lx ?? ly)?.n ?? Math.max(1, Math.round(2 * r * k) + (opts.grow ?? 0)) };
+  };
+  // Equal circles in a row (the "more" dots) keep one step between them, as lines and blocks do.
+  const rows = new Map<string, { frac: 0 | 0.5; cs: Pt[] }>();
+  for (const part of def.parts) {
+    const grid = gridOf(part);
+    for (const sub of parseSubs(part.d)) {
+      const circle = asCircle(sub);
+      if (circle) {
+        const { d } = sizeCircle(circle.c, circle.r, part.fill === true);
+        const key = `${grid}|${d}`;
+        const row = rows.get(key) ?? { frac: ((grid + d / 2) % 1) as 0 | 0.5, cs: [] };
+        row.cs.push(circle.c);
+        rows.set(key, row);
+      }
+    }
+  }
+  const centres = new Map(
+    [...rows].map(([key, { frac, cs }]) => {
+      const xs = cs.map((c) => c[0]);
+      const ys = cs.map((c) => c[1]);
+      return [key, [snapAxis(xs, xs, x, frac), snapAxis(ys, ys, y, frac)]] as const;
+    }),
+  );
+
   const parts = def.parts.map((part): FittedLines => {
     const fill = part.fill === true;
     const grid = gridOf(part);
@@ -214,17 +247,11 @@ export function fitLines(def: IconDef, opts: FitOptions): { w: number; h: number
     // A fill's corner between two slanted edges (a triangle's tip, a tilted gear tooth) can't be sharp
     // wherever it goes: snapped on its own it only bends the shape off its symmetry, so it stays exact.
     const P = (p: Pt): Pt => (fill && !ex.has(p[0]) && !ey.has(p[1]) ? F(p) : [mx.get(p[0])!, my.get(p[1])!]);
-    // A circle stays round: a stretch changes its diameter instead. Its extremes sit on the grid (pixel
-    // edges for a fill, stroke centres for a stroke), so an odd diameter moves its centre half a pixel.
     const round = (c: Pt, r: number): [Pt, number] => {
-      // A dot or ring centred on a stroke line (a slider's knob, a commit) straddles it evenly, like a block
-      // does, even when that leaves the icon half a pixel off the text, as a lone "−" is.
-      const parity = fill ? stroke % 2 : 0;
-      const lx = onLine(0, c[0], 2 * r * k, parity);
-      const ly = onLine(1, c[1], 2 * r * ky, parity);
-      const diameter = (lx ?? ly)?.n ?? Math.max(1, Math.round(2 * r * k) + (opts.grow ?? 0));
-      const frac = ((grid + diameter / 2) % 1) as 0 | 0.5;
-      return [[lx?.at ?? snap(c[0], x, frac), ly?.at ?? snap(c[1], y, frac)], diameter / 2];
+      const { lx, ly, d } = sizeCircle(c, r, fill);
+      const frac = ((grid + d / 2) % 1) as 0 | 0.5;
+      const row = centres.get(`${grid}|${d}`);
+      return [[lx?.at ?? row?.[0].get(c[0]) ?? snap(c[0], x, frac), ly?.at ?? row?.[1].get(c[1]) ?? snap(c[1], y, frac)], d / 2];
     };
     const subs = parseSubs(part.d).map((sub): Sub => {
       const circle = asCircle(sub);
