@@ -21,6 +21,7 @@
     status,
     branchName,
     currentBranch,
+    branchesLoaded,
     rebasing,
     merging,
     can,
@@ -44,6 +45,9 @@
     status: Status | null;
     branchName: string;
     currentBranch: Branch | null;
+    /** The branch list has been read: until then the pill's and the buttons' counts aren't known, and
+     *  drawing them without would move every button when the counts arrive. */
+    branchesLoaded: boolean;
     rebasing: RebaseState | null;
     merging: boolean;
     /** Which of the toolbar's commands can run now (the same rules as their keys and the palette). */
@@ -119,7 +123,7 @@
       <span class="ab"><Icon name="caret" /></span>
     </button>
   {/if}
-  {#if root && status}
+  {#if root && status && branchesLoaded}
     {#if rebasing}
       <span class="pill br" {@attach capFit(PILL, inBar)} title="Rebasing {rebasing.branch} onto {rebasing.onto}">
         <Icon name="branch" />

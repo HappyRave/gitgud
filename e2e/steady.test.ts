@@ -3,6 +3,47 @@ import { test } from "node:test";
 import type { Locator } from "playwright-core";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { STATES } from "./states.ts";
+
+/** A cold open draws each toolbar button once, where it stays: counts arriving late moved them. */
+test("a cold-opened tab's toolbar buttons never move", async (t) => {
+  const diverged = STATES.find((s) => s.name === "diverged");
+  assert.ok(diverged);
+  const repo = diverged.make();
+  t.after(() => repo.remove());
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+  await page.locator("header.tb").waitFor({ timeout: 30_000 });
+
+  // Every frame from the reload on, each button's left edge, by its name.
+  await page.addInitScript(() => {
+    const seen: Record<string, number[]> = ((window as unknown as { __lefts: typeof seen }).__lefts = {});
+    const t0 = performance.now();
+    const tick = () => {
+      for (const b of document.querySelectorAll<HTMLElement>("header.tb > button, header.tb > span.pill")) {
+        const name = (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().split(/\s/)[0];
+        const x = Math.round(b.getBoundingClientRect().left);
+        const xs = (seen[name] ??= []);
+        if (xs.at(-1) !== x) {
+          xs.push(x);
+        }
+      }
+      if (performance.now() - t0 < 3000) {
+        requestAnimationFrame(tick);
+      }
+    };
+    tick();
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^Pull/ }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(3200);
+  const lefts = await page.evaluate(() => (window as unknown as { __lefts: Record<string, number[]> }).__lefts);
+
+  assert.ok(["Fetch", "Pull2", "Push1", "Stash…"].every((n) => n in lefts), `buttons seen: ${Object.keys(lefts).join(", ")}`);
+  const moved = Object.entries(lefts).filter(([, xs]) => xs.length > 1);
+  assert.deepEqual(moved, [], "a toolbar button moved after it first showed");
+});
 
 /** R13: the inspector's sections stay put while you work. */
 test("staging, selecting, outside edits and notices move none of the inspector's landmarks; only the splitters do", async (t) => {

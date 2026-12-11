@@ -293,6 +293,7 @@
     {status}
     branchName={actions.branchName}
     currentBranch={extras.currentBranch}
+    branchesLoaded={extras.branchData !== null}
     {rebasing}
     merging={!!merging}
     can={actions.can}
