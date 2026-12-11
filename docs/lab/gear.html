@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · Gear and pointed icons</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --fact: #e2f3ea; --fact-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 28px 0 8px; }
+p { margin: 0 0 8px; max-width: 92ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-fact { background: var(--fact); color: var(--fact-ink); }
+.t-open { background: var(--open); color: var(--open-ink); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 8px 0; }
+.row { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 6px 0; }
+.row:first-of-type { border-top: 0; }
+.row b { font: 600 12px var(--mono); color: var(--muted); }
+.row img { image-rendering: pixelated; max-width: 100%; height: auto; display: block; }
+.keys { display: grid; grid-template-columns: repeat(5, 1fr); font: 600 12px var(--mono); color: var(--muted); padding-left: 66px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+dt { font: 700 13px var(--mono); }
+dd { margin: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · icons · 2026-12-11</div>
+  <h1>Gear and pointed icons</h1>
+  <p>Max: "the setting icon looks bad", "the '!' doesn't look centered, and the triangle looks sad", "Fix icons please".
+    Every picture is the app's own fitter (<code>$lib/iconFit</code>) drawn by the real window at that screen scale, then
+    enlarged 8× with no smoothing: one square is one device pixel.</p>
+
+  <h2>1 · Pointed fills <span class="tag t-fact">fixed, built</span></h2>
+  <p>The fitter snapped a triangle's tip to a pixel edge even when the icon's centre is a pixel centre (100 / 125 / 175 %),
+    so the tip leaned half a pixel left of the "!". A corner between two slanted edges can't be sharp anywhere, so it now
+    keeps its exact place and the shape stays symmetric. Same fix for the caret, play, star, tag.</p>
+  <div class="card">
+    <div class="keys" style="grid-template-columns: repeat(6, 1fr)"><span>gear</span><span>warning</span><span>caret</span><span>play</span><span>star</span><span>tag</span></div>
+    <div class="row"><b>125 % before</b><img src="gear/before-125.png" alt=""></div>
+    <div class="row"><b>125 % after</b><img src="gear/after-125.png" alt=""></div>
+    <div class="row"><b>100 % before</b><img src="gear/before-100.png" alt=""></div>
+    <div class="row"><b>100 % after</b><img src="gear/after-100.png" alt=""></div>
+    <div class="row"><b>175 % before</b><img src="gear/before-175.png" alt=""></div>
+    <div class="row"><b>175 % after</b><img src="gear/after-175.png" alt=""></div>
+  </div>
+
+  <h2>2 · Sliders for Settings <span class="tag t-fact">decided, Max 2026-12-11: "I like s4" · built</span></h2>
+  <p>Max, 2026-12-11: "I like the classic gear icon, but none of them look good. So maybe let's try sliders? I'm not sure I like
+    the one you showed me. Also the sliders have different sizes on certain resolutions".</p>
+  <p>The sizes were the fitter's fault, now fixed for every icon <span class="tag t-fact">built</span>: a filled rectangle keeps one
+    device size (its drawn size × scale, rounded) and only its centre is snapped, so equal knobs, dots and bars stay equal and evenly
+    spaced (the grip's dots were 2×2 and 2×3 at 100 %); a knob on a line takes the line's centre and parity, so it straddles it
+    evenly; a square stays square. Every variant below measures equal knobs at every scale.</p>
+  <dl class="card">
+    <dt>S1</dt><dd>Two sliders, square knobs. Last round's D, with knobs that mirror and sit on their lines.</dd>
+    <dt>S2</dt><dd><span class="tag t-pick">Claude's pick</span> Three sliders, square knobs right / left / middle: the usual
+      "tune" picture, sharp at every scale, and it reads as settings rather than as a toggle.</dd>
+    <dt>S3</dt><dd>Two sliders, round knobs. Soft at 100–125 %: a 3–4 px dot can't be round.</dd>
+    <dt>S4</dt><dd>Two sliders, ring knobs, the line stopping at the ring. Clean at 125 %+, cramped at 100 %.</dd>
+    <dt>S5</dt><dd>Three upright faders, like a mixer.</dd>
+  </dl>
+  <div class="card">
+    <div class="keys"><span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span></div>
+    <div class="row"><b>100 %</b><img src="gear/sliders-100.png" alt=""></div>
+    <div class="row"><b>125 %</b><img src="gear/sliders-125.png" alt=""></div>
+    <div class="row"><b>150 %</b><img src="gear/sliders-150.png" alt=""></div>
+    <div class="row"><b>175 %</b><img src="gear/sliders-175.png" alt=""></div>
+    <div class="row"><b>200 %</b><img src="gear/sliders-200.png" alt=""></div>
+  </div>
+
+  <h2>3 · Icons the new rules touch <span class="tag t-fact">built, checked</span></h2>
+  <p>warning, grip, pause, step back / forward, more, tag, dot, clock, commit, mute, volume, after both fixes.</p>
+  <div class="card">
+    <div class="row"><b>100 %</b><img src="gear/check-100.png" alt=""></div>
+    <div class="row"><b>125 %</b><img src="gear/check-125.png" alt=""></div>
+    <div class="row"><b>150 %</b><img src="gear/check-150.png" alt=""></div>
+    <div class="row"><b>175 %</b><img src="gear/check-175.png" alt=""></div>
+    <div class="row"><b>200 %</b><img src="gear/check-200.png" alt=""></div>
+  </div>
+
+  <h2>Round 1 · The gear <span class="tag t-open">Max: "none of them look good"</span></h2>
+  <p>Even with the fix the gear is a blob at 100–125 %: eight teeth and a 2 px hole don't fit in 12–15 device pixels.</p>
+  <dl class="card">
+    <dt>now</dt><dd>Today's gear, with the fitter fix.</dd>
+    <dt>A</dt><dd>Eight thinner teeth, bigger hole. Teeth come loose from the ring when snapped.</dd>
+    <dt>B</dt><dd>Six teeth, bigger hole. Only the top and bottom teeth are sharp.</dd>
+    <dt>C</dt><dd><span class="tag t-pick">Claude's pick</span> Four square teeth on the axes (always sharp) and four shorter diagonal
+      ones, bigger hole. The only gear that keeps an open hole and a gear outline at 100 and 125 %.</dd>
+    <dt>D</dt><dd>Sliders instead of a gear: every edge on the pixel grid, sharp at every scale, but a different picture for Settings.</dd>
+  </dl>
+  <div class="card">
+    <div class="keys"><span>now</span><span>A</span><span>B</span><span>C</span><span>D</span></div>
+    <div class="row"><b>100 %</b><img src="gear/gears-100.png" alt=""></div>
+    <div class="row"><b>125 %</b><img src="gear/gears-125.png" alt=""></div>
+    <div class="row"><b>150 %</b><img src="gear/gears-150.png" alt=""></div>
+    <div class="row"><b>175 %</b><img src="gear/gears-175.png" alt=""></div>
+    <div class="row"><b>200 %</b><img src="gear/gears-200.png" alt=""></div>
+  </div>
+</div>
+</body>
+</html>

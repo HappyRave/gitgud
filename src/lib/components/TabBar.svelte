@@ -388,7 +388,7 @@
   {/if}
   {#if onsettings && !tiny}
     <button type="button" class="bare quick" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings} transition:foldX
-      ><Icon name="gear" /></button
+      ><Icon name="settings" /></button
     >
   {/if}
   <WindowControls />

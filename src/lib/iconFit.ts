@@ -146,6 +146,7 @@ export function fitLines(def: IconDef, opts: FitOptions): { w: number; h: number
   const gridOf = (part: IconDef["parts"][number]): 0 | 0.5 => (part.fill !== true && stroke % 2 === 1 ? 0.5 : 0);
   // Points of the same grid share one map per axis, so a value lands in the same place in every part.
   const maps = new Map<0 | 0.5, [Map<number, number>, Map<number, number>]>();
+  const edges = new Map<0 | 0.5, [Set<number>, Set<number>]>();
   for (const grid of new Set(def.parts.map(gridOf))) {
     const subs = def.parts
       .filter((part) => gridOf(part) === grid)
@@ -171,25 +172,70 @@ export function fitLines(def: IconDef, opts: FitOptions): { w: number; h: number
       snapAxis(pts.map((p) => p[0]), along[0], x, grid),
       snapAxis(pts.map((p) => p[1]), along[1], y, grid),
     ]);
+    edges.set(grid, [new Set(along[0]), new Set(along[1])]);
   }
+  // Where each straight stroke line lands: a knob centred on one takes its centre from it.
+  const lineAt: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
+  const strokeMaps = maps.get(stroke % 2 === 1 ? 0.5 : 0);
+  for (const part of def.parts.filter((p) => p.fill !== true)) {
+    for (const sub of parseSubs(part.d)) {
+      let at = sub.start;
+      for (const s of sub.segs) {
+        if (s.t === "L" && strokeMaps) {
+          for (const i of [0, 1] as const) {
+            if (s.to[i] === at[i] && s.to[1 - i] !== at[1 - i]) {
+              lineAt[i].set(at[i], strokeMaps[i].get(at[i])!);
+            }
+          }
+        }
+        at = s.to;
+      }
+    }
+  }
+  // A filled knob's size takes the stroke's parity, a ring's diameter is even: either way it straddles the
+  // line evenly.
+  const onLine = (i: 0 | 1, centre: number, exact: number, parity = stroke % 2) => {
+    const at = lineAt[i].get(centre);
+    if (at === undefined) {
+      return null;
+    }
+    const n = Math.max(1, Math.round(exact));
+    // Between two sizes of the right parity it shrinks, keeping the drawing's gaps.
+    return { at, n: n % 2 === parity ? n : exact > n || n === 1 ? n + 1 : n - 1 };
+  };
+  const blocks = fitBlocks(def, x, y, onLine);
 
   const parts = def.parts.map((part): FittedLines => {
     const fill = part.fill === true;
     const grid = gridOf(part);
     const [mx, my] = maps.get(grid)!;
-    const P = (p: Pt): Pt => [mx.get(p[0])!, my.get(p[1])!];
+    const [ex, ey] = edges.get(grid)!;
     const F = (p: Pt): Pt => [free(p[0], x), free(p[1], y)];
+    // A fill's corner between two slanted edges (a triangle's tip, a tilted gear tooth) can't be sharp
+    // wherever it goes: snapped on its own it only bends the shape off its symmetry, so it stays exact.
+    const P = (p: Pt): Pt => (fill && !ex.has(p[0]) && !ey.has(p[1]) ? F(p) : [mx.get(p[0])!, my.get(p[1])!]);
     // A circle stays round: a stretch changes its diameter instead. Its extremes sit on the grid (pixel
     // edges for a fill, stroke centres for a stroke), so an odd diameter moves its centre half a pixel.
     const round = (c: Pt, r: number): [Pt, number] => {
-      const diameter = Math.max(1, Math.round(2 * r * k) + (opts.grow ?? 0));
+      // A dot or ring centred on a stroke line (a slider's knob, a commit) straddles it evenly, like a block
+      // does, even when that leaves the icon half a pixel off the text, as a lone "−" is.
+      const parity = fill ? stroke % 2 : 0;
+      const lx = onLine(0, c[0], 2 * r * k, parity);
+      const ly = onLine(1, c[1], 2 * r * ky, parity);
+      const diameter = (lx ?? ly)?.n ?? Math.max(1, Math.round(2 * r * k) + (opts.grow ?? 0));
       const frac = ((grid + diameter / 2) % 1) as 0 | 0.5;
-      return [[snap(c[0], x, frac), snap(c[1], y, frac)], diameter / 2];
+      return [[lx?.at ?? snap(c[0], x, frac), ly?.at ?? snap(c[1], y, frac)], diameter / 2];
     };
     const subs = parseSubs(part.d).map((sub): Sub => {
       const circle = asCircle(sub);
       if (circle) {
         return circleSub(...round(circle.c, circle.r));
+      }
+      const block = blocks.get(sub);
+      if (block) {
+        const [bx, by] = block;
+        const at = (p: Pt): Pt => [bx ? bx.get(p[0])! : mx.get(p[0])!, by ? by.get(p[1])! : my.get(p[1])!];
+        return { start: at(sub.start), segs: sub.segs.map((s) => ({ t: "L", to: at(s.to) })), closed: sub.closed };
       }
       const arc = asLoneArc(sub);
       if (arc) {
@@ -212,6 +258,81 @@ export function fitLines(def: IconDef, opts: FitOptions): { w: number; h: number
     return { subs, fill, evenodd: part.evenodd === true };
   });
   return { w, h, parts };
+}
+
+/** A closed subpath of four axis-aligned corners: its two x and two y values. */
+function asBlock(sub: Sub): [number[], number[]] | null {
+  if (!sub.closed || !sub.segs.every((s) => s.t === "L")) {
+    return null;
+  }
+  const pts = [sub.start, ...sub.segs.map((s) => s.to)];
+  const xs = [...new Set(pts.map((p) => p[0]))].sort((a, b) => a - b);
+  const ys = [...new Set(pts.map((p) => p[1]))].sort((a, b) => a - b);
+  const square = pts.every((p, i) => i === 0 || p[0] === pts[i - 1][0] || p[1] === pts[i - 1][1]);
+  return xs.length === 2 && ys.length === 2 && pts.length <= 5 && square ? [xs, ys] : null;
+}
+
+/**
+ * Filled rectangles (knobs, dots, bars) fitted by size: each keeps `round(size × scale)` device pixels and
+ * only its centre is snapped, so equal blocks stay equal and evenly spaced ones evenly spaced. An axis
+ * where a block's edge is also a point of another shape stays with the shared snapping, so they still meet.
+ */
+function fitBlocks(
+  def: IconDef,
+  x: Axis,
+  y: Axis,
+  onLine: (axis: 0 | 1, centre: number, exact: number) => { at: number; n: number } | null,
+): Map<Sub, [Map<number, number> | null, Map<number, number> | null]> {
+  const all = def.parts.flatMap((part) => parseSubs(part.d).map((sub) => ({ sub, block: part.fill === true ? asBlock(sub) : null })));
+  const shared: [Set<number>, Set<number>] = [new Set(), new Set()];
+  for (const { sub, block } of all) {
+    if (!block) {
+      for (const p of [sub.start, ...sub.segs.map((s) => s.to)]) {
+        shared[0].add(p[0]);
+        shared[1].add(p[1]);
+      }
+    }
+  }
+  const out = new Map<Sub, [Map<number, number> | null, Map<number, number> | null]>();
+  const ks = [x.k, y.k];
+  // Each block's device size per axis; a knob on a stroke line straddles it, and a square stays square.
+  const sizes = new Map(
+    all.flatMap(({ sub, block }) => {
+      if (!block) {
+        return [];
+      }
+      const exact = [0, 1].map((i) => (block[i][1] - block[i][0]) * ks[i]);
+      const lines = ([0, 1] as const).map((i) => onLine(i, (block[i][0] + block[i][1]) / 2, exact[i]));
+      const square = Math.abs(exact[0] - exact[1]) < 1e-9;
+      const forced = square ? (lines[0] ?? lines[1])?.n : undefined;
+      return [[sub, [0, 1].map((i) => lines[i]?.n ?? forced ?? Math.max(1, Math.round(exact[i]))).concat()] as const];
+    }),
+  );
+  const axes = [x, y].map((ax, i) => {
+    const sized = all.filter(({ block }) => block && !block[i].some((v) => shared[i].has(v)));
+    const centre = (b: [number[], number[]]) => (b[i][0] + b[i][1]) / 2;
+    // Centres snapped per size parity: an even size centres on a pixel edge, an odd one on a pixel centre.
+    const centres = new Map<number, Map<number, number>>();
+    for (const odd of [0, 1]) {
+      const cs = sized.filter(({ sub }) => sizes.get(sub)![i] % 2 === odd).map(({ block }) => centre(block!));
+      centres.set(odd, snapAxis(cs, cs, ax, odd ? 0.5 : 0));
+    }
+    return new Map(
+      sized.map(({ sub, block }) => {
+        const [lo, hi] = block![i];
+        const n = sizes.get(sub)![i];
+        const line = onLine(i as 0 | 1, centre(block!), (hi - lo) * ax.k);
+        const c = line ? line.at : centres.get(n % 2)!.get(centre(block!))!;
+        return [sub, new Map([[lo, c - n / 2], [hi, c + n / 2]])] as const;
+      }),
+    );
+  });
+  for (const { sub, block } of all) {
+    if (block && (axes[0].has(sub) || axes[1].has(sub))) {
+      out.set(sub, [axes[0].get(sub) ?? null, axes[1].get(sub) ?? null]);
+    }
+  }
+  return out;
 }
 
 /** Fits an icon (`fitLines`) and draws its strokes as filled outlines, so the screen fills every part. */

@@ -69,6 +69,8 @@ export const ICONS = {
     box: 12,
     parts: [solid(circle(6, 6, 3.9) + circle(6, 6, 1.6), true), solid(gearTeeth())],
   },
+  // Two sliders with ring knobs (docs/lab/gear.html S4, Max 2026-12-11).
+  settings: icon(line("M1 3H5.5M9.5 3H10M1 8H1.5M5.5 8H10"), line(circle(7.5, 3, 2)), line(circle(3.5, 8, 2))),
   check: icon(line("M1.5 6L4.2 8.7L9.5 2.8")),
   warning: icon(solid("M5.5 0.8L10.6 10H0.4Z" + rect(5, 4, 1, 3) + rect(5, 8, 1, 1), true)),
   dot: icon(solid(circle(5.5, 5.5, 2.5))),

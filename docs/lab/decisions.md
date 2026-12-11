@@ -60,6 +60,21 @@ every time".
   and keys against the label's baseline; run against the old toolbar they fail on exactly the bugs
   Max saw.
 
+## Icons · Settings sliders and fitter rules (2026-12-11)
+
+Round: `docs/lab/gear.html`. Max: "the setting icon looks bad", the warning triangle "looks sad",
+"Fix icons please"; then "I like the classic gear icon, but none of them look good. So maybe let's
+try sliders?", "the sliders have different sizes on certain resolutions".
+
+- **Decided (Max: "I like s4"):** Settings is two sliders with ring knobs (`settings` in
+  `$lib/icons.ts`, title bar). The gear stays for maintenance jobs (Claude's pick: not asked).
+- **Built, fitter rules (`$lib/iconFit.ts`):** a fill's corner between two slanted edges keeps its
+  exact place (a triangle's tip no longer leans half a pixel); a filled rectangle keeps one device size
+  and only its centre is snapped (equal knobs, dots, bars stay equal and evenly spaced); a filled knob
+  or a ring centred on a stroke line takes that line's centre, its size the stroke's parity (a ring's
+  even), shrinking between two sizes; a square block stays square. Clock and commit now keep their
+  ring on its line and can sit half a pixel off the text, as a lone "−" does.
+
 ## Audit · Buttons (2026-12-10)
 
 Round: `docs/lab/buttons.html`. Max: "Go with your picks, and fix the styles".

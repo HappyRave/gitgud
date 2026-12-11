@@ -28,6 +28,22 @@ const points = (subs: Sub[]) =>
     }
     return [s.start, ...s.segs.map((x) => x.to)];
   });
+
+/** `points`, less a fill's corners between two slanted edges (a triangle's tip), which stay where they're drawn. */
+const gridPoints = (subs: Sub[], fill: boolean) =>
+  fill
+    ? subs.flatMap((s) => {
+        const pts = points([s]);
+        if (s.segs.every((x) => x.t === "A")) {
+          return pts;
+        }
+        const ring = s.closed && pts.length > 1 && pts.at(-1)![0] === pts[0][0] && pts.at(-1)![1] === pts[0][1] ? pts.slice(0, -1) : pts;
+        return ring.filter((p, i) => {
+          const near = [ring[(i + ring.length - 1) % ring.length], ring[(i + 1) % ring.length]];
+          return near.some((q) => q !== p && (q[0] === p[0] || q[1] === p[1]));
+        });
+      })
+    : points(subs);
 const frac = (v: number) => Math.round(((v % 1) + 1) * 1000) % 1000;
 const lines = (def: IconDef, opts: Parameters<typeof fitLines>[1]) => {
   const f = fitLines(def, opts);
@@ -134,11 +150,17 @@ describe("fitLines", () => {
           }
           return out;
         });
+    // Filled rectangles are fitted by size instead (the next test), so their edges are left out here.
+    const block = (sub: Sub) => {
+      const ps = [sub.start, ...sub.segs.map((s) => s.to)];
+      return sub.closed && sub.segs.every((s) => s.t === "L") && new Set(ps.map((p) => p[0])).size === 2 && new Set(ps.map((p) => p[1])).size === 2;
+    };
+    const lineSubs = (parts: { fill?: boolean; subs: Sub[] }[]) => parts.flatMap((part) => part.subs.filter((sub) => !(part.fill && block(sub))));
     for (const [name, def] of Object.entries(ICONS) as [string, IconDef][]) {
-      const src = linesOf(def.parts.flatMap((part) => parsePath(part.d)));
+      const src = linesOf(lineSubs(def.parts.map((part) => ({ fill: part.fill, subs: parsePath(part.d) }))));
       for (const scale of SCALES) {
         for (const parity of [0, 1] as const) {
-          const fit = linesOf(fitLines(def, { scale, stroke: strokeFor(scale), parity }).parts.flatMap((part) => part.subs));
+          const fit = linesOf(lineSubs(fitLines(def, { scale, stroke: strokeFor(scale), parity }).parts));
           for (const axis of [0, 1]) {
             const at = new Map(src.flatMap(([a, v], i) => (a === axis ? [[v, fit[i][1]] as const] : [])));
             const vs = [...at.keys()].sort((p, q) => p - q);
@@ -154,6 +176,74 @@ describe("fitLines", () => {
     }
   });
 
+  it("draws equal filled rectangles at one device size, evenly spaced, at every scale", () => {
+    // Two knobs side by side that don't mirror each other, and the grip's six dots.
+    const knobs: IconDef = { box: 11, parts: [{ d: "M5 1.5h2v3h-2zM3 6.5h2v3h-2z", fill: true }] };
+    for (const def of [knobs, ICONS.grip]) {
+      for (const scale of SCALES) {
+        const subs = fitLines(def, { scale, stroke: strokeFor(scale), parity: 1 }).parts[0].subs;
+        const boxes = subs.map((s) => {
+          const ps = points([s]);
+          const xs = ps.map((p) => p[0]);
+          const ys = ps.map((p) => p[1]);
+          return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), x: Math.min(...xs), y: Math.min(...ys) };
+        });
+        expect(new Set(boxes.map((b) => `${b.w}×${b.h}`)).size, `${scale}`).toBe(1);
+        if (def === ICONS.grip) {
+          const rows = [...new Set(boxes.map((b) => b.y))].sort((a, b) => a - b);
+          expect(rows[1] - rows[0], `${scale}`).toBe(rows[2] - rows[1]);
+        }
+      }
+    }
+  });
+
+  it("centres the settings sliders' rings on their lines, equal, at every scale", () => {
+    for (const scale of SCALES) {
+      const [lines, top, bottom] = fitLines(ICONS.settings, { scale, stroke: strokeFor(scale), parity: 1 }).parts;
+      const ys = [...new Set(lines.subs.map((s) => s.start[1]))].sort((a, b) => a - b);
+      const ring = (part: typeof top) => {
+        const { cx, cy, rx } = arcCentre(part.subs[0].start, part.subs[0].segs[0] as Extract<Sub["segs"][number], { t: "A" }>);
+        return { cx, cy, d: 2 * rx };
+      };
+      const [a, b] = [ring(top), ring(bottom)];
+      expect({ scale, top: a.cy, bottom: b.cy, d: b.d }).toEqual({ scale, top: ys[0], bottom: ys[1], d: a.d });
+    }
+  });
+
+  it("keeps the warning's ! a bar, a gap and a dot, on the triangle's centre line, at every scale", () => {
+    for (const scale of SCALES) {
+      const { w, parts } = fitLines(ICONS.warning, { scale, stroke: strokeFor(scale), parity: 1 });
+      const [, bar, dot] = parts[0].subs.map((s) => {
+        const ps = points([s]);
+        return { x0: Math.min(...ps.map((p) => p[0])), x1: Math.max(...ps.map((p) => p[0])), y0: Math.min(...ps.map((p) => p[1])), y1: Math.max(...ps.map((p) => p[1])) };
+      });
+      expect({ scale, gap: dot.y0 - bar.y1 >= 1 }).toEqual({ scale, gap: true });
+      expect({ scale, bar: (bar.x0 + bar.x1) / 2, dot: (dot.x0 + dot.x1) / 2 }).toEqual({ scale, bar: w / 2, dot: w / 2 });
+    }
+  });
+
+  it("centres a knob on its line and keeps it square, at every scale", () => {
+    const slider: IconDef = { box: 11, parts: [{ d: "M1 3H10" }, { d: "M6 1.5h3v3h-3z", fill: true }] };
+    for (const scale of SCALES) {
+      const stroke = strokeFor(scale);
+      const [line, knob] = fitLines(slider, { scale, stroke, parity: 1 }).parts;
+      const lineY = line.subs[0].start[1];
+      const ys = points(knob.subs).map((p) => p[1]);
+      const xs = points(knob.subs).map((p) => p[0]);
+      const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+      expect({ scale, above: lineY - top }).toEqual({ scale, above: bottom - lineY });
+      expect({ scale, w: Math.max(...xs) - Math.min(...xs) }).toEqual({ scale, w: bottom - top });
+    }
+  });
+
+  it("keeps a fill's slanted corners where they're drawn, so a triangle stays symmetric", () => {
+    for (const scale of SCALES) {
+      const { w, parts } = fitLines(ICONS.warning, { scale, stroke: strokeFor(scale), parity: 1 });
+      const [tip] = parts[0].subs[0].start;
+      expect({ scale, tip }).toEqual({ scale, tip: w / 2 });
+    }
+  });
+
   it("lands every point of every icon on its grid, at every scale and parity", () => {
     for (const [name, def] of Object.entries(ICONS) as [string, IconDef][]) {
       for (const scale of SCALES) {
@@ -162,7 +252,7 @@ describe("fitLines", () => {
           for (const part of fitLines(def, { scale, stroke, parity }).parts) {
             // Fill edges on pixel edges; stroke centres on pixel centres (odd strokes) or edges (even).
             const want = part.fill || stroke % 2 === 0 ? 0 : 500;
-            for (const [x, y] of points(part.subs)) {
+            for (const [x, y] of gridPoints(part.subs, part.fill)) {
               expect({ name, scale, parity, x: frac(x), y: frac(y) }).toEqual({ name, scale, parity, x: want, y: want });
             }
           }
