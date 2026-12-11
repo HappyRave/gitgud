@@ -2,6 +2,8 @@ export interface IconPart {
   d: string;
   fill?: boolean;
   evenodd?: boolean;
+  /** Drawn in `--icon-on` instead of the text colour: a mark on a filled shape (a ticked box's tick). */
+  tone?: "on";
 }
 
 export interface IconDef {
@@ -22,6 +24,8 @@ const STAR = "M5.5 0.7L6.79 4.12L10.45 4.29L7.59 6.58L8.56 10.11L5.5 8.1L2.44 10
 const TAG = "M1.5 1.5H5.5L10 6L6 10L1.5 5.5Z";
 const SPEAKER = "M0.5 4H2.5L5.5 1.5V9.5L2.5 7H0.5Z";
 const FOLDER = "M1.5 2.5H4.5L5.5 3.5H9.5V9.5H1.5Z";
+const BOX = "M2 0.5H9A1.5 1.5 0 0 1 10.5 2V9A1.5 1.5 0 0 1 9 10.5H2A1.5 1.5 0 0 1 0.5 9V2A1.5 1.5 0 0 1 2 0.5Z";
+const BOX_FILL = "M2 0H9A2 2 0 0 1 11 2V9A2 2 0 0 1 9 11H2A2 2 0 0 1 0 9V2A2 2 0 0 1 2 0Z";
 
 function gearTeeth(): string {
   let d = "";
@@ -97,6 +101,10 @@ export const ICONS = {
   list: icon(line("M1.5 2.5H9.5M1.5 5.5H9.5M1.5 8.5H9.5")),
   tree: icon(line("M1.5 2.5H9.5M1.5 4.5V8.5M4.5 5.5H9.5M4.5 8.5H9.5")),
   ticks: icon(line(rect(1.5, 1.5, 8, 8)), line("M3.3 5.6L4.8 7.1L7.7 4")),
+  // A tick box's three states, fitted as one so the mark stays centred in its box at every scale.
+  boxOff: icon(line(BOX)),
+  boxOn: icon(solid(BOX_FILL), { ...line("M3 5.5L4.8 7.3L8 3.7"), tone: "on" }),
+  boxPart: icon(line(BOX), solid(rect(3, 5, 5, 1))),
   sidebar: icon(line(rect(0.5, 1.5, 10, 8)), line("M3.5 1.5V9.5")),
   clock: icon(line(circle(5.5, 5.5, 4)), line("M5.5 3V5.5H7.5")),
   star: icon(solid(STAR)),

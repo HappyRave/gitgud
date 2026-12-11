@@ -398,7 +398,7 @@
     onclick={(e) => {
       e.stopPropagation();
       tick(paths, state);
-    }}>{#if state === "on"}<Icon name="check" size={9} />{/if}</button
+    }}><Icon name={state === "on" ? "boxOn" : state === "part" ? "boxPart" : "boxOff"} /></button
   >
 {/snippet}
 
@@ -733,31 +733,21 @@
   .stat .del {
     color: var(--bad-ink);
   }
+  /* The box is an icon (boxOff / boxOn / boxPart) on the row's line, so it sits on the name's capitals. */
   .cb {
     flex: none;
-    width: 12px;
-    height: 12px;
+    display: inline-flex;
+    height: auto;
     padding: 0;
-    border: 1.5px solid var(--muted);
-    border-radius: 3px;
+    border: 0;
     background: transparent;
-    display: grid;
-    place-items: center;
-    color: var(--on-l0);
+    font: inherit;
+    color: var(--muted);
+    --icon-on: var(--on-l0);
   }
-  .cb.on {
-    background: var(--l0);
-    border-color: var(--l0);
-  }
+  .cb.on,
   .cb.part {
-    border-color: var(--l0);
-  }
-  .cb.part::after {
-    content: "";
-    width: 6px;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--l0);
+    color: var(--l0);
   }
   .fold {
     flex: 1;

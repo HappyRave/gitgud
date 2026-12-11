@@ -44,7 +44,7 @@
     {@const s = screenScale.value}
     <svg width={drawn.icon.w / s} height={drawn.icon.h / s} viewBox="0 0 {drawn.icon.w} {drawn.icon.h}" style:left="{drawn.left}px" style:top="{drawn.top}px">
       {#each drawn.icon.parts as part, i (i)}
-        <path d={part.d} fill="currentColor" fill-rule={part.evenodd ? "evenodd" : undefined} />
+        <path d={part.d} fill={part.tone ? "var(--icon-on)" : "currentColor"} fill-rule={part.evenodd ? "evenodd" : undefined} />
       {/each}
     </svg>
   {/if}

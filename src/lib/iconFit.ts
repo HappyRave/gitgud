@@ -23,6 +23,7 @@ export interface FittedLines {
 export interface FittedPart {
   d: string;
   evenodd: boolean;
+  tone?: "on";
 }
 
 /** An icon as filled shapes in whole device pixels: show it at `w / scale` × `h / scale` CSS pixels. */
@@ -369,7 +370,10 @@ export function fitIcon(def: IconDef, opts: FitOptions): FittedIcon {
     w,
     h,
     stroke: opts.stroke,
-    parts: parts.map((p) => (p.fill ? { d: pathText(p.subs), evenodd: p.evenodd } : { d: outline(p.subs, opts.stroke), evenodd: false })),
+    parts: parts.map((p, i) => ({
+      ...(p.fill ? { d: pathText(p.subs), evenodd: p.evenodd } : { d: outline(p.subs, opts.stroke), evenodd: false }),
+      ...(def.parts[i].tone && { tone: def.parts[i].tone }),
+    })),
   };
 }
 

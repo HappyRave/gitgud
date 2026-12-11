@@ -222,6 +222,22 @@ describe("fitLines", () => {
     }
   });
 
+  it("keeps a tick box's tick and dash centred in the box, at every scale", () => {
+    const centre = (d: string) => {
+      const pts = points(parsePath(d));
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+    };
+    for (const name of ["boxOn", "boxPart"] as const) {
+      for (const scale of SCALES) {
+        const [box, mark] = fitIcon(ICONS[name], { scale, stroke: strokeFor(scale), parity: 1 }).parts.map((p) => centre(p.d));
+        const off = [mark[0] - box[0], mark[1] - box[1]];
+        expect(off.every((v) => Math.abs(v) <= 0.5), `${name} at ${scale}: ${off}`).toBe(true);
+      }
+    }
+  });
+
   it("keeps the more icon's three dots equal and evenly spaced, at every scale", () => {
     for (const scale of SCALES) {
       const subs = fitLines(ICONS.more, { scale, stroke: strokeFor(scale), parity: 1 }).parts[0].subs;
