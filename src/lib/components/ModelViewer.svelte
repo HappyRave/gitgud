@@ -33,7 +33,6 @@
     merged = false,
     sources = null,
     variant = "",
-    minHeight = 420,
   }: {
     repoId: number;
     path: string;
@@ -54,8 +53,6 @@
     sources?: Map<string, MergeSource> | null;
     /** Anything else the models depend on (the material ball's shape): a change reloads them in the same stage. */
     variant?: string;
-    /** In px; 0 when the host's layout sets the stage's height. */
-    minHeight?: number;
   } = $props();
 
   let canvas = $state<HTMLCanvasElement>();
@@ -396,7 +393,7 @@
   const sym = { added: "+", removed: "−", modified: "~" } as const;
 </script>
 
-<ViewerFrame kind="model" label="3D preview of {path}" {minHeight} rows="minmax(0, 1fr)" wrapBar bind:expanded {onkey}>
+<ViewerFrame kind="model" label="3D preview of {path}" rows="minmax(0, 1fr)" wrapBar bind:expanded {onkey}>
   {#snippet bar()}
     <CompareModes
       bind:mode

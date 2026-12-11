@@ -101,7 +101,7 @@
   );
 </script>
 
-<ViewerFrame kind="sprites" minHeight={320} bind:expanded>
+<ViewerFrame kind="sprites" bind:expanded>
   {#snippet bar()}
     {#if sheet}<span class="pill">{title}</span>{/if}
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />

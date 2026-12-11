@@ -251,7 +251,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<ViewerFrame kind="video" label="Video preview of {path}" minHeight={360} rows="minmax(0, 1fr) auto auto" bind:expanded {onkey}>
+<ViewerFrame kind="video" label="Video preview of {path}" rows="minmax(0, 1fr) auto auto" bind:expanded {onkey}>
   {#snippet bar()}
     <span class="pill">{ext}{lfs ? " · LFS" : ""}{metas.after ? ` · ${quality(metas.after.height)}` : ""}</span>
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />

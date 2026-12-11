@@ -134,7 +134,7 @@
   const STATE_WORD = { same: "", added: "added", removed: "removed", changed: "redrawn" };
 </script>
 
-<ViewerFrame kind="font" minHeight={420} bind:expanded>
+<ViewerFrame kind="font" bind:expanded>
   {#snippet bar()}
     {#if aInfo ?? bInfo}<span class="pill">{fontPill(path, bInfo, aInfo)}</span>{/if}
   {/snippet}

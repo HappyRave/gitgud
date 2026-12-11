@@ -198,7 +198,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<ViewerFrame kind="audio" label="Sound preview of {path}" minHeight={260} rows="minmax(0, 1fr) auto auto auto" bind:expanded {onkey}>
+<ViewerFrame kind="audio" label="Sound preview of {path}" rows="minmax(0, 1fr) auto auto auto" bind:expanded {onkey}>
   {#snippet bar()}
     <span class="pill">{ext}{lfs ? " · LFS" : ""}</span>
   {/snippet}

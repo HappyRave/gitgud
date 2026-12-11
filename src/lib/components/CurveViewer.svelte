@@ -127,7 +127,7 @@
   const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
 </script>
 
-<ViewerFrame kind="curves" minHeight={360} bind:expanded>
+<ViewerFrame kind="curves" bind:expanded>
   {#snippet bar()}
     {#if clip}<span class="pill">Clip · {clip.duration.toFixed(2)} s{clip.looping ? " · loop" : ""}</span>{/if}
   {/snippet}

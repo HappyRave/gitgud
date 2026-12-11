@@ -4,7 +4,6 @@
   let {
     kind,
     label,
-    minHeight,
     rows = "minmax(0, 1fr) auto",
     wrapBar = false,
     expanded = $bindable(false),
@@ -16,8 +15,6 @@
     kind: string;
     /** Names the viewer for assistive tech when it takes keys. */
     label?: string;
-    /** In px. */
-    minHeight: number;
     /** The grid rows under the toolbar. */
     rows?: string;
     wrapBar?: boolean;
@@ -43,7 +40,6 @@
 <div
   class="viewer {kind}"
   class:expanded
-  style:min-height="{minHeight}px"
   style:grid-template-rows="auto {rows}"
   role={onkey ? "application" : undefined}
   aria-label={onkey ? label : undefined}

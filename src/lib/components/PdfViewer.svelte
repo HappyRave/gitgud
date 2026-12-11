@@ -238,7 +238,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<ViewerFrame kind="pdf" label="PDF preview of {path}" minHeight={420} bind:expanded {onkey}>
+<ViewerFrame kind="pdf" label="PDF preview of {path}" bind:expanded {onkey}>
   {#snippet bar()}
     {#if docs}<span class="pill">PDF · {docs.after.pages.length} pages</span>{/if}
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />

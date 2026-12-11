@@ -64,7 +64,7 @@
   }
 </script>
 
-<ViewerFrame kind="data" minHeight={260} bind:expanded>
+<ViewerFrame kind="data" bind:expanded>
   {#snippet bar()}
     {#if data && table}<span class="pill">{data.kind} · {table.rowCount.toLocaleString("en-US")} rows</span>{/if}
   {/snippet}
