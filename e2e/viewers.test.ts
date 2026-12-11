@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -158,7 +159,37 @@ async function open(page: Page, path: string) {
   await page.getByRole("list", { name: "Changes" }).getByRole("button", { name: path, exact: true }).click();
 }
 
-const shot = (page: Page, name: string) => page.screenshot({ path: join("e2e", "out", `viewer-${name}.png`) });
+/** What the diff box draws past its bottom edge, over the status lane: content its own scroller clips
+ *  and fixed overlays aside. */
+async function spills(page: Page) {
+  return page.evaluate(() => {
+    const box = document.querySelector(".diffbox")!;
+    const bottom = box.getBoundingClientRect().bottom;
+    const out: string[] = [];
+    const walk = (el: Element) => {
+      for (const child of el.children) {
+        const style = getComputedStyle(child);
+        if (style.position === "fixed" || style.display === "none") {
+          continue;
+        }
+        const r = child.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > bottom + 1) {
+          out.push(`${child.tagName.toLowerCase()}.${[...child.classList].join(".")} ends ${Math.round(r.bottom - bottom)} px below`);
+        }
+        if (style.overflowY === "visible") {
+          walk(child);
+        }
+      }
+    };
+    walk(box);
+    return out;
+  });
+}
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: join("e2e", "out", `viewer-${name}.png`) });
+  assert.deepEqual(await spills(page), [], `the ${name} viewer spills over the status lane`);
+}
 
 test("R7 viewers on real files", async (t) => {
   const repo = new TestRepo();
@@ -201,7 +232,8 @@ test("R7 viewers on real files", async (t) => {
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {});
+  // A diff box about 260 px tall: viewers must fit a short slot (Max's material, 2026-12-11).
+  await page.setViewportSize({ width: 1600, height: 900 }).catch(() => {});
   await page.getByRole("list", { name: "Changes" }).waitFor(WAIT);
 
   await open(page, "Assets/UI/Display.ttf");

@@ -312,6 +312,19 @@
     background: var(--hover);
     color: var(--muted);
   }
+  .body {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr);
+    min-height: 0;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 6px;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+  }
   .page {
     flex: none;
     height: 40px;

@@ -251,6 +251,14 @@
     background: var(--hover);
     color: var(--muted);
   }
+  .view {
+    position: relative;
+    display: grid;
+    min-height: 0;
+  }
+  .view > :global(*) {
+    min-height: 0;
+  }
   .chrome {
     position: absolute;
     top: 6px;

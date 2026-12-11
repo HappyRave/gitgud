@@ -216,7 +216,8 @@
 <style>
   .mat {
     display: grid;
-    grid-template-rows: minmax(160px, 1fr) minmax(84px, auto) auto;
+    /* In a short slot the table gives way first, down to nothing; the stage keeps a floor. */
+    grid-template-rows: minmax(96px, 1fr) minmax(0, auto) auto;
     height: 100%;
     min-height: 0;
     background: var(--panel);
