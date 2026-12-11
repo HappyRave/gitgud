@@ -35,6 +35,7 @@
   import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
+  import { installPress } from "$lib/press";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { repoName } from "$lib/text";
@@ -463,6 +464,7 @@
   });
 
   $effect(() => scheduleUpdateChecks(prefs.updateEvery));
+  onMount(() => installPress(document));
 
   onDestroy(() => {
     clearTimeout(gitCheckTimer);

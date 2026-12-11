@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · Press feedback</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --bad-ink: #a32f17; --pri-bad: #b8321c; --pri-bad-hover: #9c2815; --add-ink: #1d6b3f; --warn-ink: #8a5300;
+  --l0: #0072b2; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --fact: #e2f3ea; --fact-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --dpx: 1px;
+  --slow: 1;
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --bad-ink: #ff9d80; --pri-bad: #c93b25; --pri-bad-hover: #df4b34; --add-ink: #7fd9a6; --warn-ink: #f2c46a;
+  --l0: #56b4e9; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --fact: #15301f; --fact-ink: #7fd9a6; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 92ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-fact { background: var(--fact); color: var(--fact-ink); }
+.t-open { background: var(--line); color: var(--fg); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl a { color: var(--l0); text-decoration: none; font-size: 13px; }
+.ctl .gap { width: 14px; }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v { padding: 22px 0 6px; display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 18px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v .note { color: var(--muted); font-size: 13.5px; max-width: 92ch; }
+.v ul { margin: 0; padding-left: 20px; font-size: 14px; display: grid; gap: 3px; max-width: 92ch; }
+.qs { display: grid; gap: 8px; font-size: 14px; }
+.qs > div { padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.qs b { font-family: var(--mono); color: var(--accent); }
+
+/* -- Specimens: app.css's button rules as they ship today */
+.app { font: 12.5px/1.4 var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
+.app .r { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 12px; align-items: center; }
+.app .r > .lab { font: 11px var(--mono); color: var(--muted); text-align: right; }
+.app .s { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.app svg { width: 11px; height: 11px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.app button { font: inherit; color: inherit; }
+.app button:not(.it, .bare, .link, .tbtn) { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 5px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); font: 400 12px/17px var(--body); white-space: nowrap; cursor: default; vertical-align: top; }
+.app button:not(.it, .bare, .link, .tbtn):hover { background: var(--hover); }
+.app button.ghost { border-color: transparent; border-radius: 4px; background: transparent; color: var(--muted); }
+.app button.ghost:hover { color: var(--fg); }
+.app button.ghost.icon { justify-content: center; aspect-ratio: 1; padding: 0; }
+.app button.chip { height: 20px; padding: 0 8px; border-radius: 999px; background: transparent; color: var(--muted); font-size: 11px; }
+.app button.chip:hover { background: transparent; border-color: var(--muted); color: var(--fg); }
+.app button.chip.on { background: var(--sel); border-color: var(--l0); color: var(--fg); }
+.app button.sm { height: 22px; padding: 0 8px; font-size: 11.5px; }
+.app button.xs { height: 20px; padding: 0 6px; font-size: 11px; }
+.app button.pri { background: var(--l0); border-color: var(--l0); color: var(--on-l0); }
+.app button.pri:hover { background: color-mix(in srgb, var(--l0) 85%, #000); }
+.app button.bad { color: var(--bad-ink); }
+.app button.pri.bad { background: var(--pri-bad); border-color: var(--pri-bad); color: #fff; }
+.app button.pri.bad:hover { background: var(--pri-bad-hover); border-color: var(--pri-bad-hover); }
+.app button.outline { border-color: var(--l0); color: var(--l0); }
+.app button.pill { height: 20px; padding: 0 7px; border-radius: 999px; font: 600 10.5px var(--mono); background: var(--hover); color: var(--fg); }
+.app button.pill .up { color: var(--add-ink); }
+.app .k { font: 10.5px var(--mono); opacity: .7; }
+.app .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.app .seg > button:not(.tbtn) { height: 20px; padding: 0 8px; font-size: 11px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); }
+.app .seg > button:last-child { border-right: 0; }
+.app .seg > button:not(.tbtn):hover { background: var(--hover); color: var(--fg); }
+.app .seg > button.on { background: var(--sel); color: var(--fg); font-weight: 600; }
+.app button.tbtn { border: 0; background: transparent; font-size: 10.5px; padding: 1px 7px; color: var(--muted); border-right: 1px solid var(--line); cursor: default; }
+.app button.tbtn:last-child { border-right: 0; }
+.app button.tbtn:hover { background: var(--hover); color: var(--fg); }
+.app button.tbtn.on { background: var(--sel); color: var(--fg); font-weight: 600; }
+.app button.link, .app button.bare { border: 0; background: transparent; padding: 0; cursor: default; }
+.app button.link { --tc: var(--l0); color: var(--tc); }
+.app button.link:hover { text-decoration: underline; }
+.app button.bare.ref { --tc: var(--muted); font: 11.5px var(--mono); color: var(--tc); }
+.app button.bare.ref:hover { color: var(--fg); }
+.app .list { width: 280px; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.app button.it { display: flex; align-items: center; gap: 7px; width: 100%; height: 24px; padding: 0 8px; border: 0; background: transparent; text-align: left; white-space: nowrap; cursor: default; }
+.app button.it:hover { background: var(--hover); }
+.app button.it.sel { background: var(--sel); }
+.app button.it .st { font: 600 10.5px var(--mono); width: 10px; }
+.app button.it .p { color: var(--muted); }
+
+/* -- Press feedback, shared plumbing: an overlay that tints whatever the button is (hover stays instant,
+   since only the overlay, transform and shadow transition). Press comes in fast, goes out eased, so a
+   quick click still shows. `.hold` freezes every specimen pressed. */
+.app button:not(:disabled) { position: relative; }
+.app button:not(.link, .bare)::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  background: var(--ink, currentColor); opacity: 0; transition: opacity calc(var(--out) * var(--slow)) ease-out; }
+.app button.pri:not(.link, .bare) { --ink: #000; }
+.app button { transition: transform calc(var(--out) * var(--slow)) ease-out, box-shadow calc(var(--out) * var(--slow)) ease-out, color calc(var(--out) * var(--slow)) ease-out; }
+.app :is(.link, .bare) { transition: color calc(var(--out) * var(--slow)) ease-out, transform calc(var(--out) * var(--slow)) ease-out; display: inline-block; }
+.app button:is(:active, .hold *):not(:disabled), .app button:is(:active, .hold *):not(:disabled)::after { transition-duration: calc(var(--in) * var(--slow)); }
+
+/* A · Darken: one step past hover, in the same direction (darker on light, lighter on dark). */
+[data-v="A"] { --in: 0ms; --out: 160ms; }
+[data-v="A"] button:is(:active, .hold *)::after { opacity: .1; }
+[data-v="A"] button.pri:is(:active, .hold *)::after { opacity: .16; }
+[data-v="A"] :is(.link, .bare):is(:active, .hold *) { color: color-mix(in srgb, var(--tc) 65%, var(--fg)); }
+
+/* B · Darken + sink one device pixel (rows only darken: a row that moves reads as a glitch). */
+[data-v="B"] { --in: 0ms; --out: 160ms; }
+[data-v="B"] button:is(:active, .hold *)::after { opacity: .1; }
+[data-v="B"] button.pri:is(:active, .hold *)::after { opacity: .16; }
+[data-v="B"] button:not(.it):is(:active, .hold *) { transform: translateY(var(--dpx)); }
+[data-v="B"] :is(.link, .bare):is(:active, .hold *) { color: color-mix(in srgb, var(--tc) 65%, var(--fg)); }
+
+/* C · Inset: a little darker and a shadow along the top edge, as if pushed into the panel. */
+[data-v="C"] { --in: 0ms; --out: 180ms; }
+[data-v="C"] button:is(:active, .hold *)::after { opacity: .06; }
+[data-v="C"] button.pri:is(:active, .hold *)::after { opacity: .1; }
+[data-v="C"] button:not(.link, .bare):is(:active, .hold *) { box-shadow: inset 0 1px 3px rgb(0 0 0 / .28); }
+[data-v="C"] .seg > button:is(:active, .hold *), [data-v="C"] button.it:is(:active, .hold *) { box-shadow: inset 0 2px 3px -1px rgb(0 0 0 / .28); }
+[data-v="C"] :is(.link, .bare):is(:active, .hold *) { color: color-mix(in srgb, var(--tc) 65%, var(--fg)); }
+
+/* D · Shrink: the common one. Scaled, the label leaves the device-pixel grid while held. */
+[data-v="D"] { --in: 60ms; --out: 180ms; }
+[data-v="D"] button:not(.it, .seg > *):is(:active, .hold *) { transform: scale(.94); }
+[data-v="D"] :is(.seg > button, button.it):is(:active, .hold *)::after { opacity: .1; }
+[data-v="D"] :is(.link, .bare):is(:active, .hold *) { transform: scale(.94); }
+
+/* -- Ripples (round 2): the script draws one circle per press inside a clipping host, in the
+   button's own text colour (white on a primary, blue on a link). */
+.app .rip { position: absolute; inset: -1px; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.app :is(button.it, .seg > button) > .rip { inset: 0; }
+.app :is(.link, .bare) > .rip { inset: -2px -5px; border-radius: 4px; }
+.app .rip.free { inset: auto; left: 50%; top: 50%; width: var(--d); height: var(--d); translate: -50% -50%; border-radius: 50%; }
+.app .rip > i { position: absolute; left: 0; top: 0; border-radius: 50%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(circle closest-side, currentColor 80%, transparent); }
+
+/* BR1 / BR2 / BR3 · B's one-device-pixel sink; the ripple replaces the flat tint (BR3 keeps it). */
+:is([data-v="BR1"], [data-v="BR2"], [data-v="BR3"]) { --in: 0ms; --out: 160ms; }
+:is([data-v="BR1"], [data-v="BR2"], [data-v="BR3"]) button:not(.it):is(:active, .hold *) { transform: translateY(var(--dpx)); }
+[data-v="BR3"] button:is(:active, .hold *)::after { opacity: .1; }
+[data-v="BR3"] button.pri:is(:active, .hold *)::after { opacity: .16; }
+[data-v="BR3"] :is(.link, .bare):is(:active, .hold *) { color: color-mix(in srgb, var(--tc) 65%, var(--fg)); }
+
+@media (prefers-reduced-motion: reduce) { .app * { transform: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · press feedback · 2026-12-11</div>
+  <h1>Press feedback</h1>
+  <p>A subtle sign that a press landed, on every kind of button: boxed, primary, ghost and icon, chips and pills, segments, text links and bare text, list rows. Each variant is drawn on the same strip of specimens built from <code>app.css</code>'s button rules. Press and hold them, click fast, try <kbd>Space</kbd>; <b>Hold all</b> compares pressed states side by side, <b>Slow ×6</b> shows the motion.</p>
+  <div class="brief">
+    <div><span class="tag t-fact">said</span> Max, 2026-12-11: "I like B, but the idea of a ripple is enticing. I love Android ripples." · <span class="tag t-prop">proposal</span> every variant · <span class="tag t-pick">Claude's pick</span> one of them · <span class="tag t-open">open</span> yours to decide</div>
+    <ul>
+      <li><b>Why round 1's E didn't work:</b> a shared rule set its grow time to 0, so it flashed flat; and a CSS-only ripple dies with <code>:active</code>, so a quick click never saw it grow. Round 2 draws ripples from a few lines of script, as Android does.</li>
+      <li><b>Android's ripple, copied for its mechanics:</b> starts small under the pointer, grows while drifting to the centre until it covers the button (300 ms). Let go early and it finishes growing, then fades (220 ms). Keyboard presses ripple from the centre. Transform and opacity only.</li>
+      <li>The ripple is the button's own text colour at 12 % (17 % on primaries): darker on light buttons, white on a blue primary, blue on a link. Hover is unchanged.</li>
+      <li>"Sink" moves by one <i>device</i> pixel (<code>--dpx</code>, as the rest of the app), so labels stay on the grid at 125 / 150 %.</li>
+    </ul>
+  </div>
+  <div class="ctl">
+    Theme <button class="b on" data-theme="dark">Dark</button><button class="b" data-theme="light">Light</button>
+    <span class="gap"></span>
+    <button class="b" id="hold">Hold all</button><button class="b" id="slow">Slow ×6</button>
+    <span class="gap"></span>
+    <span class="eyebrow">Round 2</span><a href="#R">R</a><a href="#BR1">BR1</a><a href="#BR2">BR2</a><a href="#BR3">BR3</a>
+    <span class="eyebrow">Round 1</span><a href="#A">A</a><a href="#B">B</a><a href="#C">C</a><a href="#D">D</a><a href="#q">Questions</a>
+  </div>
+
+  <section class="v" id="R">
+    <div class="head"><h2>R · Android ripple</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">Round 1's E, fixed: the ripple alone, nothing moves. This is the reference for how the ripple itself feels; the three below add B to it.</p>
+    <div class="app" data-v="R"></div>
+  </section>
+
+  <section class="v" id="BR1">
+    <div class="head"><h2>BR1 · Sink + ripple</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">B with its flat tint grown as a ripple: the button drops one device pixel at once, the tint spreads from the pointer. Held, it ends exactly where B is. Rows and segments ripple without sinking, as in B. Every ripple stays inside its button.</p>
+    <div class="app" data-v="BR1"></div>
+  </section>
+
+  <section class="v" id="BR2">
+    <div class="head"><h2>BR2 · Sink + ripple, borderless icons</h2><span class="tag t-fact">decided, Max 2026-12-11: "Go with BR2"</span></div>
+    <p class="note">BR1, plus Android's borderless ripple on icon-only ghost buttons (✕, ⋯, toolbar icons): a circle 8 px wider than the button, from the centre, so a button with no box at rest gets a round answer instead of a square. That's the part of Android's ripples that makes them feel like Android. Rows, segments, chips and links stay bounded.</p>
+    <div class="app" data-v="BR2"></div>
+  </section>
+
+  <section class="v" id="BR3">
+    <div class="head"><h2>BR3 · B, then a ripple on release</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">Press is exactly B (tint and sink at once). Letting go sends a soft, slower ripple out from where you clicked: the press says "held", the ripple says "done". Most distinct of the three, but two signals per click; on a fast double-click the ripples stack.</p>
+    <div class="app" data-v="BR3"></div>
+  </section>
+
+  <h2 style="margin-top:34px">Round 1</h2>
+
+  <section class="v" id="A">
+    <div class="head"><h2>A · Darken</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">One step past hover, same direction: darker on light, lighter on dark. Text links and bare text shift toward the body colour. Quietest of the five; on ghost buttons it is the only change, so it can read as "hover, a bit more".</p>
+    <div class="app" data-v="A"></div>
+  </section>
+
+  <section class="v" id="B">
+    <div class="head"><h2>B · Darken + sink</h2><span class="tag t-fact">Max likes it, 2026-12-11</span></div>
+    <p class="note">A, plus the whole button drops one device pixel while held. The pixel is what makes it feel physical, and the tint carries it on rows and segments where moving would look broken (rows only tint). Pixel-exact at every screen scale, no blur, nothing new to theme.</p>
+    <div class="app" data-v="B"></div>
+  </section>
+
+  <section class="v" id="C">
+    <div class="head"><h2>C · Inset</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">A softer tint and a shadow along the top inner edge, as if pushed into the panel. Reads best on bordered buttons; on ghosts and chips it brings a box shape that isn't there at rest, which can look like a stray frame.</p>
+    <div class="app" data-v="C"></div>
+  </section>
+
+  <section class="v" id="D">
+    <div class="head"><h2>D · Shrink</h2><span class="tag t-prop">proposal</span></div>
+    <p class="note">The usual one elsewhere: 94 % scale. Lively, but while held the label is scaled off the device-pixel grid, so text goes soft for a moment, against the pixel work of 2026-12-10. Segments and rows can't shrink inside their frame, so they tint instead: two behaviours.</p>
+    <div class="app" data-v="D"></div>
+  </section>
+
+  <section class="v" id="q">
+    <div class="head"><h2>Questions</h2><span class="tag t-open">open</span></div>
+    <div class="qs">
+      <div><b>Q1</b> Which variant? My pick is <b>BR2</b>. Timings and strength (300 ms grow, 220 ms fade, 12 %) are placeholders until you've felt them.</div>
+      <div><b>Q2</b> Keyboard: the ripple variants already answer <kbd>Space</kbd> and <kbd>Enter</kbd> (from the centre). The sink only follows <code>:active</code>, which Chromium sets for <kbd>Space</kbd>, not <kbd>Enter</kbd>. Fine as it is (my pick)?</div>
+      <div><b>Q3</b> Clickable things that aren't <code>&lt;button&gt;</code>: graph rows, repo tabs, menu items, Library rows. Same feedback there (my pick: yes for tabs and menu items, no for graph rows, where selection already answers), or buttons only?</div>
+    </div>
+  </section>
+</div>
+
+<template id="strip">
+  <div class="r"><span class="lab">bordered</span><span class="s">
+    <button>Fetch <span class="k">F5</span></button>
+    <button class="pri">Commit 3 files</button>
+    <button class="pri bad">Discard</button>
+    <button class="outline">Push <span>↑2</span></button>
+    <button class="bad">Delete branch</button>
+    <button class="sm">Stage all</button>
+    <button class="xs">Unstage</button>
+  </span></div>
+  <div class="r"><span class="lab">ghost · icon</span><span class="s">
+    <button class="ghost"><svg viewBox="0 0 11 11"><path d="M3.5 1.5 1 4l2.5 2.5M1 4h6a3 3 0 0 1 0 6H5"/></svg>Undo</button>
+    <button class="ghost"><svg viewBox="0 0 11 11"><path d="M5.5 1v7M2.5 5l3 3 3-3M1.5 10h8"/></svg>Pull</button>
+    <button class="ghost icon"><svg viewBox="0 0 11 11"><path d="M2 2l7 7M9 2 2 9"/></svg></button>
+    <button class="ghost icon"><svg viewBox="0 0 11 11"><path d="M2 5.5h.01M5.5 5.5h.01M9 5.5h.01" stroke-width="2"/></svg></button>
+  </span></div>
+  <div class="r"><span class="lab">chips · pills</span><span class="s">
+    <button class="chip">.cs</button><button class="chip on">.prefab</button><button class="chip">+3 more</button>
+    <button class="pill">main <span class="up">↑2</span></button>
+  </span></div>
+  <div class="r"><span class="lab">segmented</span><span class="s">
+    <span class="seg"><button class="on">List</button><button>Tree</button><button>Ticks</button></span>
+    <span class="seg"><button class="tbtn on">Side by side</button><button class="tbtn">Swipe</button><button class="tbtn">Onion</button></span>
+  </span></div>
+  <div class="r"><span class="lab">text</span><span class="s">
+    <button class="link">Show all 42 files</button>
+    <button class="link">Create branch…</button>
+    <button class="bare ref">origin/main</button>
+  </span></div>
+  <div class="r"><span class="lab">list rows</span><span class="s"><div class="list">
+    <button class="it"><span class="st" style="color:var(--warn-ink)">M</span><span>Assets/Scenes/<b>Harbor.unity</b></span></button>
+    <button class="it sel"><span class="st" style="color:var(--add-ink)">A</span><span>Assets/Boats/<b>Hull.prefab</b></span></button>
+    <button class="it"><span class="st" style="color:var(--bad-ink)">D</span><span>Assets/Old/<b>Buoy.mat</b></span></button>
+  </div></span></div>
+</template>
+
+<script>
+const root = document.documentElement;
+root.classList.add("dark");
+for (const b of document.querySelectorAll("[data-theme]")) {
+  b.addEventListener("click", () => {
+    root.classList.toggle("dark", b.dataset.theme === "dark");
+    document.querySelectorAll("[data-theme]").forEach((x) => x.classList.toggle("on", x === b));
+  });
+}
+const strip = document.getElementById("strip");
+for (const app of document.querySelectorAll(".app[data-v]")) {
+  app.append(strip.content.cloneNode(true));
+}
+const toggle = (id, fn) => {
+  const b = document.getElementById(id);
+  b.addEventListener("click", () => fn(b.classList.toggle("on")));
+};
+const fitDpx = () => root.style.setProperty("--dpx", `${1 / devicePixelRatio}px`);
+fitDpx();
+addEventListener("resize", fitDpx);
+const slow = () => Number(root.style.getPropertyValue("--slow")) || 1;
+
+// Ripples, Android's way: a circle starts small under the pointer and grows while drifting to the centre
+// until it covers the button. Let go early and it still finishes growing, then fades. Transform and
+// opacity only, so the compositor does the work.
+const RIPPLE = {
+  R: { alpha: 0.12, grow: 300, fade: 220 },
+  BR1: { alpha: 0.12, grow: 300, fade: 220 },
+  BR2: { alpha: 0.12, grow: 300, fade: 220, free: true },
+  BR3: { alpha: 0.1, grow: 420, fade: 340, onRelease: true },
+};
+function press(btn, x, y, cfg) {
+  const free = cfg.free && btn.matches(".ghost.icon");
+  let host = btn.querySelector(":scope > .rip");
+  if (!host) {
+    host = document.createElement("span");
+    host.className = free ? "rip free" : "rip";
+    if (free) {
+      host.style.setProperty("--d", `${Math.max(btn.offsetWidth, btn.offsetHeight) + 8}px`);
+    }
+    btn.prepend(host);
+  }
+  const box = host.getBoundingClientRect();
+  const w = box.width;
+  const h = box.height;
+  // The dot's edge is soft from 80 % out: a bounded one grows past the corners so the edge never shows.
+  const radius = free ? w / 2 : Math.hypot(w, h) / 2 / 0.8;
+  const sx = x == null || free ? w / 2 : x - box.left;
+  const sy = y == null || free ? h / 2 : y - box.top;
+  const start = free ? 0.3 : Math.min(1, (Math.min(w, h) * 0.6) / (radius * 2));
+  const dot = document.createElement("i");
+  dot.style.width = dot.style.height = `${radius * 2}px`;
+  host.append(dot);
+  const k = slow();
+  const alpha = cfg.alpha * (btn.matches(".pri") ? 1.7 : 1);
+  dot.animate(
+    [
+      { transform: `translate(${sx - radius}px, ${sy - radius}px) scale(${start})` },
+      { transform: `translate(${w / 2 - radius}px, ${h / 2 - radius}px) scale(1)` },
+    ],
+    { duration: cfg.grow * k, easing: "cubic-bezier(.2, 0, 0, 1)", fill: "forwards" },
+  );
+  dot.animate([{ opacity: 0 }, { opacity: alpha }], { duration: 75 * k, fill: "forwards" });
+  return { dot, alpha, born: performance.now(), cfg };
+}
+function release(r) {
+  const k = slow();
+  const wait = Math.max(0, r.cfg.grow * k * 0.75 - (performance.now() - r.born));
+  setTimeout(() => {
+    r.dot
+      .animate([{ opacity: r.alpha }, { opacity: 0 }], { duration: r.cfg.fade * k, fill: "forwards" })
+      .finished.then(() => r.dot.remove());
+  }, wait);
+}
+const pressable = (e) => {
+  const b = e.target.closest("button");
+  return b && !b.disabled ? b : null;
+};
+const keyed = [];
+for (const app of document.querySelectorAll(".app[data-v]")) {
+  const cfg = RIPPLE[app.dataset.v];
+  if (!cfg) {
+    continue;
+  }
+  app.addEventListener("pointerdown", (e) => {
+    const b = pressable(e);
+    if (!b || e.button !== 0) {
+      return;
+    }
+    if (cfg.onRelease) {
+      addEventListener("pointerup", (u) => b.contains(u.target) && release(press(b, u.clientX, u.clientY, cfg)), { once: true });
+      return;
+    }
+    const r = press(b, e.clientX, e.clientY, cfg);
+    const end = () => {
+      release(r);
+      removeEventListener("pointerup", end);
+      removeEventListener("pointercancel", end);
+    };
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+  });
+  app.addEventListener("keydown", (e) => {
+    const b = pressable(e);
+    if (!b || e.repeat || (e.key !== " " && e.key !== "Enter")) {
+      return;
+    }
+    const r = press(b, null, null, cfg);
+    if (cfg.onRelease) {
+      release(r);
+    } else {
+      keyed.push(r);
+    }
+  });
+}
+addEventListener("keyup", (e) => {
+  if (e.key === " " || e.key === "Enter") {
+    keyed.splice(0).forEach(release);
+  }
+});
+
+const held = [];
+toggle("hold", (on) => {
+  document.querySelectorAll(".app").forEach((a) => a.classList.toggle("hold", on));
+  if (!on) {
+    held.splice(0).forEach(release);
+    return;
+  }
+  for (const app of document.querySelectorAll(".app[data-v]")) {
+    const cfg = RIPPLE[app.dataset.v];
+    if (cfg && !cfg.onRelease) {
+      app.querySelectorAll("button").forEach((b) => held.push(press(b, null, null, cfg)));
+    }
+  }
+});
+toggle("slow", (on) => root.style.setProperty("--slow", on ? 6 : 1));
+</script>
+</body>
+</html>

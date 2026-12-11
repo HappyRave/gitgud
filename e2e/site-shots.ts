@@ -41,6 +41,7 @@ async function shoot(page: Page, name: string, clip?: Clip) {
     await page.emulateMedia({ colorScheme: theme });
     await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
     await page.waitForTimeout(400);
+    await page.waitForFunction(() => !document.querySelector(".ripple"));
     await page.screenshot({ path: join(OUT, `${name}-${theme}.png`), clip });
   }
   console.log("shot", name);

@@ -3,6 +3,23 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Press feedback · Every button (2026-12-11)
+
+Round: `docs/lab/press.html`. Brief (Max): "subtle visual feedback when any button is pressed ...
+all buttons (be it a full fledged button with border et al, a pill, or just clickable text)".
+
+- Round 1 (A darken, B darken + sink, C inset, D shrink, E ripple). Max: "I like B, but the idea of
+  a ripple is enticing. I love Android ripples"; E was broken in the lab (fixed in round 2).
+- **Decided:** BR2. Max: "Go with BR2, but keep an easy, single source internal setting ... to
+  disable the sink if I want to later". A ripple grows from the press point to the centre (300 ms),
+  finishes growing after a quick click, then fades (220 ms); Space / Enter from the centre; a
+  circle 8 px wider than icon-only `.ghost` / `.bare` buttons; a one-device-pixel sink while held,
+  except list rows and segments. The switch is `PRESS_SINK` in `$lib/press.ts`. Built.
+- **Placeholders, not tuned:** 300 / 220 ms, ripple at 12 % of the text colour (20 % on `.pri`).
+- **Claude's picks, built:** buttons only (not graph rows, tabs or menu items that aren't
+  `<button>`s); segments don't sink (the lab's text said so; its specimens did sink); drag handles
+  (`.handle`, `.v-swipe-handle`) get nothing.
+
 ## Icons · On the text's centreline (2026-12-10)
 
 Round: `docs/lab/icon-fit.html`. Brief (Max): "redrawing icons to work with our text, instead of

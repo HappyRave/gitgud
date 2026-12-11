@@ -276,6 +276,7 @@
             class="tab"
             class:on
             aria-selected={on}
+            data-ripple-on=".tabwrap"
             title={tab.path}
             onclick={() => {
               overflowOpen = false;
