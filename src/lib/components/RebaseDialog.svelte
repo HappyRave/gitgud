@@ -72,7 +72,7 @@
     {/if}
   </div>
   {#snippet actions()}
-    <button type="submit" class="pri" bind:this={goButton} disabled={!!error || nothing || busy}>Rebase <span class="k"><Icon name="kEnter" /></span></button>
+    <button type="submit" class="pri" bind:this={goButton} disabled={!!error || nothing || busy}><span class="run">Rebase <span class="k"><Icon name="kEnter" /></span></span></button>
   {/snippet}
 </Dialog>
 

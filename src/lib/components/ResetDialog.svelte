@@ -52,7 +52,7 @@
   {/if}
   {#snippet actions()}
     <button type="submit" class="pri" bind:this={goButton} disabled={busy}>
-      Reset ({mode}) <span class="k"><Icon name="kEnter" /></span>
+      <span class="run">Reset ({mode}) <span class="k"><Icon name="kEnter" /></span></span>
     </button>
   {/snippet}
 </Dialog>

@@ -46,7 +46,7 @@
     <textarea rows="3" bind:value={message} placeholder="Leave empty for a lightweight tag" aria-label="Annotation message"></textarea>
   </label>
   {#snippet actions()}
-    <button type="submit" class="pri" disabled={!valid || busy}>Create tag <span class="k"><Icon name="kEnter" /></span></button>
+    <button type="submit" class="pri" disabled={!valid || busy}><span class="run">Create tag <span class="k"><Icon name="kEnter" /></span></span></button>
   {/snippet}
 </Dialog>
 

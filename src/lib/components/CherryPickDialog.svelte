@@ -61,7 +61,7 @@
   {/if}
   {#snippet actions()}
     <button type="submit" class="pri" bind:this={goButton} disabled={!!error || busy}>
-      {verb} <span class="k"><Icon name="kEnter" /></span>
+      <span class="run">{verb} <span class="k"><Icon name="kEnter" /></span></span>
     </button>
   {/snippet}
 </Dialog>

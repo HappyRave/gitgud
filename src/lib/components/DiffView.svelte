@@ -205,7 +205,7 @@
                     {header(hunk)}
                     {#each hunkActions as action (action.label)}
                       <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
-                        >{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</button
+                        ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
                       >
                     {/each}
                     {#if selectedHunk === h && selectedLines.size > 0 && lineActions.length > 0}

@@ -130,7 +130,7 @@
   {#snippet footer()}
     <span class="ab">Folders are suggested from the disk layout; change any before adding.</span>
     <span class="sp"></span>
-    <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+    <button onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
     <button
       class="pri"
       bind:this={addButton}

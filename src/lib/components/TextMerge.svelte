@@ -254,15 +254,15 @@
       <span class="sp"></span>
       {#if conflicts.length}
         <button class:on={picks.get(conflicts[current])?.kind === "yours"} onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "yours" })}
-          >Yours <span class="k">Alt+<Icon name="kLeft" /></span></button
+          ><span class="run">Yours <span class="k">Alt+<Icon name="kLeft" /></span></span></button
         >
         <button class:on={picks.get(conflicts[current])?.kind === "theirs"} onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "theirs" })}
-          >Theirs <span class="k">Alt+<Icon name="kRight" /></span></button
+          ><span class="run">Theirs <span class="k">Alt+<Icon name="kRight" /></span></span></button
         >
         <button class:on={picks.get(conflicts[current])?.kind === "both"} onmousedown={(e) => e.preventDefault()} onclick={() => choose({ kind: "both" })}
-          >Use both, yours first <span class="k">Alt+<Icon name="kDown" /></span></button
+          ><span class="run">Use both, yours first <span class="k">Alt+<Icon name="kDown" /></span></span></button
         >
-        <button onmousedown={(e) => e.preventDefault()} onclick={() => startEdit()}>Edit <span class="k">E</span></button>
+        <button onmousedown={(e) => e.preventDefault()} onclick={() => startEdit()}><span class="run">Edit <span class="k">E</span></span></button>
       {/if}
     </div>
 
@@ -334,7 +334,7 @@
     <div class="sum">
       <span class="ab">{picked} of {conflicts.length} picked · saving stages the file · Ctrl+Z undoes it</span>
       <span class="sp"></span>
-      <button class="pri" disabled={!complete || busy} onclick={save}>Save and mark resolved <span class="k">Ctrl+<Icon name="kEnter" /></span></button>
+      <button class="pri" disabled={!complete || busy} onclick={save}><span class="run">Save and mark resolved <span class="k">Ctrl+<Icon name="kEnter" /></span></span></button>
     </div>
   {:else}
     <p class="ab loading">Loading…</p>

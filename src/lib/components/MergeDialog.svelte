@@ -65,7 +65,7 @@
     {/if}
   </div>
   {#snippet actions()}
-    <button type="submit" class="pri" bind:this={mergeButton} disabled={!!error || busy}>Merge <span class="k"><Icon name="kEnter" /></span></button>
+    <button type="submit" class="pri" bind:this={mergeButton} disabled={!!error || busy}><span class="run">Merge <span class="k"><Icon name="kEnter" /></span></span></button>
   {/snippet}
 </Dialog>
 

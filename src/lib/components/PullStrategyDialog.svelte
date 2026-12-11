@@ -53,7 +53,7 @@
   </label>
   {#snippet actions()}
     <button type="submit" class="pri" bind:this={goButton} disabled={busy}>
-      Pull ({strategy}) <span class="k"><Icon name="kEnter" /></span>
+      <span class="run">Pull ({strategy}) <span class="k"><Icon name="kEnter" /></span></span>
     </button>
   {/snippet}
 </Dialog>

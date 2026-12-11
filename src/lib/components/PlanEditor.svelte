@@ -416,13 +416,13 @@
         <button onclick={showConflict}>Show the conflict</button>
         {#if moved}<button onclick={() => (onto = plan.base)}>Keep the old base</button>{/if}
         <span class="sp"></span>
-        <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+        <button onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
         <button disabled={!canStart} onclick={start}>Start anyway</button>
       {:else}
         <span class="ab keys">P pick · R reword · E edit · S squash · F fixup · D drop · Alt+<Icon name="kUpDown" /> move</span>
         <span class="sp"></span>
-        <button onclick={oncancel}>Cancel <span class="k">Esc</span></button>
-        <button class="pri" disabled={!canStart} onclick={start}>Start rebase <span class="k">Ctrl+<Icon name="kEnter" /></span></button>
+        <button onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
+        <button class="pri" disabled={!canStart} onclick={start}><span class="run">Start rebase <span class="k">Ctrl+<Icon name="kEnter" /></span></span></button>
       {/if}
     </div>
   </div>

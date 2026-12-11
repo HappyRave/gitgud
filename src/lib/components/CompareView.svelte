@@ -262,7 +262,7 @@
       </span>
     {/if}
     <span class="sp"></span>
-    <button type="button" class="sm" onclick={onclose}>Close <span class="k">Esc</span></button>
+    <button type="button" class="sm" onclick={onclose}><span class="run">Close <span class="k">Esc</span></span></button>
   </div>
 
   {#if loading && !result}

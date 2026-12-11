@@ -51,6 +51,14 @@ every time".
   three 1 px bars have an odd ink height, so on even capitals they sit half a pixel off, as the
   lone "−" does. Comparison with 0.8.1, measured at 100–200 %: `docs/lab/pixels.html`. Guarded by
   `e2e/centring.test.ts`.
+- **Fixed (2026-12-11, Max: "Fixing it once should fix it everywhere"):** 0.8.2's
+  `button:has(> .ab) { align-items: baseline }` dropped every repo pill's name 4 px and Pull / Push
+  icons 3–6 px whenever a count showed; the tests ran on a repo with no remote and hid counts and
+  keys. Now one shared rule: a label and its count or key hint go in a `.run` (baseline inside, as
+  tall as the label), and the 1 px `.k` nudge is gone (31 buttons moved into runs). Both pixel tests
+  run on `e2e/states.ts` (unpublished, diverged with counts and Undo, a dialog) and measure counts
+  and keys against the label's baseline; run against the old toolbar they fail on exactly the bugs
+  Max saw.
 
 ## Audit · Buttons (2026-12-10)
 

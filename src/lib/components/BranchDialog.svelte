@@ -66,7 +66,7 @@
   {/if}
   {#snippet actions()}
     <button type="submit" class="pri" disabled={!valid || busy}>
-      {mode === "rename" ? "Rename" : mode === "checkoutRemote" ? "Check out" : "Create branch"} <span class="k"><Icon name="kEnter" /></span>
+      <span class="run">{mode === "rename" ? "Rename" : mode === "checkoutRemote" ? "Check out" : "Create branch"} <span class="k"><Icon name="kEnter" /></span></span>
     </button>
   {/snippet}
 </Dialog>

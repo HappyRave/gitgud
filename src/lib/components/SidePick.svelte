@@ -252,7 +252,7 @@
         </span>
         <span class="acts">
           <button type="button" class="pri" disabled={busy} onclick={onmergebyproperty}>
-            Merge by property… <span class="k">M</span>
+            <span class="run">Merge by property… <span class="k">M</span></span>
           </button>
           <span class="muted">Opens the review. Nothing is written until you save.</span>
         </span>
@@ -339,8 +339,7 @@
             <span class="what gone">Deleted on this side</span>
           {/if}
           <button disabled={busy} onclick={() => onpick(card.side)}>
-            <span class="k">{card.key}</span>
-            {card.info ? "Keep this one" : "Keep it deleted"}
+            <span class="run"><span class="k">{card.key}</span> {card.info ? "Keep this one" : "Keep it deleted"}</span>
           </button>
         </div>
       {/each}

@@ -64,14 +64,14 @@
   {#snippet footer()}
     <button type="button" disabled={installing} onclick={onskip}>Skip this version</button>
     <span class="sp"></span>
-    <button type="button" disabled={installing} onclick={onlater}>Later <span class="k">Esc</span></button>
+    <button type="button" disabled={installing} onclick={onlater}><span class="run">Later <span class="k">Esc</span></span></button>
     <button type="submit" class="pri" bind:this={goButton} disabled={installing}>
       {#if installing}
         Installing… {percent ?? ""}{percent === null ? "" : "%"}
       {:else if offer.portable}
         Download
       {:else}
-        Install and restart <span class="k"><Icon name="kEnter" /></span>
+        <span class="run">Install and restart <span class="k"><Icon name="kEnter" /></span></span>
       {/if}
     </button>
   {/snippet}

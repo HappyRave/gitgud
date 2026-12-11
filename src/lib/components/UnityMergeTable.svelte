@@ -601,14 +601,14 @@
           <div class="stale" role="status">
             Out of date · {since} pick{since === 1 ? "" : "s"} since
             <span class="grow"></span>
-            <button type="button" class="sm" onclick={buildResult}>Rebuild <span class="k">R</span></button>
+            <button type="button" class="sm" onclick={buildResult}><span class="run">Rebuild <span class="k">R</span></span></button>
           </div>
         {/if}
         {#if buildError}
           <div class="stale" role="alert">
             <span class="bad">{buildError}</span>
             <span class="grow"></span>
-            <button type="button" class="sm" onclick={buildResult}>Retry <span class="k">R</span></button>
+            <button type="button" class="sm" onclick={buildResult}><span class="run">Retry <span class="k">R</span></span></button>
           </div>
         {:else if built}
           <div class="viewer">

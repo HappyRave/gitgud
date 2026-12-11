@@ -43,7 +43,7 @@
   {#snippet footer()}
     <span class="ab">{kind === "remote" ? "Irreversible remotely" : "Undoable with Ctrl+Z"}</span>
     <span class="sp"></span>
-    <button bind:this={cancelButton} onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+    <button bind:this={cancelButton} onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
     <button class="pri bad" disabled={busy} onclick={onconfirm}>
       {kind === "remote" ? "Delete remote branch" : "Force delete"}
     </button>

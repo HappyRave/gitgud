@@ -66,7 +66,7 @@
         <div class="bt">
           {#if hint}<span class="ab">{hint}</span>{/if}
           <span class="sp"></span>
-          <button type="button" onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+          <button type="button" onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
           {@render actions()}
         </div>
       {:else if footer}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
-import { TestRepo } from "./repo.ts";
+import { STATES } from "./states.ts";
 
 const SCALES = [1, 1.25, 1.5, 1.75, 2];
 // The title bar keeps its own pixel tuning (decisions.md, N2 / H4); list rows tile and may sit half a pixel high.
@@ -11,14 +11,14 @@ interface Box {
   label: string;
   /** The label's capital "H" ink centre minus the box's painted centre, device pixels (+ = text lower). */
   off: number;
+  /** Each count's or key hint's baseline minus the label's, device pixels (+ = lower). */
+  asides: number[];
 }
 
-for (const scale of SCALES) {
-  test(`framed labels sit on their box's centre at ${scale * 100}%`, async (t) => {
-    const repo = new TestRepo();
+for (const state of STATES) for (const scale of SCALES) {
+  test(`framed labels sit on their box's centre at ${scale * 100}% (${state.name})`, async (t) => {
+    const repo = state.make();
     t.after(() => repo.remove());
-    repo.write("a.txt", "a\n").commitAll("first commit");
-    repo.write("a.txt", "a changed\n");
 
     const app = await launchApp({
       GITGUD_OPEN: repo.path,
@@ -28,8 +28,10 @@ for (const scale of SCALES) {
     const { page } = app;
     await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 10_000 });
     assert.equal(await page.evaluate(() => devicePixelRatio), scale);
+    await state.settle(page);
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
     await page.mouse.move(1, 1);
+    await page.waitForFunction(() => !document.querySelector(".ripple"));
 
     const count = await page.evaluate((skip) => {
       const all = [...document.querySelectorAll("button")].filter((b) => {
@@ -40,42 +42,69 @@ for (const scale of SCALES) {
       (window as unknown as { __boxes: HTMLButtonElement[] }).__boxes = all;
       return all.length;
     }, SKIP.source);
-    assert.ok(count >= 3, `only ${count} labelled buttons on screen`);
+    assert.ok(count >= state.least, `only ${count} labelled buttons on screen`);
 
     const measured: Box[] = [];
     for (let i = 0; i < count; i++) {
-      // The label becomes "H", the box black in a magenta ring, so the ink is a capital and the box's edges read exactly.
+      // The label and each count or key hint become "H", the box black in a magenta ring, so the ink is
+      // capitals and the box's edges read exactly.
       const meta = await page.evaluate((i) => {
         const b = (window as unknown as { __boxes: HTMLButtonElement[] }).__boxes[i];
         const label = b.textContent!.trim().replace(/\s+/g, " ");
-        const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
-        let text: Text | null = null;
-        while (walk.nextNode()) {
-          if (/[A-Za-z]/.test(walk.currentNode.textContent!)) {
-            text = walk.currentNode as Text;
-            break;
+        const textsIn = (el: Element, ink: RegExp) => {
+          const found: Text[] = [];
+          const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) {
+            if (ink.test(walk.currentNode.textContent!)) {
+              found.push(walk.currentNode as Text);
+            }
           }
+          return found;
+        };
+        const text = textsIn(b, /[A-Za-z]/).find((t) => !t.parentElement!.closest(".k, .ab"));
+        if (!text) {
+          return null;
         }
+        const asides = [...b.querySelectorAll(".k, .ab")].map((el) => textsIn(el, /[A-Za-z0-9]/)).filter((t) => t.length);
         const styled = [b, ...b.querySelectorAll<HTMLElement>("*")].map((e) => [e, e.getAttribute("style")] as const);
-        (window as unknown as { __undo: unknown }).__undo = [text, text!.textContent, styled];
-        text!.textContent = "H";
+        const changed = [text, ...asides.flat()];
+        (window as unknown as { __undo: unknown }).__undo = [changed.map((t) => [t, t.textContent]), styled];
+        text.textContent = "H";
+        for (const texts of asides) {
+          texts.forEach((t, k) => (t.textContent = k ? "" : "H"));
+        }
         for (const [e] of styled) {
           e.style.cssText += ";color:#fff!important;background:#000!important;border-color:#000!important;opacity:1!important;box-shadow:none!important;outline:none!important";
         }
-        for (const e of b.querySelectorAll<HTMLElement>("svg, .icon, .k, .ab")) {
+        for (const e of b.querySelectorAll<HTMLElement>("svg, .icon")) {
           e.style.visibility = "hidden";
         }
         b.style.cssText += ";border-radius:0!important;box-shadow:0 0 0 3px #f0f!important";
         const br = b.getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(text!);
-        const tr = range.getBoundingClientRect();
-        return { label, text: [tr.left - br.left, tr.right - br.left], h: br.height, at: [br.left, br.top], box: { x: Math.max(0, br.left - 2), y: Math.max(0, br.top - 2), width: br.width + 4, height: br.height + 4 } };
+        const span = (t: Text) => {
+          const range = document.createRange();
+          range.selectNodeContents(t);
+          const r = range.getBoundingClientRect();
+          return [r.left - br.left, r.right - br.left];
+        };
+        return {
+          label,
+          text: span(text),
+          asides: asides.map((t) => span(t[0])),
+          h: br.height,
+          at: [br.left, br.top],
+          box: { x: Math.max(0, br.left - 2), y: Math.max(0, br.top - 2), width: br.width + 4, height: br.height + 4 },
+        };
       }, i);
+      if (!meta) {
+        continue;
+      }
       const png = (await page.screenshot({ scale: "device", clip: meta.box })).toString("base64");
       await page.evaluate(() => {
-        const [text, value, styled] = (window as unknown as { __undo: [Text, string, [HTMLElement, string | null][]] }).__undo;
-        text.textContent = value;
+        const [texts, styled] = (window as unknown as { __undo: [[Text, string][], [HTMLElement, string | null][]] }).__undo;
+        for (const [t, v] of texts) {
+          t.textContent = v;
+        }
         for (const [e, s] of styled) {
           if (s === null) {
             e.removeAttribute("style");
@@ -84,7 +113,7 @@ for (const scale of SCALES) {
           }
         }
       });
-      const off = await page.evaluate(
+      const { off, asides } = await page.evaluate(
         async ({ png, meta, scale }) => {
           const img = new Image();
           img.src = `data:image/png;base64,${png}`;
@@ -97,21 +126,26 @@ for (const scale of SCALES) {
           const px = g.getImageData(0, 0, c.width, c.height).data;
           const ox = (meta.at[0] - meta.box.x) * scale;
           const oy = (meta.at[1] - meta.box.y) * scale;
-          // The capital's rows, edges read to a fraction of a row from antialiased coverage.
-          const cov: number[] = [];
-          for (let y = 0; y < c.height; y++) {
-            let m = 0;
-            if (y >= Math.ceil(oy) + 1 && y < Math.floor(oy + meta.h * scale) - 1) {
-              for (let x = Math.floor(ox + meta.text[0] * scale); x < Math.ceil(ox + meta.text[1] * scale); x++) {
-                const o = (y * c.width + x) * 4;
-                m = Math.max(m, Math.min(px[o], px[o + 1], px[o + 2]) / 255);
+          // A capital's top and bottom (its baseline) in a column range, read to a fraction of a row from
+          // antialiased coverage.
+          const edges = ([x0, x1]: number[]) => {
+            const cov: number[] = [];
+            for (let y = 0; y < c.height; y++) {
+              let m = 0;
+              if (y >= Math.ceil(oy) + 1 && y < Math.floor(oy + meta.h * scale) - 1) {
+                for (let x = Math.floor(ox + x0 * scale); x < Math.ceil(ox + x1 * scale); x++) {
+                  const o = (y * c.width + x) * 4;
+                  m = Math.max(m, Math.min(px[o], px[o + 1], px[o + 2]) / 255);
+                }
               }
+              cov.push(m);
             }
-            cov.push(m);
-          }
-          const first = cov.findIndex((v) => v >= 0.1);
-          const last = cov.findLastIndex((v) => v >= 0.1);
-          const cap = (first + 1 - cov[first] + last + cov[last]) / 2;
+            const first = cov.findIndex((v) => v >= 0.1);
+            const last = cov.findLastIndex((v) => v >= 0.1);
+            return { top: first + 1 - cov[first], bottom: last + cov[last] };
+          };
+          const ink = edges(meta.text);
+          const cap = (ink.top + ink.bottom) / 2;
           // The box as painted: black rows inside the ring, in a column just inside its left edge.
           const bx = Math.round(ox + 1.5 * scale);
           const black = (y: number) => {
@@ -126,19 +160,29 @@ for (const scale of SCALES) {
           while (bottom < c.height && black(bottom)) {
             bottom++;
           }
-          return cap - (top + bottom) / 2;
+          return { off: cap - (top + bottom) / 2, asides: meta.asides.map((a) => edges(a).bottom - ink.bottom) };
         },
         { png, meta, scale },
       );
       // A label cut out of sight inks nothing here.
       if (Number.isFinite(off)) {
-        measured.push({ label: meta.label, off });
+        measured.push({ label: meta.label, off, asides: asides.filter(Number.isFinite) });
       }
     }
 
-    assert.ok(measured.length >= 3, `only ${measured.length} labels measured`);
-    for (const m of measured) {
-      assert.ok(Math.abs(m.off) <= 0.25, `${m.label}: capitals ${m.off.toFixed(2)} px off the box's centre`);
+    assert.ok(measured.length >= state.least, `only ${measured.length} labels measured`);
+    const failures = measured.flatMap((m) => [
+      ...(Math.abs(m.off) > 0.25 ? [`${m.label}: capitals ${m.off.toFixed(2)} px off the box's centre`] : []),
+      // Baselines land on whole device rows, so a real miss is half a pixel or more; below that it is two
+      // fonts' antialiasing (a bold mono "H" beside a Segoe one).
+      ...m.asides.filter((a) => Math.abs(a) > 0.4).map((a) => `${m.label}: a count or key ${a.toFixed(2)} px off the label's baseline`),
+    ]);
+    assert.deepEqual(failures, []);
+    if (state.name !== "unpublished") {
+      assert.ok(
+        measured.some((m) => m.asides.length > 0),
+        `no count or key hint measured (measured: ${measured.map((m) => m.label).join(", ")})`,
+      );
     }
   });
 }

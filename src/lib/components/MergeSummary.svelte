@@ -53,7 +53,7 @@
       {/if}
       <span class="sp"></span>
       <button class="pri" disabled={busy || !message.trim() || unconfirmedCount > 0} onclick={oncommit}
-        >Commit merge <span class="k">Ctrl+<Icon name="kEnter" /></span></button
+        ><span class="run">Commit merge <span class="k">Ctrl+<Icon name="kEnter" /></span></span></button
       >
     </div>
   </div>

@@ -184,12 +184,12 @@
         <span class="ab">Closing this keeps it cloning</span>
         <span class="sp"></span>
         <button type="button" onclick={() => cloneTask.cancel().catch((err) => (cancelError = String(err)))}>Cancel clone</button>
-        <button type="button" class="pri" onclick={oncancel}>Hide <span class="k">Esc</span></button>
+        <button type="button" class="pri" onclick={oncancel}><span class="run">Hide <span class="k">Esc</span></span></button>
       {:else}
         <span class="ab">Runs git clone --progress (with LFS)</span>
         <span class="sp"></span>
         <button type="button" onclick={oncancel}>Cancel</button>
-        <button type="submit" class="pri" disabled={!valid}>Clone <span class="k"><Icon name="kEnter" /></span></button>
+        <button type="submit" class="pri" disabled={!valid}><span class="run">Clone <span class="k"><Icon name="kEnter" /></span></span></button>
       {/if}
     </div>
   </form>

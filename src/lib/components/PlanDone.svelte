@@ -60,7 +60,7 @@
         {#if done.pushed && onopenpr}
           <button disabled={busy} onclick={onopenpr}>Open Pull Request <Icon name="external" /></button>
         {/if}
-        <button disabled={busy} onclick={onundo}>Undo rebase <span class="k">Ctrl+Z</span></button>
+        <button disabled={busy} onclick={onundo}><span class="run">Undo rebase <span class="k">Ctrl+Z</span></span></button>
       </div>
     </div>
   </div>

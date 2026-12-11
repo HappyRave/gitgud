@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
-import { TestRepo } from "./repo.ts";
+import { STATES } from "./states.ts";
 
 const SCALES = [1, 1.25, 1.5, 1.75, 2];
-// Their icons' centres are fitted to within a quarter pixel of the label's capitals; no icon may miss by more than half a pixel.
-const TOOLBAR = ["Fetch", "Pull", "Publish", "Stash…"];
+// The toolbar's icons are fitted to within a quarter pixel of the label's capitals; no icon may miss by more than half a pixel.
 
 interface Measured {
   label: string;
@@ -13,12 +12,11 @@ interface Measured {
   off: number;
 }
 
-for (const scale of SCALES) {
-  test(`icons sit on their labels' centreline at ${scale * 100}%`, async (t) => {
-    const repo = new TestRepo();
+// A dialog's buttons carry no icons; the states with a toolbar do.
+for (const state of STATES.filter((s) => s.toolbar.length)) for (const scale of SCALES) {
+  test(`icons sit on their labels' centreline at ${scale * 100}% (${state.name})`, async (t) => {
+    const repo = state.make();
     t.after(() => repo.remove());
-    repo.write("a.txt", "a\n").commitAll("first commit");
-    repo.write("a.txt", "a changed\n");
 
     const app = await launchApp({
       GITGUD_OPEN: repo.path,
@@ -28,8 +26,10 @@ for (const scale of SCALES) {
     const { page } = app;
     await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 10_000 });
     assert.equal(await page.evaluate(() => devicePixelRatio), scale);
+    await state.settle(page);
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });
     await page.mouse.move(1, 1);
+    await page.waitForFunction(() => !document.querySelector(".ripple"));
 
     const count = await page.evaluate(() => {
       const all = [...document.querySelectorAll("button")].filter((b) => {
@@ -124,13 +124,13 @@ for (const scale of SCALES) {
       measured.push({ label: meta.label, off });
     }
 
-    for (const name of TOOLBAR) {
-      const m = measured.find((m) => m.label === name);
+    for (const name of state.toolbar) {
+      // A count follows some labels: "Pull 2".
+      const m = measured.find((m) => m.label === name || m.label.startsWith(`${name} `) || new RegExp(`^${name}\\d+$`).test(m.label));
       assert.ok(m, `${name} wasn't measured (measured: ${measured.map((m) => m.label).join(", ")})`);
       assert.ok(Math.abs(m.off) <= 0.25, `${name}: icon ${m.off.toFixed(2)} px off its label's centre`);
     }
-    for (const m of measured) {
-      assert.ok(Math.abs(m.off) <= 0.5, `${m.label}: icon ${m.off.toFixed(2)} px off its label's centre`);
-    }
+    const failures = measured.filter((m) => Math.abs(m.off) > 0.5).map((m) => `${m.label}: icon ${m.off.toFixed(2)} px off its label's centre`);
+    assert.deepEqual(failures, []);
   });
 }

@@ -156,7 +156,9 @@
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={onpull}
     >
-      <Icon name="pull" />{#if !lblOff}<span class="lbl" transition:foldX>Pull</span>{/if}{#if behind}<span class="ab"><Icon name="kDown" />{behind}</span>{/if}
+      <Icon name="pull" /><span class="run"
+        >{#if !lblOff}<span class="lbl" transition:foldX>Pull</span>{/if}{#if behind}<span class="ab"><Icon name="kDown" />{behind}</span>{/if}</span
+      >
     </button>
     <button
       {@attach capFit(BUTTON, inBar)}
@@ -169,9 +171,11 @@
           : "Push (Ctrl+Shift+P)"}
       onclick={onpush}
     >
-      <Icon name="push" />{#if !lblOff}<span class="lbl" transition:foldX>{publish ? "Publish" : "Push"}</span>{/if}{#if ahead}<span class="ab"
-          ><Icon name="kUp" />{ahead}</span
-        >{/if}
+      <Icon name="push" /><span class="run"
+        >{#if !lblOff}<span class="lbl" transition:foldX>{publish ? "Publish" : "Push"}</span>{/if}{#if ahead}<span class="ab"
+            ><Icon name="kUp" />{ahead}</span
+          >{/if}</span
+      >
     </button>
     {#if !tucked}
       <button {@attach capFit(BUTTON, inBar)} disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash} transition:foldX
@@ -183,8 +187,9 @@
       <button class="pill more" {@attach capFit(PILL, inBar)} aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore} transition:foldX><Icon name="more" /></button>
     {/if}
     <button class="pill undo" {@attach capFit(PILL, inBar)} disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
-      <Icon name="undo" />{#if !lblOff}<span class="lbl" transition:foldX>Undo{lastAction ? `: ${lastAction}` : ""}</span>
-        <span class="k lbl" aria-hidden="true" transition:foldX>Ctrl+Z</span>{/if}
+      <Icon name="undo" />{#if !lblOff}<span class="run" transition:foldX
+          ><span class="lbl">Undo{lastAction ? `: ${lastAction}` : ""}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
+        >{/if}
     </button>
     <button class="pill" {@attach capFit(PILL, inBar)} disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}><Icon name="redo" /></button>
   {/if}
@@ -268,10 +273,6 @@
     border-radius: 3px;
     padding: 0 4px;
     background: var(--panel);
-  }
-  /* The count is smaller and mono: centred as its own box it rides high, so it sits on the label's baseline. */
-  button:has(> .ab) {
-    align-items: baseline;
   }
   .pri .ab,
   .outline .ab {

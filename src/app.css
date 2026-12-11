@@ -342,12 +342,6 @@ button.ghost.on {
   font: 10.5px var(--mono);
   opacity: 0.7;
 }
-/* A flex button centres each piece's box, and Cascadia Mono sits its baseline higher in its box than
-   Segoe UI: 1 px puts a key on its label's line. Inline buttons (.bare and the like) align baselines already. */
-:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)) > .k {
-  position: relative;
-  top: 1px;
-}
 
 /* Press feedback ($lib/press.ts): a ripple in the button's text colour, and a one-device-pixel sink
    while held (PRESS_SINK). Layered, so any component's own position, translate or transition wins. */
@@ -399,6 +393,15 @@ button.ghost.on {
 }
 button.pri > .ripple {
   --ripple-a: 20%;
+}
+
+/* A label and its count or key hint on one baseline (Pull ↓3, Cancel Esc): centred on its own, the
+   smaller mono piece would ride high. The run is as tall as the label, so the button centres the label
+   and its icon as usual. */
+:where(.run) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
 }
 
 :where(input[type="text"], input[type="search"], input[type="email"], select, textarea) {

@@ -204,7 +204,7 @@
       <span class="ab">Can't be undone remotely</span>
     {/if}
     <span class="sp"></span>
-    <button bind:this={cancelButton} onclick={oncancel}>Cancel <span class="k">Esc</span></button>
+    <button bind:this={cancelButton} onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
     <button
       class="pri"
       class:bad={forceWithLease}

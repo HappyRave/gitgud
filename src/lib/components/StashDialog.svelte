@@ -47,6 +47,6 @@
     </label>
   {/if}
   {#snippet actions()}
-    <button type="submit" class="pri" disabled={busy}>Stash changes <span class="k"><Icon name="kEnter" /></span></button>
+    <button type="submit" class="pri" disabled={busy}><span class="run">Stash changes <span class="k"><Icon name="kEnter" /></span></span></button>
   {/snippet}
 </Dialog>
