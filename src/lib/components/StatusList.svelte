@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
+  import { capFit } from "$lib/capFit";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import { markRuns, parseFilter, type FilterQuery } from "$lib/changes/filter";
@@ -29,6 +30,10 @@
   import OverlapMark from "./OverlapMark.svelte";
 
   const EMPTY_QUERY = parseFilter("");
+
+  // The tags beside a file name (+meta, LFS, line endings), fitted to their labels and centred in the row.
+  const TAG = 12;
+  const TAG_IN = { within: { css: "--row-h", or: 24 } };
 
   let {
     status,
@@ -343,7 +348,7 @@
     {#each lists as group (group.title)}
       {@const verbs = VERBS[group.title]}
       {#if group !== main}
-        <h3 class="grp sub">
+        <h3 class="grp sub" {@attach capFit(20, { tile: true })}>
           {group.title} <span class="count">{countText(group)}</span>
           {#if verbs.all && group.paths.length}
             {@render allButton(group)}
@@ -445,16 +450,16 @@
       <span class="path" title={path}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</span>
     {/if}
     {#if row.item.meta}
-      <span class="tag" title="{row.item.meta.path} changed too; it stages with its asset">+meta</span>
+      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="{row.item.meta.path} changed too; it stages with its asset">+meta</span>
     {/if}
     {#if theirs}
       <OverlapMark file={theirs} />
     {/if}
     {#if lfs}
-      <span class="tag" title="Tracked by Git LFS">LFS</span>
+      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="Tracked by Git LFS">LFS</span>
     {/if}
     {#if s?.eolOnly}
-      <span class="tag eol" title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
+      <span class="tag eol" {@attach capFit(TAG, TAG_IN)} title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
     {/if}
     {#if lock}
       <span class="lock-tag" class:theirs={!lock.ours} title="Locked by {lock.owner} since {lock.lockedAt}"
@@ -503,7 +508,7 @@
       ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
     >
     {#if row.hasMeta}
-      <span class="tag" title="The folder's .meta changed too">+meta</span>
+      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="The folder's .meta changed too">+meta</span>
     {/if}
     {#if row.eolOnly}
       <span class="tag eol" title="Every file here only changed line endings">line endings</span>
@@ -549,7 +554,7 @@
     flex: none;
   }
   h2.grp {
-    border-top: 0;
+    border-top-color: transparent;
   }
   .grp.sub {
     height: 20px;

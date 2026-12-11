@@ -24,7 +24,8 @@ describe("fitForText", () => {
     expect(fitForText("remove", ICONS.remove, 1, 9).miss).toBe(0);
   });
 
-  it("centres every other icon at every scale but the warning triangle's tip", () => {
+  // Even bars are worth more than half a pixel: three of them have an odd ink height, like a lone line.
+  it("centres every other icon at every scale but the warning triangle's tip and evenly barred ones", () => {
     const off = new Set<string>();
     for (const [name, def] of Object.entries(ICONS) as [string, IconDef][]) {
       for (const scale of SCALES) {
@@ -35,7 +36,7 @@ describe("fitForText", () => {
         }
       }
     }
-    expect([...off].sort()).toEqual(["minimize", "remove", "warning"]);
+    expect([...off].sort()).toEqual(["list", "minimize", "remove", "tree", "warning"]);
   });
 });
 

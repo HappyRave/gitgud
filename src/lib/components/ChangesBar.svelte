@@ -1,8 +1,18 @@
 <script lang="ts">
+  import { capFit, snapTop } from "$lib/capFit";
+  import { screenScale } from "$lib/screenScale.svelte";
   import type { IconName } from "$lib/icons";
   import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
   import type { ChangesFilter } from "$lib/changes/state.svelte";
   import Icon from "./Icon.svelte";
+
+  // The chips' row inside its bottom padding (.chips), so each chip is centred on whole device pixels.
+  const chipRow = {
+    within: () => {
+      const s = screenScale.value;
+      return (Math.round(24 * s) - Math.round(3 * s)) / s;
+    },
+  };
 
   let {
     filter,
@@ -39,7 +49,7 @@
 
 <div class="cbar">
   <div class="top">
-    <div class="seg" role="radiogroup" aria-label={label}>
+    <div class="seg" {@attach snapTop} role="radiogroup" aria-label={label}>
       {#each views as v (v)}
         <button
           type="button"
@@ -83,6 +93,7 @@
         <button
           type="button"
           class="chip xxs"
+          {@attach capFit(18, chipRow)}
           class:on={filter.exts.has(ext)}
           aria-pressed={filter.exts.has(ext)}
           onclick={() => filter.toggleExt(ext)}>{ext ? `.${ext}` : "no type"} <b>{n}</b></button

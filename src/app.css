@@ -113,6 +113,12 @@
   box-sizing: border-box;
 }
 
+/* Line boxes in whole device pixels: every `font` / `line-height` declaration sets `--lh` and rounds
+   it (src/build/deviceLines.ts, at build time); this rounds it for the elements that set none. */
+:where(*) {
+  line-height: round(nearest, var(--lh), var(--dpx, 1px));
+}
+
 html,
 body {
   margin: 0;
@@ -193,8 +199,10 @@ button.tbtn.on {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 9px;
+  /* Height and vertical padding per screen scale put the label's capitals on the centre ($lib/buttonFit). */
+  height: var(--btn-h, 24px);
+  padding: var(--btn-pt, 0px) 9px var(--btn-pb, 0px);
+  margin-bottom: var(--btn-mb, 0px);
   border-radius: 5px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -228,8 +236,9 @@ button.tbtn.on {
   padding: 0;
 }
 :where(button.chip) {
-  height: 20px;
-  padding: 0 8px;
+  height: var(--btn-xs-h, 20px);
+  padding: var(--btn-xs-pt, 0px) 8px var(--btn-xs-pb, 0px);
+  margin-bottom: var(--btn-xs-mb, 0px);
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
@@ -265,18 +274,21 @@ button.tbtn.on {
 }
 
 :where(button.sm) {
-  height: 22px;
-  padding: 0 8px;
+  height: var(--btn-sm-h, 22px);
+  padding: var(--btn-sm-pt, 0px) 8px var(--btn-sm-pb, 0px);
+  margin-bottom: var(--btn-sm-mb, 0px);
   font-size: 11.5px;
 }
 :where(button.xs) {
-  height: 20px;
-  padding: 0 6px;
+  height: var(--btn-xs-h, 20px);
+  padding: var(--btn-xs-pt, 0px) 6px var(--btn-xs-pb, 0px);
+  margin-bottom: var(--btn-xs-mb, 0px);
   font-size: 11px;
 }
 :where(button.xxs) {
-  height: 18px;
-  padding: 0 6px;
+  height: var(--btn-xxs-h, 18px);
+  padding: var(--btn-xxs-pt, 0px) 6px var(--btn-xxs-pb, 0px);
+  margin-bottom: var(--btn-xxs-mb, 0px);
   font-size: 11px;
 }
 :where(.link) {
@@ -422,6 +434,8 @@ button.ghost.on {
   border-radius: 0;
   background: transparent;
   color: var(--muted);
+  /* The seg's border is the frame: it closes around a segment drawn a pixel short ($lib/buttonFit). */
+  margin-bottom: 0;
 }
 :where(.seg > button:not(.tbtn):last-child) {
   border-right: 0;
@@ -527,8 +541,9 @@ button.ghost.on {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 10px;
+  height: var(--grp-h, 24px);
+  padding: var(--grp-pt, 0px) 10px var(--grp-pb, 0px);
+  margin-bottom: var(--grp-mb, 0px);
   font: 600 10.5px var(--mono);
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -639,7 +654,10 @@ button.ghost.on {
   text-overflow: ellipsis;
 }
 :where(.banner button) {
-  height: 22px;
+  height: var(--btn-banner-h, 22px);
+  padding-top: var(--btn-banner-pt, 0px);
+  padding-bottom: var(--btn-banner-pb, 0px);
+  margin-bottom: var(--btn-banner-mb, 0px);
   color: inherit;
 }
 

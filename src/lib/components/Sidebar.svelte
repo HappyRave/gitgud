@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
+  import { capFit, capFitRows } from "$lib/capFit";
   import { getRepoActions } from "$lib/repo/actions.svelte";
   import { toggleSet } from "$lib/sets";
   import {
@@ -25,6 +26,8 @@
   import LockIcon from "./LockIcon.svelte";
 
   const actions = getRepoActions();
+  // The small framed actions' height (CSS px), fitted to their labels at every screen scale.
+  const SACT = 18;
 
   let {
     repoId,
@@ -407,7 +410,7 @@
   }
 </script>
 
-<nav class="side" aria-label="Sidebar" bind:this={sideEl}>
+<nav class="side" aria-label="Sidebar" bind:this={sideEl} {@attach capFitRows({ css: "--row-h-sm", or: 22 })}>
   {#if error}
     <p role="alert">{error}</p>
   {/if}
@@ -439,6 +442,7 @@
             <button
               type="button"
               class="sact hact"
+              {@attach capFit(SACT)}
               class:armed={armed.isArmed("picked")}
               disabled={busy}
               title="Reject the selected proposals"
@@ -448,6 +452,7 @@
             <button
               type="button"
               class="sact hact"
+              {@attach capFit(SACT)}
               class:armed={armed.isArmed("all")}
               disabled={busy}
               title={armed.isArmed("all") ? "Click again to reject every proposal in the Inbox" : "Reject every proposal in the Inbox"}
@@ -505,6 +510,7 @@
                   <button
                     type="button"
                     class="sact"
+                    {@attach capFit(SACT)}
                     disabled={busy || merging}
                     title="Import dirty changes as a gitgud proposal"
                     onclick={() => onproposeworktree(wt)}>Propose</button
@@ -569,6 +575,7 @@
               <button
                 type="button"
                 class="sact"
+                {@attach capFit(SACT)}
                 disabled={busy || merging}
                 title="Rebase this entire stack onto {stack.root}"
                 onclick={() => onrestack(top.branch, stack.root)}>Restack</button
@@ -586,6 +593,7 @@
                     <button
                       type="button"
                       class="sact"
+                      {@attach capFit(SACT)}
                       aria-label="Open PR for {lvl.branch}"
                       title="Open PR: {lvl.branch} → {lvl.base}"
                       onclick={() => lvl.prUrl && onopenstackpr(lvl.prUrl)}>PR <Icon name="external" /></button
@@ -774,8 +782,8 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    height: var(--row-h-sm, 22px);
-    padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
+    height: var(--fit-h, var(--row-h-sm, 22px));
+    padding: var(--fit-pt, 0px) 10px var(--fit-pb, 0px) calc(10px + var(--depth, 0) * 14px);
     white-space: nowrap;
     overflow: hidden;
     cursor: default;

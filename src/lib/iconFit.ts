@@ -58,6 +58,36 @@ function snap(v: number, ax: Axis, grid: 0 | 0.5): number {
 
 const free = (v: number, ax: Axis) => ax.o + (v - ax.m) * ax.k;
 
+/**
+ * Snaps every source value of one axis, keeping evenly spaced parallel lines (a list's three bars) evenly
+ * spaced: each run of three or more `lines` takes one whole-pixel step, placed as a block around its centre.
+ */
+function snapAxis(values: number[], lines: number[], ax: Axis, grid: 0 | 0.5): Map<number, number> {
+  const out = new Map(values.map((v) => [v, snap(v, ax, grid)]));
+  const vs = [...new Set(lines)].sort((a, b) => a - b);
+  let i = 0;
+  while (i + 2 < vs.length) {
+    const gap = vs[i + 1] - vs[i];
+    let j = i + 1;
+    while (j + 1 < vs.length && Math.abs(vs[j + 1] - vs[j] - gap) < 1e-9) {
+      j++;
+    }
+    if (j - i >= 2) {
+      const step = Math.max(1, Math.round(gap * ax.k));
+      const span = (j - i) * step;
+      // The run's centre is on the values' grid when its span is even, else half a pixel off it.
+      const first = snap((vs[i] + vs[j]) / 2, ax, span % 2 === 0 ? grid : grid === 0 ? 0.5 : 0) - span / 2;
+      for (let n = i; n <= j; n++) {
+        out.set(vs[n], first + (n - i) * step);
+      }
+      i = j;
+    } else {
+      i++;
+    }
+  }
+  return out;
+}
+
 /** A pair of half-circle arcs that starts at (cx - r, cy): the icon set's `circle()` helper. */
 function asCircle(sub: Sub): { c: Pt; r: number } | null {
   const [a, b] = sub.segs;
@@ -113,10 +143,41 @@ export function fitLines(def: IconDef, opts: FitOptions): { w: number; h: number
   const x: Axis = { m: cx, o: w / 2, k };
   const y: Axis = { m: cy, o: h / 2, k: ky };
 
+  const gridOf = (part: IconDef["parts"][number]): 0 | 0.5 => (part.fill !== true && stroke % 2 === 1 ? 0.5 : 0);
+  // Points of the same grid share one map per axis, so a value lands in the same place in every part.
+  const maps = new Map<0 | 0.5, [Map<number, number>, Map<number, number>]>();
+  for (const grid of new Set(def.parts.map(gridOf))) {
+    const subs = def.parts
+      .filter((part) => gridOf(part) === grid)
+      .flatMap((part) => parseSubs(part.d))
+      .filter((sub) => !asCircle(sub) && !asLoneArc(sub));
+    const pts = subs.flatMap((sub) => [sub.start, ...sub.segs.map((s) => s.to)]);
+    // Where straight lines run along an axis: a horizontal line's y, a vertical line's x.
+    const along: [number[], number[]] = [[], []];
+    for (const sub of subs) {
+      let at = sub.start;
+      for (const s of sub.segs) {
+        if (s.t === "L") {
+          if (s.to[0] === at[0]) {
+            along[0].push(at[0]);
+          } else if (s.to[1] === at[1]) {
+            along[1].push(at[1]);
+          }
+        }
+        at = s.to;
+      }
+    }
+    maps.set(grid, [
+      snapAxis(pts.map((p) => p[0]), along[0], x, grid),
+      snapAxis(pts.map((p) => p[1]), along[1], y, grid),
+    ]);
+  }
+
   const parts = def.parts.map((part): FittedLines => {
     const fill = part.fill === true;
-    const grid: 0 | 0.5 = !fill && stroke % 2 === 1 ? 0.5 : 0;
-    const P = (p: Pt): Pt => [snap(p[0], x, grid), snap(p[1], y, grid)];
+    const grid = gridOf(part);
+    const [mx, my] = maps.get(grid)!;
+    const P = (p: Pt): Pt => [mx.get(p[0])!, my.get(p[1])!];
     const F = (p: Pt): Pt => [free(p[0], x), free(p[1], y)];
     // A circle stays round: a stretch changes its diameter instead. Its extremes sit on the grid (pixel
     // edges for a fill, stroke centres for a stroke), so an odd diameter moves its centre half a pixel.

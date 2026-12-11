@@ -1,5 +1,6 @@
 <script lang="ts">
   import { setGraphOrder, type GraphOrder } from "$lib/api";
+  import { capFit, snapTop } from "$lib/capFit";
   import { graphOrderOp, prefs, setGraphOrderPref } from "$lib/prefs.svelte";
 
   let { onerror }: { onerror: (message: string) => void } = $props();
@@ -34,9 +35,9 @@
   }
 </script>
 
-<span class="seg order" role="group" aria-label="Graph order">
+<span class="seg order" {@attach snapTop} role="group" aria-label="Graph order">
   {#each options as o (o.order)}
-    <button type="button" class="tbtn" class:on={prefs.graphOrder === o.order} aria-pressed={prefs.graphOrder === o.order} title={o.title} onclick={() => choose(o.order)}
+    <button type="button" class="tbtn" {@attach capFit(18)} class:on={prefs.graphOrder === o.order} aria-pressed={prefs.graphOrder === o.order} title={o.title} onclick={() => choose(o.order)}
       >{o.label}</button
     >
   {/each}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { graphRows, type RefLabel, type Row } from "$lib/api";
   import { onMount, tick, untrack } from "svelte";
+  import { capFit } from "$lib/capFit";
   import { DEFAULT_THEME, drawGraph, LANE_WIDTH, laneCount, laneVar, MAX_LANES, readTheme } from "$lib/graph/draw";
   import { splitMatch } from "$lib/graph/match";
   import { RowStore } from "$lib/graph/rows.svelte";
@@ -491,6 +492,7 @@
             {#each row.labels as label (`${label.kind}:${labelText(label)}`)}
               <span
                 class="label {label.kind}"
+                {@attach capFit(18, { within: () => rowHeight })}
                 class:current={label.kind === "branch" && label.current}
                 style:--lane={laneVar(row.layout.node)}
                 title={label.kind === "branch" && label.current ? "Current branch" : undefined}>{labelText(label)}</span

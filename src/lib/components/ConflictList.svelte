@@ -89,7 +89,7 @@
     flex: 1;
   }
   .grp {
-    border-top: 0;
+    border-top-color: transparent;
   }
   .it {
     gap: 6px;

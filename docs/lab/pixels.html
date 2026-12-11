@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · Pixels, 0.8.1 against now</title>
+<style>
+:root { --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --accent: #ff7a45; --l0: #56b4e9; --ok: #7fd18b; --badc: #ff9d80;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", Consolas, monospace; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 28px 0 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+p { margin: 0 0 8px; max-width: 100ch; }
+code { font: 12px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.brief { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; font-size: 13.5px; }
+.brief ul { margin: 4px 0 0; padding-left: 20px; }
+.toc { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; }
+.toc a { color: var(--l0); text-decoration: none; }
+.zoom, .lay { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.zoom { margin-left: auto; }
+.zoom button, .lay button { font: 600 12px var(--body); padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
+.zoom button.on, .lay button.on { background: #22324b; border-color: var(--l0); }
+table { border-collapse: collapse; font: 12.5px var(--mono); margin: 6px 0 4px; }
+th, td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+th { color: var(--muted); font-weight: 600; }
+th:first-child, td:first-child { text-align: left; }
+td.bad { color: var(--badc); } td.ok { color: var(--ok); }
+.scale { margin: 10px 0 18px; overflow-x: auto; }
+.sh { font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+.sh b { color: var(--fg); font: 700 13px var(--mono); }
+.pair { display: flex; gap: 12px; align-items: flex-start; }
+body.stack .pair { flex-direction: column; }
+figure { margin: 0; }
+figcaption { font: 600 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
+img.px { display: block; image-rendering: pixelated; border: 1px dashed #333a46; }
+.note { font-size: 12.5px; color: var(--muted); }
+.tag { display: inline-block; padding: 0 7px; border-radius: 999px; font: 600 10.5px var(--mono); letter-spacing: .04em; text-transform: uppercase; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+.tag.pick { color: var(--accent); border-color: var(--accent); }
+.tag.dec { color: var(--ok); border-color: var(--ok); }
+.tag.open { color: var(--l0); border-color: var(--l0); }
+</style>
+</head>
+<body class="stack">
+<div class="wrap">
+<div class="eyebrow">gitgud lab · pixels · comparison</div>
+<h1>Pixels, 0.8.1 against now</h1>
+<p>The same screens of the browser mock (<code>?mock</code>, <code>?mock=merge</code>) in v0.8.1 and in the current tree, rendered by Edge at forced screen scales of 100–200 % (as a real monitor lays out) and shown pixel for pixel: at 1× zoom one image pixel is one pixel of your screen.</p>
+
+<div class="brief">
+  <span class="tag dec">decided</span> Max, 2026-12-10: <i>"Finish the centering work, make sure everything is pixel perfect and sharp in all the UI"</i>; parity: <i>"Shrink 1 px"</i>.
+  <ul>
+    <li><b>Icons:</b> SVG redrawn per scale on device pixels, ink centred on the label's capitals (0.8.2; 0.8.1 drew font glyphs).</li>
+    <li><b>Line boxes:</b> every line height rounded to whole device pixels (a PostCSS pass over every <code>font</code> / <code>line-height</code>), so text and icons land on the same rows at 125 % and 175 %.</li>
+    <li><b>Centring:</b> each framed label's capitals sit on its box's centre: boxes of the wrong parity drawn 1 px short (layout keeps their size), padding per box, boxes centred on whole device pixels (at a half pixel the frame, the text and the icon round apart).</li>
+    <li><span class="tag pick">Claude's pick</span> list and table rows keep their height so fills meet; where the parity differs their capitals sit half a pixel high (Sidebar rows at 100 / 125 %, the merge table).</li>
+    <li><span class="tag dec">left as decided</span> the title bar (tabs, hints, window buttons) keeps its N2 / H4 pixel tuning, so it's left out of the numbers.</li>
+  </ul>
+</div>
+
+<nav class="toc">
+  <a href="#numbers">Numbers</a><a href="#toolbar">Toolbar</a><a href="#sidebar">Sidebar</a><a href="#history">History</a><a href="#changes">Working copy</a><a href="#merge">Merge (stopped)</a><a href="#palette">Command palette</a><a href="#settings">Settings</a>
+  <span class="lay">layout <button data-l="stack" class="on">stacked</button><button data-l="side">side by side</button></span>
+  <span class="zoom">zoom <button data-z="1" class="on">1×</button><button data-z="2">2×</button><button data-z="3">3×</button></span>
+</nav>
+
+<h2 id="numbers">Numbers</h2>
+<p>Measured from the pixels: every visible framed box with a short label (buttons, pills, chips, tags, headers) in the main view and the stopped merge, its label replaced by "H", white on black; the capitals' ink centre against the box's painted centre, in device pixels. Icons: the icon's ink centre against its label's capitals, every icon button on screen.</p>
+<table>
+<tr><th></th><th colspan="2">100 %</th><th colspan="2">125 %</th><th colspan="2">150 %</th><th colspan="2">175 %</th><th colspan="2">200 %</th></tr><tr><th></th><th>0.8.1</th><th>now</th><th>0.8.1</th><th>now</th><th>0.8.1</th><th>now</th><th>0.8.1</th><th>now</th><th>0.8.1</th><th>now</th></tr>
+<tr><td>framed boxes measured</td><td>88</td><td class="">92</td><td>87</td><td class="">92</td><td>87</td><td class="">92</td><td>85</td><td class="">89</td><td>88</td><td class="">92</td></tr>
+<tr><td>boxes ≥ 0.25 px off centre</td><td>43</td><td class="bad">23</td><td>55</td><td class="bad">22</td><td>55</td><td class="bad">17</td><td>55</td><td class="bad">18</td><td>54</td><td class="bad">11</td></tr>
+<tr><td>worst box, px</td><td>1</td><td class="bad">0.5</td><td>1.5</td><td class="bad">1</td><td>1.5</td><td class="bad">1</td><td>1.5</td><td class="bad">1</td><td>2</td><td class="bad">1</td></tr>
+<tr><td>icon buttons</td><td>–</td><td class="">15</td><td>–</td><td class="">15</td><td>–</td><td class="">15</td><td>–</td><td class="">15</td><td>–</td><td class="">15</td></tr>
+<tr><td>worst icon, px</td><td>–</td><td class="ok">0.25</td><td>–</td><td class="bad">0.38</td><td>–</td><td class="ok">0.25</td><td>–</td><td class="ok">0.25</td><td>–</td><td class="ok">0.25</td></tr>
+</table>
+<p class="note">0.8.1 has no fitted icons (font glyphs), so it has no icon numbers. Still off now, all half a pixel unless noted: <span class="tag pick">Claude's pick</span> the tile rows (Sidebar rows at 100 / 125 %, the merge table's header and cells, up to 1 px in its tall property cells); not fitted yet <span class="tag open">open</span>: the merge table's yours / theirs chips and Edit buttons, the overlap mark (its lowercase label and initials read 0.5–1 px against capitals; by eye it sits centred), the filter field and the Find button, which have no frame of their own.</p>
+
+<h2 id="toolbar">Toolbar</h2>
+<p class="note">Repo and branch pills, Fetch / Pull / Push / Stash, Undo. Pills and buttons now centre their capitals and sit on whole device pixels; icons are redrawn per scale instead of font glyphs.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/toolbar-100-old.png" alt="Toolbar at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/toolbar-100-now.png" alt="Toolbar at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/toolbar-125-old.png" alt="Toolbar at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/toolbar-125-now.png" alt="Toolbar at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/toolbar-150-old.png" alt="Toolbar at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/toolbar-150-now.png" alt="Toolbar at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/toolbar-175-old.png" alt="Toolbar at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/toolbar-175-now.png" alt="Toolbar at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/toolbar-200-old.png" alt="Toolbar at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/toolbar-200-now.png" alt="Toolbar at 200 %, now"></figure></div></div>
+
+<h2 id="sidebar">Sidebar</h2>
+<p class="note">Rows (<code>.it</code>) are tiles: they keep their height so selection fills meet. Small framed actions (Restack, PR, Propose) are fitted.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/sidebar-100-old.png" alt="Sidebar at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/sidebar-100-now.png" alt="Sidebar at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/sidebar-125-old.png" alt="Sidebar at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/sidebar-125-now.png" alt="Sidebar at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/sidebar-150-old.png" alt="Sidebar at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/sidebar-150-now.png" alt="Sidebar at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/sidebar-175-old.png" alt="Sidebar at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/sidebar-175-now.png" alt="Sidebar at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/sidebar-200-old.png" alt="Sidebar at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/sidebar-200-now.png" alt="Sidebar at 200 %, now"></figure></div></div>
+
+<h2 id="history">History</h2>
+<p class="note">Ref labels in the graph rows: fitted and centred in the row, so the frame and the text round together.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/history-100-old.png" alt="History at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/history-100-now.png" alt="History at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/history-125-old.png" alt="History at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/history-125-now.png" alt="History at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/history-150-old.png" alt="History at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/history-150-now.png" alt="History at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/history-175-old.png" alt="History at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/history-175-now.png" alt="History at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/history-200-old.png" alt="History at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/history-200-now.png" alt="History at 200 %, now"></figure></div></div>
+
+<h2 id="changes">Working copy</h2>
+<p class="note">List | Tree | Ticks, the type chips, group headers, file-row tags and overlap marks.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/changes-100-old.png" alt="Working copy at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/changes-100-now.png" alt="Working copy at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/changes-125-old.png" alt="Working copy at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/changes-125-now.png" alt="Working copy at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/changes-150-old.png" alt="Working copy at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/changes-150-now.png" alt="Working copy at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/changes-175-old.png" alt="Working copy at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/changes-175-now.png" alt="Working copy at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/changes-200-old.png" alt="Working copy at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/changes-200-now.png" alt="Working copy at 200 %, now"></figure></div></div>
+
+<h2 id="merge">Merge (stopped)</h2>
+<p class="note">Banner buttons get their own fit (22 px at 12 px type); conflict list and property table.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/merge-100-old.png" alt="Merge (stopped) at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/merge-100-now.png" alt="Merge (stopped) at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/merge-125-old.png" alt="Merge (stopped) at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/merge-125-now.png" alt="Merge (stopped) at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/merge-150-old.png" alt="Merge (stopped) at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/merge-150-now.png" alt="Merge (stopped) at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/merge-175-old.png" alt="Merge (stopped) at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/merge-175-now.png" alt="Merge (stopped) at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/merge-200-old.png" alt="Merge (stopped) at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/merge-200-now.png" alt="Merge (stopped) at 200 %, now"></figure></div></div>
+
+<h2 id="palette">Command palette</h2>
+<p class="note">Line boxes in whole device pixels everywhere; key hints and rows.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/palette-100-old.png" alt="Command palette at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/palette-100-now.png" alt="Command palette at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/palette-125-old.png" alt="Command palette at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/palette-125-now.png" alt="Command palette at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/palette-150-old.png" alt="Command palette at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/palette-150-now.png" alt="Command palette at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/palette-175-old.png" alt="Command palette at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/palette-175-now.png" alt="Command palette at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/palette-200-old.png" alt="Command palette at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/palette-200-now.png" alt="Command palette at 200 %, now"></figure></div></div>
+
+<h2 id="settings">Settings</h2>
+<p class="note">Rail, section headers, buttons and fields.</p>
+<div class="scale"><div class="sh"><b>100 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/settings-100-old.png" alt="Settings at 100 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/settings-100-now.png" alt="Settings at 100 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>125 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/settings-125-old.png" alt="Settings at 125 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/settings-125-now.png" alt="Settings at 125 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>150 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/settings-150-old.png" alt="Settings at 150 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/settings-150-now.png" alt="Settings at 150 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>175 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/settings-175-old.png" alt="Settings at 175 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/settings-175-now.png" alt="Settings at 175 %, now"></figure></div></div>
+<div class="scale"><div class="sh"><b>200 %</b></div><div class="pair"><figure><figcaption>0.8.1</figcaption><img class="px" src="pixels/settings-200-old.png" alt="Settings at 200 %, 0.8.1"></figure><figure><figcaption>now</figcaption><img class="px" src="pixels/settings-200-now.png" alt="Settings at 200 %, now"></figure></div></div>
+
+</div>
+<script>
+const imgs = [...document.querySelectorAll("img.px")];
+function zoom(z) {
+  for (const b of document.querySelectorAll(".zoom button")) b.classList.toggle("on", Number(b.dataset.z) === z);
+  for (const i of imgs) {
+    const set = () => { i.style.width = (i.naturalWidth * z) / devicePixelRatio + "px"; };
+    i.complete ? set() : i.addEventListener("load", set, { once: true });
+  }
+}
+document.querySelector(".zoom").addEventListener("click", (e) => { const z = Number(e.target.dataset?.z); if (z) zoom(z); });
+document.querySelector(".lay").addEventListener("click", (e) => {
+  const l = e.target.dataset?.l; if (!l) return;
+  document.body.classList.toggle("stack", l === "stack");
+  for (const b of document.querySelectorAll(".lay button")) b.classList.toggle("on", b.dataset.l === l);
+});
+matchMedia("(resolution: " + devicePixelRatio + "dppx)").addEventListener("change", () => zoom(Number(document.querySelector(".zoom .on").dataset.z)));
+zoom(1);
+</script>
+</body>
+</html>

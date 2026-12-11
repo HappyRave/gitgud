@@ -69,9 +69,9 @@ describe("RepoToolbar sync buttons", () => {
     expect(push).not.toHaveClass("pri");
   });
 
-  it("no longer repeats ahead / behind in the branch pill", () => {
+  it("shows ahead / behind in the branch pill too", () => {
     show({ ahead: 2, behind: 3 });
     const pill = screen.getByTitle("Current branch: DevMax · tracks origin/DevMax");
-    expect(pill).toHaveTextContent(/^DevMax$/);
+    expect(pill).toHaveTextContent(/^DevMax\s*2\s*3$/);
   });
 });

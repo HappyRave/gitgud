@@ -15,8 +15,25 @@ every time".
 - **Claude's picks, built** (Max: "mark the docs"): Q1 A, strokes 1 px at 100 / 125 %, 2 px at
   150–200 % (`strokeFor`); Q2 A, a lone "−" of the wrong parity stays thin, half a pixel off;
   Q3 A, round line ends.
-- **Not done:** centring the label itself on the button (button heights of the cap height's
-  parity, padding per component); numbers to come.
+- **Built (2026-12-10, Max: "Continue with this", "make sure everything is pixel perfect and
+  sharp in all the UI"):** labels centred on their boxes. Every line box is rounded to whole device
+  pixels (`src/build/deviceLines.ts`, a PostCSS plugin: each `font` / `line-height` sets `--lh`,
+  rounded against `--dpx`; literal px box sizes rounded too). A box whose height and the capitals'
+  height differ in parity is drawn 1 device px shorter, layout keeping the nominal size through
+  margin-bottom (Max: "Shrink 1 px"). Shared sizes are fitted once per scale (`$lib/buttonFit`:
+  buttons, banner buttons, `.grp`); boxes with their own CSS use `capFit` / `capFitRows` /
+  `snapTop` (`$lib/capFit`): toolbar pills, sidebar rows and small actions, type chips, graph ref
+  labels, the Date | Ancestor toggle, job indicator, file-row tags, overlap marks. Measured 0
+  device px off at 100–200 % for all of those.
+- **Claude's pick:** list rows and table rows (`tile`) keep their height so stacked fills meet;
+  when the parity differs their capitals sit half a device pixel high (Sidebar rows at 100 / 125 %,
+  the merge table's rows).
+- **Left as decided:** the title bar (tabs, hints, window buttons: N2 / H4 pixel tuning).
+- **Built (2026-12-11, Max: irregular list bars are "inacceptable"):** the merge table's chips and
+  Edit buttons are fitted too. Evenly spaced parallel lines (List, Tree) keep one whole-pixel step;
+  three 1 px bars have an odd ink height, so on even capitals they sit half a pixel off, as the
+  lone "−" does. Comparison with 0.8.1, measured at 100–200 %: `docs/lab/pixels.html`. Guarded by
+  `e2e/centring.test.ts`.
 
 ## Audit · Buttons (2026-12-10)
 
@@ -49,6 +66,8 @@ to do."
   drops its ↑↓ and names the upstream in its tooltip. Built. C (bubble), D (words in the pill) and
   E (one Sync button) not taken.
 - **Not taken:** T (ahead / behind in the repo tabs), offered as an add-on.
+- **Reversed (2026-12-11, Max: "put them back"):** the branch pill keeps its ↑↓ counts beside the
+  lit Pull / Push.
 
 ## R21 · Busy bars (2026-12-09)
 

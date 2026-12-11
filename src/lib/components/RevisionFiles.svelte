@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { capFit } from "$lib/capFit";
   import type { FileStat } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import type { PaneList, Row } from "$lib/changes/rows";
@@ -8,6 +9,10 @@
   import { pathParts } from "$lib/graph/match";
   import ChangeBadge from "./ChangeBadge.svelte";
   import Icon from "./Icon.svelte";
+
+  // The tags beside a file name (+meta, LFS, line endings), fitted to their labels and centred in the row.
+  const TAG = 12;
+  const TAG_IN = { within: { css: "--row-h", or: 24 } };
 
   let {
     list,
@@ -90,10 +95,10 @@
       >
     </button>
     {#if row.item.meta}
-      <span class="tag" title="{row.item.meta.path} changed too">+meta</span>
+      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="{row.item.meta.path} changed too">+meta</span>
     {/if}
     {#if s?.eolOnly}
-      <span class="tag eol" title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
+      <span class="tag eol" {@attach capFit(TAG, TAG_IN)} title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
     {:else if s && !s.binary}
       {@render stat(s.added, s.removed)}
     {/if}
@@ -113,10 +118,10 @@
       ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
     >
     {#if row.hasMeta}
-      <span class="tag" title="The folder's .meta changed too">+meta</span>
+      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="The folder's .meta changed too">+meta</span>
     {/if}
     {#if row.eolOnly}
-      <span class="tag eol" title="Every file here only changed line endings">line endings</span>
+      <span class="tag eol" {@attach capFit(TAG, TAG_IN)} title="Every file here only changed line endings">line endings</span>
     {/if}
     <span class="dcount">{row.paths.length}</span>
     {@render stat(row.added, row.removed)}

@@ -1,4 +1,6 @@
 import "../app.css";
+// Sets `--dpx` before the first paint.
+import "$lib/screenScale.svelte";
 
 // No Node server in Tauri: adapter-static serves the app as an SPA.
 export const ssr = false;

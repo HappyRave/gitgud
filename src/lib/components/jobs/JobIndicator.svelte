@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capFit, snapTop } from "$lib/capFit";
   import Icon from "$lib/components/Icon.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { jobIcon, jobLine, percentText, type StripView } from "$lib/jobs/strip";
@@ -12,6 +13,8 @@
 <button
   type="button"
   class="ind"
+  {@attach capFit(20)}
+  {@attach snapTop}
   class:on={jobCenter.open}
   class:failed={lead.state === "failed"}
   class:quiet={lead.background}

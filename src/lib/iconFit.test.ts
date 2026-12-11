@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitIcon, fitLines, strokeFor, symRound } from "$lib/iconFit";
-import { arcCentre, pathText, type Sub } from "$lib/iconPath";
+import { arcCentre, parsePath, pathText, type Sub } from "$lib/iconPath";
 import { ICONS, type IconDef } from "$lib/icons";
 
 const SCALES = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -104,6 +104,54 @@ describe("fitLines", () => {
     const plain = fitLines(ICONS.pull, { scale: 1, stroke: 1, parity: 1 });
     const grown = fitLines(ICONS.pull, { scale: 1, stroke: 1, parity: 1, grow: 2 });
     expect(grown.h).toBe(plain.h + 2);
+  });
+
+  it("spaces the list's three bars evenly at every scale", () => {
+    for (const scale of SCALES) {
+      for (const parity of [0, 1] as const) {
+        const f = fitLines(ICONS.list, { scale, stroke: strokeFor(scale), parity });
+        const [a, b, c] = [...new Set(points(f.parts[0].subs).map((p) => p[1]))].sort((p, q) => p - q);
+        expect({ scale, parity, gaps: c - b }).toEqual({ scale, parity, gaps: b - a });
+      }
+    }
+  });
+
+  it("keeps evenly spaced parallel lines evenly spaced in every icon", () => {
+    // Where each straight line of a drawing runs: [x, line's x] for vertical ones, [y, ...] for horizontal.
+    const linesOf = (subs: Sub[]) =>
+      subs
+        .filter((sub) => !sub.segs.every((s) => s.t === "A"))
+        .flatMap((sub) => {
+          const out: [number, number][] = [];
+          let at = sub.start;
+          for (const s of sub.segs) {
+            if (s.t === "L" && s.to[0] === at[0]) {
+              out.push([0, at[0]]);
+            } else if (s.t === "L" && s.to[1] === at[1]) {
+              out.push([1, at[1]]);
+            }
+            at = s.to;
+          }
+          return out;
+        });
+    for (const [name, def] of Object.entries(ICONS) as [string, IconDef][]) {
+      const src = linesOf(def.parts.flatMap((part) => parsePath(part.d)));
+      for (const scale of SCALES) {
+        for (const parity of [0, 1] as const) {
+          const fit = linesOf(fitLines(def, { scale, stroke: strokeFor(scale), parity }).parts.flatMap((part) => part.subs));
+          for (const axis of [0, 1]) {
+            const at = new Map(src.flatMap(([a, v], i) => (a === axis ? [[v, fit[i][1]] as const] : [])));
+            const vs = [...at.keys()].sort((p, q) => p - q);
+            for (let i = 0; i + 2 < vs.length; i++) {
+              if (Math.abs(vs[i + 2] - vs[i + 1] - (vs[i + 1] - vs[i])) < 1e-9) {
+                const [a, b, c] = [at.get(vs[i])!, at.get(vs[i + 1])!, at.get(vs[i + 2])!];
+                expect({ name, scale, parity, axis, gap: c - b }).toEqual({ name, scale, parity, axis, gap: b - a });
+              }
+            }
+          }
+        }
+      }
+    }
   });
 
   it("lands every point of every icon on its grid, at every scale and parity", () => {
