@@ -25,4 +25,15 @@ test("a toggle just clicked shows as selected while the pointer stays on it", as
   await page.waitForFunction(() => !document.querySelector(".ripple"));
   assert.equal(await view("Tree").getAttribute("aria-checked"), "true");
   assert.equal(await background("Tree"), selected, "the clicked toggle under the pointer looks unselected");
+
+  // The one deselected fades out over a few frames; the one selected took its colour at once.
+  const fade = (name: string) =>
+    view(name).evaluate((b) => {
+      const s = getComputedStyle(b);
+      const props = s.transitionProperty.split(", ");
+      const i = props.indexOf("background-color");
+      return i < 0 ? 0 : parseFloat(s.transitionDuration.split(", ")[i]);
+    });
+  assert.ok((await fade("List")) > 0, "the deselected toggle snaps out");
+  assert.equal(await fade("Tree"), 0);
 });

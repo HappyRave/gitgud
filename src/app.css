@@ -348,8 +348,18 @@ button.ghost.on {
 /* Press feedback ($lib/press.ts): a ripple in the button's text colour, and a one-device-pixel sink
    while held (PRESS_SINK). Layered, so any component's own position, translate or transition wins. */
 @layer press {
+  /* A button settling back to plain (a toggle deselected, the pointer gone) fades its colours; turning
+     hovered or selected is instant. */
   button {
     position: relative;
+    transition:
+      translate 0.16s ease-out,
+      background-color 80ms,
+      color 80ms,
+      border-color 80ms;
+  }
+  button:hover,
+  button.on {
     transition: translate 0.16s ease-out;
   }
   :has(> button[data-ripple-on]) {
