@@ -137,7 +137,8 @@
         <span class="nm">{middleTruncate(branchName, 44)}</span>
         {#if !tucked && currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
           <span class="ab" title="Ahead / behind {currentBranch.upstream}" transition:foldX
-            ><Icon name="kUp" />{currentBranch.ahead} <Icon name="kDown" />{currentBranch.behind}</span
+            ><span class:up={currentBranch.ahead > 0}><Icon name="kUp" />{currentBranch.ahead}</span>
+            <span class:down={currentBranch.behind > 0}><Icon name="kDown" />{currentBranch.behind}</span></span
           >
         {/if}
         {#if merging}<span class="ab">· merging</span>{/if}
@@ -244,6 +245,12 @@
   }
   .br .ab {
     font-weight: 400;
+  }
+  .br .up {
+    color: var(--add-ink);
+  }
+  .br .down {
+    color: var(--bad-ink);
   }
   .warn {
     background: var(--warn);

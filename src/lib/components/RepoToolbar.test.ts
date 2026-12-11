@@ -74,4 +74,14 @@ describe("RepoToolbar sync buttons", () => {
     const pill = screen.getByTitle("Current branch: DevMax · tracks origin/DevMax");
     expect(pill).toHaveTextContent(/^DevMax\s*2\s*3$/);
   });
+
+  it("colours the pill's counts only when something is owed: ahead green, behind red", () => {
+    show({ ahead: 2, behind: 0 });
+    const pill = screen.getByTitle("Current branch: DevMax · tracks origin/DevMax");
+    const [up, down] = pill.querySelectorAll(".ab > span");
+    expect(up).toHaveClass("up");
+    expect(up).toHaveTextContent("2");
+    expect(down).not.toHaveClass("down");
+    expect(down).toHaveTextContent("0");
+  });
 });
