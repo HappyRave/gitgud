@@ -7,11 +7,14 @@ on:
   workflow_dispatch:
 
 jobs:
-  release:
-    permissions:
-      contents: write
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -36,13 +39,13 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
 
+      # Restores the cache CI's release-cache job saves on main; a tag can't save one others can read.
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Verify versions match
         id: version
@@ -66,35 +69,14 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Rust fmt
-        run: cargo fmt --all --check
-
-      - name: Rust clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Stage bundled Git
-        shell: pwsh
-        run: ./scripts/fetch-bundled-git.ps1
-
-      - name: Rust tests
-        run: cargo test --workspace
-
-      - name: Frontend typecheck
-        run: pnpm check
-
-      - name: Frontend tests
-        run: pnpm vitest run
-
-      - name: Build and publish release
+      - name: Build installer and portable
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: ./scripts/publish.ps1 -Version ${{ steps.version.outputs.version }} -NoPublish:($env:GITHUB_REF_TYPE -ne 'tag')
+        run: ./scripts/publish.ps1 -Version ${{ steps.version.outputs.version }} -NoPublish
 
-      - name: Upload build (manual runs)
-        if: github.ref_type != 'tag'
+      - name: Upload build
         uses: actions/upload-artifact@v7
         with:
           name: gitgud-${{ steps.version.outputs.version }}
@@ -104,3 +86,33 @@ jobs:
             target/release/bundle/nsis/latest.json
             target/release/bundle/nsis/release-notes.md
             target/release/bundle/portable/*
+
+  # Publishes only once the checks and the build both passed.
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [checks, build]
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fetch annotated tags
+        run: git fetch --force --tags origin
+
+      - name: Download build
+        uses: actions/download-artifact@v8
+        with:
+          name: gitgud-${{ needs.build.outputs.version }}
+          path: target/release/bundle
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/publish.ps1 -Version ${{ needs.build.outputs.version }} -SkipBuild

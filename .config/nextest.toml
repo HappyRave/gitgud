@@ -1,0 +1,5 @@
+[profile.ci]
+fail-fast = false
+# A test still running after 5 minutes is hung: kill it and name it. The slowest
+# honest ones (graph proptest, partial LFS pulls) take ~80 s under full load.
+slow-timeout = { period = "60s", terminate-after = 5 }

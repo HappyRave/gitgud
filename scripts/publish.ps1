@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     # Build and write the release notes, but create no GitHub release.
-    [switch]$NoPublish
+    [switch]$NoPublish,
+    # Publish files an earlier -NoPublish run built (CI builds and publishes in separate jobs).
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,11 +49,13 @@ try {
     $global:LASTEXITCODE = 0
 
     # -- Build
-    Invoke-Native "installer + latest.json" {
-        powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package.ps1") -Notes $summary
-    }
-    Invoke-Native "portable" {
-        powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package-portable.ps1") -SkipBuild
+    if (-not $SkipBuild) {
+        Invoke-Native "installer + latest.json" {
+            powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package.ps1") -Notes $summary
+        }
+        Invoke-Native "portable" {
+            powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "package-portable.ps1") -SkipBuild
+        }
     }
     $nsis = Join-Path $repoRoot "target\release\bundle\nsis"
     $portable = Join-Path $repoRoot "target\release\bundle\portable"
@@ -100,7 +104,7 @@ $changes
 
 ## Verification
 
-Built by GitHub Actions after ``cargo fmt`` / ``clippy -D warnings`` / ``cargo test --workspace``, ``svelte-check`` and ``vitest run`` passed.
+Built by GitHub Actions after ``cargo fmt`` / ``clippy -D warnings`` / ``cargo nextest run --workspace``, ``svelte-check`` and ``vitest run`` passed.
 
 The executables are not Authenticode-signed (Windows SmartScreen prompt expected on first launch).
 "@

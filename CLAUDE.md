@@ -450,11 +450,16 @@ replaying at most 255 rows (spike 4.3).
   synced `main`, new tag) and checks, bumps the five version files + `Cargo.lock`, commits
   `Release vX` and pushes it with an annotated tag holding the notes (first paragraph: the summary
   for the update popup; then the changes file, else the commit subjects since the last tag). The
-  workflow checks the versions against the tag, runs fmt / clippy / tests / svelte-check / vitest,
-  then `scripts/publish.ps1` builds installer and portable, writes the notes with SHA-256s, publishes
-  the release as Latest and verifies the update endpoint. The signing key is the repo secret
-  `TAURI_SIGNING_PRIVATE_KEY`. A manual run of the workflow builds without publishing and uploads
-  the files as an artifact. Building locally (`pnpm package`) must run outside the Claude app: its
+  workflow runs two jobs side by side: `checks` (`.github/workflows/ci.yml`, called: fmt / clippy /
+  `cargo nextest run --profile ci`, which kills a test hung past 5 min (`.config/nextest.toml`) /
+  svelte-check / vitest) and `build` (versions against the tag, then `scripts/publish.ps1 -NoPublish`
+  builds installer and portable and writes the notes with SHA-256s, uploaded as an artifact); once both
+  pass, `publish` runs `publish.ps1 -SkipBuild`: publishes the release as Latest and verifies the update
+  endpoint. The signing key is the repo secret `TAURI_SIGNING_PRIVATE_KEY`. A manual run builds
+  without publishing. `ci.yml` also runs on every push to `main` (not docs / site / markdown only).
+  Rust caches are saved from `main` only, since a tag's cache is scoped to that tag: `checks` and
+  `release` (shared keys); a `Release v…` commit on `main` runs `release-cache`, a release build that
+  warms the next release's cache. Building locally (`pnpm package`) must run outside the Claude app: its
   MSIX-virtualized `%LOCALAPPDATA%` can hold a stale NSIS cache that breaks bundling.
 - **App stats** (`app_stats.rs`, `AppStatsBar.svelte`, `$lib/appStats.svelte.ts`, R8): `app_stats`
   samples gitgud's process tree with `sysinfo` (CPU as a share of the whole machine; RAM split app /
