@@ -183,6 +183,23 @@ for (const state of STATES) for (const scale of SCALES) {
         measured.some((m) => m.asides.length > 0),
         `no count or key hint measured (measured: ${measured.map((m) => m.label).join(", ")})`,
       );
+    } else {
+      // A file's diff header: its "unstaged" tag on the path's baseline (Max, 2026-12-11).
+      await page.getByRole("list", { name: "Changes" }).getByRole("button", { name: "a.txt", exact: true }).click();
+      await page.locator(".working-diff .dh .side").waitFor({ timeout: 10_000 });
+      const apart = await page.evaluate(() => {
+        const baseline = (el: Element) => {
+          const probe = document.createElement("span");
+          probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+          el.append(probe);
+          const y = probe.getBoundingClientRect().bottom;
+          probe.remove();
+          return y;
+        };
+        const dh = document.querySelector(".working-diff .dh")!;
+        return (baseline(dh.querySelector(".side")!) - baseline(dh.querySelector(".name")!)) * devicePixelRatio;
+      });
+      assert.ok(Math.abs(apart) < 0.5, `the diff header's tag sits ${apart.toFixed(2)} device px off the path's baseline`);
     }
   });
 }

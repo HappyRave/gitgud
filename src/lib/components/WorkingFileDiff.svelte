@@ -103,7 +103,7 @@
   aria-label="{side === 'staged' ? 'Staged' : 'Unstaged'} changes in {path}"
 >
   <h3 class="dh">
-    <span class="name">{path}</span> <span class="side">{side === "staged" ? "staged" : "unstaged"}</span>
+    <span class="run named"><span class="name">{path}</span> <span class="side">{side === "staged" ? "staged" : "unstaged"}</span></span>
     <span class="keys">
       {#if perHunk && hunks.length > 1}Alt+<Icon name="kUpDown" /> hunks ·{/if}
       <ViewSwitch {path} />
@@ -162,6 +162,10 @@
     background: var(--bg);
     border-bottom: 1px solid var(--line);
     font: 600 12px var(--body);
+  }
+  .named,
+  .name {
+    min-width: 0;
   }
   .name {
     overflow: hidden;
