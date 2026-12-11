@@ -5,7 +5,7 @@ import { Conflicts } from "$lib/merge/conflicts.svelte";
 import { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { HistoryEdits } from "$lib/plan/edits.svelte";
 import { mockCommands } from "$lib/test/ipc";
-import { RepoActions } from "./actions.svelte";
+import { LANDED_MS, RepoActions } from "./actions.svelte";
 import { RepoExtras } from "./extras.svelte";
 import { RepoSession } from "./session.svelte";
 
@@ -108,6 +108,62 @@ describe("RepoActions", () => {
 
     actions.mergeItems(row)[0].run();
     expect(actions.ask).toEqual({ kind: "merge", rev: "feat", label: "feat" });
+  });
+
+  it("keeps each staged / unstaged file pending until its write lands, then settles it; a later click on a file keeps it pending", async () => {
+    vi.useFakeTimers();
+    try {
+      const writes: (() => void)[] = [];
+      const opened = { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1 };
+      const held = () => new Promise<typeof opened>((resolve) => writes.push(() => resolve(opened)));
+      mockCommands({
+        stage: held,
+        unstage: held,
+        repo_state: () => ({
+          status: { root: "C:/work/game", head: { kind: "branch", name: "main" }, entries: [] },
+          merge: null,
+          rebase: null,
+          sequencer: null,
+          undo: null,
+          redo: null,
+        }),
+      });
+      const { actions } = makeActions();
+
+      actions.stage(["a.cs", "b.cs"]);
+      actions.unstage(["b.cs"]);
+      expect(Object.fromEntries(actions.pending)).toEqual({ "a.cs": { staged: true }, "b.cs": { staged: false } });
+
+      await vi.waitFor(() => expect(writes).toHaveLength(1));
+      writes[0]();
+      await vi.waitFor(() => expect(actions.pending.has("a.cs")).toBe(false));
+      expect([...actions.landed]).toEqual(["a.cs"]);
+      expect(actions.pending.get("b.cs")).toEqual({ staged: false });
+
+      await vi.waitFor(() => expect(writes).toHaveLength(2));
+      writes[1]();
+      await vi.waitFor(() => expect(actions.pending.size).toBe(0));
+      expect([...actions.landed].sort()).toEqual(["a.cs", "b.cs"]);
+      vi.advanceTimersByTime(LANDED_MS);
+      expect(actions.landed.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts a file back as it was when its stage fails, without settling it", async () => {
+    mockCommands({
+      stage: () => {
+        throw new Error("index.lock exists");
+      },
+    });
+    const { actions, session } = makeActions();
+
+    actions.stage(["a.cs"]);
+    expect(actions.pending.has("a.cs")).toBe(true);
+    await vi.waitFor(() => expect(actions.pending.size).toBe(0));
+    expect(actions.landed.size).toBe(0);
+    expect(session.error).toContain("index.lock exists");
   });
 
   it("startFetch uses presentRefs (no repo_state) and bumps overlapBump", async () => {

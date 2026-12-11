@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · Staging feedback in Ticks</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --warn-ink: #8a5300; --l0: #0072b2; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00; --fact: #e2f3ea; --fact-ink: #1d6b3f;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --warn-ink: #f2c46a; --l0: #56b4e9; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --fact: #15301f; --fact-ink: #7fd9a6; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 28px 16px 72px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2 { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 92ch; }
+code { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-fact { background: var(--fact); color: var(--fact-ink); }
+.t-open { background: var(--line); color: var(--fg); }
+.brief { display: grid; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 9px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl .gap { width: 14px; }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-top: 18px; }
+.v { display: grid; gap: 8px; align-content: start; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v .note { color: var(--muted); font-size: 13.5px; }
+.qs { display: grid; gap: 8px; font-size: 14px; margin-top: 26px; }
+.qs > div { padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.qs b { font-family: var(--mono); color: var(--accent); }
+
+/* -- The Ticks tree, as the app draws it */
+.tree { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; font: 12.5px var(--body); user-select: none; }
+.row { position: relative; display: flex; align-items: center; gap: 6px; height: 24px; padding-left: calc(10px + var(--d) * 16px); padding-right: 10px; }
+.row:hover { background: var(--hover); }
+.row .ico { width: 11px; height: 11px; flex: none; color: var(--muted); }
+.row .m { font: 600 10.5px var(--mono); color: var(--warn-ink); width: 8px; }
+.row .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cb { position: relative; flex: none; display: grid; place-items: center; width: 13px; height: 13px; padding: 0; border: 0; background: none; color: var(--muted); cursor: default; }
+.cb.on, .cb.part { color: var(--l0); }
+.cb svg { width: 11px; height: 11px; display: block; }
+.cb .tk { fill: var(--on-l0); }
+
+/* A · Ghost tick: the box shows where it's going at once, breathing until the write lands. */
+@keyframes breathe { 0%, 100% { opacity: .3; } 50% { opacity: .85; } }
+[data-v="A"] .cb.pend svg { animation: breathe 1s ease-in-out infinite; }
+
+/* B · Spinner: the box's mark gives way to a turning arc until the write lands. */
+@keyframes turn { to { rotate: 1turn; } }
+[data-v="B"] .cb.pend { color: var(--l0); }
+[data-v="B"] .cb.pend svg { display: none; }
+[data-v="B"] .cb.pend::after { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--l0) 25%, transparent);
+  border-top-color: var(--l0); animation: turn .7s linear infinite; }
+
+/* C · Tracing border: the box shows where it's going; a bright arc runs around it until the write lands. */
+@property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes trace { to { --a: 360deg; } }
+[data-v="C"] .cb.pend::after { content: ""; position: absolute; inset: 0; border-radius: 3.5px; padding: 1.5px;
+  background: conic-gradient(from var(--a), var(--l0) 0 22%, transparent 22%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: trace .9s linear infinite; }
+[data-v="C"] .cb.pend svg { opacity: .55; }
+
+/* D · Row sweep: the box shows where it's going; every row the write touches carries a soft sweep. */
+@keyframes sweep { from { background-position: 140% 0; } to { background-position: -40% 0; } }
+[data-v="D"] .row.pend { background: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--l0) 16%, transparent) 50%, transparent 100%) 0 0 / 40% 100% no-repeat;
+  animation: sweep 1.1s linear infinite; }
+[data-v="D"] .cb.pend svg { opacity: .55; }
+
+/* Every variant: the landed mark settles with a small pop. */
+@keyframes land { 0% { scale: .7; opacity: .6; } 60% { scale: 1.12; } 100% { scale: 1; opacity: 1; } }
+.cb.landed svg { animation: land .22s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cb.pend svg, .row.pend, .cb.pend::after, .cb.landed svg { animation: none !important; }
+  .cb.pend svg { opacity: .5; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · ticks · 2026-12-11</div>
+  <h1>Staging feedback in Ticks</h1>
+  <p>Ticking a box or a folder can take seconds on a big repo, and today nothing moves until the write lands: the box keeps its old state and every box goes disabled. Each variant below is a live tree: click a box or a folder's box, and a pretend write runs for the time picked above. Click several in a row to see writes overlap.</p>
+  <div class="brief">
+    <div><span class="tag t-fact">said</span> Max, 2026-12-11: "since staging/unstaging takes significant time, I'd like the ticks tree / checkbox to show some staging/unstaging animation feedback so that the user knows something is going on" · <span class="tag t-prop">proposal</span> every variant · <span class="tag t-pick">Claude's pick</span> one of them · <span class="tag t-open">open</span> yours to decide</div>
+    <ul>
+      <li>A folder's box stands for every file under it: all of their boxes, and the folders between, show the same feedback.</li>
+      <li>A, C and D flip the box to where it's going at once, so the click reads as taken; B shows only that something runs.</li>
+      <li>When the write lands, every variant settles the mark with a 220 ms pop. A failed write puts the box back as it was (and shows the error, as today).</li>
+      <li>Reduced motion: no animation, the pending box drawn at half strength.</li>
+    </ul>
+  </div>
+  <div class="ctl">
+    Theme <button class="b on" data-theme="dark">Dark</button><button class="b" data-theme="light">Light</button>
+    <span class="gap"></span>
+    Write takes <button class="b" data-ms="400">0.4 s</button><button class="b on" data-ms="2000">2 s</button><button class="b" data-ms="6000">6 s</button>
+    <span class="gap"></span>
+    <button class="b" id="reset">Reset trees</button>
+  </div>
+
+  <div class="grid">
+    <section class="v">
+      <div class="head"><h2>A · Ghost tick</h2><span class="tag t-fact">decided, Max 2026-12-11: "ghost ticks" · built</span></div>
+      <div class="tree" data-v="A"></div>
+      <p class="note">The box shows its new state at once, breathing between faint and full until the write lands. Quiet, and it tells you both <i>what</i> you asked for and that it isn't done yet.</p>
+    </section>
+    <section class="v">
+      <div class="head"><h2>B · Spinner</h2><span class="tag t-prop">proposal</span></div>
+      <div class="tree" data-v="B"></div>
+      <p class="note">The mark gives way to a small turning arc. The most familiar "working" sign, but you don't see what the box will become until it lands.</p>
+    </section>
+    <section class="v">
+      <div class="head"><h2>C · Tracing border</h2><span class="tag t-prop">proposal</span></div>
+      <div class="tree" data-v="C"></div>
+      <p class="note">The new state at half strength, with a bright arc running around the box. Clearly busy, still small.</p>
+    </section>
+    <section class="v">
+      <div class="head"><h2>D · Row sweep</h2><span class="tag t-prop">proposal</span></div>
+      <div class="tree" data-v="D"></div>
+      <p class="note">The new state at half strength, and a soft sweep along every row the write touches, like the jobs bar's. The most visible: on a folder of 300 files you see the whole stretch working.</p>
+    </section>
+  </div>
+
+  <div class="qs">
+    <div><b>Q1</b> While a write runs, today every box is disabled. Should the other boxes stay live, each click queued behind the one running (the app already runs writes one after another)? <span class="tag t-fact">decided, Max: "yes"</span></div>
+    <div><b>Q2</b> Same feedback on the List and Tree views' stage / unstage buttons (+ / −), or Ticks only? <span class="tag t-fact">decided, Max: "yes"</span> · <span class="tag t-pick">Claude's pick, built</span> List and Tree have no box: the pending file's row (letter and name) breathes the same way.</div>
+  </div>
+</div>
+
+<script>
+const root = document.documentElement;
+root.classList.add("dark");
+for (const b of document.querySelectorAll("[data-theme]")) {
+  b.onclick = () => {
+    root.classList.toggle("dark", b.dataset.theme === "dark");
+    document.querySelectorAll("[data-theme]").forEach((x) => x.classList.toggle("on", x === b));
+  };
+}
+let ms = 2000;
+for (const b of document.querySelectorAll("[data-ms]")) {
+  b.onclick = () => {
+    ms = Number(b.dataset.ms);
+    document.querySelectorAll("[data-ms]").forEach((x) => x.classList.toggle("on", x === b));
+  };
+}
+
+const TREE = [
+  ["VEX_GAMES/PartyGame", [
+    ["Kaiju", [
+      ["LowRise/Materials", [["LowRise_Taxi.mat", true], ["LowRise_TaxiChecker.mat", false]]],
+      ["KaijuMiniGameManager.cs", false],
+    ]],
+    ["Manager", [["PartyGameGameCatalog.asset", false]]],
+  ]],
+];
+
+const ICON = {
+  off: '<svg viewBox="0 0 11 11"><rect x=".5" y=".5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor"/></svg>',
+  on: '<svg viewBox="0 0 11 11"><rect width="11" height="11" rx="2" fill="currentColor"/><path class="tk" d="M2.6 5.5l2.2 2.2 3.7-4.1" fill="none" stroke="var(--on-l0)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  part: '<svg viewBox="0 0 11 11"><rect x=".5" y=".5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor"/><rect x="3" y="5" width="5" height="1" fill="currentColor"/></svg>',
+};
+const CHEV = '<svg class="ico" viewBox="0 0 11 11"><path d="M2 4l3.5 3.5L9 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const FOLDER = '<svg class="ico" viewBox="0 0 11 11"><path d="M1.5 2.5h3l1 1h4v6h-8z" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>';
+
+function mount(el) {
+  const files = new Map();
+  const rows = [];
+  const walk = (nodes, depth, under) => {
+    for (const [name, kids] of nodes) {
+      if (Array.isArray(kids)) {
+        const row = { name, depth, folder: true, paths: [] };
+        rows.push(row);
+        walk(kids, depth + 1, [...under, row]);
+      } else {
+        files.set(name, { staged: kids, pending: null });
+        rows.push({ name, depth, folder: false, paths: [name] });
+        for (const f of under) f.paths.push(name);
+      }
+    }
+  };
+  walk(TREE, 0, []);
+  const landed = new Set();
+  const shown = (p) => (files.get(p).pending ?? files.get(p).staged);
+  const stateOf = (paths, pick) => {
+    const on = paths.filter((p) => pick(p)).length;
+    return on === paths.length ? "on" : on === 0 ? "off" : "part";
+  };
+  const draw = () => {
+    el.innerHTML = "";
+    for (const row of rows) {
+      const pend = row.paths.some((p) => files.get(p).pending !== null);
+      // B shows where things are, the others where they're going.
+      const st = stateOf(row.paths, el.dataset.v === "B" ? (p) => files.get(p).staged : (p) => shown(p) === true);
+      const r = document.createElement("div");
+      r.className = "row" + (pend ? " pend" : "");
+      r.style.setProperty("--d", row.depth);
+      const cb = document.createElement("button");
+      cb.className = `cb ${st}` + (pend ? " pend" : "") + (row.paths.some((p) => landed.has(p)) && !pend ? " landed" : "");
+      cb.innerHTML = ICON[st];
+      cb.onclick = () => tick(row.paths, stateOf(row.paths, (p) => shown(p) === true));
+      r.append(cb);
+      r.insertAdjacentHTML("beforeend", row.folder ? `${CHEV}${FOLDER}<span class="n">${row.name}</span>` : `<span class="m">M</span><span class="n">${row.name}</span>`);
+      el.append(r);
+    }
+  };
+  const tick = (paths, state) => {
+    const target = state !== "on";
+    const mine = paths.filter((p) => shown(p) !== target);
+    for (const p of mine) files.get(p).pending = target;
+    draw();
+    setTimeout(() => {
+      for (const p of mine) {
+        const f = files.get(p);
+        if (f.pending === target) {
+          f.staged = target;
+          f.pending = null;
+          landed.add(p);
+        }
+      }
+      draw();
+      setTimeout(() => {
+        for (const p of mine) landed.delete(p);
+      }, 300);
+    }, ms);
+  };
+  draw();
+}
+
+const trees = [...document.querySelectorAll(".tree")];
+const mountAll = () => trees.forEach((t) => mount(t));
+document.getElementById("reset").onclick = mountAll;
+mountAll();
+</script>
+</body>
+</html>

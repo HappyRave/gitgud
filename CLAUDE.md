@@ -151,7 +151,10 @@ replaying at most 255 rows (spike 4.3).
   the working copy shows List | Tree | Ticks (`prefs.changesView`, one global choice). Rows come from
   `paneLists` (`$lib/changes/rows.ts`): a `.meta` folds into its asset's row (and a folder's `.meta`
   into the folder), Tree compacts single-child folders and sums +/− per folder, Ticks is one tree
-  where the box stages / unstages (no Staged pane). The filter (`$lib/changes/filter.ts`: words and
+  where the box stages / unstages (no Staged pane). Stage / unstage stay live while a write runs (each
+  click queues); `RepoActions.pending` holds where each file is going until its write lands, drawn as
+  ghost ticks (a breathing box, or row in List / Tree; `docs/lab/ticks.html` A), and `landed` settles
+  the mark. The filter (`$lib/changes/filter.ts`: words and
   `*` / `?` patterns over the path, `ext:` / `is:` / `dir:`, type chips) lives per repo root in
   `changesFilterFor` until cleared; header Stage / Discard act on what it shows, and Ctrl+F inside the
   working copy focuses it. `change_stats` is two `git diff --numstat` runs per side (LFS excluded):

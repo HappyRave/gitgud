@@ -3,6 +3,7 @@
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { capFit } from "$lib/capFit";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
+  import type { Pending } from "$lib/repo/actions.svelte";
   import { CHANGE_LETTER } from "$lib/changes";
   import { markRuns, parseFilter, type FilterQuery } from "$lib/changes/filter";
   import {
@@ -56,6 +57,8 @@
     onlaunchfail,
     onstage,
     onunstage,
+    pending = new Map(),
+    landed = new Set(),
     onselectfile,
     onselectfolder,
     onclearselection,
@@ -94,6 +97,11 @@
     onlaunchfail?: (message: string) => void;
     onstage: (paths: string[]) => void;
     onunstage: (paths: string[]) => void;
+    /** Files with a stage / unstage on its way: their boxes show where they're going, their rows that
+     *  something runs. Stage and unstage stay live meanwhile; each click queues. */
+    pending?: ReadonlyMap<string, Pending>;
+    /** Files whose stage / unstage just landed: their boxes settle in. */
+    landed?: ReadonlySet<string>;
     onselectfile?: (path: string, side: Side, mods?: { ctrl: boolean; shift: boolean }) => void;
     /** Ctrl / Shift on a folder: its files on `side` (any side in the Ticks pane), after opening `openKeys`' folds. */
     onselectfolder?: (paths: string[], side: Side | null, openKeys: string[], mods: { ctrl: boolean; shift: boolean }) => void;
@@ -238,19 +246,23 @@
     return change ? CHANGE_LETTER[change] : "?";
   }
 
-  /** In the Ticks view: ticked = staged as a whole, half = some of it staged. */
+  /** In the Ticks view: ticked = staged as a whole, half = some of it staged. A file with a write on
+   *  its way counts as where it's going. */
   function tickState(entries: Entry[]): "on" | "off" | "part" {
     let on = 0;
     let part = 0;
     for (const e of entries) {
-      if (e.index && !e.worktree) {
+      const going = pending.get(e.path);
+      if (going ? going.staged : e.index && !e.worktree) {
         on++;
-      } else if (e.index) {
+      } else if (!going && e.index) {
         part++;
       }
     }
     return on === entries.length ? "on" : on + part === 0 ? "off" : "part";
   }
+
+  const isPending = (paths: string[]) => pending.size > 0 && paths.some((p) => pending.has(p));
 
   const entryByPath = $derived(new Map(status.entries.map((e) => [e.path, e])));
   const entriesOf = (paths: string[]) => paths.map((p) => entryByPath.get(p)).filter((e): e is Entry => !!e);
@@ -295,7 +307,7 @@
   }
 </script>
 
-<section class="pane" aria-label={pane === "all" ? "Changes" : main.title}>
+<section class="pane" class:ticks={pane === "all"} aria-label={pane === "all" ? "Changes" : main.title}>
   <h2 class="grp">
     {main.title} <span class="count" class:filtered>{countText(main)}</span>
     {#if pane === "all"}
@@ -303,12 +315,12 @@
     {:else if multiPaths.length > 1}
       <span class="sel-acts" role="group" aria-label="Selected files">
         {#if paneSide === "unstaged"}
-          <button type="button" class="pri xxs" disabled={busy} onclick={() => onstage(multiPaths)}>Stage {multiPaths.length}</button>
+          <button type="button" class="pri xxs" onclick={() => onstage(multiPaths)}>Stage {multiPaths.length}</button>
           {#if ondiscard}
             <button type="button" class="xxs" disabled={busy} onclick={() => ondiscard(multiPaths)}>Discard {multiPaths.length}</button>
           {/if}
         {:else}
-          <button type="button" class="pri xxs" disabled={busy} onclick={() => onunstage(multiPaths)}>Unstage {multiPaths.length}</button>
+          <button type="button" class="pri xxs" onclick={() => onunstage(multiPaths)}>Unstage {multiPaths.length}</button>
         {/if}
         {#if onclearselection}
           <button type="button" class="xxs" disabled={busy} onclick={onclearselection}>Clear</button>
@@ -388,13 +400,16 @@
 
 {#snippet checkbox(paths: string[], label: string)}
   {@const state = tickState(entriesOf(paths))}
+  {@const pend = isPending(paths)}
   <button
     type="button"
     class="cb {state}"
+    class:pend
+    class:landed={!pend && landed.size > 0 && paths.some((p) => landed.has(p))}
     role="checkbox"
     aria-checked={state === "on" ? "true" : state === "part" ? "mixed" : "false"}
     aria-label={label}
-    disabled={busy}
+    aria-busy={pend}
     onclick={(e) => {
       e.stopPropagation();
       tick(paths, state);
@@ -415,6 +430,7 @@
   {@const verbs = VERBS[group.title]}
   <li
     class:selected={rowSelected}
+    class:pend={isPending(itemPaths(row.item))}
     class:overlap-bad={theirs?.risk === "wontMerge"}
     class:nested={row.depth > 0}
     style:--depth={row.depth}
@@ -480,7 +496,11 @@
       <button class="act" disabled={busy} aria-label="Discard {path}" onclick={() => ondiscard(batchFor(row.item, side))}>Discard</button>
     {/if}
     {#if pane !== "all" || group.title === "Conflicts"}
-      <button class="act" disabled={busy} aria-label="{verbs.verb} {path}" onclick={() => act(group.title, batchFor(row.item, side))}
+      <button
+        class="act"
+        disabled={busy && group.title === "Conflicts"}
+        aria-label="{verbs.verb} {path}"
+        onclick={() => act(group.title, batchFor(row.item, side))}
         >{verbs.verb}</button
       >
     {/if}
@@ -489,7 +509,7 @@
 
 {#snippet dirRow(row: Extract<Row, { kind: "dir" }>, group: PaneList)}
   {@const n = fileCount(row)}
-  <li class="dirrow" class:nested={row.depth > 0} style:--depth={row.depth}>
+  <li class="dirrow" class:nested={row.depth > 0} class:pend={isPending(row.paths)} style:--depth={row.depth}>
     {#if pane === "all"}
       {@render checkbox(row.paths, `Commit ${row.path}`)}
     {/if}
@@ -516,7 +536,7 @@
     <span class="dcount">{n}</span>
     {@render stat(row.added, row.removed)}
     {#if pane !== "all"}
-      <button class="act" disabled={busy} aria-label="{VERBS[group.title].verb} {row.path}/" onclick={() => act(group.title, row.paths)}
+      <button class="act" disabled={busy && group.title === "Conflicts"} aria-label="{VERBS[group.title].verb} {row.path}/" onclick={() => act(group.title, row.paths)}
         >{VERBS[group.title].verb} {n}</button
       >
     {/if}
@@ -526,7 +546,7 @@
 {#snippet allButton(group: PaneList)}
   {@const verbs = VERBS[group.title]}
   {#if verbs.all}
-    <button class="bare all" disabled={busy} aria-label="{verbs.all} all ({group.title})" onclick={() => act(group.title, group.paths)}
+    <button class="bare all" aria-label="{verbs.all} all ({group.title})" onclick={() => act(group.title, group.paths)}
       >{allLabel(group, verbs.all)}</button
     >
   {/if}
@@ -748,6 +768,47 @@
   .cb.on,
   .cb.part {
     color: var(--l0);
+  }
+  /* Ghost ticks (docs/lab/ticks.html A): a box whose write is on its way shows where it's going,
+     breathing until the write lands, then settles in. List and Tree breathe the file's row instead. */
+  .cb.pend :global(svg),
+  .pane:not(.ticks) .pend > :is(.badge, .path, .fold) {
+    animation: breathe 1s ease-in-out infinite;
+  }
+  .cb.landed :global(svg) {
+    animation: land 0.22s ease-out;
+  }
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 0.3;
+    }
+    50% {
+      opacity: 0.85;
+    }
+  }
+  @keyframes land {
+    0% {
+      scale: 0.7;
+      opacity: 0.6;
+    }
+    60% {
+      scale: 1.12;
+    }
+    100% {
+      scale: 1;
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cb.pend :global(svg),
+    .pane:not(.ticks) .pend > :is(.badge, .path, .fold) {
+      animation: none;
+      opacity: 0.5;
+    }
+    .cb.landed :global(svg) {
+      animation: none;
+    }
   }
   .fold {
     flex: 1;

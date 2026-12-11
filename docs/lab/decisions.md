@@ -3,6 +3,21 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## Staging feedback · Ticks, List and Tree (2026-12-11)
+
+Round: `docs/lab/ticks.html`. Brief (Max): "since staging/unstaging takes significant time, I'd like
+the ticks tree / checkbox to show some staging/unstaging animation feedback so that the user knows
+something is going on".
+
+- **Decided (Max: "ghost ticks"):** A. A box whose stage / unstage is on its way shows where it's
+  going at once, breathing (1 s, 30–85 %) until the write lands, then settles with a 220 ms pop; a
+  folder's box passes it to every box under it. A failed write puts the box back.
+- **Decided (Max: "yes", Q1):** stage and unstage stay live while a write runs; each click queues.
+  Discard, lock and conflict actions still wait.
+- **Decided (Max: "yes", Q2):** List and Tree get it too. **Claude's pick, built:** they have no box,
+  so the pending file's row (letter and name) breathes.
+- **Placeholders, not tuned:** the 1 s breath, 30–85 %, the 220 ms pop.
+
 ## Press feedback · Every button (2026-12-11)
 
 Round: `docs/lab/press.html`. Brief (Max): "subtle visual feedback when any button is pressed ...

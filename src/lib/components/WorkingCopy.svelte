@@ -5,7 +5,7 @@
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoActions, type Pending } from "$lib/repo/actions.svelte";
   import { lfsMatcher } from "$lib/unity";
   import {
     applyFileClick,
@@ -52,6 +52,8 @@
     selected = $bindable(null),
     onstage = actions?.stage ?? (() => {}),
     onunstage = actions?.unstage ?? (() => {}),
+    pending = actions?.pending ?? new Map(),
+    landed = actions?.landed ?? new Set(),
     ondiscard = actions?.discard ?? (() => {}),
     onhunk = actions?.hunk ?? (() => {}),
     onlines = actions?.lines,
@@ -96,6 +98,10 @@
     selected?: FileRef | null;
     onstage?: (paths: string[]) => void;
     onunstage?: (paths: string[]) => void;
+    /** Files with a stage / unstage on its way, and whether each ends up staged. */
+    pending?: ReadonlyMap<string, Pending>;
+    /** Files whose stage / unstage just landed. */
+    landed?: ReadonlySet<string>;
     ondiscard?: (paths: string[]) => void;
     onhunk?: (path: string, action: "stage" | "unstage" | "discard", hunk: Hunk) => void;
     onlines?: (path: string, action: "stage" | "unstage" | "discard", select: LineSelect) => void;
@@ -345,8 +351,9 @@
       case "extendUp":
         applySelection(extendFileSelection(order, currentSelection(), action === "extendDown" ? 1 : -1));
         break;
+      // Stage and unstage queue behind a running write, each file showing it's on its way.
       case "toggle":
-        if (file && !busy) {
+        if (file) {
           const paths = selectedPathsForSide(order, selectedKeys, file.side);
           (file.side === "staged" ? onunstage : onstage)(paths.length ? paths : [file.path]);
         }
@@ -359,7 +366,7 @@
         break;
       case "stageAll": {
         const paths = lists.filter((l) => l.title === "Changes" || l.title === "Untracked").flatMap((l) => l.paths);
-        if (paths.length && !busy) {
+        if (paths.length) {
           onstage(paths);
         }
         break;
@@ -432,6 +439,8 @@
       {onlaunchfail}
       {onstage}
       {onunstage}
+      {pending}
+      {landed}
       onselectfile={(path, side, mods) => {
         applySelection(applyFileClick(order, currentSelection(), { path, side }, mods));
         diffOpen = !mods?.ctrl && !mods?.shift;

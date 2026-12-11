@@ -1,4 +1,5 @@
 import { getContext, setContext, tick } from "svelte";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   aiDraftCommitMessage,
   checkout,
@@ -146,6 +147,14 @@ const PULLED_NOTICE = {
 } as const;
 
 const PART_LABEL = { stage: "Staging", unstage: "Unstaging", discard: "Discarding" } as const;
+
+/** A file's stage or unstage on its way. */
+export interface Pending {
+  staged: boolean;
+}
+
+/** How long a landed mark's settle animation (`land` in StatusList) runs. */
+export const LANDED_MS = 260;
 
 function hasSide(s: Status, filePath: string, side: Side): boolean {
   const entry = s.entries.find((e) => e.path === filePath);
@@ -473,12 +482,37 @@ export class RepoActions {
   stashPop = (idx: number) => this.stashWrite("pop", idx);
   stashDrop = (idx: number) => this.stashWrite("drop", idx);
 
+  /** Files with a stage or unstage queued or running, by path: whether each ends up staged. A later
+   *  click on the same file replaces its entry, and only the write that set an entry clears it. */
+  readonly pending = new SvelteMap<string, Pending>();
+  /** Files whose stage or unstage just landed, for `LANDED_MS`: their marks settle in. */
+  readonly landed = new SvelteSet<string>();
+
+  #indexWrite(paths: string[], staged: boolean, run: (id: number) => Promise<Opened>, label: string) {
+    const mine: Pending = { staged };
+    for (const p of paths) {
+      this.pending.set(p, mine);
+    }
+    void this.writeStatus(run, undefined, label).then((ok) => {
+      const done = paths.filter((p) => this.pending.get(p) === mine);
+      for (const p of done) {
+        this.pending.delete(p);
+      }
+      if (ok) {
+        for (const p of done) {
+          this.landed.add(p);
+        }
+        setTimeout(() => done.forEach((p) => this.landed.delete(p)), LANDED_MS);
+      }
+    });
+  }
+
   stage = (paths: string[]) => {
-    void this.writeStatus((id) => stage(id, paths), undefined, `Staging ${fileCountLabel(paths)}…`);
+    this.#indexWrite(paths, true, (id) => stage(id, paths), `Staging ${fileCountLabel(paths)}…`);
   };
 
   unstage = (paths: string[]) => {
-    void this.writeStatus((id) => unstage(id, paths), undefined, `Unstaging ${fileCountLabel(paths)}…`);
+    this.#indexWrite(paths, false, (id) => unstage(id, paths), `Unstaging ${fileCountLabel(paths)}…`);
   };
 
   discard = (paths: string[]) => {

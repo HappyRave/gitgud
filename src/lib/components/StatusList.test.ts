@@ -184,12 +184,28 @@ describe("StatusList actions", () => {
     expect(within(screen.getByRole("list", { name: "Changes" })).getByRole("button", { name: "both.txt" })).toBe(pressed[0]);
   });
 
-  it("disables every action while busy", () => {
+  it("keeps stage and unstage live while busy, each click queued, and holds every other action", () => {
     render({ status: status(ENTRIES), busy: true });
 
-    for (const button of screen.getAllByRole("button")) {
-      expect(button).toBeDisabled();
+    const live = /^(Stage|Unstage) /;
+    for (const button of screen.getAllByRole("button").filter((b) => !b.matches("[data-file-row]"))) {
+      const name = button.getAttribute("aria-label") ?? button.textContent!;
+      if (live.test(name)) {
+        expect(button, name).toBeEnabled();
+      } else {
+        expect(button, name).toBeDisabled();
+      }
     }
+    expect(screen.getByRole("button", { name: "Stage stray.txt" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Mark resolved conflict.txt" })).toBeDisabled();
+  });
+
+  it("marks the rows of files whose stage or unstage is on its way", () => {
+    both({ status: status(ENTRIES), pending: new Map([["stray.txt", { staged: true }]]), onstage: vi.fn(), onunstage: vi.fn() });
+
+    const row = (name: string) => screen.getByRole("button", { name }).closest("li")!;
+    expect(row("Stage stray.txt")).toHaveClass("pend");
+    expect(row("Stage gone.txt")).not.toHaveClass("pend");
   });
 
   it("puts the selection's Stage / Discard / Clear in its pane's header and forwards Shift/Ctrl mods", async () => {
@@ -350,6 +366,26 @@ describe("StatusList actions", () => {
     expect(onstage).toHaveBeenCalledWith(["both.txt"]);
     expect(onunstage).toHaveBeenCalledWith(["new.txt"]);
     expect(rows("Conflicts")).toEqual(["!conflict.txt"]);
+  });
+
+  it("in the Ticks pane, a box with a write on its way shows where it's going, marked busy, and stays live", async () => {
+    const onstage = vi.fn();
+    const onunstage = vi.fn();
+    const pending = new Map([
+      ["stray.txt", { staged: true }],
+      ["new.txt", { staged: false }],
+    ]);
+    renderComponent(StatusList, { status: status(ENTRIES), pane: "all", busy: true, pending, onstage, onunstage });
+
+    const box = (name: string) => screen.getByRole("checkbox", { name });
+    expect(box("Commit stray.txt")).toHaveAttribute("aria-checked", "true");
+    expect(box("Commit stray.txt")).toHaveAttribute("aria-busy", "true");
+    expect(box("Commit new.txt")).toHaveAttribute("aria-checked", "false");
+    expect(box("Commit gone.txt")).toHaveAttribute("aria-busy", "false");
+    expect(box("Commit gone.txt")).toBeEnabled();
+
+    await fireEvent.click(box("Commit stray.txt"));
+    expect(onunstage).toHaveBeenCalledWith(["stray.txt"]);
   });
 
   it("right-click on a file offers Explorer, a terminal in its folder, the editor and its path", async () => {
