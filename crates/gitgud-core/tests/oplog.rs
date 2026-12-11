@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -399,7 +397,9 @@ fn the_log_survives_reopening_the_repo() {
 }
 
 #[test]
-fn recording_an_entry_is_cheap() {
+fn recording_an_entry_runs_no_git() {
+    use gitgud_core::jobs::{self, JobKind, JobSpec, LogKind};
+
     let (repo, session, id) = setup();
     for i in 0..500 {
         repo.write(&format!("many/f{i}.txt"), "x");
@@ -409,18 +409,24 @@ fn recording_an_entry_is_cheap() {
     let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
     let oplog = gitgud_core::oplog::OpLog::for_repo(&open.repo);
 
-    let t = Instant::now();
-    oplog.record(&open.repo, &git, "noop", || Ok(())).unwrap();
-    let ms = t.elapsed().as_secs_f64() * 1000.0;
-
-    // Spec §6: ≤ 10 ms for a ref / index action's entry; generous for a debug build, more so on
-    // shared CI runners with fsync enabled on log.json.
-    let limit = if std::env::var_os("CI").is_some() {
-        1000.0
-    } else {
-        50.0
-    };
-    assert!(ms < limit, "recording took {ms:.1} ms");
+    // Spec §6 wants an entry in ≤ 10 ms; one git process alone costs more on Windows.
+    // Every git run is logged to the thread's job, so count those instead of timing.
+    let job = session.jobs().add(JobSpec::new(JobKind::Write, "record"));
+    {
+        let _current = jobs::enter(job.handle());
+        oplog.record(&open.repo, &git, "noop", || Ok(())).unwrap();
+    }
+    let ran: Vec<_> = session
+        .jobs()
+        .detail(job.id())
+        .unwrap()
+        .log
+        .into_iter()
+        .filter(|l| l.kind == LogKind::Command)
+        .map(|l| l.text)
+        .collect();
+    job.finish(&Ok::<(), Error>(()));
+    assert!(ran.is_empty(), "recording ran git: {ran:?}");
 }
 
 #[test]

@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use gitgud_core::session::Session;
 use gitgud_core::snapshot::SNAPSHOT_REF;
 use gitgud_core::testing::TestRepo;
@@ -350,7 +348,9 @@ fn restore_files_refuses_entries_that_changed_no_files() {
 }
 
 #[test]
-fn a_discard_with_its_snapshots_is_quick_on_a_small_repo() {
+fn a_discard_snapshots_by_hashing_only_its_dirty_files() {
+    use gitgud_core::jobs::{self, JobKind, JobSpec, LogKind};
+
     let (repo, session, id) = setup();
     for i in 0..200 {
         repo.write(&format!("src/f{i}.txt"), &format!("{i}\n"));
@@ -360,13 +360,31 @@ fn a_discard_with_its_snapshots_is_quick_on_a_small_repo() {
         .write("src/f2.txt", "dirty\n");
     session.refresh(id).unwrap();
 
-    let t = Instant::now();
-    discard(&session, id, &["src/f1.txt"]);
-    let ms = t.elapsed().as_millis();
-
-    println!("discard with two snapshots: {ms} ms");
-    // Spec §6: a snapshot ≤ 250 ms with dirty text files; this is two plus the discard.
-    assert!(ms < 2_000, "{ms} ms");
+    // Spec §6 wants a snapshot in ≤ 250 ms: the before snapshot hashes the one dirty
+    // file it may lose, the after one is HEAD's tree. A whole-work-tree snapshot
+    // (`add -A` / `write-tree`) would show here. Every git run is logged to the job.
+    let job = session.jobs().add(JobSpec::new(JobKind::Write, "Discard"));
+    {
+        let _current = jobs::enter(job.handle());
+        discard(&session, id, &["src/f1.txt"]);
+    }
+    let ran: Vec<_> = session
+        .jobs()
+        .detail(job.id())
+        .unwrap()
+        .log
+        .into_iter()
+        .filter(|l| l.kind == LogKind::Command)
+        .map(|l| l.text)
+        .collect();
+    job.finish(&Ok::<(), gitgud_core::repo::Error>(()));
+    assert_eq!(
+        ran,
+        [
+            "git hash-object -w --stdin-paths",
+            "git --literal-pathspecs restore --worktree --pathspec-from-file=- --pathspec-file-nul",
+        ]
+    );
 }
 
 #[test]

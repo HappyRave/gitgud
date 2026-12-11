@@ -1290,6 +1290,18 @@ mod tests {
 
     #[test]
     fn run_meter_returns_promptly_when_child_exits_with_detached_pipe_holder() {
+        // Windows children inherit every inheritable handle, so the holder would also
+        // keep this process's stdout / stderr (the test runner's pipes) open after the
+        // test ends. Children asking for our stdio get their own duplicate anyway.
+        #[cfg(windows)]
+        for handle in [
+            std::os::windows::io::AsRawHandle::as_raw_handle(&std::io::stdout()),
+            std::os::windows::io::AsRawHandle::as_raw_handle(&std::io::stderr()),
+        ] {
+            use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+            // SAFETY: the process's own std handles, valid while it runs.
+            unsafe { SetHandleInformation(handle.cast(), HANDLE_FLAG_INHERIT, 0) };
+        }
         let mut cmd = if cfg!(windows) {
             let mut c = std::process::Command::new("cmd");
             c.args(["/C", "start /B ping -n 6 127.0.0.1"]);

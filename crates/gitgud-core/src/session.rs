@@ -2244,7 +2244,15 @@ impl Session {
                 }
                 return Err(Error::Cancelled);
             }
-            match tasks.holds(at) {
+            // The job ahead leaves its slot a moment before it is marked ended:
+            // until then, whether this one runs or is skipped isn't known.
+            let ahead_live = tasks.queue[at].after.as_ref().and_then(|(ahead, title)| {
+                self.jobs
+                    .state_of(*ahead)
+                    .is_some_and(|s| !s.ended())
+                    .then(|| format!("after {title}"))
+            });
+            match tasks.holds(at).or(ahead_live) {
                 None => {
                     if let Some(bg) = tasks.running.get(&key) {
                         // Only a background task can be here: it gives way.
@@ -4942,11 +4950,34 @@ mod tests {
             wait_for(&session, second.id(), "after Pull origin/main");
             assert_eq!(second.state(), JobState::Queued);
             drop(slot);
+            first.finish(&Ok::<(), Error>(()));
             waiting.join().unwrap().unwrap();
         });
         assert_eq!(second.state(), JobState::Running);
-        first.finish(&Ok::<(), Error>(()));
         second.finish(&Ok::<(), Error>(()));
+    }
+
+    #[test]
+    fn a_queued_task_waits_for_the_one_ahead_to_end_after_its_slot_is_freed() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, 1);
+        let first = session.jobs.add(net("Fetch"));
+        let (slot, _) = session.start_task(ids[0], Slot::Queue(&first)).unwrap();
+        let second = session.jobs.add(net("Fetch"));
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| session.start_task(ids[0], Slot::Queue(&second)).map(drop));
+            wait_for(&session, second.id(), "after Fetch");
+            drop(slot);
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(
+                second.state(),
+                JobState::Queued,
+                "started before Fetch ended"
+            );
+            first.finish(&Err::<(), _>(Error::Cancelled));
+            assert!(matches!(waiting.join().unwrap(), Err(Error::Cancelled)));
+        });
+        second.finish(&Err::<(), _>(Error::Cancelled));
     }
 
     #[test]
