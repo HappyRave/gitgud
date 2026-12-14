@@ -8,10 +8,11 @@
   import JobsButton from "$lib/components/jobs/JobsButton.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { Shown } from "$lib/jobs/shown.svelte";
-  import { stripView } from "$lib/jobs/strip";
+  import { isLive, stripView } from "$lib/jobs/strip";
   import { stripLabel } from "$lib/overlap/radar";
   import { repoName } from "$lib/text";
   import { ReactiveHold } from "$lib/hold.svelte";
+  import { FLOAT_STRIP_BELOW } from "$lib/windowFit";
   import { windowSize } from "$lib/windowSize.svelte";
 
   let {
@@ -45,25 +46,30 @@
   // R14: a short window gives the strip's row back; a running task or a notice floats over the
   // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.
   const holds = {
-    float: new ReactiveHold(480, () => windowSize.height),
+    float: new ReactiveHold(FLOAT_STRIP_BELOW, () => windowSize.height),
     stats: new ReactiveHold(640, () => windowSize.width),
   };
   const floating = $derived(holds.float.value);
   const noStats = $derived(holds.stats.value || floating);
+  // Floating, a pinned failure would cover the pane for good: the toolbar holds it instead.
+  const idle = $derived((!jobs.value || (floating && jobs.value.lead.state === "failed")) && !busy && !notice);
 </script>
 
 <div class="slot" class:floating>
-<footer class="strip" class:idle={!jobs.value && !busy && !notice} class:no-stats={noStats}>
-  {#if !jobs.value}
-    <JobsButton />
-  {/if}
+<footer class="strip" class:idle class:no-stats={noStats}>
   {#if jobs.value}
     <JobIndicator view={jobs.value} />
-    {#if busy}
+  {:else}
+    <JobsButton />
+  {/if}
+  {#if busy}
+    {#if jobs.value}
       <span class="chip-busy" title={working}>· {working}</span>
+    {:else}
+      <LoadingBar label={working} />
     {/if}
-  {:else if busy}
-    <LoadingBar label={working} />
+  {:else if jobs.value && isLive(jobs.value.lead)}
+    <!-- What runs now is the news: the last notice would read as its result. -->
   {:else if notice}
     <span role="status">{notice}</span>
   {:else if upstreamLine}

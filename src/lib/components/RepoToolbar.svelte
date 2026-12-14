@@ -6,6 +6,9 @@
   import { foldX } from "$lib/motion";
   import { getRepoActions } from "$lib/repo/actions.svelte";
   import { screenScale } from "$lib/screenScale.svelte";
+  import { jobCenter } from "$lib/jobs/center.svelte";
+  import { jobLine, stripView } from "$lib/jobs/strip";
+  import { FLOAT_STRIP_BELOW } from "$lib/windowFit";
   import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
@@ -77,7 +80,13 @@
     repo: new ReactiveHold(640, () => windowSize.width),
     tuck: new ReactiveHold(480, () => windowSize.width),
     short: new ReactiveHold(400, () => windowSize.height),
+    float: new ReactiveHold(FLOAT_STRIP_BELOW, () => windowSize.height),
   };
+  /** A failure still to look at, here while the strip floats. */
+  const failed = $derived.by(() => {
+    const lead = holds.float.value ? stripView(jobCenter.jobs, null)?.lead : null;
+    return lead?.state === "failed" ? lead : null;
+  });
   const w = $derived(windowSize.width);
   const lblOff = $derived(holds.lbl.value);
   const repoOff = $derived(holds.repo.value);
@@ -187,6 +196,11 @@
       >
     {/if}
     <span class="sp"></span>
+    {#if failed}
+      <button class="failed" {@attach capFit(BUTTON, inBar)} title="{jobLine(failed)} · show its log" onclick={() => jobCenter.show(failed.id)} transition:foldX
+        ><Icon name="warning" />{failed.title.split(" ")[0]}</button
+      >
+    {/if}
     {#if tucked}
       <button class="pill more" {@attach capFit(PILL, inBar)} aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore} transition:foldX><Icon name="more" /></button>
     {/if}
@@ -282,6 +296,9 @@
   .outline .ab {
     color: inherit;
     font-weight: 700;
+  }
+  .failed {
+    color: var(--bad-ink);
   }
   .side.on {
     background: var(--sel);

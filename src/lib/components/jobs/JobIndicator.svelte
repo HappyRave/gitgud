@@ -32,7 +32,7 @@
     {/each}
   </span>
   <span class="pct">{percentText(lead)}</span>
-  <span class="lbl">{line}</span>
+  <span class="lbl">{lead.state === "failed" ? `${lead.title} failed` : line}</span>
   <span class="more" class:bad={view.failed} class:none={view.others === 0 && !view.failed}>
     {view.others > 0 ? `+${view.others}` : ""}{view.failed ? " !" : ""}
   </span>

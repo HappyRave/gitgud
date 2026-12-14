@@ -114,12 +114,19 @@ describe("StatusStrip jobs", () => {
   });
 
   it("keeps a failure of yours with a red mark until dismissed, and opens the drawer on click", async () => {
-    strip();
+    const view = strip();
     jobCenter.upsert(job({ state: "failed", endedAt: 1, title: "Push main", error: "rejected\nhint: pull" }));
     await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS);
     const ind = screen.getByRole("button", { name: /^Jobs:/ });
-    expect(ind).toHaveTextContent("Push main failed · rejected");
+    // The banner has the reason; here it waits in the tooltip.
+    expect(ind).toHaveTextContent(/Push main failed\s*!/);
+    expect(ind).toHaveAttribute("title", "Push main failed · rejected · Jobs (Ctrl+J)");
     expect(ind).toHaveTextContent("!");
+    // A pinned failure hides neither what just happened nor the upstream line.
+    await view.rerender({ notice: "Deleted old · Ctrl+Z undoes it" });
+    expect(screen.getByRole("status")).toHaveTextContent("Deleted old · Ctrl+Z undoes it");
+    await view.rerender({ notice: null, upstreamLine: "origin/main · fetched 2 min ago" });
+    expect(screen.getByText("origin/main · fetched 2 min ago")).toBeInTheDocument();
     await fireEvent.click(ind);
     expect(jobCenter.open).toBe(true);
   });
