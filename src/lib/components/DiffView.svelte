@@ -105,7 +105,16 @@
     anchorLine = null;
   }
 
-  function onLineClick(hIdx: number, lineIdx: number, line: DiffLine, event: MouseEvent) {
+  /** Space / Enter pick a focused line as a click does. */
+  function onLineKey(hIdx: number, lineIdx: number, line: DiffLine, event: KeyboardEvent) {
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      onLineClick(hIdx, lineIdx, line, event);
+    }
+  }
+
+  function onLineClick(hIdx: number, lineIdx: number, line: DiffLine, event: MouseEvent | KeyboardEvent) {
     if (lineActions.length === 0 || line.kind === "context") {
       return;
     }
@@ -172,7 +181,15 @@
   {@const sel = index !== null && selectedHunk === h && selectedLines.has(index)}
   {@const click = (e: MouseEvent) => line && index !== null && onLineClick(h, index, line, e)}
   <td class="num" class:selectable class:linesel={sel} onclick={click}>{num ?? ""}</td>
-  <td class="text half {line ? line.kind : 'none'}" class:selectable class:linesel={sel} onclick={click}
+  <td
+    class="text half {line ? line.kind : 'none'}"
+    class:selectable
+    class:linesel={sel}
+    role={selectable ? "gridcell" : undefined}
+    aria-selected={selectable ? sel : undefined}
+    tabindex={selectable ? 0 : undefined}
+    onclick={click}
+    onkeydown={selectable ? (e) => onLineKey(h, index!, line!, e) : undefined}
     >{#if line}{@render text(line, index !== null ? pairsOf(h).get(index) : undefined)}{/if}</td
   >
 {/snippet}
@@ -192,7 +209,7 @@
   {:else if diff.hunks.length === 0}
     <p class="note">No content changes.</p>
   {:else}
-    <table bind:this={table}>
+    <table bind:this={table} role={lineActions.length > 0 ? "grid" : undefined}>
       {#each rowBlocks as block, b (b)}
         {#if blocksShown.drawn.has(b)}
           <tbody>
@@ -203,18 +220,20 @@
                 <tr class="hunk" class:focused={focused === h} data-hunk={h}>
                   <td colspan={split ? 4 : 3}>
                     {header(hunk)}
-                    {#each hunkActions as action (action.label)}
-                      <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
-                        ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
-                      >
-                    {/each}
+                    <!-- Picked lines take the bar over, so it stays one row and the code doesn't move. -->
                     {#if selectedHunk === h && selectedLines.size > 0 && lineActions.length > 0}
                       <button type="button" class="clear-sel xs" disabled={busy} onclick={clearSelection} title="Clear line selection"
                         >Clear ({selectedLines.size})</button
                       >
-                      {#each lineActions as la, ai (ai)}
+                      {#each [...lineActions].reverse() as la, ai (ai)}
                         <button type="button" class="line-act xs on" disabled={busy} onclick={() => runLineAction(hunk, la)}
                           >{actionLabel(la.label, selectedLines.size)}</button
+                        >
+                      {/each}
+                    {:else}
+                      {#each hunkActions as action (action.label)}
+                        <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
+                          ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
                         >
                       {/each}
                     {/if}
@@ -229,12 +248,15 @@
               {:else}
                 {@const { hunk: h, index: i, line } = row}
                 {@const isSel = selectedHunk === h && selectedLines.has(i)}
+                {@const canPick = lineActions.length > 0 && line.kind !== "context"}
                 <tr
                   class={line.kind}
-                  class:selectable={lineActions.length > 0 && line.kind !== "context"}
+                  class:selectable={canPick}
                   class:linesel={isSel}
-                  aria-selected={lineActions.length > 0 && line.kind !== "context" ? isSel : undefined}
+                  aria-selected={canPick ? isSel : undefined}
+                  tabindex={canPick ? 0 : undefined}
                   onclick={(e) => onLineClick(h, i, line, e)}
+                  onkeydown={canPick ? (e) => onLineKey(h, i, line, e) : undefined}
                 >
                   <td class="num">{line.old ?? ""}</td>
                   <td class="num">{line.new ?? ""}</td>
@@ -321,6 +343,10 @@
   }
   .selectable {
     cursor: default;
+  }
+  .selectable:focus-visible {
+    outline: 2px solid var(--l0);
+    outline-offset: -2px;
   }
   tr.linesel > td,
   td.linesel {

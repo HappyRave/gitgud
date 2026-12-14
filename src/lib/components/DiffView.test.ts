@@ -183,6 +183,23 @@ describe("DiffView", () => {
     expect(await screen.findByText("h1000 0")).toBeInTheDocument();
   });
 
+  it("Space picks a changed line from the keyboard, and the line actions take the hunk buttons' place", async () => {
+    const run = vi.fn();
+    render(DiffView, {
+      diff: DIFF,
+      hunkActions: [{ label: "Stage hunk", run: vi.fn() }],
+      lineActions: [{ label: (n: number) => `Stage ${n} lines`, run }],
+    });
+    const line = screen.getAllByRole("row").find((r) => r.textContent!.includes("old();"))!;
+    expect(line).toHaveAttribute("tabindex", "0");
+    await fireEvent.keyDown(line, { key: " " });
+    expect(screen.getAllByRole("button", { name: /^Stage hunk/ })).toHaveLength(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Stage 1 lines" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("button", { name: /^Stage hunk/ })).toHaveLength(2);
+  });
+
   it("selects individual and Shift+click range of lines and dispatches lineActions", async () => {
     const multi: FileDiff = {
       path: "src/a.rs",
