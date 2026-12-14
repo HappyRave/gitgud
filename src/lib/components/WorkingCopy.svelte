@@ -28,7 +28,7 @@
   import FileCompare from "./FileCompare.svelte";
   import Splitter from "./Splitter.svelte";
   import StatusLane, { type LaneNotice } from "./StatusLane.svelte";
-  import StatusList from "./StatusList.svelte";
+  import StatusList, { type FileActions } from "./StatusList.svelte";
   import Icon from "./Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
@@ -67,6 +67,13 @@
     oncommit = actions?.commit ?? (async () => {}),
     ondraft = actions?.draftCommitMessage,
     onstash = actions?.openStash,
+    fileActions = {
+      history: onhistory,
+      blame: onblame,
+      compareHead: actions?.compareWithHead,
+      stash: actions?.openStashFiles,
+      ignore: actions?.openIgnore,
+    },
     foldDiff = false,
     stats = NO_STATS,
   }: {
@@ -115,6 +122,7 @@
     oncommit?: (message: string, options?: CommitOptions) => Promise<void>;
     ondraft?: () => Promise<string | null>;
     onstash?: () => void;
+    fileActions?: FileActions;
   } = $props();
 
   const isLfsPath = $derived(lfsMatcher(lfsPatterns));
@@ -492,6 +500,7 @@
       {onlock}
       {onunlock}
       oncompare={compareFiles}
+      {fileActions}
     />
   {/snippet}
   {#if ticks}

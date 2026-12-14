@@ -21,6 +21,13 @@ pub struct StashEntry {
     pub parent_id: String,
 }
 
+fn message_flag(message: Option<&str>) -> Option<String> {
+    message
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(|m| format!("--message={m}"))
+}
+
 impl Repo {
     /// Stashes in stack order (`stash@{0}` first). Zero git processes.
     ///
@@ -319,14 +326,25 @@ impl Repo {
         if include_untracked {
             args.push("--include-untracked");
         }
-        let msg_flag = message
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .map(|m| format!("--message={m}"));
-        if let Some(flag) = &msg_flag {
-            args.push(flag);
-        }
+        let msg_flag = message_flag(message);
+        args.extend(msg_flag.as_deref());
         git.run(self.root(), &args, None).map(drop)
+    }
+
+    /// Saves only `paths`' changes, staged, unstaged or untracked, into a new stash.
+    ///
+    /// # Errors
+    /// [`Error::Command`] with git's message.
+    pub fn stash_files(
+        &self,
+        git: &GitCli,
+        message: Option<&str>,
+        paths: &[String],
+    ) -> Result<(), Error> {
+        let mut args = vec!["stash", "push", "-q", "--include-untracked"];
+        let msg_flag = message_flag(message);
+        args.extend(msg_flag.as_deref());
+        self.with_paths(git, &args, paths)
     }
 
     /// Applies `stash@{index}` to the working copy. Returns `Ok` even when the

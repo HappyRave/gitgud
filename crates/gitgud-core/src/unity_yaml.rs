@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use crate::diff::is_binary;
+use crate::ignore::{GITIGNORE, append_lines};
 use crate::repo::{Error, Repo, read_err};
 use crate::unity::{UNITY_YAML_EXTENSIONS, find_unity_root, read_meta_guid};
 use crate::worktree::Side as WorktreeSide;
@@ -959,24 +960,12 @@ pub fn apply_unity_repo_setup(
     }
     let root = repo.root();
     if write_gitignore && !status.gitignore_missing.is_empty() {
-        append_missing_lines(&root.join(".gitignore"), &status.gitignore_missing)?;
+        append_lines(&root.join(GITIGNORE), &status.gitignore_missing)?;
     }
     if write_gitattributes && !status.gitattributes_missing.is_empty() {
-        append_missing_lines(&root.join(".gitattributes"), &status.gitattributes_missing)?;
+        append_lines(&root.join(".gitattributes"), &status.gitattributes_missing)?;
     }
     unity_repo_setup_status(repo)
-}
-
-fn append_missing_lines(path: &Path, additions: &[String]) -> Result<(), Error> {
-    let mut existing = fs::read_to_string(path).unwrap_or_default();
-    if !existing.is_empty() && !existing.ends_with('\n') {
-        existing.push('\n');
-    }
-    for line in additions {
-        existing.push_str(line);
-        existing.push('\n');
-    }
-    fs::write(path, existing).map_err(read_err)
 }
 
 fn gitignore_has_folder(lower_body: &str, folder_lower: &str) -> bool {

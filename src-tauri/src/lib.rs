@@ -157,6 +157,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::git::stash_detail,
             commands::git::stash_file_diff,
             commands::git::stash_save,
+            commands::git::stash_files,
+            commands::git::ignore_path,
             commands::git::stash_apply,
             commands::git::stash_pop,
             commands::git::stash_drop,

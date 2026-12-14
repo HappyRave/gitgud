@@ -14,20 +14,15 @@ describe("launchItems", () => {
     const write = vi.fn(() => Promise.resolve());
     Object.assign(navigator, { clipboard: { writeText: write } });
     const items = launchItems("C:/work/repo", "Assets/Lobby.unity", vi.fn());
-    expect(items.map((i) => i.label)).toEqual([
-      "Show in Explorer",
-      "Open Windows Terminal in its folder",
-      "Open in VS Code",
-      "Copy path",
-    ]);
+    expect(items.map((i) => i.label)).toEqual(["Open in VS Code", "Show in Explorer", "Open Windows Terminal here", "Copy path"]);
     for (const i of items) {
       i.run();
     }
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     expect(calls).toEqual([
+      { cmd: "open_in_editor", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", editor: { kind: "vsCode" } } },
       { cmd: "reveal_path", args: { root: "C:/work/repo", path: "Assets/Lobby.unity" } },
       { cmd: "open_terminal", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", terminal: "windowsTerminal" } },
-      { cmd: "open_in_editor", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", editor: { kind: "vsCode" } } },
     ]);
     expect(write).toHaveBeenCalledWith("C:/work/repo\\Assets\\Lobby.unity");
   });
@@ -42,8 +37,8 @@ describe("launchItems", () => {
     setEditor("rider");
     const onerror = vi.fn();
     const items = launchItems("C:/work/repo", null, onerror);
-    expect(items.map((i) => i.label)).toEqual(["Show in Explorer", "Open Git Bash here", "Open in Rider"]);
-    items[2].run();
+    expect(items.map((i) => i.label)).toEqual(["Open in Rider", "Show in Explorer", "Open Git Bash here"]);
+    items[0].run();
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith("Rider isn't installed; pick another editor in Settings › Tools"));
   });
 

@@ -560,6 +560,8 @@ export function installMock(scenario: string) {
     }),
     stash_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     stash_save: () => opened(),
+    stash_files: () => opened(),
+    ignore_path: () => opened(),
     stash_apply: () => opened(),
     stash_pop: () => opened(),
     stash_drop: () => opened(),

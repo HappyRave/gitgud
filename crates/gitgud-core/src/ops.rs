@@ -220,7 +220,12 @@ impl Repo {
         }
     }
 
-    fn with_paths(&self, git: &GitCli, args: &[&str], paths: &[String]) -> Result<(), Error> {
+    pub(crate) fn with_paths(
+        &self,
+        git: &GitCli,
+        args: &[&str],
+        paths: &[String],
+    ) -> Result<(), Error> {
         if paths.is_empty() {
             return Ok(());
         }

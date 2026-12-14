@@ -18,6 +18,7 @@ use crate::diff::FileDiff;
 use crate::git;
 use crate::graph::{Graph, GraphOrder, Row};
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
+use crate::ignore::{GITIGNORE, IgnoreScope};
 use crate::jobs::{self, JobId, JobKind, JobRun, JobSpec, JobState, Jobs};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
 use crate::merge::{MergeOutcome, MergeState, Side};
@@ -1720,6 +1721,36 @@ impl Session {
             &action,
             |repo, _| repo.stash_save_paths(include_untracked),
             |repo, git| repo.stash_save(git, message, include_untracked),
+        )
+    }
+
+    /// Saves only `paths`' changes (with their changed `.meta`s) into a new stash; undoable with Ctrl+Z.
+    ///
+    /// # Errors
+    /// See [`Repo::stash_files`].
+    pub fn stash_files(
+        &self,
+        id: u32,
+        message: Option<&str>,
+        paths: &[String],
+    ) -> Result<Opened, Error> {
+        let status = self.get(id)?.repo.status_of(&with_meta_partners(paths))?;
+        let (paths, _) = unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Any);
+        self.write_destructive(id, &label_paths("Stash", &paths), &paths, |repo, git| {
+            repo.stash_files(git, message, &paths)
+        })
+    }
+
+    /// Adds the pattern covering `path` at `scope` to `.gitignore`; undoable with Ctrl+Z.
+    ///
+    /// # Errors
+    /// See [`Repo::ignore`].
+    pub fn ignore(&self, id: u32, path: &str, scope: IgnoreScope) -> Result<Opened, Error> {
+        self.write_destructive_with(
+            id,
+            &format!("Ignore {path}"),
+            |_, _| Ok(vec![GITIGNORE.to_owned()]),
+            |repo, _| repo.ignore(path, scope),
         )
     }
 

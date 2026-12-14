@@ -32,7 +32,7 @@ export function editorName(): string {
 }
 
 /**
- * Show in Explorer / Open terminal / Open in editor / Copy path for `path` in the repo at `root`
+ * Open in editor / Show in Explorer / Open terminal here / Copy path for `path` in the repo at `root`
  * (null: the repo itself). `onerror` gets the backend's refusal (editor not installed…).
  */
 export function launchItems(
@@ -43,16 +43,13 @@ export function launchItems(
 ): MenuItem[] {
   const fail = (err: unknown) => onerror(String(err));
   const items: MenuItem[] = [
-    { label: "Show in Explorer", run: () => revealPath(root, path).catch(fail) },
-    {
-      label: path ? `Open ${TERMINAL_NAME[prefs.terminal]} in its folder` : `Open ${TERMINAL_NAME[prefs.terminal]} here`,
-      run: () => openTerminal(root, path, prefs.terminal).catch(fail),
-    },
     {
       label: `Open in ${editorName()}`,
       disabled: !onDisk,
       run: () => openInEditor(root, path, chosenEditor()).catch(fail),
     },
+    { label: "Show in Explorer", run: () => revealPath(root, path).catch(fail) },
+    { label: `Open ${TERMINAL_NAME[prefs.terminal]} here`, run: () => openTerminal(root, path, prefs.terminal).catch(fail) },
   ];
   if (path) {
     const full = `${root.replace(/[\\/]+$/, "")}\\${path.replaceAll("/", "\\")}`;

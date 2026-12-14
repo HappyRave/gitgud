@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { PullStrategy, ResetMode, Status } from "$lib/api";
+  import type { IgnoreScope, PullStrategy, ResetMode, Status } from "$lib/api";
 
   /** The one dialog a repo tab shows at a time. */
   export type Ask =
@@ -20,7 +20,8 @@
     | { kind: "forceUnlock"; path: string; owner: string }
     | { kind: "reset"; id: string; shortId: string; subject: string }
     | { kind: "sequencer"; op: "cherryPick" | "revert"; id: string; shortId: string; subject: string }
-    | { kind: "stash" }
+    | { kind: "stash"; paths?: string[] }
+    | { kind: "ignore"; path: string }
     | { kind: "tag"; target: string | null; targetLabel: string | null }
     | { kind: "lfs" }
     | { kind: "openAssets"; label: string; run: () => void };
@@ -49,6 +50,7 @@
     reset: (ask: AskOf<"reset">, mode: ResetMode) => void;
     sequencer: (ask: AskOf<"sequencer">) => void;
     stash: (ask: AskOf<"stash">, message: string | null, includeUntracked: boolean) => void;
+    ignore: (ask: AskOf<"ignore">, scope: IgnoreScope) => void;
     tag: (ask: AskOf<"tag">, name: string, message: string | null) => void;
   }
 </script>
@@ -58,6 +60,7 @@
   import CherryPickDialog from "$lib/components/CherryPickDialog.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
+  import IgnoreDialog from "$lib/components/IgnoreDialog.svelte";
   import LfsDownloadsDialog from "$lib/components/LfsDownloadsDialog.svelte";
   import MergeDialog from "$lib/components/MergeDialog.svelte";
   import PullStrategyDialog from "$lib/components/PullStrategyDialog.svelte";
@@ -185,12 +188,15 @@
 {:else if ask?.kind === "stash"}
   <StashDialog
     branch={branchName}
+    paths={ask.paths}
     hasUntracked={status.entries.some((e) => e.kind === "untracked")}
     onlyUntracked={dirty && status.entries.every((e) => e.kind === "untracked")}
     {busy}
     onsave={then("stash", on.stash)}
     oncancel={close}
   />
+{:else if ask?.kind === "ignore"}
+  <IgnoreDialog path={ask.path} {busy} onignore={then("ignore", on.ignore)} oncancel={close} />
 {:else if ask?.kind === "lfs"}
   <LfsDownloadsDialog {repoId} {repoName} oncancel={close} />
 {:else if ask?.kind === "tag"}

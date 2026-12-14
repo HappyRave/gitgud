@@ -4,6 +4,7 @@ use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::git::{self, GitInfo};
 use gitgud_core::git_tools::{self, GitInventory};
 use gitgud_core::hosting;
+use gitgud_core::ignore::IgnoreScope;
 use gitgud_core::remote::{PullStrategy, PushInfo};
 use gitgud_core::remotes::RemoteInfo;
 use gitgud_core::repo::Error;
@@ -245,6 +246,10 @@ session_cmd!(stash_file_diff(id: u32, index: usize, path: String, ignore_whitesp
 session_cmd!(stash_save(id: u32, message: Option<String>, include_untracked: bool) -> Opened => |s| {
     s.stash_save(id, message.as_deref(), include_untracked)
 });
+session_cmd!(stash_files(id: u32, message: Option<String>, paths: Vec<String>) -> Opened => |s| {
+    s.stash_files(id, message.as_deref(), &paths)
+});
+session_cmd!(ignore_path(id: u32, path: String, scope: IgnoreScope) -> Opened => |s| s.ignore(id, &path, scope));
 session_cmd!(stash_apply(id: u32, index: usize) -> Opened => |s| s.stash_apply(id, index));
 session_cmd!(stash_pop(id: u32, index: usize) -> Opened => |s| s.stash_pop(id, index));
 session_cmd!(stash_drop(id: u32, index: usize) -> Opened => |s| s.stash_drop(id, index));

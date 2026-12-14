@@ -1,3 +1,15 @@
+<script lang="ts" module>
+  /** A file menu's entries beyond staging and locks; one left out isn't offered. */
+  export interface FileActions {
+    history?: (path: string) => void;
+    blame?: (path: string) => void;
+    compareHead?: (path: string) => void;
+    stash?: (paths: string[]) => void;
+    /** Untracked files only. */
+    ignore?: (path: string) => void;
+  }
+</script>
+
 <script lang="ts">
   import { onDestroy, tick as settled, untrack } from "svelte";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
@@ -23,7 +35,7 @@
   import { launchItems } from "$lib/launch";
   import { lfsMatcher } from "$lib/unity";
   import { overlapLookup } from "$lib/overlap/radar";
-  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import ContextMenu, { grouped, type MenuItem } from "./ContextMenu.svelte";
   import { canCompare } from "$lib/viewers/route";
   import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable } from "$lib/working";
   import ChangeBadge from "./ChangeBadge.svelte";
@@ -67,6 +79,7 @@
     onunlock,
     oncompare,
     onopenfile,
+    fileActions = {},
     onfold,
     onclearfilter,
   }: {
@@ -115,6 +128,8 @@
     oncompare?: (paths: string[], side: Side) => void;
     /** Double-click: the file's diff takes the lists' room. */
     onopenfile?: () => void;
+    /** What else a file's menu offers. */
+    fileActions?: FileActions;
     onfold?: (key: string, open: boolean) => void;
     /** "Clear filter" on a pane the filter emptied. */
     onclearfilter?: () => void;
@@ -192,18 +207,66 @@
 
   let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
-  function openFileMenu(event: MouseEvent, entry: Entry, side: Side | null) {
+  function openFileMenu(event: MouseEvent, row: Extract<Row, { kind: "file" }>, title: ListTitle) {
     event.preventDefault();
+    const { item, side } = row;
+    const { entry } = item;
+    const { path } = entry;
     const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
     const onDisk = entry.worktree !== "deleted" && !(entry.index === "deleted" && entry.worktree === null);
-    const compare = side ? compareItems(entry.path, side) : [];
-    fileMenu = { x: event.clientX, y: event.clientY, items: [...compare, ...launchItems(status.root, entry.path, fail, { onDisk })] };
+    const untracked = entry.kind === "untracked";
+    const many = side ? pickedPaths(selectedKeys ?? new Set(), side) : [];
+    const picked = many.length > 1 && many.includes(path) ? many : null;
+    const batch = picked ?? itemPaths(item);
+    const count = picked ? ` ${picked.length}` : "";
+    const { history, blame, compareHead, stash, ignore } = fileActions;
+
+    const work: MenuItem[] = [
+      {
+        label: `${side === "staged" ? "Unstage" : VERBS[title].verb}${count}`,
+        hint: side ? "Space" : undefined,
+        disabled: !side && busy,
+        run: () => act(side === "staged" ? "Staged" : title, batch),
+      },
+    ];
+    if (side === "unstaged" && ondiscard) {
+      work.push({ label: picked ? `Discard${count}…` : "Discard changes…", hint: "Shift+⌫", disabled: busy, run: () => ondiscard(batch) });
+    }
+    if (side && stash) {
+      work.push({
+        label: picked ? `Stash only these ${picked.length} files…` : "Stash only this file…",
+        disabled: busy,
+        run: () => stash(picked ?? [path]),
+      });
+    }
+
+    const look: MenuItem[] = side && picked ? compareItems(picked, side) : [];
+    if (!untracked && history) {
+      look.push({ label: "File history", run: () => history(path) });
+    }
+    if (!untracked && blame) {
+      look.push({ label: "Blame", run: () => blame(path) });
+    }
+    if (!untracked && side && compareHead && status.head.kind !== "unborn") {
+      look.push({ label: "Compare with HEAD", run: () => compareHead(path) });
+    }
+
+    const guard: MenuItem[] = [];
+    const lock = lockByPath.get(path);
+    if (locksSupported && lock && onunlock) {
+      guard.push({ label: lock.ours ? "Unlock file" : "Force unlock…", disabled: busy, run: () => onunlock(path, !lock.ours) });
+    } else if (locksSupported && !lock && onlock && ownIsLfs(path)) {
+      guard.push({ label: "Lock file", disabled: busy, run: () => onlock(path) });
+    }
+    if (untracked && ignore) {
+      guard.push({ label: "Ignore…", disabled: busy, run: () => ignore(path) });
+    }
+
+    fileMenu = { x: event.clientX, y: event.clientY, items: grouped(work, look, guard, launchItems(status.root, path, fail, { onDisk })) };
   }
 
-  /** "Compare N files" when the row is one of several selected on its side. */
-  function compareItems(path: string, side: Side): MenuItem[] {
-    const picked = selectedKeys ? pickedPaths(selectedKeys, side) : [];
-    if (!oncompare || picked.length < 2 || !picked.includes(path)) {
+  function compareItems(picked: string[], side: Side): MenuItem[] {
+    if (!oncompare) {
       return [];
     }
     const ok = canCompare(picked);
@@ -439,7 +502,7 @@
     class:overlap-bad={theirs?.risk === "wontMerge"}
     class:nested={row.depth > 0}
     style:--depth={row.depth}
-    oncontextmenu={(e) => openFileMenu(e, entry, side)}
+    oncontextmenu={(e) => openFileMenu(e, row, group.title)}
   >
     {#if pane === "all" && side}
       {@render checkbox(itemPaths(row.item), `Commit ${path}`)}

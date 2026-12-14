@@ -388,18 +388,81 @@ describe("StatusList actions", () => {
     expect(onunstage).toHaveBeenCalledWith(["stray.txt"]);
   });
 
-  it("right-click on a file offers Explorer, a terminal in its folder, the editor and its path", async () => {
+  describe("a file's menu", () => {
+    const menuOf = async (list: string, name: string) => {
+      await fireEvent.contextMenu(within(screen.getByRole("list", { name: list })).getByText(name).closest("li")!);
+      return screen.getAllByRole("menuitem").map((i) => i.textContent?.replace(i.querySelector(".k")?.textContent ?? "", "").trim());
+    };
+    const LAUNCH = ["Open in VS Code", "Show in Explorer", "Open Windows Terminal here", "Copy path"];
+    const withActions = (props: Partial<ComponentProps<typeof StatusList>> = {}) => {
+      const fileActions = { history: vi.fn(), blame: vi.fn(), compareHead: vi.fn(), stash: vi.fn(), ignore: vi.fn() };
+      const calls = { onstage: vi.fn(), onunstage: vi.fn(), ondiscard: vi.fn(), onselectfile: vi.fn() };
+      both({ status: status(ENTRIES), ...calls, fileActions, ...props });
+      return { ...calls, fileActions };
+    };
+
+    it("groups staging, the file's history, then where to open it", async () => {
+      const { onstage, ondiscard, fileActions } = withActions();
+      expect(await menuOf("Changes", "both.txt")).toEqual([
+        "Stage",
+        "Discard changes…",
+        "Stash only this file…",
+        "File history",
+        "Blame",
+        "Compare with HEAD",
+        ...LAUNCH,
+      ]);
+      expect(screen.getByRole("menu").querySelectorAll("hr")).toHaveLength(2);
+
+      await fireEvent.click(screen.getByRole("menuitem", { name: /^Stage/ }));
+      expect(onstage).toHaveBeenCalledWith(["both.txt"]);
+      await menuOf("Changes", "both.txt");
+      await fireEvent.click(screen.getByRole("menuitem", { name: /Discard/ }));
+      expect(ondiscard).toHaveBeenCalledWith(["both.txt"]);
+      await menuOf("Changes", "both.txt");
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Stash only this file…" }));
+      expect(fileActions.stash).toHaveBeenCalledWith(["both.txt"]);
+    });
+
+    it("leaves out what doesn't apply: no discard when staged, no history or HEAD for a new file", async () => {
+      const { fileActions } = withActions();
+      expect(await menuOf("Staged", "both.txt")).not.toContain("Discard changes…");
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(await menuOf("Untracked", "stray.txt")).toEqual(["Stage", "Discard changes…", "Stash only this file…", "Ignore…", ...LAUNCH]);
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Ignore…" }));
+      expect(fileActions.ignore).toHaveBeenCalledWith("stray.txt");
+      expect(await menuOf("Conflicts", "conflict.txt")).toEqual(["Mark resolved", "File history", "Blame", ...LAUNCH]);
+    });
+
+    it("acts on every selected file when the row is one of them", async () => {
+      const { onstage, fileActions } = withActions({
+        selected: { path: "gone.txt", side: "unstaged" },
+        selectedKeys: new Set(["unstaged:both.txt", "unstaged:gone.txt"]),
+      });
+      const labels = await menuOf("Changes", "gone.txt");
+      expect(labels.slice(0, 3)).toEqual(["Stage 2", "Discard 2…", "Stash only these 2 files…"]);
+      await fireEvent.click(screen.getByRole("menuitem", { name: /^Stage 2/ }));
+      expect(onstage).toHaveBeenCalledWith(["both.txt", "gone.txt"]);
+      await menuOf("Changes", "gone.txt");
+      await fireEvent.click(screen.getByRole("menuitem", { name: /these 2 files/ }));
+      expect(fileActions.stash).toHaveBeenCalledWith(["both.txt", "gone.txt"]);
+    });
+
+    it("offers the lock where locks work", async () => {
+      const onlock = vi.fn();
+      withActions({ locksSupported: true, lfsPatterns: ["*.txt"], onlock });
+      expect(await menuOf("Changes", "both.txt")).toContain("Lock file");
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Lock file" }));
+      expect(onlock).toHaveBeenCalledWith("both.txt");
+    });
+  });
+
+  it("right-click on a file offers the editor, Explorer, a terminal there and its path", async () => {
     const calls = mockCommands({ open_terminal: () => null });
     render({ status: status(ENTRIES) });
 
     await fireEvent.contextMenu(within(screen.getByRole("list", { name: "Staged" })).getByText("new.txt").closest("li")!);
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual([
-      "Show in Explorer",
-      "Open Windows Terminal in its folder",
-      "Open in VS Code",
-      "Copy path",
-    ]);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Open Windows Terminal in its folder" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Open Windows Terminal here" }));
     await vi.waitFor(() =>
       expect(calls).toEqual([{ cmd: "open_terminal", args: { root: "C:/work/repo", path: "new.txt", terminal: "windowsTerminal" } }]),
     );

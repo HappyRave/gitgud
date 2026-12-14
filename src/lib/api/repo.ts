@@ -326,6 +326,8 @@ export interface PushInfo {
 }
 
 export type ResetMode = "soft" | "mixed" | "hard";
+/** What "Ignore…" adds to .gitignore for an untracked file. */
+export type IgnoreScope = "file" | "folder" | "extension";
 
 export interface StashEntry {
   index: number;
@@ -664,6 +666,8 @@ export interface RepoCommands {
   stash_detail: { args: { id: number; index: number }; result: CommitDetail };
   stash_file_diff: { args: { id: number; index: number; path: string; ignoreWhitespace?: boolean }; result: FileDiff };
   stash_save: { args: { id: number; message?: string | null; includeUntracked: boolean }; result: Opened };
+  stash_files: { args: { id: number; message: string | null; paths: string[] }; result: Opened };
+  ignore_path: { args: { id: number; path: string; scope: IgnoreScope }; result: Opened };
   stash_apply: { args: { id: number; index: number }; result: Opened };
   stash_pop: { args: { id: number; index: number }; result: Opened };
   stash_drop: { args: { id: number; index: number }; result: Opened };
@@ -810,7 +814,9 @@ export const stashFileDiff = (id: number, index: number, path: string, ignoreWhi
   call("stash_file_diff", ignoreWhitespace ? { id, index, path, ignoreWhitespace: true } : { id, index, path });
 export const stashSave = (id: number, message: string | null, includeUntracked: boolean) =>
   call("stash_save", { id, message, includeUntracked });
-export const stashApply = (id: number, index: number) => call("stash_apply", { id, index });
+export const stashFiles = (id: number, message: string | null, paths: string[]) => call("stash_files", { id, message, paths });
+export const ignorePath = (id: number, path: string, scope: IgnoreScope) => call("ignore_path", { id, path, scope });
+export const stashApply =(id: number, index: number) => call("stash_apply", { id, index });
 export const stashPop = (id: number, index: number) => call("stash_pop", { id, index });
 export const stashDrop = (id: number, index: number) => call("stash_drop", { id, index });
 export const prUrl = (id: number, branch: string) => call("pr_url", { id, branch });

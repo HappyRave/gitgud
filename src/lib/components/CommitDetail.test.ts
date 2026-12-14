@@ -87,7 +87,7 @@ describe("CommitDetail", () => {
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), onhistory, onblame });
 
     await fireEvent.contextMenu(await findRow("tests/frob.rs"));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "History" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "File history" }));
     expect(onhistory).toHaveBeenCalledWith("tests/frob.rs");
 
     await fireEvent.contextMenu(rows().getByTitle("tests/frob.rs"));

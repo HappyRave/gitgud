@@ -101,6 +101,66 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
 }
 
 #[test]
+fn stashing_one_file_takes_its_meta_and_leaves_the_rest_as_it_was() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.1f1\n",
+    )
+    .write("Assets/a.txt", "base\n")
+    .write("Assets/a.txt.meta", "base\n")
+    .write("Assets/b.txt", "base\n")
+    .commit_all("init");
+    repo.write("Assets/a.txt", "edited\n")
+        .write("Assets/a.txt.meta", "edited\n")
+        .write("Assets/b.txt", "edited\n")
+        .write("Assets/new.txt", "untracked\n");
+    repo.git(&["add", "Assets/b.txt"]);
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    session
+        .stash_files(id, None, &["Assets/a.txt".into()])
+        .unwrap();
+    assert_eq!(read(&repo, "Assets/a.txt").unwrap(), "base\n");
+    assert_eq!(read(&repo, "Assets/a.txt.meta").unwrap(), "base\n");
+    assert_eq!(read(&repo, "Assets/new.txt").unwrap(), "untracked\n");
+    assert_eq!(
+        repo.git(&["diff", "--cached", "--name-only"]),
+        "Assets/b.txt\n"
+    );
+    let detail = session.get(id).unwrap().repo.stash_detail(0).unwrap();
+    let names: Vec<_> = detail.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(names.contains(&"Assets/a.txt"), "{names:?}");
+    assert!(!names.contains(&"Assets/new.txt"), "{names:?}");
+
+    session.undo(id).unwrap();
+    assert_eq!(read(&repo, "Assets/a.txt").unwrap(), "edited\n");
+    assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
+
+    session
+        .stash_files(id, Some("later"), &["Assets/new.txt".into()])
+        .unwrap();
+    assert_eq!(read(&repo, "Assets/new.txt"), None);
+    assert_eq!(read(&repo, "Assets/a.txt").unwrap(), "edited\n");
+}
+
+#[test]
+fn ignoring_is_undoable() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "x").commit_all("init");
+    repo.write("notes.txt", "x");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    session
+        .ignore(id, "notes.txt", gitgud_core::ignore::IgnoreScope::File)
+        .unwrap();
+    assert_eq!(read(&repo, ".gitignore").unwrap(), "/notes.txt\n");
+    session.undo(id).unwrap();
+    assert_eq!(read(&repo, ".gitignore"), None);
+}
+
+#[test]
 fn stash_apply_does_not_swallow_failure_when_conflict_was_pre_existing() {
     let repo = TestRepo::init();
     repo.write("a.txt", "base\n").commit_all("init");

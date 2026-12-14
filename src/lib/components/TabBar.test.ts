@@ -110,9 +110,9 @@ describe("TabBar", () => {
 
     await fireEvent.contextMenu(screen.getByRole("tab", { name: /repo-0/ }), { clientX: 5, clientY: 5 });
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual([
+      "Open in VS Code",
       "Show in Explorer",
       "Open Windows Terminal here",
-      "Open in VS Code",
       "Close tab Ctrl+W",
     ]);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Show in Explorer" }));

@@ -20,6 +20,7 @@ import {
   fetchRemotes,
   graphRowOf,
   hunkHeader,
+  ignorePath,
   lfsFollowCheck,
   lfsLock,
   lfsPartialPlan,
@@ -51,6 +52,7 @@ import {
   stageLines,
   stashApply,
   stashDrop,
+  stashFiles,
   stashPop,
   stashSave,
   takeVersion,
@@ -107,7 +109,7 @@ import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { isTip, type HistoryEdits } from "$lib/plan/edits.svelte";
 import { toggleSplit } from "$lib/prefs.svelte";
-import { repoName } from "$lib/text";
+import { plural, repoName } from "$lib/text";
 import { age } from "$lib/time";
 import type { BodyLayout } from "$lib/windowFit";
 import type { RepoExtras } from "./extras.svelte";
@@ -699,6 +701,18 @@ export class RepoActions {
     this.ask = { kind: "stash" };
   };
 
+  openStashFiles = (paths: string[]) => {
+    this.ask = { kind: "stash", paths };
+  };
+
+  openIgnore = (path: string) => {
+    this.ask = { kind: "ignore", path };
+  };
+
+  compareWithHead = (path: string) => {
+    this.openCompare(compareRev("HEAD"), WORKING_COPY, path);
+  };
+
   openBranchCreate = (at?: string) => {
     this.ask = { kind: "branch", mode: "create", at: at ?? null, atLabel: at ?? null };
   };
@@ -1094,8 +1108,16 @@ export class RepoActions {
     reset: (a, mode: ResetMode) =>
       this.write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z undoes it`, `Resetting (${mode}) to ${a.shortId}…`),
     sequencer: (a) => this.runSequencer(a),
-    stash: (_, message, includeUntracked) =>
-      this.write((id) => stashSave(id, message, includeUntracked), "Stashed changes · Ctrl+Z undoes it", "Stashing…"),
+    stash: ({ paths }, message, includeUntracked) =>
+      paths
+        ? this.write(
+            (id) => stashFiles(id, message, paths),
+            `Stashed ${paths.length === 1 ? paths[0] : plural(paths.length, "file")} · Ctrl+Z undoes it`,
+            "Stashing…",
+          )
+        : this.write((id) => stashSave(id, message, includeUntracked), "Stashed changes · Ctrl+Z undoes it", "Stashing…"),
+    ignore: ({ path }, scope) =>
+      this.write((id) => ignorePath(id, path, scope), "Added to .gitignore · Ctrl+Z undoes it", "Updating .gitignore…"),
     tag: (a, name, message) =>
       this.write((id) => createTag(id, name, a.target, message), `Created tag ${name}`, `Creating tag ${name}…`),
   };

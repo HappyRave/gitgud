@@ -1365,6 +1365,25 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     .unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feat/b");
 
+    repo.write("one.txt", "only me");
+    ipc.call(
+        "stash_files",
+        json!({ "id": id, "message": null, "paths": ["one.txt"] }),
+    )
+    .unwrap();
+    ipc.call("stash_pop", json!({ "id": id, "index": 0 }))
+        .unwrap();
+    ipc.call(
+        "ignore_path",
+        json!({ "id": id, "path": "one.txt", "scope": "extension" }),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join(".gitignore")).unwrap(),
+        "*.txt\n"
+    );
+    ipc.call("undo", json!({ "id": id })).unwrap();
+
     repo.write("a.txt", "stash me");
     ipc.call(
         "stash_save",

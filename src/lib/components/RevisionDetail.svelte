@@ -9,7 +9,7 @@
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import ChangesBar from "./ChangesBar.svelte";
-  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import ContextMenu, { grouped, type MenuItem } from "./ContextMenu.svelte";
   import DiffBar from "./DiffBar.svelte";
   import type { PickedFile } from "$lib/compare/files";
   import { canCompare } from "$lib/viewers/route";
@@ -197,18 +197,16 @@
   let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   function openFileMenu(event: MouseEvent, path: string) {
-    const items: MenuItem[] = compareItems(path);
+    const look: MenuItem[] = compareItems(path);
     if (onhistory) {
-      items.push({ label: "History", run: () => onhistory(path) });
+      look.push({ label: "File history", run: () => onhistory(path) });
     }
     if (onblame && detail) {
       const rev = detail.id;
-      items.push({ label: "Blame", run: () => onblame(path, rev) });
+      look.push({ label: "Blame", run: () => onblame(path, rev) });
     }
-    if (root) {
-      const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
-      items.push(...launchItems(root, path, fail));
-    }
+    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
+    const items = grouped(look, root ? launchItems(root, path, fail) : []);
     if (!items.length) {
       return;
     }
