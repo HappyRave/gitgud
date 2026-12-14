@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
-import { STATES } from "./states.ts";
+import { desktopSize, STATES } from "./states.ts";
 
 const SCALES = [1, 1.25, 1.5, 1.75, 2];
 // The title bar keeps its own pixel tuning (decisions.md, N2 / H4); list rows tile and may sit half a pixel high.
@@ -27,6 +27,7 @@ for (const state of STATES) for (const scale of SCALES) {
     t.after(() => app.close());
     const { page } = app;
     await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 10_000 });
+    await desktopSize(page);
     assert.equal(await page.evaluate(() => devicePixelRatio), scale);
     await state.settle(page);
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });

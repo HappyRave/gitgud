@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
-import { STATES } from "./states.ts";
+import { desktopSize, STATES } from "./states.ts";
 
 const SCALES = [1, 1.25, 1.5, 1.75, 2];
 // The toolbar's icons are fitted to within a quarter pixel of the label's capitals; no icon may miss by more than half a pixel.
@@ -25,6 +25,7 @@ for (const state of STATES.filter((s) => s.toolbar.length)) for (const scale of 
     t.after(() => app.close());
     const { page } = app;
     await page.getByRole("list", { name: "Changes" }).waitFor({ timeout: 10_000 });
+    await desktopSize(page);
     assert.equal(await page.evaluate(() => devicePixelRatio), scale);
     await state.settle(page);
     await page.addStyleTag({ content: "*, *::before, *::after { transition: none !important; animation: none !important; }" });

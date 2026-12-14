@@ -92,7 +92,7 @@ test("the op log panel lists actions and restores an old discard", async (t) => 
   await page.getByRole("listbox", { name: "Commits" }).focus();
   await page.keyboard.press("Control+3");
   const panel = page.getByRole("region", { name: "Op log" });
-  await panel.waitFor();
+  await panel.locator("li .t").first().waitFor({ timeout: 10_000 });
   assert.deepEqual(await panel.locator("li .t").allInnerTexts(), ["Stage b.txt", "Discard a.txt"]);
 
   await panel.getByRole("button", { name: /Discard a\.txt/ }).click();

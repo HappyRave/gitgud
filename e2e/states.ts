@@ -19,6 +19,15 @@ export interface State {
   settle(page: Page): Promise<void>;
 }
 
+/** Gives the page 1280 × 800 at any scale: a real window is narrower there, and folds its labels. */
+export async function desktopSize(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 0, mobile: false });
+  await page.waitForFunction(() => innerWidth === 1280);
+  // The folded labels open over 260 ms.
+  await page.waitForTimeout(500);
+}
+
 /** No upstream: Publish, an uncommitted change. */
 const unpublished: State = {
   name: "unpublished",
