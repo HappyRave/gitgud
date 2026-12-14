@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 gitgud is a desktop Git GUI. The repo was wiped on 2026-11-21 for a fresh start; the earlier
 prototype is still in git history (`5f1257d` and before). Built so far: locating the system git;
-multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), `git clone --progress` with `core.longpaths`, LFS files skipped by the checkout then fetched with the pull's meter (`fetch_lfs`) and `git lfs checkout` (`clone.rs`, `CloneDialog`; the clone lives in `cloneTask` (`$lib/clone.svelte.ts`), so closing the dialog hides it and the Library strip shows it; a pasted `git clone <url>` becomes its URL, and the dialog lists your GitHub / Bitbucket Cloud repos, searched from the URL field), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, which is also the window's title bar: `decorations: false`, empty space drags, `WindowControls` on the right; tabs never shrink: `fitTabs` (`$lib/tabFit.ts`) turns the Repos / Commands hint buttons into icon + key, then folds the last tabs whole into "+N", keeping the selected one, and on a resize unfolds only with `UNFOLD_SLACK` (24 px) to spare; past that (R16) it sheds New tab, the selected tab's ×, the chip's chevron (`shed` 1–3), then cuts the selected tab's name (`nameMax`, ≥ `MIN_NAME`), each `.shed` clip closing around content that keeps its width; a folding tab's `.fold` clip closes to 0 under the sliding chip (R5 M2, `interpolate-size`), the count rolls, the hints cross-fade; `?mock&tabs=9` opens nine tabs in the browser mock; `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
+multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), an empty Library listing the repos already on this PC, ticked to add (`find_repos.rs`: the usual folders and Sourcetree's list; under `GITGUD_LIBRARY` only beside that file; `EmptyLibrary.svelte`), a Library file that can't be read left as it is and said so (`LibraryStore::open`, `library_reveal`), `git clone --progress` with `core.longpaths`, LFS files skipped by the checkout then fetched with the pull's meter (`fetch_lfs`) and `git lfs checkout` (`clone.rs`, `CloneDialog`; the clone lives in `cloneTask` (`$lib/clone.svelte.ts`), so closing the dialog hides it and the Library strip shows it; a pasted `git clone <url>` becomes its URL, and the dialog lists your GitHub / Bitbucket Cloud repos, searched from the URL field), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, which is also the window's title bar: `decorations: false`, empty space drags, `WindowControls` on the right; tabs never shrink: `fitTabs` (`$lib/tabFit.ts`) turns the Repos / Commands hint buttons into icon + key, then folds the last tabs whole into "+N", keeping the selected one, and on a resize unfolds only with `UNFOLD_SLACK` (24 px) to spare; past that (R16) it sheds New tab, the selected tab's ×, the chip's chevron (`shed` 1–3), then cuts the selected tab's name (`nameMax`, ≥ `MIN_NAME`), each `.shed` clip closing around content that keeps its width; a folding tab's `.fold` clip closes to 0 under the sliding chip (R5 M2, `interpolate-size`), the count rolls, the hints cross-fade; `?mock&tabs=9` opens nine tabs in the browser mock; `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
 (date order by default, ancestor (topo) order from the History header's Date | Ancestor toggle, one
 global choice; lanes laid out in Rust, canvas lane column, rows fetched on scroll, WIP row on top);
-a side pane with the working copy (file and hunk stage / unstage, working-copy diffs, commit box with `⋯` options for amend / `--signoff` / `--no-verify`; its typed message is kept per repo while another detail shows, and Up / Down on the first / last line walk messages committed in gitgud like a terminal, from every repo or this repo's per Settings › Commit messages (`$lib/commitMessages.ts`, `prefs.commitHistory`))
+a side pane with the working copy (file and hunk stage / unstage, working-copy diffs, commit box with `⋯` options for amend / `--signoff` / `--no-verify`, its summary and details two fields over one text (`$lib/commitText.ts`), counted past 72, its height from its own splitter (`prefs.panes.commitHeight`); with nothing to commit, `CleanPanel` in the lists' place (Push / Pull / Publish / Amend last commit); a file opened wide (double-click, or ⤢ in its bar) puts its diff over the lists, Esc goes back; its typed message is kept per repo while another detail shows, and Up / Down on the first / last line walk messages committed in gitgud like a terminal, from every repo or this repo's per Settings › Commit messages (`$lib/commitMessages.ts`, `prefs.commitHistory`))
 or, when a commit row or stash is selected, its message, files and text diff (`CommitDetail` / `StashDetail`); the side pane keeps fixed slots (R13-B: Staged pane, Changes pane, diff, `StatusLane`, commit box; heights only from the splitters, `$lib/inspector.ts`: the Staged / Changes line trades height with Changes, then the diff (`moveStagedLine`); notices go to the lane, never into the flow; the commit view's card and file list have their own height (`prefs.panes.commitListsHeight`), its diff takes the rest down to one row of the commit's actions); live refresh on
 outside changes; the op log with Ctrl+Z / Ctrl+Y for every local write; discard of files and hunks,
 undoable through work-tree snapshots; the op-log panel (Ctrl+3, from the R1 state 6 mock:
@@ -326,7 +326,8 @@ replaying at most 255 rows (spike 4.3).
   while nothing moves (canvas input, a change, playback or a camera flight wakes it). The frontend loads three.js lazily; `stage.ts` draws both versions in one WebGL context with a shared camera and clock;
   `compare.ts` matches objects by name path for the Changes tint and legend. FBX pivots are baked into
   prefab meshes as Unity's import does (`pivotOffset`).
-- **Viewers** (R7; `$lib/viewers/route.ts`, `FilePreview.svelte`, `ViewSwitch.svelte`, `preview.rs`):
+- **Viewers** (R7; `$lib/viewers/route.ts`, `FilePreview.svelte`, `ViewSwitch.svelte` (labels 3D or
+  Visual | Structure | Text), `preview.rs`):
   `viewerFor(path)` picks a file's viewer by extension; a `.meta` opens its asset's viewer with an
   "import settings changed" note; `.asset` is decided by its first object's class
   (`unity_asset_info`: 43 Mesh → 3D, 114 ScriptableObject → grid). `viewModes` / `viewModeFor` give Visual | Structure | Source,
@@ -336,8 +337,8 @@ replaying at most 255 rows (spike 4.3).
   read-only copy under `%TEMP%/gitgud-open/<pid>/`, deleted on exit (stale folders after a day).
   Choices inside a viewer are remembered per format with `viewerChoice` / `prefs.viewer`.
   Shared by the viewers: `ViewerFrame.svelte` (toolbar with Expand / Close, Esc, the fixed overlay,
-  the `.seg` / `.tbtn` buttons) around font, data, PDF, audio, video, curve, sprite and `ModelViewer`,
-  `SwipeDivider.svelte`, `ViewerError.svelte`,
+  the `.seg` / `.tbtn` buttons, view controls in the pill at the bottom) around the image diff, font,
+  data, PDF, audio, video, curve, sprite and `ModelViewer`, `SwipeDivider.svelte`, `ViewerError.svelte`,
   `MediaClock` (`$lib/viewers/mediaClock.svelte.ts`) plays audio and video (lead player, followers
   kept within 80 ms); `SideFetches<S>` (`$lib/lfsFetch.svelte.ts`) is every per-side "Fetch LFS object"
   button's state (including `SidePick`). `versionQuery` (`$lib/images`) builds every protocol URL of a file
@@ -532,9 +533,11 @@ replaying at most 255 rows (spike 4.3).
   tab's background fetch runs every 2 min. Each won't-merge `path@newest commit` gets one heads-up (a
   toast over the history; `notify` → `tauri-plugin-notification` when the window isn't focused, off with
   `prefs.overlapNotify`). A dirty file offers "Commit, then pull" (git won't pull over it, and the conflict
-  view needs a merge, not a stash pop): the next commit runs the pull. `GITGUD_OVERLAP_CORPUS=<repo>` runs
+  view needs a merge, not a stash pop): the next commit runs the pull. The toast is the one that asks;
+  above the commit box a quiet `StatusLane` notice (`laneLine`) counts the files and its Show selects
+  them, and both stay away during a plan, merge or rebase. `GITGUD_OVERLAP_CORPUS=<repo>` runs
   the ignored `runs_on_a_real_repo`.
-- **Compare** (R12-B; `compare.rs`, `CompareView.svelte`, `RefPicker.svelte`, `$lib/compare/tree.ts`): a
+- **Compare** (R12-B; `compare.rs`, `CompareView.svelte`, `RefPicker.svelte`, `$lib/compare/points.ts`): a
   `Point` is a rev (`rev-parse --verify <rev>^{commit}`, refused otherwise) or the working copy.
   `Brings` diffs B against `merge-base A B`; it falls back to `Snapshot` (A against B) when there's no
   base or A is the working copy, and says so in `Comparison.mode`. Tree diffs are gix, no renames
@@ -545,7 +548,9 @@ replaying at most 255 rows (spike 4.3).
   in git form). `take_version` is a destructive write (`checkout <rev> -- path`, or `rm` when B lacks
   the file), so Ctrl+Z restores it. The view takes over graph and inspector like the conflict view
   (`comparing` in `RepoView`); "merging would conflict" reuses `predict_merge` when A is the current
-  branch. Folders fold above 300 files; Flat draws at most 2,000 rows. `GITGUD_COMPARE_CORPUS=<repo>
+  branch. The file list is the commits' (`RevisionFiles`, with its filter and List | Tree),
+  folders folded above 300 files; `compare_stats` counts its +/− up to 5,000 files.
+  `GITGUD_COMPARE_CORPUS=<repo>
   GITGUD_COMPARE_A=<rev> GITGUD_COMPARE_B=<rev>` runs the ignored `compares_a_real_repo`.
 - **Explorer, terminal, editor** (`launch.rs`, `$lib/launch.ts`): each action is planned as a `Launch`
   (program, args, folder) by pure functions over a `Finder` (what's installed: `wt.exe` on PATH, Git
@@ -609,11 +614,16 @@ replaying at most 255 rows (spike 4.3).
 - **Diffs** (`diff.rs`, `$lib/diff/*`) are gix histogram + slider heuristics, 3 lines of context, against
   the first parent, no renames, with optional whitespace normalization (`ignoreWhitespace`) keeping
   original line text. The frontend adds syntax tokenizing (`highlight.ts`), word/token intra-line spans
-  (`intraline.ts`), responsive auto-split at ≥ 1400 px, line selection, `ModalShell.svelte` (focus trap & restore + Escape) sharing overlay chrome across `CommandPalette.svelte`, `?` shortcut sheet (`keymap.ts`, `ShortcutSheet.svelte`), `QuickSwitch.svelte`, and `Ctrl+,` settings (`SettingsModal.svelte`: the rail and one `components/settings/*Section.svelte` per section, their buttons' busy / error handling through `settings/action.svelte.ts`), `ArmedConfirm` (`$lib/armedConfirm.svelte.ts`), `toggleSet` (`$lib/sets.ts`), and
-  plain-English git error explanations (`errors.ts`, `ErrorBanner.svelte`). Every file diff shows
+  (`intraline.ts`), responsive auto-split at ≥ 1400 px, line selection, `ModalShell.svelte` (focus trap & restore + Escape) sharing overlay chrome across `CommandPalette.svelte`, `?` shortcut sheet (`keymap.ts`, `ShortcutSheet.svelte`), `QuickSwitch.svelte`, and `Ctrl+,` settings (`SettingsModal.svelte`: the rail and one `components/settings/*Section.svelte` per section, their buttons' busy / error handling through `settings/action.svelte.ts`; its search hides the sections that don't mention the words and marks them, `$lib/markWords.ts`), `ConfirmDialog.svelte` (what asks before it acts, its note saying whether it can be undone), `anyModalOpen()` (`$lib/modal.svelte.ts`, for global keys), `ArmedConfirm` (`$lib/armedConfirm.svelte.ts`), `toggleSet` (`$lib/sets.ts`), and
+  plain-English git error explanations (`errors.ts`, `ErrorBanner.svelte`: one line, with Retry from
+  `session.retry` for a failed network run and Show log opening its job, else Details). Every file diff shows
   through `FileDiffPane.svelte` (working copy, commit, stash, compare, proposal): one keyed load
   with a stale guard, structural Unity diff first, the visual viewers, image diffs, LFS fetch and
-  the auto split. `CommitDetail` / `StashDetail` are a card each over `RevisionDetail.svelte`.
+  the auto split; a working-copy file's viewer or image reloads only when its `file_stamp` changes. Its bar is
+  `DiffBar.svelte` (name, History, Split, the rest in ⋯), on the `.fbar` class the conflict views'
+  bars use too, names through `FileName.svelte` (the folder is cut first). `CommitDetail` / `StashDetail`
+  are a card each over `RevisionDetail.svelte`. Right-click menus are grouped (`ContextMenu`'s `grouped`),
+  with "Stash only this file…" (`stash_files`) and "Ignore…" (`ignore.rs`, `IgnoreDialog`) on changed files.
   `DiffView` draws rows (`$lib/diff/rows.ts`) in blocks of 200, highlighted only once drawn: the
   first two at once, the others as they near the view (`DrawnBlocks`, `$lib/drawnBlocks.svelte.ts`,
   also the compare tree's rows).

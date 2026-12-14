@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud UI review</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #fff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577; --accent: #c2410c; --link: #0067a3;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #7d5200;
+  --hi: #fde4df; --hi-ink: #a32f17; --add: #e3f5ea; --add-ink: #1d6b3f;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #2b3440; --fg: #e4e8ef; --muted: #9aa4b4; --accent: #ff8a5c; --link: #6cc0f0;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --hi: #3d1f18; --hi-ink: #ff9d80; --add: #173326; --add-ink: #7fd9a6; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1520px; margin: 0 auto; padding: 32px max(20px, 2vw) 110px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+h2 { font-size: 28px; }
+h3 { font-size: 18px; }
+p { margin: 0; max-width: 78ch; }
+code { font: .9em var(--mono); }
+.top { display: grid; gap: 12px; }
+.top p { color: var(--muted); }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; margin-top: 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a, .bar button { font: 500 13px var(--body); color: var(--fg); text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.bar a:hover, .bar button:hover { border-color: var(--fg); }
+.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar .sp { flex: 1; }
+.part { display: grid; gap: 22px; padding-top: 48px; }
+.lead { color: var(--muted); }
+.f { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; min-width: 0; }
+.f > header { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: baseline; }
+.id { font: 700 14px var(--mono); color: var(--accent); min-width: 30px; }
+.tag { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.s-high { background: var(--hi); color: var(--hi-ink); }
+.s-medium { background: var(--open); color: var(--open-ink); }
+.s-low, .t-dec, .t-prop { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-ran { background: var(--add); color: var(--add-ink); }
+.where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.grid { display: grid; gap: 8px 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; align-items: start; }
+.grid.tall { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid.stack { grid-template-columns: minmax(0, 1fr); }
+figure { margin: 0 0 10px; display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: 8px; min-width: 0; }
+.ims { display: grid; gap: 10px; align-content: start; }
+figcaption { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 13.5px; }
+figcaption span:not(.tag) { flex-basis: 100%; }
+.trade { color: var(--muted); }
+.im { display: block; align-self: start; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; line-height: 0; }
+.im img { max-width: 100%; height: auto; zoom: 1; }
+.grid:not(.wide, .tall, .stack) .im img { max-width: min(100%, 720px); }
+.pick .im { border-color: var(--pick-ink); box-shadow: 0 0 0 1px var(--pick-ink); }
+.pickline { background: var(--pick); color: var(--pick-ink); border-radius: 8px; padding: 9px 13px; max-width: none; }
+.vote { display: inline-flex; gap: 4px; justify-self: start; margin-top: 4px; }
+.vote button { font: 600 12.5px var(--body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vote button:hover { border-color: var(--fg); }
+.vote button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--panel); }
+h3.grp { margin: 14px 0 -8px; }
+details.c { padding: 0; gap: 0; }
+summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 11px 16px; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font: 600 15px var(--mono); color: var(--muted); }
+details[open] summary::after { content: "−"; }
+.ct { flex: 1; min-width: 240px; font-weight: 600; }
+.cb { display: grid; gap: 10px; padding: 4px 16px 16px; min-width: 0; }
+.ran { color: var(--add-ink); }
+.codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+h4 { margin: 0 0 5px; font: 600 12.5px var(--body); color: var(--muted); }
+pre { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border-left: 3px solid; overflow-x: auto; font: 12.5px/1.55 var(--mono); tab-size: 2; }
+pre code { font: inherit; }
+pre.bad { border-color: var(--hi-ink); } pre.good { border-color: var(--add-ink); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12.5px; color: var(--muted); }
+ol.q { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 80ch; }
+dialog { padding: 0; border: 0; background: none; max-width: 98vw; max-height: 98vh; overflow: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .72); }
+dialog img { display: block; cursor: zoom-out; max-width: 96vw; height: auto; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (max-width: 1100px) { .grid.tall { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .grid, .grid.tall, .codes { grid-template-columns: minmax(0, 1fr); } .bar { position: static; } }
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>gitgud UI review</h1>
+    <p>0.9.1, reviewed 14 December 2026. Every view was opened in the real app or its browser mock, light and dark, from 340 to 2560 px wide. “Today” pictures are the app as it runs; proposals are the same screens with the change drawn in. </p>
+    <p><b>Decided 14 December 2026</b> (Max: “go with your picks”, “Fix all the code issues too”): every redesign marked “Claude’s pick”, with U7 B and U11 B, every format fix except F12, and every code finding is built. The pictures and code below are the review as it was shown.</p>
+    <p>18 of the findings are high: something is lost, unreachable or wrong. Click a picture to enlarge it. Your calls stay in this browser; <b>Copy my calls</b> turns them into text to paste in the chat.</p>
+  </header>
+  <nav class="bar" aria-label="Sections and filters">
+    <a href="#ux">UX 12</a><a href="#format">Format 24</a><a href="#code">Code 54</a><a href="#open">Questions</a>
+    <span class="sp"></span>
+    <button id="hi" aria-pressed="false">High only</button>
+    <button id="all" aria-pressed="false">Open all code</button>
+    <button id="copy">Copy my calls</button>
+  </nav>
+  <section class="part" id="ux"><h2>UX: worth a redesign</h2><p class="lead">12 places where the fix is a choice. Each shows today, then the options, drawn over the running app.</p>
+<article class="f" id="U1" data-kind="ux" data-sev="high"><header><span class="id">U1</span><h3>The bar above a file&#x27;s diff</h3><span class="tag s-high">High</span><span class="tag t-prop">Proposal</span></header><p>The file&#x27;s name is the first thing to go: in the working copy it shrinks to “A…”, and at 1000 px the commit view loses its Close button. The same controls are text links in one place, buttons in another, and “±ws · unified” show for a PNG too.</p><p class="where">FileDiffPane.svelte, WorkingFileDiff.svelte, RevisionDetail.svelte</p>
+<div class="grid "><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/dh-0.webp"><img src="ui-review/dh-0.webp" width="1036" height="420" loading="lazy" alt="The bar above a file&#x27;s diff, today"></a><a class="im " href="ui-review/dhnarrow-0.webp"><img src="ui-review/dhnarrow-0.webp" width="760" height="180" loading="lazy" alt="The bar above a file&#x27;s diff, today, another case"></a></div></figure><figure class=""><figcaption><b>A · Two rows</b><span>Name on top, every control below.</span><span class="trade">Nothing hidden, but costs 26 px of the smallest pane.</span></figcaption><a class="im " href="ui-review/dh-a.webp"><img src="ui-review/dh-a.webp" width="1036" height="420" loading="lazy" alt="The bar above a file&#x27;s diff, option A: Two rows"></a></figure><figure class="pick"><figcaption><b>B · One row, icons</b><span class="tag t-pick">Claude’s pick</span><span>Name first, folder after it, the view switch, then history and side by side as icons, the rest in ⋯.</span><span class="trade">One row, one click for what you use most. The icons need learning.</span></figcaption><a class="im " href="ui-review/dh-b.webp"><img src="ui-review/dh-b.webp" width="1036" height="420" loading="lazy" alt="The bar above a file&#x27;s diff, option B: One row, icons"></a></figure><figure class=""><figcaption><b>C · One row, menus</b><span>Name, the view as a dropdown, everything else in ⋯.</span><span class="trade">Fits the narrowest pane. Switching view takes two clicks.</span></figcaption><a class="im " href="ui-review/dh-c.webp"><img src="ui-review/dh-c.webp" width="1036" height="420" loading="lazy" alt="The bar above a file&#x27;s diff, option C: One row, menus"></a></figure></div>
+<p class="pickline"><b>B.</b> The name always shows and 3D / Structure / Text stay one click away.</p><p class="where">Same bar in the working copy, commits, stashes and Compare. Controls that don&#x27;t apply to a file aren&#x27;t drawn.</p><span class="vote" data-id="U1" role="group" aria-label="Your call on U1"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U2" data-kind="ux" data-sev="high"><header><span class="id">U2</span><h3>Branch labels push the commit message out</h3><span class="tag s-high">High</span><span class="tag t-prop">Proposal</span></header><p>Two long branch names on a commit and its message is gone. Below 1000 px it flips: all labels except the current branch vanish.</p><p class="where">Graph.svelte:545</p>
+<div class="grid "><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/refs-0.webp"><img src="ui-review/refs-0.webp" width="1198" height="500" loading="lazy" alt="Branch labels push the commit message out, today"></a><a class="im " href="ui-review/refsreal-0.webp"><img src="ui-review/refsreal-0.webp" width="706" height="128" loading="lazy" alt="Branch labels push the commit message out, today, another case"></a></div></figure><figure class="pick"><figcaption><b>A · One label, then +N</b><span class="tag t-pick">Claude’s pick</span><span>The first label is cut in the middle, the others become +1. The message keeps at least 40 %.</span><span class="trade">Closest to today. The end of the name, where the ticket usually differs, stays readable.</span></figcaption><a class="im " href="ui-review/refs-a.webp"><img src="ui-review/refs-a.webp" width="1198" height="500" loading="lazy" alt="Branch labels push the commit message out, option A: One label, then +N"></a></figure><figure class=""><figcaption><b>B · Labels on the right</b><span>Messages start on one line, labels sit beside the author.</span><span class="trade">Easiest to scan for messages. Labels leave their dot.</span></figcaption><a class="im " href="ui-review/refs-b.webp"><img src="ui-review/refs-b.webp" width="1198" height="500" loading="lazy" alt="Branch labels push the commit message out, option B: Labels on the right"></a></figure><figure class=""><figcaption><b>C · Marks with a tooltip</b><span>A small coloured mark with a count; names on hover.</span><span class="trade">All the room for messages. You no longer see where a branch is without hovering.</span></figcaption><a class="im " href="ui-review/refs-c.webp"><img src="ui-review/refs-c.webp" width="1198" height="500" loading="lazy" alt="Branch labels push the commit message out, option C: Marks with a tooltip"></a></figure></div>
+<p class="pickline"><b>A.</b> It fixes the disappearing message and keeps the label next to its dot.</p><p class="where">The same rule would replace today&#x27;s “hide all labels” in narrow windows.</p><span class="vote" data-id="U2" role="group" aria-label="Your call on U2"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U3" data-kind="ux" data-sev="medium"><header><span class="id">U3</span><h3>Finding a setting</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>Fourteen sections in one 2,700 px scroll. The rail highlights what you last clicked, not what you see, and there&#x27;s no search.</p><p class="where">SettingsModal.svelte</p>
+<div class="grid wide"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/nav-0.webp"><img src="ui-review/nav-0.webp" width="1480" height="1548" loading="lazy" alt="Finding a setting, today"></a></div></figure><figure class=""><figcaption><b>A · One section at a time</b><span>The rail switches pages.</span><span class="trade">Simple and calm. Many pages hold two tick boxes, and Ctrl+F across them is gone.</span></figcaption><a class="im " href="ui-review/nav-a.webp"><img src="ui-review/nav-a.webp" width="1480" height="1548" loading="lazy" alt="Finding a setting, option A: One section at a time"></a></figure><figure class="pick"><figcaption><b>B · Search</b><span class="tag t-pick">Claude’s pick</span><span>A field above the rail; typing keeps only matching sections, with the word marked.</span><span class="trade">Fastest once there are this many settings. Includes C&#x27;s rail.</span></figcaption><a class="im " href="ui-review/nav-b.webp"><img src="ui-review/nav-b.webp" width="1480" height="1548" loading="lazy" alt="Finding a setting, option B: Search"></a></figure><figure class=""><figcaption><b>C · Today&#x27;s scroll, done right</b><span>Titles land in view and the rail follows as you scroll.</span><span class="trade">Smallest change. Still no way to look for “fetch”.</span></figcaption><a class="im " href="ui-review/nav-c.webp"><img src="ui-review/nav-c.webp" width="1480" height="1548" loading="lazy" alt="Finding a setting, option C: Today&#x27;s scroll, done right"></a></figure></div>
+<p class="pickline"><b>B.</b> Fourteen sections and growing: typing beats remembering where it went.</p><span class="vote" data-id="U3" role="group" aria-label="Your call on U3"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U4" data-kind="ux" data-sev="medium"><header><span class="id">U4</span><h3>Right-click on a commit</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>Fourteen entries in one block, in no clear order: Drop sits between Fixup and New branch, Reset between Revert and Compare.</p><p class="where">ContextMenu.svelte, actions.svelte.ts</p>
+<div class="grid "><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/menu-0.webp"><img src="ui-review/menu-0.webp" width="1200" height="940" loading="lazy" alt="Right-click on a commit, today"></a></div></figure><figure class="pick"><figcaption><b>A · Grouped</b><span class="tag t-pick">Claude’s pick</span><span>The same entries in five groups: go here, rewrite, apply to my branch, compare, copy.</span><span class="trade">Everything visible. As tall as today.</span></figcaption><a class="im " href="ui-review/menu-a.webp"><img src="ui-review/menu-a.webp" width="1200" height="940" loading="lazy" alt="Right-click on a commit, option A: Grouped"></a></figure><figure class=""><figcaption><b>B · Submenus</b><span>Nine entries; rewriting, applying and comparing open sideways.</span><span class="trade">Short. One more hover for most actions.</span></figcaption><a class="im " href="ui-review/menu-b.webp"><img src="ui-review/menu-b.webp" width="1200" height="940" loading="lazy" alt="Right-click on a commit, option B: Submenus"></a></figure><figure class=""><figcaption><b>C · Quick row</b><span>The commit&#x27;s name, four big actions, then the rest in groups.</span><span class="trade">Playful and fast for the common four. A new kind of menu in the app.</span></figcaption><a class="im " href="ui-review/menu-c.webp"><img src="ui-review/menu-c.webp" width="1200" height="940" loading="lazy" alt="Right-click on a commit, option C: Quick row"></a></figure></div>
+<p class="pickline"><b>A.</b> Separators solve it. Nothing to relearn.</p><span class="vote" data-id="U4" role="group" aria-label="Your call on U4"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U5" data-kind="ux" data-sev="medium"><header><span class="id">U5</span><h3>Right-click on a changed file</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>Four entries, all about Windows. Stage, Discard, History, Blame and Lock exist in the app but not here.</p><p class="where">launch.ts (launchItems), StatusList.svelte</p>
+<div class="grid "><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/fmenu-0.webp"><img src="ui-review/fmenu-0.webp" width="840" height="880" loading="lazy" alt="Right-click on a changed file, today"></a></div></figure><figure class="pick"><figcaption><b>A · Full menu, grouped</b><span class="tag t-pick">Claude’s pick</span><span>Act on the change, look at the file, lock or ignore, then open elsewhere.</span><span class="trade">Follows U4 A.</span></figcaption><a class="im " href="ui-review/fmenu-a.webp"><img src="ui-review/fmenu-a.webp" width="840" height="880" loading="lazy" alt="Right-click on a changed file, option A: Full menu, grouped"></a></figure><figure class=""><figcaption><b>B · Quick row</b><span>Stage, Discard, Stash and History as big buttons.</span><span class="trade">Follows U4 C.</span></figcaption><a class="im " href="ui-review/fmenu-b.webp"><img src="ui-review/fmenu-b.webp" width="840" height="880" loading="lazy" alt="Right-click on a changed file, option B: Quick row"></a></figure></div>
+<p class="pickline"><b>A.</b> Same form as the commit menu.</p><p class="where">Stash only this file and Ignore are new features; the rest only needs wiring.</p><span class="vote" data-id="U5" role="group" aria-label="Your call on U5"><button data-v="A">A</button><button data-v="B">B</button><button data-v="None">None</button></span></article>
+<article class="f" id="U6" data-kind="ux" data-sev="medium"><header><span class="id">U6</span><h3>Writing a commit message</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>Three fixed lines: write a body and the summary scrolls away. Nothing says the summary is too long until a host cuts it.</p><p class="where">CommitBox.svelte</p>
+<div class="grid "><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/box-0.webp"><img src="ui-review/box-0.webp" width="1036" height="470" loading="lazy" alt="Writing a commit message, today"></a></div></figure><figure class="pick"><figcaption><b>A · One box, summary on top</b><span class="tag t-pick">Claude’s pick</span><span>The first line stays put in bold with its count; the body sits under a thin line. A splitter sets the height.</span><span class="trade">Still one text, so Up / Down recall and Draft work the same.</span></figcaption><a class="im " href="ui-review/box-a.webp"><img src="ui-review/box-a.webp" width="1036" height="470" loading="lazy" alt="Writing a commit message, option A: One box, summary on top"></a></figure><figure class=""><figcaption><b>B · Two fields</b><span>Summary and description apart, like GitHub Desktop.</span><span class="trade">Very clear. Pasting a whole message and recall need splitting logic, and a long summary is cut.</span></figcaption><a class="im " href="ui-review/box-b.webp"><img src="ui-review/box-b.webp" width="1036" height="470" loading="lazy" alt="Writing a commit message, option B: Two fields"></a></figure><figure class=""><figcaption><b>C · Only the count</b><span>Today&#x27;s box; the extra characters are tinted and the status line says so.</span><span class="trade">Smallest change. The summary still scrolls away.</span></figcaption><a class="im " href="ui-review/box-c.webp"><img src="ui-review/box-c.webp" width="1036" height="470" loading="lazy" alt="Writing a commit message, option C: Only the count"></a></figure></div>
+<p class="pickline"><b>A.</b> It keeps one text field and the summary never leaves.</p><p class="where">R13-B says heights only come from splitters, so A adds one rather than growing by itself.</p><span class="vote" data-id="U6" role="group" aria-label="Your call on U6"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U7" data-kind="ux" data-sev="high"><header><span class="id">U7</span><h3>The diff gets the smallest share</h3><span class="tag s-high">High</span><span class="tag t-prop">Proposal</span></header><p>At 1440 × 900 the diff has 257 of 804 px, with 120 kept for an empty Staged list. There&#x27;s no way to read it large.</p><p class="where">WorkingCopy.svelte, inspector.ts</p>
+<div class="grid wide"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/area-0.webp"><img src="ui-review/area-0.webp" width="779" height="1206" loading="lazy" alt="The diff gets the smallest share, today"></a></div></figure><figure class=""><figcaption><b>A · Empty Staged folds</b><span>Nothing staged: only its header stays.</span><span class="trade">+95 px for free, but the pane moves when you stage the first file. Bends R13-B.</span></figcaption><a class="im " href="ui-review/area-a.webp"><img src="ui-review/area-a.webp" width="779" height="1206" loading="lazy" alt="The diff gets the smallest share, option A: Empty Staged folds"></a></figure><figure class="pick"><figcaption><b>B · Read mode</b><span class="tag t-pick">Claude’s pick</span><span>Opening a file wide (double-click, or the bar&#x27;s Expand) puts the diff over the lists; Esc brings them back.</span><span class="trade">Two and a half times the diff. Short windows already do exactly this.</span></figcaption><a class="im " href="ui-review/area-b.webp"><img src="ui-review/area-b.webp" width="779" height="1206" loading="lazy" alt="The diff gets the smallest share, option B: Read mode"></a></figure><figure class=""><figcaption><b>C · Diff under the history</b><span>The diff takes the centre&#x27;s lower half and the lists get the whole side.</span><span class="trade">Widest lines. Hides half the graph, and changes R1-A&#x27;s layout.</span></figcaption><a class="im " href="ui-review/area-c.webp"><img src="ui-review/area-c.webp" width="1839" height="1206" loading="lazy" alt="The diff gets the smallest share, option C: Diff under the history"></a></figure></div>
+<p class="pickline"><b>B.</b> Uses a behaviour the app already has, and the fixed slots stay.</p><span class="vote" data-id="U7" role="group" aria-label="Your call on U7"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U8" data-kind="ux" data-sev="medium"><header><span class="id">U8</span><h3>The overlap warning says it three times</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>A toast, the yellow line above the commit box and the row marks, with two identical blue “Commit, then pull” buttons 200 px apart.</p><p class="where">OverlapHeadsUp.svelte, StatusLane.svelte</p>
+<div class="grid wide"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/over-0.webp"><img src="ui-review/over-0.webp" width="1455" height="690" loading="lazy" alt="The overlap warning says it three times, today"></a></div></figure><figure class="pick"><figcaption><b>A · Toast asks, line reminds</b><span class="tag t-pick">Claude’s pick</span><span>The toast keeps the action. The line turns quiet, with a Show link.</span><span class="trade">One blue button. Keeps R11&#x27;s heads-up.</span></figcaption><a class="im " href="ui-review/over-a.webp"><img src="ui-review/over-a.webp" width="1455" height="690" loading="lazy" alt="The overlap warning says it three times, option A: Toast asks, line reminds"></a></figure><figure class=""><figcaption><b>B · Only the line</b><span>No toast: the line names the file that won&#x27;t merge and holds the action.</span><span class="trade">Nothing covers the history. Easier to miss.</span></figcaption><a class="im " href="ui-review/over-b.webp"><img src="ui-review/over-b.webp" width="1455" height="690" loading="lazy" alt="The overlap warning says it three times, option B: Only the line"></a></figure></div>
+<p class="pickline"><b>A.</b> The urgent one speaks up once, then gets out of the way.</p><p class="where">It also stays quiet during a rebase plan or a merge.</p><span class="vote" data-id="U8" role="group" aria-label="Your call on U8"><button data-v="A">A</button><button data-v="B">B</button><button data-v="None">None</button></span></article>
+<article class="f" id="U9" data-kind="ux" data-sev="medium"><header><span class="id">U9</span><h3>A failed fetch says it three times</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>Banner, strip and drawer, each with other words, and the strip shows git&#x27;s raw text cut at 250 px beside 700 empty ones.</p><p class="where">ErrorBanner.svelte, JobIndicator.svelte</p>
+<div class="grid stack"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/fail-0.webp"><img src="ui-review/fail-0.webp" width="2160" height="514" loading="lazy" alt="A failed fetch says it three times, today"></a></div></figure><figure class="pick"><figcaption><b>A · Banner explains, strip marks</b><span class="tag t-pick">Claude’s pick</span><span>One plain line with Retry and Show log; the strip only says “Fetch failed”.</span><span class="trade">Seen at once, next to the button you pressed. The layout still shifts by 34 px.</span></figcaption><a class="im " href="ui-review/fail-a.webp"><img src="ui-review/fail-a.webp" width="2160" height="514" loading="lazy" alt="A failed fetch says it three times, option A: Banner explains, strip marks"></a></figure><figure class=""><figcaption><b>B · Strip only</b><span>The whole message and its buttons live in the strip.</span><span class="trade">Nothing moves. Easy to miss at the bottom of a big screen.</span></figcaption><a class="im " href="ui-review/fail-b.webp"><img src="ui-review/fail-b.webp" width="2160" height="514" loading="lazy" alt="A failed fetch says it three times, option B: Strip only"></a></figure><figure class=""><figcaption><b>C · Card above the strip</b><span>A small card over the sidebar, closed with ×.</span><span class="trade">Noticeable, no shift. It covers Locks and Tags, and it&#x27;s one more kind of popup.</span></figcaption><a class="im " href="ui-review/fail-c.webp"><img src="ui-review/fail-c.webp" width="2160" height="514" loading="lazy" alt="A failed fetch says it three times, option C: Card above the strip"></a></figure></div>
+<p class="pickline"><b>A.</b> You pressed Fetch at the top, so the answer belongs there.</p><p class="where">Failures stay pinned until dismissed (R19) in all three.</p><span class="vote" data-id="U9" role="group" aria-label="Your call on U9"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U10" data-kind="ux" data-sev="medium"><header><span class="id">U10</span><h3>Four bars before the first conflict</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>Opening a prefab as text stacks the merge banner, the Smart Merge offer, “Viewing Raw YAML” and a second Smart Merge note. The offer also sits above .cs and .png files, where it does nothing, and can&#x27;t be closed.</p><p class="where">ConflictView.svelte:214, TextMerge.svelte:239</p>
+<div class="grid stack"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/conf-0.webp"><img src="ui-review/conf-0.webp" width="2160" height="585" loading="lazy" alt="Four bars before the first conflict, today"></a></div></figure><figure class="pick"><figcaption><b>A · In the file&#x27;s bar</b><span class="tag t-pick">Claude’s pick</span><span>One bar: name, By property | Text, and “Set up Smart Merge…” for Unity files only.</span><span class="trade">The offer shows where it helps.</span></figcaption><a class="im " href="ui-review/conf-a.webp"><img src="ui-review/conf-a.webp" width="2160" height="585" loading="lazy" alt="Four bars before the first conflict, option A: In the file&#x27;s bar"></a></figure><figure class=""><figcaption><b>B · In the merge banner</b><span>One button for the whole merge.</span><span class="trade">It&#x27;s a merge-wide action, so this is honest. Easy to overlook.</span></figcaption><a class="im " href="ui-review/conf-b.webp"><img src="ui-review/conf-b.webp" width="2160" height="585" loading="lazy" alt="Four bars before the first conflict, option B: In the merge banner"></a></figure><figure class=""><figcaption><b>C · A card in the list</b><span>A short question under the conflicts, with No thanks.</span><span class="trade">Explains itself and goes away.</span></figcaption><a class="im " href="ui-review/conf-c.webp"><img src="ui-review/conf-c.webp" width="2160" height="585" loading="lazy" alt="Four bars before the first conflict, option C: A card in the list"></a></figure></div>
+<p class="pickline"><b>A.</b> Saves 125 px and removes it from files it can&#x27;t help.</p><span class="vote" data-id="U10" role="group" aria-label="Your call on U10"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U11" data-kind="ux" data-sev="medium"><header><span class="id">U11</span><h3>The first minute: an empty Library</h3><span class="tag s-medium">Medium</span><span class="tag t-prop">Proposal</span></header><p>A table header for no rows, a hint in mono, and the three buttons it talks about in the far corner. A repo without commits is as bare: a blank history and nothing to do.</p><p class="where">LibraryView.svelte</p>
+<div class="grid wide"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/lib-0.webp"><img src="ui-review/lib-0.webp" width="1815" height="999" loading="lazy" alt="The first minute: an empty Library, today"></a></div></figure><figure class="pick"><figcaption><b>A · Three ways in</b><span class="tag t-pick">Claude’s pick</span><span>Scan, Clone, Add, each with a line on what it does.</span><span class="trade">Clear, and all three already exist.</span></figcaption><a class="im " href="ui-review/lib-a.webp"><img src="ui-review/lib-a.webp" width="1815" height="999" loading="lazy" alt="The first minute: an empty Library, option A: Three ways in"></a></figure><figure class=""><figcaption><b>B · Already found</b><span>gitgud looks in the usual folders and in GitHub Desktop&#x27;s and Sourcetree&#x27;s lists, and you tick what you want.</span><span class="trade">The best first minute. New work, and it reads other apps&#x27; files.</span></figcaption><a class="im " href="ui-review/lib-b.webp"><img src="ui-review/lib-b.webp" width="1815" height="999" loading="lazy" alt="The first minute: an empty Library, option B: Already found"></a></figure><figure class=""><figcaption><b>C · Drop zone</b><span>Drop a folder, or scan.</span><span class="trade">Light and playful. Says less about cloning.</span></figcaption><a class="im " href="ui-review/lib-c.webp"><img src="ui-review/lib-c.webp" width="1815" height="999" loading="lazy" alt="The first minute: an empty Library, option C: Drop zone"></a></figure></div>
+<p class="pickline"><b>A.</b> Ready today. B is the one to build if you want new people on it.</p><p class="where">“Found 5 repositories” is invented for the picture.</p><span class="vote" data-id="U11" role="group" aria-label="Your call on U11"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+<article class="f" id="U12" data-kind="ux" data-sev="low"><header><span class="id">U12</span><h3>A clean working copy says “nothing” five times</h3><span class="tag s-low">Low</span><span class="tag t-prop">Proposal</span></header><p>Two empty lists, “Nothing to commit”, “No file selected”, “Nothing changed since the last commit”, plus key hints for files that aren&#x27;t there.</p><p class="where">WorkingCopy.svelte</p>
+<div class="grid tall"><figure><figcaption><b>Today</b></figcaption><div class="ims"><a class="im " href="ui-review/clean-0.webp"><img src="ui-review/clean-0.webp" width="779" height="1206" loading="lazy" alt="A clean working copy says “nothing” five times, today"></a></div></figure><figure class=""><figcaption><b>A · Say it once</b><span>Same slots, one sentence.</span><span class="trade">Nothing moves when the first change arrives.</span></figcaption><a class="im " href="ui-review/clean-a.webp"><img src="ui-review/clean-a.webp" width="779" height="1206" loading="lazy" alt="A clean working copy says “nothing” five times, option A: Say it once"></a></figure><figure class="pick"><figcaption><b>B · What&#x27;s next</b><span class="tag t-pick">Claude’s pick</span><span>One sentence and the likely next step: push, or amend.</span><span class="trade">Useful at the moment you&#x27;ve just committed.</span></figcaption><a class="im " href="ui-review/clean-b.webp"><img src="ui-review/clean-b.webp" width="779" height="1206" loading="lazy" alt="A clean working copy says “nothing” five times, option B: What&#x27;s next"></a></figure><figure class=""><figcaption><b>C · Where you left things</b><span>Last commit, what&#x27;s to push, proposals, locks.</span><span class="trade">A small home page. Mostly repeats the sidebar and toolbar.</span></figcaption><a class="im " href="ui-review/clean-c.webp"><img src="ui-review/clean-c.webp" width="779" height="1206" loading="lazy" alt="A clean working copy says “nothing” five times, option C: Where you left things"></a></figure></div>
+<p class="pickline"><b>B.</b> After a commit the next step is nearly always Push.</p><span class="vote" data-id="U12" role="group" aria-label="Your call on U12"><button data-v="A">A</button><button data-v="B">B</button><button data-v="C">C</button><button data-v="None">None</button></span></article>
+</section>
+<section class="part" id="format"><h2>Format: one fix each</h2><p class="lead">23 alignment, clipping and consistency issues. Left is today, right is the fix.</p>
+<article class="f" id="F1" data-kind="format" data-sev="high"><header><span class="id">F1</span><h3>Commit ages are cut in half in a narrow history</h3><span class="tag s-high">High</span></header><p>At 820 px and below, “41m” reads “41r” and “4w” loses its w. The short age sits in a track as wide as the hidden long date, then gets clipped.</p><p><b>Fix:</b> One declaration: the date cell's grid gets <code>grid-template-columns: minmax(0, 1fr)</code>.</p><p class="where">Graph.svelte:567</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/ages-0.webp"><img src="ui-review/ages-0.webp" width="544" height="460" loading="lazy" alt="Commit ages are cut in half in a narrow history, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/ages-1.webp"><img src="ui-review/ages-1.webp" width="544" height="460" loading="lazy" alt="Commit ages are cut in half in a narrow history, fixed"></a></figure></div>
+<span class="vote" data-id="F1" role="group" aria-label="Your call on F1"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F2" data-kind="format" data-sev="high"><header><span class="id">F2</span><h3>Long branch names run off the sidebar and take ↑↓ with them</h3><span class="tag s-high">High</span></header><p>No ellipsis, and the ahead / behind count is pushed out of sight. Tags and stashes already shorten properly; branches, folders and remotes don't.</p><p><b>Fix:</b> Wrap the name in the same <code>.nm</code> span tags use, and keep the count from shrinking. The full name is in the tooltip.</p><p class="where">Sidebar.svelte:546</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/side-0.webp"><img src="ui-review/side-0.webp" width="444" height="520" loading="lazy" alt="Long branch names run off the sidebar and take ↑↓ with them, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/side-1.webp"><img src="ui-review/side-1.webp" width="444" height="520" loading="lazy" alt="Long branch names run off the sidebar and take ↑↓ with them, fixed"></a></figure></div>
+<span class="vote" data-id="F2" role="group" aria-label="Your call on F2"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F3" data-kind="format" data-sev="high"><header><span class="id">F3</span><h3>Picking lines wraps the hunk bar and pushes the code down</h3><span class="tag s-high">High</span></header><p>Five buttons don't fit at 1440, so “Stage 2 lines” lands alone on a second row and the lines you just clicked move under the pointer.</p><p><b>Fix:</b> While lines are picked, the hunk buttons give way: only line actions show, always on one row.</p><p class="where">DiffView.svelte:201</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/lines-0.webp"><img src="ui-review/lines-0.webp" width="1036" height="380" loading="lazy" alt="Picking lines wraps the hunk bar and pushes the code down, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/lines-1.webp"><img src="ui-review/lines-1.webp" width="1036" height="380" loading="lazy" alt="Picking lines wraps the hunk bar and pushes the code down, fixed"></a></figure></div>
+<span class="vote" data-id="F3" role="group" aria-label="Your call on F3"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F4" data-kind="format" data-sev="high"><header><span class="id">F4</span><h3>The last buttons of a 480 × 420 window are unreachable</h3><span class="tag s-high">High</span></header><p>The commit box sits at y 458–501, below the window's edge, and nothing scrolls. The pinned failure floats over the file list for good.</p><p><b>Fix:</b> On short stacked windows the history keeps three rows, the pane drops its title and type chips, and the failure becomes a small button in the toolbar.</p><p class="where">windowFit.ts (STACK_MIN_HEIGHT), RepoView.svelte:582</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/small-0.webp"><img src="ui-review/small-0.webp" width="960" height="840" loading="lazy" alt="The last buttons of a 480 × 420 window are unreachable, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/small-1.webp"><img src="ui-review/small-1.webp" width="960" height="840" loading="lazy" alt="The last buttons of a 480 × 420 window are unreachable, fixed"></a></figure></div>
+<span class="vote" data-id="F4" role="group" aria-label="Your call on F4"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F5" data-kind="format" data-sev="high"><header><span class="id">F5</span><h3>The ultrawide commit view stays stacked</h3><span class="tag s-high">High</span></header><p>Decided in R1 Q5 and written in CSS, but a weightless <code>:where()</code> rule loses to the component's own style, so it never applies. Seen at 2560 px.</p><p><b>Fix:</b> Same rule with real weight. Details in C53.</p><p class="where">app.css:854</p>
+<div class="grid two stack"><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/wide-0.webp"><img src="ui-review/wide-0.webp" width="1150" height="560" loading="lazy" alt="The ultrawide commit view stays stacked, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/wide-1.webp"><img src="ui-review/wide-1.webp" width="1150" height="560" loading="lazy" alt="The ultrawide commit view stays stacked, fixed"></a></figure></div>
+<span class="vote" data-id="F5" role="group" aria-label="Your call on F5"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F6" data-kind="format" data-sev="medium"><header><span class="id">F6</span><h3>Push dialog: a checkbox stranded above its label</h3><span class="tag s-medium">Medium</span></header><p>The dialog's <code>label</code> rule beats <code>.chk</code>, so the tick box is centred on a line of its own. Push is also the only primary button here without its ⏎ hint.</p><p><b>Fix:</b> Scope the label rule to fields; add the hint.</p><p class="where">PushDialog.svelte:225</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/push-0.webp"><img src="ui-review/push-0.webp" width="1056" height="548" loading="lazy" alt="Push dialog: a checkbox stranded above its label, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/push-1.webp"><img src="ui-review/push-1.webp" width="1056" height="532" loading="lazy" alt="Push dialog: a checkbox stranded above its label, fixed"></a></figure></div>
+<span class="vote" data-id="F6" role="group" aria-label="Your call on F6"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F7" data-kind="format" data-sev="medium"><header><span class="id">F7</span><h3>Settings: titles hide under the header, labels wrap, one field is unstyled</h3><span class="tag s-medium">Medium</span></header><p>Clicking “Previews” scrolls its title under the sticky “App” bar. Labels get 96 px and wrap to three lines. <code>type=number</code> is missing from the shared input rule, so it's drawn by the browser.</p><p><b>Fix:</b> Scroll margin, a 184 px label column, fields no wider than what they hold, number inputs in the shared rule.</p><p class="where">SettingsModal.svelte:78, app.css:419</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/settings-0.webp"><img src="ui-review/settings-0.webp" width="1480" height="660" loading="lazy" alt="Settings: titles hide under the header, labels wrap, one field is unstyled, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/settings-1.webp"><img src="ui-review/settings-1.webp" width="1480" height="660" loading="lazy" alt="Settings: titles hide under the header, labels wrap, one field is unstyled, fixed"></a></figure></div>
+<span class="vote" data-id="F7" role="group" aria-label="Your call on F7"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F8" data-kind="format" data-sev="medium"><header><span class="id">F8</span><h3>Conflict list: the same two words repeated, the file names cut</h3><span class="tag s-medium">Medium</span></header><p>“text merge” and “pick a side” take a third of each row while the names shorten to “level_Island.un…”. A prefab says “text merge” though it opens by property.</p><p><b>Fix:</b> Say it once, in the group's heading. Names get the row.</p><p class="where">ConflictList.svelte:94</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/conflicts-0.webp"><img src="ui-review/conflicts-0.webp" width="424" height="500" loading="lazy" alt="Conflict list: the same two words repeated, the file names cut, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/conflicts-1.webp"><img src="ui-review/conflicts-1.webp" width="424" height="500" loading="lazy" alt="Conflict list: the same two words repeated, the file names cut, fixed"></a></figure></div>
+<span class="vote" data-id="F8" role="group" aria-label="Your call on F8"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F9" data-kind="format" data-sev="medium"><header><span class="id">F9</span><h3>Merge table: cramped names, E wandering, header cut</h3><span class="tag s-medium">Medium</span></header><p>“Island› Transform” has no space, the E button's position depends on the value's length, and the header shows “ReplayCameras.…  · 0/3 clashes …”.</p><p><b>Fix:</b> A space, fixed columns in the Result cell, plain values on the column's edge, short button labels so the file name fits.</p><p class="where">UnityMergeTable.svelte</p>
+<div class="grid two stack"><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/mtable-0.webp"><img src="ui-review/mtable-0.webp" width="2016" height="840" loading="lazy" alt="Merge table: cramped names, E wandering, header cut, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/mtable-1.webp"><img src="ui-review/mtable-1.webp" width="2016" height="840" loading="lazy" alt="Merge table: cramped names, E wandering, header cut, fixed"></a></figure></div>
+<span class="vote" data-id="F9" role="group" aria-label="Your call on F9"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F10" data-kind="format" data-sev="medium"><header><span class="id">F10</span><h3>Image diff: four rows of controls, in mono, and no Expand</h3><span class="tag s-medium">Medium</span></header><p>Every other viewer has one row with the arrangement on the left, Expand on the right and other switches in the pill (your R7 rule). This one predates it.</p><p><b>Fix:</b> Same rule here. Channels and backdrop become menus in the pill.</p><p class="where">ImageDiff.svelte</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/vimg-0.webp"><img src="ui-review/vimg-0.webp" width="518" height="258" loading="lazy" alt="Image diff: four rows of controls, in mono, and no Expand, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/vimg-1.webp"><img src="ui-review/vimg-1.webp" width="518" height="258" loading="lazy" alt="Image diff: four rows of controls, in mono, and no Expand, fixed"></a></figure></div>
+<span class="vote" data-id="F10" role="group" aria-label="Your call on F10"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F11" data-kind="format" data-sev="medium"><header><span class="id">F11</span><h3>3D, material and curve viewers: the pill covers what it describes</h3><span class="tag s-medium">Medium</span></header><p>The shape pill hides “On disk” and the sphere, the curve pill hides the axis maximum, and the scene's triangle count floats mid-view.</p><p><b>Fix:</b> The pill moves to the bottom corner, the count to the pane's bottom edge.</p><p class="where">ModelViewer.svelte, CurveViewer.svelte</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/vmat-0.webp"><img src="ui-review/vmat-0.webp" width="518" height="257" loading="lazy" alt="3D, material and curve viewers: the pill covers what it describes, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/vmat-1.webp"><img src="ui-review/vmat-1.webp" width="518" height="257" loading="lazy" alt="3D, material and curve viewers: the pill covers what it describes, fixed"></a></figure></div>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/vscene-0.webp"><img src="ui-review/vscene-0.webp" width="518" height="258" loading="lazy" alt="3D, material and curve viewers: the pill covers what it describes, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/vscene-1.webp"><img src="ui-review/vscene-1.webp" width="518" height="258" loading="lazy" alt="3D, material and curve viewers: the pill covers what it describes, fixed"></a></figure></div>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/vcurve-0.webp"><img src="ui-review/vcurve-0.webp" width="518" height="258" loading="lazy" alt="3D, material and curve viewers: the pill covers what it describes, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/vcurve-1.webp"><img src="ui-review/vcurve-1.webp" width="518" height="258" loading="lazy" alt="3D, material and curve viewers: the pill covers what it describes, fixed"></a></figure></div>
+<span class="vote" data-id="F11" role="group" aria-label="Your call on F11"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F12" data-kind="format" data-sev="medium"><header><span class="id">F12</span><h3>Weak contrast in the light theme</h3><span class="tag s-medium">Medium</span></header><p>Measured against the 4.5:1 guideline: status letter M 2.3, dimmed key hints 2.7, <code>origin/master</code> 3.3, orange branch label 3.9. Dark is better; only key hints (3.4) and muted text on a selected row (4.3) fall short.</p><p><b>Fix:</b> M in the warning ink, no extra fading on hints and remote labels, branch label text mixed toward the foreground. Lane colours stay as they are.</p><p class="where">app.css tokens, Graph.svelte</p>
+<div class="grid two stack"><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/ink-0.webp"><img src="ui-review/ink-0.webp" width="1800" height="480" loading="lazy" alt="Weak contrast in the light theme, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/ink-1.webp"><img src="ui-review/ink-1.webp" width="1800" height="480" loading="lazy" alt="Weak contrast in the light theme, fixed"></a></figure></div>
+<span class="vote" data-id="F12" role="group" aria-label="Your call on F12"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F13" data-kind="format" data-sev="medium"><header><span class="id">F13</span><h3>Browser scrollbars and browser blue everywhere</h3><span class="tag s-medium">Medium</span></header><p>No scrollbar style and no <code>accent-color</code>: thick grey bars with arrows in every pane, and tick boxes and sliders in a blue that isn't gitgud's.</p><p><b>Fix:</b> Two CSS lines: a thin scrollbar in the muted colour, and <code>accent-color: var(--l0)</code>.</p><p class="where">app.css</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/bars-0.webp"><img src="ui-review/bars-0.webp" width="518" height="462" loading="lazy" alt="Browser scrollbars and browser blue everywhere, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/bars-1.webp"><img src="ui-review/bars-1.webp" width="518" height="462" loading="lazy" alt="Browser scrollbars and browser blue everywhere, fixed"></a></figure></div>
+<span class="vote" data-id="F13" role="group" aria-label="Your call on F13"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F14" data-kind="format" data-sev="medium"><header><span class="id">F14</span><h3>Compare has its own file tree</h3><span class="tag s-medium">Medium</span></header><p>Same files, other look: names in mono, boxed letters, “Folders | Flat” instead of “List | Tree”, chips that don't filter, no search, no line counts.</p><p><b>Fix:</b> The working copy's bar and rows, as commits already use.</p><p class="where">CompareView.svelte</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/trees-0.webp"><img src="ui-review/trees-0.webp" width="838" height="700" loading="lazy" alt="Compare has its own file tree, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/trees-1.webp"><img src="ui-review/trees-1.webp" width="838" height="700" loading="lazy" alt="Compare has its own file tree, fixed"></a></figure></div>
+<p class="where">The +/− figures in the picture are placeholders.</p><span class="vote" data-id="F14" role="group" aria-label="Your call on F14"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F15" data-kind="format" data-sev="low"><header><span class="id">F15</span><h3>Commit actions need two rows</h3><span class="tag s-low">Low</span></header><p>“One compact row of the commit's actions”, but the fifth button wraps at 1440 and takes 28 px from the diff.</p><p><b>Fix:</b> Drop “here” and “commit”: the view already says which one.</p><p class="where">RevisionDetail.svelte:345</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/acts-0.webp"><img src="ui-review/acts-0.webp" width="1036" height="248" loading="lazy" alt="Commit actions need two rows, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/acts-1.webp"><img src="ui-review/acts-1.webp" width="1036" height="248" loading="lazy" alt="Commit actions need two rows, fixed"></a></figure></div>
+<span class="vote" data-id="F15" role="group" aria-label="Your call on F15"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F16" data-kind="format" data-sev="low"><header><span class="id">F16</span><h3>Right edges of file rows don&#x27;t line up</h3><span class="tag s-low">Low</span></header><p>Hidden Stage buttons still count for a gap, so counts, tags and folder totals end at four different places (1416 to 1434 px).</p><p><b>Fix:</b> Cancel the hidden button's gap: one right edge for all.</p><p class="where">StatusList.svelte:869</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/rows-0.webp"><img src="ui-review/rows-0.webp" width="660" height="400" loading="lazy" alt="Right edges of file rows don&#x27;t line up, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/rows-1.webp"><img src="ui-review/rows-1.webp" width="660" height="400" loading="lazy" alt="Right edges of file rows don&#x27;t line up, fixed"></a></figure></div>
+<span class="vote" data-id="F16" role="group" aria-label="Your call on F16"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F17" data-kind="format" data-sev="low"><header><span class="id">F17</span><h3>Sentences set in mono</h3><span class="tag s-low">Low</span></header><p>Dialog explanations, empty states, labels and hints use the code font. Mono should mean “this is code, a path or a key”.</p><p><b>Fix:</b> Body font for sentences. The small <code>.ab</code> class is the one place to change.</p><p class="where">app.css (.ab)</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/mono-0.webp"><img src="ui-review/mono-0.webp" width="1016" height="642" loading="lazy" alt="Sentences set in mono, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/mono-1.webp"><img src="ui-review/mono-1.webp" width="1016" height="672" loading="lazy" alt="Sentences set in mono, fixed"></a></figure></div>
+<span class="vote" data-id="F17" role="group" aria-label="Your call on F17"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F18" data-kind="format" data-sev="low"><header><span class="id">F18</span><h3>History plan: shouted hash, buttons on the wrong side</h3><span class="tag s-low">Low</span></header><p>The preview header uppercases the hash (95E25C8). Cancel / Start sit on the left; every other dialog has them on the right.</p><p><b>Fix:</b> Keep hashes as they are, align the buttons right.</p><p class="where">PlanEditor.svelte</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/planhash-0.webp"><img src="ui-review/planhash-0.webp" width="1036" height="260" loading="lazy" alt="History plan: shouted hash, buttons on the wrong side, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/planhash-1.webp"><img src="ui-review/planhash-1.webp" width="1036" height="260" loading="lazy" alt="History plan: shouted hash, buttons on the wrong side, fixed"></a></figure></div>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/plan-0.webp"><img src="ui-review/plan-0.webp" width="1036" height="260" loading="lazy" alt="History plan: shouted hash, buttons on the wrong side, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/plan-1.webp"><img src="ui-review/plan-1.webp" width="1036" height="260" loading="lazy" alt="History plan: shouted hash, buttons on the wrong side, fixed"></a></figure></div>
+<span class="vote" data-id="F18" role="group" aria-label="Your call on F18"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F19" data-kind="format" data-sev="low"><header><span class="id">F19</span><h3>Clone: dates touch the edge, the host repeated on each row</h3><span class="tag s-low">Low</span></header><p>Dates run into the border, each row says “Bitbucket”, and Browse is shorter than its field.</p><p><b>Fix:</b> Group by host, align the dates, one height.</p><p class="where">RemoteRepoList.svelte:133</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/clone-0.webp"><img src="ui-review/clone-0.webp" width="1000" height="660" loading="lazy" alt="Clone: dates touch the edge, the host repeated on each row, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/clone-1.webp"><img src="ui-review/clone-1.webp" width="1000" height="660" loading="lazy" alt="Clone: dates touch the edge, the host repeated on each row, fixed"></a></figure></div>
+<span class="vote" data-id="F19" role="group" aria-label="Your call on F19"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F20" data-kind="format" data-sev="low"><header><span class="id">F20</span><h3>Find: the count is clipped by its own field</h3><span class="tag s-low">Low</span></header><p>“2 of 4” loses the end of the 4.</p><p><b>Fix:</b> 8 px of room on the right.</p><p class="where">FindBar.svelte</p>
+<div class="grid two stack"><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/find-0.webp"><img src="ui-review/find-0.webp" width="920" height="60" loading="lazy" alt="Find: the count is clipped by its own field, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/find-1.webp"><img src="ui-review/find-1.webp" width="920" height="60" loading="lazy" alt="Find: the count is clipped by its own field, fixed"></a></figure></div>
+<span class="vote" data-id="F20" role="group" aria-label="Your call on F20"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F21" data-kind="format" data-sev="low"><header><span class="id">F21</span><h3>Undo&#x27;s key hint is cut at 840 px</h3><span class="tag s-low">Low</span></header><p>The button clips its end, so Ctrl+Z goes before the long file name does.</p><p><b>Fix:</b> The label shortens, the key stays whole.</p><p class="where">RepoToolbar.svelte</p>
+<div class="grid two stack"><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/undo-0.webp"><img src="ui-review/undo-0.webp" width="820" height="80" loading="lazy" alt="Undo&#x27;s key hint is cut at 840 px, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/undo-1.webp"><img src="ui-review/undo-1.webp" width="820" height="80" loading="lazy" alt="Undo&#x27;s key hint is cut at 840 px, fixed"></a></figure></div>
+<span class="vote" data-id="F21" role="group" aria-label="Your call on F21"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F22" data-kind="format" data-sev="low"><header><span class="id">F22</span><h3>Job log runs off to the right</h3><span class="tag s-low">Low</span></header><p>Git's long lines need sideways scrolling, and “Copy log” sits on top of the scrollbar.</p><p><b>Fix:</b> Wrap with a hanging indent; Copy moves up beside the tabs.</p><p class="where">JobsDrawer.svelte:397</p>
+<div class="grid two stack"><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/drawer-0.webp"><img src="ui-review/drawer-0.webp" width="1900" height="518" loading="lazy" alt="Job log runs off to the right, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/drawer-1.webp"><img src="ui-review/drawer-1.webp" width="1900" height="518" loading="lazy" alt="Job log runs off to the right, fixed"></a></figure></div>
+<span class="vote" data-id="F22" role="group" aria-label="Your call on F22"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F23" data-kind="format" data-sev="low"><header><span class="id">F23</span><h3>PDF pages: labels pressed against the toolbar</h3><span class="tag s-low">Low</span></header><p>“Index · p.2” touches the line above, and the page count is written twice.</p><p><b>Fix:</b> 14 px above the pages, the count once, at the bottom.</p><p class="where">PdfViewer.svelte</p>
+<div class="grid two "><figure><figcaption><b>Today</b></figcaption><a class="im " href="ui-review/vpdf-0.webp"><img src="ui-review/vpdf-0.webp" width="518" height="258" loading="lazy" alt="PDF pages: labels pressed against the toolbar, today"></a></figure><figure><figcaption><b>Fixed</b></figcaption><a class="im " href="ui-review/vpdf-1.webp"><img src="ui-review/vpdf-1.webp" width="518" height="258" loading="lazy" alt="PDF pages: labels pressed against the toolbar, fixed"></a></figure></div>
+<span class="vote" data-id="F23" role="group" aria-label="Your call on F23"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article>
+<article class="f" id="F24" data-kind="format" data-sev="low"><header><span class="id">F24</span><h3>Wording</h3><span class="tag s-low">Low</span></header><div class="scroll"><table><thead><tr><th>Today</th><th>Instead</th><th>Where</th></tr></thead><tbody><tr><td>“Filter 1 repos”, “1 unchanged rows hidden”, “1 materials”</td><td>Count-aware plurals everywhere</td><td class=where>LibraryView, DataViewer, ModelViewer</td></tr><tr><td>“1c”, “2c” beside stacked branches</td><td>“1 commit”, or ↑1 as elsewhere</td><td class=where>Sidebar</td></tr><tr><td>“14/12/2026, 09:53:03” in the commit card, “14 Nov” in the history</td><td>One date style; the full one in the tooltip</td><td class=where>RevisionDetail, Graph</td></tr><tr><td>“Save &amp; mark resolved” and “Save and mark resolved”</td><td>Pick the second</td><td class=where>UnityMergeTable, TextMerge</td></tr><tr><td>“Raw YAML”, “Viewing Raw YAML merge”, “Source”, “3-way text”</td><td>“Text” for all four</td><td class=where>ConflictView, ViewSwitch</td></tr><tr><td>“unified · Ctrl+D” (says what it is, not what it does)</td><td>“Side by side”</td><td class=where>FileDiffPane</td></tr><tr><td>“gitgud” as the title of an empty Library</td><td>“No repositories yet”</td><td class=where>LibraryView</td></tr></tbody></table></div><span class="vote" data-id="F24" role="group" aria-label="Your call on F24"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></article></section>
+<section class="part" id="code"><h2>Code</h2><p class="lead">54 findings in the Svelte and TypeScript. 14 were reproduced in a running app; the others come from reading the code, so check them with a test before fixing.</p>
+<h3 class=grp>History, working copy, plans</h3>
+<details class="f c" id="C1" data-kind="code" data-sev="high"><summary><span class="id">C1</span><span class="ct">The diff scrolls back to the focused hunk on every status refresh</span><span class="tag s-high">High</span><span class="tag t-ran" title="the diff went from 2,500 px back to the top after an outside edit">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/DiffView.svelte:85</p><p>Open a modified file, scroll down to its third hunk, then save any file in the repo (or let Unity or an agent write one). The status re-read gives DiffView a new diff, this effect reads `rows`, so it runs again and scrolls hunk 1 (focused is 0 by default) back into view.</p><p class=ran>Seen: the diff went from 2,500 px back to the top after an outside edit.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  $effect(() =&gt; {
+    if (focused === null) {
+      return;
+    }
+    const h = focused;
+    const block = blockOfHunk(rows, h, BLOCK);
+    untrack(() =&gt; blocksShown.draw(block));
+    tick().then(() =&gt; table?.querySelector(`tr[data-hunk=&quot;${h}&quot;]`)?.scrollIntoView?.({ block: &quot;nearest&quot; }));
+  });</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  $effect(() =&gt; {
+    if (focused === null) {
+      return;
+    }
+    const h = focused;
+    untrack(() =&gt; blocksShown.draw(blockOfHunk(rows, h, BLOCK)));
+    tick().then(() =&gt; table?.querySelector(`tr[data-hunk=&quot;${h}&quot;]`)?.scrollIntoView?.({ block: &quot;nearest&quot; }));
+  });</code></pre></div></div><p>Reading `rows` inside untrack leaves `focused` as the only trigger, so only Alt+Up/Down (or a new file) scrolls.</p><span class="vote" data-id="C1" role="group" aria-label="Your call on C1"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C2" data-kind="code" data-sev="high"><summary><span class="id">C2</span><span class="ct">In Ticks view, Stage all and half-ticked folders fail once a deletion is staged</span><span class="tag s-high">High</span><span class="tag t-ran" title="nothing staged, and an error">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/WorkingCopy.svelte:367</p><p>Ticks has one pane whose &quot;Changes&quot; list also holds files that are already fully staged. Tick a deleted file, then press A (or click a half-ticked folder holding it): the staged deletion goes to `git add -A` too, git answers &quot;fatal: pathspec &#x27;x&#x27; did not match any files&quot; (checked with real git, exit 128), and none of the other files get staged.</p><p class=ran>Seen: nothing staged, and an error.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      case &quot;stageAll&quot;: {
+        const paths = lists.filter((l) =&gt; l.title === &quot;Changes&quot; || l.title === &quot;Untracked&quot;).flatMap((l) =&gt; l.paths);
+        if (paths.length) {
+          onstage(paths);
+        }
+        break;
+      }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      case &quot;stageAll&quot;: {
+        const unstaged = new Set(status.entries.filter((e) =&gt; e.worktree || e.kind === &quot;untracked&quot;).map((e) =&gt; e.path));
+        const paths = lists
+          .filter((l) =&gt; l.title === &quot;Changes&quot; || l.title === &quot;Untracked&quot;)
+          .flatMap((l) =&gt; l.paths)
+          .filter((p) =&gt; unstaged.has(p));
+        if (paths.length) {
+          onstage(paths);
+        }
+        break;
+      }</code></pre></div></div><p>Only send files that still have something to stage; StatusList&#x27;s tick() needs the same filter before it calls onstage for a half-ticked folder.</p><p class="where">Also: src/lib/components/StatusList.svelte:270</p><span class="vote" data-id="C2" role="group" aria-label="Your call on C2"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C3" data-kind="code" data-sev="high"><summary><span class="id">C3</span><span class="ct">A file staged while a fetch or push finishes can stay shown as unstaged</span><span class="tag s-high">High</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/repo/session.svelte.ts:128</p><p>Stage a file while a fetch runs (staging stays live, and the active tab fetches every 2 minutes). If the fetch lands while the stage waits for repoState, presentRefs raises #shownSeq although it read no status, so the stage&#x27;s fresh status counts as stale and is dropped. The file stays in Changes until something else changes.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    const state = await repoState(next.id);
+    if (this.#destroyed || seq &lt; this.#shownSeq) {
+      return;
+    }
+    if (this.opened &amp;&amp; next.id === this.opened.id &amp;&amp; next.graphVersion &lt; this.opened.graphVersion) {
+      return;
+    }
+    this.#shownSeq = seq;
+…
+    if (next.graphVersion &lt; this.opened.graphVersion) {
+      return;
+    }
+    const seq = ++this.#readSeq;
+    this.#shownSeq = seq;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    const seq = ++this.#readSeq;
+    const state = await repoState(next.id);
+    if (this.#destroyed || seq &lt; this.#shownSeq) {
+      return;
+    }
+    // A fetch showed a newer graph meanwhile: keep it, but take this status.
+    if (this.opened &amp;&amp; next.id === this.opened.id &amp;&amp; next.graphVersion &lt; this.opened.graphVersion) {
+      next = this.opened;
+    }
+    this.#shownSeq = seq;</code></pre></div></div><p>Also delete the `seq` / `#shownSeq` lines from presentRefs (it shows no status read), and give the same keep-the-newer-graph treatment to the early return at line 124.</p><p class="where">Also: src/lib/repo/session.svelte.ts:124</p><span class="vote" data-id="C3" role="group" aria-label="Your call on C3"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C4" data-kind="code" data-sev="high"><summary><span class="id">C4</span><span class="ct">A committed message comes back as a draft, or the next message gets wiped</span><span class="tag s-high">High</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/CommitBox.svelte:110</p><p>Press Commit with a slow hook, then click a commit in the history while it runs: the box is unmounted, so `message = &quot;&quot;` no longer reaches the saved draft and the sent message is back in the box afterwards. If you stay and start typing the next message instead, the field isn&#x27;t locked and that text is erased when the commit lands.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    try {
+      if (hasOptions) {
+        await oncommit(message, { amend, signoff, noVerify });
+      } else {
+        await oncommit(message);
+      }
+      rememberSent(message, root);
+      message = &quot;&quot;;
+      historyAt = -1;
+      amend = false;
+      signoff = false;
+      noVerify = false;
+      showOptions = false;
+    } catch {
+      // The caller shows the error; the message stays for another try.
+    }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    const sent = message;
+    try {
+      if (hasOptions) {
+        await oncommit(sent, { amend, signoff, noVerify });
+      } else {
+        await oncommit(sent);
+      }
+      rememberSent(sent, root);
+      // The box may be gone by now: its effect no longer saves the draft.
+      if (draftOf(repoId) === sent) {
+        keepDraft(repoId, &quot;&quot;);
+      }
+      if (message === sent) {
+        message = &quot;&quot;;
+      }
+      historyAt = -1;</code></pre></div></div><p>Clear only the message that was sent, in the box and in the saved draft; the resets after `historyAt = -1` stay as they are.</p><span class="vote" data-id="C4" role="group" aria-label="Your call on C4"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C5" data-kind="code" data-sev="high"><summary><span class="id">C5</span><span class="ct">Arrow keys move the file selection out of view and the list doesn&#x27;t follow</span><span class="tag s-high">High</span><span class="tag t-ran" title="file 29 selected, list still at the top">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/StatusList.svelte:153</p><p>With more files than the pane shows, hold Down in the working copy: the selection and the diff move on, but nothing scrolls the list, so the selected row disappears below the edge and Space then stages a file you can&#x27;t see. The history plan&#x27;s list has the same gap.</p><p class=ran>Seen: file 29 selected, list still at the top.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  // The selected row is always drawn (arrow keys can move past the drawn rows).
+  $effect(() =&gt; {
+    const path = selected?.path;
+    if (!path) {
+      return;
+    }
+    for (const g of lists) {
+      const at = g.rows.findIndex((r) =&gt; r.kind === &quot;file&quot; &amp;&amp; r.item.entry.path === path);
+      if (at &gt;= shownOf(g.title)) {
+        shown[g.title] = (Math.floor(at / ROWS_STEP) + 1) * ROWS_STEP;
+      }
+    }
+  });</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  // Keeps the selected row in view; only a new selection scrolls, not a status read.
+  $effect(() =&gt; {
+    void selected?.path;
+    void selected?.side;
+    settled().then(() =&gt;
+      bodyEl?.querySelector(&quot;[data-file-row].current&quot;)?.scrollIntoView?.({ block: &quot;nearest&quot; }),
+    );
+  });</code></pre></div></div><p>Add this effect after the existing one, with `import { onDestroy, tick as settled, untrack } from &quot;svelte&quot;` (the file already has its own `tick`).</p><p class="where">Also: src/lib/components/PlanEditor.svelte:244</p><span class="vote" data-id="C5" role="group" aria-label="Your call on C5"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C6" data-kind="code" data-sev="medium"><summary><span class="id">C6</span><span class="ct">Lines picked in a diff are deselected by every status refresh</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="the picked line was gone after a refresh">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/FileDiffPane.svelte:120</p><p>Click six lines to stage, and before you press &quot;Stage 6 lines&quot; any file in the repo is saved. The diff is re-read, and although its content is identical it is a new object, so DiffView clears the selection and the button goes away. A Unity structural diff loses its expanded cards the same way.</p><p class=ran>Seen: the picked line was gone after a refresh.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    const loadText = () =&gt;
+      untrack(() =&gt; load(ws)).then(
+        (d) =&gt; {
+          if (!stale) {
+            diff = d;
+            unityDiff = null;
+          }
+        },
+        (err) =&gt; {
+          if (!stale) {
+            error = String(err);
+          }
+        },
+      );</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    const loadText = () =&gt;
+      untrack(() =&gt; load(ws)).then(
+        (d) =&gt; {
+          if (!stale) {
+            // The same content keeps its object, so the picked lines and the scroll position survive.
+            if (JSON.stringify(d) !== JSON.stringify(diff)) {
+              diff = d;
+            }
+            unityDiff = null;
+          }
+        },</code></pre></div></div><p>An unchanged diff no longer reaches DiffView as a new one; the `unityDiff = u` assignment needs the same comparison.</p><p class="where">Also: src/lib/components/DiffView.svelte:71, src/lib/components/UnityDiffView.svelte:51</p><span class="vote" data-id="C6" role="group" aria-label="Your call on C6"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C7" data-kind="code" data-sev="medium"><summary><span class="id">C7</span><span class="ct">Unticking Amend leaves the last commit&#x27;s message in the box</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="the old message stayed">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/CommitBox.svelte:89</p><p>Tick Amend on an empty box and it fills in the last commit&#x27;s message; untick it and that message stays, so the next Commit makes a new commit with a copy of the old message. The same happens by opening a commit and coming back: the Amend tick is forgotten but the filled-in message is kept as a draft.</p><p class=ran>Seen: the old message stayed.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  async function toggleAmend(checked: boolean) {
+    amend = checked;
+    if (checked &amp;&amp; repoId !== undefined &amp;&amp; message.trim() === &quot;&quot;) {
+      try {
+        const last = await headCommitMessage(repoId);
+        // Unticked meanwhile: the old message would turn a new commit into a copy of the last.
+        if (last &amp;&amp; amend &amp;&amp; message.trim() === &quot;&quot;) {
+          message = last;
+        }
+      } catch (err) {
+        // Unborn or unreadable HEAD: the user types a message.
+        console.error(&quot;last commit message:&quot;, err);
+      }
+    }
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  let prefilled: string | null = null;
+
+  async function toggleAmend(checked: boolean) {
+    amend = checked;
+    if (!checked) {
+      if (prefilled !== null &amp;&amp; message === prefilled) {
+        message = &quot;&quot;;
+      }
+      prefilled = null;
+      return;
+    }
+    if (repoId !== undefined &amp;&amp; message.trim() === &quot;&quot;) {
+      try {
+        const last = await headCommitMessage(repoId);
+        if (last &amp;&amp; amend &amp;&amp; message.trim() === &quot;&quot;) {
+          message = prefilled = last;
+        }</code></pre></div></div><p>Remember what Amend filled in and take it back if it wasn&#x27;t edited (the catch block stays); clearing it when the component is destroyed covers the second case.</p><span class="vote" data-id="C7" role="group" aria-label="Your call on C7"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C8" data-kind="code" data-sev="medium"><summary><span class="id">C8</span><span class="ct">A history rewrite can start on the prediction of an earlier plan</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/PlanEditor.svelte:75</p><p>Change a step to Drop and press Ctrl+Enter at once: the new prediction takes 120 ms plus the git run, and until then the old &quot;no conflicts predicted&quot; still counts. The rebase starts without the conflict warning, and the Done panel reports the old plan&#x27;s result, e.g. &quot;Final files identical to before&quot;.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  $effect(() =&gt; {
+    const ask = { onto, list: steps(rows) };
+    const mine = ++request;
+    const timer = setTimeout(() =&gt; {
+      repoProgress.activity(&quot;Predicting history rewrite…&quot;, () =&gt; planPreview(repoId, ask.onto, plan.base, ask.list)).then(
+        (p) =&gt; {
+          if (mine === request) {
+            prediction = p.prediction;
+            error = null;
+            onpreview(p.rows);
+          }
+        },
+…
+  const canStart = $derived(!busy &amp;&amp; !error &amp;&amp; rows.length &gt; 0);
+
+  function start() {
+    if (canStart) {
+      onstart({ onto, rows, updateRefs, prediction });
+    }
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  let predicted = $state(false);
+  $effect(() =&gt; {
+    const ask = { onto, list: steps(rows) };
+    const mine = ++request;
+    predicted = false;
+    const timer = setTimeout(() =&gt; {
+      repoProgress.activity(&quot;Predicting history rewrite…&quot;, () =&gt; planPreview(repoId, ask.onto, plan.base, ask.list)).then(
+        (p) =&gt; {
+          if (mine === request) {
+            prediction = p.prediction;
+            predicted = true;
+            error = null;
+            onpreview(p.rows);
+          }
+        },
+…
+  const canStart = $derived(!busy &amp;&amp; !error &amp;&amp; predicted &amp;&amp; rows.length &gt; 0);</code></pre></div></div><p>Start waits until the prediction on screen belongs to the plan on screen; the old one stays drawn meanwhile, so nothing flickers.</p><span class="vote" data-id="C8" role="group" aria-label="Your call on C8"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C9" data-kind="code" data-sev="medium"><summary><span class="id">C9</span><span class="ct">A preview that fails to load blocks starting the rebase</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/PlanEditor.svelte:129</p><p>The selected commit&#x27;s file preview and &quot;Show the conflict&quot; write their failures into the same `error` that `canStart` checks. One unreadable diff turns Start rebase off for a plan that is fine, and the message stays until you edit the plan again.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>          (err) =&gt; {
+            if (!stale) {
+              error = String(err);
+            }
+          },
+…
+    } catch (err) {
+      if (mine === conflictSeq) {
+        error = String(err);
+      }
+    }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  /** Why the selected commit&#x27;s files or the predicted conflict can&#x27;t be shown; never blocks Start. */
+  let viewError = $state&lt;string | null&gt;(null);
+…
+          (err) =&gt; {
+            if (!stale) {
+              viewError = String(err);
+            }
+          },
+…
+      if (mine === conflictSeq) {
+        viewError = String(err);
+      }</code></pre></div></div><p>Keep preview failures in their own state, reset to null at the start of the files effect, and draw it as a second alert under `error`.</p><span class="vote" data-id="C9" role="group" aria-label="Your call on C9"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C10" data-kind="code" data-sev="medium"><summary><span class="id">C10</span><span class="ct">After the force-push, the Done panel still offers it</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/repo/actions.svelte.ts:640</p><p>Rewrite a pushed branch, press &quot;Force-push with lease…&quot; in the Done panel and let it finish. The panel still says &quot;origin/main still has the old 3 commits. Push replaces them.&quot; with the same primary button, because nothing updates `edits.done` after a push.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      if (!session.current(id)) {
+        return null;
+      }
+      await session.presentRefs(next);
+      extras.overlapBump++;
+      if (opts.unlockPaths.length &gt; 0 &amp;&amp; extras.locksSupported) {
+        this.refreshLocks(id);
+      }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      if (!session.current(id)) {
+        return null;
+      }
+      const { edits } = this.deps;
+      if (edits.done?.branch === opts.branch) {
+        edits.done = { ...edits.done, pushed: null };
+      }
+      await session.presentRefs(next);
+      extras.overlapBump++;</code></pre></div></div><p>With `pushed` cleared, the panel drops the stale line and the force-push button and keeps Undo.</p><p class="where">Also: src/lib/components/PlanDone.svelte:53</p><span class="vote" data-id="C10" role="group" aria-label="Your call on C10"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C11" data-kind="code" data-sev="medium"><summary><span class="id">C11</span><span class="ct">In a small window, Esc on a diff closes it and also leaves Changes</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/WorkingCopy.svelte:329</p><p>In a window under 600 x 400, open a file&#x27;s diff: the back bar says &quot;Changes&quot; with Esc next to it. Pressing Esc closes the diff, but the tab&#x27;s own window listener gets the same key and also switches to History. Esc to drop a multi-file selection does the same.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    if (event.key === &quot;Escape&quot; &amp;&amp; foldDiff &amp;&amp; diffOpen) {
+      event.preventDefault();
+      diffOpen = false;
+      return;
+    }
+    if (event.key === &quot;Escape&quot; &amp;&amp; selectedKeys.size &gt; 1 &amp;&amp; selected) {
+      event.preventDefault();
+      applySelection(singleFileSelection(selected));
+      return;
+    }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  /** Takes Esc before the tab&#x27;s own Esc, which would leave this pane too. */
+  function onEscape(event: KeyboardEvent) {
+    const target = event.target;
+    const outside = target instanceof Node &amp;&amp; target !== document.body &amp;&amp; !pane?.contains(target);
+    const closesDiff = foldDiff &amp;&amp; diffOpen;
+    if (event.key !== &quot;Escape&quot; || suspended || outside || inTextField(target) || !(closesDiff || (selectedKeys.size &gt; 1 &amp;&amp; selected))) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (closesDiff) {
+      diffOpen = false;
+    } else {
+      applySelection(singleFileSelection(selected));
+    }
+  }
+…
+&lt;svelte:window onkeydown={onKeydown} onkeydowncapture={onEscape} /&gt;</code></pre></div></div><p>The tab&#x27;s listener is registered first, so checking defaultPrevented there wouldn&#x27;t help; a capture listener runs before it (import inTextField from $lib/keys, and drop the two Escape branches from onKeydown).</p><p class="where">Also: src/lib/repo/actions.svelte.ts:1275, src/lib/components/Graph.svelte:368</p><span class="vote" data-id="C11" role="group" aria-label="Your call on C11"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C12" data-kind="code" data-sev="medium"><summary><span class="id">C12</span><span class="ct">A background refresh throws away a commit subject you are typing</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/graph/rows.svelte.ts:37</p><p>Press R on the tip and start typing a new subject. If a background fetch brings commits, or a first edit adds the working-copy row, the graph gets a new version and reset() drops every loaded row, so the row and its input are removed with the text. The field is tied to a row number, so it can also come back on a different commit.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  /** Drops every loaded chunk, e.g. when a plan preview changes; loads in flight are ignored. */
+  reset() {
+    this.#generation++;
+    this.#chunks.clear();
+    this.#pending.clear();
+    this.error = null;
+    this.version++;
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  #stale = new Map&lt;number, Row[]&gt;();
+
+  /** Marks every chunk as out of date; each stays readable until its new rows land. */
+  refresh() {
+    this.#generation++;
+    this.#stale = this.#chunks;
+    this.#chunks = new Map();
+    this.#pending.clear();
+    this.error = null;
+    this.version++;
+  }
+…
+      const rows = this.#chunks.get(chunk) ?? this.#stale.get(chunk);</code></pre></div></div><p>Graph.svelte calls refresh() for a new version and keeps reset() for another repo, with #load deleting the chunk from #stale when it lands; `renaming` should also be matched by commit id, not by row index.</p><p class="where">Also: src/lib/components/Graph.svelte:101, src/lib/components/Graph.svelte:501, src/lib/plan/edits.svelte.ts:119</p><span class="vote" data-id="C12" role="group" aria-label="Your call on C12"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C13" data-kind="code" data-sev="medium"><summary><span class="id">C13</span><span class="ct">After staging a file with Space, Down jumps back to the top of the list</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="Down went to the first staged file">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/WorkingCopy.svelte:346</p><p>Review changes with the keyboard: on the tenth file press Space, then Down. Once the file has left Changes the selection is cleared, and stepFile with no current file returns the first row, so you land on the first staged file instead of the eleventh change and lose your place after every stage.</p><p class=ran>Seen: Down went to the first staged file.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      case &quot;down&quot;:
+      case &quot;up&quot;:
+        applySelection(singleFileSelection(stepFile(order, file, action === &quot;down&quot; ? 1 : -1)));
+        break;
+      case &quot;extendDown&quot;:
+      case &quot;extendUp&quot;:
+        applySelection(extendFileSelection(order, currentSelection(), action === &quot;extendDown&quot; ? 1 : -1));
+        break;
+      // Stage and unstage queue behind a running write, each file showing it&#x27;s on its way.
+      case &quot;toggle&quot;:
+        if (file) {
+          const paths = selectedPathsForSide(order, selectedKeys, file.side);
+          (file.side === &quot;staged&quot; ? onunstage : onstage)(paths.length ? paths : [file.path]);
+        }
+        break;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      case &quot;down&quot;:
+      case &quot;up&quot;: {
+        const back = file ? null : (order.find((f) =&gt; f.path === resume?.path &amp;&amp; f.side === resume.side) ?? null);
+        applySelection(singleFileSelection(back ?? stepFile(order, file, action === &quot;down&quot; ? 1 : -1)));
+        break;
+      }
+…
+      case &quot;toggle&quot;:
+        if (file) {
+          const picked = selectedPathsForSide(order, selectedKeys, file.side);
+          const paths = picked.length ? picked : [file.path];
+          const at = order.findIndex((f) =&gt; f.path === file.path &amp;&amp; f.side === file.side);
+          resume = order.slice(at + 1).find((f) =&gt; f.side === file.side &amp;&amp; !paths.includes(f.path)) ?? null;
+          (file.side === &quot;staged&quot; ? onunstage : onstage)(paths);
+        }
+        break;</code></pre></div></div><p>Add `let resume: FileRef | null = null;` to remember the next file in the same pane, which the next arrow press picks up.</p><p class="where">Also: src/lib/working.ts:24, src/lib/repo/actions.svelte.ts:260</p><span class="vote" data-id="C13" role="group" aria-label="Your call on C13"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C14" data-kind="code" data-sev="medium"><summary><span class="id">C14</span><span class="ct">A failed history load leaves its error up for good and shifts the rows off their lanes</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/graph/rows.svelte.ts:52</p><p>If one chunk of rows fails to load while scrolling, the error line appears above the list and nothing clears it, even when later loads succeed. It also sits in the normal flow, so the rows move down by its height while the lane canvas stays at the top and the dots no longer line up with their commits.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      const rows = await this.#fetch(chunk * CHUNK, CHUNK);
+      if (generation === this.#generation) {
+        this.#chunks.delete(chunk);
+        this.#chunks.set(chunk, rows);
+        while (this.#chunks.size &gt; MAX_CHUNKS) {
+          const oldest = this.#chunks.keys().next().value;
+          if (oldest === undefined) {
+            break;
+          }
+          this.#chunks.delete(oldest);
+        }
+        this.version++;
+      }
+    } catch (err) {
+      if (generation === this.#generation) {
+        this.error = String(err);
+      }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      const rows = await this.#fetch(chunk * CHUNK, CHUNK);
+      if (generation === this.#generation) {
+        this.error = null;
+        this.#chunks.delete(chunk);
+        this.#chunks.set(chunk, rows);</code></pre></div></div><p>Clear the error once a load works again, and position the alert in Graph.svelte absolutely so it never pushes the rows.</p><p class="where">Also: src/lib/components/Graph.svelte:451</p><span class="vote" data-id="C14" role="group" aria-label="Your call on C14"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C15" data-kind="code" data-sev="medium"><summary><span class="id">C15</span><span class="ct">Picking single lines to stage only works with a mouse</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/DiffView.svelte:232</p><p>Line rows have a click handler but no focus and no key handler, so keyboard users can stage a file or a hunk but never a line. aria-selected also has no meaning on rows of a plain table, so a screen reader doesn&#x27;t announce which lines are picked.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>                &lt;tr
+                  class={line.kind}
+                  class:selectable={lineActions.length &gt; 0 &amp;&amp; line.kind !== &quot;context&quot;}
+                  class:linesel={isSel}
+                  aria-selected={lineActions.length &gt; 0 &amp;&amp; line.kind !== &quot;context&quot; ? isSel : undefined}
+                  onclick={(e) =&gt; onLineClick(h, i, line, e)}
+                &gt;
+                  &lt;td class=&quot;num&quot;&gt;{line.old ?? &quot;&quot;}&lt;/td&gt;
+                  &lt;td class=&quot;num&quot;&gt;{line.new ?? &quot;&quot;}&lt;/td&gt;
+                  &lt;td class=&quot;text&quot;&gt;&lt;span class=&quot;sign&quot;&gt;{SIGN[line.kind]}&lt;/span&gt;{@render text(line, pairsOf(h).get(i))}&lt;/td&gt;
+                &lt;/tr&gt;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>            {@const canPick = lineActions.length &gt; 0 &amp;&amp; line.kind !== &quot;context&quot;}
+            &lt;tr
+              class={line.kind}
+              class:selectable={canPick}
+              class:linesel={isSel}
+              aria-selected={canPick ? isSel : undefined}
+              tabindex={canPick ? 0 : undefined}
+              onclick={(e) =&gt; onLineClick(h, i, line, e)}
+              onkeydown={(e) =&gt; {
+                if (canPick &amp;&amp; (e.key === &quot; &quot; || e.key === &quot;Enter&quot;)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onLineClick(h, i, line, e);
+                }
+              }}
+            &gt;</code></pre></div></div><p>Widen onLineClick&#x27;s event to `MouseEvent | KeyboardEvent`, add role=&quot;grid&quot; to the table so aria-selected counts, and do the same for the split view&#x27;s cells.</p><p class="where">Also: src/lib/components/DiffView.svelte:176</p><span class="vote" data-id="C15" role="group" aria-label="Your call on C15"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C16" data-kind="code" data-sev="medium"><summary><span class="id">C16</span><span class="ct">Keyboard focus is invisible in the history when no commit is selected</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/Graph.svelte:604</p><p>Press Ctrl+2 or F6 with nothing selected: the history has focus but its outline is removed, and the replacement only draws on a selected row, so nothing shows where the keys will go. The working copy pane (Ctrl+1) removes its outline with no replacement at all.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  .rows:focus {
+    outline: none;
+  }
+  .rows:focus-visible .row.selected {
+    box-shadow: inset 2px 0 0 var(--l0);
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  .rows:focus {
+    outline: none;
+  }
+  .rows:focus-visible .row.selected {
+    box-shadow: inset 2px 0 0 var(--l0);
+  }
+  .viewport:has(.rows:focus-visible):not(:has(.row.selected)) {
+    outline: 2px solid var(--l0);
+    outline-offset: -2px;
+  }</code></pre></div></div><p>With no selected row to mark, the visible pane gets the ring (not the full-height list, whose edges are off screen).</p><p class="where">Also: src/lib/components/WorkingCopy.svelte:535</p><span class="vote" data-id="C16" role="group" aria-label="Your call on C16"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C17" data-kind="code" data-sev="low"><summary><span class="id">C17</span><span class="ct">Esc doesn&#x27;t close the commit options unless the cursor is in the message</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/CommitBox.svelte:190</p><p>Open the options with the … button, or tab to the Amend box, and press Esc. Only the textarea handles Esc, so the options stay open over the pane and the key goes to the tab instead, where it can close the Done panel or the op log.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>&lt;form
+  bind:this={form}
+  class:compact
+  aria-label=&quot;Commit&quot;
+  onfocusout={(e) =&gt; {
+    if (!(e.relatedTarget instanceof Node &amp;&amp; form?.contains(e.relatedTarget))) {
+      typing = false;
+    }
+  }}
+  onsubmit={(e) =&gt; {
+    e.preventDefault();
+    submit();
+  }}
+&gt;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>&lt;form
+  bind:this={form}
+  class:compact
+  aria-label=&quot;Commit&quot;
+  onkeydown={(e) =&gt; {
+    if (e.key === &quot;Escape&quot; &amp;&amp; showOptions) {
+      e.preventDefault();
+      e.stopPropagation();
+      showOptions = false;
+    }
+  }}</code></pre></div></div><p>Handling Esc on the form covers the button, the checkboxes and the message alike.</p><span class="vote" data-id="C17" role="group" aria-label="Your call on C17"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C18" data-kind="code" data-sev="low"><summary><span class="id">C18</span><span class="ct">The List / Tree / Ticks switch is announced as radio buttons but arrows don&#x27;t work on it</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/ChangesBar.svelte:52</p><p>A screen reader says &quot;radio button, 1 of 3&quot;, which promises arrow keys. Pressing Down there moves the file selection instead, because the working copy&#x27;s key handler takes it. The Date / Ancestor switch, the same kind of control, uses plain pressed buttons.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    &lt;div class=&quot;seg&quot; {@attach snapTop} role=&quot;radiogroup&quot; aria-label={label}&gt;
+      {#each views as v (v)}
+        &lt;button
+          type=&quot;button&quot;
+          role=&quot;radio&quot;
+          aria-checked={view === v}
+          class=&quot;xs&quot;
+          class:on={view === v}
+          title={LABELS[v].title}
+          onclick={() =&gt; onview(v)}&gt;&lt;Icon name={LABELS[v].icon} /&gt;&lt;span&gt;{LABELS[v].label}&lt;/span&gt;&lt;/button
+        &gt;
+      {/each}
+    &lt;/div&gt;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    &lt;div class=&quot;seg&quot; {@attach snapTop} role=&quot;group&quot; aria-label={label}&gt;
+      {#each views as v (v)}
+        &lt;button
+          type=&quot;button&quot;
+          aria-pressed={view === v}
+          class=&quot;xs&quot;
+          class:on={view === v}
+          title={LABELS[v].title}
+          onclick={() =&gt; onview(v)}&gt;&lt;Icon name={LABELS[v].icon} /&gt;&lt;span&gt;{LABELS[v].label}&lt;/span&gt;&lt;/button
+        &gt;
+      {/each}
+    &lt;/div&gt;</code></pre></div></div><p>Use the pattern GraphOrderToggle already has; tests that look the buttons up by the radio role need the new one.</p><p class="where">Also: src/lib/components/ViewSwitch.svelte:18</p><span class="vote" data-id="C18" role="group" aria-label="Your call on C18"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C19" data-kind="code" data-sev="low"><summary><span class="id">C19</span><span class="ct">The shortcut sheet misses working keys and describes Ctrl+F wrongly</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/keymap.ts:23</p><p>The sheet says Ctrl+F finds in the graph, but in the working copy it filters the changed files. It leaves out Shift+Up/Down to select several files, the conflict keys (Alt+arrows, F7, E) and every plan key (P R E S F D), and it says &quot;Interactive rebase plan&quot; where the app&#x27;s menu says &quot;Edit history from here&quot;.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      { keys: &quot;Ctrl+F&quot;, label: &quot;Find in graph&quot; },
+…
+      { keys: &quot;↑ / ↓&quot;, label: &quot;Previous / next file&quot; },
+      { keys: &quot;Space&quot;, label: &quot;Stage or unstage file&quot; },
+…
+      { keys: &quot;Shift+E&quot;, label: &quot;Interactive rebase plan from commit&quot; },
+      { keys: &quot;1 / 2&quot;, label: &quot;Resolve conflict with Yours / Theirs&quot; },</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      { keys: &quot;Ctrl+F&quot;, label: &quot;Find in history · filter files in the working copy&quot; },
+…
+      { keys: &quot;↑ / ↓&quot;, label: &quot;Previous / next file&quot; },
+      { keys: &quot;Shift+↑ / Shift+↓&quot;, label: &quot;Extend the file selection&quot; },
+      { keys: &quot;Space&quot;, label: &quot;Stage or unstage file&quot; },
+…
+      { keys: &quot;Shift+E&quot;, label: &quot;Edit history from here&quot; },
+      { keys: &quot;P / R / E / S / F / D&quot;, label: &quot;Plan: pick / reword / edit / squash / fixup / drop&quot; },
+      { keys: &quot;Alt+↑ / Alt+↓&quot;, label: &quot;Plan: move commit&quot; },
+      { keys: &quot;1 / 2&quot;, label: &quot;Resolve conflict with Yours / Theirs&quot; },
+      { keys: &quot;Alt+← / → / ↓&quot;, label: &quot;Text conflict: use yours / theirs / both&quot; },
+      { keys: &quot;F7 / Shift+F7&quot;, label: &quot;Next / previous conflict&quot; },</code></pre></div></div><p>The keys come from workingKey, planKey and conflictKey in keys.ts.</p><span class="vote" data-id="C19" role="group" aria-label="Your call on C19"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C20" data-kind="code" data-sev="low"><summary><span class="id">C20</span><span class="ct">File rows exist twice (working copy and commit view) and have drifted apart</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/StatusList.svelte:530</p><p>StatusList and RevisionFiles each have their own copy of the folder row, the tags and the +/- counts. The copies already differ: here the folder&#x27;s &quot;line endings&quot; tag lacks the capFit its twin has, so its text can sit off centre in the working copy but not in a commit. The status letter is likewise written three times although ChangeBadge exists.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    {#if row.hasMeta}
+      &lt;span class=&quot;tag&quot; {@attach capFit(TAG, TAG_IN)} title=&quot;The folder&#x27;s .meta changed too&quot;&gt;+meta&lt;/span&gt;
+    {/if}
+    {#if row.eolOnly}
+      &lt;span class=&quot;tag eol&quot; title=&quot;Every file here only changed line endings&quot;&gt;line endings&lt;/span&gt;
+    {/if}
+    &lt;span class=&quot;dcount&quot;&gt;{n}&lt;/span&gt;
+    {@render stat(row.added, row.removed)}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    {#if row.hasMeta}
+      &lt;span class=&quot;tag&quot; {@attach capFit(TAG, TAG_IN)} title=&quot;The folder&#x27;s .meta changed too&quot;&gt;+meta&lt;/span&gt;
+    {/if}
+    {#if row.eolOnly}
+      &lt;span class=&quot;tag eol&quot; {@attach capFit(TAG, TAG_IN)} title=&quot;Every file here only changed line endings&quot;&gt;line endings&lt;/span&gt;
+    {/if}</code></pre></div></div><p>This fixes the visible drift; moving the folder row into one component used by both lists, and the letters to ChangeBadge, stops the next one.</p><p class="where">Also: src/lib/components/RevisionFiles.svelte:109, src/lib/components/StatusList.svelte:442, src/lib/components/FileHistoryBlame.svelte:163</p><span class="vote" data-id="C20" role="group" aria-label="Your call on C20"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<h3 class=grp>Viewers, merge, compare, LFS</h3>
+<details class="f c" id="C21" data-kind="code" data-sev="high"><summary><span class="id">C21</span><span class="ct">A 3D load cut short leaves black materials in the shared cache</span><span class="tag s-high">High</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/model/prefab.ts:239</p><p>Materials go into the app-wide cache as soon as they are made, but their textures load with this build&#x27;s abort signal. Leave or refresh a prefab while its textures load and those fetches are aborted, yet the cached materials stay. Every later opening reuses them with textures that never load, so the meshes draw black until the cache is dropped.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  const textures = new TrackedFiles(null, ctx.progress?.(&quot;textures&quot;), ctx.signal);
+  const loadTexture = ctx.loadTexture ?? textures.loadTexture;
+…
+      const desc = materials[ix];
+      const key = materialKey(desc);
+      const make = () =&gt; materialFrom(desc, ctx.imageUrl, loadTexture);
+      m = key ? modelCache.material(key, make) : make();
+      approximated.note(desc);
+      made.set(ix, m);</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  // No signal: materials are shared by content, so a texture begun here outlives this build.
+  const textures = new TrackedFiles(null, ctx.progress?.(&quot;textures&quot;));
+  const loadTexture = ctx.loadTexture ?? textures.loadTexture;</code></pre></div></div><p>loadShared already drops the signal for shared model files for this reason; an abandoned build still starts no new textures, since stopped() guards that.</p><p class="where">Also: src/lib/model/prefab.ts:301, src/lib/model/bitmapTexture.ts:51, src/lib/model/cache.ts:220</p><span class="vote" data-id="C21" role="group" aria-label="Your call on C21"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C22" data-kind="code" data-sev="high"><summary><span class="id">C22</span><span class="ct">Keys pressed in a viewer also act on the pane behind it: A stages everything, Esc closes the comparison</span><span class="tag s-high">High</span><span class="tag t-ran" title="A in the sound viewer staged every file">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/ViewerFrame.svelte:30</p><p>The frame never stops a key it used, and the window handlers don&#x27;t check defaultPrevented. In the working copy, A in the sound viewer (hear the old version) also stages every change, Space to play also stages or unstages the file, and the arrows in a PDF switch file. Esc out of an expanded viewer also closes the commit detail or the whole comparison.</p><p class=ran>Seen: A in the sound viewer staged every file.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  function keydown(event: KeyboardEvent) {
+    if (event.key === &quot;Escape&quot; &amp;&amp; expanded) {
+      expanded = false;
+      return;
+    }
+    onkey?.(event);
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  function keydown(event: KeyboardEvent) {
+    if (event.key === &quot;Escape&quot; &amp;&amp; expanded) {
+      expanded = false;
+      event.preventDefault();
+    } else {
+      onkey?.(event);
+    }
+    // A key used here stays here: the panes behind listen on the window.
+    if (event.defaultPrevented) {
+      event.stopPropagation();
+    }
+  }</code></pre></div></div><p>The viewers must also call preventDefault on every key they use (A / B in audio, , and . in video don&#x27;t) and ignore keys held with Ctrl, Alt or Meta.</p><p class="where">Also: src/lib/components/AudioViewer.svelte:164, src/lib/components/VideoViewer.svelte:153, src/lib/components/PdfViewer.svelte:224, src/lib/components/ModelViewer.svelte:375, src/lib/components/WorkingCopy.svelte:324, src/lib/components/CompareView.svelte:210</p><span class="vote" data-id="C22" role="group" aria-label="Your call on C22"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C23" data-kind="code" data-sev="high"><summary><span class="id">C23</span><span class="ct">Merge by property forgets every pick when the repo is re-read</span><span class="tag s-high">High</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/UnityMergeTable.svelte:171</p><p>The effect runs again on each new revision, and any file saved outside gitgud bumps it. Solve 30 clashes, let Unity touch a file, and all the picks, the filter and your place are gone. TextMerge keeps its picks in the same case.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      (m) =&gt; {
+        if (stale || key !== `${repoId}:${path}:${revision}`) {
+          return;
+        }
+        merge = m;
+        picks.clear();
+        filter = &quot;all&quot;;
+        showAll = false;
+        currentId = m.rows[0]?.id ?? null;
+        built = null;
+        if (has3d &amp;&amp; resultOpen) {
+          buildResult();
+        }
+      },</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      (m) =&gt; {
+        if (stale || key !== `${repoId}:${path}:${revision}`) {
+          return;
+        }
+        const ids = new Set(m.rows.map((r) =&gt; r.id));
+        for (const id of [...picks.keys()]) {
+          if (!ids.has(id)) {
+            picks.delete(id);
+          }
+        }
+        merge = m;
+        if (!currentId || !ids.has(currentId)) {
+          currentId = m.rows[0]?.id ?? null;
+        }
+        built = null;
+        if (has3d &amp;&amp; resultOpen) {
+          buildResult();
+        }
+      },</code></pre></div></div><p>Row ids are fileID + property path, so they survive a re-read; also move `editing = null` (line 150) into the new-file branch so an open edit isn&#x27;t dropped.</p><p class="where">Also: src/lib/components/UnityMergeTable.svelte:150, src/lib/components/TextMerge.svelte:85</p><span class="vote" data-id="C23" role="group" aria-label="Your call on C23"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C24" data-kind="code" data-sev="medium"><summary><span class="id">C24</span><span class="ct">Any status refresh reloads the open viewer: sound stops and rewinds, the 3D camera resets</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/WorkingFileDiff.svelte:130</p><p>`revision` changes on every status read, whichever file moved, and every viewer reloads when its bust does. Stage another file while a sound or video plays and it stops at 0 (the video also mutes again), the 3D view reframes, and the PDF jumps back to its first changed page.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  &lt;FileDiffPane
+    {repoId}
+    {path}
+    version={side}
+    bust={revision}
+    load={(ws) =&gt; worktreeFileDiff(repoId, path, side, ws)}
+    loadUnity={() =&gt; worktreeUnityDiff(repoId, path, side)}
+    before={sides.before}
+    after={sides.after}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  // FileDiffPane: moves only when this file&#x27;s own content did.
+  let contentRev = $state(0);
+  let seen = { view: &quot;&quot;, stamp: &quot;&quot; };
+  $effect(() =&gt; {
+    const view = `${repoId}\n${path}\n${version}`;
+    void bust;
+    let stale = false;
+    fileStamp(repoId, path).then(
+      (stamp) =&gt; {
+        if (!stale) {
+          contentRev += seen.view === view &amp;&amp; seen.stamp !== stamp ? 1 : 0;
+          seen = { view, stamp };
+        }
+      },
+      (err) =&gt; console.error(&quot;file stamp:&quot;, err),
+    );
+    return () =&gt; {
+      stale = true;
+    };
+  });</code></pre></div></div><p>Needs a small new command, fileStamp (HEAD and index blob ids plus the work-tree file&#x27;s size and mtime); pass contentRev + fetchRev to FilePreview and the image URLs, and for prefabs and scenes let the stamp cover the files they reference.</p><p class="where">Also: src/lib/components/FileDiffPane.svelte:174, src/lib/viewers/sides.svelte.ts:4, src/lib/components/VideoViewer.svelte:82, src/lib/components/AudioViewer.svelte:90, src/lib/components/PdfViewer.svelte:87, src/lib/components/MaterialViewer.svelte:40</p><span class="vote" data-id="C24" role="group" aria-label="Your call on C24"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C25" data-kind="code" data-sev="medium"><summary><span class="id">C25</span><span class="ct">A comparison with the working copy never updates</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/CompareView.svelte:110</p><p>The effect depends only on the two points and the mode, and RepoView passes no revision. Click &quot;Take B&#x27;s version&quot;, or edit a file outside, and the list still shows the old changes and the open diff still shows the old text.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  $effect(() =&gt; {
+    const [ra, rb, rm] = [$state.snapshot(a), $state.snapshot(b), mode];
+    loading = true;
+    error = null;
+    let stale = false;
+    repoProgress.activity(&quot;Comparing revisions…&quot;, () =&gt; compare(repoId, ra, rb, rm)).then(
+      (c) =&gt; {
+        if (stale) {
+          return;
+        }
+        loading = false;
+        compared = { c, a: ra, b: rb };</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  $effect(() =&gt; {
+    const [ra, rb, rm] = [$state.snapshot(a), $state.snapshot(b), mode];
+    if (ra.kind === &quot;worktree&quot; || rb.kind === &quot;worktree&quot;) {
+      void revision;
+    }
+    loading = true;</code></pre></div></div><p>Add a `revision: number` prop, pass it from RepoView and on to FileDiffPane as bust, and reset openFolders only when the points or the mode changed.</p><p class="where">Also: src/lib/components/RepoView.svelte:370, src/lib/components/CompareView.svelte:122</p><span class="vote" data-id="C25" role="group" aria-label="Your call on C25"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C26" data-kind="code" data-sev="medium"><summary><span class="id">C26</span><span class="ct">A 3D view that can&#x27;t start keeps loading forever</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/ModelViewer.svelte:257</p><p>load() has no catch. When WebGL is unavailable (`new ModelStage(canvas)` throws) or the three.js chunk doesn&#x27;t load, the promise rejects unseen and `loading` stays true: &quot;Loading model…&quot; with no reason and no way out.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  function reload() {
+    loading = true;
+    filling = false;
+    filter = &quot;&quot;;
+    notesOpen = false;
+    status = { label: &quot;Loading model…&quot;, value: null };
+    run?.abort();
+    run = new AbortController();
+    void load(++seq, run.signal);
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    run?.abort();
+    run = new AbortController();
+    const token = ++seq;
+    load(token, run.signal).catch((e) =&gt; {
+      if (token === seq) {
+        errors = { ...errors, after: e instanceof Error ? e.message : String(e) };
+        loading = false;
+        filling = false;
+      }
+    });
+  }</code></pre></div></div><p>The viewer already shows errors.after, so the reason appears in the usual place.</p><p class="where">Also: src/lib/components/ModelViewer.svelte:181</p><span class="vote" data-id="C26" role="group" aria-label="Your call on C26"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C27" data-kind="code" data-sev="medium"><summary><span class="id">C27</span><span class="ct">A cancelled pack download can&#x27;t be taken back, and starts again with the next change</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/LfsDownloadsDialog.svelte:183</p><p>The backend saves the new level before it downloads. Cancel a pack&#x27;s &quot;All&quot; and the card shows Auto again while the draft and the saved choice still say All. Clicking Auto does nothing (setLevel compares with the card), and the next change to any pack downloads the cancelled gigabytes.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  async function send(label: string, pack: string | null) {
+    const mine = await withBusy(label, pack, async (idMine) =&gt; {
+      const nextDraft = draft;
+      const followed = repoProgress.runLfs
+        ? await repoProgress.runLfs(async (id) =&gt; ({
+            value: await lfsPartialUpdate(id, nextDraft, null),
+            notice: null,
+          }))
+        : await lfsPartialUpdate(repoId, nextDraft, null);
+      if (mounted &amp;&amp; idMine === seq &amp;&amp; followed.plan) {
+        plan = followed.plan;
+      }
+    });
+    if (!mounted || mine !== seq) {
+      return;
+    }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  async function send(label: string, pack: string | null) {
+    let sent = false;
+    const mine = await withBusy(label, pack, async (idMine) =&gt; {
+      …
+      sent = true;
+    });
+    if (!mounted || mine !== seq) {
+      return;
+    }
+    if (!sent &amp;&amp; !queued) {
+      // The choice was saved before the download stopped: show it, so it can be changed.
+      const saved = await lfsPartialPlan(repoId, null).catch((e) =&gt; ((error = String(e)), null));
+      if (saved &amp;&amp; mounted &amp;&amp; mine === seq &amp;&amp; !working) {
+        plan = saved;
+        draft = saved.state;
+      }
+      return;
+    }</code></pre></div></div><p>The card then shows the level that is really saved, with its files still in the cloud, and Auto works again.</p><p class="where">Also: src/lib/components/LfsDownloadsDialog.svelte:224, crates/gitgud-core/src/partial_lfs.rs:1545</p><span class="vote" data-id="C27" role="group" aria-label="Your call on C27"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C28" data-kind="code" data-sev="medium"><summary><span class="id">C28</span><span class="ct">Esc doesn&#x27;t close an expanded font, table, curve or sprite viewer once you click in it</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="the table stayed open after Esc">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/ViewerFrame.svelte:40</p><p>A viewer without keys of its own gets no tabindex, so a click on its content moves focus out to the pane behind. Esc then never reaches the frame: the viewer still fills the window while the commit detail or comparison behind it closes.</p><p class=ran>Seen: the table stayed open after Esc.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>&lt;div
+  class=&quot;viewer {kind}&quot;
+  class:expanded
+  style:grid-template-rows=&quot;auto {rows}&quot;
+  role={onkey ? &quot;application&quot; : undefined}
+  aria-label={onkey ? label : undefined}
+  tabindex={onkey ? 0 : undefined}
+  onkeydown={keydown}
+&gt;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>&lt;div
+  class=&quot;viewer {kind}&quot;
+  class:expanded
+  style:grid-template-rows=&quot;auto {rows}&quot;
+  role={onkey ? &quot;application&quot; : undefined}
+  aria-label={onkey ? label : undefined}
+  tabindex={onkey ? 0 : -1}
+  onkeydown={keydown}
+&gt;</code></pre></div></div><p>tabindex -1 lets a click focus the frame without adding a Tab stop.</p><p class="where">Also: src/lib/components/FontViewer.svelte:137, src/lib/components/DataViewer.svelte:67, src/lib/components/CurveViewer.svelte:130</p><span class="vote" data-id="C28" role="group" aria-label="Your call on C28"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C29" data-kind="code" data-sev="medium"><summary><span class="id">C29</span><span class="ct">Comparing three or more images: the first stays &quot;loading&quot; after you pick another</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/ImageDiff.svelte:82</p><p>Picking another file changes only the second URL, but both load results are cleared. The first &lt;img&gt; keeps its src, so it never fires load again: its size stays unknown and Swipe, Onion and Diff stay disabled.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  $effect(() =&gt; {
+    const curPath = path;
+    void before.url;
+    void after.url;
+    loadSeq++;
+    loaded = {};
+    loadedImgs = {};
+    untrack(() =&gt; {
+      if (curPath !== lastPath) {
+        lastPath = curPath;
+        zoom = &quot;fit&quot;;
+        pan = { x: 0, y: 0 };
+      }
+      stopHeatmap();
+      fetches.reset();
+    });
+    diffStats = null;
+    diffError = null;
+  });</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    loadSeq++;
+    const shown = [before.url, after.url];
+    untrack(() =&gt; {
+      // An image whose URL didn&#x27;t change won&#x27;t fire load again.
+      loaded = Object.fromEntries(Object.entries(loaded).filter(([url]) =&gt; shown.includes(url)));
+      loadedImgs = Object.fromEntries(Object.entries(loadedImgs).filter(([url]) =&gt; shown.includes(url)));
+      if (curPath !== lastPath) {
+        lastPath = curPath;
+        zoom = &quot;fit&quot;;
+        pan = { x: 0, y: 0 };
+      }
+      stopHeatmap();
+      fetches.reset();
+    });</code></pre></div></div><p>Replaces lines 84-97; the rest of the effect stays.</p><p class="where">Also: src/lib/components/FileCompare.svelte:45</p><span class="vote" data-id="C29" role="group" aria-label="Your call on C29"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C30" data-kind="code" data-sev="medium"><summary><span class="id">C30</span><span class="ct">An image diff falls back to Side by side on every refresh</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="Swipe went back to Side by side">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/ImageDiff.svelte:131</p><p>Each status read changes both image URLs, so `both` is false for a moment and the effect overwrites the chosen mode. Swipe or Diff an image, save any file in the repo, and you are back in Side by side.</p><p class=ran>Seen: Swipe went back to Side by side.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  $effect(() =&gt; {
+    if (!both &amp;&amp; mode !== &quot;side&quot;) {
+      mode = &quot;side&quot;;
+    }
+  });</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  let chosenMode = $state&lt;Mode&gt;(&quot;side&quot;);
+  /** What shows: there is nothing to compare until both versions are in. */
+  const mode = $derived&lt;Mode&gt;(both ? chosenMode : &quot;side&quot;);</code></pre></div></div><p>Replaces the effect and the `mode` state on line 44; the mode buttons set chosenMode.</p><p class="where">Also: src/lib/components/ImageDiff.svelte:44, src/lib/components/ImageDiff.svelte:335, src/lib/components/FileDiffPane.svelte:74</p><span class="vote" data-id="C30" role="group" aria-label="Your call on C30"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C31" data-kind="code" data-sev="medium"><summary><span class="id">C31</span><span class="ct">When a Unity file can&#x27;t merge by property, the reason is thrown away</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/ConflictView.svelte:349</p><p>UnityMergeTable passes why it can&#x27;t open the file, and both callers ignore it. An LFS prefab&#x27;s &quot;Merge by property…&quot; flashes and returns to the two cards, and a text one turns into a plain text merge, with no explanation either way.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>          {:else if selected.kind === &quot;unityYaml&quot; &amp;&amp; onresolveunity &amp;&amp; !rawYamlMode.has(selected.path) &amp;&amp; !unparseableUnity.has(selected.path)}
+            &lt;UnityMergeTable
+              {repoId}
+              path={selected.path}
+              {revision}
+              yoursLabel={branch}
+              {theirsLabel}
+              {busy}
+              {suspended}
+              onresolve={(picks) =&gt; withUnityPicks(selected.path, picks)}
+              onrawyaml={() =&gt; rawYamlMode.add(selected.path)}
+              onfallbacktext={() =&gt; unparseableUnity.add(selected.path)}
+            /&gt;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>            &lt;UnityMergeTable
+              {repoId}
+              path={selected.path}
+              {revision}
+              yoursLabel={branch}
+              {theirsLabel}
+              {busy}
+              {suspended}
+              onresolve={(picks) =&gt; withUnityPicks(selected.path, picks)}
+              onrawyaml={() =&gt; rawYamlMode.add(selected.path)}
+              onfallbacktext={(reason) =&gt; {
+                unparseableUnity.add(selected.path);
+                propertyRefusals.set(selected.path, reason);
+              }}
+            /&gt;</code></pre></div></div><p>Add `const propertyRefusals = new SvelteMap&lt;string, string&gt;()`, cleared with the other sets, do the same at line 332, and show the reason above the fallback resolver.</p><p class="where">Also: src/lib/components/ConflictView.svelte:332, src/lib/components/UnityMergeTable.svelte:187</p><span class="vote" data-id="C31" role="group" aria-label="Your call on C31"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C32" data-kind="code" data-sev="medium"><summary><span class="id">C32</span><span class="ct">A post-merge Unity check that fails says nothing</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/ConflictView.svelte:140</p><p>If the check errors, its section simply doesn&#x27;t appear, exactly as when there is nothing to check. You commit the merge without knowing that duplicate fileIDs and broken references were never looked for.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      () =&gt; {
+        if (!stale) {
+          postIssues = null;
+          postCheckedCount = 0;
+        }
+      },</code></pre></div><div><h4>Fix</h4><pre class="good"><code>      (err) =&gt; {
+        if (!stale) {
+          postIssues = null;
+          postCheckedCount = 0;
+          postError = String(err);
+        }
+      },</code></pre></div></div><p>Add `let postError = $state&lt;string | null&gt;(null)`, clear it when the effect starts, and show &quot;The post-merge check couldn&#x27;t run: …&quot; where the result would be.</p><span class="vote" data-id="C32" role="group" aria-label="Your call on C32"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C33" data-kind="code" data-sev="medium"><summary><span class="id">C33</span><span class="ct">Space on a focused button plays the media or ticks a file instead of pressing it</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/VideoViewer.svelte:146</p><p>The key handlers skip only inputs and selects, then call preventDefault, which cancels the button&#x27;s click. Tab to Expand or Mute, press Space, and the video plays. In a proposal, Space on Reject or Approve toggles the current file&#x27;s tick box.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  function onkey(e: KeyboardEvent) {
+    if ((e.target as HTMLElement).closest(&quot;input&quot;)) {
+      return;
+    }
+    if (e.key === &quot; &quot;) {
+      e.preventDefault();
+      media.toggle();</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  function onkey(e: KeyboardEvent) {
+    const el = e.target as HTMLElement;
+    if (el.closest(&quot;input, select&quot;) || (e.key === &quot; &quot; &amp;&amp; el.closest(&quot;button&quot;))) {
+      return;
+    }
+    if (e.key === &quot; &quot;) {
+      e.preventDefault();
+      media.toggle();</code></pre></div></div><p>Same guard in AudioViewer, ModelViewer and ProposalView; WorkingCopy already has it.</p><p class="where">Also: src/lib/components/AudioViewer.svelte:158, src/lib/components/ModelViewer.svelte:372, src/lib/components/ProposalView.svelte:125</p><span class="vote" data-id="C33" role="group" aria-label="Your call on C33"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C34" data-kind="code" data-sev="medium"><summary><span class="id">C34</span><span class="ct">One PDF page that can&#x27;t be drawn takes the whole viewer down</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/PdfViewer.svelte:210</p><p>drawError counts as the viewer&#x27;s error, which replaces the page list and the stage, and only a new version clears it. A PDF with one damaged page can&#x27;t be looked at past that page.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  $effect(() =&gt; {
+    void [docs, current, width, mode];
+    const token = ++drawSeq;
+    draw(token).catch((e) =&gt; {
+      if (!destroyed &amp;&amp; token === drawSeq) {
+        drawError = errorText(e);
+      }
+    });
+  });</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  // With `const error = $derived(pair.error)` on line 84.
+  $effect(() =&gt; {
+    void [docs, current, width, mode];
+    const token = ++drawSeq;
+    drawError = null;
+    draw(token).catch((e) =&gt; {
+      if (!destroyed &amp;&amp; token === drawSeq) {
+        drawError = errorText(e);
+      }
+    });
+  });</code></pre></div></div><p>Show drawError inside the stage, beside the page, so the page list stays and another page can be picked.</p><p class="where">Also: src/lib/components/PdfViewer.svelte:84, src/lib/components/PdfViewer.svelte:247</p><span class="vote" data-id="C34" role="group" aria-label="Your call on C34"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C35" data-kind="code" data-sev="medium"><summary><span class="id">C35</span><span class="ct">A viewer with keyboard focus doesn&#x27;t show it</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/ViewerFrame.svelte:59</p><p>The 3D, audio, video and PDF frames are Tab stops that take Space, arrows and letters, but `outline: none` here beats the app&#x27;s :focus-visible ring. Keyboard users can&#x27;t tell when those keys go to the viewer.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  .viewer {
+    display: grid;
+    height: 100%;
+    outline: none;
+    background: var(--panel);
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  .viewer {
+    display: grid;
+    height: 100%;
+    background: var(--panel);
+  }
+  .viewer:focus {
+    outline: none;
+  }
+  .viewer:focus-visible {
+    outline: 2px solid var(--l0);
+    outline-offset: -2px;
+  }</code></pre></div></div><p>Drawn inside the frame, since the panes around it clip.</p><span class="vote" data-id="C35" role="group" aria-label="Your call on C35"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C36" data-kind="code" data-sev="low"><summary><span class="id">C36</span><span class="ct">Replaying a finished video can play only its last instant</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/viewers/mediaClock.svelte.ts:85</p><p>The clock stops at the last position it sampled, a frame or so before the end. start() goes back to 0 only within 10 ms of the end, so pressing Play again often plays the last few milliseconds and stops.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>    if (!lead) {
+      this.stop();
+      return;
+    }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>    if (!lead) {
+      // Ended since the last sample: at the end, so playing again starts from the top.
+      this.time = Math.max(this.time, ...list.map((el) =&gt; (Number.isFinite(el.duration) ? el.duration : 0)));
+      this.stop();
+      return;
+    }</code></pre></div></div><p>AudioViewer already works around this with its own onended handler, which can go.</p><p class="where">Also: src/lib/components/AudioViewer.svelte:74, src/lib/viewers/mediaClock.svelte.ts:34</p><span class="vote" data-id="C36" role="group" aria-label="Your call on C36"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C37" data-kind="code" data-sev="low"><summary><span class="id">C37</span><span class="ct">A failed search for a material&#x27;s or clip&#x27;s users reads as &quot;none&quot;</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/MaterialViewer.svelte:47</p><p>If the lookup errors, the list becomes empty and the &quot;Your mesh&quot; button says &quot;No prefab or model in the repo uses this material&quot;, which may be false. Nothing is logged either. The curve viewer does the same with &quot;No prefab&#x27;s Animator plays this clip&quot;.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>      materialUsers(repoId, after.path ?? path, toVersion(after.at))
+        .then((u) =&gt; {
+          if (token === seq) {
+            users = u;
+            user = u[0] ?? null;
+          }
+        })
+        .catch(() =&gt; {
+          if (token === seq) {
+            users = [];
+          }
+        });</code></pre></div><div><h4>Fix</h4><pre class="good"><code>        .catch((e) =&gt; {
+          if (token === seq) {
+            users = [];
+            usersError = `Couldn&#x27;t look for what uses this material: ${errorText(e)}`;
+          }
+        });</code></pre></div></div><p>Add `let usersError = $state&lt;string | null&gt;(null)`, reset it with `users`, and prefer it in the button&#x27;s title.</p><p class="where">Also: src/lib/components/MaterialViewer.svelte:117, src/lib/components/CurveViewer.svelte:64, src/lib/components/CurveViewer.svelte:151</p><span class="vote" data-id="C37" role="group" aria-label="Your call on C37"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C38" data-kind="code" data-sev="low"><summary><span class="id">C38</span><span class="ct">The text merge blames Smart Merge for every Unity file, even when it is set up</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/TextMerge.svelte:239</p><p>The note shows for any Unity YAML file. You reach this view by choosing Raw YAML, or because the file can&#x27;t merge by property, so &quot;Smart Merge isn&#x27;t set up yet&quot; is wrong whenever it is configured. The conflict list also still says &quot;text merge&quot; on rows that open the property table.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  {#if unity}
+    &lt;div class=&quot;flag note&quot;&gt;Smart Merge isn&#x27;t set up yet, so this Unity file merges as plain text.&lt;/div&gt;
+  {/if}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  {#if unity}
+    &lt;div class=&quot;flag note&quot;&gt;Raw YAML: this Unity file merges line by line, not by property.&lt;/div&gt;
+  {/if}</code></pre></div></div><p>In ConflictList, label Unity YAML rows &quot;by property&quot;.</p><p class="where">Also: src/lib/components/ConflictView.svelte:373, src/lib/components/ConflictList.svelte:65</p><span class="vote" data-id="C38" role="group" aria-label="Your call on C38"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C39" data-kind="code" data-sev="low"><summary><span class="id">C39</span><span class="ct">The swipe handle&#x27;s arrow keys jump back to the middle</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/viewers/compare.ts:45</p><p>The handle remembers its own last position, starting at 50 % each time it mounts, instead of reading the shown one. Drag to 20 %, switch to Onion and back, press Right, and the split jumps to 52 %.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  const onkey = (e: KeyboardEvent) =&gt; {
+    if (e.key !== &quot;ArrowLeft&quot; &amp;&amp; e.key !== &quot;ArrowRight&quot;) {
+      return;
+    }
+    e.preventDefault();
+    const step = e.shiftKey ? 0.1 : 0.02;
+    apply(lastSplit + (e.key === &quot;ArrowLeft&quot; ? -step : step));
+  };</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  const onkey = (e: KeyboardEvent) =&gt; {
+    if (e.key !== &quot;ArrowLeft&quot; &amp;&amp; e.key !== &quot;ArrowRight&quot;) {
+      return;
+    }
+    e.preventDefault();
+    const step = e.shiftKey ? 0.1 : 0.02;
+    apply((current.value ?? lastSplit) + (e.key === &quot;ArrowLeft&quot; ? -step : step));
+  };</code></pre></div></div><p>Add `value?: number` to SwipeDrag and pass `value` in SwipeDivider&#x27;s use:swipeDrag.</p><p class="where">Also: src/lib/viewers/compare.ts:12, src/lib/components/SwipeDivider.svelte:28</p><span class="vote" data-id="C39" role="group" aria-label="Your call on C39"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C40" data-kind="code" data-sev="low"><summary><span class="id">C40</span><span class="ct">Swipe styles in the PDF and video viewers no longer apply</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/PdfViewer.svelte:420</p><p>The handle moved into SwipeDivider, and scoped rules don&#x27;t reach a child component&#x27;s elements. On a tall PDF page the handle now sits halfway down, often below what is visible, instead of 40 px from the top; the video&#x27;s line is also no longer white and inset.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>  .handle {
+    top: 40px;
+    margin-top: 0;
+  }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>  .pages &gt; :global(.swipe-line .handle) {
+    top: 40px;
+    margin-top: 0;
+  }</code></pre></div></div><p>Same for VideoViewer&#x27;s two rules, as `.stage :global(.swipe-line)` and `.stage :global(.swipe-line)::before`.</p><p class="where">Also: src/lib/components/VideoViewer.svelte:434, src/lib/components/VideoViewer.svelte:438</p><span class="vote" data-id="C40" role="group" aria-label="Your call on C40"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<h3 class=grp>Shell, sidebar, Library, settings</h3>
+<details class="f c" id="C41" data-kind="code" data-sev="high"><summary><span class="id">C41</span><span class="ct">One click on ✕ force-unlocks a teammate&#x27;s file</span><span class="tag s-high">High</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/Sidebar.svelte:718</p><p>For a lock that isn&#x27;t yours the second argument is force = true, so the same small ✕, with the same tooltip, breaks someone else&#x27;s lock on the server at once. Nothing asks, nothing says it&#x27;s theirs, and Ctrl+Z can&#x27;t bring a lock back.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>&lt;button
+  disabled={busy}
+  aria-label=&quot;Unlock {lock.path}&quot;
+  title=&quot;Unlock {lock.path}&quot;
+  onclick={() =&gt; onunlock(lock.path, !lock.ours)}&gt;&lt;Icon name=&quot;close&quot; /&gt;&lt;/button&gt;</code></pre></div><div><h4>Fix</h4><pre class="good"><code>let forcing = $state&lt;string | null&gt;(null); // the lock waiting for a second click
+
+function unlock(lock: LfsLock) {
+  if (!lock.ours &amp;&amp; forcing !== lock.path) {
+    forcing = lock.path;
+    setTimeout(() =&gt; (forcing = null), 3000);
+    return;
+  }
+  forcing = null;
+  onunlock?.(lock.path, !lock.ours);
+}
+
+&lt;button
+  title={lock.ours ? `Unlock ${lock.path}` : `Force unlock · held by ${lock.owner}`}
+  onclick={() =&gt; unlock(lock)}&gt;…&lt;/button&gt;</code></pre></div></div><p>The inbox&#x27;s Reject already asks for a second click within 3 s through ArmedConfirm; reuse that class rather than the timer shown here.</p><span class="vote" data-id="C41" role="group" aria-label="Your call on C41"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C42" data-kind="code" data-sev="high"><summary><span class="id">C42</span><span class="ct">Ctrl+W closes the tab under an open dialog and drops what you typed</span><span class="tag s-high">High</span><span class="tag t-ran" title="tab closed with the Push dialog open, in the browser mock">Reproduced</span></summary><div class="cb"><p class="where">src/routes/+page.svelte:105</p><p>The page only knows its own modals. With Push, Reset, Merge or any other repo dialog open, Ctrl+W still closes the tab (dialog included), and Ctrl+Tab, Ctrl+P and Ctrl+K act behind it.</p><p class=ran>Seen: tab closed with the Push dialog open, in the browser mock.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>const appModalOpen = $derived(
+  quickSwitchOpen || paletteOpen || shortcutsOpen || settingsOpen || !!scanResult || cloneOpen || !!updates.offer,
+);</code></pre></div><div><h4>Fix</h4><pre class="good"><code>// modal.svelte.ts
+export const anyModalOpen = (): boolean =&gt; stack.length &gt; 0;
+
+// +page.svelte
+const appModalOpen = $derived(anyModalOpen());</code></pre></div></div><p>Every dialog already registers in that stack, so the hand-kept list can go.</p><span class="vote" data-id="C42" role="group" aria-label="Your call on C42"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C43" data-kind="code" data-sev="medium"><summary><span class="id">C43</span><span class="ct">“Delete tag on origin…” deletes at once and can&#x27;t be undone</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/repo/actions.svelte.ts:863</p><p>The menu label ends with “…”, which everywhere else in the app promises a dialog. A remote branch asks first (line 1022); a remote tag doesn&#x27;t, and the op log doesn&#x27;t cover remotes.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>deleteRemoteTag = (remote: string, name: string) =&gt; {
+  return this.deps.session.task(`Deleting tag ${name} on ${remote}…`, async (id) =&gt; {
+    await deleteRemoteTag(id, remote, name);</code></pre></div><div><h4>Fix</h4><pre class="good"><code>deleteRemoteTag = (remote: string, name: string) =&gt; {
+  this.ask = { kind: &quot;deleteTag&quot;, remote, name };
+};</code></pre></div></div><p>Add a deleteTag kind to AskOf and show it through the dialog the remote-branch delete uses.</p><span class="vote" data-id="C43" role="group" aria-label="Your call on C43"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C44" data-kind="code" data-sev="medium"><summary><span class="id">C44</span><span class="ct">The palette keeps the highlighted row while the list changes under it</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="row 5 stayed highlighted after typing “re”, in the browser mock">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/CommandPalette.svelte:210</p><p>The highlight is only clamped, never reset. Press ↓ four times, type “re”: the 5th match is highlighted, not the best one, so Enter runs a command you didn&#x27;t aim at. The mouse resting over the list does the same. QuickSwitch has the same code.</p><p class=ran>Seen: row 5 stayed highlighted after typing “re”, in the browser mock.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>$effect(() =&gt; {
+  if (itemCount === 0) { activeIdx = 0; return; }
+  if (activeIdx &gt;= itemCount) { activeIdx = itemCount - 1; }
+  …
+});</code></pre></div><div><h4>Fix</h4><pre class="good"><code>$effect(() =&gt; {
+  void query;
+  activeIdx = 0;
+});</code></pre></div></div><p class="where">Also: src/lib/components/QuickSwitch.svelte:51</p><span class="vote" data-id="C44" role="group" aria-label="Your call on C44"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C45" data-kind="code" data-sev="medium"><summary><span class="id">C45</span><span class="ct">The palette can hide the exact branch you typed</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/CommandPalette.svelte:205</p><p>Matches are cut in the repo&#x27;s branch order before anything ranks them. On a studio repo with hundreds of branches, fifty loose fuzzy matches can push “release” itself past the cap.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>return candidates.filter((b) =&gt; fuzzyMatch(b.name, query) !== null).slice(0, BRANCH_CAP);</code></pre></div><div><h4>Fix</h4><pre class="good"><code>return candidates
+  .map((b) =&gt; ({ b, score: fuzzyMatch(b.name, query) }))
+  .filter((m) =&gt; m.score !== null)
+  .sort((x, y) =&gt; y.score! - x.score!)
+  .slice(0, BRANCH_CAP)
+  .map((m) =&gt; m.b);</code></pre></div></div><p>The command list already ranks this way a few lines above.</p><span class="vote" data-id="C45" role="group" aria-label="Your call on C45"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C46" data-kind="code" data-sev="medium"><summary><span class="id">C46</span><span class="ct">A pinned failure hides every other message on the strip</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/StatusStrip.svelte:60</p><p>Failures stay pinned until dismissed, by design. While one is, “Copied”, “Deleted x · Ctrl+Z undoes it”, the upstream line and the overlap count never show, so the undo hint is missing exactly when things go wrong.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>{#if jobs.value}
+  &lt;JobIndicator view={jobs.value} /&gt;
+  …
+{:else if busy}
+  &lt;LoadingBar label={working} /&gt;
+{:else if notice}
+  &lt;span role=&quot;status&quot;&gt;{notice}&lt;/span&gt;
+{:else if upstreamLine}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>{#if jobs.value}
+  &lt;JobIndicator view={jobs.value} /&gt;
+{/if}
+{#if notice}
+  &lt;span role=&quot;status&quot;&gt;{notice}&lt;/span&gt;
+{:else if !jobs.value &amp;&amp; upstreamLine}
+  …</code></pre></div></div><p>The strip has about 700 px free beside the indicator at 1440.</p><span class="vote" data-id="C46" role="group" aria-label="Your call on C46"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C47" data-kind="code" data-sev="medium"><summary><span class="id">C47</span><span class="ct">A failed stage is explained as a missing branch, with “Fetch remotes”</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="seen in the Ticks failure">Reproduced</span></summary><div class="cb"><p class="where">src/lib/errors.ts:119</p><p>git says “pathspec … did not match” when a file you stage or discard is gone. The banner then offers a fetch, which can&#x27;t help.</p><p class=ran>Seen: seen in the Ticks failure.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>test: /pathspec &#x27;.*&#x27; did not match|unknown revision|bad revision/i,
+title: &quot;Branch, commit, or file wasn&#x27;t found&quot;,
+explanation: &quot;That reference no longer exists or was mistyped. Fetching or refreshing the repo …&quot;,
+fix: { id: &quot;fetch&quot;, label: &quot;Fetch remotes&quot; },</code></pre></div><div><h4>Fix</h4><pre class="good"><code>{
+  test: /pathspec &#x27;.*&#x27; did not match/i,
+  title: &quot;That file isn&#x27;t there any more&quot;,
+  explanation: &quot;It was moved, deleted or already staged. The list refreshes by itself; try again.&quot;,
+},
+{
+  test: /unknown revision|bad revision/i,
+  title: &quot;Branch or commit wasn&#x27;t found&quot;,
+  …
+},</code></pre></div></div><span class="vote" data-id="C47" role="group" aria-label="Your call on C47"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C48" data-kind="code" data-sev="medium"><summary><span class="id">C48</span><span class="ct">Branches grey out and lose focus during every write</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/Sidebar.svelte:550</p><p>A disabled button drops keyboard focus and swallows the right-click. Staging one file makes the whole branch list blink grey, and the menu doesn&#x27;t open for harmless entries such as Copy name.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>disabled={busy &amp;&amp; !branch.current}
+ondblclick={() =&gt; !branch.current &amp;&amp; !merging &amp;&amp; oncheckout(branch.name)}
+oncontextmenu={(e) =&gt; openLocalMenu(e, branch)}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>aria-disabled={busy &amp;&amp; !branch.current}
+ondblclick={() =&gt; !busy &amp;&amp; !branch.current &amp;&amp; !merging &amp;&amp; oncheckout(branch.name)}
+oncontextmenu={(e) =&gt; openLocalMenu(e, branch)}</code></pre></div></div><p>The menu&#x27;s own entries are already disabled while busy.</p><span class="vote" data-id="C48" role="group" aria-label="Your call on C48"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C49" data-kind="code" data-sev="medium"><summary><span class="id">C49</span><span class="ct">The job drawer shows the last job&#x27;s log under the new job&#x27;s name</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/jobs/JobsDrawer.svelte:47</p><p>The title follows the selection at once, the log only when the read lands. If that read fails, the wrong log stays for good; the error goes to the console only.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>const id = jobCenter.selected;
+…
+if (id === null) { detail = null; return; }
+let stale = false;
+const read = () =&gt; jobCenter.detail(id).then((d) =&gt; { if (!stale) detail = d; })</code></pre></div><div><h4>Fix</h4><pre class="good"><code>const shown = $derived(detail?.job.id === job?.id ? detail : null);</code></pre></div></div><p>Render the log, files and steps from shown, with “Loading…” while it is null.</p><span class="vote" data-id="C49" role="group" aria-label="Your call on C49"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C50" data-kind="code" data-sev="low"><summary><span class="id">C50</span><span class="ct">“Copy log” says nothing, whether it worked or not</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/jobs/JobsDrawer.svelte:95</p><p>No notice on success, and a refused clipboard write is an unhandled rejection.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>void navigator.clipboard.writeText(text);</code></pre></div><div><h4>Fix</h4><pre class="good"><code>navigator.clipboard.writeText(text).then(
+  () =&gt; (copied = true),
+  (err) =&gt; (copyError = String(err)),
+);</code></pre></div></div><p>Show “Copied” on the button for 1.5 s.</p><span class="vote" data-id="C50" role="group" aria-label="Your call on C50"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C51" data-kind="code" data-sev="medium"><summary><span class="id">C51</span><span class="ct">If the Library can&#x27;t be read, it just looks empty</span><span class="tag s-medium">Medium</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/routes/+page.svelte:449</p><p>A corrupt library.json shows the first-run screen: to the user, every repo is gone. Against the project&#x27;s own “fail loud” rule. Adding an opened repo to the Library (line 231) fails the same silent way.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>const [launchRes, libRes] = await Promise.allSettled([launchPath(), libraryLoad()]);
+if (libRes.status === &quot;fulfilled&quot;) {
+  library = libRes.value;
+}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>if (libRes.status === &quot;fulfilled&quot;) {
+  library = libRes.value;
+} else {
+  libraryError = String(libRes.reason);
+}</code></pre></div></div><p>Show it in the Library&#x27;s ErrorBanner with “Open its folder”, and don&#x27;t let saves overwrite the file meanwhile.</p><p class="where">Also: src/routes/+page.svelte:231, src/lib/components/settings/ToolsSection.svelte (repoConfigHealth)</p><span class="vote" data-id="C51" role="group" aria-label="Your call on C51"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C52" data-kind="code" data-sev="low"><summary><span class="id">C52</span><span class="ct">Publish is lit in a repo that has no remote</span><span class="tag s-low">Low</span><span class="tag t-ran" title="seen on a fresh repo">Reproduced</span></summary><div class="cb"><p class="where">src/lib/components/RepoToolbar.svelte:97</p><p>The decision says Publish stays “unlit when there&#x27;s no remote”. can.push doesn&#x27;t look at remotes, so a fresh local repo shows a blue Publish that can only fail.</p><p class=ran>Seen: seen on a fresh repo.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>const publish = $derived(!!currentBranch &amp;&amp; !currentBranch.upstream);
+const pushLit = $derived(publish ? (can.push ? &quot;pri&quot; : &quot;&quot;) : …);</code></pre></div><div><h4>Fix</h4><pre class="good"><code>const pushLit = $derived(publish ? (can.push &amp;&amp; hasRemote ? &quot;pri&quot; : &quot;&quot;) : …);</code></pre></div></div><p>hasRemote: the branches read already carries the remotes list.</p><span class="vote" data-id="C52" role="group" aria-label="Your call on C52"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C53" data-kind="code" data-sev="medium"><summary><span class="id">C53</span><span class="ct">The ultrawide commit layout never turns on</span><span class="tag s-medium">Medium</span><span class="tag t-ran" title="display is flex at 2560 px">Reproduced</span></summary><div class="cb"><p class="where">src/app.css:854</p><p>:where() has no weight, so the component&#x27;s own .detail rule always wins and the decided two-column inspector (R1 Q5) stays stacked. Measured at 2560 px: display is flex. The proposal view has the same clash.</p><p class=ran>Seen: display is flex at 2560 px.</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>/* app.css */
+@media (min-width: 2400px) {
+  :where(.detail.insp-wide) { display: grid; … }
+}
+
+/* RevisionDetail.svelte */
+.detail { display: flex; flex-direction: column; … }</code></pre></div><div><h4>Fix</h4><pre class="good"><code>@media (min-width: 2400px) {
+  .detail.insp-wide.insp-wide { display: grid; … }
+  .detail.insp-wide.insp-wide &gt; .ph { grid-column: 1 / -1; }
+}</code></pre></div></div><p>Simplest: move the rule into the two components and drop the :where(). See picture F5.</p><p class="where">Also: src/lib/components/ProposalView.svelte:248, src/lib/components/RevisionDetail.svelte:321</p><span class="vote" data-id="C53" role="group" aria-label="Your call on C53"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+<details class="f c" id="C54" data-kind="code" data-sev="low"><summary><span class="id">C54</span><span class="ct">Settings scrolls smoothly even with reduced motion, and the rail doesn&#x27;t follow the scroll</span><span class="tag s-low">Low</span><span class="tag t-dec">Read in code</span></summary><div class="cb"><p class="where">src/lib/components/SettingsModal.svelte:78</p><p>activeSection only changes on a click, so after scrolling the rail highlights a section that isn&#x27;t on screen. The sticky group header also covers the title it jumped to (F7).</p><div class="codes"><div><h4>Today</h4><pre class="bad"><code>function jumpTo(id: string) {
+  activeSection = id;
+  document.getElementById(id)?.scrollIntoView?.({ behavior: &quot;smooth&quot;, block: &quot;start&quot; });
+}</code></pre></div><div><h4>Fix</h4><pre class="good"><code>const behavior = matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches ? &quot;auto&quot; : &quot;smooth&quot;;
+document.getElementById(id)?.scrollIntoView({ behavior, block: &quot;start&quot; });</code></pre></div></div><p>Plus scroll-margin-top: 36px on .sec. The redesign U3 would replace all of this.</p><span class="vote" data-id="C54" role="group" aria-label="Your call on C54"><button data-v="Fix">Fix</button><button data-v="Skip">Skip</button></span></div></details>
+</section>
+<section class="part" id="open"><h2>Questions, answered</h2><ol class="q"><li><b>U7</b>: is “nothing moves” (R13-B) strict, or may an empty Staged list fold? <b>Max: “B”.</b> Built: the diff opens over the lists, the slots stay fixed.</li><li><b>U11</b>: is gitgud meant for people beyond you and the studio soon? <b>Max: “B”.</b> Built, with the usual folders and Sourcetree’s list. GitHub Desktop keeps its list in a browser database, so only its default clone folder is read.</li><li><b>F12</b>: the lane colours never had a design round. Do you want one? <b>Max: “don’t fix yet”.</b> Nothing changed.</li><li><b>C41, force unlock</b>: second click within 3 s, or a dialog naming the person? <b>Max: “dialog naming”.</b> Built.</li></ol></section>
+</div>
+<dialog id="zoom"><img alt=""></dialog>
+<script>
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const KEY = "gitgud-ui-review";
+let calls = {};
+try { calls = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const paint = () => {
+  for (const v of $$(".vote")) for (const b of v.children) b.setAttribute("aria-pressed", calls[v.dataset.id] === b.dataset.v);
+  const n = Object.keys(calls).length;
+  $("#copy").textContent = n ? `Copy my calls (${n})` : "Copy my calls";
+};
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".vote button");
+  if (b) {
+    const id = b.parentElement.dataset.id;
+    if (calls[id] === b.dataset.v) delete calls[id]; else calls[id] = b.dataset.v;
+    try { localStorage.setItem(KEY, JSON.stringify(calls)); } catch {}
+    return paint();
+  }
+  const a = ev.target.closest(".im");
+  if (a && !ev.ctrlKey && !ev.shiftKey) {
+    ev.preventDefault();
+    const i = $("#zoom img");
+    i.src = a.href; i.alt = a.querySelector("img").alt;
+    $("#zoom").showModal();
+  }
+});
+$("#zoom").addEventListener("click", () => $("#zoom").close());
+$("#hi").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const f of $$(".f")) f.hidden = on && f.dataset.sev !== "high";
+});
+$("#all").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const d of $$("details.c")) d.open = on;
+});
+$("#copy").addEventListener("click", async () => {
+  const order = $$(".vote").map((v) => v.dataset.id).filter((id) => calls[id]);
+  const text = order.map((id) => `${id} ${calls[id]}`).join(", ");
+  if (!text) { $("#copy").textContent = "Nothing picked yet"; setTimeout(paint, 1500); return; }
+  try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied"; } catch { prompt("Copy this:", text); }
+  setTimeout(paint, 1500);
+});
+paint();
+</script>
+</html>

@@ -3,6 +3,31 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## UI review · Every view (2026-12-14)
+
+Round: `docs/lab/ui-review.html`. Brief (Max): "a deep review of the UI ... see how every page, every
+component, every view really looks like, and find issues". Verdict (Max: "go with your picks", "Fix
+all the code issues too"), with four questions answered.
+
+- **Decided (Claude's picks, Max: "go with your picks"):** U1 B (diff bar: one row, icons, the rest
+  in ⋯), U2 A (first label cut in the middle, then +N; the message keeps 40 %), U3 B (settings
+  search, the rail follows the scroll), U4 A and U5 A (grouped menus), U6 A (one commit box, summary
+  pinned with its count, a splitter for its height), U8 A (the overlap toast asks, the line reminds),
+  U9 A (banner with Retry and Show log, the strip only marks), U10 A (Smart Merge set up from the
+  Unity file's own bar), U12 B (a clean working copy offers Push or Amend).
+- **Decided (Max: "B", Q1):** U7 B. A file opened wide puts its diff over the lists, Esc brings them
+  back. An empty Staged list does not fold: R13-B's fixed slots stay.
+- **Decided (Max: "B", Q2):** U11 B. An empty Library lists the repositories already on this PC.
+- **Not now (Max: "don't fix yet", Q3):** F12, the light theme's contrast, and a round for the lane
+  colours. Nothing there changes.
+- **Decided (Max: "dialog naming", Q4):** forcing someone else's lock open asks in a dialog that
+  names the person.
+- **Built:** all of it, the format fixes (F12 aside) and the 54 code findings included.
+- **Claude's picks, built:** U11 looks in the usual folders (Projects, repos, source/repos, dev, code,
+  git, src, GitHub, workspace, under home and Documents) and Sourcetree's list; GitHub Desktop's own
+  list is a browser database, so only its default clone folder is covered. U6's summary count turns
+  after 72 characters. U12's panel also offers Pull and Publish when those are what's left to do.
+
 ## Staging feedback · Ticks, List and Tree (2026-12-11)
 
 Round: `docs/lab/ticks.html`. Brief (Max): "since staging/unstaging takes significant time, I'd like
