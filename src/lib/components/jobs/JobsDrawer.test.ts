@@ -98,6 +98,43 @@ describe("JobsDrawer", () => {
     }
   });
 
+  it("never shows the last job's log under the selected one, and says when a log can't be read", async () => {
+    let fail!: () => void;
+    mockCommands({
+      job_detail: ({ id }) => (id === 1 ? DETAIL : new Promise((_, reject) => (fail = () => reject(new Error("log gone"))))),
+      jobs_dismiss: () => null,
+    });
+    jobCenter.upsert(PULL);
+    jobCenter.upsert(job({ id: 2, title: "Push main", state: "done", endedAt: Date.now() }));
+    jobCenter.show(1);
+    render(JobsDrawer);
+    await screen.findByText(/git lfs fetch origin main/);
+
+    jobCenter.show(2);
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText(/git lfs fetch origin main/)).toBeNull();
+    fail();
+    expect(await screen.findByRole("alert")).toHaveTextContent("log gone");
+  });
+
+  it("says whether the log was copied", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("clipboard busy"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      mockCommands({ job_detail: () => DETAIL, jobs_dismiss: () => null });
+      jobCenter.upsert(PULL);
+      jobCenter.show(1);
+      render(JobsDrawer);
+      await fireEvent.click(await screen.findByRole("button", { name: "Copy log" }));
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+      expect(writeText.mock.calls[0][0]).toContain("$ git lfs fetch origin main\n");
+      await fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("clipboard busy");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("closes on Escape", async () => {
     mockCommands({ job_detail: () => null, jobs_dismiss: () => null });
     jobCenter.toggle(true);

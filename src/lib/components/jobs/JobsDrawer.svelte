@@ -1,18 +1,25 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { JobDetail } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import Splitter from "$lib/components/Splitter.svelte";
   import { DETAIL_EVERY_MS, jobCenter } from "$lib/jobs/center.svelte";
   import { duration, isLive, jobLine } from "$lib/jobs/strip";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
-  import { formatBytes, repoName } from "$lib/text";
+  import { formatBytes, plural, repoName } from "$lib/text";
   import JobRow from "./JobRow.svelte";
 
   const DEFAULT_HEIGHT = 260;
   const MIN_HEIGHT = 140;
+  const COPIED_MS = 1500;
 
   let tab = $state<"steps" | "files" | "log">("log");
   let detail = $state<JobDetail | null>(null);
+  let detailError = $state<string | null>(null);
+  /** The job whose log was just copied, until its button says "Copy log" again. */
+  let copied = $state<number | null>(null);
+  let copyError = $state<string | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let now = $state(Date.now());
   let logEl = $state<HTMLElement | null>(null);
   let follow = $state(true);
@@ -22,6 +29,8 @@
 
   const height = $derived(prefs.panes.jobsHeight ?? DEFAULT_HEIGHT);
   const job = $derived(jobCenter.get(jobCenter.selected));
+  /** The detail once it is the selected job's: the last job's log never shows under this one's name. */
+  const shown = $derived(detail && detail.job.id === job?.id ? detail : null);
   const endedCount = $derived(jobCenter.jobs.filter((j) => !isLive(j)).length);
 
   function clamp(px: number): number {
@@ -57,9 +66,15 @@
         .then((d) => {
           if (!stale) {
             detail = d;
+            detailError = d ? null : "gitgud no longer has this job's details.";
           }
         })
-        .catch((err) => console.error("job detail", err));
+        .catch((err) => {
+          if (!stale) {
+            detailError = String(err);
+          }
+        });
+    detailError = null;
     void read();
     if (!live) {
       return () => (stale = true);
@@ -72,7 +87,7 @@
   });
 
   $effect(() => {
-    void detail?.log.length;
+    void shown?.log.length;
     if (follow && logEl) {
       logEl.scrollTop = logEl.scrollHeight;
     }
@@ -94,12 +109,23 @@
   }
 
   function copyLog() {
-    if (!detail) {
+    if (!shown) {
       return;
     }
-    const text = detail.log.map((l) => (l.kind === "command" ? `$ ${l.text}` : l.text)).join("\n");
-    void navigator.clipboard.writeText(text);
+    const id = shown.job.id;
+    const text = shown.log.map((l) => (l.kind === "command" ? `$ ${l.text}` : l.text)).join("\n");
+    copyError = null;
+    navigator.clipboard.writeText(text).then(
+      () => {
+        copied = id;
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => (copied = null), COPIED_MS);
+      },
+      (err) => (copyError = String(err)),
+    );
   }
+
+  onDestroy(() => clearTimeout(copiedTimer));
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
@@ -151,10 +177,13 @@
         <span class="seg" role="tablist">
           <button role="tab" aria-selected={tab === "steps"} class="xs" class:on={tab === "steps"} onclick={() => (tab = "steps")}>Steps</button>
           <button role="tab" aria-selected={tab === "files"} class="xs" class:on={tab === "files"} onclick={() => (tab = "files")}>
-            Files{detail?.files.length ? ` ${detail.files.length}` : ""}
+            Files{shown?.files.length ? ` ${shown.files.length}` : ""}
           </button>
           <button role="tab" aria-selected={tab === "log"} class="xs" class:on={tab === "log"} onclick={() => (tab = "log")}>Log</button>
         </span>
+        {#if shown?.log.length}
+          <button class="bare link copy" onclick={copyLog}>{copied === job.id ? "Copied" : "Copy log"}</button>
+        {/if}
         {#if isLive(job) && job.cancellable}
           <button class="bare link" disabled={cancelling === job.id} onclick={() => cancel(job.id)}>
             {cancelling === job.id ? "Cancelling…" : "Cancel"}
@@ -169,8 +198,13 @@
       {#if job.state === "failed" && job.error}
         <p class="err" role="alert">{jobLine(job)}</p>
       {/if}
+      {#if copyError}
+        <p class="err" role="alert">Can't copy the log: {copyError}</p>
+      {/if}
       <div class="body">
-        {#if tab === "steps"}
+        {#if !shown && tab !== "steps"}
+          <p class="empty" role={detailError ? "alert" : undefined}>{detailError ?? "Loading…"}</p>
+        {:else if tab === "steps"}
           {#if job.steps.length}
             <ol class="steps">
               {#each job.steps as step (step.name)}
@@ -185,11 +219,11 @@
             <p class="empty">One step: {job.title}.</p>
           {/if}
         {:else if tab === "files"}
-          {#if detail?.files.length}
+          {#if shown?.files.length}
             <div class="files">
-              {#each detail.files as f (f.path)}
+              {#each shown.files as f (f.path)}
                 <span class="path" title={f.path}>{f.path}</span>
-                <span class="fbar"><i style:width="{f.total ? Math.round((f.done / f.total) * 100) : 0}%"></i></span>
+                <span class="meter"><i style:width="{f.total ? Math.round((f.done / f.total) * 100) : 0}%"></i></span>
                 <span class="size">{f.total ? formatBytes(f.total) : ""}</span>
               {/each}
             </div>
@@ -198,18 +232,15 @@
           {/if}
         {:else}
           <div class="log" bind:this={logEl} onscroll={onLogScroll}>
-            {#if detail?.logDropped}
-              <div class="dropped">… {detail.logDropped} earlier lines</div>
+            {#if shown?.logDropped}
+              <div class="dropped">… {plural(shown.logDropped, "earlier line")}</div>
             {/if}
-            {#each detail?.log ?? [] as line, i (i)}
-              <div class="ln {line.kind}"><span class="at">{time(line.at)}</span>{line.kind === "command" ? "$ " : ""}{line.text}</div>
+            {#each shown?.log ?? [] as line, i (i)}
+              <div class="ln {line.kind}"><span class="at">{time(line.at)}</span><span>{line.kind === "command" ? "$ " : ""}{line.text}</span></div>
             {:else}
               <p class="empty">No output yet.</p>
             {/each}
           </div>
-          {#if detail?.log.length}
-            <button class="bare link copy" onclick={copyLog}>Copy log</button>
-          {/if}
         {/if}
       </div>
     {:else}
@@ -378,13 +409,13 @@
     direction: rtl;
     text-align: left;
   }
-  .fbar {
+  .meter {
     height: 4px;
     border-radius: 2px;
     background: var(--line);
     overflow: hidden;
   }
-  .fbar i {
+  .meter i {
     display: block;
     height: 100%;
     background: var(--l0);
@@ -402,7 +433,10 @@
     user-select: text;
   }
   .ln {
-    white-space: pre;
+    display: flex;
+    gap: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .ln.command {
     color: var(--l0);
@@ -411,17 +445,13 @@
     color: var(--bad-ink);
   }
   .at {
+    flex: none;
     color: var(--muted);
-    margin-right: 8px;
   }
   .dropped {
     color: var(--muted);
   }
   .copy {
-    position: absolute;
-    right: 14px;
-    bottom: 6px;
-    background: var(--panel);
-    padding: 0 4px;
+    min-width: 52px;
   }
 </style>
