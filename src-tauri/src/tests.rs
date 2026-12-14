@@ -172,6 +172,10 @@ fn model_info_reads_the_fbx_material_remaps() {
         .unwrap();
     assert_eq!(asset["binary"], false);
     assert_eq!(asset["classId"], 21);
+    let stamp = ipc
+        .call("file_stamp", json!({ "id": id, "path": "Assets/hull.mat" }))
+        .unwrap();
+    assert_eq!(stamp.as_str().unwrap().len(), 16);
     let stats = ipc.call("cache_stats", json!({ "id": id })).unwrap();
     assert_eq!(stats["modelInfos"], 2);
     assert!(

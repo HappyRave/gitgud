@@ -253,6 +253,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::unity::worktree_unity_diff,
             commands::unity::commit_unity_diff,
             commands::media::model_info,
+            commands::unity::file_stamp,
             commands::unity::unity_asset_info,
             commands::media::open_version,
             commands::media::font_info,

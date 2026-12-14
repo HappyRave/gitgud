@@ -684,6 +684,7 @@ export function installMock(scenario: string) {
     unity_remerge_conflicts: () => opened(),
     unity_confirm_verify: () => opened(),
     unity_check_open_assets: () => false,
+    file_stamp: () => "same",
     lfs_info: () => ({
       installed: true,
       version: "git-lfs/3.6.0",

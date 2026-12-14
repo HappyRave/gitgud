@@ -321,6 +321,7 @@ export interface ViewerCommands {
   worktree_unity_diff: { args: { id: number; path: string; side: Side }; result: UnityYamlDiff };
   commit_unity_diff: { args: { id: number; commit: string; path: string }; result: UnityYamlDiff };
   model_info: { args: { id: number; path: string; version: FileVersion; fetch?: boolean }; result: ModelInfo };
+  file_stamp: { args: { id: number; path: string }; result: string };
   unity_asset_info: { args: { id: number; path: string; version: FileVersion }; result: UnityAssetInfo };
   open_version: { args: { id: number; path: string; version: FileVersion; label: string }; result: string };
   clip_curves: { args: { id: number; path: string; before?: FileVersion | null; after: FileVersion }; result: ClipCurves };
@@ -342,7 +343,9 @@ export const commitUnityDiff = (id: number, commit: string, path: string) =>
 /** With `fetch` false, LFS objects aren't downloaded: files not here are left out. */
 export const modelInfo = (id: number, path: string, version: FileVersion, fetch?: boolean) =>
   call("model_info", { id, path, version, ...(fetch === undefined ? {} : { fetch }) });
-export const unityAssetInfo = (id: number, path: string, version: FileVersion) => call("unity_asset_info", { id, path, version });
+/** Changes only when what the working copy's viewer of `path` shows does, unlike a status read. */
+export const fileStamp = (id: number, path: string) => call("file_stamp", { id, path });
+export const unityAssetInfo =(id: number, path: string, version: FileVersion) => call("unity_asset_info", { id, path, version });
 /** Writes `path` at `version` to a temp copy, opens it in its default app, and returns where. */
 export const openVersion = (id: number, path: string, version: FileVersion, label: string) =>
   call("open_version", { id, path, version, label });

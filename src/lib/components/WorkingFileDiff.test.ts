@@ -109,6 +109,28 @@ describe("WorkingFileDiff", () => {
     expect(screen.getByAltText("Index")).toHaveAttribute("src", expect.stringContaining("at=index"));
   });
 
+  it("a status read loads an image again only when the file itself moved", async () => {
+    let stamp = "one";
+    const calls = mockCommands({
+      worktree_file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }),
+      file_stamp: () => stamp,
+    });
+    const props = { repoId: 3, path: "Art/t.png", side: "staged" as const, revision: 4, perHunk: false, onhunk: () => {} };
+    const view = render(WorkingFileDiff, props);
+    expect(await screen.findByAltText("HEAD")).toHaveAttribute("src", expect.stringContaining("&v=4"));
+    const stamps = () => calls.filter((c) => c.cmd === "file_stamp").length;
+    await vi.waitFor(() => expect(stamps()).toBe(1));
+
+    await view.rerender({ ...props, revision: 5 });
+    await vi.waitFor(() => expect(stamps()).toBe(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByAltText("HEAD")).toHaveAttribute("src", expect.stringContaining("&v=4"));
+
+    stamp = "two";
+    await view.rerender({ ...props, revision: 6 });
+    await vi.waitFor(() => expect(screen.getByAltText("HEAD")).toHaveAttribute("src", expect.stringContaining("&v=6")));
+  });
+
   it("fetches an unhydrated non-image LFS binary object and refreshes its diff metadata", async () => {
     const oid = "ab".repeat(32);
     let hydrated = false;

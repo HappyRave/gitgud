@@ -34,6 +34,17 @@ describe("FileDiffPane", () => {
     expect(await screen.findByText("second")).toBeInTheDocument();
   });
 
+  it("a refresh that changed nothing leaves the drawn lines alone", async () => {
+    const load = vi.fn(async () => diffOf("same"));
+    const view = render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "unstaged", bust: 1, load });
+    const line = await screen.findByText("same");
+
+    await view.rerender({ bust: 2 });
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(line).toBeInTheDocument();
+  });
+
   it("drops a slow answer for a file no longer shown", async () => {
     let answerOld!: (d: FileDiff) => void;
     const load = vi.fn().mockReturnValueOnce(new Promise<FileDiff>((r) => (answerOld = r))).mockResolvedValueOnce(diffOf("b.rs now"));

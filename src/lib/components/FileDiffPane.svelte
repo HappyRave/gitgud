@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { lfsFetchObject, type BinarySide, type FileDiff, type Hunk, type UnityYamlDiff } from "$lib/api";
+  import { fileStamp, lfsFetchObject, type BinarySide, type FileDiff, type Hunk, type UnityYamlDiff } from "$lib/api";
   import { getRepoProgress } from "$lib/repo/activity";
   import { imageUrl, isImage } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
@@ -22,7 +22,7 @@
     loadUnity,
     before = null,
     after = null,
-    bust = 0,
+    bust = null,
     hunkActions = [],
     lineActions = [],
     focused = null,
@@ -41,8 +41,8 @@
     /** The two versions, for the visual viewers and image diffs. */
     before?: ModelSide | null;
     after?: ModelSide | null;
-    /** Bumped when the versions' content may have changed (a status read): reloads, keeping the old diff up meanwhile. */
-    bust?: number;
+    /** The working copy's revision, bumped on every status read: reloads, keeping the old diff up meanwhile. */
+    bust?: number | null;
     hunkActions?: { label: string; key?: string; run: (hunk: Hunk) => void }[];
     lineActions?: LineAction[];
     focused?: number | null;
@@ -67,15 +67,57 @@
   const showVisual = $derived(mode === "visual" && viewerKind !== null && !!after);
   const skipTextDiff = $derived(showVisual && viewerKind !== null && TEXT_VISUAL_KINDS.has(viewerKind));
   const structural = $derived(isUnityYaml(path) && mode === "structure" && !!loadUnity);
-  const versionBust = $derived(bust + fetchRev);
+  const versionBust = $derived((bust ?? 0) + fetchRev);
+  /** Bumped when what the viewer shows moved, which a status read alone doesn't tell. */
+  let moved = $state(0);
+  let kept = { view: "", moved: 0, rev: 0 };
+  /** The revision the viewers load: held through status reads, which must not rewind a sound or reset a camera. */
+  const contentRev = $derived.by(() => {
+    const view = `${repoId}\n${path}\n${version}`;
+    if (view !== kept.view || moved !== kept.moved) {
+      kept = { view, moved, rev: untrack(() => bust ?? 0) };
+    }
+    return kept.rev;
+  });
+  const viewerBust = $derived(contentRev + fetchRev);
   const images = $derived(
     before && after && isImage(path)
       ? {
-          before: { label: before.label, url: imageUrl(repoId, path, before.at, versionBust) },
-          after: { label: after.label, url: imageUrl(repoId, path, after.at, versionBust) },
+          before: { label: before.label, url: imageUrl(repoId, path, before.at, viewerBust) },
+          after: { label: after.label, url: imageUrl(repoId, path, after.at, viewerBust) },
         }
       : null,
   );
+
+  let stamped: { view: string; stamp: string } | null = null;
+  $effect(() => {
+    if (bust === null || (!showVisual && !images)) {
+      return;
+    }
+    const view = `${repoId}\n${path}`;
+    let stale = false;
+    fileStamp(repoId, path).then(
+      (stamp) => {
+        if (stale) {
+          return;
+        }
+        if (stamped?.view === view && stamped.stamp !== stamp) {
+          moved += 1;
+        }
+        stamped = { view, stamp };
+      },
+      (err) => {
+        // Not knowing, show it anew.
+        if (!stale) {
+          console.error("file stamp:", err);
+          moved += 1;
+        }
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  });
 
   const EMPTY_HUNKS: Hunk[] = [];
   const nextHunks = $derived(!showVisual && !(structural && unityDiff) && diff ? diff.hunks : EMPTY_HUNKS);
@@ -121,7 +163,10 @@
       untrack(() => load(ws)).then(
         (d) => {
           if (!stale) {
-            diff = d;
+            // The same content keeps its object, so picked lines and open cards survive a status read.
+            if (JSON.stringify(d) !== JSON.stringify(diff)) {
+              diff = d;
+            }
             unityDiff = null;
           }
         },
@@ -134,7 +179,7 @@
     if (wantUnity && loadUnity) {
       untrack(() => loadUnity()).then(
         (u) => {
-          if (!stale) {
+          if (!stale && JSON.stringify(u) !== JSON.stringify(unityDiff)) {
             unityDiff = u;
           }
         },
@@ -171,7 +216,7 @@
 
 <div class="pane" bind:this={pane}>
   {#if showVisual && after}
-    <FilePreview {repoId} {path} {before} {after} bust={versionBust} meta={diff?.binaryMeta ?? null} onfetch={fetchLfs} />
+    <FilePreview {repoId} {path} {before} {after} bust={viewerBust} meta={diff?.binaryMeta ?? null} onfetch={fetchLfs} />
   {:else if error}
     <p role="alert" class="note">{error}</p>
   {:else if structural && unityDiff}

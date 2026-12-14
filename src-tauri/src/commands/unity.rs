@@ -29,6 +29,7 @@ session_cmd!(commit_unity_diff(id: u32, commit: String, path: String) -> UnityYa
 session_cmd!(compare_unity_diff(id: u32, from: Point, to: Point, path: String) -> UnityYamlDiff => |s| {
     s.compare_unity_diff(id, &from, &to, &path)
 });
+session_cmd!(file_stamp(id: u32, path: String) -> String => |s| s.file_stamp(id, &path));
 session_cmd!(unity_asset_info(id: u32, path: String, version: gitgud_core::image::Version) -> UnityAssetInfo => |s| {
     s.unity_asset_info(id, &path, &version)
 });

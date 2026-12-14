@@ -87,8 +87,8 @@
       return;
     }
     const h = focused;
-    const block = blockOfHunk(rows, h, BLOCK);
-    untrack(() => blocksShown.draw(block));
+    // Untracked: a status read brings new rows, and only a new focused hunk may scroll.
+    untrack(() => blocksShown.draw(blockOfHunk(rows, h, BLOCK)));
     tick().then(() => table?.querySelector(`tr[data-hunk="${h}"]`)?.scrollIntoView?.({ block: "nearest" }));
   });
 

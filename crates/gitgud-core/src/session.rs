@@ -4233,6 +4233,16 @@ impl Session {
         self.get(id)?.repo.unity_asset_info(path, version)
     }
 
+    /// See [`Repo::file_stamp`].
+    ///
+    /// # Errors
+    /// As [`Repo::file_stamp`].
+    pub fn file_stamp(&self, id: u32, path: &str) -> Result<String, Error> {
+        let open = self.get(id)?;
+        let status = self.read_status_cached(id, &open, &open.repo, false)?;
+        open.repo.file_stamp(path, &status)
+    }
+
     /// Writes `path` at `version` to a read-only temp copy for opening in its default
     /// app; see [`crate::preview::write_open_copy`].
     ///
