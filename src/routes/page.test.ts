@@ -3078,6 +3078,11 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.click(await screen.findByRole("menuitem", { name: /Delete.*origin/ }));
     const tagDlg = await screen.findByRole("dialog", { name: "Delete tag v1 on origin?" });
     expect(calls.some((c) => c.cmd === "delete_remote_tag")).toBe(false);
+    // A dialog keeps the app's keys: Ctrl+W would close the tab with it.
+    await fireEvent.keyDown(window, { key: "w", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(calls.some((c) => c.cmd === "close_repo")).toBe(false);
+    expect(screen.getAllByRole("dialog")).toEqual([tagDlg]);
     await fireEvent.click(within(tagDlg).getByRole("button", { name: "Delete remote tag" }));
     await vi.waitFor(() =>
       expect(calls.find((c) => c.cmd === "delete_remote_tag")?.args).toEqual({ id: 1, remote: "origin", name: "v1" }),

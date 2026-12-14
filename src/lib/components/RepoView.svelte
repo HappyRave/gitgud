@@ -498,16 +498,19 @@
         }}
       />
     {/if}
-    <RepoDialogs
-      bind:ask={actions.ask}
-      repoId={opened.id}
-      repoName={repoName(opened.root)}
-      branchName={actions.branchName}
-      {status}
-      {busy}
-      locksSupported={extras.locksSupported}
-      on={actions.dialogActions}
-    />
+    <!-- A hidden tab's dialog waits for its tab: it would hold the app's keys unseen. -->
+    {#if active}
+      <RepoDialogs
+        bind:ask={actions.ask}
+        repoId={opened.id}
+        repoName={repoName(opened.root)}
+        branchName={actions.branchName}
+        {status}
+        {busy}
+        locksSupported={extras.locksSupported}
+        on={actions.dialogActions}
+      />
+    {/if}
   {:else}
     <div class="start empty">
       {#if session.loading}

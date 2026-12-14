@@ -38,6 +38,7 @@
   import { blockBrowserMenu } from "$lib/browserMenu";
   import { installPress } from "$lib/press";
   import { installRadioKeys } from "$lib/radioKeys";
+  import { anyModalOpen } from "$lib/modal.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { repoName } from "$lib/text";
@@ -106,9 +107,7 @@
   }
 
   const openPathSet = $derived(new Set(openTabs.map((t) => pathKey(t.path))));
-  const appModalOpen = $derived(
-    quickSwitchOpen || paletteOpen || shortcutsOpen || settingsOpen || !!scanResult || cloneOpen || !!updates.offer,
-  );
+  const appModalOpen = $derived(anyModalOpen());
   const activeCtx = $derived(
     activePath !== null ? (repoViews[pathKey(activePath)]?.getPaletteContext() ?? null) : null,
   );
@@ -357,7 +356,8 @@
       event.preventDefault();
       return;
     }
-    const blockingDialog = !!scanResult || cloneOpen || !!updates.offer;
+    // These keys swap the app's own panels; any other dialog keeps them.
+    const blockingDialog = appModalOpen && !(quickSwitchOpen || paletteOpen || shortcutsOpen || settingsOpen);
     if (isCommandPaletteKey(event)) {
       if (blockingDialog) {
         return;

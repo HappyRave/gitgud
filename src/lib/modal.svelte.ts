@@ -29,6 +29,11 @@ export function registerModal(isOpen: () => boolean): { readonly isTop: boolean 
   };
 }
 
+/** Whether any dialog, panel over the app or palette is open. */
+export function anyModalOpen(): boolean {
+  return stack.length > 0;
+}
+
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not(:disabled)",
