@@ -4,6 +4,7 @@
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";
+  import ChangeBadge from "./ChangeBadge.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -160,7 +161,7 @@
               {#each block as item (item.id)}
                 <li>
                   <button type="button" class="hrow it" onclick={() => onselectcommit?.(item.id)}>
-                    <span class="badge c-{CHANGE_BADGE[item.change] ?? 'M'}">{CHANGE_BADGE[item.change] ?? "M"}</span>
+                    <ChangeBadge letter={CHANGE_BADGE[item.change] ?? "M"} />
                     <span class="sha mono">{item.shortId}</span>
                     <span class="subj">{item.subject}</span>
                     <span class="meta" title={fullDate(item.time)}>{item.author} · {age(item.time)}</span>
@@ -257,25 +258,6 @@
     grid-template-columns: 16px 58px minmax(0, 1fr) auto;
     gap: 8px;
     padding: 4px 10px;
-  }
-  .badge {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    font: 600 10.5px var(--mono);
-    width: 16px;
-    text-align: center;
-    color: var(--l4);
-  }
-  .c-A {
-    color: var(--l2);
-  }
-  .c-D {
-    color: var(--bad-ink);
-  }
-  .c-R {
-    color: var(--l0);
   }
   .sha {
     font-size: 11px;

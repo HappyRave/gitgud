@@ -1,8 +1,9 @@
 <script lang="ts">
-  /** A, M, D, T as git marks changes; ? for untracked, ! for a conflict. */
+  /** A, M, D, R, T as git marks changes; ? for untracked, ! for a conflict. */
   let { letter }: { letter: string } = $props();
 
-  const tone = $derived(letter === "A" ? "add" : letter === "D" || letter === "!" ? "del" : letter === "?" ? "new" : "mod");
+  const TONES: Record<string, string> = { A: "add", D: "del", "!": "del", "?": "new", R: "ren" };
+  const tone = $derived(TONES[letter] ?? "mod");
 </script>
 
 <span class="badge {tone}">{letter}</span>
@@ -25,5 +26,8 @@
   }
   .new {
     color: var(--muted);
+  }
+  .ren {
+    color: var(--l0);
   }
 </style>

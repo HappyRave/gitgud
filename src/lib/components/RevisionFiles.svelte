@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { capFit } from "$lib/capFit";
   import type { FileStat } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import type { PaneList, Row } from "$lib/changes/rows";
@@ -8,11 +7,9 @@
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { pathParts } from "$lib/graph/match";
   import ChangeBadge from "./ChangeBadge.svelte";
-  import Icon from "./Icon.svelte";
-
-  // The tags beside a file name (+meta, LFS, line endings), fitted to their labels and centred in the row.
-  const TAG = 12;
-  const TAG_IN = { within: { css: "--row-h", or: 24 } };
+  import FolderRow from "./FolderRow.svelte";
+  import LineStat from "./LineStat.svelte";
+  import RowTag from "./RowTag.svelte";
 
   let {
     list,
@@ -62,14 +59,6 @@
   });
 </script>
 
-{#snippet stat(added: number, removed: number)}
-  {#if added || removed}
-    <span class="stat"
-      >{#if added}<span class="add">+{added}</span>{/if}{#if added && removed}{" "}{/if}{#if removed}<span class="del">−{removed}</span>{/if}</span
-    >
-  {/if}
-{/snippet}
-
 {#snippet marked(text: string)}{#each markRuns(text, words) as run, i (i)}{#if run.hit}<mark class="f">{run.text}</mark>{:else}{run.text}{/if}{/each}{/snippet}
 
 {#snippet fileRow(row: Extract<Row, { kind: "file" }>)}
@@ -95,36 +84,19 @@
       >
     </button>
     {#if row.item.meta}
-      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="{row.item.meta.path} changed too">+meta</span>
+      <RowTag text="+meta" title="{row.item.meta.path} changed too" />
     {/if}
     {#if s?.eolOnly}
-      <span class="tag eol" {@attach capFit(TAG, TAG_IN)} title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
+      <RowTag text="line endings" title="Only line endings changed (CR / LF): nothing you would see" warn />
     {:else if s && !s.binary}
-      {@render stat(s.added, s.removed)}
+      <LineStat added={s.added} removed={s.removed} />
     {/if}
   </li>
 {/snippet}
 
 {#snippet dirRow(row: Extract<Row, { kind: "dir" }>)}
   <li class="dirrow" class:nested={row.depth > 0} style:--depth={row.depth}>
-    <button
-      type="button"
-      class="bare fold"
-      class:open={row.open}
-      aria-expanded={row.open}
-      title={row.path}
-      onmousedown={(e) => e.shiftKey && e.preventDefault()}
-      onclick={(e) => onfolder(e, row)}
-      ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
-    >
-    {#if row.hasMeta}
-      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="The folder's .meta changed too">+meta</span>
-    {/if}
-    {#if row.eolOnly}
-      <span class="tag eol" {@attach capFit(TAG, TAG_IN)} title="Every file here only changed line endings">line endings</span>
-    {/if}
-    <span class="dcount">{row.paths.length}</span>
-    {@render stat(row.added, row.removed)}
+    <FolderRow {row} onclick={(e) => onfolder(e, row)} />
   </li>
 {/snippet}
 
@@ -188,8 +160,7 @@
   li:has(.picked.current) {
     box-shadow: inset 2px 0 0 var(--l0);
   }
-  .path,
-  .fold {
+  .path {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -206,57 +177,13 @@
     white-space: nowrap;
     cursor: default;
   }
-  .fold {
-    gap: 5px;
-  }
-  .fold > :global(.icon) {
-    color: var(--muted);
-  }
-  .fp,
-  .dname {
+  .fp {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .dir {
     color: var(--muted);
-  }
-  .chev {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 10px;
-    color: var(--muted);
-    transition: transform 0.15s;
-  }
-  .fold.open .chev {
-    transform: rotate(90deg);
-  }
-  .tag {
-    flex: none;
-    font: 600 9.5px var(--mono);
-    padding: 0 4px;
-    border-radius: 3px;
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .tag.eol {
-    font-weight: 500;
-    background: var(--warn);
-    color: var(--warn-ink);
-  }
-  .stat,
-  .dcount {
-    flex: none;
-    font: 10.5px var(--mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--muted);
-  }
-  .stat .add {
-    color: var(--add-ink);
-  }
-  .stat .del {
-    color: var(--bad-ink);
   }
   /* The history's find match, as the graph marks it. */
   mark {
@@ -282,10 +209,5 @@
     padding: 0;
     color: var(--l0);
     font: inherit;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chev {
-      transition: none;
-    }
   }
 </style>

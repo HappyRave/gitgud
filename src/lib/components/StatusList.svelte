@@ -26,15 +26,15 @@
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import { canCompare } from "$lib/viewers/route";
   import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable } from "$lib/working";
+  import ChangeBadge from "./ChangeBadge.svelte";
+  import FolderRow from "./FolderRow.svelte";
   import Icon from "./Icon.svelte";
+  import LineStat from "./LineStat.svelte";
   import LockIcon from "./LockIcon.svelte";
   import OverlapMark from "./OverlapMark.svelte";
+  import RowTag from "./RowTag.svelte";
 
   const EMPTY_QUERY = parseFilter("");
-
-  // The tags beside a file name (+meta, LFS, line endings), fitted to their labels and centred in the row.
-  const TAG = 12;
-  const TAG_IN = { within: { css: "--row-h", or: 24 } };
 
   let {
     status,
@@ -298,7 +298,6 @@
 
   const countText = (l: PaneList) => (filtered ? `${l.paths.length} / ${l.total}` : `${l.total}`);
   const allLabel = (l: PaneList, verb: string) => (filtered ? `${verb} ${l.paths.length}` : `${verb} all`);
-  const fileCount = (row: Extract<Row, { kind: "dir" }>) => row.paths.length;
 
   function folderClick(e: MouseEvent, row: Extract<Row, { kind: "dir" }>) {
     const ctrl = e.ctrlKey || e.metaKey;
@@ -402,14 +401,6 @@
 
 {#snippet marked(text: string)}{#each markRuns(text, query.words) as run, i (i)}{#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}{/snippet}
 
-{#snippet stat(added: number, removed: number)}
-  {#if added || removed}
-    <span class="stat"
-      >{#if added}<span class="add">+{added}</span>{/if}{#if added && removed}{" "}{/if}{#if removed}<span class="del">−{removed}</span>{/if}</span
-    >
-  {/if}
-{/snippet}
-
 {#snippet checkbox(paths: string[], label: string)}
   {@const state = tickState(entriesOf(paths))}
   {@const pend = isPending(paths)}
@@ -433,7 +424,6 @@
   {@const entry = row.item.entry}
   {@const path = entry.path}
   {@const side = row.side}
-  {@const l = letter(entry, group.title)}
   {@const lock = lockByPath.get(path)}
   {@const lfs = ownIsLfs(path)}
   {@const rowSelected = isRowSelected(path, side)}
@@ -451,7 +441,7 @@
     {#if pane === "all" && side}
       {@render checkbox(itemPaths(row.item), `Commit ${path}`)}
     {/if}
-    <span class="badge l-{l === '?' ? 'q' : l === '!' ? 'x' : l}">{l}</span>
+    <ChangeBadge letter={letter(entry, group.title)} />
     {#if side && onselectfile}
       <button
         class="bare path"
@@ -478,16 +468,16 @@
       <span class="path" title={path}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</span>
     {/if}
     {#if row.item.meta}
-      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="{row.item.meta.path} changed too; it stages with its asset">+meta</span>
+      <RowTag text="+meta" title="{row.item.meta.path} changed too; it stages with its asset" />
     {/if}
     {#if theirs}
       <OverlapMark file={theirs} />
     {/if}
     {#if lfs}
-      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="Tracked by Git LFS">LFS</span>
+      <RowTag text="LFS" title="Tracked by Git LFS" />
     {/if}
     {#if s?.eolOnly}
-      <span class="tag eol" {@attach capFit(TAG, TAG_IN)} title="Only line endings changed (CR / LF): nothing you would see">line endings</span>
+      <RowTag text="line endings" title="Only line endings changed (CR / LF): nothing you would see" warn />
     {/if}
     {#if lock}
       <span class="lock-tag" class:theirs={!lock.ours} title="Locked by {lock.owner} since {lock.lockedAt}"
@@ -495,7 +485,7 @@
       >
     {/if}
     {#if s && !lfs && !s.binary && !s.eolOnly}
-      {@render stat(s.added, s.removed)}
+      <LineStat added={s.added} removed={s.removed} />
     {/if}
     {#if locksSupported && (lock || lfs) && (onlock || onunlock)}
       {#if lock && onunlock}
@@ -520,36 +510,14 @@
 {/snippet}
 
 {#snippet dirRow(row: Extract<Row, { kind: "dir" }>, group: PaneList)}
-  {@const n = fileCount(row)}
   <li class="dirrow" class:nested={row.depth > 0} class:pend={isPending(row.paths)} style:--depth={row.depth}>
     {#if pane === "all"}
       {@render checkbox(row.paths, `Commit ${row.path}`)}
     {/if}
-    <button
-      type="button"
-      class="bare fold"
-      class:open={row.open}
-      aria-expanded={row.open}
-      title={row.path}
-      onmousedown={(e) => {
-        if (e.shiftKey) {
-          e.preventDefault();
-        }
-      }}
-      onclick={(e) => folderClick(e, row)}
-      ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
-    >
-    {#if row.hasMeta}
-      <span class="tag" {@attach capFit(TAG, TAG_IN)} title="The folder's .meta changed too">+meta</span>
-    {/if}
-    {#if row.eolOnly}
-      <span class="tag eol" title="Every file here only changed line endings">line endings</span>
-    {/if}
-    <span class="dcount">{n}</span>
-    {@render stat(row.added, row.removed)}
+    <FolderRow {row} onclick={(e) => folderClick(e, row)} />
     {#if pane !== "all"}
       <button class="act" disabled={busy && group.title === "Conflicts"} aria-label="{VERBS[group.title].verb} {row.path}/" onclick={() => act(group.title, row.paths)}
-        >{VERBS[group.title].verb} {n}</button
+        >{VERBS[group.title].verb} {row.paths.length}</button
       >
     {/if}
   </li>
@@ -687,28 +655,6 @@
     text-transform: none;
     letter-spacing: 0;
   }
-  .badge {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    font: 600 10.5px var(--mono);
-    width: 14px;
-    text-align: center;
-    flex: none;
-    color: var(--muted);
-  }
-  .l-M,
-  .l-T {
-    color: var(--l4);
-  }
-  .l-A {
-    color: var(--l2);
-  }
-  .l-D,
-  .l-x {
-    color: var(--bad-ink);
-  }
   .path {
     flex: 1;
     min-width: 0;
@@ -739,32 +685,6 @@
     color: inherit;
     border-radius: 2px;
   }
-  .tag {
-    flex: none;
-    font: 600 9.5px var(--mono);
-    padding: 0 4px;
-    border-radius: 3px;
-    background: var(--hover);
-    color: var(--muted);
-  }
-  .tag.eol {
-    font-weight: 500;
-    background: var(--warn);
-    color: var(--warn-ink);
-  }
-  .stat,
-  .dcount {
-    flex: none;
-    font: 10.5px var(--mono);
-    font-variant-numeric: tabular-nums;
-    color: var(--muted);
-  }
-  .stat .add {
-    color: var(--add-ink);
-  }
-  .stat .del {
-    color: var(--bad-ink);
-  }
   /* The box is an icon (boxOff / boxOn / boxPart) on the row's line, so it sits on the name's capitals. */
   .cb {
     flex: none;
@@ -784,7 +704,7 @@
   /* Ghost ticks (docs/lab/ticks.html A): a box whose write is on its way shows where it's going,
      breathing until the write lands, then settles in. List and Tree breathe the file's row instead. */
   .cb.pend :global(svg),
-  .pane:not(.ticks) .pend > :is(.badge, .path, .fold) {
+  .pane:not(.ticks) .pend > :global(:is(.badge, .path, .fold)) {
     animation: breathe 1s ease-in-out infinite;
   }
   .cb.landed :global(svg) {
@@ -814,48 +734,13 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .cb.pend :global(svg),
-    .pane:not(.ticks) .pend > :is(.badge, .path, .fold) {
+    .pane:not(.ticks) .pend > :global(:is(.badge, .path, .fold)) {
       animation: none;
       opacity: 0.5;
     }
     .cb.landed :global(svg) {
       animation: none;
     }
-  }
-  .fold {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0;
-    height: 100%;
-    border: 0;
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    cursor: default;
-  }
-  .fold > :global(.icon) {
-    color: var(--muted);
-  }
-  .chev {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 10px;
-    color: var(--muted);
-    transition: transform 0.15s;
-  }
-  .fold.open .chev {
-    transform: rotate(90deg);
-  }
-  .dname {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .lock-tag {
     flex: none;
@@ -877,10 +762,12 @@
     background: var(--warn);
     color: var(--warn-ink);
   }
-  /* Hidden until hover, focus, or selection; collapse width so filenames aren't truncated. */
+  /* Hidden until hover, focus, or selection; collapse width (and the row's gap) so filenames aren't
+     truncated and the counts line up. */
   .act {
     height: 20px;
     max-width: 0;
+    margin-left: -6px;
     overflow: hidden;
     padding: 0;
     border-width: 0;
@@ -892,18 +779,14 @@
   li.selected .act,
   .act:focus-visible {
     max-width: 140px;
+    margin-left: 0;
     padding: 0 7px;
     border-width: 1px;
     opacity: 1;
   }
-  li:hover .stat,
-  li:focus-within .stat,
-  li.selected .stat {
+  li:hover :global(.stat),
+  li:focus-within :global(.stat),
+  li.selected :global(.stat) {
     display: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chev {
-      transition: none;
-    }
   }
 </style>
