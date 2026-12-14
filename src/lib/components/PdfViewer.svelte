@@ -218,9 +218,6 @@
   });
 
   function onkey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest("input")) {
-      return;
-    }
     if (e.key === "ArrowDown" || e.key === "PageDown") {
       e.preventDefault();
       sel = Math.min(pages.length - 1, sel + 1);

@@ -369,9 +369,6 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest("input, select")) {
-      return;
-    }
     if (e.key === "f" || e.key === "F") {
       e.preventDefault();
       stage?.frameAll();

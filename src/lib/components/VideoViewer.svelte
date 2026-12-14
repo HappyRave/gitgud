@@ -144,16 +144,12 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest("input")) {
-      return;
-    }
     if (e.key === " ") {
       e.preventDefault();
       media.toggle();
-    } else if (e.key === ",") {
-      step(-1);
-    } else if (e.key === ".") {
-      step(1);
+    } else if (e.key === "," || e.key === ".") {
+      e.preventDefault();
+      step(e.key === "," ? -1 : 1);
     }
   }
 

@@ -30,9 +30,19 @@
   function keydown(event: KeyboardEvent) {
     if (event.key === "Escape" && expanded) {
       expanded = false;
-      return;
+      event.preventDefault();
+    } else if (!event.ctrlKey && !event.altKey && !event.metaKey && !typesOrPresses(event)) {
+      onkey?.(event);
     }
-    onkey?.(event);
+    // A key used here stays here: the panes behind listen on the window.
+    if (event.defaultPrevented) {
+      event.stopPropagation();
+    }
+  }
+
+  /** The key belongs to the control that has focus: typing in a field, Space on a button. */
+  function typesOrPresses({ target, key }: KeyboardEvent): boolean {
+    return target instanceof Element && !!target.closest(key === " " ? "input, select, button" : "input, select");
   }
 </script>
 
@@ -43,7 +53,7 @@
   style:grid-template-rows="auto {rows}"
   role={onkey ? "application" : undefined}
   aria-label={onkey ? label : undefined}
-  tabindex={onkey ? 0 : undefined}
+  tabindex={onkey ? 0 : -1}
   onkeydown={keydown}
 >
   <div class="bar" class:wrap={wrapBar}>
@@ -59,8 +69,14 @@
   .viewer {
     display: grid;
     height: 100%;
-    outline: none;
     background: var(--panel);
+  }
+  .viewer:focus {
+    outline: none;
+  }
+  .viewer:focus-visible {
+    outline: 2px solid var(--l0);
+    outline-offset: -2px;
   }
   .viewer.expanded {
     position: fixed;

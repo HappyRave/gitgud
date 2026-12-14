@@ -73,6 +73,27 @@ describe("VideoViewer", () => {
     expect(screen.getByRole("button", { name: "Find where frames differ" })).toBeInTheDocument();
   });
 
+  it("Space plays from the picture but presses a focused button, and used keys stay in the viewer", async () => {
+    mockCommands({ video_info: () => info() });
+    render(VideoViewer, { repoId: 1, path: "Video/Intro.mp4", before: null, after: DISK });
+    const [video] = (await screen.findAllByLabelText(/video$/)) as HTMLVideoElement[];
+    await metadata(video, 8);
+    const outside = vi.fn();
+    window.addEventListener("keydown", outside);
+
+    await fireEvent.keyDown(screen.getByRole("button", { name: "Unmute" }), { key: " " });
+    expect(played).toHaveLength(0);
+    expect(outside).toHaveBeenCalledTimes(1);
+
+    await fireEvent.keyDown(video, { key: " " });
+    expect(played).toHaveLength(1);
+    await fireEvent.keyDown(video, { key: "," });
+    expect(outside).toHaveBeenCalledTimes(1);
+    await fireEvent.keyDown(video, { key: ".", ctrlKey: true });
+    expect(outside).toHaveBeenCalledTimes(2);
+    window.removeEventListener("keydown", outside);
+  });
+
   it("shows the earlier version's failure in its own panel", async () => {
     mockCommands({
       video_info: ({ version }) => {

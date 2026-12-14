@@ -155,14 +155,13 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest("input, select")) {
-      return;
-    }
-    if (e.key === " ") {
+    const key = e.key.toLowerCase();
+    if (key === " ") {
       e.preventDefault();
       togglePlay();
-    } else if ((e.key === "a" || e.key === "b") && compare) {
-      hear(e.key);
+    } else if ((key === "a" || key === "b") && compare) {
+      e.preventDefault();
+      hear(key);
     }
   }
 
