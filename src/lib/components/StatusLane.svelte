@@ -13,11 +13,14 @@
     strong?: string;
     text: string;
     actions?: LaneAction[];
+    /** A reminder, not a call: no tint, its action a link. */
+    quiet?: boolean;
   }
 </script>
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     notices,
@@ -53,17 +56,18 @@
 
 {#snippet notice(n: LaneNotice)}
   <span class="n" role="status" aria-label={n.label}>
-    <span class="t">
+    {#if n.quiet}<span class="mark"><Icon name="warning" /></span>{/if}
+    <span class="t" title={n.quiet ? n.text : undefined}>
       {#if n.strong}<b>{n.strong}</b>{/if}
       {n.text}
     </span>
     {#each n.actions ?? [] as a (a.label)}
-      <button type="button" class="xxs" class:pri={a.primary} disabled={a.disabled} onclick={a.run}>{a.label}</button>
+      <button type="button" class={n.quiet ? "link" : "xxs"} class:pri={a.primary} disabled={a.disabled} onclick={a.run}>{a.label}</button>
     {/each}
   </span>
 {/snippet}
 
-<div class="lane" class:note={!!top} bind:this={laneEl}>
+<div class="lane" class:note={!!top} class:quiet={top?.quiet} bind:this={laneEl}>
   {#if top}
     {@render notice(top)}
     {#if rest.length}
@@ -81,7 +85,7 @@
   {#if showList}
     <div class="list" role="group" aria-label="More notices">
       {#each rest as n (n.id)}
-        <div class="row">{@render notice(n)}</div>
+        <div class="row" class:quiet={n.quiet}>{@render notice(n)}</div>
       {/each}
     </div>
   {/if}
@@ -106,6 +110,15 @@
     background: var(--warn);
     color: var(--warn-ink);
     font: 11.5px var(--body);
+  }
+  .lane.quiet,
+  .row.quiet {
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .mark {
+    flex: none;
+    color: var(--warn-ink);
   }
   .n {
     flex: 1;

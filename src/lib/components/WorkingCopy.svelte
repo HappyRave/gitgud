@@ -1,10 +1,11 @@
 <script lang="ts">
-  import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
+  import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, Status } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
+  import { laneLine } from "$lib/overlap/radar";
   import { getRepoActions, type Pending } from "$lib/repo/actions.svelte";
   import { lfsMatcher } from "$lib/unity";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -48,9 +49,7 @@
     locksSupported = false,
     overlap = null,
     pullAfterCommit = false,
-    onpull = actions?.pullAuto,
-    oncommitpull = actions?.commitThenPull,
-    onmerge = actions?.openMerge,
+    onseechange = actions?.seeTheirChange,
     onlaunchfail = actions?.reportError,
     selected = $bindable(null),
     onstage = actions?.stage ?? (() => {}),
@@ -97,11 +96,8 @@
     overlap?: Overlap | null;
     /** "Commit, then pull" is armed: the next commit pulls. */
     pullAfterCommit?: boolean;
-    onpull?: () => void;
-    /** Arms a pull after the next commit and focuses the message. */
-    oncommitpull?: () => void;
-    /** Opens the merge dialog for the main branch, e.g. `origin/main`. */
-    onmerge?: (branch: string) => void;
+    /** Shows the remote commit that changed a file. */
+    onseechange?: (file: OverlapFile) => void;
     /** A file menu's Explorer / terminal / editor action failed. */
     onlaunchfail?: (message: string) => void;
     /** The file whose diff is shown. */
@@ -281,12 +277,8 @@
     commitBox?.focus();
   }
 
-  /** Overlaps worth pulling for: the ones git may not merge by itself. */
-  const risky = $derived((overlap?.files ?? []).filter((f) => f.risk !== "merges" && !f.trunk));
-  const riskyDirty = $derived(risky.some((f) => f.dirty));
-  /** The same on the main branch: a pull won't bring these, a merge will. */
-  const riskyTrunk = $derived((overlap?.files ?? []).filter((f) => f.risk !== "merges" && f.trunk));
-  const plural = (n: number) => (n === 1 ? "file" : "files");
+  /** Overlaps git may not merge by itself. */
+  const risky = $derived((overlap?.files ?? []).filter((f) => f.risk !== "merges"));
 
   const suggestLock = $derived(
     !!selected &&
@@ -300,35 +292,12 @@
   /** Everything that used to push the panes around, most urgent first; the lane shows the first. */
   const notices = $derived.by(() => {
     const out: LaneNotice[] = [];
-    if (risky.length && overlap && onpull) {
-      const pull = onpull;
-      out.push(
-        pullAfterCommit
-          ? {
-              id: "pull",
-              strong: "Pulls after this commit",
-              text: `to merge ${risky.length === 1 ? risky[0].path.slice(risky[0].path.lastIndexOf("/") + 1) : `${risky.length} files`} with ${risky[0].on}.`,
-            }
-          : {
-              id: "pull",
-              strong: `${risky.length} ${plural(risky.length)} changed on ${risky[0].on} since you started.`,
-              text: "Pull first, while the merge is small.",
-              actions: [
-                riskyDirty && oncommitpull
-                  ? { label: "Commit, then pull", run: oncommitpull, primary: true, disabled: busy }
-                  : { label: "Pull now", run: pull, primary: true, disabled: busy },
-              ],
-            },
-      );
-    }
-    if (riskyTrunk.length && onmerge) {
-      const trunk = riskyTrunk[0].on;
+    const pulled = risky.filter((f) => !f.trunk);
+    if (pullAfterCommit && pulled.length) {
       out.push({
-        id: "trunk",
-        label: `Changed on ${trunk}`,
-        strong: `${riskyTrunk.length} ${plural(riskyTrunk.length)} changed on ${trunk} this week.`,
-        text: "Merge it in while the merge is small.",
-        actions: [{ label: `Merge ${trunk}…`, run: () => onmerge(trunk), primary: true, disabled: busy }],
+        id: "pull",
+        strong: "Pulls after this commit",
+        text: `to merge ${pulled.length === 1 ? pulled[0].path.slice(pulled[0].path.lastIndexOf("/") + 1) : `${pulled.length} files`} with ${pulled[0].on}.`,
       });
     }
     if (suggestLock && selected && onlock) {
@@ -342,8 +311,25 @@
     for (const issue of metaIssues) {
       out.push({ id: `meta:${issue.kind}:${issue.path}`, strong: ".meta", text: issue.detail });
     }
+    if (risky.length && !pullAfterCommit) {
+      out.push({ id: "overlap", label: "Also changed on the remote", text: laneLine(risky), quiet: true, actions: [{ label: "Show", run: showOverlap }] });
+    }
     return out;
   });
+
+  /** Selects the files that also changed on the remote, the riskiest first; with none of them in the list, shows the remote's change. */
+  function showOverlap() {
+    const paths = risky.map((f) => f.path);
+    const files = order.filter((f) => paths.includes(f.path)).sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
+    const first = files[0];
+    if (!first) {
+      onseechange?.(risky[0]);
+      return;
+    }
+    backToFiles();
+    const keys = new Set(files.filter((f) => f.side === first.side).map((f) => fileKey(f.path, f.side)));
+    applySelection({ active: first, anchor: first, keys });
+  }
 
   /** Only with nothing focused or focus in this pane: the graph and sidebar have their own keys. */
   const keysElsewhere = (target: EventTarget | null) =>

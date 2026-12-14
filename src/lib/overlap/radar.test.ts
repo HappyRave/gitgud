@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Overlap, OverlapFile } from "$lib/api";
-import { advice, freshHeadsUps, headline, headsUpKey, initials, overlapFor, overlapLookup, personColor, stripLabel } from "./radar";
+import { advice, freshHeadsUps, headline, headsUpKey, initials, laneLine, overlapFor, overlapLookup, personColor, stripLabel } from "./radar";
 
 const NOW = 1_800_000_000;
 
@@ -66,6 +66,10 @@ describe("words", () => {
   });
 
   it("counts for the strip, won't-merge first", () => {
+    expect(laneLine([lobby, code])).toBe("2 of your files also changed on origin/PartyGame");
+    expect(laneLine([lobby, file("a", { on: "origin/main", trunk: true }), code])).toBe(
+      "2 of your files also changed on origin/PartyGame, 1 on origin/main",
+    );
     expect(stripLabel(radar)).toEqual({ text: "1 file won't merge with origin/PartyGame", risk: "wontMerge" });
     expect(stripLabel({ ...radar, files: [code, other] })).toEqual({
       text: "2 files also changed on origin/PartyGame",

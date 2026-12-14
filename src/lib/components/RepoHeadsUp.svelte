@@ -10,15 +10,18 @@
   let {
     watch,
     follow,
+    midway = false,
     busy,
   }: {
     watch: OverlapWatch;
     follow: LfsFollow;
+    /** A plan, merge, rebase or cherry-pick is under way: pulling isn't possible, so overlaps wait. */
+    midway?: boolean;
     busy: boolean;
   } = $props();
 </script>
 
-{#if watch.headsUp.length}
+{#if watch.headsUp.length && !midway}
   <OverlapHeadsUp
     files={watch.headsUp}
     {busy}

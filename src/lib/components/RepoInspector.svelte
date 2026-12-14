@@ -124,7 +124,7 @@
     locks={extras.locks}
     lfsPatterns={extras.lfs?.trackedPatterns ?? []}
     locksSupported={extras.locksSupported}
-    overlap={watch.radar}
+    overlap={session.merging || session.rebasing || session.sequencer ? null : watch.radar}
     pullAfterCommit={actions.pullAfterCommit}
     bind:selected={actions.selectedFile}
   />

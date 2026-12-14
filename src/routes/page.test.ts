@@ -3778,15 +3778,15 @@ describe("overlap radar (R11-B)", () => {
       predict_merge: () => [],
     });
     render(Page);
-    const banner = await screen.findByRole("status", { name: "Changed on origin/main" }, RADAR_WAIT);
-    expect(banner).toHaveTextContent("1 file changed on origin/main this week.");
+    const line = await screen.findByRole("status", { name: "Also changed on the remote" }, RADAR_WAIT);
+    expect(line).toHaveTextContent("1 of your files also changed on origin/main");
     expect(screen.queryByText(/changed on origin\/Adventure/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pull now" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Commit, then pull" })).not.toBeInTheDocument();
 
     const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
     expect(toast).toHaveTextContent("merge origin/main in now");
-    await fireEvent.click(within(banner).getByRole("button", { name: "Merge origin/main…" }));
+    await fireEvent.click(within(toast).getByRole("button", { name: "Merge origin/main…" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "predict_merge")?.args).toMatchObject({ branch: "origin/main" }));
   }, 15_000);
@@ -3813,15 +3813,14 @@ describe("overlap radar (R11-B)", () => {
     expect(toast).toHaveTextContent("a.txt changed on origin/main 40 min ago");
     expect(toast).toHaveTextContent("JG changed it and you're editing it");
     expect(screen.getByText(/won't merge/, { selector: ".mark" })).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "" })).toHaveTextContent("1 file changed on origin/main since you started.");
+    expect(screen.getByRole("status", { name: "Also changed on the remote" })).toBeInTheDocument();
 
-    await fireEvent.click(within(toast).getByRole("button", { name: "Not now" }));
+    await fireEvent.click(within(toast).getByRole("button", { name: "Commit, then pull" }));
     expect(screen.queryByRole("alert", { name: "Overlap heads-up" })).not.toBeInTheDocument();
     await emit("repo-changed", 1);
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "overlap").length).toBeGreaterThan(1), RADAR_WAIT);
     expect(screen.queryByRole("alert", { name: "Overlap heads-up" }), "told once per origin commit").not.toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Commit, then pull" }));
     expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveFocus();
     expect(screen.getByText("Pulls after this commit")).toBeInTheDocument();
     await fireEvent.input(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "MD - lobby" } });

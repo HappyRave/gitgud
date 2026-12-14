@@ -71,6 +71,17 @@ export function advice(f: OverlapFile): string {
     : `${by} changed it and so does a commit you haven't pushed. Git can't merge it line by line: pull now, before more piles on.`;
 }
 
+/** The status lane's reminder: "2 of your files also changed on origin/feature, 1 on origin/main". */
+export function laneLine(files: OverlapFile[]): string {
+  const counts = new Map<string, number>();
+  for (const f of files) {
+    counts.set(f.on, (counts.get(f.on) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([on, n], i) => (i ? `${n} on ${on}` : `${n} of your files also changed on ${on}`))
+    .join(", ");
+}
+
 /** The strip's count per remote branch (upstream first), worst risk first in each. */
 export function stripLabel(overlap: Overlap | null): { text: string; risk: Risk } | null {
   const files = overlap?.files ?? [];

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FileDiff, Status } from "$lib/api";
+import type { FileDiff, Overlap, Status } from "$lib/api";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -27,6 +27,21 @@ const hunk = (start: number) => ({
   ],
 });
 const DIFF: FileDiff = { path: "both.txt", binary: false, hunks: [hunk(1), hunk(20)] };
+
+const overlaps = (...paths: string[]): Overlap => ({
+  against: ["origin/main"],
+  files: paths.map((path) => ({
+    path,
+    risk: "wontMerge",
+    on: "origin/main",
+    trunk: false,
+    authors: ["JG"],
+    commits: 1,
+    newest: 0,
+    newestCommit: "c".repeat(40),
+    dirty: false,
+  })),
+});
 
 function setup() {
   mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
@@ -332,35 +347,30 @@ describe("WorkingCopy layout", () => {
   });
 
   it("puts notices in the lane, most urgent first, the rest behind +N", async () => {
-    const onpull = vi.fn();
     show({
-      onpull,
-      overlap: {
-        against: ["origin/main"],
-        files: [
-          {
-            path: "both.txt",
-            risk: "wontMerge",
-            on: "origin/main",
-            trunk: false,
-            authors: ["JG"],
-            commits: 1,
-            newest: 0,
-            newestCommit: "c".repeat(40),
-            dirty: false,
-          },
-        ],
-      },
+      overlap: overlaps("both.txt"),
       metaIssues: [{ kind: "missingMeta", path: "Assets/A.cs", detail: "Missing .meta file for Assets/A.cs" }],
     });
 
-    expect(screen.getByRole("status")).toHaveTextContent("1 file changed on origin/main since you started.");
-    expect(screen.queryByText(/Missing \.meta file/)).not.toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Pull now" }));
-    expect(onpull).toHaveBeenCalledTimes(1);
-
+    expect(screen.getByRole("status")).toHaveTextContent("Missing .meta file for Assets/A.cs");
+    expect(screen.queryByText(/also changed on/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "1 more notice" }));
-    expect(within(screen.getByRole("group", { name: "More notices" })).getByText(/Missing \.meta file/)).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "More notices" })).getByText("1 of your files also changed on origin/main")).toBeInTheDocument();
+  });
+
+  it("Show on the overlap line selects the files, or the remote's change when they're all committed", async () => {
+    const onseechange = vi.fn();
+    const { unmount } = show({ overlap: overlaps("both.txt", "gone.txt"), onseechange });
+    await fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    const current = () => [...document.querySelectorAll("[data-file-row].sel, [data-file-row].current")].map((r) => r.textContent);
+    expect(current().join()).toContain("both.txt");
+    expect(onseechange).not.toHaveBeenCalled();
+    unmount();
+
+    const committed = overlaps("pushed-later.txt");
+    show({ overlap: committed, onseechange });
+    await fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(onseechange).toHaveBeenCalledWith(committed.files[0]);
   });
 
   it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {

@@ -464,7 +464,7 @@
         </aside>
       {/if}
       {#if !conflicted && !actions.comparing}
-        <RepoHeadsUp {watch} {follow} busy={busy || !!fetching} />
+        <RepoHeadsUp {watch} {follow} midway={!!(planning || merging || rebasing || sequencer)} busy={busy || !!fetching} />
       {/if}
     </div>
     {#if actions.rowMenu}
