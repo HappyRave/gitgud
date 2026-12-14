@@ -293,7 +293,7 @@
   }
 
   function onBranchKey(event: KeyboardEvent, branch: Branch) {
-    if (event.key === "Enter" && !branch.current && !merging) {
+    if (event.key === "Enter" && !branch.current && !merging && !busy) {
       oncheckout(branch.name);
     } else if (event.key === "F2" && !busy && !merging && onrenamebranch) {
       event.preventDefault();
@@ -538,8 +538,8 @@
       {#each rows as { node, depth } (node.kind === "folder" ? node.path : node.branch.name)}
         <li style:--depth={depth}>
           {#if node.kind === "folder"}
-            <button class="it" aria-expanded={!collapsed.has(node.path)} onclick={() => toggleSet(collapsed, node.path)}>
-              <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span>{node.name}/
+            <button class="it" title="{node.path}/" aria-expanded={!collapsed.has(node.path)} onclick={() => toggleSet(collapsed, node.path)}>
+              <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span><span class="nm">{node.name}/</span>
             </button>
           {:else}
             {@const branch = node.branch}
@@ -547,13 +547,13 @@
               class="it"
               class:cur={branch.current}
               aria-current={branch.current ? "true" : undefined}
-              title={branch.current ? "Current branch · right-click for more" : `Double-click to check out ${branch.name} · right-click for more`}
-              disabled={busy && !branch.current}
-              ondblclick={() => !branch.current && !merging && oncheckout(branch.name)}
+              title={branch.current ? `${branch.name} · current branch · right-click for more` : `Double-click to check out ${branch.name} · right-click for more`}
+              aria-disabled={busy && !branch.current ? "true" : undefined}
+              ondblclick={() => !branch.current && !merging && !busy && oncheckout(branch.name)}
               onkeydown={(e) => onBranchKey(e, branch)}
               oncontextmenu={(e) => openLocalMenu(e, branch)}
             >
-              <span class="ic">{#if branch.current}<Icon name="check" />{/if}</span>{node.name}<span class="r"
+              <span class="ic">{#if branch.current}<Icon name="check" />{/if}</span><span class="nm">{node.name}</span><span class="r"
                 ><GlyphText text={aheadBehind(branch)} /></span
               >
             </button>
@@ -620,13 +620,13 @@
             {#if row.kind === "remote"}
               <li>
                 <button class="it" aria-expanded={openRemotes.has(row.remote)} onclick={() => toggleSet(openRemotes, row.remote)}>
-                  <span class="ic"><Icon name={openRemotes.has(row.remote) ? "chevronDown" : "chevronRight"} /></span>{row.remote}
+                  <span class="ic"><Icon name={openRemotes.has(row.remote) ? "chevronDown" : "chevronRight"} /></span><span class="nm">{row.remote}</span>
                 </button>
               </li>
             {:else}
               <li style:--depth={1}>
-                <button class="it leaf" title="Right-click for actions" oncontextmenu={(e) => openRemoteMenu(e, row.name, row.remote)}>
-                  <span class="ic"></span>{row.name.slice(row.remote.length + 1)}
+                <button class="it leaf" title="{row.name} · right-click for actions" oncontextmenu={(e) => openRemoteMenu(e, row.name, row.remote)}>
+                  <span class="ic"></span><span class="nm">{row.name.slice(row.remote.length + 1)}</span>
                 </button>
               </li>
             {/if}
@@ -796,7 +796,7 @@
   .it:hover {
     background: var(--hover);
   }
-  .it:disabled {
+  .it[aria-disabled] {
     color: var(--muted);
   }
   .it.cur {
@@ -812,6 +812,7 @@
     flex: none;
   }
   .r {
+    flex: none;
     margin-left: auto;
     color: var(--muted);
     font: 10.5px var(--mono);
