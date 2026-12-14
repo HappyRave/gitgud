@@ -83,6 +83,8 @@ export class MediaClock {
       return;
     }
     if (!lead) {
+      // Ended since the last sample: at the end, so playing again starts from the top.
+      this.time = Math.max(this.time, ...list.map((el) => (Number.isFinite(el.duration) ? el.duration : 0)));
       this.stop();
       return;
     }

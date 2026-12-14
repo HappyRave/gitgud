@@ -71,12 +71,6 @@
     const el = document.createElement("audio");
     el.preload = "auto";
     el.src = url;
-    el.onended = () => {
-      if (current()?.el === el) {
-        media.stop();
-        media.time = info.duration;
-      }
-    };
     return { key, side, info, el, url };
   }
 

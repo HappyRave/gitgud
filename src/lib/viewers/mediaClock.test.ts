@@ -77,6 +77,19 @@ describe("MediaClock", () => {
     expect(clock.time).toBe(0);
   });
 
+  it("plays again from the top when it ended between two frames", () => {
+    const lead = player(5);
+    const clock = new MediaClock({ players: () => [lead], span: () => 5 });
+    clock.start();
+    lead.currentTime = 4.9;
+    nextFrame();
+    (lead as { ended: boolean }).ended = true;
+    nextFrame();
+    expect(clock.time).toBe(5);
+    clock.start();
+    expect(lead.currentTime).toBe(0);
+  });
+
   it("reports a refused play of the lead and stops", async () => {
     const lead = player(5);
     lead.play.mockImplementation(() => Promise.reject(new Error("no codec")));
