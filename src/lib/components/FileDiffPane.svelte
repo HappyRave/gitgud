@@ -29,6 +29,7 @@
     busy = false,
     hunks = $bindable([]),
     split = $bindable(false),
+    text = $bindable(false),
   }: {
     repoId: number;
     path: string;
@@ -51,6 +52,8 @@
     hunks?: Hunk[];
     /** Whether the text diff shows side by side: Settings' layout, Auto deciding by width. */
     split?: boolean;
+    /** Whether the text diff is what shows. */
+    text?: boolean;
   } = $props();
 
   let diff = $state.raw<FileDiff | null>(null);
@@ -120,7 +123,8 @@
   });
 
   const EMPTY_HUNKS: Hunk[] = [];
-  const nextHunks = $derived(!showVisual && !(structural && unityDiff) && diff ? diff.hunks : EMPTY_HUNKS);
+  const nextText = $derived(!showVisual && !(structural && unityDiff) && !!diff && !diff.binary);
+  const nextHunks = $derived(nextText && diff ? diff.hunks : EMPTY_HUNKS);
   const nextSplit = $derived(prefs.diffLayout === "auto" ? width >= 1400 : prefs.split);
 
   $effect(() => {
@@ -129,6 +133,10 @@
 
   $effect(() => {
     split = nextSplit;
+  });
+
+  $effect(() => {
+    text = nextText;
   });
 
   onMount(() => {

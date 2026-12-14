@@ -7,9 +7,10 @@
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
-  import { prefs, setChangesView, setPaneSize, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
+  import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import ChangesBar from "./ChangesBar.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import DiffBar from "./DiffBar.svelte";
   import type { PickedFile } from "$lib/compare/files";
   import { canCompare } from "$lib/viewers/route";
   import { applyFileClick, applyFolderClick, pickedPaths, singleFileSelection, type FileSelection } from "$lib/working";
@@ -18,7 +19,6 @@
   import RevisionFiles from "./RevisionFiles.svelte";
   import Splitter from "./Splitter.svelte";
   import Icon from "./Icon.svelte";
-  import ViewSwitch from "./ViewSwitch.svelte";
 
   let {
     repoId,
@@ -126,6 +126,8 @@
   });
 
   const sides = $derived(detail ? versions(detail) : null);
+  let split = $state(false);
+  let text = $state(false);
 
   /** Ctrl / Shift-click picks several files, as in the working copy (one list, so one side). */
   let picks = $state.raw<FileSelection>(singleFileSelection(null));
@@ -229,24 +231,6 @@
   <div class="ph">
     {kind} <span class="ct">· {tag}</span>
     <span class="r">
-      {#if file}
-        <ViewSwitch path={file} />
-      {/if}
-      {#if file && onhistory}
-        <button type="button" class="xs" title="File history" onclick={() => file && onhistory(file)}>History</button>
-      {/if}
-      {#if file && onblame && detail}
-        {@const rev = detail.id}
-        <button type="button" class="xs" title="Annotate file at this {kind.toLowerCase()}" onclick={() => file && onblame(file, rev)}>Blame</button>
-      {/if}
-      <button
-        type="button"
-        class="xs"
-        class:on={prefs.ignoreWhitespace}
-        aria-pressed={prefs.ignoreWhitespace}
-        title="Ignore whitespace changes"
-        onclick={toggleIgnoreWhitespace}>±ws</button
-      >
       <button class="xs" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
     </span>
   </div>
@@ -296,7 +280,17 @@
         <FileCompare {repoId} files={comparing} onclose={() => (comparing = null)} />
       {:else if file && sides}
         {@const path = file}
+        {@const rev = detail.id}
+        <DiffBar
+          {path}
+          {text}
+          {split}
+          onhistory={onhistory && (() => onhistory(path))}
+          onblame={onblame && (() => onblame(path, rev))}
+        />
         <FileDiffPane
+          bind:split
+          bind:text
           {repoId}
           {path}
           version={revision}
@@ -355,7 +349,7 @@
     padding: 0 9px;
     font-size: 11.5px;
   }
-  .diff-col > :global(*) {
+  .diff-col > :global(*:not(.fbar)) {
     flex: 1;
     min-height: 0;
   }

@@ -33,7 +33,7 @@ test("create annotated tag, inspect file history & blame, and open op-log", asyn
   await page.getByRole("listbox", { name: "Commits" }).getByText("buff player hp", { exact: true }).click(WAIT);
   const commitPane = page.getByRole("region", { name: "Commit" });
   await commitPane.waitFor(WAIT);
-  await commitPane.getByRole("button", { name: "History", exact: true }).click();
+  await commitPane.getByRole("button", { name: "File history", exact: true }).click();
 
   const inspector = page.getByLabel("File history and blame for player.cs");
   await inspector.waitFor(WAIT);

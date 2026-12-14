@@ -1459,7 +1459,7 @@ describe("start page: outside changes", () => {
     await fireEvent.keyDown(window, { key: "f", ctrlKey: true });
     await fireEvent.input(screen.getByRole("textbox", { name: "Find commits" }), { target: { value: "first" } });
     await screen.findByRole("region", { name: "Commit" });
-    await fireEvent.click(screen.getByRole("button", { name: "History" }));
+    await fireEvent.click(screen.getByRole("button", { name: "File history" }));
     const history = { name: "File history and blame for Assets/SystemStaticSettings.cs" };
     expect(await screen.findByRole("region", history)).toBeInTheDocument();
 
@@ -1494,7 +1494,7 @@ describe("start page: outside changes", () => {
     });
     render(Page);
     await fireEvent.click(await screen.findByTitle("src/app.ts"));
-    await fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "File history" }));
     const row = () => screen.getByRole("option", { name: /first commit/ });
     expect(row()).toHaveAttribute("aria-selected", "false");
 
@@ -3185,7 +3185,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     expect(await within(tagsSection).findByText("v1.0.0")).toBeInTheDocument();
 
     await fireEvent.click(await screen.findByTitle("src/app.ts"));
-    await fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "File history" }));
     expect(await screen.findByText("Touch app.ts")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Blame" }));

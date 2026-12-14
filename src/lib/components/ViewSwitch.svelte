@@ -1,10 +1,11 @@
 <script lang="ts">
   import { setViewMode, viewModeFor } from "$lib/prefs.svelte";
-  import { type ViewMode, viewModes } from "$lib/viewers/route";
+  import { viewerFor, type ViewMode, viewModes } from "$lib/viewers/route";
 
   let { path }: { path: string } = $props();
 
-  const LABEL: Record<ViewMode, string> = { visual: "Visual", structure: "Structure", source: "Source" };
+  const in3d = $derived(["model", "scene"].includes(viewerFor(path) ?? ""));
+  const LABEL: Record<ViewMode, string> = $derived({ visual: in3d ? "3D" : "Visual", structure: "Structure", source: "Text" });
   const TITLE: Record<ViewMode, string> = {
     visual: "Show the file in its viewer",
     structure: "Unity's objects and properties, compared",

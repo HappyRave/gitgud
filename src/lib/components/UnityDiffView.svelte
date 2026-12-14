@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from "svelte";
   import type { UnityYamlDiff } from "$lib/api";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
+  import { plural } from "$lib/text";
 
   let {
     diff,
@@ -72,9 +73,9 @@
 <div class="udiff" aria-label="Structural Unity diff for {diff.path}">
   <div class="bar">
     <span class="counts">
-      <span class="c-add">+{diff.addedObjects} objects</span>
+      <span class="c-add">+{plural(diff.addedObjects, "object")}</span>
       <span class="c-rem">−{diff.removedObjects}</span>
-      <span>~{diff.modifiedProperties} properties</span>
+      <span>~{plural(diff.modifiedProperties, "property", "properties")}</span>
     </span>
     <input
       type="search"

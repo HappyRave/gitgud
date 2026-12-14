@@ -184,9 +184,10 @@ for (const state of STATES) for (const scale of SCALES) {
         `no count or key hint measured (measured: ${measured.map((m) => m.label).join(", ")})`,
       );
     } else {
-      // A file's diff header: its "unstaged" tag on the path's baseline (Max, 2026-12-11).
-      await page.getByRole("list", { name: "Changes" }).getByRole("button", { name: "a.txt", exact: true }).click();
-      await page.locator(".working-diff .dh .side").waitFor({ timeout: 10_000 });
+      // A file's diff header: its "staged" tag on the path's baseline (Max, 2026-12-11).
+      await page.getByRole("button", { name: "Stage all (Changes)" }).click();
+      await page.getByRole("list", { name: "Staged" }).getByRole("button", { name: "a.txt", exact: true }).click();
+      await page.locator(".fbar .tag").waitFor({ timeout: 10_000 });
       const apart = await page.evaluate(() => {
         const baseline = (el: Element) => {
           const probe = document.createElement("span");
@@ -196,8 +197,8 @@ for (const state of STATES) for (const scale of SCALES) {
           probe.remove();
           return y;
         };
-        const dh = document.querySelector(".working-diff .dh")!;
-        return (baseline(dh.querySelector(".side")!) - baseline(dh.querySelector(".name")!)) * devicePixelRatio;
+        const bar = document.querySelector(".fbar")!;
+        return (baseline(bar.querySelector(".tag")!) - baseline(bar.querySelector(".file b")!)) * devicePixelRatio;
       });
       assert.ok(Math.abs(apart) < 0.5, `the diff header's tag sits ${apart.toFixed(2)} device px off the path's baseline`);
     }

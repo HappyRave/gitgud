@@ -1,10 +1,8 @@
 <script lang="ts">
   import { worktreeFileDiff, worktreeUnityDiff, type Hunk, type LineSelect, type Side } from "$lib/api";
-  import { prefs, setDiffLayout, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
+  import DiffBar from "./DiffBar.svelte";
   import { type LineAction } from "./DiffView.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
-  import Icon from "./Icon.svelte";
-  import ViewSwitch from "./ViewSwitch.svelte";
 
   let {
     repoId,
@@ -17,6 +15,8 @@
     onlines,
     onhistory,
     onblame,
+    onback,
+    onexpand,
   }: {
     repoId: number;
     path: string;
@@ -30,6 +30,10 @@
     onlines?: (action: "stage" | "unstage" | "discard", select: LineSelect) => void;
     onhistory?: (path: string) => void;
     onblame?: (path: string) => void;
+    /** The diff covers the file lists: back to them. */
+    onback?: () => void;
+    /** Gives the diff the lists' room. */
+    onexpand?: () => void;
   } = $props();
 
   const actions = $derived(
@@ -68,6 +72,7 @@
   let focused = $state(0);
   /** Whether the diff shows side by side (Auto decides by the pane's width). */
   let split = $state(false);
+  let text = $state(false);
 
   $effect(() => {
     void repoId;
@@ -102,31 +107,16 @@
   class="working-diff"
   aria-label="{side === 'staged' ? 'Staged' : 'Unstaged'} changes in {path}"
 >
-  <h3 class="dh">
-    <span class="run named"><span class="name">{path}</span> <span class="side">{side === "staged" ? "staged" : "unstaged"}</span></span>
-    <span class="keys">
-      {#if perHunk && hunks.length > 1}Alt+<Icon name="kUpDown" /> hunks ·{/if}
-      <ViewSwitch {path} />
-      {#if onhistory}
-        <button type="button" class="bare mode" title="File history" onclick={() => onhistory(path)}>History</button> ·
-      {/if}
-      {#if onblame}
-        <button type="button" class="bare mode" title="Annotate (git blame)" onclick={() => onblame(path)}>Blame</button> ·
-      {/if}
-      <button
-        type="button"
-        class="bare mode"
-        class:active={prefs.ignoreWhitespace}
-        aria-pressed={prefs.ignoreWhitespace}
-        title="Ignore whitespace changes"
-        onclick={toggleIgnoreWhitespace}>±ws</button
-      >
-      ·
-      <button type="button" class="bare mode" title="Ctrl+D" onclick={() => setDiffLayout(split ? "unified" : "split")}
-        >{split ? "split" : "unified"} · Ctrl+D</button
-      >
-    </span>
-  </h3>
+  <DiffBar
+    {path}
+    tag={side === "staged" ? "staged" : null}
+    {text}
+    {split}
+    onhistory={onhistory && (() => onhistory(path))}
+    onblame={onblame && (() => onblame(path))}
+    {onback}
+    {onexpand}
+  />
   <FileDiffPane
     {repoId}
     {path}
@@ -142,6 +132,7 @@
     focused={perHunk ? focused : null}
     bind:hunks
     bind:split
+    bind:text
   />
 </section>
 
@@ -151,51 +142,5 @@
     flex-direction: column;
     min-height: 0;
     border-top: 1px solid var(--line);
-  }
-  .dh {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 28px;
-    margin: 0;
-    padding: 0 10px;
-    background: var(--bg);
-    border-bottom: 1px solid var(--line);
-    font: 600 12px var(--body);
-  }
-  .named,
-  .name {
-    min-width: 0;
-  }
-  .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .side,
-  .keys {
-    color: var(--muted);
-    font: 11px var(--mono);
-    white-space: nowrap;
-  }
-  .keys {
-    margin-left: auto;
-  }
-  .mode {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    font: inherit;
-    color: inherit;
-    cursor: default;
-  }
-  .mode:hover {
-    color: var(--fg);
-    text-decoration: underline;
-  }
-  .mode.active {
-    color: var(--l0);
-    font-weight: 700;
   }
 </style>

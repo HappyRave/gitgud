@@ -115,6 +115,7 @@ export const ICONS = {
   stepForward: icon(solid("M1.5 2V9L7 5.5Z" + rect(8, 2, 1.5, 7))),
   volume: icon(solid(SPEAKER), line("M7.5 3.8A2.5 2.5 0 0 1 7.5 7.2M8.8 2.2A4.6 4.6 0 0 1 8.8 8.8")),
   mute: icon(solid(SPEAKER), line("M7.5 4L10 6.5M10 4L7.5 6.5")),
+  expand: icon(line("M6.5 1.5H9.5V4.5M9.5 1.5L6.5 4.5M4.5 9.5H1.5V6.5M1.5 9.5L4.5 6.5")),
   swipe: icon(line("M1 5.5H10M3 3.5L1 5.5L3 7.5M8 3.5L10 5.5L8 7.5")),
   kEnter: icon(line("M8.5 2V6H2.5M4.5 4L2.5 6L4.5 8")),
   kBackspace: icon(line("M3.5 2.5H9.5V8.5H3.5L0.5 5.5ZM5 4L7.5 7M7.5 4L5 7")),

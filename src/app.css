@@ -589,6 +589,28 @@ button.pri > .ripple {
   white-space: nowrap;
   overflow: hidden;
 }
+/* The bar over a shown file: its name, then what can be done with it. */
+.fbar {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 31px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font: 12px var(--body);
+  white-space: nowrap;
+  flex: none;
+}
+.fbar .r {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+
 .ph .ct {
   font-weight: 400;
   text-transform: none;

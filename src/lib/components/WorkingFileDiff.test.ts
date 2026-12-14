@@ -69,12 +69,49 @@ describe("WorkingFileDiff", () => {
     await screen.findByText("version 0");
     expect(document.querySelector("tr.pair")).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "unified · Ctrl+D" }));
+    const layout = screen.getByRole("button", { name: "Side by side" });
+    expect(layout).toHaveAttribute("aria-pressed", "false");
+    await fireEvent.click(layout);
     expect(document.querySelector("tr.pair")).not.toBeNull();
     expect(localStorage.getItem("gitgud.diff.split")).toBe("1");
+    expect(layout).toHaveAttribute("aria-pressed", "true");
 
-    await fireEvent.click(screen.getByRole("button", { name: "split · Ctrl+D" }));
+    await fireEvent.click(layout);
     expect(document.querySelector("tr.pair")).toBeNull();
+  });
+
+  it("names the file, then its folder, and keeps the rest in the menu", async () => {
+    prefs.ignoreWhitespace = false;
+    mockCommands({ worktree_file_diff: () => diff("a line") });
+    const onhistory = vi.fn();
+    const onblame = vi.fn();
+    render(WorkingFileDiff, { repoId: 3, path: "Assets/Boat/Engine.cs", side: "staged", revision: 0, perHunk: true, onhunk: vi.fn(), onhistory, onblame });
+    await screen.findByText("a line");
+
+    expect(screen.getByText("Engine.cs").parentElement).toHaveTextContent("Engine.csAssets/Boat");
+    expect(screen.getByText("staged")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "File history" }));
+    expect(onhistory).toHaveBeenCalledWith("Assets/Boat/Engine.cs");
+
+    const more = screen.getByRole("button", { name: "More for this file" });
+    await fireEvent.click(more);
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Blame" }));
+    expect(onblame).toHaveBeenCalledWith("Assets/Boat/Engine.cs");
+
+    await fireEvent.click(more);
+    const ws = screen.getByRole("menuitemcheckbox", { name: "Ignore whitespace" });
+    expect(ws).toHaveAttribute("aria-checked", "false");
+    await fireEvent.click(ws);
+    expect(prefs.ignoreWhitespace).toBe(true);
+    prefs.ignoreWhitespace = false;
+  });
+
+  it("draws no layout or whitespace control where no text diff shows", async () => {
+    mockCommands({ worktree_file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
+    render(WorkingFileDiff, { repoId: 3, path: "Art/t.png", side: "staged", revision: 4, perHunk: false, onhunk: () => {} });
+    await screen.findByAltText("HEAD");
+    expect(screen.queryByRole("button", { name: "Side by side" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for this file" })).toBeNull();
   });
 
   it("reloads when the status revision moves", async () => {
@@ -185,12 +222,12 @@ describe("WorkingFileDiff", () => {
     expect(await screen.findByRole("application", { name: "3D preview of Gun.prefab" })).toBeInTheDocument();
     // Its lazy modules have loaded once it asks for the model: none are left loading after the test.
     await waitFor(() => expect(calls.some((c) => c.cmd === "model_info")).toBe(true), { timeout: 5000 });
-    expect(screen.getByRole("radio", { name: "Visual" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "3D" })).toHaveAttribute("aria-checked", "true");
     await fireEvent.click(screen.getByRole("radio", { name: "Structure" }));
     expect(JSON.parse(localStorage.getItem("gitgud.views") ?? "{}")).toEqual({ prefab: "structure" });
     expect(screen.queryByRole("application")).toBeNull();
-    expect(await screen.findByText("+1 objects")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("radio", { name: "Source" }));
+    expect(await screen.findByText("+1 object")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("radio", { name: "Text" }));
     expect(await screen.findByText("raw yaml line")).toBeInTheDocument();
   });
 
@@ -203,9 +240,9 @@ describe("WorkingFileDiff", () => {
       worktree_unity_diff: () => (finish ? new Promise((resolve) => (finish = () => resolve(structural))) : structural),
     });
     render(WorkingFileDiff, { repoId: 3, path: "Gun.prefab", side: "unstaged", revision: 0, perHunk: true, onhunk: vi.fn() });
-    expect(await screen.findByText("+1 objects")).toBeInTheDocument();
+    expect(await screen.findByText("+1 object")).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("radio", { name: "Source" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Text" }));
     expect(await screen.findByText("raw yaml line")).toBeInTheDocument();
 
     finish = () => {};
@@ -214,7 +251,7 @@ describe("WorkingFileDiff", () => {
     expect(await screen.findByRole("progressbar", { name: "Loading structural diff…" })).toBeInTheDocument();
     expect(screen.queryByText("raw yaml line")).toBeNull();
     finish();
-    expect(await screen.findByText("+1 objects")).toBeInTheDocument();
+    expect(await screen.findByText("+1 object")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 });
