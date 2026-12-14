@@ -66,7 +66,9 @@ export function pnpm(what: string, args: readonly string[], env?: NodeJS.Process
 }
 
 export function powershell(what: string, script: string, args: readonly string[] = [], env?: NodeJS.ProcessEnv) {
-  step(what, "powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "scripts", script), ...args], env);
+  // Windows PowerShell started from an Actions pwsh step can't load its own modules (Get-FileHash).
+  const shell = process.env.GITHUB_ACTIONS ? "pwsh" : "powershell";
+  step(what, shell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "scripts", script), ...args], env);
 }
 
 export function fileVersion(): string {
