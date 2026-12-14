@@ -414,7 +414,7 @@
     outline: 1px solid rgb(214 140 0 / 0.7);
     pointer-events: none;
   }
-  .handle {
+  .pages > :global(.swipe-line .handle) {
     top: 40px;
     margin-top: 0;
   }

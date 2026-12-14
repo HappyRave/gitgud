@@ -427,11 +427,11 @@
   .stage.onion .lbl {
     display: none;
   }
-  .swipe-line {
+  .stage :global(.swipe-line) {
     top: 8px;
     bottom: 8px;
   }
-  .swipe-line::before {
+  .stage :global(.swipe-line)::before {
     background: #fff;
   }
   .transport {

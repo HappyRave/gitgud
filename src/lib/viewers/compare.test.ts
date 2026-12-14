@@ -14,7 +14,7 @@ describe("swipeDrag", () => {
     const handle = document.createElement("button");
     handle.setPointerCapture = vi.fn();
     const set = vi.fn();
-    const action = swipeDrag(handle, { host: () => host, set, margin: 0.05 });
+    const action = swipeDrag(handle, { host: () => host, set, value: 0.5, margin: 0.05 });
 
     handle.dispatchEvent(pointer("pointermove", 150));
     expect(set).not.toHaveBeenCalled();
@@ -26,6 +26,15 @@ describe("swipeDrag", () => {
     handle.dispatchEvent(pointer("pointerup", 400));
     handle.dispatchEvent(pointer("pointermove", 200));
     expect(set).toHaveBeenCalledTimes(2);
+    action.destroy();
+  });
+
+  it("arrow keys move the split from where it is shown", () => {
+    const handle = document.createElement("button");
+    const set = vi.fn();
+    const action = swipeDrag(handle, { set, value: 0.2 });
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    expect(set.mock.lastCall![0]).toBeCloseTo(0.22);
     action.destroy();
   });
 });

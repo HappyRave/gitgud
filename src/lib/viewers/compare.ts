@@ -2,6 +2,8 @@ export interface SwipeDrag {
   /** The element the split is measured across; by default the handle's swipe line's parent. */
   host?: () => HTMLElement | null | undefined;
   set: (split: number) => void;
+  /** The split shown now: where the arrow keys move it from. */
+  value: number;
   /** Closest the split gets to either edge, as a share of the host's width. */
   margin?: number;
 }
@@ -9,15 +11,11 @@ export interface SwipeDrag {
 /** Drags a swipe handle: the split follows the pointer across `host` until it is let go. */
 export function swipeDrag(handle: HTMLElement, opts: SwipeDrag) {
   let current = opts;
-  let lastSplit = 0.5;
   const clamp = (v: number) => {
     const m = current.margin ?? 0.02;
     return Math.min(1 - m, Math.max(m, v));
   };
-  const apply = (v: number) => {
-    lastSplit = clamp(v);
-    current.set(lastSplit);
-  };
+  const apply = (v: number) => current.set(clamp(v));
   const move = (e: PointerEvent) => {
     const host = current.host ? current.host() : handle.parentElement?.parentElement;
     if (!host) {
@@ -48,7 +46,7 @@ export function swipeDrag(handle: HTMLElement, opts: SwipeDrag) {
     }
     e.preventDefault();
     const step = e.shiftKey ? 0.1 : 0.02;
-    apply(lastSplit + (e.key === "ArrowLeft" ? -step : step));
+    apply(current.value + (e.key === "ArrowLeft" ? -step : step));
   };
   handle.addEventListener("pointerdown", down);
   handle.addEventListener("keydown", onkey);

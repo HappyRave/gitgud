@@ -25,6 +25,6 @@
 
 <div class="swipe-line {lineClass}" style:left>
   {#if interactive && onchange}
-    <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ host, set: onchange, margin }}><Icon name="swipe" /></button>
+    <button type="button" class="handle" aria-label="Drag to swipe" use:swipeDrag={{ host, set: onchange, value, margin }}><Icon name="swipe" /></button>
   {/if}
 </div>
