@@ -70,7 +70,7 @@ describe("WorkingCopy in a short window (foldDiff)", () => {
     expect(pane).toHaveClass("open");
     expect(await screen.findByRole("region", { name: "Unstaged changes in stray.txt" })).toBeInTheDocument();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Files/ }));
     expect(pane).not.toHaveClass("open");
 
     await fireEvent.click(screen.getByRole("button", { name: "stray.txt" }));
@@ -78,10 +78,52 @@ describe("WorkingCopy in a short window (foldDiff)", () => {
     expect(pane).not.toHaveClass("open");
   });
 
+  it("Esc closes the diff and stays in Changes: the tab doesn't get it", async () => {
+    const tab = vi.fn();
+    window.addEventListener("keydown", tab);
+    const pane = setupFolded();
+    await fireEvent.click(screen.getByRole("button", { name: "stray.txt" }));
+    await fireEvent.keyDown(pane, { key: "Escape" });
+    expect(pane).not.toHaveClass("open");
+    expect(tab).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", tab);
+  });
+
   it("arrow keys change the file without covering the lists", async () => {
     const pane = setupFolded();
     await key({ key: "ArrowDown" });
     expect(pane).not.toHaveClass("open");
+  });
+});
+
+describe("WorkingCopy read mode", () => {
+  const paneEl = () => screen.getByRole("group", { name: "Working copy pane" });
+
+  it("a double-click gives the diff the lists' room; Files and Esc bring them back", async () => {
+    setup();
+    const row = screen.getByRole("button", { name: "stray.txt" });
+    await fireEvent.click(row);
+    expect(paneEl()).not.toHaveClass("reading");
+    await fireEvent.dblClick(row);
+    expect(paneEl()).toHaveClass("reading");
+    expect(screen.queryByRole("button", { name: "Expand the diff" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Files/ }));
+    expect(paneEl()).not.toHaveClass("reading");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Expand the diff" }));
+    expect(paneEl()).toHaveClass("reading");
+    await key({ key: "Escape" });
+    expect(paneEl()).not.toHaveClass("reading");
+  });
+
+  it("the arrow keys go on to the next file without leaving it", async () => {
+    setup();
+    await key({ key: "ArrowDown" });
+    await fireEvent.click(await screen.findByRole("button", { name: "Expand the diff" }));
+    await key({ key: "ArrowDown" });
+    expect(await screen.findByRole("region", { name: "Unstaged changes in both.txt" })).toBeInTheDocument();
+    expect(paneEl()).toHaveClass("reading");
   });
 });
 

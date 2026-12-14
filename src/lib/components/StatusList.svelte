@@ -66,6 +66,7 @@
     onlock,
     onunlock,
     oncompare,
+    onopenfile,
     onfold,
     onclearfilter,
   }: {
@@ -112,6 +113,8 @@
     onunlock?: (path: string, force: boolean) => void;
     /** Opens the selected files side by side, the first picked against the others. */
     oncompare?: (paths: string[], side: Side) => void;
+    /** Double-click: the file's diff takes the lists' room. */
+    onopenfile?: () => void;
     onfold?: (key: string, open: boolean) => void;
     /** "Clear filter" on a pane the filter emptied. */
     onclearfilter?: () => void;
@@ -462,7 +465,8 @@
           } else {
             onselectfile(path, side);
           }
-        }}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</button
+        }}
+        ondblclick={onopenfile}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</button
       >
     {:else}
       <span class="path" title={path}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</span>

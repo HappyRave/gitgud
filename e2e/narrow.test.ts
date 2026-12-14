@@ -37,7 +37,7 @@ test("the window reflows down to 340 × 240: drawer, stack, one pane at a time",
   assert.equal(await at(500, 760), "stack");
   await page.getByRole("list", { name: "Changes" }).getByRole("button", { name: "a.txt", exact: true }).click();
   await page.getByRole("region", { name: "Unstaged changes in a.txt" }).waitFor();
-  await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await page.getByRole("button", { name: /^Files/ }).click();
 
   assert.equal(await at(340, 240), "switch");
   await page.getByRole("tab", { name: /Changes/ }).click();

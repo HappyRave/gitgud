@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
   import { changesHeight, clampList, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
-  import { isFindKey, workingKey } from "$lib/keys";
+  import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
   import { getRepoActions, type Pending } from "$lib/repo/actions.svelte";
   import { lfsMatcher } from "$lib/unity";
+  import { windowSize } from "$lib/windowSize.svelte";
   import {
     applyFileClick,
     applyFolderClick,
@@ -184,6 +185,16 @@
 
   /** With `foldDiff`: the diff is open over the lists. */
   let diffOpen = $state(false);
+  /** Read mode: the diff has the lists' room, the lane and commit box staying. */
+  let reading = $state(false);
+  /** Ultrawide: the diff has a column of its own beside the lists. */
+  const beside = $derived(windowSize.width >= 2400);
+  const overLists = $derived(!!selected && (foldDiff ? diffOpen : reading && !beside));
+
+  function backToFiles() {
+    diffOpen = false;
+    reading = false;
+  }
 
   let anchor = $state<FileRef | null>(null);
   let multiSide = $state<Side | null>(null);
@@ -326,20 +337,27 @@
     return out;
   });
 
-  function onKeydown(event: KeyboardEvent) {
-    // Only with nothing focused or focus in this pane: the graph and sidebar have their own arrows.
-    const target = event.target;
-    if (suspended || (target instanceof Node && target !== document.body && !pane?.contains(target))) {
+  /** Only with nothing focused or focus in this pane: the graph and sidebar have their own keys. */
+  const keysElsewhere = (target: EventTarget | null) =>
+    suspended || (target instanceof Node && target !== document.body && !pane?.contains(target));
+
+  /** Takes Esc before the tab's own Esc (registered first), which would leave this pane too. */
+  function onEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || keysElsewhere(event.target) || inTextField(event.target) || !(overLists || selectedKeys.size > 1)) {
       return;
     }
-    if (event.key === "Escape" && foldDiff && diffOpen) {
-      event.preventDefault();
-      diffOpen = false;
-      return;
-    }
-    if (event.key === "Escape" && selectedKeys.size > 1 && selected) {
-      event.preventDefault();
+    event.preventDefault();
+    event.stopPropagation();
+    if (overLists) {
+      backToFiles();
+    } else {
       applySelection(singleFileSelection(selected));
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    const target = event.target;
+    if (keysElsewhere(target)) {
       return;
     }
     const action = workingKey(event);
@@ -402,12 +420,13 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onkeydowncapture={onEscape} />
 
 <div
   class="wc"
   class:fold={foldDiff}
-  class:open={foldDiff && diffOpen && !!selected}
+  class:open={foldDiff && overLists}
+  class:reading={!foldDiff && overLists}
   class:ticks
   bind:this={pane}
   tabindex="-1"
@@ -458,7 +477,9 @@
       onselectfile={(path, side, mods) => {
         applySelection(applyFileClick(order, currentSelection(), { path, side }, mods));
         diffOpen = !mods?.ctrl && !mods?.shift;
+        reading = false;
       }}
+      onopenfile={() => (reading = true)}
       onselectfolder={(paths, side, openKeys, mods) => {
         filter.openFolds(openKeys);
         const inside = new Set(paths);
@@ -498,14 +519,11 @@
     onreset={() => setPaneSize("workingChangesHeight", null)}
   />
   <div class="diffbox">
-    {#if foldDiff}
-      <div class="back">
-        <button class="bare" onclick={() => (diffOpen = false)}><Icon name="kLeft" /> Changes</button>
-        <span class="ab">Esc</span>
-      </div>
-    {/if}
     {#if comparing}
-      <FileCompare {repoId} files={comparing} bust={revision} onclose={() => (comparing = null)} />
+      <FileCompare {repoId} files={comparing} bust={revision} onclose={() => {
+          comparing = null;
+          backToFiles();
+        }} />
     {:else if selected}
       {@const file = selected}
       <WorkingFileDiff
@@ -520,6 +538,8 @@
         onlines={onlines ? (action, select) => onlines(file.path, action, select) : undefined}
         {onhistory}
         {onblame}
+        onback={overLists ? backToFiles : undefined}
+        onexpand={foldDiff || overLists || beside ? undefined : () => (reading = true)}
       />
     {:else}
       <div class="no-file">
@@ -600,10 +620,13 @@
   .diffbox :global(.diff) {
     flex: 1;
   }
-  /* R14: a short or stacked window; the lists keep the room, a file click opens its diff over them. */
-  .back {
+  .reading > .slot,
+  .reading > :global(.cbar),
+  .reading > :global(.wc-split1),
+  .reading > :global(.wc-split2) {
     display: none;
   }
+  /* R14: a short or stacked window; the lists keep the room, a file click opens its diff over them. */
   .fold > :global(.wc-split2),
   .fold:not(.open) > .diffbox {
     display: none;
@@ -620,22 +643,6 @@
   }
   .fold.open > .diffbox {
     min-height: 0;
-  }
-  .fold .back {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 26px;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .back button {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--l0);
-    font-weight: 600;
   }
   .stashbtn {
     flex: none;
