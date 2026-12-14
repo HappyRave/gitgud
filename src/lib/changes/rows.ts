@@ -72,6 +72,8 @@ export interface PaneOptions {
   folds: ReadonlyMap<string, boolean>;
   /** Fold each `.meta` into its asset's row. */
   foldMeta: boolean;
+  /** Folders start folded, for lists of thousands. */
+  folded?: boolean;
 }
 
 export const NO_STATS: ChangeStatsBySide = { staged: new Map(), unstaged: new Map() };
@@ -224,7 +226,7 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
         eolOnly &&= s?.eolOnly === true && !item.meta;
       }
       const key = `${pane}:${dir.path}`;
-      const open = o.folds.get(key) ?? !eolOnly;
+      const open = o.folds.get(key) ?? (!eolOnly && !o.folded);
       const paths = [...metas.map((m) => m.path), ...inside.flatMap(itemPaths)];
       rows.push({ kind: "dir", key, path: dir.path, name, depth, open, items: inside, hasMeta: dir.metas.length > 0, paths, added, removed, eolOnly });
       if (open) {
@@ -256,18 +258,23 @@ function foldFolderMetas(node: Node) {
   }
 }
 
-function collect(node: Node): Item[] {
-  const out = [...node.items];
+/** One array down the recursion: spreading a folder of 100k files into `push` overflows the stack. */
+function collect(node: Node, out: Item[] = []): Item[] {
+  for (const item of node.items) {
+    out.push(item);
+  }
   for (const d of node.dirs.values()) {
-    out.push(...collect(d));
+    collect(d, out);
   }
   return out;
 }
 
-function collectMetas(node: Node): Entry[] {
-  const out = [...node.metas];
+function collectMetas(node: Node, out: Entry[] = []): Entry[] {
+  for (const meta of node.metas) {
+    out.push(meta);
+  }
   for (const d of node.dirs.values()) {
-    out.push(...collectMetas(d));
+    collectMetas(d, out);
   }
   return out;
 }
@@ -300,6 +307,7 @@ export interface RevisionOptions {
   exts: ReadonlySet<string>;
   stats: ReadonlyMap<string, FileStat>;
   folds: ReadonlyMap<string, boolean>;
+  folded?: boolean;
 }
 
 /** A commit's or stash's files, listed or in folders (Ticks draws the tree), filtered, `.meta`s folded in (Max 2026-12-10). */

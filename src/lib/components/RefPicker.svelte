@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Branches, ComparePoint, StashEntry, TagInfo } from "$lib/api";
-  import { pointLabel, rev, WORKING_COPY } from "$lib/compare/tree";
+  import { pointLabel, rev, WORKING_COPY } from "$lib/compare/points";
   import Icon from "./Icon.svelte";
 
   let {

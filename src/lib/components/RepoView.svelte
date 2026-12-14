@@ -369,8 +369,10 @@
         {#key actions.comparing.key}
           <CompareView
             repoId={opened.id}
+            {revision}
             a={actions.comparing.a}
             b={actions.comparing.b}
+            file={actions.comparing.file}
             currentBranch={extras.currentBranch?.name ?? null}
             root={opened.root}
             onlaunchfail={actions.reportError}

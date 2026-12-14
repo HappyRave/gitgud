@@ -116,7 +116,7 @@ pub fn stash_stats(git: &GitCli, repo: &Repo, index: usize) -> Result<Vec<FileSt
     Ok(stats)
 }
 
-fn modified_in(files: &[crate::diff::FileChange]) -> HashSet<&str> {
+pub(crate) fn modified_in(files: &[crate::diff::FileChange]) -> HashSet<&str> {
     files
         .iter()
         .filter(|f| f.change == Change::Modified)
@@ -148,7 +148,7 @@ fn tree_stats(
 /// One side's numstat ignoring CR at line ends. A modified text file missing from it changed
 /// only line endings, or nothing git would show (a mode change): the plain numstat of just those
 /// files tells which. `cmd` is the diff command, `revs` what it compares.
-fn side_stats(
+pub(crate) fn side_stats(
     git: &GitCli,
     root: &Path,
     cmd: &[&str],
@@ -233,7 +233,7 @@ fn parse_numstat(out: &[u8]) -> Vec<FileStat> {
 }
 
 /// A new file's lines, sniffing for binary content before reading it whole.
-fn untracked_stat(root: &Path, path: &str) -> Option<FileStat> {
+pub(crate) fn untracked_stat(root: &Path, path: &str) -> Option<FileStat> {
     let mut file = std::fs::File::open(root.join(path)).ok()?;
     let len = file.metadata().ok()?.len();
     let mut head = Vec::new();

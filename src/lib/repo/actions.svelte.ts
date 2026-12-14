@@ -81,7 +81,7 @@ import {
   type Status,
   type WorktreeInfo,
 } from "$lib/api";
-import { rev as compareRev, WORKING_COPY } from "$lib/compare/tree";
+import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
 import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
 import { grouped, type MenuItem } from "$lib/components/ContextMenu.svelte";
 import { detailCommit, type Detail } from "$lib/components/DetailPane.svelte";
@@ -169,7 +169,7 @@ export class RepoActions {
   selectedCommit = $derived(detailCommit(this.detail));
   selectedFile = $state<{ path: string; side: Side } | null>(null);
   pullAfterCommit = $state(false);
-  comparing = $state<{ a: ComparePoint; b: ComparePoint; key: number } | null>(null);
+  comparing = $state<{ a: ComparePoint; b: ComparePoint; file: string | null; key: number } | null>(null);
   rowMenu = $state<{ row: Row; x: number; y: number } | null>(null);
   checkoutMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   ask = $state<Ask | null>(null);
@@ -356,9 +356,10 @@ export class RepoActions {
     this.ask = { kind: "branch", mode: "create", at: null, atLabel: `detached HEAD (${this.branchName})` };
   };
 
-  openCompare = (a: ComparePoint, b: ComparePoint) => {
+  /** `file`: the one whose diff shows first. */
+  openCompare = (a: ComparePoint, b: ComparePoint, file: string | null = null) => {
     this.rowMenu = null;
-    this.comparing = { a, b, key: ++this.compareKey };
+    this.comparing = { a, b, file, key: ++this.compareKey };
   };
 
   rowPoint = (row: Row): ComparePoint => (row.wip ? WORKING_COPY : compareRev(row.id));

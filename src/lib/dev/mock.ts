@@ -1232,6 +1232,13 @@ export function installMock(scenario: string) {
         files,
       };
     },
+    compare_stats: () => [
+      { path: "Assets/Prefabs/ReplayCameras.prefab", added: 42, removed: 18, binary: false, eolOnly: false },
+      { path: "Assets/Scripts/Camera/ClearShot.cs", added: 64, removed: 0, binary: false, eolOnly: false },
+      { path: "Assets/Scripts/Boat/Engine.cs", added: 7, removed: 3, binary: false, eolOnly: false },
+      { path: "Assets/Scripts/Boat/Buoyancy.cs", added: 0, removed: 71, binary: false, eolOnly: false },
+      { path: "Assets/scenes/_levels/level_Island.unity", added: 18, removed: 0, binary: false, eolOnly: false },
+    ],
     compare_file_diff: ({ path }) => ({
       path,
       binary: false,

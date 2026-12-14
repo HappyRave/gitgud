@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::ai::{self, AiProviderStatus};
 use crate::blame::{BlameLine, FileCommit};
 use crate::branches::CheckoutOption;
+use crate::change_stats::FileStat;
 use crate::cli::GitCli;
 use crate::compare::{self, Comparison, Mode as CompareMode, Point};
 use crate::config;
@@ -3045,6 +3046,14 @@ impl Session {
     ) -> Result<Comparison, Error> {
         let open = self.get(id)?;
         compare::compare(&*self.git()?, &open.repo, a, b, mode)
+    }
+
+    /// Line counts of the files changed between two points of repo `id`.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], or as [`compare::stats`].
+    pub fn compare_stats(&self, id: u32, from: &Point, to: &Point) -> Result<Vec<FileStat>, Error> {
+        compare::stats(&*self.git()?, &self.get(id)?.repo, from, to)
     }
 
     /// The text diff of `path` between two points of repo `id`.

@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
+use crate::change_stats::{FileStat, modified_in, side_stats, untracked_stat};
 use crate::cli::GitCli;
 use crate::diff::{FileChange, FileDiff, blob_at, file_change, file_diff_in_repo, find_commit};
-use crate::repo::{Change, Error, Repo, read_err};
+use crate::repo::{Change, EntryKind, Error, Repo, read_err};
 use crate::unity_yaml::{UnityYamlDiff, unity_diff_of};
 use crate::worktree::{Versions, validate_worktree_rel_path};
 
@@ -88,18 +91,7 @@ pub fn compare(
         (Mode::Brings, Some(base)) => base.clone(),
         _ => a_id.clone(),
     };
-    let files = match (a, b) {
-        (Point::Worktree, Point::Worktree) => Vec::new(),
-        (_, Point::Worktree) => worktree_changes(git, repo, &from)?,
-        (Point::Worktree, _) => worktree_changes(git, repo, &b_id)?
-            .into_iter()
-            .map(|f| FileChange {
-                change: reversed(f.change),
-                ..f
-            })
-            .collect(),
-        _ => tree_changes(repo, &from, &b_id)?,
-    };
+    let files = changes(git, repo, (a, &from), (b, &b_id))?;
     Ok(Comparison {
         only_a: commits(git, repo, &b_id, &a_id)?,
         only_b: commits(git, repo, &a_id, &b_id)?,
@@ -110,6 +102,81 @@ pub fn compare(
         from,
         files,
     })
+}
+
+/// Files changed from one side to the other; each side comes with its commit (unused for the work tree).
+fn changes(
+    git: &GitCli,
+    repo: &Repo,
+    (from, from_id): (&Point, &str),
+    (to, to_id): (&Point, &str),
+) -> Result<Vec<FileChange>, Error> {
+    match (from, to) {
+        (Point::Worktree, Point::Worktree) => Ok(Vec::new()),
+        (_, Point::Worktree) => worktree_changes(git, repo, from_id),
+        (Point::Worktree, _) => Ok(worktree_changes(git, repo, to_id)?
+            .into_iter()
+            .map(|f| FileChange {
+                change: reversed(f.change),
+                ..f
+            })
+            .collect()),
+        _ => tree_changes(repo, from_id, to_id),
+    }
+}
+
+/// [`FileStat`]s of the files changed between `from` and `to`. LFS files are left out.
+///
+/// # Errors
+/// [`Error::Refused`] for a side that isn't a commit here, else git's error.
+pub fn stats(git: &GitCli, repo: &Repo, from: &Point, to: &Point) -> Result<Vec<FileStat>, Error> {
+    let from_id = commit_of(git, repo, from)?;
+    let to_id = commit_of(git, repo, to)?;
+    let files = changes(git, repo, (from, &from_id), (to, &to_id))?;
+    let modified = modified_in(&files);
+    let root = repo.root();
+    let (worktree_side, reversed) = match (from, to) {
+        (Point::Worktree, Point::Worktree) => return Ok(Vec::new()),
+        (_, Point::Worktree) => (
+            side_stats(git, root, &["diff"], &[&from_id], &modified)?,
+            false,
+        ),
+        (Point::Worktree, _) => (
+            side_stats(git, root, &["diff", "-R"], &[&to_id], &modified)?,
+            true,
+        ),
+        _ => {
+            return side_stats(
+                git,
+                root,
+                &["diff-tree", "-r", "--no-commit-id"],
+                &[&from_id, &to_id],
+                &modified,
+            );
+        }
+    };
+    let mut stats = worktree_side;
+    // git diff leaves untracked files out.
+    let seen: HashSet<String> = stats.iter().map(|s| s.path.clone()).collect();
+    let untracked: HashSet<String> = repo
+        .status()?
+        .entries
+        .into_iter()
+        .filter(|e| e.kind == EntryKind::Untracked)
+        .map(|e| e.path)
+        .collect();
+    for f in files
+        .iter()
+        .filter(|f| untracked.contains(&f.path) && !seen.contains(&f.path))
+    {
+        if let Some(mut stat) = untracked_stat(root, &f.path) {
+            if reversed {
+                std::mem::swap(&mut stat.added, &mut stat.removed);
+            }
+            stats.push(stat);
+        }
+    }
+    Ok(stats)
 }
 
 /// The text diff of `path` between `from` (a commit) and `to`, as [`Comparison`] describes them.

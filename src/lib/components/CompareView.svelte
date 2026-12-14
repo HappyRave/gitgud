@@ -4,6 +4,7 @@
     branches as readBranches,
     compare,
     compareFileDiff,
+    compareStats,
     compareUnityDiff,
     predictMerge,
     stashes as readStashes,
@@ -12,30 +13,36 @@
     type ComparePoint,
     type CompareMode,
     type Comparison,
+    type FileStat,
     type StashEntry,
     type TagInfo,
   } from "$lib/api";
-  import { CHANGE_LETTER } from "$lib/changes";
-  import { toggledSet } from "$lib/sets";
-  import { inTextField } from "$lib/keys";
-  import { allFolders, buildTree, fileSides, imageAt, kinds, pointLabel, treeRows } from "$lib/compare/tree";
-  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
+  import { chipCounts, revisionEntries, revisionList, visibleFiles, type ChangesView } from "$lib/changes/rows";
+  import { ChangesFilter } from "$lib/changes/state.svelte";
+  import { inTextField, isFindKey } from "$lib/keys";
+  import { fileSides, imageAt, pointLabel } from "$lib/compare/points";
   import { age, fullDate } from "$lib/time";
   import { launchItems } from "$lib/launch";
+  import { prefs, setChangesView } from "$lib/prefs.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
-  import ChangeBadge from "./ChangeBadge.svelte";
+  import { plural } from "$lib/text";
+  import ChangesBar from "./ChangesBar.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import DiffBar from "./DiffBar.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
+  import LineStat from "./LineStat.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import Icon from "./Icon.svelte";
   import RefPicker from "./RefPicker.svelte";
-  import ViewSwitch from "./ViewSwitch.svelte";
+  import RevisionFiles from "./RevisionFiles.svelte";
 
   let {
     repoId,
+    revision = 0,
     a: initialA,
     b: initialB,
     mode: initialMode = null,
+    file: initialFile = null,
     currentBranch = null,
     root = null,
     onlaunchfail,
@@ -45,10 +52,14 @@
     onclose,
   }: {
     repoId: number;
+    /** Changes whenever the status was re-read: a side that is the working copy is read again. */
+    revision?: number;
     a: ComparePoint;
     b: ComparePoint;
     /** null: "what B brings" for two refs, as decided (R12 Q2). */
     mode?: CompareMode | null;
+    /** The file shown first, when it's among the changed ones. */
+    file?: string | null;
     /** The checked-out branch: B is predicted as a merge into it when A is this branch. */
     currentBranch?: string | null;
     /** The work tree, for the file rows' Explorer / terminal / editor menu. */
@@ -63,8 +74,8 @@
 
   /** Comparisons up to this many files open with every folder unfolded. */
   const OPEN_ALL = 300;
-  /** Flat mode draws at most this many rows. */
-  const FLAT_MAX = 2000;
+  /** Above this many files the lines aren't counted: git would read every one of them. */
+  const STATS_MAX = 5000;
 
   // svelte-ignore state_referenced_locally
   let a = $state<ComparePoint>(initialA);
@@ -81,9 +92,11 @@
   let conflicts = $state<string[] | null>(null);
 
   let refs = $state.raw<{ branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[] }>({ branches: null, tags: [], stashes: [] });
-  let flat = $state(false);
-  let openFolders = $state.raw<ReadonlySet<string>>(new Set());
-  let file = $state<string | null>(null);
+  let stats = $state.raw<ReadonlyMap<string, FileStat>>(new Map());
+  // svelte-ignore state_referenced_locally
+  let file = $state<string | null>(initialFile);
+  let split = $state(false);
+  let text = $state(false);
 
   $effect(() => {
     const id = repoId;
@@ -107,9 +120,18 @@
 
   const repoProgress = getRepoProgress();
 
+  const withWorktree = $derived(a.kind === "worktree" || b.kind === "worktree");
+  let lastAsked = "";
+
   $effect(() => {
     const [ra, rb, rm] = [$state.snapshot(a), $state.snapshot(b), mode];
-    loading = true;
+    if (withWorktree) {
+      void revision;
+    }
+    const asked = JSON.stringify([ra, rb, rm]);
+    const again = asked === lastAsked;
+    lastAsked = asked;
+    loading = !again;
     error = null;
     let stale = false;
     repoProgress.activity("Comparing revisions…", () => compare(repoId, ra, rb, rm)).then(
@@ -119,10 +141,10 @@
         }
         loading = false;
         compared = { c, a: ra, b: rb };
-        openFolders = new Set(c.files.length <= OPEN_ALL ? allFolders(untrack(() => tree)!) : []);
         const shown = untrack(() => file);
         if (!shown || !c.files.some((f) => f.path === shown)) {
-          file = c.files.length <= OPEN_ALL ? (c.files[0]?.path ?? null) : null;
+          const first = untrack(() => visibleFiles([list])[0]?.path ?? c.files[0]?.path ?? null);
+          file = c.files.length <= OPEN_ALL ? first : null;
         }
       },
       (err) => {
@@ -166,23 +188,50 @@
     };
   });
 
-  const tree = $derived(result ? buildTree(result.files) : null);
-  const rows = $derived(tree ? treeRows(tree, openFolders) : []);
-  /** Tree rows drawn together; an open folder of thousands draws as it scrolls into view. */
-  const ROW_BLOCK = 200;
-  const rowBlocks = $derived(blocks(rows, ROW_BLOCK));
-  const rowsShown = new DrawnBlocks();
-  let treeEl = $state<HTMLElement | null>(null);
-  $effect(() => {
-    if (treeEl) {
-      return rowsShown.watch(treeEl);
+  const VIEWS: readonly ChangesView[] = ["list", "tree"];
+  const view = $derived<ChangesView>(prefs.changesView === "list" ? "list" : "tree");
+  const filter = new ChangesFilter();
+  let changesBar = $state<ReturnType<typeof ChangesBar> | null>(null);
+  const entries = $derived(result ? revisionEntries(result.files) : []);
+  const chips = $derived(chipCounts({ entries }, true));
+  const list = $derived(
+    revisionList(entries, { view, query: filter.query, exts: filter.exts, stats, folds: filter.folds, folded: entries.length > OPEN_ALL }),
+  );
+  const total = $derived.by(() => {
+    let [added, removed] = [0, 0];
+    for (const s of stats.values()) {
+      if (!s.eolOnly) {
+        added += s.added;
+        removed += s.removed;
+      }
     }
+    return { added, removed };
   });
+
   $effect(() => {
-    void tree;
-    untrack(() => rowsShown.reset());
+    const points = compared && compared.c.files.length <= STATS_MAX ? fileSides(compared.c, compared.a, compared.b) : null;
+    if (!points) {
+      stats = new Map();
+      return;
+    }
+    let stale = false;
+    compareStats(repoId, points.from, points.to).then(
+      (s) => {
+        if (!stale) {
+          stats = new Map(s.map((x) => [x.path, x]));
+        }
+      },
+      (err) => {
+        if (!stale) {
+          stats = new Map();
+          console.error("Line counts of the comparison:", err);
+        }
+      },
+    );
+    return () => {
+      stale = true;
+    };
   });
-  const fileKinds = $derived(result ? kinds(result.files) : []);
   const sides = $derived(compared ? fileSides(compared.c, compared.a, compared.b) : null);
   const merged = $derived(!!result && result.mode === "brings" && result.files.length === 0 && result.onlyB.count === 0);
   const noBase = $derived(!!result && mode === "brings" && result.base === null);
@@ -203,12 +252,13 @@
     [a, b] = [b, a];
   }
 
-  function toggleFolder(path: string) {
-    openFolders = toggledSet(openFolders, path);
-  }
-
   function onKeydown(e: KeyboardEvent) {
     if (suspended) {
+      return;
+    }
+    if (isFindKey(e)) {
+      e.preventDefault();
+      changesBar?.focus();
       return;
     }
     if (e.key === "Escape" && !inTextField(e.target)) {
@@ -308,67 +358,24 @@
       </div>
 
       <div class="col files" role="region" aria-label="Files">
-        <h3 class="sub">
-          {n(result.files.length)}
-          {result.files.length === 1 ? "file" : "files"}
-          <span class="r seg" role="radiogroup" aria-label="File list">
-            <button type="button" role="radio" aria-checked={!flat} class="xs" class:on={!flat} onclick={() => (flat = false)}>Folders</button>
-            <button type="button" role="radio" aria-checked={flat} class="xs" class:on={flat} onclick={() => (flat = true)}>Flat</button>
-          </span>
+        <ChangesBar bind:this={changesBar} {filter} {view} {chips} views={VIEWS} label="File list" onview={setChangesView} />
+        <h3 class="grp">
+          {#if filter.active}<span class="filtered">{n(list.paths.length)} / {plural(list.total, "file")}</span>{:else}{plural(list.total, "file")}{/if}
+          <LineStat {...total} />
         </h3>
-        {#if fileKinds.length}
-          <div class="kinds">
-            {#each fileKinds.slice(0, 6) as k (k.ext)}
-              <span class="chip">{n(k.count)} {k.ext}</span>
-            {/each}
-            {#if fileKinds.length > 6}
-              <span class="chip">+ {fileKinds.length - 6} kinds</span>
-            {/if}
-          </div>
-        {/if}
-        <ul class="tree" aria-label="Changed files" bind:this={treeEl}>
-          {#if flat}
-            {#each result.files.slice(0, FLAT_MAX) as f (f.path)}
-              {@const cut = f.path.lastIndexOf("/") + 1}
-              <li oncontextmenu={(e) => openFileMenu(e, f.path)}>
-                <button type="button" class="row it" class:current={f.path === file} aria-pressed={f.path === file} title={f.path} onclick={() => (file = f.path)}>
-                  <ChangeBadge letter={CHANGE_LETTER[f.change]} /><span class="p"><span class="dir">{f.path.slice(0, cut)}</span>{f.path.slice(cut)}</span>
-                </button>
-              </li>
-            {/each}
-            {#if result.files.length > FLAT_MAX}
-              <li class="more">Showing {n(FLAT_MAX)} of {n(result.files.length)}: use Folders for the rest.</li>
-            {/if}
-          {:else}
-            {#each rowBlocks as block, b (b)}
-              {#if rowsShown.drawn.has(b)}
-                {#each block as r (r.kind + r.path)}
-                  <li oncontextmenu={(e) => openFileMenu(e, r.path)}>
-                    {#if r.kind === "dir"}
-                      <button type="button" class="row it" style:padding-left="{8 + r.depth * 14}px" aria-expanded={r.open} onclick={() => toggleFolder(r.path)}>
-                        <span class="tw"><Icon name={r.open ? "folderOpen" : "folder"} /></span><span class="p dirname">{r.name}</span><span class="cnt">{n(r.count)}</span>
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        class="row it"
-                        class:current={r.path === file}
-                        aria-pressed={r.path === file}
-                        style:padding-left="{8 + r.depth * 14}px"
-                        title={r.path}
-                        onclick={() => (file = r.path)}
-                      >
-                        <ChangeBadge letter={CHANGE_LETTER[r.change]} /><span class="p">{r.name}</span>
-                      </button>
-                    {/if}
-                  </li>
-                {/each}
-              {:else}
-                <li class="spacer" aria-hidden="true" style:height="{block.length * 20}px" use:rowsShown.spacer={b}></li>
-              {/if}
-            {/each}
-          {/if}
-        </ul>
+        <RevisionFiles
+          {list}
+          {stats}
+          current={file}
+          picked={[]}
+          findQuery={null}
+          words={filter.query.words}
+          label="Changed files"
+          onfile={(_, path) => (file = path)}
+          onfolder={(_, row) => filter.setFold(row.key, !row.open)}
+          onmenu={openFileMenu}
+          onclearfilter={() => filter.clear()}
+        />
       </div>
 
       <div class="col viewer" role="region" aria-label="File">
@@ -376,27 +383,28 @@
           {@const s = sides}
           {@const path = file}
           {@const points = compared}
-          <h3 class="sub vh">
-            <span class="fname" title={file}>{file.slice(file.lastIndexOf("/") + 1)}</span>
-            <span class="r">
-              <ViewSwitch path={file} />
+          <DiffBar {path} {text} {split}>
+            {#snippet actions()}
               {#if points.b.kind === "rev"}
                 {@const takeFrom = points.b.rev}
                 <button
                   type="button"
                   class="sm"
                   disabled={busy}
-                  title="Make the working copy's {file} what it is in {takeFrom}, staged (Ctrl+Z undoes it)"
-                  onclick={() => file && ontake(takeFrom, file)}>Take B's version</button
+                  title="Make the working copy's {path} what it is in {takeFrom}, staged (Ctrl+Z undoes it)"
+                  onclick={() => ontake(takeFrom, path)}>Take B's version</button
                 >
               {/if}
-            </span>
-          </h3>
+            {/snippet}
+          </DiffBar>
           <div class="view">
             <FileDiffPane
+              bind:split
+              bind:text
               {repoId}
               {path}
               version={JSON.stringify(s)}
+              bust={withWorktree ? revision : null}
               load={(ws) => compareFileDiff(repoId, s.from, s.to, path, ws)}
               loadUnity={() => compareUnityDiff(repoId, s.from, s.to, path)}
               before={{ label: `A · ${points.c.mode === "brings" ? "where they split" : sideName(points.a)}`, at: imageAt(s.from) }}
@@ -518,26 +526,7 @@
     letter-spacing: 0.05em;
     color: var(--muted);
   }
-  .sub .r {
-    margin-left: auto;
-    text-transform: none;
-    letter-spacing: 0;
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .vh {
-    text-transform: none;
-    letter-spacing: 0;
-    font: 600 12px var(--body);
-    color: var(--fg);
-  }
-  .fname {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  ul {
+  .commits ul {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -582,41 +571,12 @@
     background: var(--theirs);
     color: var(--on-l1);
   }
-  .kinds {
-    display: flex;
-    gap: 5px;
-    flex-wrap: wrap;
-    padding: 0 10px 6px;
+  .files h3 {
+    flex: none;
+    margin-block-start: 0;
   }
-  .tree {
-    flex: 1;
-    overflow-y: auto;
-  }
-  .row {
-    gap: 6px;
-    height: var(--row-h-sm, 20px);
-    padding: 0 10px 0 8px;
-    font: 12px var(--mono);
-  }
-  .row.current {
-    background: var(--sel);
-  }
-  .p {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .dir {
-    color: var(--muted);
-  }
-  .tw {
-    width: 10px;
-    color: var(--muted);
-  }
-  .cnt {
-    font: 11px var(--mono);
-    color: var(--muted);
+  .filtered {
+    color: var(--l0);
   }
   .view {
     flex: 1;

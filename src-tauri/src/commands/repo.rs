@@ -139,6 +139,7 @@ session_cmd!(outside_reflog(id: u32, limit: Option<usize>) -> Vec<ReflogEntry> =
 session_cmd!(has_commit_graph(id: u32) -> bool => |s| s.has_commit_graph(id));
 session_cmd!(write_commit_graph(id: u32) -> () => |s| s.write_commit_graph(id));
 session_cmd!(compare(id: u32, a: Point, b: Point, mode: CompareMode) -> Comparison => |s| s.compare(id, &a, &b, mode));
+session_cmd!(compare_stats(id: u32, from: Point, to: Point) -> Vec<FileStat> => |s| s.compare_stats(id, &from, &to));
 session_cmd!(compare_file_diff(id: u32, from: Point, to: Point, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
     s.compare_file_diff(id, &from, &to, &path, ignore_whitespace.unwrap_or(false))
 });

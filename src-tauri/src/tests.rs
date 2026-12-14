@@ -2013,6 +2013,14 @@ fn compares_two_branches_and_takes_a_file_through_ipc() {
     );
     assert_eq!(c["onlyB"]["count"], 1);
     assert_eq!(c["onlyB"]["commits"][0]["subject"], "feature: a");
+    assert_eq!(
+        ipc.call(
+            "compare_stats",
+            json!({ "id": id, "from": main, "to": feature })
+        )
+        .unwrap(),
+        json!([{ "path": "a.txt", "added": 1, "removed": 1, "binary": false, "eolOnly": false }])
+    );
 
     let d = ipc
         .call(

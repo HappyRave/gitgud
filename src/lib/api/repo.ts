@@ -719,6 +719,7 @@ export interface RepoCommands {
   lfs_partial_save_seen: { args: { id: number; seen: string[] }; result: null };
   lfs_follow_check: { args: { id: number }; result: FollowCheck };
   compare: { args: { id: number; a: ComparePoint; b: ComparePoint; mode: CompareMode }; result: Comparison };
+  compare_stats: { args: { id: number; from: ComparePoint; to: ComparePoint }; result: FileStat[] };
   compare_file_diff: {
     args: { id: number; from: ComparePoint; to: ComparePoint; path: string; ignoreWhitespace?: boolean };
     result: FileDiff;
@@ -881,7 +882,8 @@ export const lfsFollowCheck = (id: number) => call("lfs_follow_check", { id });
 /** Compares two points (R12 compare view). */
 export const compare = (id: number, a: ComparePoint, b: ComparePoint, mode: CompareMode) =>
   call("compare", { id, a, b, mode });
-export const compareFileDiff = (id: number, from: ComparePoint, to: ComparePoint, path: string, ignoreWhitespace?: boolean) =>
+export const compareStats = (id: number, from: ComparePoint, to: ComparePoint) => call("compare_stats", { id, from, to });
+export const compareFileDiff =(id: number, from: ComparePoint, to: ComparePoint, path: string, ignoreWhitespace?: boolean) =>
   call("compare_file_diff", { id, from, to, path, ignoreWhitespace });
 export const compareUnityDiff = (id: number, from: ComparePoint, to: ComparePoint, path: string) =>
   call("compare_unity_diff", { id, from, to, path });

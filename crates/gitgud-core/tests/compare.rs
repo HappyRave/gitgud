@@ -70,6 +70,36 @@ fn what_b_brings_ignores_what_a_did_since_they_split() {
 }
 
 #[test]
+fn counts_lines_between_two_commits_and_both_ways_with_the_work_tree() {
+    let (repo, session, id) = diverged();
+    let counts = |from: &Point, to: &Point| {
+        let mut out: Vec<(String, u32, u32)> = session
+            .compare_stats(id, from, to)
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.path, s.added, s.removed))
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(
+        counts(&rev("v1"), &rev("Feature")),
+        [("a.txt".into(), 1, 1), ("b.txt".into(), 1, 0)]
+    );
+
+    repo.write("a.txt", "a\nmore\n").write("new.txt", "x\ny\n");
+    assert_eq!(
+        counts(&rev("main"), &Point::Worktree),
+        [("a.txt".into(), 1, 0), ("new.txt".into(), 2, 0)]
+    );
+    assert_eq!(
+        counts(&Point::Worktree, &rev("main")),
+        [("a.txt".into(), 0, 1), ("new.txt".into(), 0, 2)]
+    );
+    assert_eq!(counts(&Point::Worktree, &Point::Worktree), []);
+}
+
+#[test]
 fn a_merged_branch_brings_nothing() {
     let (repo, session, id) = diverged();
     repo.git(&["merge", "-q", "--no-edit", "Feature"]);

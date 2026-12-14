@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Commands, Comparison, FileChange } from "$lib/api";
+import { setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import CompareView from "./CompareView.svelte";
 
@@ -50,6 +51,7 @@ function setup(handlers: Partial<{ [K in keyof Commands]: (args: Commands[K]["ar
     tags: () => [{ name: "v1", target: "c".repeat(40), shortTarget: "ccccccc", annotated: false, message: null, time: 0 }],
     stashes: () => [],
     compare: () => comparison(),
+    compare_stats: () => [],
     compare_file_diff: () => DIFF,
     predict_merge: () => [],
     ...handlers,
@@ -119,18 +121,44 @@ describe("CompareView", () => {
     expect(await screen.findByText("Merging Feature would conflict in 1 file")).toBeInTheDocument();
   });
 
-  it("folds big comparisons into folders with counts and kinds", async () => {
+  it("folds big comparisons into folders, and filters them like the working copy", async () => {
     const files: FileChange[] = Array.from({ length: 400 }, (_, i) => ({ path: `Assets/${i % 2 ? "Audio" : "Scenes"}/f${i}.${i % 2 ? "wav" : "unity"}`, change: "modified" }));
+    setChangesView("tree");
+    onTestFinished(() => setChangesView("list"));
     setup({ compare: () => comparison({ files }) });
 
     const tree = await screen.findByRole("list", { name: "Changed files" });
-    expect(within(tree).getAllByRole("button").map((b) => b.textContent)).toEqual(["Assets400"]);
-    expect(screen.getByText("200 .unity")).toBeInTheDocument();
-    expect(screen.getByText("200 .wav")).toBeInTheDocument();
+    expect(within(tree).getAllByRole("button")).toHaveLength(1);
     expect(screen.getByText("Pick a file to see it on both sides.")).toBeInTheDocument();
 
     await fireEvent.click(within(tree).getByRole("button", { name: /Assets/ }));
-    expect(within(tree).getAllByRole("button").map((b) => b.textContent)).toEqual(["Assets400", "Audio200", "Scenes200"]);
+    expect(within(tree).getAllByRole("button")).toHaveLength(3);
+
+    await fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    const field = screen.getByRole("textbox", { name: /filter/i });
+    expect(field).toHaveFocus();
+    await fireEvent.input(field, { target: { value: "f39.wav" } });
+    expect(await screen.findByRole("heading", { name: "1 / 400 files" })).toBeInTheDocument();
+  });
+
+  it("counts the lines per file and in all, and opens on the file asked for", async () => {
+    const { calls } = setup(
+      {
+        compare_stats: () => [
+          { path: "src/a.txt", added: 2, removed: 1, binary: false, eolOnly: false },
+          { path: "src/b.txt", added: 5, removed: 0, binary: false, eolOnly: false },
+        ],
+      },
+      { file: "src/b.txt" },
+    );
+    expect(await screen.findByRole("heading", { name: "2 files +7 −1" })).toBeInTheDocument();
+    expect(calls.find((c) => c.cmd === "compare_stats")?.args).toEqual({
+      id: 1,
+      from: { kind: "rev", rev: "c".repeat(40) },
+      to: { kind: "rev", rev: "b".repeat(40) },
+    });
+    const tree = screen.getByRole("list", { name: "Changed files" });
+    expect(within(tree).getByTitle("src/b.txt")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("takes B's version of the shown file, and Esc closes", async () => {
@@ -168,6 +196,25 @@ describe("CompareView", () => {
     await fireEvent.contextMenu(within(tree).getByText("b.txt").closest("li")!);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Show in Explorer" }));
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "reveal_path")?.args).toEqual({ root: "C:/work/repo", path: "src/b.txt" }));
+  });
+
+  it("a side that is the working copy is read again when it changes, keeping the folds", async () => {
+    let files = comparison().files;
+    const calls = mockCommands({
+      branches: () => ({ local: [], remotes: [], fetched: null }),
+      tags: () => [],
+      stashes: () => [],
+      compare: () => ({ ...comparison(), files }),
+      compare_stats: () => [],
+      compare_file_diff: () => DIFF,
+    });
+    const props = { repoId: 1, revision: 1, b: { kind: "worktree" as const }, ontake: vi.fn(), onclose: vi.fn() };
+    const view = render(CompareView, { ...props, a: { kind: "rev" as const, rev: "main" } });
+    await screen.findByText("b.txt");
+    files = files.slice(0, 1);
+    await view.rerender({ revision: 2 });
+    await vi.waitFor(() => expect(screen.queryByText("b.txt")).toBeNull());
+    expect(calls.filter((c) => c.cmd === "compare")).toHaveLength(2);
   });
 
   it("shows git's refusal for a side that isn't a commit", async () => {

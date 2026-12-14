@@ -137,4 +137,19 @@ describe("revision rows", () => {
     expect(list.rows.map((r) => (r.kind === "file" ? r.item.entry.path : r.path))).toEqual(["Assets/B.cs"]);
     expect(list.total).toBe(4);
   });
+
+  it("starts folded when asked, and opens what was unfolded by hand", () => {
+    const folded = { ...o, view: "tree" as const, folded: true };
+    expect(draw(revisionList(revisionEntries(files), folded).rows)).toEqual(["Assets/ 3 (folded)", "README.md"]);
+    const opened = revisionList(revisionEntries(files), { ...folded, folds: new Map([["staged:Assets", true]]) });
+    expect(opened.rows).toHaveLength(4);
+  });
+
+  it("stays quick on a 150,000-file comparison", () => {
+    const many = Array.from({ length: 150_000 }, (_, i) => ({ path: `Assets/One/S${i % 700}/file${i}.asset`, change: "modified" as const }));
+    const started = performance.now();
+    const list = revisionList(revisionEntries(many), { ...o, view: "tree", folded: true });
+    expect(list.rows).toMatchObject([{ name: "Assets/One", open: false }]);
+    expect(performance.now() - started).toBeLessThan(2500);
+  });
 });

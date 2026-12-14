@@ -296,6 +296,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::tools::open_terminal,
             commands::tools::open_in_editor,
             commands::repo::compare,
+            commands::repo::compare_stats,
             commands::repo::compare_file_diff,
             commands::unity::compare_unity_diff,
             commands::repo::take_version,
