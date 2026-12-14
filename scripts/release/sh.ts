@@ -33,9 +33,21 @@ export function tryOut(cmd: string, args: readonly string[]): string | null {
   }
 }
 
+const STARTED = Date.now();
+const timings: [string, number][] = [];
+
+const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
+
+/** Each step's time and the total since the script started, for comparing local and remote builds. */
+export function timingReport(): string {
+  const rows = timings.map(([what, ms]) => `  ${what.padEnd(28)} ${seconds(ms)}`);
+  return ["== times", ...rows, `  ${"total".padEnd(28)} ${seconds(Date.now() - STARTED)}`].join("\n");
+}
+
 /** Runs a step with its output shown live. */
 export function step(what: string, cmd: string, args: readonly string[], env?: NodeJS.ProcessEnv) {
   console.log(`== ${what}`);
+  const begun = Date.now();
   const r = spawnSync(cmd, args, { cwd: ROOT, stdio: "inherit", env: { ...process.env, ...env }, shell: false });
   if (r.error) {
     throw new Error(`${what}: ${r.error.message}`);
@@ -43,6 +55,7 @@ export function step(what: string, cmd: string, args: readonly string[], env?: N
   if (r.status !== 0) {
     throw new Error(`${what} failed (exit ${r.status})`);
   }
+  timings.push([what, Date.now() - begun]);
 }
 
 /** pnpm is a .cmd shim on Windows, which `spawn` can't start without a shell. */

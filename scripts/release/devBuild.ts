@@ -5,7 +5,7 @@ import { build } from "./build.ts";
 import { frontMatter, itemsOf, REPO, summaryOf, withFrontMatter } from "./changelog.ts";
 import { publish } from "./publish.ts";
 import { compare, devVersion } from "./semver.ts";
-import { args, CHANGELOG, commitCount, devTags, fail, fileVersion, lines, out, pnpm, releaseTags, step, tryOut } from "./sh.ts";
+import { args, CHANGELOG, commitCount, devTags, fail, fileVersion, lines, out, pnpm, releaseTags, step, timingReport, tryOut } from "./sh.ts";
 
 const DEV_DIR = join(CHANGELOG, "dev");
 const NEXT = join(DEV_DIR, "next.md");
@@ -113,7 +113,9 @@ async function main() {
     return;
   }
   build(version);
+  const publishing = Date.now();
   await publish(version, sha, "locally");
+  console.log(`${timingReport()}\n  (publish ${Math.round((Date.now() - publishing) / 1000)} s, in the total)`);
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
