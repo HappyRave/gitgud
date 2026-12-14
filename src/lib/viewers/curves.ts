@@ -1,5 +1,6 @@
 import type { ClipCurves, CurveKey, CurveTrack } from "$lib/api";
 import { pushTo } from "$lib/map";
+import { plural } from "$lib/text";
 
 /**
  * A curve's value at `t` as Unity evaluates it: cubic Hermite between keys from
@@ -102,12 +103,12 @@ export function curveCaption(c: ClipCurves, compare: boolean): { text: string; t
   const count = (s: string) => all.filter((t) => t.state === s).length;
   const out: { text: string; tone: "" | "mod" | "add" | "del" }[] = [];
   if (!compare) {
-    out.push({ text: `${all.length} tracks · ${c.keysAfter} keys`, tone: "" });
+    out.push({ text: `${plural(all.length, "track")} · ${plural(c.keysAfter, "key")}`, tone: "" });
     return out;
   }
   const [ch, add, rem] = [count("changed"), count("added"), count("removed")];
   if (ch) {
-    out.push({ text: `${ch} ${ch === 1 ? "track" : "tracks"} changed`, tone: "mod" });
+    out.push({ text: `${plural(ch, "track")} changed`, tone: "mod" });
   }
   if (add) {
     out.push({ text: `${add} added`, tone: "add" });
@@ -118,7 +119,7 @@ export function curveCaption(c: ClipCurves, compare: boolean): { text: string; t
   if (!ch && !add && !rem) {
     out.push({ text: "no curve changed", tone: "" });
   }
-  out.push({ text: c.keysBefore === c.keysAfter ? `${c.keysAfter} keys` : `keys ${c.keysBefore} → ${c.keysAfter}`, tone: "" });
+  out.push({ text: c.keysBefore === c.keysAfter ? plural(c.keysAfter, "key") : `keys ${c.keysBefore} → ${c.keysAfter}`, tone: "" });
   return out;
 }
 

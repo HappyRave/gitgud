@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { predictRebase, type RebasePlan } from "$lib/api";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { plural } from "$lib/text";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
@@ -40,8 +41,6 @@
       (err) => (error = String(err)),
     );
   });
-
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 </script>
 
 <Dialog title="Rebase {branch} onto {onto}" width={480} hint="Rewrites {branch}; undoable with Ctrl+Z" {oncancel} onsubmit={() => !error && !nothing && !busy && onrebase()}>

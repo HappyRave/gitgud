@@ -1,16 +1,17 @@
 import type { TableDiff } from "$lib/api";
+import { plural } from "$lib/text";
 
 export type RowFilter = "changed" | "all";
 export const ROW_FILTERS: readonly RowFilter[] = ["changed", "all"];
 
 /** "48 rows · 2 changed (4 cells) · 1 added · 1 removed · rows matched by id". */
 export function tableCaption(t: TableDiff, compare: boolean): { text: string; tone: "" | "mod" | "add" | "del" }[] {
-  const out: { text: string; tone: "" | "mod" | "add" | "del" }[] = [{ text: `${t.rowCount.toLocaleString("en-US")} rows`, tone: "" }];
+  const out: { text: string; tone: "" | "mod" | "add" | "del" }[] = [{ text: plural(t.rowCount, "row"), tone: "" }];
   if (!compare) {
     return out;
   }
   if (t.changed) {
-    out.push({ text: `${t.changed} changed (${t.changedCells} ${t.changedCells === 1 ? "cell" : "cells"})`, tone: "mod" });
+    out.push({ text: `${t.changed} changed (${plural(t.changedCells, "cell")})`, tone: "mod" });
   }
   if (t.added) {
     out.push({ text: `${t.added} added`, tone: "add" });

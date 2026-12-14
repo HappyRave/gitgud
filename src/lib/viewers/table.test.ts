@@ -21,6 +21,6 @@ describe("tableCaption", () => {
     const t = tableDiff(["kind"], [row("same", "boat")], { key: null });
     expect(tableCaption(t, true).at(-1)?.text).toBe("rows matched by position (the key column repeats)");
     expect(tableCaption(t, true)[1].text).toBe("no row changed");
-    expect(tableCaption(t, false).map((p) => p.text)).toEqual(["1 rows"]);
+    expect(tableCaption(t, false).map((p) => p.text)).toEqual(["1 row"]);
   });
 });

@@ -32,7 +32,7 @@ describe("DataViewer", () => {
     expect(screen.getByText("foil").closest("tr")).toHaveClass("added");
     expect(screen.getByText("raft").closest("tr")).toHaveClass("removed");
     expect(screen.queryByText("tug")).toBeNull();
-    expect(screen.getByText("1 unchanged rows hidden")).toBeInTheDocument();
+    expect(screen.getByText("1 unchanged row hidden")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("radio", { name: "All rows" }));
     expect(screen.getByText("tug")).toBeInTheDocument();
     expect(viewerChoice("Other.csv", "rows", ROW_FILTERS)).toBe("all");

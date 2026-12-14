@@ -6,6 +6,7 @@
   import { toVersion } from "$lib/model/source";
   import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { previewTexture, setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
+  import { plural } from "$lib/text";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
@@ -206,7 +207,7 @@
           <button type="button" class="tbtn solo" onclick={() => (showAll = !showAll)}>{showAll ? "Changes only" : "Show all"}</button>
         {/if}
       {:else}
-        <b>{afterMat.properties.length} properties</b>
+        <b>{plural(afterMat.properties.length, "property", "properties")}</b>
         {#if afterMat.keywords.length}· keywords {afterMat.keywords.join(" ")}{/if}
       {/if}
     </div>

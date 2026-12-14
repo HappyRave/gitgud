@@ -294,7 +294,7 @@ describe("SettingsModal", () => {
     expect(caches.getByText("C:/work/boat/.git/gitgud/guid-index")).toBeInTheDocument();
     expect(caches.getByText(/\(2\.0 MB\)/)).toBeInTheDocument();
     expect(caches.getByText("C:/work/boat/.git/objects/info/commit-graph")).toBeInTheDocument();
-    expect(caches.getByText(/1 models · 0 materials · ~12 KB/)).toBeInTheDocument();
+    expect(caches.getByText(/1 model · 0 materials · ~12 KB/)).toBeInTheDocument();
 
     const [clearUnity, clear3d] = caches.getAllByRole("button", { name: "Clear" });
     await fireEvent.click(clearUnity);

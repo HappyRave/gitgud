@@ -3000,7 +3000,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     const setupBtn = await screen.findByRole("button", { name: /Set up Smart Merge/ });
     await fireEvent.click(setupBtn);
 
-    expect(await screen.findByText(/Auto-merged cleanly \(1 properties\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Auto-merged cleanly \(1 property\)/)).toBeInTheDocument();
     const summary = screen.getByRole("region", { name: "Merge summary" });
     expect(within(summary).getByRole("button", { name: /Commit merge/ })).toBeDisabled();
 

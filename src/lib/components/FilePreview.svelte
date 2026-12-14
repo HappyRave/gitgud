@@ -4,7 +4,7 @@
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { warmScene } from "$lib/model/warm";
-  import { formatBytes } from "$lib/text";
+  import { formatBytes, plural } from "$lib/text";
   import { prefs, setViewMode } from "$lib/prefs.svelte";
   import { metaTarget, type ViewerKind, viewerFor } from "$lib/viewers/route";
   import AudioViewer from "./AudioViewer.svelte";
@@ -152,7 +152,7 @@
   {:else if heavy}
     <div class="none">
       <p>
-        <b>{objects.toLocaleString("en-US")} objects.</b> 3D opens by itself up to {prefs.auto3dLimit.toLocaleString("en-US")}
+        <b>{plural(objects, "object")}.</b> 3D opens by itself up to {prefs.auto3dLimit.toLocaleString("en-US")}
         (Settings › Previews), so this one opens on request.
       </p>
       <span class="actions">

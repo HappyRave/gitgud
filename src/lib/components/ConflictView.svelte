@@ -15,6 +15,7 @@
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { isUnityYaml } from "$lib/unity";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { plural } from "$lib/text";
   import ConflictList from "./ConflictList.svelte";
   import MergeSummary from "./MergeSummary.svelte";
   import SidePick from "./SidePick.svelte";
@@ -271,7 +272,7 @@
               {/if}
               {#if file.autoMerged.length > 0}
                 <details class="auto-merged">
-                  <summary>Auto-merged cleanly ({file.autoMerged.length} properties)</summary>
+                  <summary>Auto-merged cleanly ({plural(file.autoMerged.length, "property", "properties")})</summary>
                   <ul>
                     {#each file.autoMerged as am (am.fileId + am.property)}
                       <li>

@@ -12,6 +12,16 @@ export function formatBytes(bytes: number): string {
   return `${v.toFixed(digits)} ${UNITS[u]}`;
 }
 
+/** "1 commit", "2 commits"; `many` for a plural that isn't `one` + "s". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+export function andList(items: string[]): string {
+  return items.length < 2 ? items.join() : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
 /** A repo's folder name, from its path. */
 export function repoName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);

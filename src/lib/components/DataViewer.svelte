@@ -5,6 +5,7 @@
   import { toVersion } from "$lib/model/source";
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
+  import { plural } from "$lib/text";
   import { ROW_FILTERS, type RowFilter, tableCaption } from "$lib/viewers/table";
   import LoadingBar from "./LoadingBar.svelte";
   import ViewerError from "./ViewerError.svelte";
@@ -66,7 +67,7 @@
 
 <ViewerFrame kind="data" bind:expanded>
   {#snippet bar()}
-    {#if data && table}<span class="pill">{data.kind} · {table.rowCount.toLocaleString("en-US")} rows</span>{/if}
+    {#if data && table}<span class="pill">{data.kind} · {plural(table.rowCount, "row")}</span>{/if}
   {/snippet}
 
   {#if error}
@@ -140,7 +141,7 @@
               </tr>
             {/if}
             {#if hidden > 0}
-              <tr class="note"><td colspan={table.columns.length}>{hidden.toLocaleString("en-US")} unchanged rows hidden</td></tr>
+              <tr class="note"><td colspan={table.columns.length}>{plural(hidden, "unchanged row")} hidden</td></tr>
             {/if}
           </tbody>
         </table>

@@ -12,7 +12,7 @@
     type LfsCacheStats,
   } from "$lib/api";
   import { modelCache, type ModelCacheStats } from "$lib/model/cache";
-  import { formatBytes } from "$lib/text";
+  import { formatBytes, plural } from "$lib/text";
   import LoadingBar from "../LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
@@ -86,7 +86,7 @@
     <dd>
       <div class="gcache">
         <span>
-          {count(caches.metaFiles)} .meta files · {count(caches.commitScans)} commits scanned · {count(caches.modelInfos)} models read
+          {plural(caches.metaFiles, ".meta file")} · {plural(caches.commitScans, "commit")} scanned · {plural(caches.modelInfos, "model")} read
         </span>
         <button
           type="button"
@@ -104,7 +104,7 @@
     <dt>3D models</dt>
     <dd>
       <div class="gcache">
-        <span>{count(models3d.models)} models · {count(models3d.materials)} materials · ~{formatBytes(models3d.bytes)}</span>
+        <span>{plural(models3d.models, "model")} · {plural(models3d.materials, "material")} · ~{formatBytes(models3d.bytes)}</span>
         <button type="button" disabled={models3d.models + models3d.materials === 0} onclick={clearModels}>Clear</button>
       </div>
       <span class="where">Memory, shared by every repo, until gitgud closes</span>
@@ -113,7 +113,7 @@
     <dd>
       <div class="gcache">
         <span>
-          {count(caches.previewModels)} scenes &amp; prefabs · {count(caches.previewTextures)} textures · {formatBytes(caches.previewBytes)}
+          {plural(caches.previewModels, "scene or prefab", "scenes & prefabs")} · {plural(caches.previewTextures, "texture")} · {formatBytes(caches.previewBytes)}
         </span>
         <button
           type="button"
@@ -149,7 +149,7 @@
       <dd>
         <div class="gcache">
           <span>
-            {count(lfsStats.objectCount)} object{lfsStats.objectCount === 1 ? "" : "s"} · {formatBytes(lfsStats.totalBytes)}
+            {plural(lfsStats.objectCount, "object")} · {formatBytes(lfsStats.totalBytes)}
             {#if lfsStats.prunableCount > 0}
               · {count(lfsStats.prunableCount)} prunable ({formatBytes(lfsStats.prunableBytes)})
             {/if}

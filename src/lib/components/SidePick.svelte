@@ -13,6 +13,7 @@
   import { formatSizeDelta, imageFormatLabel, imageUrl, isImage } from "$lib/images";
   import { sideKey } from "$lib/keys";
   import { SideFetches } from "$lib/lfsFetch.svelte";
+  import { plural } from "$lib/text";
   import { formatBytes } from "$lib/text";
   import { viewerFor } from "$lib/viewers/route";
   import { getRepoProgress } from "$lib/repo/activity";
@@ -117,7 +118,6 @@
     }
   }
 
-  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
   let sides = $state<ConflictSides | null>(null);
   let error = $state<string | null>(null);

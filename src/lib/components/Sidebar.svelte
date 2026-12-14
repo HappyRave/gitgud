@@ -5,6 +5,7 @@
   import { capFit, capFitRows } from "$lib/capFit";
   import { getRepoActions } from "$lib/repo/actions.svelte";
   import { toggleSet } from "$lib/sets";
+  import { plural } from "$lib/text";
   import {
     branches as loadBranches,
     stashes as loadStashes,
@@ -588,7 +589,7 @@
                 <div class="it" class:cur={lvl.current} title="{lvl.branch} → {lvl.base}">
                   <span class="ic"><Icon name={lvl.needsRestack ? "refresh" : lvl.current ? "check" : "stackChild"} /></span>
                   <span class="nm">{lvl.branch}</span>
-                  <span class="r">{lvl.commits}c</span>
+                  <span class="r">{plural(lvl.commits, "commit")}</span>
                   {#if lvl.prUrl && onopenstackpr}
                     <button
                       type="button"
