@@ -200,9 +200,16 @@
     if (!repo || !branchOp) {
       return [];
     }
-    const candidates = repo.branches.filter((b) => !b.current);
+    const scored: { branch: (typeof repo.branches)[number]; score: number }[] = [];
+    for (const branch of repo.branches) {
+      const score = branch.current ? null : fuzzyMatch(branch.name, query);
+      if (score !== null) {
+        scored.push({ branch, score });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
     // Capped: a repo with thousands of branches would draw them all on each keystroke.
-    return candidates.filter((b) => fuzzyMatch(b.name, query) !== null).slice(0, BRANCH_CAP);
+    return scored.slice(0, BRANCH_CAP).map((s) => s.branch);
   });
 
   const itemCount = $derived(branchOp ? filteredBranches.length : filteredCommands.length);
@@ -327,6 +334,7 @@
         bind:this={input}
         type="text"
         bind:value={query}
+        oninput={() => (activeIdx = 0)}
         placeholder={branchOp ? "Filter branch name… (Backspace to go back)" : "Type a command or git action…"}
         aria-label={branchOp ? `Filter ${branchOp.title}` : "Filter commands"}
       />

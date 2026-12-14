@@ -42,6 +42,10 @@ describe("QuickSwitch", () => {
     });
 
     const input = screen.getByRole("textbox", { name: "Go to repository" });
+    const dialog = screen.getByRole("dialog");
+    await fireEvent.keyDown(dialog, { key: "ArrowDown" });
+    await fireEvent.input(input, { target: { value: "a" } });
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
     await fireEvent.input(input, { target: { value: "arc" } });
     expect(screen.getAllByRole("option")).toHaveLength(1);
     await fireEvent.keyDown(dlg.container.querySelector("[role='dialog']")!, { key: "Enter" });

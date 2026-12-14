@@ -82,6 +82,33 @@ describe("CommandPalette", () => {
     expect(repo.oncheckout).toHaveBeenCalledWith("hotfix/sound");
   });
 
+  it("puts the branch that matches best first, and starts over on it as the filter changes", async () => {
+    const repo = mkRepo();
+    repo.branches = [
+      { name: "main", current: true },
+      { name: "feature/dev-menu", current: false },
+      { name: "feature/old-dev", current: false },
+      { name: "dev", current: false },
+    ];
+    render(CommandPalette, {
+      repo,
+      onopenrepo: vi.fn(),
+      onscanfolder: vi.fn(),
+      onclone: vi.fn(),
+      onquickswitch: vi.fn(),
+      onshortcuts: vi.fn(),
+      onsettings: vi.fn(),
+      onclose: vi.fn(),
+    });
+    await fireEvent.click(screen.getByRole("option", { name: /Checkout branch/ }));
+    const input = screen.getByLabelText("Filter Checkout branch");
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    await fireEvent.input(input, { target: { value: "dev" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(repo.oncheckout).toHaveBeenCalledWith("dev");
+  });
+
   it("shows git equivalents and skips disabled commands when navigating with arrows", async () => {
     const repo = mkRepo();
     const onclose = vi.fn();

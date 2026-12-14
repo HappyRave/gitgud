@@ -85,7 +85,7 @@
 <ModalShell label="Go to repository" overlayClass="qs-overlay" cardClass="qs-card" onkeydown={onKeydown} {onclose}>
   <div class="search search-box">
       <Icon name="search" />
-      <input bind:this={input} type="text" bind:value={query} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
+      <input bind:this={input} type="text" bind:value={query} oninput={() => (activeIdx = 0)} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
       <span class="ab"><Icon name="kEnter" /> open</span>
     </div>
 
