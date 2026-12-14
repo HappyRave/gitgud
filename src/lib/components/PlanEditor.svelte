@@ -218,6 +218,10 @@
 
   let list = $state<HTMLElement | null>(null);
   onMount(() => list?.focus());
+  $effect(() => {
+    void selected;
+    tick().then(() => list?.querySelector(".pr.sel")?.scrollIntoView?.({ block: "nearest" }));
+  });
 
   function onKeydown(event: KeyboardEvent) {
     const key = planKey(event);

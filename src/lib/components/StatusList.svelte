@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick as settled, untrack } from "svelte";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { capFit } from "$lib/capFit";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
@@ -161,6 +161,14 @@
       if (at >= shownOf(g.title)) {
         shown[g.title] = (Math.floor(at / ROWS_STEP) + 1) * ROWS_STEP;
       }
+    }
+  });
+
+  // And in view. Only a new selection scrolls, not a status read.
+  const selectedKey = $derived(selected ? fileKey(selected.path, selected.side) : null);
+  $effect(() => {
+    if (selectedKey) {
+      settled().then(() => bodyEl?.querySelector("[data-file-row].current")?.scrollIntoView?.({ block: "nearest" }));
     }
   });
 

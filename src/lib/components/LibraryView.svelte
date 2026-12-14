@@ -233,6 +233,7 @@
       mutate(action.kind === "undo" ? libraryUndo : libraryRedo);
     } else if (action.kind === "select") {
       selectedRepoId = action.id;
+      tick().then(() => mainEl?.querySelector(".lr.sel")?.scrollIntoView?.({ block: "nearest" }));
     } else if (action.kind === "open") {
       onopen(action.path);
     } else if (action.kind === "remove") {
