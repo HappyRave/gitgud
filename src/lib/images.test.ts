@@ -21,8 +21,8 @@ describe("isImage", () => {
     expect(imageFormatLabel("Art/pic.jpeg")).toBe("JPG");
     expect(imageFormatLabel("Scripts/a.cs")).toBeNull();
 
-    expect(formatSizeDelta(1024, 2048)).toBe("+1.0 KB");
-    expect(formatSizeDelta(2048, 1024)).toBe("-1.0 KB");
+    expect(formatSizeDelta(1024, 2048)).toBe("1.0 KB larger");
+    expect(formatSizeDelta(2048, 1024)).toBe("1.0 KB smaller");
     expect(formatSizeDelta(512, 512)).toBe("same size");
     expect(formatSizeDelta(null, 512)).toBeNull();
   });

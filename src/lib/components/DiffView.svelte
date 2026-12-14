@@ -194,7 +194,7 @@
   >
 {/snippet}
 
-<section class="diff" bind:this={scroller} aria-label="Diff of {diff.path}">
+<section class="diff" class:fill={diff.binary && images} bind:this={scroller} aria-label="Diff of {diff.path}">
   {#if diff.binary && images}
     <ImageDiff
       before={images.before}
@@ -279,6 +279,17 @@
   .diff {
     overflow: auto;
     font: 12px/18px var(--mono);
+  }
+  .diff.fill {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    font-family: var(--body);
+  }
+  .fill >:global(*) {
+    flex: 1;
+    min-width: 0;
   }
   table {
     border-collapse: collapse;

@@ -27,8 +27,7 @@ export function formatSizeDelta(before: number | null | undefined, after: number
   if (before === after) {
     return "same size";
   }
-  const delta = after - before;
-  return `${delta > 0 ? "+" : "-"}${formatBytes(Math.abs(delta))}`;
+  return `${formatBytes(Math.abs(after - before))} ${after > before ? "larger" : "smaller"}`;
 }
 
 /**

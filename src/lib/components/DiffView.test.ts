@@ -109,7 +109,7 @@ describe("DiffView", () => {
 
     const card = screen.getByRole("region", { name: "Binary details for Assets/Model.fbx" });
     expect(card).toHaveTextContent("FBX");
-    expect(card).toHaveTextContent("+1.0 MB");
+    expect(card).toHaveTextContent("1.0 MB larger");
     expect(card).toHaveTextContent("Hydrated");
     expect(card).toHaveTextContent("Pointer only");
 

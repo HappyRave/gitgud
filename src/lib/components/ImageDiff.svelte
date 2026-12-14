@@ -15,8 +15,10 @@
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatBytes } from "$lib/text";
   import { SideFetches } from "$lib/lfsFetch.svelte";
+  import ContextMenu, { grouped } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import SwipeDivider from "./SwipeDivider.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
 
   let {
     before,
@@ -40,8 +42,13 @@
   type Backdrop = "checker" | "dark" | "light";
 
   const ZOOM_STEPS = [0.25, 0.5, 1, 2, 4, 8, 16];
+  const CHANNELS: Record<Channel, string> = { rgba: "RGBA", rgb: "RGB", r: "Red", g: "Green", b: "Blue", a: "Alpha" };
+  const BACKDROPS: Record<Backdrop, string> = { checker: "Checker", dark: "Dark", light: "Light" };
 
-  let mode = $state<Mode>("side");
+  let expanded = $state(false);
+  let menu = $state<{ which: "channel" | "backdrop"; x: number; y: number } | null>(null);
+
+  let chosenMode = $state<Mode>("side");
   let channel = $state<Channel>("rgba");
   let backdrop = $state<Backdrop>("checker");
   let pixelated = $state(false);
@@ -84,9 +91,11 @@
     void before.url;
     void after.url;
     loadSeq++;
-    loaded = {};
-    loadedImgs = {};
+    const shown = [before.url, after.url];
     untrack(() => {
+      // An image whose URL didn't change won't fire load again.
+      loaded = Object.fromEntries(Object.entries(loaded).filter(([url]) => shown.includes(url)));
+      loadedImgs = Object.fromEntries(Object.entries(loadedImgs).filter(([url]) => shown.includes(url)));
       if (curPath !== lastPath) {
         lastPath = curPath;
         zoom = "fit";
@@ -128,11 +137,8 @@
     }),
   );
 
-  $effect(() => {
-    if (!both && mode !== "side") {
-      mode = "side";
-    }
-  });
+  /** What shows: there is nothing to compare until both versions are in. */
+  const mode = $derived<Mode>(both ? chosenMode : "side");
 
   const formatLabel = $derived(path ? imageFormatLabel(path) : null);
   const deltaLabel = $derived(formatSizeDelta(beforeMeta?.size, afterMeta?.size));
@@ -148,6 +154,19 @@
     const l = loaded[url];
     return !l ? "loading…" : "error" in l ? l.error : `${l.w} × ${l.h}`;
   }
+
+  const channelItems = $derived(
+    grouped(
+      (["rgba", "rgb"] as const).map((c) => ({ label: CHANNELS[c], checked: channel === c, run: () => (channel = c) })),
+      (["r", "g", "b", "a"] as const).map((c) => ({ label: CHANNELS[c], checked: channel === c, run: () => (channel = c) })),
+    ),
+  );
+  const backdropItems = $derived(
+    grouped(
+      (["checker", "dark", "light"] as const).map((b) => ({ label: BACKDROPS[b], checked: backdrop === b, run: () => (backdrop = b) })),
+      [{ label: "Sharp pixels", checked: pixelated, run: () => (pixelated = !pixelated) }],
+    ),
+  );
 
   const filterCss = $derived(channel === "rgba" ? undefined : `url(#${filterUid}-${channel})`);
 
@@ -321,221 +340,209 @@
   </defs>
 </svg>
 
-<section class="imgdiff" aria-label="Image diff">
-  <div class="toolbar">
+{#snippet pillMenu(which: "channel" | "backdrop", name: string, label: string)}
+  <button
+    type="button"
+    class="tbtn solo"
+    aria-label="{name}: {label}"
+    title={name}
+    aria-haspopup="menu"
+    onclick={(e) => {
+      const box = e.currentTarget.getBoundingClientRect();
+      menu = { which, x: box.right, y: box.top - 5 };
+    }}>{label} <Icon name="caret" /></button
+  >
+{/snippet}
+
+<ViewerFrame kind="image" rows="minmax(0, 1fr)" bind:expanded>
+  {#snippet bar()}
     <div class="seg" role="radiogroup" aria-label="Compare">
       {#each [["side", "Side by side"], ["swipe", "Swipe"], ["onion", "Onion"], ["diff", "Diff"]] as [m, label] (m)}
         <button
           type="button"
-          class="bare tbtn"
+          class="tbtn"
           class:on={mode === m}
           role="radio"
           aria-checked={mode === m}
           disabled={m !== "side" && !both}
-          onclick={() => (mode = m as Mode)}>{label}</button
+          onclick={() => (chosenMode = m as Mode)}>{label}</button
         >
       {/each}
     </div>
+    <span class="about">{[formatLabel, deltaLabel].filter(Boolean).join(" · ")}</span>
+  {/snippet}
 
-    <div class="tools">
-      <div class="seg" role="radiogroup" aria-label="Channel">
-        {#each [["rgba", "RGBA"], ["rgb", "RGB"], ["r", "R"], ["g", "G"], ["b", "B"], ["a", "A"]] as [c, label] (c)}
-          <button
-            type="button"
-            class="bare tbtn"
-            class:on={channel === c}
-            role="radio"
-            aria-checked={channel === c}
-            onclick={() => (channel = c as Channel)}>{label}</button
-          >
-        {/each}
-      </div>
-
+  <div class="box" class:full={expanded}>
+    <section class="imgdiff" aria-label="Image diff">
+      {#if mode === "side"}
+        <div class="side">
+          {#each [{ which: "before" as const, side: before, meta: beforeMeta }, { which: "after" as const, side: after, meta: afterMeta }] as item (item.which)}
+            {@const loadState = loaded[item.side.url]}
+            {@const gated = isGated(item.meta)}
+            <figure>
+              <figcaption>
+                <span>{item.side.label}</span>
+                {#if item.meta?.lfs}
+                  <span class="badge lfs">LFS</span>
+                  <span class="pill" class:ok={item.meta.hydrated !== false} class:ptr={item.meta.hydrated === false}>
+                    {item.meta.hydrated === false ? "Pointer only" : "Hydrated"}
+                  </span>
+                {/if}
+              </figcaption>
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="frame bg-{backdrop}"
+                class:zoomed={zoom !== "fit"}
+                onwheel={onWheel}
+                onpointerdown={onViewportPointerDown}
+                ondblclick={resetView}
+              >
+                {#if gated && item.meta}
+                  <div class="gate">
+                    <span>LFS object not downloaded ({formatBytes(item.meta.size)})</span>
+                    {#if onfetch}
+                      <button
+                        type="button"
+                        class="fetchbtn"
+                        disabled={fetches.running[item.which]}
+                        onclick={() => item.meta && runFetch(item.which, item.meta)}
+                      >
+                        {fetches.running[item.which] ? "Fetching…" : `Fetch LFS object (${formatBytes(item.meta.size)})`}
+                      </button>
+                    {/if}
+                    {#if fetches.error[item.which]}
+                      <span class="ferr" role="alert">{fetches.error[item.which]}</span>
+                    {/if}
+                  </div>
+                {:else if !(loadState && "error" in loadState)}
+                  <img
+                    src={item.side.url}
+                    alt={item.side.label}
+                    crossorigin="anonymous"
+                    class:pixelated
+                    style={sideImgStyle}
+                    onload={(e) => onLoad(item.side.url, e)}
+                    onerror={() => onError(item.side.url)}
+                  />
+                {:else if item.meta?.lfs && onfetch}
+                  <div class="gate">
+                    <span>{loadState.error}</span>
+                    <button
+                      type="button"
+                      class="fetchbtn"
+                      disabled={fetches.running[item.which]}
+                      onclick={() => item.meta && runFetch(item.which, item.meta)}
+                    >
+                      {fetches.running[item.which] ? "Fetching…" : "Fetch LFS object"}
+                    </button>
+                    {#if fetches.error[item.which]}
+                      <span class="ferr" role="alert">{fetches.error[item.which]}</span>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+              <span class="meta ab">
+                <span>{info(item.side.url, item.meta)}</span>
+                {#if item.meta}
+                  <span>· {formatBytes(item.meta.size)}</span>
+                {/if}
+                {#if item.meta?.oid}
+                  <span class="mono" title="sha256:{item.meta.oid}">· {item.meta.oid.slice(0, 8)}</span>
+                {/if}
+              </span>
+            </figure>
+          {/each}
+        </div>
+      {:else if mode === "diff"}
+        <div class="diffbar">
+          <div class="seg" role="radiogroup" aria-label="Diff gain">
+            {#each [1, 4, 16] as g (g)}
+              <button
+                type="button"
+                class="tbtn"
+                class:on={diffGain === g}
+                role="radio"
+                aria-checked={diffGain === g}
+                onclick={() => (diffGain = g as 1 | 4 | 16)}>{g}×</button
+              >
+            {/each}
+          </div>
+          {#if diffStats}
+            <span class="ab">{diffStats.changedPct}% changed · max Δ {diffStats.maxDelta}/255</span>
+            {#if diffStats.sizeDiff}
+              <span class="pill ptr">Dimensions differ: {diffStats.sizeDiff}</span>
+            {/if}
+          {/if}
+        </div>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="stack bg-{backdrop}"
+          class:zoomed={zoom !== "fit"}
+          onwheel={onWheel}
+          onpointerdown={onViewportPointerDown}
+          ondblclick={resetView}
+        >
+          {#if diffError}
+            <p class="ab errpad" role="status">{diffError}</p>
+          {:else}
+            <!-- The heatmap is already per channel: the channel filter on top would whiten or grey it. -->
+            <canvas bind:this={diffCanvas} class:pixelated style={transformStyle} aria-label="Pixel difference heatmap"></canvas>
+          {/if}
+        </div>
+      {:else}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="stack bg-{backdrop}"
+          class:zoomed={zoom !== "fit"}
+          class:swipable={mode === "swipe" && zoom === "fit"}
+          style:--mix="{mix}%"
+          onwheel={onWheel}
+          onpointerdown={onViewportPointerDown}
+          ondblclick={resetView}
+        >
+          <div class="pair" bind:this={pairEl} style={transformStyle}>
+            <img src={before.url} alt={before.label} crossorigin="anonymous" class:pixelated style:filter={filterCss} />
+            <img
+              class="top"
+              class:swipe={mode === "swipe"}
+              class:pixelated
+              src={after.url}
+              alt={after.label}
+              crossorigin="anonymous"
+              style:opacity={mode === "onion" ? mix / 100 : 1}
+              style:filter={filterCss}
+            />
+            {#if mode === "swipe"}<SwipeDivider value={mix / 100} interactive={false} lineClass="static" />{/if}
+          </div>
+        </div>
+        <label class="slider">
+          <span class="ab">{before.label}</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            bind:value={mix}
+            aria-label={mode === "swipe" ? "Swipe position" : "Opacity of the new image"}
+          />
+          <span class="ab">{after.label}</span>
+        </label>
+      {/if}
+    </section>
+    <div class="pill-bar">
       <div class="seg" role="group" aria-label="Zoom">
-        <button type="button" class="bare tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}><Icon name="remove" /></button>
-        <button type="button" class="bare tbtn" aria-label="Toggle fit zoom" onclick={toggleFitZoom}>{zoomLabel}</button>
-        <button type="button" class="bare tbtn" aria-label="Zoom in" onclick={() => stepZoom(1)}><Icon name="add" /></button>
+        <button type="button" class="tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}><Icon name="remove" /></button>
+        <button type="button" class="tbtn" aria-label="Toggle fit zoom" onclick={toggleFitZoom}>{zoomLabel}</button>
+        <button type="button" class="tbtn" aria-label="Zoom in" onclick={() => stepZoom(1)}><Icon name="add" /></button>
       </div>
-
-      <button
-        type="button"
-        class="chip xs"
-        class:on={pixelated}
-        aria-pressed={pixelated}
-        title="Nearest-neighbor pixel scaling"
-        onclick={() => (pixelated = !pixelated)}>Pixelated</button
-      >
-
-      <div class="seg" role="radiogroup" aria-label="Backdrop">
-        {#each [["checker", "Checker"], ["dark", "Dark"], ["light", "Light"]] as [bg, label] (bg)}
-          <button
-            type="button"
-            class="bare tbtn"
-            class:on={backdrop === bg}
-            role="radio"
-            aria-checked={backdrop === bg}
-            onclick={() => (backdrop = bg as Backdrop)}>{label}</button
-          >
-        {/each}
-      </div>
-
-      {#if formatLabel}
-        <span class="badge">{formatLabel}</span>
-      {/if}
-      {#if deltaLabel}
-        <span class="ab">{deltaLabel}</span>
-      {/if}
+      {@render pillMenu("channel", "Channels", CHANNELS[channel])}
+      {@render pillMenu("backdrop", "Backdrop", BACKDROPS[backdrop])}
     </div>
   </div>
+</ViewerFrame>
 
-  {#if mode === "side"}
-    <div class="side">
-      {#each [{ which: "before" as const, side: before, meta: beforeMeta }, { which: "after" as const, side: after, meta: afterMeta }] as item (item.which)}
-        {@const loadState = loaded[item.side.url]}
-        {@const gated = isGated(item.meta)}
-        <figure>
-          <figcaption>
-            <span>{item.side.label}</span>
-            {#if item.meta?.lfs}
-              <span class="badge lfs">LFS</span>
-              <span class="pill" class:ok={item.meta.hydrated !== false} class:ptr={item.meta.hydrated === false}>
-                {item.meta.hydrated === false ? "Pointer only" : "Hydrated"}
-              </span>
-            {/if}
-          </figcaption>
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            class="frame bg-{backdrop}"
-            class:zoomed={zoom !== "fit"}
-            onwheel={onWheel}
-            onpointerdown={onViewportPointerDown}
-            ondblclick={resetView}
-          >
-            {#if gated && item.meta}
-              <div class="gate">
-                <span>LFS object not downloaded ({formatBytes(item.meta.size)})</span>
-                {#if onfetch}
-                  <button
-                    type="button"
-                    class="fetchbtn"
-                    disabled={fetches.running[item.which]}
-                    onclick={() => item.meta && runFetch(item.which, item.meta)}
-                  >
-                    {fetches.running[item.which] ? "Fetching…" : `Fetch LFS object (${formatBytes(item.meta.size)})`}
-                  </button>
-                {/if}
-                {#if fetches.error[item.which]}
-                  <span class="ferr" role="alert">{fetches.error[item.which]}</span>
-                {/if}
-              </div>
-            {:else if !(loadState && "error" in loadState)}
-              <img
-                src={item.side.url}
-                alt={item.side.label}
-                crossorigin="anonymous"
-                class:pixelated
-                style={sideImgStyle}
-                onload={(e) => onLoad(item.side.url, e)}
-                onerror={() => onError(item.side.url)}
-              />
-            {:else if item.meta?.lfs && onfetch}
-              <div class="gate">
-                <span>{loadState.error}</span>
-                <button
-                  type="button"
-                  class="fetchbtn"
-                  disabled={fetches.running[item.which]}
-                  onclick={() => item.meta && runFetch(item.which, item.meta)}
-                >
-                  {fetches.running[item.which] ? "Fetching…" : "Fetch LFS object"}
-                </button>
-                {#if fetches.error[item.which]}
-                  <span class="ferr" role="alert">{fetches.error[item.which]}</span>
-                {/if}
-              </div>
-            {/if}
-          </div>
-          <span class="meta ab">
-            <span>{info(item.side.url, item.meta)}</span>
-            {#if item.meta}
-              <span>· {formatBytes(item.meta.size)}</span>
-            {/if}
-            {#if item.meta?.oid}
-              <span class="mono" title="sha256:{item.meta.oid}">· {item.meta.oid.slice(0, 8)}</span>
-            {/if}
-          </span>
-        </figure>
-      {/each}
-    </div>
-  {:else if mode === "diff"}
-    <div class="diffbar">
-      <div class="seg" role="radiogroup" aria-label="Diff gain">
-        {#each [1, 4, 16] as g (g)}
-          <button
-            type="button"
-            class="bare tbtn"
-            class:on={diffGain === g}
-            role="radio"
-            aria-checked={diffGain === g}
-            onclick={() => (diffGain = g as 1 | 4 | 16)}>{g}×</button
-          >
-        {/each}
-      </div>
-      {#if diffStats}
-        <span class="ab">{diffStats.changedPct}% changed · max Δ {diffStats.maxDelta}/255</span>
-        {#if diffStats.sizeDiff}
-          <span class="pill ptr">Dimensions differ: {diffStats.sizeDiff}</span>
-        {/if}
-      {/if}
-    </div>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="stack bg-{backdrop}"
-      class:zoomed={zoom !== "fit"}
-      onwheel={onWheel}
-      onpointerdown={onViewportPointerDown}
-      ondblclick={resetView}
-    >
-      {#if diffError}
-        <p class="ab errpad" role="status">{diffError}</p>
-      {:else}
-        <!-- The heatmap is already per channel: the channel filter on top would whiten or grey it. -->
-        <canvas bind:this={diffCanvas} class:pixelated style={transformStyle} aria-label="Pixel difference heatmap"></canvas>
-      {/if}
-    </div>
-  {:else}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="stack bg-{backdrop}"
-      class:zoomed={zoom !== "fit"}
-      class:swipable={mode === "swipe" && zoom === "fit"}
-      style:--mix="{mix}%"
-      onwheel={onWheel}
-      onpointerdown={onViewportPointerDown}
-      ondblclick={resetView}
-    >
-      <div class="pair" bind:this={pairEl} style={transformStyle}>
-        <img src={before.url} alt={before.label} crossorigin="anonymous" class:pixelated style:filter={filterCss} />
-        <img
-          class="top"
-          class:swipe={mode === "swipe"}
-          class:pixelated
-          src={after.url}
-          alt={after.label}
-          crossorigin="anonymous"
-          style:opacity={mode === "onion" ? mix / 100 : 1}
-          style:filter={filterCss}
-        />
-        {#if mode === "swipe"}<SwipeDivider value={mix / 100} interactive={false} lineClass="static" />{/if}
-      </div>
-    </div>
-    <label class="slider">
-      <span class="ab">{before.label}</span>
-      <input type="range" min="0" max="100" bind:value={mix} aria-label={mode === "swipe" ? "Swipe position" : "Opacity of the new image"} />
-      <span class="ab">{after.label}</span>
-    </label>
-  {/if}
-</section>
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} right up items={menu.which === "channel" ? channelItems : backdropItems} onclose={() => (menu = null)} />
+{/if}
 
 <style>
   .filters {
@@ -544,29 +551,50 @@
     height: 0;
     pointer-events: none;
   }
+  .box {
+    --img-h: 320px;
+    position: relative;
+    display: grid;
+    min-height: 0;
+  }
+  .box.full {
+    --img-h: calc(100vh - 150px);
+  }
   .imgdiff {
     display: grid;
+    align-content: start;
     gap: 8px;
-    padding: 8px 10px;
+    min-height: 0;
+    overflow: auto;
+    /* The last row scrolls clear of the pill. */
+    padding: 8px 10px 44px;
+    font: 12px/18px var(--body);
   }
-  .toolbar,
+  .about {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 11.5px var(--body);
+    color: var(--muted);
+  }
+  .pill-bar {
+    position: absolute;
+    right: 8px;
+    bottom: 6px;
+    z-index: var(--z-sticky);
+    display: flex;
+    gap: 6px;
+    padding: 3px;
+    border-radius: 7px;
+    background: var(--panel);
+    box-shadow: var(--shadow-xs);
+  }
   .diffbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-  }
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-  }
-  .tools {
-    margin-left: auto;
-  }
-  .tbtn {
-    padding: 1px 6px;
   }
   .badge {
     font: 700 10px var(--mono);
@@ -613,7 +641,7 @@
   }
   .frame.zoomed,
   .stack.zoomed {
-    height: 320px;
+    height: var(--img-h);
     cursor: grab;
   }
   .frame.zoomed:active,
@@ -626,7 +654,7 @@
   img,
   canvas {
     max-width: 100%;
-    max-height: 320px;
+    max-height: var(--img-h);
     image-rendering: auto;
     user-select: none;
     -webkit-user-drag: none;

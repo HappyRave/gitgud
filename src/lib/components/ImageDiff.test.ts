@@ -28,6 +28,12 @@ function load(img: HTMLElement, w: number, h: number) {
   return fireEvent.load(img);
 }
 
+/** Picks an entry of one of the pill's menus. */
+async function choose(button: string, entry: string) {
+  await fireEvent.click(screen.getByRole("button", { name: button }));
+  await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: entry }));
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ImageDiff", () => {
@@ -40,6 +46,20 @@ describe("ImageDiff", () => {
     expect(screen.getByAltText("HEAD")).toHaveAttribute("src", BEFORE.url);
     expect(screen.getByText("2048 × 2048")).toBeInTheDocument();
     expect(screen.getByText("1024 × 512")).toBeInTheDocument();
+  });
+
+  it("keeps the chosen mode and the version still shown when the other is replaced", async () => {
+    const view = render(ImageDiff, { before: BEFORE, after: AFTER });
+    await load(screen.getByAltText("HEAD"), 10, 10);
+    await load(screen.getByAltText("On disk"), 10, 10);
+    await fireEvent.click(screen.getByRole("radio", { name: "Onion" }));
+
+    await view.rerender({ before: BEFORE, after: { label: "Other", url: `${AFTER.url}&v=2` } });
+    expect(screen.getByRole("radio", { name: "Side by side" })).toBeChecked();
+    expect(screen.getByText("10 × 10")).toBeInTheDocument();
+
+    await load(screen.getByAltText("Other"), 12, 12);
+    expect(screen.getByRole("radio", { name: "Onion" })).toBeChecked();
   });
 
   it("says why a version is missing, from the protocol's answer", async () => {
@@ -69,21 +89,30 @@ describe("ImageDiff", () => {
   });
 
   it("supports channel isolation, zoom, pixelated, backdrop, and Diff mode", async () => {
-    render(ImageDiff, { before: BEFORE, after: AFTER, path: "Art/Hero_D.dds" });
-    expect(screen.getByText("DDS")).toBeInTheDocument();
+    render(ImageDiff, {
+      before: BEFORE,
+      after: AFTER,
+      path: "Art/Hero_D.dds",
+      beforeMeta: { size: 2048, lfs: false, oid: null, hydrated: true },
+      afterMeta: { size: 1024, lfs: false, oid: null, hydrated: true },
+    });
+    expect(screen.getByText("DDS · 1.0 KB smaller")).toBeInTheDocument();
 
     await load(screen.getByAltText("HEAD"), 32, 32);
     await load(screen.getByAltText("On disk"), 32, 32);
 
     expect(screen.getByRole("radio", { name: "Diff" })).toBeEnabled();
 
-    await fireEvent.click(screen.getByRole("radio", { name: "R" }));
+    await choose("Channels: RGBA", "Red");
     expect(screen.getByAltText("On disk").getAttribute("style")).toContain("-r");
+    await fireEvent.click(screen.getByRole("button", { name: "Channels: Red" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Red" })).toBeChecked();
+    await fireEvent.keyDown(window, { key: "Escape" });
 
-    await fireEvent.click(screen.getByRole("button", { name: "Pixelated" }));
+    await choose("Backdrop: Checker", "Sharp pixels");
     expect(screen.getByAltText("On disk")).toHaveClass("pixelated");
 
-    await fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    await choose("Backdrop: Checker", "Dark");
     expect(screen.getByAltText("On disk").closest(".frame")).toHaveClass("bg-dark");
 
     await fireEvent.click(screen.getByRole("button", { name: "Toggle fit zoom" }));
@@ -106,7 +135,7 @@ describe("ImageDiff", () => {
     await load(screen.getByAltText("On disk"), 8, 8);
 
     await fireEvent.click(screen.getByRole("radio", { name: "Diff" }));
-    await fireEvent.click(screen.getByRole("radio", { name: "R" }));
+    await choose("Channels: RGBA", "Red");
     await fireEvent.click(screen.getAllByRole("radio", { name: /×/ }).at(-1)!);
     await vi.waitFor(() => expect(shown).toHaveBeenCalledTimes(3));
     expect(heatmap.pairs).toBe(1);
