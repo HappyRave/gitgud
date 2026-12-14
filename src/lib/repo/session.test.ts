@@ -173,7 +173,7 @@ describe("RepoSession", () => {
     expect(session.opened).toBeNull();
   });
 
-  it("drops an older graphVersion read instead of regressing the graph", async () => {
+  it("a read answering an older graphVersion still shows its status, over the newer graph", async () => {
     mockCommands({
       open_repo: () => opened(3),
       repo_state: () => state("main"),
@@ -183,7 +183,31 @@ describe("RepoSession", () => {
 
     await session.present(opened(2));
     expect(session.opened?.graphVersion).toBe(3);
-    expect(session.revision).toBe(1);
+    expect(session.revision).toBe(2);
+  });
+
+  it("refs landing during a status read don't throw the status away", async () => {
+    const read = deferred<RepoState>();
+    let first = true;
+    mockCommands({
+      open_repo: () => opened(0),
+      repo_state: () => {
+        if (first) {
+          first = false;
+          return state("main");
+        }
+        return read.promise;
+      },
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    const reading = session.present(opened(1));
+    await session.presentRefs(opened(2));
+    read.resolve(state("after"));
+    await reading;
+    expect(session.status?.head).toMatchObject({ name: "after" });
+    expect(session.opened?.graphVersion).toBe(2);
   });
 
   it("queues outsideChange while busy and refreshes once the queue drains", async () => {

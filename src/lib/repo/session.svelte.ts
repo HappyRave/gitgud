@@ -121,16 +121,14 @@ export class RepoSession {
     if (this.#destroyed) {
       return;
     }
-    if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
-      return;
-    }
     const seq = ++this.#readSeq;
     const state = await repoState(next.id);
     if (this.#destroyed || seq < this.#shownSeq) {
       return;
     }
+    // A fetch showed a newer graph meanwhile: that graph stays, with this status.
     if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
-      return;
+      next = this.opened;
     }
     this.#shownSeq = seq;
     this.#hooks.before?.(next, state);
@@ -166,8 +164,6 @@ export class RepoSession {
     if (next.graphVersion < this.opened.graphVersion) {
       return;
     }
-    const seq = ++this.#readSeq;
-    this.#shownSeq = seq;
     const state: RepoState = {
       status: this.status,
       merge: this.merging,
