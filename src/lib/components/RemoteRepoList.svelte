@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import { remoteRepos, type HostLogin, type HostRepos, type RepoHost } from "$lib/api";
   import { epoch, matching } from "$lib/remoteRepos";
-  import { age } from "$lib/time";
+  import { age, fullDate } from "$lib/time";
 
   let {
     query,
@@ -49,6 +49,11 @@
 
   const listed = $derived(Object.values(states).flatMap((s) => (s.kind === "done" ? [s.list] : [])));
   const rows = $derived(matching(listed, query));
+  const groups = $derived(
+    listed
+      .map((l) => ({ host: l.host, account: l.account, rows: rows.filter((r) => r.host === l.host) }))
+      .filter((g) => g.rows.length),
+  );
   const any = $derived(listed.some((l) => l.repos.length > 0));
   const picked = $derived(query.trim());
 </script>
@@ -78,21 +83,25 @@
 
   {#if rows.length > 0}
     <ul class="list" aria-label="Your repositories">
-      {#each rows as r (r.host + r.fullName)}
-        {@const slash = r.fullName.indexOf("/")}
-        <li><button
-          type="button"
-          class="row it"
-          class:sel={picked === r.httpsUrl || picked === r.sshUrl}
-          {disabled}
-          title={r.description || r.fullName}
-          onclick={() => onpick(r.httpsUrl)}
-        >
-          <span class="name"><span class="ab">{r.fullName.slice(0, slash + 1)}</span>{r.fullName.slice(slash + 1)}</span>
-          {#if !r.private}<span class="tag">public</span>{/if}
-          <span class="ab">{NAMES[r.host]}</span>
-          <span class="ab when">{r.updated ? age(epoch(r.updated)) : ""}</span>
-        </button></li>
+      {#each groups as g (g.host)}
+        <li class="grp" role="presentation">{NAMES[g.host]} · {g.account}</li>
+        {#each g.rows as r (r.fullName)}
+          {@const slash = r.fullName.indexOf("/")}
+          <li>
+            <button
+              type="button"
+              class="row it"
+              class:sel={picked === r.httpsUrl || picked === r.sshUrl}
+              {disabled}
+              title={r.description || r.fullName}
+              onclick={() => onpick(r.httpsUrl)}
+            >
+              <span class="name"><span class="ab">{r.fullName.slice(0, slash + 1)}</span>{r.fullName.slice(slash + 1)}</span>
+              {#if !r.private}<span class="tag">public</span>{/if}
+              <span class="ab when" title={r.updated ? `Updated ${fullDate(epoch(r.updated))}` : undefined}>{r.updated ? age(epoch(r.updated)) : ""}</span>
+            </button>
+          </li>
+        {/each}
       {/each}
     </ul>
   {:else if any}
@@ -150,8 +159,18 @@
     color: var(--add-ink);
     font-size: 11px;
   }
+  .grp {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    padding: 3px 8px;
+    background: var(--bg);
+    color: var(--muted);
+    font: 600 11px var(--body);
+  }
   .when {
-    width: 32px;
+    flex: none;
+    min-width: 48px;
     text-align: right;
   }
   .none {

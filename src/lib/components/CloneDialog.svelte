@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { pickFolder } from "$lib/api";
+  import { capFit } from "$lib/capFit";
   import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { cloneUrlFrom } from "$lib/cloneUrl";
   import { taskFraction, taskText } from "$lib/taskProgress";
@@ -141,7 +142,7 @@
           placeholder="D:\Work\repo"
           aria-label="Destination folder"
         />
-        <button type="button" disabled={cloning} onclick={pickDestParent}>Browse…</button>
+        <button type="button" disabled={cloning} {@attach capFit(29)} onclick={pickDestParent}>Browse…</button>
       </div>
       <label class="chk">
         <input
