@@ -878,19 +878,20 @@ button.pri > .ripple {
   font-size: 12px;
 }
 @media (min-width: 2400px) {
-  :where(.detail.insp-wide) {
+  /* Twice the class: a component's own scoped `.detail` is a flex column. */
+  .detail.insp-wide.insp-wide {
     display: grid;
     grid-template-columns: minmax(320px, 2fr) 3fr;
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
-  :where(.detail.insp-wide) .ph {
+  .detail.insp-wide .ph {
     grid-column: 1 / -1;
   }
-  :where(.detail.insp-wide) .meta-col {
+  .detail.insp-wide .meta-col {
     grid-area: 2 / 1;
     overflow-y: auto;
   }
-  :where(.detail.insp-wide) .meta-col .files {
+  .detail.insp-wide .meta-col .files {
     max-height: none;
     flex: 1;
     border-bottom: 0;
