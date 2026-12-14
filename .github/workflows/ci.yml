@@ -8,6 +8,9 @@ on:
       - 'site/**'
       - '**/*.md'
       - '.github/workflows/pages.yml'
+  # Required on PRs into main (the "checks" status), so no path filter here.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   # The Release workflow runs these checks beside its build.
   workflow_call:
