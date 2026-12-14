@@ -13,8 +13,15 @@ export function age(seconds: number, now = Date.now() / 1000): string {
     return `${Math.floor(diff / 3600)} h`;
   }
   const d = new Date(seconds * 1000);
-  const day = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-  return d.getFullYear() === new Date(now * 1000).getFullYear() ? day : `${day} ${d.getFullYear()}`;
+  return d.getFullYear() === new Date(now * 1000).getFullYear() ? day(d) : `${day(d)} ${d.getFullYear()}`;
+}
+
+const day = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+
+/** The whole date where there's room for it, in the ages' style: "23 Oct 2024, 15:16". */
+export function longDate(seconds: number): string {
+  const d = new Date(seconds * 1000);
+  return `${day(d)} ${d.getFullYear()}, ${clock(seconds)}`;
 }
 
 /** The age in at most three characters, for a narrow history: "now", "5m", "3h", "4d", "6w", "2y". */
@@ -33,13 +40,6 @@ export function tinyAge(seconds: number, now = Date.now() / 1000): string {
     }
   }
   return "now";
-}
-
-const shortDates = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "2-digit" });
-
-/** A short local date ("Oct 23, 24"), "" for none; one formatter for every row. */
-export function shortDate(seconds: number): string {
-  return seconds ? shortDates.format(seconds * 1000) : "";
 }
 
 /** Local "HH:MM". */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { age, clock, fullDate, tinyAge } from "./time";
+import { age, clock, fullDate, longDate, tinyAge } from "./time";
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime() / 1000;
 
@@ -22,9 +22,10 @@ describe("age", () => {
   });
 });
 
-describe("clock and fullDate", () => {
+describe("clock, longDate and fullDate", () => {
   it("pad to two digits", () => {
     expect(clock(at(2026, 1, 2, 3, 4))).toBe("03:04");
+    expect(longDate(at(2026, 1, 2, 3, 4))).toBe("2 Jan 2026, 03:04");
     expect(fullDate(at(2026, 1, 2, 3, 4))).toBe("2026-01-02 03:04");
   });
 });

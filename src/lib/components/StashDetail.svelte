@@ -1,5 +1,6 @@
 <script lang="ts">
   import { stashDetail, stashFileDiff, stashStats, type CommitDetail } from "$lib/api";
+  import { longDate } from "$lib/time";
   import RevisionDetail from "./RevisionDetail.svelte";
 
   let {
@@ -23,7 +24,7 @@
 
 {#snippet card(detail: CommitDetail)}
   <h2>{detail.subject}</h2>
-  <div class="ab">Saved {new Date(detail.author.time * 1000).toLocaleString()} · undoable with Ctrl+Z</div>
+  <div class="ab">Saved {longDate(detail.author.time)} · undoable with Ctrl+Z</div>
   <div class="acts">
     <button class="pri" disabled={busy} onclick={onpop}>Pop</button>
     <button disabled={busy} onclick={onapply}>Apply</button>

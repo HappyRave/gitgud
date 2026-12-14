@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { blameFile, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import { shortDate } from "$lib/time";
+  import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
 
@@ -163,7 +163,7 @@
                     <span class="badge c-{CHANGE_BADGE[item.change] ?? 'M'}">{CHANGE_BADGE[item.change] ?? "M"}</span>
                     <span class="sha mono">{item.shortId}</span>
                     <span class="subj">{item.subject}</span>
-                    <span class="meta">{item.author} · {shortDate(item.time)}</span>
+                    <span class="meta" title={fullDate(item.time)}>{item.author} · {age(item.time)}</span>
                   </button>
                 </li>
               {/each}
@@ -194,12 +194,12 @@
                       <button
                         type="button"
                         class="bare cbtn"
-                        title="{line.shortCommit} · {line.author} · {line.summary}"
+                        title="{line.shortCommit} · {line.author} · {line.time ? `${fullDate(line.time)} · ` : ''}{line.summary}"
                         onclick={() => onselectcommit?.(line.commit)}
                       >
                         <span class="sha mono">{line.shortCommit}</span>
                         <span class="au">{line.author}</span>
-                        <span class="dt">{shortDate(line.time)}</span>
+                        <span class="dt">{line.time ? age(line.time) : ""}</span>
                       </button>
                     {/if}
                   </td>

@@ -5,7 +5,7 @@
   import LockIcon from "$lib/components/LockIcon.svelte";
   import UnityIcon from "$lib/components/UnityIcon.svelte";
   import { changesTitle } from "$lib/library/filter";
-  import { age } from "$lib/time";
+  import { age, fullDate } from "$lib/time";
 
   let {
     repo,
@@ -131,7 +131,7 @@
     {/if}
   </span>
   <span class="lk col-meta">{#if c && c.locksHeld > 0}<LockIcon size={10} /> {c.locksHeld}{/if}</span>
-  <span class="la col-meta">{c?.lastActivity ? age(c.lastActivity) : ""}</span>
+  <span class="la col-meta" title={c?.lastActivity ? fullDate(c.lastActivity) : undefined}>{c?.lastActivity ? age(c.lastActivity) : ""}</span>
   <span class="host col-meta">{#if c}<HostIcon host={c.host} />{/if}</span>
 </div>
 

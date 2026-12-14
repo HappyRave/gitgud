@@ -1,5 +1,6 @@
 <script lang="ts">
   import { commitDetail, commitFileDiff, commitStats, commitUnityDiff, type CommitDetail } from "$lib/api";
+  import { fullDate, longDate } from "$lib/time";
   import type { MenuItem } from "./ContextMenu.svelte";
   import RevisionDetail from "./RevisionDetail.svelte";
 
@@ -28,7 +29,6 @@
     onclose: () => void;
   } = $props();
 
-  const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
   let fullBody = $state(false);
   $effect(() => {
     void commit;
@@ -47,7 +47,7 @@
   </div>
   <dl>
     <dt>Author</dt>
-    <dd>{detail.author.name} &lt;{detail.author.email}&gt; · {date(detail.author.time)}</dd>
+    <dd>{detail.author.name} &lt;{detail.author.email}&gt; · <span title={fullDate(detail.author.time)}>{longDate(detail.author.time)}</span></dd>
     <dt>Commit</dt>
     <dd class="mono">{detail.id}</dd>
     <dt>Parents</dt>
