@@ -46,7 +46,8 @@
   import { clampHistory, clampInspector, clampSidebar, measuredHistoryH, measuredInspectorW, measuredSidebarW } from "$lib/repo/paneSizing";
   import { RepoSession } from "$lib/repo/session.svelte";
   import { repoName } from "$lib/text";
-  import { settleLayout, type BodyLayout } from "$lib/windowFit";
+  import { ReactiveHold } from "$lib/hold.svelte";
+  import { settleLayout, TIGHT_STACK_BELOW, type BodyLayout } from "$lib/windowFit";
   import { windowSize } from "$lib/windowSize.svelte";
 
   let {
@@ -80,6 +81,7 @@
   // after the morph's `$effect` has measured, so the panes would jump instead of gliding.
   let settled: BodyLayout | null = null;
   const layout = $derived((settled = settleLayout(settled, windowSize.width, windowSize.height)));
+  const shortWindow = new ReactiveHold(TIGHT_STACK_BELOW, () => windowSize.height);
   /** The sidebar drawer of a narrow window. */
   let sideOpen = $state(false);
   /** The pane a narrow, short window shows. */
@@ -334,6 +336,7 @@
       bind:this={bodyEl}
       class:merging={!!conflicted || !!actions.comparing}
       class:side-open={sideOpen}
+      class:tight={layout === "stack" && shortWindow.value}
       data-layout={layout}
       data-shown={shownPane}
       style:--side-w={prefs.panes.sidebarWidth != null ? `${prefs.panes.sidebarWidth}px` : undefined}
@@ -598,6 +601,14 @@
   .body[data-layout="stack"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(80px, var(--hist-h, 42%)) 5px minmax(0, 1fr);
+  }
+  /* The history's header and three rows; the working copy keeps what it can't do without. */
+  .body.tight {
+    grid-template-rows: minmax(80px, var(--hist-h, 108px)) 5px minmax(0, 1fr);
+  }
+  .body.tight :global(.wc > .ph),
+  .body.tight :global(.wc .chips) {
+    display: none;
   }
   .body[data-layout="switch"] {
     grid-template-columns: minmax(0, 1fr);
