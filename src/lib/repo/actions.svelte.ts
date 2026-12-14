@@ -456,7 +456,17 @@ export class RepoActions {
     });
   };
 
+  /** Unlocks a file of yours; `force` on someone else's asks first, naming them. */
   unlockFile = (filePath: string, force = false) => {
+    if (force) {
+      const owner = this.deps.extras.locks.find((l) => l.path === filePath)?.owner ?? "Someone";
+      this.ask = { kind: "forceUnlock", path: filePath, owner };
+      return;
+    }
+    void this.unlock(filePath, false);
+  };
+
+  private unlock = (filePath: string, force: boolean) => {
     return this.deps.session.task(`Unlocking ${filePath}…`, async (id) => {
       await lfsUnlock(id, filePath, force);
       this.refreshLocks(id);
@@ -866,6 +876,10 @@ export class RepoActions {
   };
 
   deleteRemoteTag = (remote: string, name: string) => {
+    this.ask = { kind: "deleteRemoteTag", remote, tag: name };
+  };
+
+  private confirmDeleteRemoteTag = ({ remote, tag: name }: AskOf<"deleteRemoteTag">) => {
     return this.deps.session.task(`Deleting tag ${name} on ${remote}…`, async (id) => {
       await deleteRemoteTag(id, remote, name);
       return `Deleted tag ${name} on ${remote}`;
@@ -1075,6 +1089,8 @@ export class RepoActions {
     push: (_, opts) => this.startPush(opts),
     branch: (a, name, checkoutNew) => this.submitBranch(a, name, checkoutNew),
     deleteBranch: (a) => this.confirmDeleteBranch(a),
+    deleteRemoteTag: (a) => void this.confirmDeleteRemoteTag(a),
+    forceUnlock: (a) => void this.unlock(a.path, true),
     reset: (a, mode: ResetMode) =>
       this.write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z undoes it`, `Resetting (${mode}) to ${a.shortId}…`),
     sequencer: (a) => this.runSequencer(a),

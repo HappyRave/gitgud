@@ -493,7 +493,14 @@
     {/if}
     {#if locksSupported && (lock || lfs) && (onlock || onunlock)}
       {#if lock && onunlock}
-        <button type="button" class="act" disabled={busy} aria-label="Unlock {path}" onclick={() => onunlock(path, !lock.ours)}>Unlock</button>
+        <button
+          type="button"
+          class="act"
+          disabled={busy}
+          aria-label="{lock.ours ? 'Unlock' : 'Force unlock'} {path}"
+          title={lock.ours ? undefined : `Force unlock · held by ${lock.owner}`}
+          onclick={() => onunlock(path, !lock.ours)}>{lock.ours ? "Unlock" : "Unlock…"}</button
+        >
       {:else if !lock && onlock}
         <button type="button" class="act" disabled={busy} aria-label="Lock {path}" onclick={() => onlock(path)}>Lock</button>
       {/if}

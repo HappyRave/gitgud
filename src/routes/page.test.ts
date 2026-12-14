@@ -3013,6 +3013,49 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     remerged = false;
   });
 
+  it("asks, naming them, before breaking someone's lock, and before deleting a tag on a remote", async () => {
+    const calls = app({
+      launch_path: () => "C:/work/unity",
+      branches: () => ({
+        local: [{ name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0 }],
+        remotes: [{ name: "origin", branches: ["origin/main"] }],
+        fetched: 1_700_000_000,
+      }),
+      lfs_info: () => ({
+        installed: true,
+        version: "git-lfs/3.6.0",
+        trackedPatterns: ["*.psd"],
+        supportsLocks: true,
+        locksUnsupportedReason: null,
+      }),
+      lfs_locks: () => [
+        { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: false },
+      ],
+      tags: () => [{ name: "v1", target: ROW.id, shortTarget: ROW.shortId, annotated: false, message: null, time: 0 }],
+    });
+    render(Page);
+
+    const unlock = await screen.findByRole("button", { name: "Force unlock Assets/Art/Ship.psd" });
+    expect(unlock).toHaveAttribute("title", "Force unlock… · held by Ada");
+    await fireEvent.click(unlock);
+    const dlg = await screen.findByRole("dialog", { name: "Break Ada's lock?" });
+    expect(within(dlg).getByRole("button", { name: /Cancel/ })).toHaveFocus();
+    expect(calls.some((c) => c.cmd === "lfs_unlock")).toBe(false);
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Force unlock" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "lfs_unlock")?.args).toEqual({ id: 1, path: "Assets/Art/Ship.psd", force: true }),
+    );
+
+    await fireEvent.contextMenu(await screen.findByTitle(/^v1 /));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: /Delete.*origin/ }));
+    const tagDlg = await screen.findByRole("dialog", { name: "Delete tag v1 on origin?" });
+    expect(calls.some((c) => c.cmd === "delete_remote_tag")).toBe(false);
+    await fireEvent.click(within(tagDlg).getByRole("button", { name: "Delete remote tag" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "delete_remote_tag")?.args).toEqual({ id: 1, remote: "origin", name: "v1" }),
+    );
+  });
+
   it("shows Locks in sidebar and unlocks selected files after Push", async () => {
     const calls = app({
       launch_path: () => "C:/work/unity",

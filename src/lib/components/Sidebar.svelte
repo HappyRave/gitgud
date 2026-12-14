@@ -720,8 +720,8 @@
                     type="button"
                     class="add ghost icon xxs"
                     disabled={busy}
-                    aria-label="Unlock {lock.path}"
-                    title="Unlock {lock.path}"
+                    aria-label="{lock.ours ? 'Unlock' : 'Force unlock'} {lock.path}"
+                    title={lock.ours ? `Unlock ${lock.path}` : `Force unlock… · held by ${lock.owner}`}
                     onclick={() => onunlock(lock.path, !lock.ours)}><Icon name="close" /></button
                   >
                 {/if}

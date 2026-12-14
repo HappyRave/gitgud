@@ -16,6 +16,8 @@
         remoteBranch?: string | null;
       }
     | { kind: "deleteBranch"; type: "remote" | "forceLocal"; branch: string; remote?: string | null }
+    | { kind: "deleteRemoteTag"; remote: string; tag: string }
+    | { kind: "forceUnlock"; path: string; owner: string }
     | { kind: "reset"; id: string; shortId: string; subject: string }
     | { kind: "sequencer"; op: "cherryPick" | "revert"; id: string; shortId: string; subject: string }
     | { kind: "stash" }
@@ -42,6 +44,8 @@
     push: (ask: AskOf<"push">, opts: PushOptions) => void;
     branch: (ask: AskOf<"branch">, name: string, checkout: boolean) => void;
     deleteBranch: (ask: AskOf<"deleteBranch">) => void;
+    deleteRemoteTag: (ask: AskOf<"deleteRemoteTag">) => void;
+    forceUnlock: (ask: AskOf<"forceUnlock">) => void;
     reset: (ask: AskOf<"reset">, mode: ResetMode) => void;
     sequencer: (ask: AskOf<"sequencer">) => void;
     stash: (ask: AskOf<"stash">, message: string | null, includeUntracked: boolean) => void;
@@ -52,7 +56,7 @@
 <script lang="ts">
   import BranchDialog from "$lib/components/BranchDialog.svelte";
   import CherryPickDialog from "$lib/components/CherryPickDialog.svelte";
-  import DeleteBranchDialog from "$lib/components/DeleteBranchDialog.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import LfsDownloadsDialog from "$lib/components/LfsDownloadsDialog.svelte";
   import MergeDialog from "$lib/components/MergeDialog.svelte";
@@ -117,8 +121,53 @@
     onsubmit={then("branch", on.branch)}
     oncancel={close}
   />
+{:else if ask?.kind === "deleteBranch" && ask.type === "remote"}
+  <ConfirmDialog
+    title="Delete remote branch {ask.remote}/{ask.branch}?"
+    confirm="Delete remote branch"
+    hint="Irreversible remotely"
+    bad
+    {busy}
+    onconfirm={then("deleteBranch", on.deleteBranch)}
+    oncancel={close}
+  >
+    Deletes <b>{ask.branch}</b> on <b>{ask.remote}</b>. This removes the branch from the remote immediately and cannot be undone with Ctrl+Z.
+  </ConfirmDialog>
 {:else if ask?.kind === "deleteBranch"}
-  <DeleteBranchDialog kind={ask.type} branch={ask.branch} remote={ask.remote} {busy} onconfirm={then("deleteBranch", on.deleteBranch)} oncancel={close} />
+  <ConfirmDialog
+    title="Force-delete unmerged branch {ask.branch}?"
+    confirm="Force delete"
+    hint="Undoable with Ctrl+Z"
+    {busy}
+    onconfirm={then("deleteBranch", on.deleteBranch)}
+    oncancel={close}
+  >
+    <b>{ask.branch}</b> has commits that aren't merged into your current branch. Force-deleting removes the branch pointer (undoable with Ctrl+Z).
+  </ConfirmDialog>
+{:else if ask?.kind === "deleteRemoteTag"}
+  <ConfirmDialog
+    title="Delete tag {ask.tag} on {ask.remote}?"
+    confirm="Delete remote tag"
+    hint="Irreversible remotely"
+    bad
+    {busy}
+    onconfirm={then("deleteRemoteTag", on.deleteRemoteTag)}
+    oncancel={close}
+  >
+    Deletes <b>{ask.tag}</b> on <b>{ask.remote}</b> for everyone, at once. Ctrl+Z can't bring it back; your local tag stays.
+  </ConfirmDialog>
+{:else if ask?.kind === "forceUnlock"}
+  <ConfirmDialog
+    title="Break {ask.owner}'s lock?"
+    confirm="Force unlock"
+    hint="Can't be undone"
+    bad
+    {busy}
+    onconfirm={then("forceUnlock", on.forceUnlock)}
+    oncancel={close}
+  >
+    <b>{ask.owner}</b> has <code>{ask.path}</code> locked and may be working on it. Once the lock is broken, someone else can push the file over their changes.
+  </ConfirmDialog>
 {:else if ask?.kind === "reset"}
   <ResetDialog branch={branchName} shortId={ask.shortId} subject={ask.subject} {dirty} {busy} onreset={then("reset", on.reset)} oncancel={close} />
 {:else if ask?.kind === "sequencer"}
