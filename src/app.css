@@ -415,7 +415,7 @@ button.pri > .ripple {
   gap: 5px;
 }
 
-:where(input[type="text"], input[type="search"], input[type="email"], select, textarea) {
+:where(input[type="text"], input[type="search"], input[type="email"], input[type="number"], select, textarea) {
   font: inherit;
   color: var(--fg);
   background: var(--bg);
@@ -423,7 +423,7 @@ button.pri > .ripple {
   border-radius: 5px;
   padding: 5px 8px;
 }
-:where(input[type="text"], input[type="search"], input[type="email"], select, textarea):focus {
+:where(input[type="text"], input[type="search"], input[type="email"], input[type="number"], select, textarea):focus {
   outline: none;
   border-color: var(--l0);
   background: var(--panel);
@@ -716,6 +716,12 @@ button.pri > .ripple {
   font: 600 15px var(--display);
 }
 
+/* $lib/markWords.ts */
+::highlight(found-word) {
+  background: color-mix(in srgb, var(--l4) 45%, transparent);
+}
+
+/* Quiet text beside something; mono only for a hash, a path or a key. */
 .ab {
   color: var(--muted);
   font: 11px var(--mono);

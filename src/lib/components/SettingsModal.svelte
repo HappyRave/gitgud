@@ -1,6 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { unityRepoSetupStatus, type GitInventory, type UnityRepoSetupStatus } from "$lib/api";
+  import { isFindKey } from "$lib/keys";
+  import { markWords } from "$lib/markWords";
+  import { reducedMotion } from "$lib/motion";
   import GitSettings from "./GitSettings.svelte";
   import ModalShell from "./ModalShell.svelte";
   import AgentsSection from "./settings/AgentsSection.svelte";
@@ -30,7 +33,6 @@
     onclose: () => void;
   } = $props();
 
-  let modalEl = $state<HTMLElement | null>(null);
   let refreshNonce = $state(0);
   let everOpened = $state(untrack(() => open));
   let prevOpen = untrack(() => open);
@@ -75,9 +77,81 @@
         ],
   );
 
-  function jumpTo(id: string) {
+  let query = $state("");
+  let field = $state<HTMLInputElement | null>(null);
+  let content = $state<HTMLElement | null>(null);
+  /** The sections holding every word typed; null with nothing typed. */
+  let hits = $state.raw<Set<string> | null>(null);
+  const out = (id: string) => !!hits && !hits.has(id);
+
+  function search() {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length || !content) {
+      hits = null;
+      markWords([], []);
+      return;
+    }
+    const found = [...content.querySelectorAll<HTMLElement>(".sec")].filter((s) => {
+      const text = s.textContent?.toLowerCase() ?? "";
+      return words.every((w) => text.includes(w));
+    });
+    hits = new Set(found.map((s) => s.id));
+    markWords(found, words);
+  }
+
+  // Sections fill in as their reads come back: search again then.
+  $effect(() => {
+    const el = content;
+    void query;
+    untrack(search);
+    if (!el || !query.trim()) {
+      return;
+    }
+    const seen = new MutationObserver(search);
+    seen.observe(el, { childList: true, characterData: true, subtree: true });
+    return () => {
+      seen.disconnect();
+      markWords([], []);
+    };
+  });
+
+  /** While a clicked section scrolls into view, the sections passing by don't take the rail. */
+  let jumping = false;
+
+  function followScroll() {
+    if (jumping || !content) {
+      return;
+    }
+    const shown = [...content.querySelectorAll<HTMLElement>(".sec:not([hidden])")];
+    const top = content.getBoundingClientRect().top + 48;
+    const atEnd = content.scrollTop > 0 && content.scrollTop + content.clientHeight >= content.scrollHeight - 2;
+    const at = atEnd ? shown.at(-1) : (shown.findLast((s) => s.getBoundingClientRect().top <= top) ?? shown[0]);
+    if (at) {
+      activeSection = at.id;
+    }
+  }
+
+  async function jumpTo(id: string) {
+    if (out(id)) {
+      query = "";
+      hits = null;
+      await tick();
+    }
     activeSection = id;
-    document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    jumping = true;
+    document.getElementById(id)?.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (isFindKey(event)) {
+      event.preventDefault();
+      field?.focus();
+      field?.select();
+    } else if (event.key === "Escape" && event.target === field && query) {
+      event.preventDefault();
+      event.stopPropagation();
+      query = "";
+    }
   }
 
   function loadSettings(repoId: number | null) {
@@ -117,10 +191,11 @@
         refreshNonce += 1;
       });
       error = null;
+      query = "";
     }
     tick().then(() => {
-      if (open && modalEl && !modalEl.contains(document.activeElement)) {
-        modalEl.focus();
+      if (open) {
+        field?.focus();
       }
     });
     loadSettings(repoId);
@@ -128,10 +203,10 @@
 </script>
 
 {#snippet railButton(s: { id: string; label: string })}
-  <button type="button" class="bare rail-btn" class:on={activeSection === s.id} onclick={() => jumpTo(s.id)}>{s.label}</button>
+  <button type="button" class="bare rail-btn" class:on={activeSection === s.id && !out(s.id)} class:out={out(s.id)} onclick={() => jumpTo(s.id)}>{s.label}</button>
 {/snippet}
 
-<ModalShell {open} label="Settings" overlayClass="center" cardClass="settings-modal" bind:cardEl={modalEl} {onclose}>
+<ModalShell {open} label="Settings" overlayClass="center" cardClass="settings-modal" {onkeydown} {onclose}>
   <div class="hdr">
     <h2>Settings</h2>
     <button type="button" class="ghost icon sm" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
@@ -144,6 +219,11 @@
     {#if everOpened}
       <div class="layout">
         <nav class="rail" aria-label="Settings sections">
+          <label class="find">
+            <Icon name="search" />
+            <input type="search" bind:this={field} bind:value={query} placeholder="Find a setting" aria-label="Find a setting" spellcheck="false" />
+            {#if hits}<span class="n" aria-live="polite">{hits.size}</span>{/if}
+          </label>
           <p class="rail-h">App</p>
           {#each appSections as s (s.id)}{@render railButton(s)}{/each}
           {#if repoSections.length}
@@ -155,55 +235,64 @@
         </nav>
 
         {#key refreshNonce}
-          <div class="content">
-          <p class="group-h">App</p>
-          <section id="sec-identity" class="sec kit">
+          <div
+            class="content"
+            role="presentation"
+            bind:this={content}
+            onscroll={followScroll}
+            onscrollend={() => (jumping = false)}
+            onwheel={() => (jumping = false)}
+            onpointerdown={() => (jumping = false)}
+          >
+          {#if hits?.size === 0}<p class="none">No setting mentions “{query.trim()}”.</p>{/if}
+          <p class="group-h" hidden={appSections.every((s) => out(s.id))}>App</p>
+          <section id="sec-identity" class="sec kit" hidden={out("sec-identity")}>
             <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
           </section>
-          <section id="sec-git" class="sec" aria-label="Git">
+          <section id="sec-git" class="sec" aria-label="Git" hidden={out("sec-git")}>
             <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} />
           </section>
-        <section id="sec-ssh" class="sec kit" aria-label="SSH">
+        <section id="sec-ssh" class="sec kit" aria-label="SSH" hidden={out("sec-ssh")}>
           <SshSection {activeRepoId} onerror={report} />
         </section>
-        <section id="sec-appearance" class="sec kit">
+        <section id="sec-appearance" class="sec kit" hidden={out("sec-appearance")}>
           <AppearanceSection />
         </section>
-        <section id="sec-commit" class="sec kit">
+        <section id="sec-commit" class="sec kit" hidden={out("sec-commit")}>
           <CommitSection />
         </section>
-        <section id="sec-previews" class="sec kit">
+        <section id="sec-previews" class="sec kit" hidden={out("sec-previews")}>
           <PreviewsSection />
         </section>
-        <section id="sec-fetch" class="sec kit">
+        <section id="sec-fetch" class="sec kit" hidden={out("sec-fetch")}>
           <FetchSection />
         </section>
-        <section id="sec-radar" class="sec kit">
+        <section id="sec-radar" class="sec kit" hidden={out("sec-radar")}>
           <RadarSection {activeRepoId} {activeRepoName} onerror={report} />
         </section>
-        <section id="sec-launch" class="sec kit">
+        <section id="sec-launch" class="sec kit" hidden={out("sec-launch")}>
           <LaunchSection />
         </section>
-        <section id="sec-tools" class="sec kit">
+        <section id="sec-tools" class="sec kit" hidden={out("sec-tools")}>
           <ToolsSection {activeRepoId} onerror={report} />
         </section>
 
         {#if activeRepoId != null}
-          <p class="group-h">
+          <p class="group-h" hidden={repoSections.every((s) => out(s.id))}>
             Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
           </p>
-          <section id="sec-remotes" class="sec kit" aria-label="Remotes">
+          <section id="sec-remotes" class="sec kit" aria-label="Remotes" hidden={out("sec-remotes")}>
             <RemotesSection repoId={activeRepoId} onerror={report} />
           </section>
-          <section id="sec-caches" class="sec kit" aria-label="Caches">
+          <section id="sec-caches" class="sec kit" aria-label="Caches" hidden={out("sec-caches")}>
             <CachesSection repoId={activeRepoId} {lfsInstalled} onerror={report} />
           </section>
           {#if unitySetup?.isUnity}
-            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup">
+            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" hidden={out("sec-unity")}>
               <UnitySetupSection repoId={activeRepoId} bind:setup={unitySetup} onerror={report} />
             </section>
           {:else if unitySetup === undefined}
-            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" aria-busy="true">
+            <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" aria-busy="true" hidden={out("sec-unity")}>
               <h3>Unity Project Setup</h3>
               <dl class="diag">
                 {#each ["Serialization", ".gitignore", ".gitattributes"] as name (name)}
@@ -213,7 +302,7 @@
               </dl>
             </section>
           {/if}
-          <section id="sec-agents" class="sec kit" aria-label="Coding Agents">
+          <section id="sec-agents" class="sec kit" aria-label="Coding Agents" hidden={out("sec-agents")}>
             <AgentsSection repoId={activeRepoId} onerror={report} />
           </section>
         {/if}
@@ -257,6 +346,41 @@
     background: var(--bg);
     border-right: 1px solid var(--line);
   }
+  .find {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    margin-bottom: 10px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel);
+    color: var(--muted);
+    flex: none;
+  }
+  .find:focus-within {
+    border-color: var(--l0);
+  }
+  .find input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font: 12px var(--body);
+  }
+  .find input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .find .n {
+    font: 10.5px var(--mono);
+  }
+  .none {
+    color: var(--muted);
+  }
   .rail-h {
     margin: 10px 10px 4px;
     font: 600 10px var(--mono);
@@ -267,7 +391,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .rail-h:first-child {
+  .find + .rail-h {
     margin-top: 0;
   }
   .rail-repo {
@@ -292,18 +416,25 @@
     color: var(--fg);
     font-weight: 600;
   }
+  .rail-btn.out {
+    opacity: 0.45;
+  }
   .content {
     overflow-y: auto;
     padding: 14px 18px;
     min-width: 0;
   }
   .sec {
+    /* Clear of the sticky group header. */
+    scroll-margin-top: 22px;
+  }
+  .sec:not([hidden]) ~ .sec {
     padding-top: 14px;
     margin-top: 14px;
     border-top: 1px solid var(--line);
   }
-  .sec:first-of-type,
-  .group-h + .sec {
+  /* The repository group's first section shown, right under its header. */
+  .group-h ~ .group-h ~ .sec:not(.group-h ~ .group-h ~ .sec:not([hidden]) ~ .sec) {
     border-top: 0;
     padding-top: 0;
     margin-top: 0;
@@ -323,7 +454,8 @@
     text-transform: uppercase;
     color: var(--muted);
   }
-  .group-h:first-child {
+  .group-h:first-child,
+  .group-h[hidden] ~ .group-h {
     margin-top: -14px;
     border-top: 0;
   }
@@ -355,7 +487,7 @@
   }
   .kit :global(.prefs label:not(.chk)) {
     display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-columns: 184px minmax(0, 1fr);
     gap: 8px;
     align-items: center;
     font-size: 12px;
@@ -365,9 +497,18 @@
   }
   .kit :global(input[type="text"]),
   .kit :global(input[type="email"]),
+  .kit :global(input[type="number"]),
   .kit :global(select) {
     height: 26px;
     padding: 0 8px;
+  }
+  .kit :global(.prefs select) {
+    justify-self: start;
+    min-width: 180px;
+    max-width: 100%;
+  }
+  .kit :global(input[type="number"]) {
+    width: 96px;
   }
   .kit :global(.ok) {
     font-size: 11.5px;
@@ -405,6 +546,10 @@
       overflow-x: auto;
       border-right: 0;
       border-bottom: 1px solid var(--line);
+    }
+    .find {
+      width: 150px;
+      margin: 0;
     }
     .rail-btn {
       width: auto;

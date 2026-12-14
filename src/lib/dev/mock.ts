@@ -972,6 +972,22 @@ export function installMock(scenario: string) {
       graphVersion += 1;
       return opened();
     },
+    cache_stats: () => ({
+      guidIndexFile: "D:/Work/boat/.git/gitgud/guid-index",
+      guidIndexBytes: 1_400_000,
+      metaFiles: 5_210,
+      commitScans: 3,
+      metaBlobs: 5_302,
+      modelInfos: 12,
+      commitGraphPath: "D:/Work/boat/.git/objects/info/commit-graphs",
+      commitGraphBytes: 620_000,
+      lfsObjectsPath: "D:/Work/boat/.git/lfs/objects",
+      previewCachePath: "D:/Work/boat/.git/gitgud/cache",
+      previewModels: 18,
+      previewTextures: 64,
+      previewGeometry: 22,
+      previewBytes: 212_000_000,
+    }),
     lfs_cache_stats: () => ({ objectCount: 4, totalBytes: 12_500_000, prunableCount: 2, prunableBytes: 4_200_000 }),
     lfs_prune: () => ({ objectCount: 2, totalBytes: 8_300_000, prunableCount: 0, prunableBytes: 0 }),
     lfs_fetch_object: () => true,

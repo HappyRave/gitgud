@@ -35,6 +35,32 @@ const stats = (over: Partial<CacheStats> = {}): CacheStats => ({
 });
 
 describe("SettingsModal", () => {
+  it("finds settings by the words in their section, Esc first clearing the search", async () => {
+    mockCommands({ config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }) });
+    const onclose = vi.fn();
+    const { container } = render(SettingsModal, { onclose });
+    const shown = () => [...container.querySelectorAll<HTMLElement>(".sec:not([hidden])")].map((s) => s.id);
+    const all = shown().length;
+    const field = screen.getByRole("searchbox", { name: "Find a setting" });
+
+    await fireEvent.input(field, { target: { value: "check UPDATES" } });
+    expect(shown()).toEqual(["sec-tools"]);
+    await fireEvent.input(field, { target: { value: "nonsense words" } });
+    expect(shown()).toEqual([]);
+    expect(screen.getByText("No setting mentions “nonsense words”.")).toBeInTheDocument();
+
+    await fireEvent.keyDown(field, { key: "Escape" });
+    expect(field).toHaveValue("");
+    expect(onclose).not.toHaveBeenCalled();
+    expect(shown()).toHaveLength(all);
+
+    await fireEvent.input(field, { target: { value: "nonsense" } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Tools/ }));
+    expect(field).toHaveValue("");
+    await fireEvent.keyDown(field, { key: "f", ctrlKey: true });
+    expect(field).toHaveFocus();
+  });
+
   it("checks for updates on request and says when gitgud is up to date", async () => {
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
