@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { graphRows, type RefLabel, type Row } from "$lib/api";
+  import { graphRows, type Row } from "$lib/api";
   import { onMount, tick, untrack } from "svelte";
   import { capFit } from "$lib/capFit";
   import { DEFAULT_THEME, drawGraph, LANE_WIDTH, laneCount, laneVar, MAX_LANES, readTheme } from "$lib/graph/draw";
+  import { fitLabels, labelName } from "$lib/graph/labels";
   import { splitMatch } from "$lib/graph/match";
   import { RowStore } from "$lib/graph/rows.svelte";
   import { scrollMarks } from "$lib/graph/scrollMarks";
@@ -59,11 +60,15 @@
     onmenu?: (row: Row, x: number, y: number) => void;
     /** Ctrl+click on a second row: compare the selected row (A) with it (B) (R12). */
     oncompare?: (a: Row, b: Row) => void;
-    /** Row whose subject is being renamed inline (R on the tip). */
-    renaming?: number | null;
+    /** Id of the commit whose subject is being renamed inline (R on the tip). */
+    renaming?: string | null;
     /** The new subject on Enter, `null` on Esc. */
     onrename?: (subject: string | null) => void;
   } = $props();
+
+  const REM = 16;
+  /** The date's and the hash's column. */
+  const COL = 4.5 * REM + 10;
 
   const store = new RowStore((start, count) => fetchRows(start, count));
   const listId = $props.id();
@@ -82,7 +87,7 @@
     void store.version;
     const rows: { index: number; row: Row }[] = [];
     for (let i = range.start; i < range.end; i++) {
-      const row = store.get(i);
+      const row = store.shown(i);
       if (row) {
         rows.push({ index: i, row });
       }
@@ -100,7 +105,7 @@
       store.reset();
     } else if (rowsVersion !== loadedVersion) {
       loadedVersion = rowsVersion;
-      store.reset();
+      store.refresh();
     }
     store.ensure(range);
   });
@@ -343,30 +348,50 @@
   }
 
   let renameInput = $state<HTMLInputElement | null>(null);
+  /** The subject as typed so far: a refreshed graph can move the commit to another row, with a new field. */
+  let renameText = $state<string | null>(null);
   $effect(() => {
-    if (renaming !== null) {
-      tick().then(() => {
-        renameInput?.focus();
-        renameInput?.select();
-      });
+    if (renaming !== null && renameInput) {
+      renameInput.focus();
+      if (untrack(() => renameText) === null) {
+        renameInput.select();
+      }
     }
   });
+
+  function endRename(subject: string | null) {
+    renameText = null;
+    onrename?.(subject);
+  }
+
+  /** Leaving the field cancels, unless the field itself went away with its row. */
+  function onRenameBlur(event: FocusEvent) {
+    const field = event.currentTarget;
+    tick().then(() => {
+      if (field === renameInput && document.activeElement !== field) {
+        endRename(null);
+      }
+    });
+  }
 
   function onRenameKey(event: KeyboardEvent) {
     event.stopPropagation();
     if (event.key === "Enter") {
       event.preventDefault();
-      onrename?.(renameInput?.value ?? "");
+      endRename(renameInput?.value ?? "");
     } else if (event.key === "Escape") {
       event.preventDefault();
-      onrename?.(null);
+      endRename(null);
       list?.focus();
     }
   }
 
   function onKey(event: KeyboardEvent) {
     if (event.key === "Escape") {
-      select(null);
+      if (selected !== null) {
+        event.stopPropagation();
+        select(null);
+      }
       return;
     }
     if (event.key === "Enter" && selected !== null && onopen) {
@@ -423,12 +448,8 @@
     scrollTop = viewport.scrollTop;
   }
 
-  function labelText(label: RefLabel) {
-    return label.kind === "head" ? "HEAD" : label.name;
-  }
-
-  // R14: columns give way as the history narrows: hash, then author and other refs than HEAD's, then
-  // long dates. R15: with hysteresis, each column closing up as it goes.
+  // R14: columns give way as the history narrows: hash, then author, then long dates. R15: with
+  // hysteresis, each column closing up as it goes.
   let paneWidth = $state(1000);
   const colHolds = {
     id: new ReactiveHold(560, () => paneWidth),
@@ -438,6 +459,10 @@
   const noId = $derived(colHolds.id.value);
   const noAuthor = $derived(colHolds.author.value);
   const tiny = $derived(colHolds.tiny.value);
+  /** What the columns (as in `.row`'s tracks) leave for the labels and the message. */
+  const subjectWidth = $derived(
+    paneWidth - graphWidth - 10 - (noId ? 0 : COL) - (noAuthor ? 0 : 8 * REM + 10) - (tiny ? 2.2 * REM + 10 : COL),
+  );
 </script>
 
 <div
@@ -449,7 +474,7 @@
   bind:clientWidth={() => paneWidth, (w) => w > 0 && (paneWidth = w)}
 >
   {#if store.error}
-    <p role="alert">{store.error}</p>
+    <p role="alert" class="failed">{store.error}</p>
   {/if}
   <canvas bind:this={canvas} style:width="{graphWidth}px" style:height="{height}px" aria-hidden="true"></canvas>
   {#if hits?.rows.size}
@@ -489,23 +514,31 @@
           style:padding-left="{graphWidth}px"
         >
           <span class="subject">
-            {#each row.labels as label (`${label.kind}:${labelText(label)}`)}
-              <span
-                class="label {label.kind}"
-                {@attach capFit(18, { within: () => rowHeight })}
-                class:current={label.kind === "branch" && label.current}
-                style:--lane={laneVar(row.layout.node)}
-                title={label.kind === "branch" && label.current ? "Current branch" : undefined}>{labelText(label)}</span
-              >
-            {/each}
-            {#if renaming === index}
+            {#if row.labels.length}
+              {@const { shown, more } = fitLabels(row.labels, subjectWidth)}
+              {#each shown as { label, text } (`${label.kind}:${labelName(label)}`)}
+                {@const current = label.kind === "branch" && label.current}
+                <span
+                  class="label {label.kind}"
+                  {@attach capFit(18, { within: () => rowHeight })}
+                  class:current
+                  style:--lane={laneVar(row.layout.node)}
+                  title={current ? `${labelName(label)} · current branch` : labelName(label)}>{text}</span
+                >
+              {/each}
+              {#if more.length}
+                <span class="label more" {@attach capFit(18, { within: () => rowHeight })} title={more.map(labelName).join("\n")}>+{more.length}</span>
+              {/if}
+            {/if}
+            {#if renaming !== null && renaming === row.id && !row.wip && row.after == null}
               <input
                 bind:this={renameInput}
                 class="rename"
                 aria-label="New commit subject"
-                value={row.subject}
+                value={untrack(() => renameText) ?? row.subject}
+                oninput={(e) => (renameText = e.currentTarget.value)}
                 onkeydown={onRenameKey}
-                onblur={() => onrename?.(null)}
+                onblur={onRenameBlur}
               />
               <span class="tag">Enter save · Esc cancel</span>
             {:else}
@@ -554,15 +587,20 @@
   .no-author .author {
     opacity: 0;
   }
-  .no-author .label:not(.current, .head) {
-    width: 0;
-    padding: 0;
-    border-width: 0;
-    margin-right: -5px;
-    opacity: 0;
+  /* Over the rows: in the flow it would push them off their lanes. */
+  .failed {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: calc(var(--z-sticky) + 1);
+    margin: 0;
+    padding: 6px 10px;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    color: var(--bad-ink);
   }
   .date {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
   .long,
   .short {
@@ -606,6 +644,11 @@
   }
   .rows:focus-visible .row.selected {
     box-shadow: inset 2px 0 0 var(--l0);
+  }
+  /* No selected row to mark: the pane shows the focus. */
+  .viewport:has(.rows:focus-visible):not(:has(.row.selected)) {
+    outline: 2px solid var(--l0);
+    outline-offset: -2px;
   }
   .row {
     position: absolute;
@@ -723,16 +766,6 @@
   }
   .label {
     flex: none;
-    width: auto;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold);
-    max-width: 190px;
-    overflow: hidden;
-    text-overflow: ellipsis;
     padding: 0 5px;
     border-radius: 3px;
     border: 1px solid currentColor;
@@ -763,6 +796,10 @@
   .label.tag {
     border-style: dashed;
     color: var(--muted);
+  }
+  .label.more {
+    color: var(--muted);
+    border-color: var(--line);
   }
   .label.head {
     background: var(--warn);

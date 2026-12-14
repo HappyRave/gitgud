@@ -429,7 +429,7 @@
               onedit={planning ? undefined : actions.editRow}
               onmenu={planning ? undefined : (row, x, y) => { actions.rowMenu = { row, x, y }; }}
               oncompare={planning ? undefined : (ra, rb) => actions.openCompare(actions.rowPoint(ra), actions.rowPoint(rb))}
-              renaming={edits.renaming?.index ?? null}
+              renaming={edits.renaming}
               onrename={(subject) => edits.rename(subject)}
               onopen={layout === "switch" ? () => (shownPane = "inspector") : undefined}
               oncheckout={planning ? undefined : actions.checkoutRow}

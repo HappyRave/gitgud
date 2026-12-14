@@ -8,6 +8,7 @@ const MAX_CHUNKS = 64;
 /** Graph rows fetched on demand in chunks; each chunk is requested once, bounded by LRU eviction. */
 export class RowStore {
   #chunks = new Map<number, Row[]>();
+  #stale = new Map<number, Row[]>();
   #pending = new Set<number>();
   #fetch: Fetch;
   /** Bumped when a chunk lands, so views re-read. */
@@ -28,16 +29,28 @@ export class RowStore {
     return rows?.[index % CHUNK];
   }
 
+  /** The row to draw at `index`: until a refresh lands, the one that was there. */
+  shown(index: number): Row | undefined {
+    return this.get(index) ?? this.#stale.get(Math.floor(index / CHUNK))?.[index % CHUNK];
+  }
+
   /** Requests every chunk in `range` that isn't loaded or in flight. */
   ensure(range: Range): Promise<void> {
     const wanted = chunksFor(range).filter((c) => !this.#chunks.has(c) && !this.#pending.has(c));
     return Promise.all(wanted.map((c) => this.#load(c))).then(() => undefined);
   }
 
-  /** Drops every loaded chunk, e.g. when a plan preview changes; loads in flight are ignored. */
+  /** Drops every loaded chunk (another repo); loads in flight are ignored. */
   reset() {
+    this.refresh();
+    this.#stale.clear();
+  }
+
+  /** Marks every chunk out of date (a rebuilt graph, a plan preview); `shown` keeps each until its new rows land. */
+  refresh() {
     this.#generation++;
-    this.#chunks.clear();
+    this.#stale = this.#chunks;
+    this.#chunks = new Map();
     this.#pending.clear();
     this.error = null;
     this.version++;
@@ -51,6 +64,8 @@ export class RowStore {
     try {
       const rows = await this.#fetch(chunk * CHUNK, CHUNK);
       if (generation === this.#generation) {
+        this.error = null;
+        this.#stale.delete(chunk);
         this.#chunks.delete(chunk);
         this.#chunks.set(chunk, rows);
         while (this.#chunks.size > MAX_CHUNKS) {

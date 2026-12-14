@@ -591,6 +591,9 @@
   .wc:focus {
     outline: none;
   }
+  .wc:focus-visible > .ph {
+    box-shadow: inset 0 -2px 0 var(--l0);
+  }
   .ph {
     flex: none;
   }

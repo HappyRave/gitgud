@@ -64,11 +64,11 @@ describe("HistoryEdits", () => {
 
   it("rewords the tip inline, other commits through a plan", async () => {
     const { edits } = await setup({ history_plan: () => plan });
-    await edits.edit(row("t".repeat(40), true), "reword", 0);
-    expect(edits.renaming).toEqual({ index: 0, id: "t".repeat(40) });
+    await edits.edit(row("t".repeat(40), true), "reword");
+    expect(edits.renaming).toBe("t".repeat(40));
 
     edits.renaming = null;
-    await edits.edit(row("o".repeat(40)), "reword", 2);
+    await edits.edit(row("o".repeat(40)), "reword");
     expect(edits.planning?.preset).toEqual({ id: "o".repeat(40), action: "reword" });
   });
 
@@ -77,7 +77,7 @@ describe("HistoryEdits", () => {
       { quick_edit: () => opened },
       { name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0 },
     );
-    await edits.edit(row("d".repeat(40)), "drop", 1);
+    await edits.edit(row("d".repeat(40)), "drop");
     expect(calls.find((c) => c.cmd === "quick_edit")?.args).toEqual({ id: 1, commit: "d".repeat(40), action: "drop" });
     expect(edits.done).toMatchObject({ branch: "main", before: 2, after: 0, pushed: "origin/main" });
     expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
@@ -88,11 +88,11 @@ describe("HistoryEdits", () => {
       commit_detail: () => ({ subject: "old", body: "why" }) as never,
       reword_head: () => opened,
     });
-    edits.renaming = { index: 0, id: "t".repeat(40) };
+    edits.renaming = "t".repeat(40);
     await edits.rename("  ");
     expect(session.error).toBe("A commit needs a subject");
 
-    edits.renaming = { index: 0, id: "t".repeat(40) };
+    edits.renaming = "t".repeat(40);
     await edits.rename("new");
     expect(calls.find((c) => c.cmd === "reword_head")?.args).toEqual({ id: 1, message: "new\n\nwhy" });
     expect(edits.done).toBeNull();

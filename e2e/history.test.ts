@@ -236,7 +236,7 @@ test("plan: R on an older commit opens it preset to Reword; Ctrl+Z is off while 
 
   await page.getByRole("listbox", { name: "Plan" }).press("Escape");
   await page.getByRole("region", { name: "Planning" }).waitFor({ state: "detached", ...WAIT });
-  assert.equal(await commits.locator("li.ghost").count(), 0);
+  await commits.locator("li.ghost").first().waitFor({ state: "detached", ...WAIT });
   await commits.getByText("Engine", { exact: true }).waitFor(WAIT);
 });
 

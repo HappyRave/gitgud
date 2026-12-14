@@ -36,8 +36,8 @@ export class HistoryEdits {
   /** The plan's ghost rows in the graph; `version` bumps on every change. */
   preview = $state<{ rows: number; version: number } | null>(null);
   done = $state<PlanResult | null>(null);
-  /** The tip commit being reworded inline, by graph row. */
-  renaming = $state<{ index: number; id: string } | null>(null);
+  /** Id of the tip commit being reworded inline. */
+  renaming = $state<string | null>(null);
   #session: RepoSession;
   #hooks: EditHooks;
   #openSeq = 0;
@@ -108,15 +108,15 @@ export class HistoryEdits {
   }
 
   /** A history edit on `row` from the graph (keys R / F / D / Shift+E, or its menu). */
-  async edit(row: Row, edit: RowEdit, selectedRow: number | null) {
+  async edit(row: Row, edit: RowEdit) {
     if (this.#session.busy || this.#session.fetching?.op === "pull" || this.planning) {
       return;
     }
     if (edit === "plan") {
       await this.open(row.id);
     } else if (edit === "reword") {
-      if (isTip(row) && selectedRow !== null) {
-        this.renaming = { index: selectedRow, id: row.id };
+      if (isTip(row)) {
+        this.renaming = row.id;
       } else {
         await this.open(row.id, { id: row.id, action: "reword" });
       }
@@ -149,7 +149,7 @@ export class HistoryEdits {
     }
     const repoId = s.opened.id;
     try {
-      const detail = await commitDetail(repoId, target.id);
+      const detail = await commitDetail(repoId, target);
       if (!s.current(repoId)) {
         return;
       }

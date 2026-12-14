@@ -69,4 +69,27 @@ describe("RowStore", () => {
     expect(store.error).toBe("repository 3 is not open");
     expect(store.get(0)).toBeUndefined();
   });
+
+  it("clears the error once a fetch works again", async () => {
+    const fetch = fetcher();
+    fetch.mockRejectedValueOnce("busy");
+    const store = new RowStore(fetch);
+    await store.ensure({ start: 0, end: 10 });
+    expect(store.error).toBe("busy");
+
+    await store.ensure({ start: 0, end: 10 });
+    expect(store.error).toBeNull();
+  });
+
+  it("a refresh shows each old chunk until its new rows land; a reset doesn't", async () => {
+    const store = new RowStore(fetcher());
+    await store.ensure({ start: 0, end: 10 });
+
+    store.refresh();
+    expect(store.get(3)).toBeUndefined();
+    expect(store.shown(3)?.subject).toBe("commit 3");
+
+    store.reset();
+    expect(store.shown(3)).toBeUndefined();
+  });
 });

@@ -786,7 +786,7 @@ export class RepoActions {
     });
   };
 
-  editRow = (row: Row, edit: "reword" | "fixup" | "drop" | "plan") => this.deps.edits.edit(row, edit, this.selectedRow);
+  editRow = (row: Row, edit: "reword" | "fixup" | "drop" | "plan") => this.deps.edits.edit(row, edit);
 
   /** A commit's own actions: in its graph menu, and at the bottom of the commit view. */
   commitActions = (c: { id: string; shortId: string; subject: string }): { create: MenuItem[]; apply: MenuItem[] } => {

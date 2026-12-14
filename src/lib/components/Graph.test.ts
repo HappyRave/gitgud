@@ -327,7 +327,7 @@ describe("Graph", () => {
   it("renames inline: Enter gives the new subject, Esc gives null", async () => {
     serve(3);
     const onrename = vi.fn();
-    render(Graph, { repoId: 1, rowCount: 3, renaming: 0, onrename });
+    render(Graph, { repoId: 1, rowCount: 3, renaming: row(0).id, onrename });
 
     const input = await screen.findByRole("textbox", { name: "New commit subject" });
     expect(input).toHaveValue("commit 0");
@@ -337,6 +337,63 @@ describe("Graph", () => {
     expect(onrename).toHaveBeenCalledWith("commit zero");
     await fireEvent.keyDown(input, { key: "Escape" });
     expect(onrename).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps the rename on its commit, with what was typed, when a refresh moves the row", async () => {
+    let shift = 0;
+    mockCommands({
+      graph_rows: ({ start, count }) =>
+        Array.from({ length: Math.max(0, Math.min(count, 3 - start)) }, (_, i) => row(start + i + 1 - shift)),
+    });
+    const onrename = vi.fn();
+    const view = render(Graph, { repoId: 1, rowCount: 3, rowsVersion: 0, renaming: row(1).id, onrename });
+    const field = () => screen.findByRole("textbox", { name: "New commit subject" });
+    await fireEvent.input(await field(), { target: { value: "half typed" } });
+
+    shift = 1;
+    await view.rerender({ rowsVersion: 1 });
+    await screen.findByText("commit 0");
+    expect(await field()).toHaveValue("half typed");
+    expect(screen.queryByText("commit 1")).toBeNull();
+    expect(screen.getByText("commit 2")).toBeInTheDocument();
+    expect(onrename).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old rows up until a refresh's new ones land", async () => {
+    let answer: (rows: Row[]) => void = () => {};
+    let first = true;
+    mockCommands({
+      graph_rows: () => {
+        if (first) {
+          first = false;
+          return [row(0)];
+        }
+        return new Promise<Row[]>((r) => (answer = r));
+      },
+    });
+    const view = render(Graph, { repoId: 1, rowCount: 1, rowsVersion: 0 });
+    await screen.findByText("commit 0");
+
+    await view.rerender({ rowsVersion: 1 });
+    expect(screen.getByText("commit 0")).toBeInTheDocument();
+    answer([row(0, { subject: "reworded" })]);
+    expect(await screen.findByText("reworded")).toBeInTheDocument();
+    expect(screen.queryByText("commit 0")).toBeNull();
+  });
+
+  it("Esc drops the selection and stops there; with nothing selected it's left to the tab", async () => {
+    serve(3);
+    const tab = vi.fn();
+    window.addEventListener("keydown", tab);
+    render(Graph, { repoId: 1, rowCount: 3 });
+    await fireEvent.click(await screen.findByText("commit 1"));
+
+    await fireEvent.keyDown(list(), { key: "Escape" });
+    expect(selectedSubjects()).toEqual([]);
+    expect(tab).not.toHaveBeenCalled();
+    await fireEvent.keyDown(list(), { key: "Escape" });
+    expect(tab).toHaveBeenCalledOnce();
+    window.removeEventListener("keydown", tab);
   });
 
   it("shows a failed fetch", async () => {
