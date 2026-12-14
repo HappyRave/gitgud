@@ -6,6 +6,8 @@
   import { ReactiveHold } from "$lib/hold.svelte";
   import { FOLD_MS, reducedMotion } from "$lib/motion";
   import { foldX, Hold } from "$lib/motion";
+  import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
+  import { chipDot, openWhatsNew } from "$lib/whatsNew.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
@@ -33,7 +35,14 @@
     onshortcuts,
     onsettings,
     onerror,
+    whatsNew = "closed",
+    onwhatsnew,
+    onclosewhatsnew,
   }: {
+    /** The What's new tab (R22 W1): not there, there, or the one shown. */
+    whatsNew?: "closed" | "open" | "shown";
+    onwhatsnew?: () => void;
+    onclosewhatsnew?: () => void;
     tabs: RepoTabInfo[];
     /** `null` when the always-first Library tab is active. */
     activePath: string | null;
@@ -108,7 +117,7 @@
         room: area.clientWidth + hints.offsetWidth - TAB_GAP,
         hintsWide: wide,
         hintsCompact: compact,
-        library: width(".tab.lib"),
+        library: width(".tab.lib") + (whatsNew === "closed" ? 0 : width(".tab.wn") + TAB_GAP),
         add: width(".add"),
         chip: width(".chip") + giveBack(".chip .shed"),
         gap: TAB_GAP,
@@ -141,6 +150,7 @@
   $effect(() => {
     void tabs;
     void activePath;
+    void whatsNew;
     untrack(() => measure(false));
   });
 
@@ -242,6 +252,16 @@
       <circle cx="674" cy="276" r="74" fill="#ff8c42" />
     </svg>
     {#if !narrow}<span class="bt" transition:foldX>gitgud</span>{/if}
+    {#if BUILD_CHANNEL === "dev"}
+      <button
+        type="button"
+        class="bare devchip"
+        class:fresh={chipDot()}
+        title="Dev build {APP_VERSION}"
+        aria-label="Dev build {APP_VERSION}: what's new"
+        onclick={() => openWhatsNew()}>dev</button
+      >
+    {/if}
   </span>
   <div class="area" bind:this={area} data-tauri-drag-region>
     <div class="list" class:shedding={fit.shed !== undefined} role="tablist" aria-label="Repositories" data-tauri-drag-region>
@@ -250,8 +270,8 @@
         role="tab"
         class="tab lib"
         title="Library"
-        class:on={activePath === null}
-        aria-selected={activePath === null}
+        class:on={activePath === null && whatsNew !== "shown"}
+        aria-selected={activePath === null && whatsNew !== "shown"}
         onclick={() => {
           overflowOpen = false;
           onselect(null);
@@ -264,6 +284,23 @@
         </svg>
         {#if !narrow}<span class="lt" transition:foldX>Library</span>{/if}
       </button>
+      {#if whatsNew !== "closed"}
+        <button
+          type="button"
+          role="tab"
+          class="tab lib wn"
+          title="What's new (Ctrl+W closes it)"
+          class:on={whatsNew === "shown"}
+          aria-selected={whatsNew === "shown"}
+          onclick={() => {
+            overflowOpen = false;
+            onwhatsnew?.();
+          }}
+          onauxclick={(e) => e.button === 1 && onclosewhatsnew?.()}
+        >
+          What's new
+        </button>
+      {/if}
 
       {#each tabs as tab (pathKey(tab.path))}
         {@const on = isSelected(tab.path)}
@@ -426,6 +463,34 @@
   /* Only the chip itself is a drag region, not its children. */
   .brand svg {
     pointer-events: none;
+  }
+  /* R22 M1: a dev build says so; the dot waits for its notes to be opened. */
+  .devchip {
+    position: relative;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--l4) 45%, transparent);
+    background: color-mix(in srgb, var(--l4) 18%, transparent);
+    color: color-mix(in srgb, var(--l4) 65%, var(--fg));
+    font: 600 10px var(--mono);
+    letter-spacing: 0.3px;
+  }
+  .devchip:hover {
+    background: color-mix(in srgb, var(--l4) 28%, transparent);
+  }
+  .devchip.fresh::after {
+    content: "";
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--l4);
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+  .tab.wn {
+    margin-left: 3px;
   }
   /* Tab row: Library, tabs, the "+N" chip and "+"; the empty rest drags the window. */
   .area {

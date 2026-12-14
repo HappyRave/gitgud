@@ -67,3 +67,9 @@ pub mod video;
 pub mod watch;
 pub mod worktree;
 pub mod worktrees;
+
+/// gitgud's version: the build's own (`GITGUD_VERSION`, which dev builds set), else the crate's.
+pub const APP_VERSION: &str = match option_env!("GITGUD_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};

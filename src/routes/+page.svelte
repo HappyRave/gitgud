@@ -35,6 +35,8 @@
   import ShortcutSheet from "$lib/components/ShortcutSheet.svelte";
   import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
+  import WhatsNewView from "$lib/components/WhatsNewView.svelte";
+  import { closeWhatsNew, onLaunch, showWhatsNew, whatsNew, whatsNewTab } from "$lib/whatsNew.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
   import { installPress } from "$lib/press";
   import { installRadioKeys } from "$lib/radioKeys";
@@ -70,6 +72,7 @@
   let library = $state<LibrarySnapshot>(EMPTY_LIBRARY);
   let openTabs = $state<RepoTabInfo[]>([]);
   let activePath = $state<string | null>(null);
+  const libShown = $derived(activePath === null && !whatsNew.shown);
   let prevTabOnOpen = $state<string | null>(null);
   let booted = $state(false);
   let globalError = $state<string | null>(null);
@@ -174,6 +177,7 @@
   function openRepoTab(path: string) {
     quickSwitchOpen = false;
     globalError = null;
+    whatsNew.shown = false;
     const k = pathKey(path);
     const existing = openTabs.find((t) => pathKey(t.path) === k);
     if (existing) {
@@ -188,6 +192,7 @@
   }
 
   function selectTab(path: string | null) {
+    whatsNew.shown = false;
     activePath = path;
     persistTabs();
   }
@@ -404,6 +409,11 @@
       jobCenter.toggle();
       return;
     }
+    if (isCloseTabKey(event) && whatsNew.shown) {
+      event.preventDefault();
+      closeWhatsNew();
+      return;
+    }
     if (isCloseTabKey(event) && activePath !== null) {
       event.preventDefault();
       closeTab(activePath);
@@ -420,8 +430,10 @@
   }
 
   $effect(() => {
-    if (activePath === null && booted) {
-      setWindowTitle("gitgud · Library").catch((err) => console.error("window title:", err));
+    if ((activePath === null || whatsNew.shown) && booted) {
+      setWindowTitle(whatsNew.shown ? "gitgud · What's new" : "gitgud · Library").catch((err) =>
+        console.error("window title:", err),
+      );
     }
   });
 
@@ -443,6 +455,7 @@
   let gitCheckTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(async () => {
+    onLaunch();
     if (prefs.updateEvery !== "never") {
       void checkForUpdates(false);
     }
@@ -498,6 +511,9 @@
     onshortcuts={() => (shortcutsOpen = true)}
     onsettings={() => (settingsOpen = true)}
     onerror={(message) => (globalError = message)}
+    whatsNew={whatsNewTab()}
+    onwhatsnew={showWhatsNew}
+    onclosewhatsnew={closeWhatsNew}
   />
 
   {#if globalError}
@@ -509,7 +525,7 @@
     />
   {/if}
 
-  {#if libraryError && activePath === null}
+  {#if libraryError && libShown}
     <ErrorBanner
       message={libraryError}
       fixes={["libraryFolder"]}
@@ -518,9 +534,14 @@
   {/if}
 
   <div class="views">
-    <div class="view" class:off={activePath !== null} hidden={activePath !== null}>
+    {#if whatsNew.open}
+      <div class="view" class:off={!whatsNew.shown} hidden={!whatsNew.shown}>
+        <WhatsNewView />
+      </div>
+    {/if}
+    <div class="view" class:off={!libShown} hidden={!libShown}>
       <LibraryView
-        active={activePath === null}
+        active={libShown}
         suspended={appModalOpen}
         ready={booted}
         unreadable={libraryError !== null}
@@ -547,7 +568,7 @@
     </div>
 
     {#each openTabs as tab (pathKey(tab.path))}
-      {@const isTabActive = activePath !== null && pathKey(activePath) === pathKey(tab.path)}
+      {@const isTabActive = !whatsNew.shown && activePath !== null && pathKey(activePath) === pathKey(tab.path)}
       <div class="view" class:off={!isTabActive} hidden={!isTabActive}>
         <RepoView
           bind:this={repoViews[pathKey(tab.path)]}

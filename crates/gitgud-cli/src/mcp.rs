@@ -229,7 +229,7 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq, cancel: &AtomicBool) -> Option<Val
         "initialize" => Ok(json!({
             "protocolVersion": "2024-11-05",
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "gitgud-mcp", "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": { "name": "gitgud-mcp", "version": gitgud_core::APP_VERSION }
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),

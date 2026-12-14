@@ -2,9 +2,12 @@
   import { onMount } from "svelte";
   import { onUpdateProgress, openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
   import { listenWhileMounted } from "$lib/listen";
+  import { lostGoingBack, openWhatsNew } from "$lib/whatsNew.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import LoadingBar from "./LoadingBar.svelte";
+
+  const LOST_SHOWN = 4;
 
   let {
     offer,
@@ -26,7 +29,16 @@
     }),
   );
 
+  /** What going back takes away until the next release: the dev builds' items, newest first. */
+  const lost = $derived(offer.older ? lostGoingBack(offer.version).flatMap((n) => n.items) : []);
+  const title = $derived(offer.older ? `Go back to ${offer.version}?` : `gitgud ${offer.version} is out`);
+
   onMount(() => goButton?.focus());
+
+  function allNotes() {
+    onlater();
+    openWhatsNew(offer.current);
+  }
 
   async function install() {
     error = null;
@@ -50,10 +62,29 @@
   }
 </script>
 
-<Dialog title="gitgud {offer.version} is out" width={520} layer={60} oncancel={() => !installing && onlater()} onsubmit={() => !installing && install()}>
-  <p class="ab">You have {offer.current}.{#if offer.portable} This is a portable copy: download the new one from the release page.{/if}</p>
-  {#if offer.notes}
-    <div class="notes">{offer.notes}</div>
+<Dialog {title} width={520} layer={60} oncancel={() => !installing && onlater()} onsubmit={() => !installing && install()}>
+  {#if offer.older}
+    <p>gitgud installs {offer.version} and restarts. Your repos, Library and settings stay as they are.</p>
+    {#if lost.length}
+      <div class="notes">
+        <span class="ab">What you'd lose until the next release:</span>
+        <ul>
+          {#each lost.slice(0, LOST_SHOWN) as item, i (i)}<li>{item}</li>{/each}
+        </ul>
+        {#if lost.length > LOST_SHOWN}
+          <p class="more">and {lost.length - LOST_SHOWN} more · <button type="button" class="link" onclick={allNotes}>all notes</button></p>
+        {/if}
+      </div>
+    {/if}
+    <p class="ab small">Not undoable with Ctrl+Z. Switch back to Dev any time to get this build again.</p>
+  {:else}
+    <p class="ab">
+      <span class="badge {offer.channel === 'dev' ? 'dev' : 'rel'}">{offer.channel}</span>
+      You have {offer.current}.{#if offer.portable} This is a portable copy: download the new one from the release page.{/if}
+    </p>
+    {#if offer.notes}
+      <div class="notes pre">{offer.notes}</div>
+    {/if}
   {/if}
   {#if installing}
     <LoadingBar label="Downloading gitgud {offer.version}" value={percent === null ? null : percent / 100} stacked />
@@ -62,16 +93,23 @@
     <p class="flag">{error}</p>
   {/if}
   {#snippet footer()}
-    <button type="button" disabled={installing} onclick={onskip}>Skip this version</button>
+    {#if !offer.older}
+      <button type="button" disabled={installing} onclick={onskip}>Skip this version</button>
+    {/if}
     <span class="sp"></span>
-    <button type="button" disabled={installing} onclick={onlater}><span class="run">Later <span class="k">Esc</span></span></button>
+    <button type="button" disabled={installing} onclick={onlater}
+      ><span class="run">{offer.older ? "Cancel" : "Later"} <span class="k">Esc</span></span></button
+    >
     <button type="submit" class="pri" bind:this={goButton} disabled={installing}>
       {#if installing}
         Installing… {percent ?? ""}{percent === null ? "" : "%"}
       {:else if offer.portable}
         Download
       {:else}
-        <span class="run">Install and restart <span class="k"><Icon name="kEnter" /></span></span>
+        <span class="run"
+          >{offer.older ? `Install ${offer.version} and restart` : "Install and restart"}
+          <span class="k"><Icon name="kEnter" /></span></span
+        >
       {/if}
     </button>
   {/snippet}
@@ -81,11 +119,24 @@
   .notes {
     max-height: 240px;
     overflow: auto;
-    white-space: pre-wrap;
     padding: 8px 10px;
     border: 1px solid var(--line);
     border-radius: 7px;
     background: var(--bg);
+    font-size: 12px;
+  }
+  .notes.pre {
+    white-space: pre-wrap;
+  }
+  .notes ul {
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
+  .more {
+    margin: 4px 0 0;
+    color: var(--muted);
+  }
+  .small {
     font-size: 12px;
   }
 </style>

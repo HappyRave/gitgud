@@ -25,6 +25,7 @@ import type {
 } from "$lib/api";
 import { agentEntries, mockChangeStats } from "./mockAgent";
 import { MockJobs } from "./mockJobs";
+import { APP_VERSION } from "$lib/version";
 
 /**
  * Dev-only fake backend so the UI can be looked at in a plain browser:
@@ -1072,16 +1073,23 @@ export function installMock(scenario: string) {
       return created;
     },
     open_external_url: () => null,
-    update_check: ({ manual }) =>
+    update_check: ({ manual, channel, older }) =>
       manual
         ? {
-            version: "9.9.9",
-            current: "0.1.3",
-            notes: "A fake release from the mock backend.",
+            version: older ? "0.9.1" : channel === "dev" ? "0.9.2-dev.360" : "9.9.9",
+            current: APP_VERSION,
+            notes: channel === "dev" ? "- Fake dev build from the mock backend" : "A fake release from the mock backend.",
             portable: false,
             page: "https://github.com/HappyRave/gitgud/releases",
+            channel,
+            older,
           }
         : null,
+    update_channels: () => ({
+      release: { version: "0.9.1", date: Date.UTC(2026, 11, 11) / 1000, notes: null, error: null },
+      dev: { version: "0.9.2-dev.360", date: Date.UTC(2026, 11, 14) / 1000, notes: null, error: null },
+      portable: false,
+    }),
     update_install: () => new Promise(() => {}),
     library_load: () => mockLib,
     library_reveal: () => null,

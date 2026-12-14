@@ -1623,6 +1623,13 @@ fn load_state(file: &Path) -> Result<LibraryState, Error> {
         return Ok(LibraryState::default());
     }
     let broken = match parse(file) {
+        Ok(state) if state.version > LibraryState::default().version => {
+            return Err(Error::Read(format!(
+                "{} was saved by a newer gitgud (format {}); update gitgud to open it",
+                file.display(),
+                state.version
+            )));
+        }
         Ok(state) => return Ok(state),
         Err(e) => e,
     };

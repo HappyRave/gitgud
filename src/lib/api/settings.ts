@@ -225,13 +225,32 @@ export interface TimingSample {
   at: number;
 }
 
-/** A newer gitgud release; `portable` copies get its release `page` instead of the installer. */
+export type UpdateChannel = "release" | "dev";
+
+/** A newer gitgud build (or, `older`, the release to go back to); `portable` copies get its release `page` instead of the installer. */
 export interface UpdateInfo {
   version: string;
   current: string;
   notes: string | null;
   portable: boolean;
   page: string;
+  channel: UpdateChannel;
+  older: boolean;
+}
+
+/** The newest build a channel serves, or why it can't say. `date` is in Unix seconds. */
+export interface ChannelHead {
+  version: string | null;
+  date: number | null;
+  notes: string | null;
+  error: string | null;
+}
+
+export interface ChannelHeads {
+  release: ChannelHead;
+  dev: ChannelHead;
+  /** A portable copy can't install; going back opens the release page. */
+  portable: boolean;
 }
 
 export interface UpdateProgress {
@@ -286,7 +305,8 @@ export interface SettingsCommands {
     args: { id: number; manyFiles?: boolean | null; fsmonitor?: boolean | null };
     result: RepoConfigHealth;
   };
-  update_check: { args: { manual: boolean }; result: UpdateInfo | null };
+  update_check: { args: { manual: boolean; channel: UpdateChannel; older: boolean }; result: UpdateInfo | null };
+  update_channels: { args: { manual: boolean }; result: ChannelHeads | null };
   update_install: { args: Record<string, never>; result: null };
 }
 
@@ -351,7 +371,9 @@ export const optimizeRepoGitConfig = (
     manyFiles: opts.manyFiles ?? null,
     fsmonitor: opts.fsmonitor ?? null,
   });
-export const updateCheck = (manual: boolean) => call("update_check", { manual });
+export const updateCheck = (manual: boolean, channel: UpdateChannel, older = false) =>
+  call("update_check", { manual, channel, older });
+export const updateChannels = (manual: boolean) => call("update_channels", { manual });
 export const updateInstall = () => call("update_install", {});
 export const onUpdateProgress = (handler: (p: UpdateProgress) => void) =>
   listen<UpdateProgress>("update-progress", (e) => handler(e.payload));

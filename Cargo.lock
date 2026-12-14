@@ -1902,6 +1902,7 @@ version = "0.9.1"
 dependencies = [
  "gitgud-core",
  "image",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

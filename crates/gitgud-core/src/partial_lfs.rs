@@ -1830,6 +1830,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_a_state_a_newer_gitgud_wrote() {
+        let state: PartialState =
+            serde_json::from_str(r#"{"buildScenes":true,"kept":["Assets/A"],"budget":3}"#).unwrap();
+        assert!(state.build_scenes);
+        assert_eq!(state.kept, ["Assets/A"]);
+        assert!(state.lean.is_empty());
+    }
+
+    #[test]
     fn finds_guids_in_yaml_and_json() {
         let yaml =
             b"m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}\n";

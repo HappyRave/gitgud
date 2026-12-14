@@ -1,5 +1,7 @@
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # The built version when it isn't the version files' (a dev build).
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +11,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 try {
     $conf = Get-Content -Path (Join-Path $repoRoot "src-tauri\tauri.conf.json") -Raw | ConvertFrom-Json
-    $version = [string]$conf.version
+    $version = if ($Version) { $Version } else { [string]$conf.version }
     if ([string]::IsNullOrWhiteSpace($version)) {
         throw "Failed to read version from src-tauri/tauri.conf.json"
     }

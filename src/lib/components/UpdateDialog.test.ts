@@ -11,6 +11,8 @@ const OFFER: UpdateInfo = {
   notes: "New things.",
   portable: false,
   page: "https://github.com/HappyRave/gitgud/releases/tag/v0.2.0",
+  channel: "release",
+  older: false,
 };
 
 describe("UpdateDialog", () => {

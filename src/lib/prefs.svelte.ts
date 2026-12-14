@@ -1,6 +1,7 @@
 import type { GraphOrder } from "$lib/api";
 import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
 import { supportsBc } from "$lib/model/gpuFormats";
+import { BUILD_CHANNEL, type Channel } from "$lib/version";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 
 const SPLIT_KEY = "gitgud.diff.split";
@@ -19,6 +20,9 @@ const AUTO_3D_KEY = "gitgud.preview.auto3d";
 const TEXTURE_MAX_KEY = "gitgud.preview.textureMax";
 const SKIPPED_UPDATE_KEY = "gitgud.update.skipped";
 const UPDATE_EVERY_KEY = "gitgud.update.every";
+const UPDATE_CHANNEL_KEY = "gitgud.update.channel";
+const NOTES_SEEN_KEY = "gitgud.whatsNew.seen";
+const LAST_RUN_KEY = "gitgud.lastRun";
 const OVERLAP_NOTIFY_KEY = "gitgud.overlap.notify";
 const LFS_PREFETCH_KEY = "gitgud.fetch.lfs";
 const TERMINAL_KEY = "gitgud.tools.terminal";
@@ -36,6 +40,8 @@ export const EDITORS: readonly EditorChoice[] = ["vsCode", "rider", "visualStudi
 /** How often gitgud looks for a new release by itself. */
 export type UpdateEvery = "never" | "startup" | "6h" | "1h" | "15m";
 export const UPDATE_EVERIES: readonly UpdateEvery[] = ["never", "startup", "6h", "1h", "15m"];
+
+export const CHANNELS: readonly Channel[] = ["release", "dev"];
 
 export const GRAPH_ORDERS: readonly GraphOrder[] = ["date", "ancestor"];
 export type CommitHistory = "global" | "repo";
@@ -207,6 +213,12 @@ export const prefs = $state({
   skippedUpdate: readStorage(SKIPPED_UPDATE_KEY),
   /** Update checks: at startup, then on this interval (Max, 2026-12-01, default 6h). */
   updateEvery: readChoice(UPDATE_EVERY_KEY, UPDATE_EVERIES, "6h"),
+  /** Where updates come from (R22): the build's own channel until one is picked. */
+  updateChannel: readChoice<Channel>(UPDATE_CHANNEL_KEY, CHANNELS, BUILD_CHANNEL),
+  /** The build whose notes were last opened; a dev build's chip has a dot until then (R22 M1). */
+  notesSeen: readStorage(NOTES_SEEN_KEY),
+  /** The version that ran last, to tell an update from a plain start. */
+  lastRun: readStorage(LAST_RUN_KEY),
   /** The overlap radar's heads-up also shows as a Windows notification while gitgud is in the background (R11: on by default). */
   overlapNotify: readStorage(OVERLAP_NOTIFY_KEY) !== "0",
   /** The background fetch also downloads the LFS files your upstream needs (Max, 2026-12-01: on, with a setting to turn it off). */
@@ -276,6 +288,21 @@ export function setUpdateEvery(every: UpdateEvery) {
 export function setSkippedUpdate(version: string) {
   prefs.skippedUpdate = version;
   writeStorage(SKIPPED_UPDATE_KEY, version);
+}
+
+export function setUpdateChannel(channel: Channel) {
+  prefs.updateChannel = channel;
+  writeStorage(UPDATE_CHANNEL_KEY, channel);
+}
+
+export function setNotesSeen(version: string) {
+  prefs.notesSeen = version;
+  writeStorage(NOTES_SEEN_KEY, version);
+}
+
+export function setLastRun(version: string) {
+  prefs.lastRun = version;
+  writeStorage(LAST_RUN_KEY, version);
 }
 
 export type ModelShading = "textured" | "changes";

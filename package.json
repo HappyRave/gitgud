@@ -12,9 +12,11 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest run",
     "e2e": "tauri build --debug --no-bundle && node --test --test-concurrency=1 \"e2e/*.test.ts\"",
-    "package": "powershell -ExecutionPolicy Bypass -File scripts/package.ps1",
-    "release": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1",
-    "package:portable":"powershell -ExecutionPolicy Bypass -File scripts/package-portable.ps1",
+    "package": "node scripts/release/build.ts",
+    "release": "node scripts/release/release.ts",
+    "dev-build": "node scripts/release/devBuild.ts",
+    "github:setup": "node scripts/release/setupGithub.ts",
+    "package:portable": "powershell -ExecutionPolicy Bypass -File scripts/package-portable.ps1",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -33,6 +35,7 @@
     "@types/node": "^26.6.11",
     "@types/three": "0.187.0",
     "jsdom": "^31.0.1",
+    "marked": "^18.4.1",
     "playwright-core": "^1.65.2",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",

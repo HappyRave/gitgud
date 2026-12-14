@@ -18,6 +18,7 @@
   import RemotesSection from "./settings/RemotesSection.svelte";
   import SshSection from "./settings/SshSection.svelte";
   import ToolsSection from "./settings/ToolsSection.svelte";
+  import UpdatesSection from "./settings/UpdatesSection.svelte";
   import UnitySetupSection from "./settings/UnitySetupSection.svelte";
   import Icon from "./Icon.svelte";
 
@@ -64,6 +65,7 @@
     { id: "sec-fetch", label: "Background fetch" },
     { id: "sec-radar", label: "Overlap radar" },
     { id: "sec-launch", label: "Terminal & editor" },
+    { id: "sec-updates", label: "Updates" },
     { id: "sec-tools", label: "Tools & Diagnostics" },
   ];
   const repoSections = $derived(
@@ -273,8 +275,11 @@
         <section id="sec-launch" class="sec kit" hidden={out("sec-launch")}>
           <LaunchSection />
         </section>
+        <section id="sec-updates" class="sec kit" aria-label="Updates" hidden={out("sec-updates")}>
+          <UpdatesSection {onclose} />
+        </section>
         <section id="sec-tools" class="sec kit" hidden={out("sec-tools")}>
-          <ToolsSection {activeRepoId} onerror={report} />
+          <ToolsSection {activeRepoId} onerror={report} onupdates={() => jumpTo("sec-updates")} />
         </section>
 
         {#if activeRepoId != null}

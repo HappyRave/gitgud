@@ -397,12 +397,20 @@ describe("library rescan", () => {
 describe("updates", () => {
   it("checks at startup and offers a newer release; Skip closes it", async () => {
     const calls = app({
-      update_check: () => ({ version: "0.2.0", current: "0.1.3", notes: null, portable: false, page: "https://x/v0.2.0" }),
+      update_check: () => ({
+        version: "0.2.0",
+        current: "0.1.3",
+        notes: null,
+        portable: false,
+        page: "https://x/v0.2.0",
+        channel: "release",
+        older: false,
+      }),
     });
     render(Page);
 
     expect(await screen.findByRole("heading", { name: "gitgud 0.2.0 is out" })).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: false });
+    expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: false, channel: "release", older: false });
     await fireEvent.click(screen.getByRole("button", { name: "Skip this version" }));
     expect(screen.queryByRole("heading", { name: "gitgud 0.2.0 is out" })).toBeNull();
     expect(prefs.skippedUpdate).toBe("0.2.0");
@@ -3923,7 +3931,15 @@ describe("UpdateDialog modal isolation", () => {
     try {
       const calls = app({
         launch_path: () => "C:/work/repo",
-        update_check: () => ({ version: "0.3.0", current: "0.1.3", notes: null, portable: false, page: "https://x/v0.3.0" }),
+        update_check: () => ({
+          version: "0.3.0",
+          current: "0.1.3",
+          notes: null,
+          portable: false,
+          page: "https://x/v0.3.0",
+          channel: "release",
+          older: false,
+        }),
       });
       render(Page);
 

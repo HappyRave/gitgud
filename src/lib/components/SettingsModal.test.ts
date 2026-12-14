@@ -44,7 +44,7 @@ describe("SettingsModal", () => {
     const field = screen.getByRole("searchbox", { name: "Find a setting" });
 
     await fireEvent.input(field, { target: { value: "check UPDATES" } });
-    expect(shown()).toEqual(["sec-tools"]);
+    expect(shown()).toEqual(["sec-updates", "sec-tools"]);
     await fireEvent.input(field, { target: { value: "nonsense words" } });
     expect(shown()).toEqual([]);
     expect(screen.getByText("No setting mentions “nonsense words”.")).toBeInTheDocument();
@@ -67,9 +67,9 @@ describe("SettingsModal", () => {
       update_check: () => null,
     });
     const { container } = render(SettingsModal, { onclose: () => {} });
-    await fireEvent.click(within(container.querySelector<HTMLElement>("#sec-tools")!).getByRole("button", { name: "Check for updates" }));
+    await fireEvent.click(within(container.querySelector<HTMLElement>("#sec-updates")!).getByRole("button", { name: "Check now" }));
     expect(await screen.findByText("gitgud is up to date.")).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: true });
+    expect(calls.find((c) => c.cmd === "update_check")?.args).toEqual({ manual: true, channel: "release", older: false });
   });
 
   it("sets how often updates are checked, remembered", async () => {

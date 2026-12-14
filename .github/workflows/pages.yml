@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs/changelog/**'
+      - 'scripts/release/changelog.ts'
       - '.github/workflows/pages.yml'
-  # A release published by the Release workflow's GITHUB_TOKEN fires no release event, so follow the run.
+  # A release published by the workflows' GITHUB_TOKEN fires no release event, so follow the runs.
   workflow_run:
-    workflows: [Release]
+    workflows: [Release, Dev build]
     types: [completed]
   workflow_dispatch:
 
@@ -33,6 +35,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      # The site is built from main; dev builds' notes live on dev until the next release.
+      - name: Dev builds' notes
+        working-directory: .
+        shell: bash
+        run: |
+          if git fetch --depth=1 origin dev; then
+            git checkout FETCH_HEAD -- docs/changelog/dev 2>/dev/null || echo "dev has no dev notes yet"
+          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6

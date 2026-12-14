@@ -106,6 +106,37 @@ fn a_library_file_left_broken_by_a_crash_loads_its_backup() {
 }
 
 #[test]
+fn a_library_from_a_newer_gitgud_is_read_when_it_only_adds_fields_and_refused_when_its_format_is_newer()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("library.json");
+    let repo = TestRepo::init();
+    let path = serde_json::to_string(&repo.path().to_string_lossy()).unwrap();
+    let saved = |version: u32| {
+        format!(
+            r#"{{"version":{version},"folders":[{{"id":"f-1","name":"Work","parentId":null,"order":0,"futureField":1}}],
+            "repos":[{{"id":"r-2","name":"repo","path":{path},"folderId":"f-1","pinned":false,"order":0,"lastOpened":null,"cached":null,"later":[1,2]}}],
+            "tabs":{{"openPaths":[],"activePath":null,"layout":"new"}},"themes":{{}}}}"#
+        )
+    };
+
+    std::fs::write(&file, saved(1)).unwrap();
+    let store = LibraryStore::load(file.clone()).unwrap();
+    assert_eq!(store.existing_paths().unwrap().len(), 1);
+
+    std::fs::write(&file, saved(2)).unwrap();
+    let store = LibraryStore::open(file.clone());
+    let why = store.snapshot().unwrap_err().to_string();
+    assert!(why.contains("newer gitgud"), "{why}");
+    assert!(store.save_tabs(OpenTabState::default()).is_err());
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        saved(2),
+        "nothing is written over it"
+    );
+}
+
+#[test]
 fn rescan_finds_new_repos_and_gone_ones_and_applies_in_one_undo() {
     let dir = tempfile::tempdir().unwrap();
     let projects = dir.path().join("Projects");

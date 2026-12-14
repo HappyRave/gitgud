@@ -318,6 +318,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::worktrees_list,
             commands::repo::propose_from_worktree,
             updater::update_check,
+            updater::update_channels,
             updater::update_install
         ])
 }

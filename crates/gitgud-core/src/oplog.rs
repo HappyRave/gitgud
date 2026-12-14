@@ -1903,6 +1903,17 @@ fn now() -> i64 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn reads_entries_a_newer_gitgud_wrote_with_fields_it_does_not_know() {
+        let json = r#"{"id":7,"time":1,"action":"Stage a.txt","undone":false,"tag":"new",
+            "before":{"head":{"kind":"detached","id":"a","extra":1},"index":null,"later":[]},
+            "after":{"head":{"kind":"branch","name":"refs/heads/main","tip":null},"index":"7-after.index"}}"#;
+        let e: Entry = serde_json::from_str(json).unwrap();
+        assert_eq!((e.id, e.action.as_str()), (7, "Stage a.txt"));
+        assert!(e.paths.is_empty());
+        assert_eq!(e.after.index.as_deref(), Some("7-after.index"));
+    }
+
     fn entry(id: u64, time: i64, dir: &Path) -> Entry {
         let name = format!("{id}-before.index");
         fs::write(dir.join(&name), b"x").unwrap();

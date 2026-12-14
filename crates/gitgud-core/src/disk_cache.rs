@@ -66,7 +66,7 @@ impl DiskCache {
 
     fn model_file(&self, tree: &str, path: &str) -> PathBuf {
         let key = xxhash_rust::xxh64::xxh64(
-            format!("{}\0{FORMAT}\0{tree}\0{path}", env!("CARGO_PKG_VERSION")).as_bytes(),
+            format!("{}\0{FORMAT}\0{tree}\0{path}", crate::APP_VERSION).as_bytes(),
             0,
         );
         self.models().join(format!("{key:016x}.json"))
@@ -78,7 +78,7 @@ impl DiskCache {
 
     fn geometry_file(&self, key: &str) -> PathBuf {
         let hash = xxhash_rust::xxh64::xxh64(
-            format!("{}\0{FORMAT}\0{key}", env!("CARGO_PKG_VERSION")).as_bytes(),
+            format!("{}\0{FORMAT}\0{key}", crate::APP_VERSION).as_bytes(),
             0,
         );
         self.geometry_dir().join(format!("{hash:016x}.geo"))
@@ -95,10 +95,8 @@ impl DiskCache {
     }
 
     fn texture_file(&self, key: u64) -> PathBuf {
-        self.textures().join(format!(
-            "{}-{FORMAT}-{key:016x}.tex",
-            env!("CARGO_PKG_VERSION")
-        ))
+        self.textures()
+            .join(format!("{}-{FORMAT}-{key:016x}.tex", crate::APP_VERSION))
     }
 
     /// The info of the model `path` in commit tree `tree`, when it was kept.

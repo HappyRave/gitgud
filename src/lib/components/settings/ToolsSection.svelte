@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { version } from "../../../../package.json";
   import {
     aiProviders,
     cleanRepoConfig,
@@ -12,26 +11,19 @@
     type RepoConfigHealth,
     type TimingSample,
   } from "$lib/api";
-  import { prefs, setUpdateEvery, UPDATE_EVERIES, type UpdateEvery } from "$lib/prefs.svelte";
   import { formatBytes } from "$lib/text";
-  import { checkForUpdates, updates } from "$lib/updates.svelte";
+  import { APP_VERSION } from "$lib/version";
   import LoadingBar from "../LoadingBar.svelte";
   import { Action } from "./action.svelte";
-
-  const EVERY_LABELS: Record<UpdateEvery, string> = {
-    never: "Never",
-    startup: "At startup",
-    "6h": "At startup and every 6 hours",
-    "1h": "At startup and every hour",
-    "15m": "At startup and every 15 minutes",
-  };
 
   let {
     activeRepoId,
     onerror,
+    onupdates,
   }: {
     activeRepoId: number | null;
     onerror: (message: string | null) => void;
+    onupdates: () => void;
   } = $props();
 
   let aiStatus = $state<AiProviderStatus | null>(null);
@@ -116,23 +108,8 @@
 <dl class="diag">
   <dt>gitgud</dt>
   <dd class="gcache">
-    <span class="mono">{version}</span>
-    <button type="button" disabled={updates.checking} onclick={() => checkForUpdates(true)}>
-      {updates.checking ? "Checking…" : "Check for updates"}
-    </button>
-    {#if updates.result}<span class="ab">{updates.result}</span>{/if}
-  </dd>
-  <dt>Check for updates</dt>
-  <dd>
-    <select
-      value={prefs.updateEvery}
-      aria-label="Check for updates"
-      onchange={(e) => setUpdateEvery(e.currentTarget.value as UpdateEvery)}
-    >
-      {#each UPDATE_EVERIES as every (every)}
-        <option value={every}>{EVERY_LABELS[every]}</option>
-      {/each}
-    </select>
+    <span class="mono">{APP_VERSION}</span>
+    <button type="button" class="link" onclick={onupdates}>Updates and channel</button>
   </dd>
   <dt>AI CLIs</dt>
   <dd>
@@ -199,11 +176,9 @@
     {/if}
   {/if}
 </dl>
-{#if updates.checking || indexRefresh.running || configClean.running || configOptimize.running}
+{#if indexRefresh.running || configClean.running || configOptimize.running}
   <LoadingBar
-    label={updates.checking
-      ? "Checking for updates…"
-      : configClean.running
+    label={configClean.running
         ? "Cleaning Git config…"
         : configOptimize.running
           ? "Updating repo Git settings…"

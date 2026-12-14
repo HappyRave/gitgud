@@ -1,5 +1,6 @@
-import { type UpdateInfo, updateCheck } from "$lib/api";
-import { prefs, setSkippedUpdate, type UpdateEvery } from "$lib/prefs.svelte";
+import { type ChannelHeads, type UpdateInfo, updateChannels, updateCheck } from "$lib/api";
+import { prefs, setSkippedUpdate, setUpdateChannel, type UpdateEvery } from "$lib/prefs.svelte";
+import { APP_VERSION, type Channel, compareVersions } from "$lib/version";
 
 const HOUR_MS = 3_600_000;
 const PERIOD_MS: Record<UpdateEvery, number | null> = {
@@ -26,11 +27,16 @@ export const updates = $state({
   checking: false,
   /** Outcome of the last manual check, for Settings: "up to date" or the error. */
   result: null as string | null,
+  /** When the last check answered, ms since the epoch. */
+  checkedAt: null as number | null,
+  /** What each channel serves, for Settings › Updates' cards; null until asked. */
+  heads: null as ChannelHeads | null,
+  headsError: null as string | null,
 });
 
 /**
- * Looks for a newer release and offers it. The startup check (`manual` false) skips the
- * version the user skipped and only logs its errors; a manual one always offers and reports.
+ * Looks for a newer build on the chosen channel and offers it. The startup check (`manual` false)
+ * skips the version the user skipped and only logs its errors; a manual one always offers and reports.
  */
 export async function checkForUpdates(manual: boolean) {
   if (updates.checking) {
@@ -41,7 +47,8 @@ export async function checkForUpdates(manual: boolean) {
     updates.result = null;
   }
   try {
-    const found = await updateCheck(manual);
+    const found = await updateCheck(manual, prefs.updateChannel);
+    updates.checkedAt = Date.now();
     if (!found) {
       if (manual) {
         updates.result = "gitgud is up to date.";
@@ -57,6 +64,57 @@ export async function checkForUpdates(manual: boolean) {
     } else {
       console.error("gitgud: update check failed:", e);
     }
+  } finally {
+    updates.checking = false;
+  }
+}
+
+/** Fills the channel cards. */
+export async function loadChannelHeads() {
+  updates.headsError = null;
+  try {
+    updates.heads = await updateChannels(true);
+  } catch (e) {
+    updates.headsError = String(e);
+  }
+}
+
+/**
+ * Where this build stands against the release channel once Release is chosen (R22 S3): ahead (a dev
+ * build newer than the release, kept until a release passes it), behind (the release is newer), or
+ * level.
+ */
+export function standing(releaseVersion: string | null): "ahead" | "behind" | "level" | null {
+  if (!releaseVersion) {
+    return null;
+  }
+  const c = compareVersions(APP_VERSION, releaseVersion);
+  return c > 0 ? "ahead" : c < 0 ? "behind" : "level";
+}
+
+/** Switches channel at once (nothing can break: this build stays) and checks the new one. */
+export async function chooseChannel(channel: Channel) {
+  if (prefs.updateChannel === channel) {
+    return;
+  }
+  setUpdateChannel(channel);
+  updates.result = null;
+  await checkForUpdates(true);
+}
+
+/** Asks the release channel for the older release to go back to; the popup then confirms it. */
+export async function offerGoingBack() {
+  updates.checking = true;
+  updates.result = null;
+  try {
+    const found = await updateCheck(true, "release", true);
+    if (found) {
+      updates.offer = found;
+    } else {
+      updates.result = "There is no older release to go back to.";
+    }
+  } catch (e) {
+    updates.result = String(e);
   } finally {
     updates.checking = false;
   }

@@ -10,6 +10,8 @@ const OFFER: UpdateInfo = {
   notes: "New things.",
   portable: false,
   page: "https://github.com/HappyRave/gitgud/releases/tag/v0.2.0",
+  channel: "release",
+  older: false,
 };
 
 beforeEach(() => {
@@ -24,7 +26,7 @@ describe("update checks", () => {
     const calls = mockCommands({ update_check: () => OFFER });
     await checkForUpdates(false);
     expect(updates.offer).toEqual(OFFER);
-    expect(calls[0].args).toEqual({ manual: false });
+    expect(calls[0].args).toEqual({ manual: false, channel: "release", older: false });
   });
 
   it("stays quiet at startup about a skipped version, but a manual check still offers it", async () => {
@@ -88,7 +90,7 @@ describe("update checks", () => {
       expect(calls).toHaveLength(0);
       await vi.advanceTimersByTimeAsync(1);
       expect(calls).toHaveLength(1);
-      expect(calls[0].args).toEqual({ manual: false });
+      expect(calls[0].args).toEqual({ manual: false, channel: "release", older: false });
       await vi.advanceTimersByTimeAsync(45 * 60_000);
       expect(calls).toHaveLength(4);
       stop();

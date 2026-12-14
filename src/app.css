@@ -673,6 +673,17 @@ button.pri > .ripple {
   color: var(--warn-ink);
   border-color: transparent;
 }
+/* Update channels (R22, Max 2026-12-14: "blue and orange are okay"). */
+.badge.rel {
+  background: color-mix(in srgb, var(--l0) 14%, transparent);
+  color: color-mix(in srgb, var(--l0) 75%, var(--fg));
+  border-color: color-mix(in srgb, var(--l0) 35%, transparent);
+}
+.badge.dev {
+  background: color-mix(in srgb, var(--l4) 18%, transparent);
+  color: color-mix(in srgb, var(--l4) 65%, var(--fg));
+  border-color: color-mix(in srgb, var(--l4) 45%, transparent);
+}
 
 .flag {
   display: flex;

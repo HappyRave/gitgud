@@ -3,6 +3,28 @@
 Verdicts from the lab rounds (`docs/lab/index.html`), newest first. Each entry: date, Max's words in
 quotes, what came with it, and what isn't applied yet. Feeds the decision log in `docs/spec.md`.
 
+## R22 · Release and Dev channels (2026-12-14)
+
+Round: `docs/lab/channels.html`. Plan: `docs/channels.md`. Brief (Max): "a release channel and a
+development channel (selectable in gitgud's settings, with a robust procedure on switching
+channels)". Before the round (Max): "anyone can opt in", "going from dev to release should be always
+possible", What's new "inside the app", notes for dev and release "should come from .md files in the
+repo", dev builds "only if I ask. I'm gonna say if it should be local or remote", release tooling in
+TypeScript ("if there are advantages and no big drawbacks to typescript, why stay on powershell?").
+
+- **Decided (Max: "C1"):** a Settings › Updates section: Release | Dev segment, one card per channel
+  with its newest build, the update check rows moved there from Tools & Diagnostics.
+- **Decided (Max: "S3"):** choosing Release takes effect at once and keeps a newer dev build until a
+  release passes it; a notice offers "Go back to <release> now…", the only step that asks.
+- **Decided (Max: "M1"):** an amber `dev` chip after the name in the title bar; click opens What's new.
+- **Decided (Max: "just the dot is okay", Q4):** What's new opens by itself only after a release
+  update; a dev update puts a dot on the chip.
+- **Decided (Max: "blue and orange are okay", Q5):** Release is lane blue (`--l0`), Dev lane amber
+  (`--l4`).
+- **Came with it (Claude's picks, not discussed separately):** W1, What's new as a tab (Q4 assumed
+  it); S3's portable and failed-check notices; the confirm dialog listing the dev notes since the
+  release you'd go back to.
+
 ## UI review · Every view (2026-12-14)
 
 Round: `docs/lab/ui-review.html`. Brief (Max): "a deep review of the UI ... see how every page, every

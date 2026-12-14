@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<title>gitgud lab · R22 Release and Dev channels</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --line: #e3e6ec; --fg: #1b2330; --muted: #687386; --sel: #e4edfb; --hover: #f0f2f6;
+  --warn: #fff0d9; --warn-ink: #8a5300; --bad: #fde4df; --bad-ink: #a32f17; --add-ink: #1d6b3f;
+  --l0: #0072b2; --l1: #d55e00; --l2: #009e73; --l3: #cc79a7; --l4: #e69f00; --on-l0: #fff;
+  --accent: #e0561f; --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #8a5a00;
+  --scrim: rgb(0 0 0 / .35); --shadow-modal: 0 18px 60px rgb(0 0 0 / .3); --shadow-pop: 0 8px 28px rgb(0 0 0 / .18);
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --dev: var(--l4);
+}
+:root.dark {
+  --bg: #14181f; --panel: #1a1f28; --line: #2a313c; --fg: #dde2ea; --muted: #8b95a5; --sel: #22324b; --hover: #20262f;
+  --warn: #3a2b12; --warn-ink: #f2c46a; --bad: #3d1f18; --bad-ink: #ff9d80; --add-ink: #7fd9a6;
+  --l0: #56b4e9; --l1: #ff8c42; --l2: #2fd3a0; --l3: #e59bc8; --l4: #f0c040; --on-l0: #0b1622;
+  --accent: #ff7a45; --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a;
+  --shadow-pop: 0 8px 28px rgb(0 0 0 / .45); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 80px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 4px 0 10px; }
+h2.part { font-size: 22px; margin: 40px 0 4px; padding-top: 18px; border-top: 2px solid var(--line); }
+h3.vt { font: 700 15px var(--mono); color: var(--accent); margin: 0; }
+p { margin: 0; max-width: 92ch; }
+code, kbd { font: 13px var(--mono); }
+.eyebrow { font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.tag { display: inline-block; font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-prop { background: var(--open); color: var(--open-ink); }
+.t-dec { background: color-mix(in srgb, var(--l2) 22%, transparent); color: var(--add-ink); }
+.t-ph { background: var(--line); color: var(--muted); }
+.brief { display: grid; gap: 8px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 14px 0 6px; }
+.brief ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.ctl { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 14px; margin: 12px 0 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+.ctl a { color: var(--l0); text-decoration: none; }
+button.b { font: 13px var(--body); padding: 3px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 5px; cursor: pointer; }
+button.b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v { padding: 22px 0 6px; display: grid; gap: 10px; border-top: 1px solid var(--line); margin-top: 18px; }
+.v .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.v ul.tr { margin: 0; padding-left: 4px; list-style: none; font-size: 14px; display: grid; gap: 2px; max-width: 92ch; }
+.v .note { color: var(--muted); font-size: 13.5px; max-width: 92ch; }
+.states { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.states .eyebrow { margin-right: 4px; }
+.stage { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.cap { font-size: 12.5px; color: var(--muted); margin-top: 6px; max-width: 760px; }
+
+/* ── App pieces, at 1:1 with the app's tokens ─────────────────────────── */
+.app { font: 12.5px/1.4 var(--body); color: var(--fg); }
+.app .mono { font: 11.5px var(--mono); }
+.app .ab { color: var(--muted); }
+.app .k { font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 6px; }
+.app .btn { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--fg); font: 12.5px var(--body); white-space: nowrap; cursor: default; }
+.app .btn.sm { height: 22px; padding: 0 8px; font-size: 12px; }
+.app .btn.pri { background: var(--l0); border-color: var(--l0); color: var(--on-l0); }
+.app .btn.pri .k { color: inherit; border-color: color-mix(in srgb, var(--on-l0) 35%, transparent); }
+.app .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+.app .btn.link { border: 0; background: none; padding: 0; height: auto; color: var(--l0); }
+.app .btn.bad { color: var(--bad-ink); }
+.app .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.app .seg span { padding: 0 10px; line-height: 22px; font-size: 12px; color: var(--muted); border-left: 1px solid var(--line); }
+.app .seg span:first-child { border-left: 0; }
+.app .seg span.on { background: var(--sel); color: var(--fg); font-weight: 600; }
+.app select, .app .sel { height: 24px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--fg); font: 12.5px var(--body); padding: 0 24px 0 8px; display: inline-flex; align-items: center; position: relative; }
+.app .sel::after { content: ""; position: absolute; right: 8px; top: 8px; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.pill-dev { display: inline-block; font: 600 10px/15px var(--mono); padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--dev) 22%, transparent); color: var(--dev); letter-spacing: .02em; }
+.pill-rel { display: inline-block; font: 600 10px/15px var(--mono); padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--l0) 20%, transparent); color: var(--l0); }
+.pill-use { display: inline-block; font: 600 10px/15px var(--mono); padding: 0 5px; border-radius: 3px; background: var(--hover); color: var(--muted); border: 1px solid var(--line); }
+
+/* Settings modal slice */
+.set { width: 760px; max-width: 100%; height: 470px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-modal); display: grid; grid-template-rows: 40px 1fr; overflow: hidden; }
+.set.tall { height: 560px; }
+.set > header { display: flex; align-items: center; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font: 600 14px var(--display); }
+.set > header .x { margin-left: auto; color: var(--muted); font-size: 16px; }
+.set .body { display: grid; grid-template-columns: 172px 1fr; min-height: 0; }
+.rail { border-right: 1px solid var(--line); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.rail .q { height: 24px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); padding: 0 8px; display: flex; align-items: center; margin-bottom: 6px; font-size: 12px; }
+.rail .g { font: 600 10.5px var(--body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding: 6px 8px 3px; }
+.rail .it { height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 5px; }
+.rail .it.on { background: var(--hover); font-weight: 600; }
+.rail .it.new::after { content: "new"; margin-left: auto; font: 600 9.5px var(--mono); color: var(--pick-ink); }
+.content { overflow: hidden; padding: 6px 18px 18px; }
+.content .sl { font: 600 10.5px var(--body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding: 6px 0 10px; }
+.content h4 { font: 600 15px var(--display); margin: 2px 0 8px; display: flex; align-items: center; gap: 10px; }
+.content h4 .seg { margin-left: auto; }
+.dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; align-items: center; }
+.dl dt { color: var(--muted); }
+.dl dd { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.hr { height: 1px; background: var(--line); margin: 16px 0 10px; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 12px; }
+.card { border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; display: grid; gap: 4px; align-content: start; background: var(--bg); }
+.card.on { border-color: var(--l0); box-shadow: 0 0 0 1px var(--l0) inset; }
+.card.on.dev { border-color: var(--dev); box-shadow: 0 0 0 1px var(--dev) inset; }
+.card .t { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.card .t .pill-use { margin-left: auto; }
+.card .ver { font: 600 15px var(--mono); }
+.card .row { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
+.card .acts { display: flex; gap: 6px; margin-top: 4px; }
+.notice { border: 1px solid color-mix(in srgb, var(--dev) 45%, var(--line)); background: color-mix(in srgb, var(--dev) 9%, var(--panel)); border-radius: 7px; padding: 9px 12px; display: grid; gap: 6px; margin: 4px 0 10px; }
+.notice.err { border-color: color-mix(in srgb, var(--bad-ink) 45%, var(--line)); background: var(--bad); }
+.notice .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dim { opacity: .45; }
+
+/* Dialog */
+.dlg { width: 520px; max-width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-modal); display: grid; overflow: hidden; }
+.dlg.w440 { width: 460px; }
+.dlg > header { padding: 14px 16px 4px; font: 600 15px var(--display); display: flex; align-items: center; gap: 8px; }
+.dlg .bd { padding: 6px 16px 14px; display: grid; gap: 10px; }
+.dlg footer { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+.dlg footer .sp { flex: 1; }
+.opt { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
+.opt.on { border-color: var(--l0); box-shadow: 0 0 0 1px var(--l0) inset; }
+.opt .r { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--muted); margin-top: 2px; }
+.opt.on .r { border-color: var(--l0); box-shadow: inset 0 0 0 3px var(--panel); background: var(--l0); }
+.opt b { font-weight: 600; }
+.opt .s { grid-column: 2; color: var(--muted); font-size: 12px; }
+.lost { grid-column: 2; margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 12px; }
+.lost li { display: flex; gap: 6px; align-items: baseline; }
+.lost li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dev); transform: translateY(-1px); }
+.lost .more { color: var(--muted); }
+.lost .more::before { background: none; }
+.notes { max-height: 160px; overflow: hidden; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); font-size: 12px; display: grid; gap: 3px; }
+.notes ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
+
+/* Lanes (S2, C3, W dev list) */
+.lanes { position: relative; }
+.lanes svg { display: block; overflow: visible; }
+.lanes text { font: 11px var(--body); fill: var(--fg); }
+.lanes text.m { fill: var(--muted); }
+.lanes text.mono { font: 10.5px var(--mono); }
+
+/* Title bar (M) */
+.tb { width: 760px; max-width: 100%; height: 34px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 2px; padding: 0 0 0 10px; overflow: hidden; }
+.tb .brand { display: flex; align-items: center; gap: 7px; font: 600 12.5px var(--body); padding-right: 10px; }
+.tb .tab { height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 6px; color: var(--muted); }
+.tb .tab.on { background: var(--panel); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+.tb .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--l0); }
+.tb .sp { flex: 1; }
+.tb .hint { color: var(--muted); font-size: 11.5px; display: flex; align-items: center; margin-right: 10px; }
+.tb .wc { display: flex; }
+.tb .wc i { width: 40px; height: 34px; display: grid; place-items: center; color: var(--muted); font-style: normal; font-size: 12px; }
+.chip-dev { font: 600 10px/16px var(--mono); padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--dev) 20%, transparent); color: var(--dev); position: relative; }
+.chip-dev.fresh::after { content: ""; position: absolute; right: -2px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--l1); border: 1.5px solid var(--bg); }
+.strip { width: 760px; max-width: 100%; height: 24px; background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 8px 8px; border-top: 0; display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 11.5px; color: var(--muted); }
+.strip .sp { flex: 1; }
+.fakebody { width: 760px; max-width: 100%; height: 70px; background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); display: grid; grid-template-columns: 170px 1fr; }
+.fakebody div:first-child { border-right: 1px solid var(--line); }
+.fakebody.closed { border-bottom: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.taskbar { display: flex; gap: 14px; align-items: end; padding: 10px 14px; background: color-mix(in srgb, var(--panel) 70%, #000); border-radius: 8px; }
+.taskbar figure { margin: 0; display: grid; justify-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+
+/* What's new (W) */
+.wn { width: 980px; max-width: 100%; height: 600px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: grid; grid-template-rows: 34px 1fr; background: var(--panel); }
+.wn .tb { width: auto; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.wn .page { display: grid; grid-template-columns: 236px 1fr; min-height: 0; }
+.vers { border-right: 1px solid var(--line); padding: 10px 6px; overflow: hidden; display: flex; flex-direction: column; gap: 1px; background: var(--bg); }
+.vers .g { font: 600 10.5px var(--body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 3px; display: flex; align-items: center; gap: 6px; }
+.vers .it { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 5px; white-space: nowrap; }
+.vers .it .d { margin-left: auto; color: var(--muted); font-size: 11px; }
+.vers .it.on { background: var(--sel); font-weight: 600; }
+.vers .it i { width: 8px; height: 8px; border-radius: 50%; background: var(--l0); flex: none; }
+.vers .it i.dv { background: var(--dev); }
+.vers .it.you::after { content: "you"; font: 600 9.5px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; margin-left: 4px; }
+.art { overflow: hidden; padding: 22px 34px; }
+.art h1 { font: 600 26px var(--display); margin: 0 0 2px; }
+.art .meta { color: var(--muted); font-size: 12px; margin-bottom: 12px; display: flex; gap: 8px; align-items: center; }
+.art .sum { font-size: 14px; max-width: 70ch; margin-bottom: 18px; line-height: 1.5; }
+.art h2 { font: 600 17px var(--display); margin: 18px 0 8px; }
+.art h3 { font: 600 14px var(--display); margin: 14px 0 4px; }
+.art p { font-size: 13px; line-height: 1.55; max-width: 72ch; }
+.art img { width: 100%; max-width: 640px; border-radius: 7px; border: 1px solid var(--line); display: block; margin: 8px 0 4px; }
+.art ul { font-size: 13px; padding-left: 18px; margin: 4px 0; display: grid; gap: 3px; }
+.devrow { display: grid; grid-template-columns: 20px 1fr; gap: 0 10px; position: relative; }
+.devrow .lane { position: relative; }
+.devrow .lane::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--dev); opacity: .6; }
+.devrow .lane i { position: absolute; left: 4px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--dev); border: 2.5px solid var(--panel); }
+.devrow.rel .lane i { background: var(--l0); }
+.devrow .c { padding: 2px 0 14px; }
+.devrow .c .h { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13px; }
+.devrow .c .h .d { color: var(--muted); font-weight: 400; font-size: 11.5px; }
+.devrow .c ul { margin: 4px 0 0; }
+.ovl { position: relative; width: 980px; max-width: 100%; height: 600px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.ovl .ghostapp { position: absolute; inset: 0; display: grid; grid-template-rows: 34px 1fr 24px; }
+.ovl .ghostapp .gb { display: grid; grid-template-columns: 180px 1fr 360px; }
+.ovl .ghostapp .gb > div { border-right: 1px solid var(--line); background: repeating-linear-gradient(180deg, transparent 0 23px, color-mix(in srgb, var(--line) 50%, transparent) 23px 24px); }
+.ovl .scrim { position: absolute; inset: 34px 0 0; background: var(--scrim); }
+.carousel { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); width: 700px; }
+.carousel .dlg { width: 700px; }
+.carousel img { width: 100%; display: block; border-radius: 7px; border: 1px solid var(--line); }
+.dots { display: flex; gap: 6px; justify-content: center; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.dots i.on { background: var(--l0); }
+.drawer { position: absolute; right: 0; top: 34px; bottom: 24px; width: 430px; background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); display: grid; grid-template-rows: 36px 1fr; }
+.drawer header { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.drawer header .x { margin-left: auto; color: var(--muted); }
+.drawer .art { padding: 14px 18px; }
+.drawer .art h1 { font-size: 20px; }
+.toast { position: absolute; left: 196px; bottom: 36px; width: 330px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop); padding: 10px 12px; display: grid; gap: 8px; }
+.toast .t { font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.toast .acts { display: flex; gap: 8px; }
+
+ol.qs { padding-left: 22px; display: grid; gap: 8px; font-size: 14.5px; max-width: 96ch; }
+ol.qs b { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">gitgud lab · R22 · release and dev channels</div>
+  <h1>Release and Dev channels</h1>
+  <div class="brief">
+    <p><b>The ask</b> (Max, 2026-12-14): "a release channel and a development channel (selectable in gitgud's settings, with a robust procedure on switching channels)", patch notes "displayed in app, and on the website", from .md files in the repo. Plan: <code>docs/channels.md</code>.</p>
+    <p><b>Already decided</b> <span class="tag t-dec">decided</span> anyone can opt in to Dev · going from Dev back to Release is always possible, older release included · What's new lives inside the app.</p>
+    <p><b>Verdict</b> <span class="tag t-dec">decided</span> (Max, 2026-12-14): "C1", "S3", "M1", "just the dot is okay" (What's new opens itself after release updates only), "blue and orange are okay". See <code>docs/lab/decisions.md</code>.</p>
+    <p><b>This round</b>, four pieces, three variants each:</p>
+    <ul>
+      <li><b>C</b> · where the channel is chosen in Settings</li>
+      <li><b>S</b> · what happens when you leave Dev while your build is newer than the latest release</li>
+      <li><b>M</b> · how a dev build says it's one</li>
+      <li><b>W</b> · the What's new view</li>
+    </ul>
+    <p class="ab" style="color:var(--muted)">Example data: release 0.9.1 (11 Dec), dev builds 0.9.2-dev.341 → 0.9.2-dev.352, a future 0.10.0. Notes text is taken from real commit subjects. Everything here is a <span class="tag t-prop">proposal</span> except what's marked decided. Colours: Dev borrows lane amber (<code>--l4</code>), Release lane blue (<code>--l0</code>) <span class="tag t-ph">placeholder</span>.</p>
+  </div>
+  <div class="ctl">
+    <span class="grp"><button class="b on" data-theme="dark">Dark</button> <button class="b" data-theme="light">Light</button></span>
+    <a href="#c">C Settings</a><a href="#s">S Leaving Dev</a><a href="#m">M Dev mark</a><a href="#w">W What's new</a><a href="#q">Questions</a>
+  </div>
+
+  <!-- ═════════════ C ═════════════ -->
+  <h2 class="part" id="c">C · Choosing the channel</h2>
+  <p>Today the version, "Check for updates" and the check frequency sit at the top of Tools &amp; Diagnostics.</p>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">C1 Cards</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>A new <b>Updates</b> section in the rail (App group). The channel is a segment, with one card per channel underneath, like Settings › Git's System / Embedded cards. Each card shows that channel's newest build, so you see what a switch gets you before you click. The update rows move here from Tools.</p>
+    <div class="stage">
+      <div class="app set" data-c1 style="height:360px">
+        <header>Settings <span class="x">×</span></header>
+        <div class="body">
+          <nav class="rail">
+            <div class="q">Find a setting</div>
+            <div class="g">App</div>
+            <div class="it">Git Identity</div><div class="it">Git</div><div class="it">SSH</div><div class="it">Appearance &amp; Diff</div>
+            <div class="it">Commit messages</div><div class="it">Previews</div><div class="it">Background fetch</div>
+            <div class="it on new">Updates</div>
+            <div class="it">Tools &amp; Diagnostics</div>
+            <div class="g">Repository · boat</div>
+            <div class="it">Remotes</div><div class="it">Caches</div>
+          </nav>
+          <div class="content">
+            <div class="sl">App</div>
+            <h4>Updates <span class="seg"><span>Release</span><span class="on">Dev</span></span></h4>
+            <p class="ab" style="margin-bottom:2px">Running <span class="mono" style="color:var(--fg)">0.9.2-dev.352</span> <span class="pill-dev">dev</span> · checked 4 min ago</p>
+            <div class="cards">
+              <div class="card">
+                <div class="t"><span class="pill-rel">release</span> Release</div>
+                <div class="ver">0.9.1</div>
+                <div class="row">11 Dec · what most people run</div>
+                <div class="acts"><span class="btn sm ghost" style="padding-left:0">What's new</span></div>
+              </div>
+              <div class="card on dev">
+                <div class="t"><span class="pill-dev">dev</span> Dev <span class="pill-use">in use</span></div>
+                <div class="ver">0.9.2-dev.352</div>
+                <div class="row">14 Dec · test builds, newest first, may break</div>
+                <div class="acts"><span class="btn sm ghost" style="padding-left:0">What's new</span></div>
+              </div>
+            </div>
+            <dl class="dl">
+              <dt>Check for updates</dt><dd><span class="sel">At startup and every 6 hours</span> <span class="btn">Check now</span></dd>
+            </dl>
+            <div class="hr"></div>
+            <p class="ab">Both channels keep your repos, Library and settings. Leaving Dev never loses work.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="tr">
+      <li>+ The cards answer "what would I get?" before the switch.</li>
+      <li>+ Same pattern as Settings › Git, already in the app.</li>
+      <li>− One more rail entry; the version moves out of Tools (Tools keeps a one-line link).</li>
+    </ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">C2 One row</h3><span class="tag t-prop">proposal</span></div>
+    <p>The smallest change: a Channel row in Tools &amp; Diagnostics, under the version. No new section, no cards. A one-line hint says what Dev is.</p>
+    <div class="stage">
+      <div class="app set" style="height:300px">
+        <header>Settings <span class="x">×</span></header>
+        <div class="body">
+          <nav class="rail">
+            <div class="q">Find a setting</div>
+            <div class="g">App</div>
+            <div class="it">Background fetch</div><div class="it">Overlap radar</div><div class="it">Terminal &amp; editor</div>
+            <div class="it on">Tools &amp; Diagnostics</div>
+          </nav>
+          <div class="content">
+            <div class="sl">Tools &amp; Diagnostics</div>
+            <dl class="dl">
+              <dt>gitgud</dt><dd><span class="mono">0.9.2-dev.352</span> <span class="btn">Check for updates</span></dd>
+              <dt>Channel</dt><dd><span class="seg"><span>Release</span><span class="on">Dev</span></span> <span class="ab">Test builds, newer, may break.</span></dd>
+              <dt>Check for updates</dt><dd><span class="sel">At startup and every 6 hours</span></dd>
+              <dt>AI CLIs</dt><dd>claude</dd>
+              <dt>Git index</dt><dd><span class="btn">Refresh index</span></dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="tr">
+      <li>+ Nothing moves; three lines of code in the UI.</li>
+      <li>− You don't see the other channel's version until you switch.</li>
+      <li>− Buried among diagnostics, where people who want Dev won't look.</li>
+    </ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">C3 Two lanes</h3><span class="tag t-prop">proposal</span></div>
+    <p>The Updates section draws the builds as gitgud draws history: a Dev lane and a Release lane, your build ringed. You pick a channel by clicking its lane. The picture explains the channel rule by itself: Dev runs ahead, Release follows, and Release's next dot will pass you.</p>
+    <div class="stage">
+      <div class="app set" style="height:380px">
+        <header>Settings <span class="x">×</span></header>
+        <div class="body">
+          <nav class="rail">
+            <div class="q">Find a setting</div>
+            <div class="g">App</div>
+            <div class="it">Previews</div><div class="it">Background fetch</div>
+            <div class="it on new">Updates</div><div class="it">Tools &amp; Diagnostics</div>
+          </nav>
+          <div class="content">
+            <div class="sl">App</div>
+            <h4>Updates</h4>
+            <div class="lanes">
+              <svg width="540" height="156" viewBox="0 0 540 156">
+                <!-- Dev lane -->
+                <rect x="0" y="8" width="540" height="56" rx="7" fill="color-mix(in srgb, var(--dev) 9%, transparent)" stroke="var(--dev)" stroke-width="1.5"/>
+                <circle cx="20" cy="36" r="6" fill="none" stroke="var(--dev)" stroke-width="2"/><circle cx="20" cy="36" r="3" fill="var(--dev)"/>
+                <text x="34" y="40" style="font-weight:600">Dev</text>
+                <line x1="90" y1="36" x2="470" y2="36" stroke="var(--dev)" stroke-width="2"/>
+                <circle cx="150" cy="36" r="5" fill="var(--dev)"/><circle cx="260" cy="36" r="5" fill="var(--dev)"/><circle cx="360" cy="36" r="5" fill="var(--dev)"/>
+                <circle cx="460" cy="36" r="9" fill="none" stroke="var(--fg)" stroke-width="2"/><circle cx="460" cy="36" r="5" fill="var(--dev)"/>
+                <text class="mono m" x="150" y="56" text-anchor="middle">dev.341</text>
+                <text class="mono m" x="260" y="56" text-anchor="middle">dev.346</text>
+                <text class="mono m" x="360" y="56" text-anchor="middle">dev.349</text>
+                <text class="mono" x="482" y="40">you</text>
+                <!-- Release lane -->
+                <rect x="0" y="76" width="540" height="56" rx="7" fill="none" stroke="var(--line)" stroke-width="1"/>
+                <circle cx="20" cy="102" r="6" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+                <text x="34" y="106">Release</text>
+                <line x1="90" y1="102" x2="320" y2="102" stroke="var(--l0)" stroke-width="2"/>
+                <line x1="320" y1="102" x2="500" y2="102" stroke="var(--l0)" stroke-width="2" stroke-dasharray="3 4" opacity=".7"/>
+                <circle cx="130" cy="102" r="5" fill="var(--l0)"/><circle cx="320" cy="102" r="5" fill="var(--l0)"/>
+                <circle cx="500" cy="102" r="5" fill="var(--panel)" stroke="var(--l0)" stroke-width="1.5" stroke-dasharray="2 2"/>
+                <text class="mono m" x="130" y="122" text-anchor="middle">0.9.0</text>
+                <text class="mono" x="320" y="122" text-anchor="middle">0.9.1</text>
+                <text class="mono m" x="500" y="122" text-anchor="middle">next</text>
+                <text class="m" x="270" y="151" text-anchor="middle">← older · newer →</text>
+              </svg>
+            </div>
+            <dl class="dl" style="margin-top:12px">
+              <dt>Check for updates</dt><dd><span class="sel">At startup and every 6 hours</span> <span class="btn">Check now</span></dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="tr">
+      <li>+ The channel rule is a picture, in gitgud's own language.</li>
+      <li>+ Hovering a dot could show that build's notes.</li>
+      <li>− A lane as a radio button is less obvious than a segment; it needs the ring and the lit border to read as "chosen".</li>
+      <li>− Needs the recent builds of both channels (one more request) to draw.</li>
+    </ul>
+  </section>
+
+  <!-- ═════════════ S ═════════════ -->
+  <h2 class="part" id="s">S · Leaving Dev</h2>
+  <p>Release → Dev is easy (the newest dev build is always newer: a normal update offer, shown under S3's states). The hard case is <b>Dev → Release while your build is newer than the latest release</b>: you can go back to 0.9.1 now (older, decided always possible), or keep this build until a release passes it.</p>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">S1 Two ways</h3><span class="tag t-prop">proposal</span></div>
+    <p>Clicking Release opens a dialog with the two choices as radio cards. Waiting is preselected. Going back lists what you'd lose, read from the dev builds' notes since 0.9.1.</p>
+    <div class="stage">
+      <div class="app dlg">
+        <header>Switch to Release</header>
+        <div class="bd">
+          <p class="ab">You're on <span class="mono" style="color:var(--fg)">0.9.2-dev.352</span>, newer than the latest release, <span class="mono" style="color:var(--fg)">0.9.1</span>.</p>
+          <div class="opt on"><span class="r"></span><b>Keep this build until a release passes it</b><span class="s">You'll get 0.9.2 or later when it ships. Nothing changes now.</span></div>
+          <div class="opt"><span class="r"></span><b>Go back to 0.9.1 now</b><span class="s">Installs an older build and restarts. You'd lose:</span>
+            <ul class="lost"><li>Complete the shortcut sheet</li><li>Say when the repository's git config can't be read</li><li>Show the saved LFS choice when its download stops</li><li class="more">and 9 more</li></ul>
+          </div>
+        </div>
+        <footer><span class="sp"></span><span class="btn">Cancel <span class="k">Esc</span></span><span class="btn pri">Switch to Release <span class="k">↵</span></span></footer>
+      </div>
+    </div>
+    <ul class="tr">
+      <li>+ Both ways side by side, explained.</li>
+      <li>− A dialog in the way of the common, harmless choice.</li>
+    </ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">S2 Where you land</h3><span class="tag t-prop">proposal</span></div>
+    <p>The dialog draws the two lanes from C3 with you on Dev, and the two places you can land on Release: back at 0.9.1, or on the next release when it ships. Each landing has its own button.</p>
+    <div class="stage">
+      <div class="app dlg">
+        <header>Switch to Release</header>
+        <div class="bd">
+          <div class="lanes">
+            <svg width="488" height="118" viewBox="0 0 488 118">
+              <text x="0" y="28" style="font-weight:600" fill="var(--dev)">Dev</text>
+              <line x1="60" y1="24" x2="300" y2="24" stroke="var(--dev)" stroke-width="2"/>
+              <circle cx="110" cy="24" r="4.5" fill="var(--dev)"/><circle cx="190" cy="24" r="4.5" fill="var(--dev)"/>
+              <circle cx="300" cy="24" r="9" fill="none" stroke="var(--fg)" stroke-width="2"/><circle cx="300" cy="24" r="5" fill="var(--dev)"/>
+              <text class="mono" x="316" y="28">you · 0.9.2-dev.352</text>
+              <text x="0" y="88" style="font-weight:600" fill="var(--l0)">Release</text>
+              <line x1="60" y1="84" x2="170" y2="84" stroke="var(--l0)" stroke-width="2"/>
+              <line x1="170" y1="84" x2="420" y2="84" stroke="var(--l0)" stroke-width="2" stroke-dasharray="3 4" opacity=".7"/>
+              <circle cx="170" cy="84" r="5" fill="var(--l0)"/>
+              <circle cx="420" cy="84" r="5" fill="var(--panel)" stroke="var(--l0)" stroke-width="1.5" stroke-dasharray="2 2"/>
+              <text class="mono" x="170" y="108" text-anchor="middle">0.9.1</text>
+              <text class="mono m" x="420" y="108" text-anchor="middle">next release</text>
+              <path d="M293 32 C 260 60, 200 62, 178 76" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#ah)"/>
+              <path d="M307 32 C 340 60, 400 62, 414 76" fill="none" stroke="var(--fg)" stroke-width="1.5" marker-end="url(#ah2)"/>
+              <defs><marker id="ah" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="var(--muted)"/></marker>
+              <marker id="ah2" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="var(--fg)"/></marker></defs>
+            </svg>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="opt" style="grid-template-columns:1fr"><b>Back to 0.9.1 now</b><span class="s" style="grid-column:1">Older; restarts. 12 changes since 0.9.1 go away until the next release.</span><span style="margin-top:6px"><span class="btn">Go back now</span></span></div>
+            <div class="opt on" style="grid-template-columns:1fr"><b>On to the next release</b><span class="s" style="grid-column:1">Keep this build; switch when a release passes it.</span><span style="margin-top:6px"><span class="btn pri">Wait for it <span class="k">↵</span></span></span></div>
+          </div>
+        </div>
+        <footer><span class="sp"></span><span class="btn">Cancel <span class="k">Esc</span></span></footer>
+      </div>
+    </div>
+    <ul class="tr">
+      <li>+ "Older" and "newer" are positions you can see, not words to parse.</li>
+      <li>+ Pairs with C3 if you like lanes.</li>
+      <li>− The most to build and to keep right at every window size.</li>
+    </ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">S3 Safe at once, back on request</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>No dialog for the harmless choice: clicking Release switches at once and keeps this build, since nothing can break. A notice under the cards says when the switch lands and offers going back now; only that destructive step asks for confirmation. Robust because the one-click path can't lose anything.</p>
+    <div class="states" data-states="s3">
+      <span class="eyebrow">States</span>
+      <button class="b on" data-s="ahead">Dev → Release, ahead</button>
+      <button class="b" data-s="confirm">Go back: confirm</button>
+      <button class="b" data-s="behind">Dev → Release, behind</button>
+      <button class="b" data-s="todev">Release → Dev</button>
+      <button class="b" data-s="portable">Portable copy</button>
+      <button class="b" data-s="offline">Check failed</button>
+    </div>
+    <div class="stage" data-s3-stage>
+      <!-- Settings, Release chosen while ahead -->
+      <div class="app set" data-s3="ahead portable offline confirm behind">
+        <header>Settings <span class="x">×</span></header>
+        <div class="body">
+          <nav class="rail">
+            <div class="q">Find a setting</div><div class="g">App</div>
+            <div class="it">Previews</div><div class="it">Background fetch</div><div class="it on">Updates</div><div class="it">Tools &amp; Diagnostics</div>
+          </nav>
+          <div class="content">
+            <div class="sl">App</div>
+            <h4>Updates <span class="seg"><span class="on">Release</span><span>Dev</span></span></h4>
+            <p class="ab" data-run>Running <span class="mono" style="color:var(--fg)">0.9.2-dev.352</span> <span class="pill-dev">dev</span></p>
+            <div class="notice" data-n="ahead">
+              <div><b>You're ahead of Release.</b> This build stays until a release passes it: you'll get 0.9.2 or later when it ships.</div>
+              <div class="acts"><span class="btn sm">Go back to 0.9.1 now…</span><span class="ab" style="font-size:12px">older · restarts</span></div>
+            </div>
+            <div class="notice" data-n="portable" hidden>
+              <div><b>You're ahead of Release.</b> You'll be told when 0.9.2 or later ships.</div>
+              <div class="acts"><span class="btn sm">Download 0.9.1…</span><span class="ab" style="font-size:12px">portable copy: opens the release page</span></div>
+            </div>
+            <div class="notice err" data-n="offline" hidden>
+              <div><b>Couldn't check Release:</b> <span class="mono">cannot check for updates: error sending request for url (github.com)</span></div>
+              <div class="acts"><span class="btn sm">Retry</span><span class="ab" style="font-size:12px">You're on Release; the next check tries again.</span></div>
+            </div>
+            <div class="cards">
+              <div class="card on"><div class="t"><span class="pill-rel">release</span> Release <span class="pill-use">chosen</span></div><div class="ver" data-relver>0.9.1</div><div class="row" data-reldate>11 Dec · what most people run</div><div class="acts"><span class="btn sm ghost" style="padding-left:0">What's new</span></div></div>
+              <div class="card dev"><div class="t"><span class="pill-dev">dev</span> Dev</div><div class="ver">0.9.2-dev.352</div><div class="row">14 Dec · test builds, newest first, may break</div><div class="acts"><span class="btn sm ghost" style="padding-left:0">What's new</span></div></div>
+            </div>
+            <dl class="dl"><dt>Check for updates</dt><dd><span class="sel">At startup and every 6 hours</span> <span class="btn">Check now</span></dd></dl>
+          </div>
+        </div>
+      </div>
+      <!-- Confirm the downgrade -->
+      <div class="app dlg w440" data-s3="confirm" hidden>
+        <header>Go back to 0.9.1?</header>
+        <div class="bd">
+          <p>gitgud installs 0.9.1 and restarts. Your repos, Library and settings stay as they are.</p>
+          <div class="notes" style="max-height:none"><span class="ab">What you'd lose until the next release:</span>
+            <ul class="lost" style="grid-column:auto"><li>Complete the shortcut sheet</li><li>Say when the repository's git config can't be read</li><li>Show the saved LFS choice when its download stops</li><li>Keep the commit box on screen in a small stacked window</li><li class="more">and 8 more · <span style="color:var(--l0)">all notes</span></li></ul>
+          </div>
+          <p class="ab" style="font-size:12px">Not undoable with Ctrl+Z. Switch back to Dev any time to get this build again.</p>
+        </div>
+        <footer><span class="sp"></span><span class="btn">Cancel <span class="k">Esc</span></span><span class="btn pri">Install 0.9.1 and restart <span class="k">↵</span></span></footer>
+      </div>
+      <!-- Normal offer: release newer -->
+      <div class="app dlg" data-s3="behind todev" hidden>
+        <header data-offer-title>gitgud 0.10.0 is out <span class="pill-rel">release</span></header>
+        <div class="bd">
+          <p class="ab" data-offer-have>You have 0.9.2-dev.352.</p>
+          <div class="notes" data-offer-notes></div>
+        </div>
+        <footer><span class="btn">Skip this version</span><span class="sp"></span><span class="btn">Later <span class="k">Esc</span></span><span class="btn pri">Install and restart <span class="k">↵</span></span></footer>
+      </div>
+    </div>
+    <p class="cap" data-s3-cap></p>
+    <ul class="tr">
+      <li>+ One click, nothing lost; the destructive step is a separate, named button.</li>
+      <li>+ Release → Dev and "release is newer" reuse today's update dialog, with a channel pill and the notes rendered from the repo's files.</li>
+      <li>− The notice stays until a release passes you; it's the reminder that you're still on a dev build.</li>
+    </ul>
+  </section>
+
+  <!-- ═════════════ M ═════════════ -->
+  <h2 class="part" id="m">M · A dev build says so</h2>
+  <p>So screenshots and bug reports show it, and so you never wonder which one you're running.</p>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">M1 Chip</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>A small amber <span class="chip-dev" style="display:inline-block">dev</span> after the name in the title bar. Hover: "Dev build 0.9.2-dev.352". Click: What's new for this build. After an update it carries a dot until opened (no popup for dev builds).</p>
+    <div>
+      <div class="app tb"><span class="brand" data-logo></span><span class="chip-dev fresh">dev</span><span style="width:10px"></span>
+        <span class="tab">Library</span><span class="tab on"><span class="dot"></span>boat</span><span class="tab">+</span><span class="sp"></span>
+        <span class="hint">Repos <span class="k">Ctrl P</span></span><span class="hint">Commands <span class="k">Ctrl K</span></span><span class="wc"><i>—</i><i>▢</i><i>✕</i></span></div>
+      <div class="fakebody closed"><div></div><div></div></div>
+    </div>
+    <p class="cap">Narrow window (R14): the chip stays with the logo when the name folds; it's the last thing the title bar sheds after the hints.</p>
+    <ul class="tr"><li>+ In every window screenshot; doubles as the entry to dev notes.</li><li>− Release builds look exactly as today, which is the point, but the taskbar can't tell them apart.</li></ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">M2 Dev icon</h3><span class="tag t-prop">proposal</span></div>
+    <p>Dev builds get their own app icon, as VS Code Insiders does: the same level-dots graph on an amber tile. It's in the title bar, the taskbar, Alt+Tab, the installer and the Start menu. Same name, same install.</p>
+    <div class="stage">
+      <div>
+        <div class="app tb"><span class="brand" data-logo="dev"></span>
+          <span class="tab">Library</span><span class="tab on"><span class="dot"></span>boat</span><span class="tab">+</span><span class="sp"></span>
+          <span class="hint">Repos <span class="k">Ctrl P</span></span><span class="wc"><i>—</i><i>▢</i><i>✕</i></span></div>
+        <div class="fakebody closed"><div></div><div></div></div>
+      </div>
+      <div class="taskbar">
+        <figure><span data-icon="rel" data-size="40"></span>release</figure>
+        <figure><span data-icon="dev" data-size="40"></span>dev</figure>
+      </div>
+    </div>
+    <ul class="tr"><li>+ Visible outside the window: taskbar, Alt+Tab, notifications.</li><li>+ Needs no space in the title bar.</li><li>− Easy to miss in a cropped screenshot; a second icon set to keep (Windows needs 9 sizes).</li></ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">M3 Strip</h3><span class="tag t-prop">proposal</span></div>
+    <p>The quietest: the strip's right end, beside the app stats, shows <span class="mono">dev.352</span> in amber. Nothing in the title bar.</p>
+    <div>
+      <div class="app tb"><span class="brand" data-logo></span>
+        <span class="tab">Library</span><span class="tab on"><span class="dot"></span>boat</span><span class="tab">+</span><span class="sp"></span><span class="wc"><i>—</i><i>▢</i><i>✕</i></span></div>
+      <div class="fakebody"><div></div><div></div></div>
+      <div class="app strip"><span>↑1 ↓0 against origin/master · fetched 12 min ago</span><span class="sp"></span><span class="pill-dev">dev.352</span><span>CPU 2%</span><span>RAM 414 MB</span><span>731 MB</span></div>
+    </div>
+    <ul class="tr"><li>+ Zero noise.</li><li>− The strip floats or hides in short windows (R14), and few screenshots include it.</li></ul>
+  </section>
+
+  <!-- ═════════════ W ═════════════ -->
+  <h2 class="part" id="w">W · What's new</h2>
+  <p>Content comes from <code>docs/changelog/*.md</code> (decided), rendered at build time. The release text and images below are a placeholder for 0.10.0; the images are the website's real screenshots.</p>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">W1 Tab</h3><span class="tag t-pick">Claude's pick</span></div>
+    <p>What's new opens as a tab, like Library: a version list on the left (releases, then dev builds when you're on Dev), the notes as an article on the right. It opens by itself on the first launch after a release update, as VS Code does; a dev update only lights the chip (M1). Closes like any tab, Ctrl+W.</p>
+    <div class="states" data-states="w1">
+      <span class="eyebrow">States</span>
+      <button class="b on" data-w="rel">A release's notes</button>
+      <button class="b" data-w="dev">Dev builds</button>
+    </div>
+    <div class="app wn">
+      <div class="tb"><span class="brand" data-logo></span><span class="chip-dev">dev</span><span style="width:10px"></span>
+        <span class="tab">Library</span><span class="tab">boat</span><span class="tab on">What's new</span><span class="tab">+</span><span class="sp"></span><span class="wc"><i>—</i><i>▢</i><i>✕</i></span></div>
+      <div class="page">
+        <nav class="vers">
+          <div class="g">Release</div>
+          <div class="it" data-wv="rel"><i></i>0.10.0<span class="d">20 Dec</span></div>
+          <div class="it"><i></i>0.9.1<span class="d">11 Dec</span></div>
+          <div class="it"><i></i>0.9.0<span class="d">11 Dec</span></div>
+          <div class="it"><i></i>0.8.1<span class="d">9 Dec</span></div>
+          <div class="g"><span class="pill-dev">dev</span> since 0.10.0</div>
+          <div class="it you" data-wv="dev"><i class="dv"></i>0.10.1-dev.371<span class="d">22 Dec</span></div>
+          <div class="it"><i class="dv"></i>0.10.1-dev.366<span class="d">21 Dec</span></div>
+        </nav>
+        <article class="art" data-w-art="rel">
+          <h1>gitgud 0.10.0</h1>
+          <div class="meta"><span class="pill-rel">release</span>20 December 2026 · <span style="color:var(--l0)">on the website</span></div>
+          <p class="sum">Release and Dev channels: pick test builds in Settings › Updates and come back whenever you like. Also: the ultrawide commit layout, and an empty Library that finds the repos already on your PC.</p>
+          <h2>Highlights</h2>
+          <h3>Release and Dev channels</h3>
+          <p>Dev builds come out whenever something is ready to try. Switch in Settings › Updates; going back to Release never loses work.</p>
+          <img data-shot="overview" alt="">
+          <h3>Find your repos</h3>
+          <p>An empty Library lists the repositories already on this PC, ticked, ready to add.</p>
+        </article>
+        <article class="art" data-w-art="dev" hidden>
+          <h1 style="font-size:20px">Dev builds since 0.10.0</h1>
+          <div class="meta"><span class="pill-dev">dev</span>You're on 0.10.1-dev.371</div>
+          <div class="devrow"><div class="lane"><i></i></div><div class="c"><div class="h">0.10.1-dev.371 <span class="pill-use">you</span><span class="d">22 Dec · built locally</span></div>
+            <ul><li>Complete the shortcut sheet</li><li>Say when the repository's git config can't be read</li></ul></div></div>
+          <div class="devrow"><div class="lane"><i></i></div><div class="c"><div class="h">0.10.1-dev.366 <span class="d">21 Dec · built by GitHub Actions</span></div>
+            <ul><li>Show the saved LFS choice when its download stops</li><li>Keep the commit box on screen in a small stacked window</li><li>Style scrollbars and tick boxes, and keep mono for code</li></ul></div></div>
+          <div class="devrow rel"><div class="lane"><i></i></div><div class="c"><div class="h">0.10.0 <span class="pill-rel">release</span><span class="d">20 Dec</span></div><p class="ab" style="font-size:12.5px">Release and Dev channels, the ultrawide commit layout, and more. <span style="color:var(--l0)">Read</span></p></div></div>
+        </article>
+      </div>
+    </div>
+    <ul class="tr">
+      <li>+ Room for long notes and big images; the version list makes it a changelog, not a one-off.</li>
+      <li>+ Fits the app: Library is already a non-repo tab.</li>
+      <li>− Opening a tab by itself after an update takes you away from your repo for a moment (one Ctrl+W back).</li>
+    </ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">W2 Highlights dialog</h3><span class="tag t-prop">proposal</span></div>
+    <p>After a release update, one dialog walks the highlights, one per page with its image (← →, dots). "All notes" opens the website. Dev builds show their short list in the same dialog without pages.</p>
+    <div class="app ovl" style="height:700px">
+      <div class="ghostapp"><div class="tb" style="width:auto;border:0;border-bottom:1px solid var(--line);border-radius:0"><span class="brand" data-logo></span><span class="tab on">boat</span></div><div class="gb"><div></div><div></div><div></div></div><div></div></div>
+      <div class="scrim"></div>
+      <div class="carousel">
+        <div class="dlg">
+          <header>What's new in 0.10.0 <span class="ab" style="margin-left:auto;font:12px var(--body);color:var(--muted)">1 of 3</span></header>
+          <div class="bd">
+            <img data-shot="overview" alt="">
+            <b style="font-size:14px">Release and Dev channels</b>
+            <p class="ab" style="color:var(--muted)">Dev builds come out whenever something is ready to try. Switch in Settings › Updates; going back never loses work.</p>
+            <div class="dots"><i class="on"></i><i></i><i></i></div>
+          </div>
+          <footer><span class="btn link">All notes</span><span class="sp"></span><span class="btn">Close <span class="k">Esc</span></span><span class="btn pri">Next <span class="k">→</span></span></footer>
+        </div>
+      </div>
+    </div>
+    <ul class="tr"><li>+ Highlights get full attention once.</li><li>− A modal in front of work; no place to reread later except the website.</li></ul>
+  </section>
+
+  <section class="v">
+    <div class="head"><h3 class="vt">W3 Toast and drawer</h3><span class="tag t-prop">proposal</span></div>
+    <p>After any update a toast says "Updated to 0.10.0" with See what's new. That opens a drawer over the inspector, like the Jobs drawer, with the notes scrolling; the history stays visible and usable beside it.</p>
+    <div class="app ovl">
+      <div class="ghostapp"><div class="tb" style="width:auto;border:0;border-bottom:1px solid var(--line);border-radius:0"><span class="brand" data-logo></span><span class="chip-dev">dev</span><span style="width:8px"></span><span class="tab on">boat</span></div><div class="gb"><div></div><div></div><div></div></div><div style="border-top:1px solid var(--line)"></div></div>
+      <div class="toast"><div class="t">Updated to 0.10.0 <span class="pill-rel">release</span></div><div class="ab" style="color:var(--muted)">Release and Dev channels, the ultrawide commit layout, and more.</div><div class="acts"><span class="btn pri sm">See what's new</span><span class="btn sm">Not now</span></div></div>
+      <aside class="drawer">
+        <header>What's new <span class="seg" style="margin-left:8px"><span class="on">0.10.0</span><span>Dev</span></span><span class="x">×</span></header>
+        <div class="art">
+          <h1>gitgud 0.10.0</h1>
+          <div class="meta">20 December 2026</div>
+          <p class="sum" style="font-size:13px">Release and Dev channels: pick test builds in Settings › Updates and come back whenever you like.</p>
+          <img data-shot="overview" alt="">
+          <h3>Find your repos</h3>
+          <p>An empty Library lists the repositories already on this PC.</p>
+        </div>
+      </aside>
+    </div>
+    <p class="cap">Shown with toast and drawer together for the round; in the app the drawer opens from the toast.</p>
+    <ul class="tr"><li>+ Never interrupts; read beside your repo.</li><li>− 430 px is tight for screenshots; older versions need a picker in the header.</li></ul>
+  </section>
+
+  <!-- ═════════════ Questions ═════════════ -->
+  <h2 class="part" id="q">Questions</h2>
+  <ol class="qs">
+    <li><b>C:</b> C1 cards (pick), C2 one row, or C3 lanes?</li>
+    <li><b>S:</b> S3 (pick): Release takes effect at once and keeps this build; only "Go back now" asks. Or would you rather confirm every switch (S1 / S2)?</li>
+    <li><b>M:</b> M1 chip (pick). Should dev builds <i>also</i> get M2's amber icon, so the taskbar tells them apart? It costs a second icon set.</li>
+    <li><b>W:</b> W1 tab (pick). Open it by itself after a <i>release</i> update only, with dev updates just lighting the chip (pick, since dev builds can come several times a day)? Or open it after every update?</li>
+    <li><b>Colour:</b> Dev is lane amber, Release lane blue, borrowed from the graph's lanes. Fine as is, or does Dev need its own colour so it doesn't read as a branch?</li>
+  </ol>
+</div>
+
+<script>
+const LOGO = (dev, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 1024 1024" aria-hidden="true">
+  <rect x="44" y="44" width="936" height="936" rx="224" fill="${dev ? '#f0c040' : '#14181f'}" stroke="${dev ? '#c99a1c' : '#2a313c'}" stroke-width="40"/>
+  <path d="M350 748 V276" stroke="${dev ? '#14181f' : '#56b4e9'}" stroke-width="88" stroke-linecap="round"/>
+  <path d="M350 748 C350 512 674 512 674 276" fill="none" stroke="${dev ? '#14181f' : '#ff8c42'}" stroke-width="84" stroke-linecap="round"/>
+  ${[[350,748,'#56b4e9'],[350,276,'#2fd3a0'],[674,276,'#ff8c42']].map(([x,y,c]) => `<circle cx="${x}" cy="${y}" r="108" fill="${dev ? '#f0c040' : '#14181f'}"/><circle cx="${x}" cy="${y}" r="74" fill="${dev ? '#14181f' : c}"/>`).join('')}
+</svg>`;
+document.querySelectorAll('[data-logo]').forEach(el => { el.innerHTML = LOGO(el.dataset.logo === 'dev') + '<span>gitgud</span>'; });
+document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = LOGO(el.dataset.icon === 'dev', +el.dataset.size); });
+
+function shots() {
+  const t = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  document.querySelectorAll('img[data-shot]').forEach(i => { i.src = `channels/${i.dataset.shot}-${t}.png`; });
+}
+document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => {
+  document.documentElement.classList.toggle('dark', b.dataset.theme === 'dark');
+  document.querySelectorAll('[data-theme]').forEach(x => x.classList.toggle('on', x === b));
+  shots();
+});
+shots();
+
+const S3 = {
+  ahead: ['ahead', 'Release chosen while on a newer dev build: the switch is already done; the notice is the only reminder.'],
+  confirm: ['ahead', '"Go back to 0.9.1 now…" asks once, listing what goes away (read from the dev notes since 0.9.1).'],
+  behind: [null, 'Release chosen after 0.10.0 shipped: today\'s update dialog, now with a channel pill and the release summary.'],
+  todev: [null, 'Dev chosen: the check runs at once and offers the newest dev build, with its short notes.'],
+  portable: ['portable', 'A portable copy can\'t install: going back opens the release page.'],
+  offline: ['offline', 'The check fails: the choice is saved anyway; the error says so.'],
+};
+const OFFER = {
+  behind: ['gitgud 0.10.0 is out <span class="pill-rel">release</span>', 'You have 0.9.2-dev.352.', '<div>Release and Dev channels: pick test builds in Settings › Updates and come back whenever you like. Also: the ultrawide commit layout, and an empty Library that finds your repos.</div><div style="color:var(--l0)">What\'s new in 0.10.0</div>'],
+  todev: ['gitgud 0.9.2-dev.352 is out <span class="pill-dev">dev</span>', 'You have 0.9.1. Dev builds are test builds; you can go back to Release any time.', '<ul><li>Complete the shortcut sheet</li><li>Say when the repository\'s git config can\'t be read</li><li>Show the saved LFS choice when its download stops</li><li>and 9 more since 0.9.1</li></ul>'],
+};
+function s3(state) {
+  const [notice, cap] = S3[state];
+  document.querySelectorAll('[data-states="s3"] button').forEach(b => b.classList.toggle('on', b.dataset.s === state));
+  document.querySelectorAll('[data-s3]').forEach(el => { el.hidden = !el.dataset.s3.split(' ').includes(state); });
+  const set = document.querySelector('.set[data-s3]');
+  set.classList.toggle('dim', state === 'confirm');
+  set.querySelectorAll('[data-n]').forEach(n => { n.hidden = n.dataset.n !== notice; });
+  if (OFFER[state]) {
+    const [t, h, n] = OFFER[state];
+    document.querySelector('[data-offer-title]').innerHTML = t;
+    document.querySelector('[data-offer-have]').textContent = h;
+    document.querySelector('[data-offer-notes]').innerHTML = n;
+  }
+  document.querySelector('[data-s3-cap]').textContent = cap;
+}
+document.querySelectorAll('[data-states="s3"] button').forEach(b => b.onclick = () => s3(b.dataset.s));
+s3('ahead');
+
+function w1(state) {
+  document.querySelectorAll('[data-states="w1"] button').forEach(b => b.classList.toggle('on', b.dataset.w === state));
+  document.querySelectorAll('[data-w-art]').forEach(a => { a.hidden = a.dataset.wArt !== state; });
+  document.querySelectorAll('[data-wv]').forEach(i => i.classList.toggle('on', i.dataset.wv === state));
+}
+document.querySelectorAll('[data-states="w1"] button').forEach(b => b.onclick = () => w1(b.dataset.w));
+w1('rel');
+</script>
+</body>
+</html>

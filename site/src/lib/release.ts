@@ -25,13 +25,13 @@ type GhRelease = {
 
 const assetUrl = (assets: GhAsset[], test: (name: string) => boolean) => assets.find((a) => test(a.name))?.browser_download_url ?? null;
 
-/** Published releases, newest first, as the site needs them. */
-export function parseReleases(json: unknown): Release[] {
+/** Published releases (or, `prerelease`, the dev builds), newest first, as the site needs them. */
+export function parseReleases(json: unknown, prerelease = false): Release[] {
   if (!Array.isArray(json)) {
     throw new Error(`GitHub releases: expected a list, got ${typeof json}`);
   }
   return (json as GhRelease[])
-    .filter((r) => !r.draft && !r.prerelease && r.published_at)
+    .filter((r) => !r.draft && r.prerelease === prerelease && r.published_at)
     .map((r) => ({
       tag: r.tag_name,
       name: r.name?.trim() || r.tag_name,
@@ -80,17 +80,22 @@ export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-/** Reads the releases from the GitHub API; fails the build when it can't. */
-export async function fetchReleases(fetcher: typeof fetch, token?: string): Promise<Release[]> {
-  const res = await fetcher(`https://api.github.com/repos/${REPO}/releases?per_page=50`, {
+/** Reads the releases and dev builds from the GitHub API; fails the build when it can't. */
+export async function fetchAll(fetcher: typeof fetch, token?: string): Promise<{ releases: Release[]; dev: Release[] }> {
+  const res = await fetcher(`https://api.github.com/repos/${REPO}/releases?per_page=100`, {
     headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
   });
   if (!res.ok) {
     throw new Error(`GitHub releases: HTTP ${res.status} ${await res.text()}`);
   }
-  const releases = parseReleases(await res.json());
+  const json: unknown = await res.json();
+  const releases = parseReleases(json);
   if (releases.length === 0) {
     throw new Error("GitHub releases: no published release");
   }
-  return releases;
+  return { releases, dev: parseReleases(json, true).filter((r) => /-dev\.\d+$/.test(r.tag)) };
+}
+
+export async function fetchReleases(fetcher: typeof fetch, token?: string): Promise<Release[]> {
+  return (await fetchAll(fetcher, token)).releases;
 }

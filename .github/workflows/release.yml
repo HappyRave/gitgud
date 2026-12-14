@@ -1,30 +1,50 @@
 name: Release
 
+# Merging a release PR into main releases: the version files then hold a version with no tag yet.
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  checks:
-    uses: ./.github/workflows/ci.yml
-
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  plan:
+    runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-
+      version: ${{ steps.plan.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # checkout can leave the pushed tag lightweight; the release notes live in its annotation
-      - name: Fetch annotated tags
-        run: git fetch --force --tags origin
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Is this a release?
+        id: plan
+        run: node scripts/release/ci.ts release
+
+  checks:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -40,57 +60,35 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # Restores the cache CI's release-cache job saves on main; a tag can't save one others can read.
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: release
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Verify versions match
-        id: version
-        shell: pwsh
-        run: |
-          $tauri = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
-          $versions = [ordered]@{ "src-tauri/tauri.conf.json" = $tauri }
-          $versions["package.json"] = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          foreach ($file in "src-tauri/Cargo.toml", "crates/gitgud-core/Cargo.toml", "crates/gitgud-cli/Cargo.toml") {
-            if ((Get-Content -Raw $file) -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "Missing $file version" }
-            $versions[$file] = $matches[1]
-          }
-          if (@($versions.Values | Sort-Object -Unique).Count -ne 1) {
-            throw "Version mismatch: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')"
-          }
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$tauri") {
-            throw "Tag $($env:GITHUB_REF_NAME) does not match v$tauri"
-          }
-          "version=$tauri" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8
-
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build installer and portable
-        shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: ./scripts/publish.ps1 -Version ${{ steps.version.outputs.version }} -NoPublish
+        run: node scripts/release/build.ts --version ${{ needs.plan.outputs.version }}
 
       - name: Upload build
         uses: actions/upload-artifact@v7
         with:
-          name: gitgud-${{ steps.version.outputs.version }}
+          name: gitgud-${{ needs.plan.outputs.version }}
           path: |
             target/release/bundle/nsis/*.exe
             target/release/bundle/nsis/*.sig
-            target/release/bundle/nsis/latest.json
-            target/release/bundle/nsis/release-notes.md
-            target/release/bundle/portable/*
+            target/release/bundle/portable/*.zip
+            target/release/bundle/portable/*.exe
 
-  # Publishes only once the checks and the build both passed.
+  # Publishes only once the checks and the build both passed, and only for a real release.
   publish:
-    if: github.ref_type == 'tag'
-    needs: [checks, build]
+    if: needs.plan.outputs.release == 'true'
+    needs: [plan, checks, build]
     permissions:
       contents: write
     runs-on: windows-latest
@@ -102,17 +100,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fetch annotated tags
-        run: git fetch --force --tags origin
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
       - name: Download build
         uses: actions/download-artifact@v8
         with:
-          name: gitgud-${{ needs.build.outputs.version }}
+          name: gitgud-${{ needs.plan.outputs.version }}
           path: target/release/bundle
 
       - name: Publish release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/publish.ps1 -Version ${{ needs.build.outputs.version }} -SkipBuild
+        run: node scripts/release/publish.ts --version ${{ needs.plan.outputs.version }} --sha ${{ github.sha }} --built-by actions

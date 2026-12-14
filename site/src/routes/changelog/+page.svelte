@@ -5,9 +5,19 @@
 
   let { data } = $props();
 
+  let view = $state<"release" | "dev">("release");
+  $effect(() => {
+    if (location.hash.includes("-dev-")) {
+      view = "dev";
+    }
+  });
+
   const anchor = (tag: string) => tag.replace(/[^\w-]/g, "-");
+  const day = (date: string | null) => (date ? formatDate(`${date}T12:00:00Z`) : "");
   const rows = $derived(
-    data.releases.map((r, i): Row => ({ id: anchor(r.tag), title: r.summary || r.name, hash: r.tag, refs: i === 0 ? [["latest", 0]] : undefined })),
+    view === "release"
+      ? data.releases.map((r, i): Row => ({ id: anchor(r.tag), title: r.summary || r.name, hash: r.tag, refs: i === 0 ? [["latest", 0]] : undefined }))
+      : data.dev.map((d, i): Row => ({ id: anchor(`v${d.version}`), title: d.version, hash: day(d.date), lane: 1, refs: i === 0 ? [["dev", 1]] : undefined })),
   );
 </script>
 
@@ -16,7 +26,36 @@
   <meta name="description" content="What changed in each gitgud release." />
 </svelte:head>
 
-<Shell active="changelog" latest={data.latest} {rows} pane="Releases">
+<Shell active="changelog" latest={data.latest} {rows} pane={view === "release" ? "Releases" : "Dev builds"}>
+  <div class="switch">
+    <div class="seg" role="group" aria-label="Channel">
+      <button type="button" class:on={view === "release"} aria-pressed={view === "release"} onclick={() => (view = "release")}>Release</button>
+      <button type="button" class:on={view === "dev"} aria-pressed={view === "dev"} onclick={() => (view = "dev")}>Dev</button>
+    </div>
+    <p>
+      {view === "release"
+        ? "What changed in each release."
+        : "Test builds, newest first. Get them in gitgud: Settings › Updates › Dev. Going back to Release never loses work."}
+    </p>
+  </div>
+  {#if view === "dev"}
+    {#each data.dev as d, i (d.version)}
+      <section class="commit" id={anchor(`v${d.version}`)} data-section={anchor(`v${d.version}`)}>
+        <div class="meta">
+          <span>v{d.version}</span>
+          {#if i === 0}<span class="chip" style:color="var(--l4)">newest</span>{/if}
+          <span>{day(d.date)}{d.built ? ` · built ${d.built === "actions" ? "by GitHub Actions" : "locally"}` : ""}</span>
+        </div>
+        <div class="notes">{@html d.html}</div>
+        <div class="dl">
+          {#if d.installer}<a class="btn sm" href={d.installer}>Installer</a>{/if}
+          {#if d.url}<a class="btn sm" href={d.url}>On GitHub</a>{/if}
+        </div>
+      </section>
+    {:else}
+      <section class="commit"><p class="empty">No dev builds since the latest release.</p></section>
+    {/each}
+  {:else}
   {#each data.releases as r, i (r.tag)}
     <section class="commit" id={anchor(r.tag)} data-section={anchor(r.tag)}>
       <div class="meta">
@@ -33,9 +72,52 @@
       </div>
     </section>
   {/each}
+  {/if}
 </Shell>
 
 <style>
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 20px 40px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    overflow: hidden;
+  }
+
+  .seg button {
+    padding: 4px 14px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 600 13px var(--body);
+    cursor: pointer;
+  }
+
+  .seg button.on {
+    background: var(--panel);
+    color: var(--fg);
+  }
+
+  .empty {
+    color: var(--muted);
+  }
+
+  .notes :global(img) {
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
   .commit {
     padding: 30px 40px 34px;
     border-bottom: 1px solid var(--line);

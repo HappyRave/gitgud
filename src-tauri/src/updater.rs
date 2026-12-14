@@ -3,12 +3,76 @@ use std::sync::Mutex;
 
 use gitgud_core::jobs::{JobKind, JobSpec};
 use gitgud_core::session::Session;
-use serde::Serialize;
-use tauri::{AppHandle, Manager, Runtime, State};
+use semver::Version;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, Runtime, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const UPDATE_PROGRESS: &str = "update-progress";
 const RELEASES: &str = "https://github.com/HappyRave/gitgud/releases/tag/v";
+/// Every installed copy since 0.1 asks this URL; the release channel must keep serving it.
+const RELEASE_MANIFEST: &str =
+    "https://github.com/HappyRave/gitgud/releases/latest/download/latest.json";
+/// The dev channel's manifest: always the newest of dev and release (`scripts/release/publish.ts`).
+const DEV_MANIFEST: &str =
+    "https://github.com/HappyRave/gitgud/releases/download/channel-dev/latest.json";
+/// Debug builds only: a manifest URL with `{channel}` in it, for tests against a local server.
+const ENDPOINT_ENV: &str = "GITGUD_UPDATE_ENDPOINT";
+
+/// Where updates come from (R22).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Channel {
+    Release,
+    Dev,
+}
+
+impl Channel {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Dev => "dev",
+        }
+    }
+}
+
+/// The manifest URL for `channel`; `endpoint` (with `{channel}`) replaces the real ones.
+pub fn manifest_url(channel: Channel, endpoint: Option<&str>) -> String {
+    match (endpoint, channel) {
+        (Some(template), _) => template.replace("{channel}", channel.name()),
+        (None, Channel::Release) => RELEASE_MANIFEST.to_owned(),
+        (None, Channel::Dev) => DEV_MANIFEST.to_owned(),
+    }
+}
+
+fn endpoint(channel: Channel) -> Result<Url, String> {
+    let custom = if cfg!(debug_assertions) {
+        std::env::var(ENDPOINT_ENV).ok()
+    } else {
+        None
+    };
+    let url = manifest_url(channel, custom.as_deref());
+    Url::parse(&url).map_err(|e| format!("bad update URL {url}: {e}"))
+}
+
+/// Which builds a check may offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Want {
+    /// A normal update.
+    Newer,
+    /// Going back from a newer dev build to the release (R22 S3).
+    Older,
+    /// Whatever the channel serves, to show it (Settings › Updates' cards).
+    Any,
+}
+
+pub fn wanted(current: &Version, remote: &Version, want: Want) -> bool {
+    match want {
+        Want::Newer => remote > current,
+        Want::Older => remote < current,
+        Want::Any => true,
+    }
+}
 
 /// The update found by the last check, kept for `update_install`.
 #[derive(Default)]
@@ -30,6 +94,36 @@ pub struct UpdateInfo {
     /// A portable copy can't run the installer; it gets the release page instead.
     portable: bool,
     page: String,
+    channel: Channel,
+    /// Going back to an older build (leaving Dev).
+    older: bool,
+}
+
+/// What a channel serves now, for Settings › Updates.
+#[derive(Serialize, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelHead {
+    version: Option<String>,
+    /// Seconds since the Unix epoch.
+    date: Option<i64>,
+    notes: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelHeads {
+    release: ChannelHead,
+    dev: ChannelHead,
+    portable: bool,
+}
+
+fn exe_dir() -> Result<std::path::PathBuf, String> {
+    std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "gitgud's own folder is unknown".to_owned())
 }
 
 #[derive(Serialize, Clone)]
@@ -44,43 +138,90 @@ pub fn is_portable(exe_dir: &Path) -> bool {
     !exe_dir.join("uninstall.exe").is_file()
 }
 
-fn info(update: &Update, portable: bool) -> UpdateInfo {
+fn info(update: &Update, portable: bool, channel: Channel, older: bool) -> UpdateInfo {
     UpdateInfo {
         version: update.version.clone(),
         current: update.current_version.clone(),
         notes: update.body.clone().filter(|b| !b.trim().is_empty()),
         portable,
         page: format!("{RELEASES}{}", update.version),
+        channel,
+        older,
     }
 }
 
-/// The newer release, if any. Debug builds only check when asked (`manual`), so dev runs and
-/// e2e tests stay off the network.
-#[tauri::command]
-pub async fn update_check<R: Runtime>(
-    app: AppHandle<R>,
-    pending: State<'_, PendingUpdate>,
-    manual: bool,
-) -> Result<Option<UpdateInfo>, String> {
-    if cfg!(debug_assertions) && !manual {
-        return Ok(None);
-    }
-    let update = app
-        .updater_builder()
+async fn check<R: Runtime>(
+    app: &AppHandle<R>,
+    channel: Channel,
+    want: Want,
+) -> Result<Option<Update>, String> {
+    app.updater_builder()
+        .endpoints(vec![endpoint(channel)?])
+        .map_err(|e| e.to_string())?
+        .version_comparator(move |current, remote| wanted(&current, &remote.version, want))
         .on_before_exit(gitgud_core::preview::clean_open_copies)
         .build()
         .map_err(|e| e.to_string())?
         .check()
         .await
-        .map_err(|e| format!("cannot check for updates: {e}"))?;
-    let exe_dir = std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or("gitgud's own folder is unknown")?;
-    let found = update.as_ref().map(|u| info(u, is_portable(&exe_dir)));
+        .map_err(|e| format!("cannot check for updates: {e}"))
+}
+
+/// The newer build on `channel`, if any, or with `older` the older one to go back to. Debug builds
+/// only check when asked (`manual`), so dev runs and e2e tests stay off the network.
+#[tauri::command]
+pub async fn update_check<R: Runtime>(
+    app: AppHandle<R>,
+    pending: State<'_, PendingUpdate>,
+    manual: bool,
+    channel: Channel,
+    older: bool,
+) -> Result<Option<UpdateInfo>, String> {
+    if cfg!(debug_assertions) && !manual {
+        return Ok(None);
+    }
+    let want = if older { Want::Older } else { Want::Newer };
+    let update = check(&app, channel, want).await?;
+    let portable = is_portable(&exe_dir()?);
+    let found = update.as_ref().map(|u| info(u, portable, channel, older));
     *lock_pending(&pending) = update;
     Ok(found)
+}
+
+fn head(found: Result<Option<Update>, String>) -> ChannelHead {
+    match found {
+        Ok(Some(u)) => ChannelHead {
+            version: Some(u.version),
+            date: u.date.map(|d| d.unix_timestamp()),
+            notes: u.body.filter(|b| !b.trim().is_empty()),
+            error: None,
+        },
+        Ok(None) => ChannelHead {
+            error: Some("the channel has no build yet".to_owned()),
+            ..ChannelHead::default()
+        },
+        Err(e) => ChannelHead {
+            error: Some(e),
+            ..ChannelHead::default()
+        },
+    }
+}
+
+/// The newest build each channel serves. Nothing is kept for `update_install`. Debug builds only
+/// look when asked, as `update_check`.
+#[tauri::command]
+pub async fn update_channels<R: Runtime>(
+    app: AppHandle<R>,
+    manual: bool,
+) -> Result<Option<ChannelHeads>, String> {
+    if cfg!(debug_assertions) && !manual {
+        return Ok(None);
+    }
+    Ok(Some(ChannelHeads {
+        release: head(check(&app, Channel::Release, Want::Any).await),
+        dev: head(check(&app, Channel::Dev, Want::Any).await),
+        portable: is_portable(&exe_dir()?),
+    }))
 }
 
 /// Downloads and runs the installer, which replaces gitgud and starts it again. On Windows the
@@ -156,5 +297,54 @@ mod tests {
         assert!(is_portable(dir.path()));
         std::fs::write(dir.path().join("uninstall.exe"), b"").unwrap();
         assert!(!is_portable(dir.path()));
+    }
+
+    #[test]
+    fn channels_ask_their_own_manifest() {
+        assert_eq!(manifest_url(Channel::Release, None), RELEASE_MANIFEST);
+        assert_eq!(manifest_url(Channel::Dev, None), DEV_MANIFEST);
+        let local = Some("http://127.0.0.1:9/{channel}/latest.json");
+        assert_eq!(
+            manifest_url(Channel::Dev, local),
+            "http://127.0.0.1:9/dev/latest.json"
+        );
+        assert_eq!(
+            manifest_url(Channel::Release, local),
+            "http://127.0.0.1:9/release/latest.json"
+        );
+    }
+
+    #[test]
+    fn a_dev_build_is_older_than_its_release_and_newer_than_the_last() {
+        let v = |s: &str| Version::parse(s).unwrap();
+        let dev = v("0.9.2-dev.350");
+        assert!(wanted(&dev, &v("0.9.2"), Want::Newer));
+        assert!(!wanted(&dev, &v("0.9.1"), Want::Newer));
+        assert!(wanted(&dev, &v("0.9.1"), Want::Older));
+        assert!(!wanted(&dev, &v("0.9.2"), Want::Older));
+        assert!(wanted(&v("0.9.2-dev.9"), &v("0.9.2-dev.10"), Want::Newer));
+        assert!(!wanted(&dev, &dev, Want::Newer));
+        assert!(!wanted(&dev, &dev, Want::Older));
+        assert!(wanted(&dev, &dev, Want::Any));
+    }
+
+    #[test]
+    fn a_channel_says_why_it_shows_no_build() {
+        assert_eq!(
+            head(Ok(None)).error.as_deref(),
+            Some("the channel has no build yet")
+        );
+        let failed = head(Err("offline".to_owned()));
+        assert_eq!(failed.error.as_deref(), Some("offline"));
+        assert_eq!(failed.version, None);
+    }
+
+    #[test]
+    fn channels_cross_ipc_in_camel_case() {
+        assert_eq!(serde_json::to_string(&Channel::Dev).unwrap(), "\"dev\"");
+        assert_eq!(
+            serde_json::from_str::<Channel>("\"release\"").unwrap(),
+            Channel::Release
+        );
     }
 }

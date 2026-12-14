@@ -33,6 +33,9 @@ describe("parseReleases", () => {
       gh("v0.7.1", "2026-12-05T10:00:00Z"),
     ]);
     expect(releases.map((r) => r.tag)).toEqual(["v0.7.1"]);
+    expect(parseReleases([gh("v0.7.2-dev.9", "2026-12-06T10:00:00Z", { prerelease: true })], true).map((r) => r.tag)).toEqual([
+      "v0.7.2-dev.9",
+    ]);
   });
 
   it("falls back to the tag when a release has no name, and to null when an asset is missing", () => {
@@ -78,7 +81,7 @@ describe("fetchReleases", () => {
     const releases = await fetchReleases(fetcher as unknown as typeof fetch, "t0k");
     expect(releases[0].tag).toBe("v0.7.1");
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://api.github.com/repos/HappyRave/gitgud/releases?per_page=50");
+    expect(url).toBe("https://api.github.com/repos/HappyRave/gitgud/releases?per_page=100");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer t0k");
   });
 

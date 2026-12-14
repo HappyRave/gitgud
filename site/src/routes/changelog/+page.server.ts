@@ -1,10 +1,20 @@
 import { marked } from "marked";
+import { join } from "node:path";
 import process from "node:process";
-import { fetchReleases, notes, summary } from "$lib/release";
+import { readChangelog } from "../../../../scripts/release/changelogFiles.ts";
+import { devBuilds, releaseNotes } from "$lib/notes";
+import { fetchAll } from "$lib/release";
+
+// The repo's notes files: main's, plus dev's `dev/` folder, which the Pages workflow brings over.
+// The site builds from `site/` (its bundle doesn't keep source paths).
+const CHANGELOG = join(process.cwd(), "..", "docs", "changelog");
 
 export async function load({ fetch }) {
-  const releases = await fetchReleases(fetch, process.env.GITHUB_TOKEN);
+  const { releases, dev } = await fetchAll(fetch, process.env.GITHUB_TOKEN);
+  const entries = readChangelog(CHANGELOG);
+  const html = (md: string) => marked.parse(md, { async: false });
   return {
-    releases: releases.map((r) => ({ ...r, summary: summary(r.body), html: marked.parse(notes(r.body), { async: false }) })),
+    releases: releaseNotes(releases, entries).map((r) => ({ ...r, html: html(r.notes) })),
+    dev: devBuilds(entries, dev, releases[0]?.tag ?? null).map((d) => ({ ...d, html: html(d.notes) })),
   };
 }

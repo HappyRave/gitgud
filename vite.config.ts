@@ -5,11 +5,17 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import { defineConfig } from "vitest/config";
+import pkg from "./package.json" with { type: "json" };
+import { changelog } from "./src/build/changelog.ts";
 import { deviceLines } from "./src/build/deviceLines.ts";
 
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
+  // A dev build's version (`scripts/release/build.ts` sets it); else the version files'.
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.GITGUD_VERSION || pkg.version),
+  },
   resolve: {
     alias: {
       $lib: fileURLToPath(new URL("./src/lib", import.meta.url)),
@@ -24,6 +30,7 @@ export default defineConfig({
       adapter: adapter({ fallback: "index.html" }),
     }),
     svelteTesting(),
+    changelog(fileURLToPath(new URL(".", import.meta.url))),
   ],
   // Tauri needs a fixed port and must see Rust errors in the terminal.
   clearScreen: false,
@@ -36,7 +43,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     setupFiles: ["src/lib/test/setup.ts"],
   },
 });

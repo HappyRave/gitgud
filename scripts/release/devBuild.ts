@@ -1,0 +1,121 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "./build.ts";
+import { frontMatter, itemsOf, REPO, summaryOf, withFrontMatter } from "./changelog.ts";
+import { publish } from "./publish.ts";
+import { compare, devVersion } from "./semver.ts";
+import { args, CHANGELOG, commitCount, devTags, fail, fileVersion, lines, out, pnpm, releaseTags, step, tryOut } from "./sh.ts";
+
+const DEV_DIR = join(CHANGELOG, "dev");
+const NEXT = join(DEV_DIR, "next.md");
+
+/** Commit subjects worth listing in a dev build's draft notes. */
+export function draftItems(subjects: readonly string[]): string[] {
+  return subjects
+    .map((s) => s.trim())
+    .filter((s) => s && !/^(Dev build |Release v|Merge (branch|pull request|remote-tracking))/.test(s));
+}
+
+export function draftNotes(items: readonly string[], headline: string): string {
+  const list = items.length ? items.map((i) => `- ${i}`).join("\n") : "- (nothing since the last dev build)";
+  return `${headline ? `${headline}\n\n` : ""}${list}\n`;
+}
+
+function newestTag(versions: readonly string[]): string | null {
+  return versions.length ? [...versions].sort((a, b) => compare(b, a))[0] : null;
+}
+
+function since(): string | null {
+  const reachable = (v: string) => tryOut("git", ["merge-base", "--is-ancestor", `v${v}`, "HEAD"]) !== null;
+  const dev = newestTag(devTags().filter(reachable));
+  const rel = newestTag(releaseTags().filter(reachable));
+  const pick = dev && (!rel || compare(dev, rel) > 0) ? dev : rel;
+  return pick ? `v${pick}` : null;
+}
+
+function preflight() {
+  if (out("git", ["rev-parse", "--abbrev-ref", "HEAD"]) !== "dev") {
+    fail("dev builds come from the dev branch");
+  }
+  const dirty = lines("git", ["status", "--porcelain", "--untracked-files=all"]).filter(
+    (l) => l.slice(3) !== "docs/changelog/dev/next.md",
+  );
+  if (dirty.length) {
+    fail(`the working tree isn't clean:\n${dirty.join("\n")}`);
+  }
+  step("git fetch", "git", ["fetch", "--quiet", "--tags", "origin"]);
+  if (tryOut("git", ["merge-base", "--is-ancestor", "origin/dev", "HEAD"]) === null) {
+    fail("dev is behind origin/dev; pull first");
+  }
+}
+
+function checks(e2e: boolean) {
+  step("cargo fmt", "cargo", ["fmt", "--all", "--check"]);
+  step("cargo clippy", "cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+  step("cargo test", "cargo", ["test", "--workspace"]);
+  pnpm("svelte-check", ["check"]);
+  pnpm("vitest", ["vitest", "run"]);
+  if (e2e) {
+    pnpm("e2e", ["e2e"]);
+  }
+}
+
+async function main() {
+  const { flags, values } = args();
+  const local = flags.has("local");
+  const remote = flags.has("remote");
+  const dryRun = flags.has("dry-run");
+  if (local === remote) {
+    fail("say where to build: pnpm dev-build --local, or pnpm dev-build --remote (add --dry-run to only check)");
+  }
+  preflight();
+  const version = devVersion(fileVersion(), releaseTags(), commitCount() + 1);
+  console.log(`Dev build ${version} (${local ? "local" : "remote"})`);
+
+  if (!existsSync(NEXT)) {
+    const from = since();
+    const subjects = out("git", ["log", "--reverse", "--format=%s", ...(from ? [`${from}..HEAD`] : ["-20"])]).split("\n");
+    mkdirSync(DEV_DIR, { recursive: true });
+    writeFileSync(NEXT, draftNotes(draftItems(subjects), values.get("notes") ?? ""));
+    fail(`drafted ${NEXT} from the commits since ${from ?? "the start"}. Read it, edit it, run again.`);
+  }
+  const body = frontMatter(readFileSync(NEXT, "utf8")).body;
+  if (!summaryOf(body) && itemsOf(body).length === 0) {
+    fail(`${NEXT} is empty`);
+  }
+  if (dryRun) {
+    console.log(`Dry run: preflight passed; would commit docs/changelog/dev/${version}.md and build it ${local ? "here" : "on GitHub Actions"}.`);
+    return;
+  }
+  if (local) {
+    checks(flags.has("e2e"));
+  }
+
+  const target = join(DEV_DIR, `${version}.md`);
+  writeFileSync(
+    NEXT,
+    withFrontMatter({ date: new Date().toISOString().slice(0, 10), built: local ? "locally" : "actions" }, body),
+  );
+  renameSync(NEXT, target);
+  step("git commit", "git", ["add", "--", "docs/changelog/dev"]);
+  step("git commit", "git", ["commit", "--quiet", "-m", `Dev build ${version}`]);
+  const depth = Number(version.split("-dev.")[1]);
+  if (commitCount() !== depth) {
+    fail(`the notes commit is ${commitCount()} deep, not ${depth}; nothing was pushed`);
+  }
+  step("git push", "git", ["push", "--quiet", "origin", "dev"]);
+  const sha = out("git", ["rev-parse", "HEAD"]);
+
+  if (remote) {
+    step("start the Dev build workflow", "gh", ["workflow", "run", "dev.yml", "-R", REPO, "--ref", "dev", "-f", `sha=${sha}`]);
+    console.log(`Building ${version} on GitHub Actions: https://github.com/${REPO}/actions/workflows/dev.yml`);
+    return;
+  }
+  build(version);
+  await publish(version, sha, "locally");
+}
+
+if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  await main();
+}
