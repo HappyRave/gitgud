@@ -193,6 +193,8 @@ enum HistoryRollback {
 /// Thread-safe, disk-backed Library store with in-memory Library undo/redo.
 pub struct LibraryStore {
     file: PathBuf,
+    /// Why `file` couldn't be read: every call answers it, and nothing is ever written over the file.
+    broken: Option<String>,
     inner: Mutex<StoreInner>,
     write_lock: Mutex<()>,
 }
@@ -204,9 +206,27 @@ impl LibraryStore {
     /// [`Error::Read`] when `file` exists but cannot be read or parsed.
     pub fn load(file: PathBuf) -> Result<Self, Error> {
         let state = load_state(&file)?;
+        Ok(Self::with_state(file, state, None))
+    }
+
+    /// [`LibraryStore::load`], except that a file it can't read gives a store whose every call
+    /// answers why, so the app still starts and says so.
+    #[must_use]
+    pub fn open(file: PathBuf) -> Self {
+        match load_state(&file) {
+            Ok(state) => Self::with_state(file, state, None),
+            Err(e) => {
+                eprintln!("gitgud: {e}");
+                Self::with_state(file, LibraryState::default(), Some(e.to_string()))
+            }
+        }
+    }
+
+    fn with_state(file: PathBuf, state: LibraryState, broken: Option<String>) -> Self {
         let next_id = next_numeric_id(&state);
-        Ok(Self {
+        Self {
             file,
+            broken,
             inner: Mutex::new(StoreInner {
                 state,
                 undo_stack: Vec::new(),
@@ -214,7 +234,13 @@ impl LibraryStore {
                 next_id,
             }),
             write_lock: Mutex::new(()),
-        })
+        }
+    }
+
+    /// The file the Library is kept in.
+    #[must_use]
+    pub fn file(&self) -> &Path {
+        &self.file
     }
 
     /// Current Library snapshot with undo/redo labels.
@@ -895,6 +921,9 @@ impl LibraryStore {
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, StoreInner>, Error> {
+        if let Some(why) = &self.broken {
+            return Err(Error::Read(why.clone()));
+        }
         self.inner
             .lock()
             .map_err(|_| Error::Read("library lock poisoned".into()))
@@ -1609,7 +1638,10 @@ fn load_state(file: &Path) -> Result<LibraryState, Error> {
             );
             Ok(state)
         }
-        Err(_) => Err(Error::Read(format!("corrupt library file: {broken}"))),
+        Err(_) => Err(Error::Read(format!(
+            "corrupt library file {}: {broken}",
+            file.display()
+        ))),
     }
 }
 

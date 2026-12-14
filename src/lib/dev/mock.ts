@@ -1068,6 +1068,7 @@ export function installMock(scenario: string) {
         : null,
     update_install: () => new Promise(() => {}),
     library_load: () => mockLib,
+    library_reveal: () => null,
     library_summaries: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
     library_add_repos: ({ entries }) => {
       for (const e of entries) {

@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use gitgud_core::clone::clone_into_library;
 use gitgud_core::jobs::{JobKind, JobSpec};
+use gitgud_core::launch;
 use gitgud_core::library::{
     AddRepoEntry, DEFAULT_SCAN_DEPTH, LibrarySnapshot, LibraryStore, OpenTabState, RepoSummary,
     ScanResult, scan_folder as core_scan_folder,
@@ -156,6 +157,10 @@ pub async fn cancel_fetch_many(active: State<'_, ActiveFetchMany>) -> Result<boo
 }
 
 library_cmd!(library_load() -> LibrarySnapshot => |l| l.snapshot());
+library_cmd!(library_reveal() -> () => |l| {
+    let file = l.file();
+    launch::spawn(&launch::reveal(file.parent().unwrap_or(file), file))
+});
 library_cmd!(library_summaries(paths: Vec<String>) -> Vec<RepoSummary> => |l| l.refresh_summaries(&paths));
 library_cmd!(library_add_repos(entries: Vec<AddRepoEntry>) -> LibrarySnapshot => |l| l.add_repos(&entries));
 library_cmd!(library_remove_repo(id: String) -> LibrarySnapshot => |l| l.remove_repo(&id));

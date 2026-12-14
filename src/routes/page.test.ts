@@ -2728,6 +2728,27 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
   });
 });
 
+describe("a Library that can't be read", () => {
+  it("says so instead of looking empty, offers its folder, and saves nothing over it", async () => {
+    const calls = app({
+      library_load: () => {
+        throw "corrupt library file C:/data/library.json: expected value at line 1";
+      },
+      library_reveal: () => null,
+      "plugin:dialog|open": () => "C:/work/repo",
+    });
+    render(Page);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Your Library can't be read");
+    await fireEvent.click(within(alert).getByRole("button", { name: "Open its folder" }));
+    expect(calls.some((c) => c.cmd === "library_reveal")).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+    expect(await screen.findByText("first commit")).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd === "library_add_repos" || c.cmd === "library_save_tabs")).toBe(false);
+  });
+});
+
 describe("command palette, shortcut sheet, settings, and error fixes", () => {
   it("opens Ctrl+K palette, ? shortcut sheet, and Ctrl+, settings", async () => {
     const calls = app({

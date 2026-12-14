@@ -7,6 +7,7 @@
     libraryApplyScan,
     libraryLoad,
     libraryRescanFolder,
+    libraryReveal,
     libraryLocateRepo,
     librarySaveTabs,
     librarySummaries,
@@ -70,6 +71,8 @@
   let prevTabOnOpen = $state<string | null>(null);
   let booted = $state(false);
   let globalError = $state<string | null>(null);
+  /** Why the Library couldn't be read; its file stays as it is until the app restarts. */
+  let libraryError = $state<string | null>(null);
 
   let quickSwitchOpen = $state(false);
   let paletteOpen = $state(false);
@@ -159,7 +162,7 @@
   }
 
   function persistTabs() {
-    if (!booted) {
+    if (!booted || libraryError) {
       return;
     }
     librarySaveTabs({
@@ -226,11 +229,11 @@
       return;
     }
     openRepoTab(picked);
-    if (!library.repos.some((r) => pathKey(r.path) === pathKey(picked))) {
+    if (!libraryError && !library.repos.some((r) => pathKey(r.path) === pathKey(picked))) {
       const folderPath = folderId ? folderPathLabel(library.folders, folderId) : null;
       libraryAddRepos([{ path: picked, folderPath }])
         .then((snap) => (library = snap))
-        .catch((err) => console.error("add opened repo to library:", err));
+        .catch((err) => (globalError = String(err)));
     }
   }
 
@@ -449,6 +452,8 @@
     const [launchRes, libRes] = await Promise.allSettled([launchPath(), libraryLoad()]);
     if (libRes.status === "fulfilled") {
       library = libRes.value;
+    } else {
+      libraryError = String(libRes.reason);
     }
     booted = true;
     const launch = launchRes.status === "fulfilled" ? launchRes.value : null;
@@ -499,6 +504,14 @@
       fixes={["settings"]}
       onfix={() => (settingsOpen = true)}
       ondismiss={() => (globalError = null)}
+    />
+  {/if}
+
+  {#if libraryError && activePath === null}
+    <ErrorBanner
+      message={libraryError}
+      fixes={["libraryFolder"]}
+      onfix={() => libraryReveal().catch((err) => (globalError = String(err)))}
     />
   {/if}
 

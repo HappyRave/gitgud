@@ -25,6 +25,12 @@ function remoteHost(raw: string): string | null {
 
 const RULES: Rule[] = [
   {
+    test: /corrupt library file/i,
+    title: "Your Library can't be read",
+    explanation: "Its file is damaged, so no repository is listed. gitgud won't change it: repair or remove it, then restart.",
+    fix: { id: "libraryFolder", label: "Open its folder" },
+  },
+  {
     test: /rejected.*non-fast-forward|fetch first|Updates were rejected because the tip of your current branch is behind/i,
     title: "Remote has newer commits",
     explanation: "The remote branch moved ahead since your last fetch. Pull to bring in those commits before pushing.",

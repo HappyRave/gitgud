@@ -87,7 +87,22 @@ fn a_library_file_left_broken_by_a_crash_loads_its_backup() {
 
     std::fs::write(&file, "garbage").unwrap();
     std::fs::write(dir.path().join("library.json.bak"), "garbage").unwrap();
-    assert!(LibraryStore::load(file).is_err(), "no good copy: say so");
+    assert!(
+        LibraryStore::load(file.clone()).is_err(),
+        "no good copy: say so"
+    );
+
+    let store = LibraryStore::open(file.clone());
+    let save = store.save_tabs(OpenTabState::default());
+    for answer in [store.snapshot(), save] {
+        let why = answer.unwrap_err().to_string();
+        assert!(why.contains("corrupt library file"), "{why}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "garbage",
+        "nothing is written over it"
+    );
 }
 
 #[test]

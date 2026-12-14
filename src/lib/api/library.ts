@@ -87,6 +87,7 @@ export interface ScanResult {
 
 export interface LibraryCommands {
   library_load: { args: Record<string, never>; result: LibrarySnapshot };
+  library_reveal: { args: Record<string, never>; result: null };
   library_summaries: { args: { paths: string[] }; result: RepoSummary[] };
   library_add_repos: { args: { entries: AddRepoEntry[] }; result: LibrarySnapshot };
   library_remove_repo: { args: { id: string }; result: LibrarySnapshot };
@@ -113,6 +114,8 @@ export interface LibraryCommands {
 }
 
 export const libraryLoad = () => call("library_load", {});
+/** Shows the Library's file in Explorer. */
+export const libraryReveal = () => call("library_reveal", {});
 export const librarySummaries = (paths: string[]) => call("library_summaries", { paths });
 export const libraryAddRepos = (entries: AddRepoEntry[]) => call("library_add_repos", { entries });
 export const libraryRemoveRepo = (id: string) => call("library_remove_repo", { id });

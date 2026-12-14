@@ -172,6 +172,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::merge::reword_head,
             commands::merge::quick_edit,
             commands::library::library_load,
+            commands::library::library_reveal,
             commands::library::library_summaries,
             commands::library::library_add_repos,
             commands::library::library_remove_repo,
@@ -348,9 +349,7 @@ pub fn run() {
                 std::fs::create_dir_all(parent)?;
             }
             let jobs_path = library_path.with_file_name("jobs.json");
-            let store = LibraryStore::load(library_path)
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            app.manage(store);
+            app.manage(LibraryStore::open(library_path));
             app.state::<Session>().jobs().keep_history(jobs_path);
             commands::jobs::forward(app.handle());
             std::thread::spawn(gitgud_core::preview::clean_stale_open_copies);
