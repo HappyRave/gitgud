@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use gitgud_core::clone::clone_into_library;
+use gitgud_core::find_repos::{FoundRepos, UserFolders, find_repos};
 use gitgud_core::jobs::{JobKind, JobSpec};
 use gitgud_core::launch;
 use gitgud_core::library::{
@@ -161,6 +162,30 @@ library_cmd!(library_reveal() -> () => |l| {
     let file = l.file();
     launch::spawn(&launch::reveal(file.parent().unwrap_or(file), file))
 });
+/// The repositories already on this PC. A Library kept outside the app's own folder (tests,
+/// `GITGUD_LIBRARY`) looks beside its file only, as if that were the home folder.
+#[tauri::command]
+pub async fn library_find_repos<R: Runtime>(app: AppHandle<R>) -> Result<FoundRepos, Error> {
+    crate::blocking(app, |app| {
+        let library = app.state::<LibraryStore>();
+        let folder = library.file().parent().unwrap_or(Path::new("."));
+        let paths = app.path();
+        let user = match paths.home_dir() {
+            Ok(home) if paths.app_data_dir().is_ok_and(|own| own == folder) => UserFolders {
+                home,
+                documents: paths.document_dir().ok(),
+                local_data: paths.local_data_dir().ok(),
+            },
+            _ => UserFolders {
+                home: folder.to_path_buf(),
+                documents: None,
+                local_data: None,
+            },
+        };
+        Ok(find_repos(&user))
+    })
+    .await
+}
 library_cmd!(library_summaries(paths: Vec<String>) -> Vec<RepoSummary> => |l| l.refresh_summaries(&paths));
 library_cmd!(library_add_repos(entries: Vec<AddRepoEntry>) -> LibrarySnapshot => |l| l.add_repos(&entries));
 library_cmd!(library_remove_repo(id: String) -> LibrarySnapshot => |l| l.remove_repo(&id));

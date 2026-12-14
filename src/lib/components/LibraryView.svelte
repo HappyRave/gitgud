@@ -4,6 +4,7 @@
   import { launchItems } from "$lib/launch";
   import {
     gitInfo,
+    libraryAddRepos,
     libraryCreateFolder,
     libraryDeleteFolder,
     libraryMoveFolder,
@@ -17,6 +18,7 @@
     type LibrarySnapshot,
   } from "$lib/api";
   import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  import EmptyLibrary from "$lib/components/EmptyLibrary.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import LibraryRow from "$lib/components/LibraryRow.svelte";
   import LibrarySidebar, { type DragItem, type FolderDraft } from "$lib/components/LibrarySidebar.svelte";
@@ -36,12 +38,15 @@
   import { ReactiveHold } from "$lib/hold.svelte";
   import { FOLD_MS, foldX, reducedMotion } from "$lib/motion";
   import { fade } from "svelte/transition";
+  import { plural } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
   import { filterAndGroupRepos, pathKey, type LibrarySelection } from "$lib/library/filter";
 
   let {
     active = true,
     suspended = false,
+    ready = true,
+    unreadable = false,
     library,
     openPaths,
     git,
@@ -62,6 +67,10 @@
   }: {
     active?: boolean;
     suspended?: boolean;
+    /** The Library was read: before that, none listed isn't an empty one. */
+    ready?: boolean;
+    /** Its file can't be read. */
+    unreadable?: boolean;
     library: LibrarySnapshot;
     openPaths: ReadonlySet<string>;
     git: ReturnType<typeof gitInfo>;
@@ -342,115 +351,124 @@
       onreset={() => setPaneSize("librarySidebarWidth", null)}
     />
 
-    <section class="main cols{cols}" aria-label="Repositories" bind:this={mainEl} bind:clientWidth={() => mainW, (w) => w > 0 && (mainW = w)}>
-      <header class="top">
-        {#if narrow}
+    {#if ready && library.repos.length === 0}
+      <section class="main" aria-label="Repositories" bind:this={mainEl}>
+        <EmptyLibrary
+          {active}
+          {unreadable}
+          {scanning}
+          onadd={(entries) => mutate(() => libraryAddRepos(entries))}
+          onopen={() => onadd(selection.kind === "folder" ? selection.folderId : null)}
+          {onscan}
+          {onclone}
+          {onerror}
+        />
+      </section>
+    {:else}
+      <section class="main cols{cols}" aria-label="Repositories" bind:this={mainEl} bind:clientWidth={() => mainW, (w) => w > 0 && (mainW = w)}>
+        <header class="top">
+          {#if narrow}
+            <button
+              type="button"
+              class="sidebtn"
+              class:on={sideOpen}
+              aria-label="Folders and filters"
+              aria-expanded={sideOpen}
+              onclick={() => (sideOpen = !sideOpen)}
+              transition:foldX><Icon name="sidebar" /></button
+            >
+          {/if}
+          <div class="search">
+            <Icon name="search" />
+            <input
+              bind:this={filterInput}
+              type="text"
+              bind:value={query}
+              aria-label="Filter repositories"
+              placeholder="Filter {plural(library.repos.length, 'repo')} · name, path, branch, host · or start typing"
+            />
+            {#if query}
+              <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
+            {:else if grouped.flat.length > 0 && !narrow}
+              <span class="ab" transition:foldX>Enter opens in a tab</span>
+            {/if}
+          </div>
           <button
             type="button"
-            class="sidebtn"
-            class:on={sideOpen}
-            aria-label="Folders and filters"
-            aria-expanded={sideOpen}
-            onclick={() => (sideOpen = !sideOpen)}
-            transition:foldX><Icon name="sidebar" /></button
+            disabled={!!fetchingMany || grouped.flat.every((r) => r.cached?.missing)}
+            title="Fetch all currently shown repositories"
+            onclick={() => onfetchvisible(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
           >
-        {/if}
-        <div class="search">
-          <Icon name="search" />
-          <input
-            bind:this={filterInput}
-            type="text"
-            bind:value={query}
-            aria-label="Filter repositories"
-            placeholder="Filter {library.repos.length} repos · name, path, branch, host · or start typing"
-          />
-          {#if query}
-            <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
-          {:else if grouped.flat.length > 0 && !narrow}
-            <span class="ab" transition:foldX>Enter opens in a tab</span>
+            <Icon name="kDown" />{#if !narrow}<span class="lbl" transition:foldX>Fetch visible</span>{/if}
+          </button>
+          <button type="button" aria-label="Open repository…" title="Add a repository" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
+            <Icon name="add" />{#if !narrow}<span class="lbl" transition:foldX>Add repo</span>{/if}
+          </button>
+          {#if !narrow}
+            <button type="button" disabled={scanning} onclick={onscan} transition:foldX>{scanning ? "Scanning…" : "Scan a folder…"}</button>
+            <button type="button" onclick={onclone} transition:foldX>Clone…</button>
+          {:else}
+            <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore} transition:foldX><Icon name="more" /></button>
+          {/if}
+          <button
+            type="button"
+            disabled={!library.undoAction}
+            title={library.undoAction ? `Undo: ${library.undoAction} (Ctrl+Z)` : "Nothing to undo in Library"}
+            aria-label={library.undoAction ? `Undo ${library.undoAction}` : "Undo library change"}
+            onclick={() => mutate(libraryUndo)}
+          >
+            <Icon name="undo" />
+          </button>
+        </header>
+
+        <div class="hd" aria-hidden="true">
+          <span></span>
+          <span>Repository</span>
+          <span class="col-loc">Location</span>
+          <span class="col-branch">Branch</span>
+          <span>Changes</span>
+          <span><Icon name="kUpDown" /></span>
+          <span class="col-meta">Locks</span>
+          <span class="col-meta">Active</span>
+          <span class="col-meta"></span>
+        </div>
+
+        <div class="rows">
+          {#if ready && grouped.groups.length === 0}
+            <div class="empty ab">No repositories match this filter.</div>
+          {:else}
+            {#each grouped.groups as group (group.id)}
+              {@const groupFolder = library.folders.find((f) => f.id === group.folderId)}
+              <div class="gh" role="presentation" oncontextmenu={(e) => groupFolder && openFolderMenu(e, groupFolder.id, groupFolder.name)}>
+                <b>{group.label}</b>
+                <span class="ab">
+                  · {group.repos.length + group.hiddenCount}
+                  {#if group.hiddenCount > 0}
+                    · {group.repos.length} recent ·
+                    <button type="button" class="bare link" onclick={() => expandedGroups.add(group.id)}>show all</button>
+                  {/if}
+                </span>
+              </div>
+              {#each group.repos as repo (repo.id)}
+                <LibraryRow
+                  {repo}
+                  selected={selectedRepoId === repo.id}
+                  isOpen={openPaths.has(pathKey(repo.path))}
+                  onselect={() => (selectedRepoId = repo.id)}
+                  onopen={() => onopen(repo.path)}
+                  onmenu={(e) => openRepoMenu(e, repo.id, repo.path, repo.pinned, repo.cached?.missing ?? false)}
+                  onpin={() => mutate(() => libraryPinRepo(repo.id, !repo.pinned))}
+                  onlocate={() => onlocate(repo.id)}
+                  onremove={() => mutate(() => libraryRemoveRepo(repo.id))}
+                  ondragstart={() => (dragItem = { kind: "repo", id: repo.id })}
+                  ondragend={() => (dragItem = null)}
+                />
+              {/each}
+            {/each}
           {/if}
         </div>
-        <button
-          type="button"
-          disabled={!!fetchingMany || grouped.flat.every((r) => r.cached?.missing)}
-          title="Fetch all currently shown repositories"
-          onclick={() => onfetchvisible(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
-        >
-          <Icon name="kDown" />{#if !narrow}<span class="lbl" transition:foldX>Fetch visible</span>{/if}
-        </button>
-        <button type="button" aria-label="Open repository…" title="Add a repository" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
-          <Icon name="add" />{#if !narrow}<span class="lbl" transition:foldX>Add repo</span>{/if}
-        </button>
-        {#if !narrow}
-          <button type="button" disabled={scanning} onclick={onscan} transition:foldX>{scanning ? "Scanning…" : "Scan a folder…"}</button>
-          <button type="button" onclick={onclone} transition:foldX>Clone…</button>
-        {:else}
-          <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore} transition:foldX><Icon name="more" /></button>
-        {/if}
-        <button
-          type="button"
-          disabled={!library.undoAction}
-          title={library.undoAction ? `Undo: ${library.undoAction} (Ctrl+Z)` : "Nothing to undo in Library"}
-          aria-label={library.undoAction ? `Undo ${library.undoAction}` : "Undo library change"}
-          onclick={() => mutate(libraryUndo)}
-        >
-          <Icon name="undo" />
-        </button>
-      </header>
-
-      <div class="hd" aria-hidden="true">
-        <span></span>
-        <span>Repository</span>
-        <span class="col-loc">Location</span>
-        <span class="col-branch">Branch</span>
-        <span>Changes</span>
-        <span><Icon name="kUpDown" /></span>
-        <span class="col-meta">Locks</span>
-        <span class="col-meta">Active</span>
-        <span class="col-meta"></span>
-      </div>
-
-      <div class="rows">
-        {#if library.repos.length === 0}
-          <div class="start empty">
-            <b>gitgud</b>
-            <span>Open a repository to see its history and changes.</span>
-            <span class="ab">Add a repo, scan a workspace folder, or clone a repository to begin.</span>
-          </div>
-        {:else if grouped.groups.length === 0}
-          <div class="empty ab">No repositories match this filter.</div>
-        {:else}
-          {#each grouped.groups as group (group.id)}
-            {@const groupFolder = library.folders.find((f) => f.id === group.folderId)}
-            <div class="gh" role="presentation" oncontextmenu={(e) => groupFolder && openFolderMenu(e, groupFolder.id, groupFolder.name)}>
-              <b>{group.label}</b>
-              <span class="ab">
-                · {group.repos.length + group.hiddenCount}
-                {#if group.hiddenCount > 0}
-                  · {group.repos.length} recent ·
-                  <button type="button" class="bare link" onclick={() => expandedGroups.add(group.id)}>show all</button>
-                {/if}
-              </span>
-            </div>
-            {#each group.repos as repo (repo.id)}
-              <LibraryRow
-                {repo}
-                selected={selectedRepoId === repo.id}
-                isOpen={openPaths.has(pathKey(repo.path))}
-                onselect={() => (selectedRepoId = repo.id)}
-                onopen={() => onopen(repo.path)}
-                onmenu={(e) => openRepoMenu(e, repo.id, repo.path, repo.pinned, repo.cached?.missing ?? false)}
-                onpin={() => mutate(() => libraryPinRepo(repo.id, !repo.pinned))}
-                onlocate={() => onlocate(repo.id)}
-                onremove={() => mutate(() => libraryRemoveRepo(repo.id))}
-                ondragstart={() => (dragItem = { kind: "repo", id: repo.id })}
-                ondragend={() => (dragItem = null)}
-              />
-            {/each}
-          {/each}
-        {/if}
-      </div>
-    </section>
+      </section>
+    {/if}
   </div>
 
   {#if active && jobCenter.open}
@@ -590,9 +608,6 @@
     background: var(--bg);
     border-bottom: 1px solid var(--line);
     font-size: 11.5px;
-  }
-  .start {
-    flex: 1;
   }
   .strip {
     display: flex;

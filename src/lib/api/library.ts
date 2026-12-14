@@ -85,9 +85,17 @@ export interface ScanResult {
   gone?: GoneRepo[];
 }
 
+export interface FoundRepos {
+  /** Where they came from: folders, and "Sourcetree". */
+  places: string[];
+  /** `shown`: the path as people read it, from their home folder. */
+  repos: { name: string; path: string; shown: string }[];
+}
+
 export interface LibraryCommands {
   library_load: { args: Record<string, never>; result: LibrarySnapshot };
   library_reveal: { args: Record<string, never>; result: null };
+  library_find_repos: { args: Record<string, never>; result: FoundRepos };
   library_summaries: { args: { paths: string[] }; result: RepoSummary[] };
   library_add_repos: { args: { entries: AddRepoEntry[] }; result: LibrarySnapshot };
   library_remove_repo: { args: { id: string }; result: LibrarySnapshot };
@@ -116,6 +124,8 @@ export interface LibraryCommands {
 export const libraryLoad = () => call("library_load", {});
 /** Shows the Library's file in Explorer. */
 export const libraryReveal = () => call("library_reveal", {});
+/** The repositories already on this PC, for an empty Library. */
+export const libraryFindRepos = () => call("library_find_repos", {});
 export const librarySummaries = (paths: string[]) => call("library_summaries", { paths });
 export const libraryAddRepos = (entries: AddRepoEntry[]) => call("library_add_repos", { entries });
 export const libraryRemoveRepo = (id: string) => call("library_remove_repo", { id });

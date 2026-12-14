@@ -130,6 +130,7 @@ function app(extra: Handlers & StateParts = {}) {
     library_undo: () => EMPTY_LIB,
     library_redo: () => EMPTY_LIB,
     scan_folder: ({ root }) => ({ root, totalFound: 0, elapsedMs: 1, groups: [] }),
+    library_find_repos: () => ({ places: [], repos: [] }),
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
     remote_repos: ({ host }) => ({ host, access: "signedOut", account: null, repos: [] }),
@@ -543,7 +544,7 @@ describe("start page: opening a repo", () => {
     app();
     render(Page);
 
-    expect(await screen.findByText("Open a repository to see its history and changes.")).toBeInTheDocument();
+    expect(await screen.findByText("No repositories yet")).toBeInTheDocument();
   });
 
   it("opens the launch path: history in the centre, changes beside it", async () => {
@@ -587,7 +588,7 @@ describe("start page: opening a repo", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Open repository…" }));
 
-    expect(await screen.findByText("Open a repository to see its history and changes.")).toBeInTheDocument();
+    expect(await screen.findByText("No repositories yet")).toBeInTheDocument();
     expect(calls.some((c) => c.cmd === "open_repo")).toBe(false);
   });
 

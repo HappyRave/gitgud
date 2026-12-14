@@ -1598,6 +1598,10 @@ fn library_scan_clone_and_fetch_many_through_ipc() {
         .call("scan_folder", json!({ "root": dest_root.path() }))
         .unwrap();
     assert_eq!(scanned["totalFound"], 1);
+
+    // A library outside the app's folder never looks through this PC.
+    let found = ipc.call("library_find_repos", json!({})).unwrap();
+    assert_eq!(found, json!({ "places": [], "repos": [] }));
     assert!(
         scanned["groups"][0]["repos"][0]["alreadyInLibrary"]
             .as_bool()

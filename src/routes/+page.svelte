@@ -520,6 +520,8 @@
       <LibraryView
         active={activePath === null}
         suspended={appModalOpen}
+        ready={booted}
+        unreadable={libraryError !== null}
         {library}
         openPaths={openPathSet}
         {git}

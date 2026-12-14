@@ -173,6 +173,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::merge::quick_edit,
             commands::library::library_load,
             commands::library::library_reveal,
+            commands::library::library_find_repos,
             commands::library::library_summaries,
             commands::library::library_add_repos,
             commands::library::library_remove_repo,

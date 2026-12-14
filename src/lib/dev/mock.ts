@@ -1069,6 +1069,16 @@ export function installMock(scenario: string) {
     update_install: () => new Promise(() => {}),
     library_load: () => mockLib,
     library_reveal: () => null,
+    library_find_repos: () => ({
+      places: ["Documents\\Projects", "Documents\\GitHub", "Sourcetree"],
+      repos: [
+        { name: "boat", path: "C:\\Users\\max\\Documents\\Projects\\boat", shown: "Documents\\Projects\\boat" },
+        { name: "hyperdash", path: "C:\\Users\\max\\Documents\\GitHub\\hyperdash", shown: "Documents\\GitHub\\hyperdash" },
+        { name: "mission-z-2", path: "D:\\Work\\mission-z-2", shown: "D:\\Work\\mission-z-2" },
+        { name: "old-jam", path: "C:\\Users\\max\\Documents\\Projects\\old-jam", shown: "Documents\\Projects\\old-jam" },
+        { name: "playfield", path: "D:\\Work\\playfield", shown: "D:\\Work\\playfield" },
+      ],
+    }),
     library_summaries: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
     library_add_repos: ({ entries }) => {
       for (const e of entries) {
