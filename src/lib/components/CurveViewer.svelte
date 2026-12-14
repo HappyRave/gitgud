@@ -42,6 +42,7 @@
   let selected = $state<Set<string>>(new Set());
   let mode = $state<CurveMode>(untrack(() => viewerChoice(path, "curves", CURVE_MODES)));
   let expanded = $state(false);
+  let usersError = $state<string | null>(null);
   let seq = 0;
 
   $effect(() => {
@@ -49,6 +50,7 @@
     void versionKey(repoId, path, bust, before, after);
     untrack(() => {
       users = null;
+      usersError = null;
       void loader.load(() => clipCurves(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at))).then((c) => {
         if (c) {
           selected = initialSelection(c.tracks);
@@ -61,9 +63,10 @@
             user = u[0] ?? null;
           }
         },
-        () => {
+        (e) => {
           if (token === seq) {
             users = [];
+            usersError = `Couldn't look for what plays this clip: ${e}`;
           }
         },
       );
@@ -148,7 +151,7 @@
               role="radio"
               aria-checked={effectiveMode === m}
               disabled={m === "3d" && users !== null && users.length === 0}
-              title={m === "3d" && users?.length === 0 ? "No prefab's Animator plays this clip" : undefined}
+              title={m === "3d" && users?.length === 0 ? (usersError ?? "No prefab's Animator plays this clip") : undefined}
               onclick={() => pick(m)}>{m === "3d" ? "3D" : "Curves"}</button
             >
           {/each}

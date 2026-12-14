@@ -262,7 +262,14 @@
     status = { label: "Loading model…", value: null };
     run?.abort();
     run = new AbortController();
-    void load(++seq, run.signal);
+    const token = ++seq;
+    load(token, run.signal).catch((e) => {
+      if (token === seq) {
+        errors = { ...errors, after: e instanceof Error ? e.message : String(e) };
+        loading = false;
+        filling = false;
+      }
+    });
   }
 
   $effect(() => {

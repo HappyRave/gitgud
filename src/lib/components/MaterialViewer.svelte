@@ -34,6 +34,7 @@
   const pair = new VersionPair<MaterialView>((side) => materialView(repoId, side.path ?? path, toVersion(side.at)));
   let users = $state<string[]>([]);
   let user = $state<string | null>(null);
+  let usersError = $state<string | null>(null);
   let shape = $state<MaterialShape>(untrack(() => viewerChoice(path, "shape", SHAPES)));
   let showAll = $state(false);
   let seq = 0;
@@ -43,6 +44,7 @@
     void versionKey(repoId, path, bust, before, after);
     untrack(() => {
       users = [];
+      usersError = null;
       showAll = false;
       void pair.load(before, after);
       materialUsers(repoId, after.path ?? path, toVersion(after.at))
@@ -52,9 +54,9 @@
             user = u[0] ?? null;
           }
         })
-        .catch(() => {
+        .catch((e) => {
           if (token === seq) {
-            users = [];
+            usersError = `Couldn't look for what uses this material: ${e}`;
           }
         });
     });
@@ -115,7 +117,7 @@
         role="radio"
         aria-checked={shown === s}
         disabled={s === "mesh" && users.length === 0}
-        title={s === "mesh" && users.length === 0 ? "No prefab or model in the repo uses this material" : undefined}
+        title={s === "mesh" && users.length === 0 ? (usersError ?? "No prefab or model in the repo uses this material") : undefined}
         onclick={() => pick(s)}>{SHAPE_LABEL[s]}</button
       >
     {/each}

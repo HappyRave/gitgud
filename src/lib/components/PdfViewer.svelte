@@ -80,8 +80,9 @@
 
   const pair = new VersionPair<Loaded>(load, (d) => void d.doc.loadingTask.destroy());
   const docs = $derived(pair.after ? { before: pair.before, after: pair.after } : null);
+  /** Why the shown page can't be drawn; the others still can. */
   let drawError = $state<string | null>(null);
-  const error = $derived(pair.error ?? drawError);
+  const error = $derived(pair.error);
   const beforeError = $derived(pair.beforeError);
 
   $effect(() => {
@@ -90,7 +91,6 @@
       progress = { done: 0, total: 0 };
       read.before = 0;
       read.after = 0;
-      drawError = null;
       pages = [];
       pair.load(before, after);
     });
@@ -210,6 +210,7 @@
   $effect(() => {
     void [docs, current, width, mode];
     const token = ++drawSeq;
+    drawError = null;
     draw(token).catch((e) => {
       if (!destroyed && token === drawSeq) {
         drawError = errorText(e);
@@ -270,6 +271,9 @@
         {/each}
       </nav>
       <div class="stage" bind:this={stage}>
+        {#if drawError}
+          <p class="bad-page" role="alert">This page can't be drawn: {drawError}</p>
+        {/if}
         {#if current}
           <div class="pages {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
             {#each SIDES as k (k)}
@@ -417,5 +421,10 @@
   .pages > :global(.swipe-line .handle) {
     top: 40px;
     margin-top: 0;
+  }
+  .bad-page {
+    margin: 0 0 12px;
+    color: var(--bad-ink);
+    font-size: 11.5px;
   }
 </style>
