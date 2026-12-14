@@ -1,4 +1,4 @@
-import type { Side, Status } from "$lib/api";
+import type { Entry, Side, Status } from "$lib/api";
 
 export interface FileRef {
   path: string;
@@ -13,6 +13,27 @@ export function fileOrder(status: Status): FileRef[] {
     .filter((e) => e.kind === "untracked")
     .map((e) => ({ path: e.path, side: "unstaged" as const }));
   return [...staged, ...changed, ...untracked];
+}
+
+/** The `paths` that still have something to stage, counting a write on its way as landed: `git add`
+ *  refuses a deletion that is already staged, and everything sent with it. */
+export function stageable(entries: Entry[], paths: string[], pending: ReadonlyMap<string, { staged: boolean }>): string[] {
+  const left = new Set(
+    entries
+      .filter((e) => {
+        const going = pending.get(e.path);
+        return going ? !going.staged : !!e.worktree || e.kind !== "tracked";
+      })
+      .map((e) => e.path),
+  );
+  return paths.filter((p) => left.has(p));
+}
+
+/** Where an arrow key goes once `leaving` have left `current`'s list: the next file there, else the one before. */
+export function fileAfter(order: FileRef[], current: FileRef, leaving: readonly string[], anySide = false): FileRef | null {
+  const at = order.findIndex((f) => f.path === current.path && f.side === current.side);
+  const stays = (f: FileRef) => (anySide || f.side === current.side) && !leaving.includes(f.path);
+  return order.slice(at + 1).find(stays) ?? order.slice(0, Math.max(0, at)).findLast(stays) ?? null;
 }
 
 /** The file `delta` rows from `current` (clamped); the first file when nothing is selected. */

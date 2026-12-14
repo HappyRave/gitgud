@@ -11,9 +11,11 @@
     applyFileClick,
     applyFolderClick,
     extendFileSelection,
+    fileAfter,
     fileKey,
     selectedPathsForSide,
     singleFileSelection,
+    stageable,
     stepFile,
     type FileRef,
     type FileSelection,
@@ -204,7 +206,11 @@
     return out;
   });
 
+  /** After Space: the file an arrow key goes to once the staged one has left its list. */
+  let resume: FileRef | null = null;
+
   function applySelection(next: FileSelection) {
+    resume = null;
     selected = next.active;
     anchor = next.anchor;
     multiSide = next.active?.side ?? null;
@@ -344,9 +350,11 @@
     let handled = true;
     switch (action) {
       case "down":
-      case "up":
-        applySelection(singleFileSelection(stepFile(order, file, action === "down" ? 1 : -1)));
+      case "up": {
+        const back = file || !resume ? undefined : order.find((f) => f.path === resume?.path && (ticks || f.side === resume.side));
+        applySelection(singleFileSelection(back ?? stepFile(order, file, action === "down" ? 1 : -1)));
         break;
+      }
       case "extendDown":
       case "extendUp":
         applySelection(extendFileSelection(order, currentSelection(), action === "extendDown" ? 1 : -1));
@@ -354,8 +362,10 @@
       // Stage and unstage queue behind a running write, each file showing it's on its way.
       case "toggle":
         if (file) {
-          const paths = selectedPathsForSide(order, selectedKeys, file.side);
-          (file.side === "staged" ? onunstage : onstage)(paths.length ? paths : [file.path]);
+          const picked = selectedPathsForSide(order, selectedKeys, file.side);
+          const paths = picked.length ? picked : [file.path];
+          resume = fileAfter(order, file, paths, ticks);
+          (file.side === "staged" ? onunstage : onstage)(paths);
         }
         break;
       case "discardFile":
@@ -365,7 +375,11 @@
         }
         break;
       case "stageAll": {
-        const paths = lists.filter((l) => l.title === "Changes" || l.title === "Untracked").flatMap((l) => l.paths);
+        const paths = stageable(
+          status.entries,
+          lists.filter((l) => l.title === "Changes" || l.title === "Untracked").flatMap((l) => l.paths),
+          pending,
+        );
         if (paths.length) {
           onstage(paths);
         }

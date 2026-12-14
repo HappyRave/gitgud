@@ -25,7 +25,7 @@
   import { overlapLookup } from "$lib/overlap/radar";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import { canCompare } from "$lib/viewers/route";
-  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide } from "$lib/working";
+  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable } from "$lib/working";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
   import OverlapMark from "./OverlapMark.svelte";
@@ -268,7 +268,11 @@
   const entriesOf = (paths: string[]) => paths.map((p) => entryByPath.get(p)).filter((e): e is Entry => !!e);
 
   function tick(paths: string[], state: "on" | "off" | "part") {
-    (state === "on" ? onunstage : onstage)(paths);
+    if (state === "on") {
+      onunstage(paths);
+    } else {
+      onstage(stageable(status.entries, paths, pending));
+    }
   }
 
   const stagedCount = $derived(status.entries.filter((e) => e.index).length);

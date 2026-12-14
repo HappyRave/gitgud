@@ -4,11 +4,13 @@ import {
   applyFileClick,
   applyFolderClick,
   extendFileSelection,
+  fileAfter,
   fileKey,
   fileOrder,
   pickedPaths,
   selectedPathsForSide,
   singleFileSelection,
+  stageable,
   stepFile,
 } from "./working";
 
@@ -50,6 +52,37 @@ describe("stepFile", () => {
   it("restarts at the top when the selection is gone, and is null with no files", () => {
     expect(stepFile(order, { path: "gone.txt", side: "staged" }, 1)).toEqual(order[0]);
     expect(stepFile([], null, 1)).toBeNull();
+  });
+});
+
+describe("stageable", () => {
+  const entries: Status["entries"] = [
+    ...STATUS.entries,
+    { path: "gone.txt", kind: "tracked", index: "deleted", worktree: null },
+  ];
+  const all = entries.map((e) => e.path);
+
+  it("leaves out files with nothing left to stage, a staged deletion above all", () => {
+    expect(stageable(entries, all, new Map())).toEqual(["both.txt", "c.txt", "stray.txt"]);
+  });
+
+  it("counts a write on its way as landed", () => {
+    const pending = new Map([
+      ["stray.txt", { staged: true }],
+      ["gone.txt", { staged: false }],
+    ]);
+    expect(stageable(entries, all, pending)).toEqual(["both.txt", "c.txt", "gone.txt"]);
+  });
+});
+
+describe("fileAfter", () => {
+  const order = fileOrder(STATUS);
+
+  it("goes to the next file of the same list, else the one before", () => {
+    expect(fileAfter(order, order[0], ["both.txt"])).toEqual({ path: "new.txt", side: "staged" });
+    expect(fileAfter(order, order[1], ["new.txt"])).toEqual({ path: "both.txt", side: "staged" });
+    expect(fileAfter(order, order[3], ["both.txt", "stray.txt"])).toBeNull();
+    expect(fileAfter(order, order[3], ["both.txt", "stray.txt"], true)).toEqual({ path: "new.txt", side: "staged" });
   });
 });
 
