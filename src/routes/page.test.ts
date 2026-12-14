@@ -1603,7 +1603,7 @@ describe("start page: staging and committing", () => {
     expect(await screen.findByText("second")).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "commit")?.args).toEqual({ id: 1, message: "second" });
     expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(2);
-    expect(screen.getByText("Nothing to commit, working tree clean.")).toBeInTheDocument();
+    expect(screen.getByText("All committed")).toBeInTheDocument();
     await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveValue(""));
   });
 

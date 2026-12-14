@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, Status } from "$lib/api";
+  import type { Branch, CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, Status } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
@@ -25,6 +25,7 @@
   import type { PickedFile } from "$lib/compare/files";
   import type { ImageAt } from "$lib/images";
   import ChangesBar from "./ChangesBar.svelte";
+  import CleanPanel from "./CleanPanel.svelte";
   import CommitBox from "./CommitBox.svelte";
   import FileCompare from "./FileCompare.svelte";
   import Splitter from "./Splitter.svelte";
@@ -49,6 +50,8 @@
     locksSupported = false,
     overlap = null,
     pullAfterCommit = false,
+    currentBranch = null,
+    hasRemote = false,
     onseechange = actions?.seeTheirChange,
     onlaunchfail = actions?.reportError,
     selected = $bindable(null),
@@ -96,6 +99,9 @@
     overlap?: Overlap | null;
     /** "Commit, then pull" is armed: the next commit pulls. */
     pullAfterCommit?: boolean;
+    /** For the clean panel: what's left to push or pull. */
+    currentBranch?: Branch | null;
+    hasRemote?: boolean;
     /** Shows the remote commit that changed a file. */
     onseechange?: (file: OverlapFile) => void;
     /** A file menu's Explorer / terminal / editor action failed. */
@@ -145,10 +151,10 @@
   /** Ctrl+F with focus in the working copy filters its files; elsewhere it finds in the history. */
   function filterKey(el: HTMLElement) {
     const onkey = (e: KeyboardEvent) => {
-      if (isFindKey(e)) {
+      if (bar && isFindKey(e)) {
         e.preventDefault();
         e.stopPropagation();
-        bar?.focus();
+        bar.focus();
       }
     };
     el.addEventListener("keydown", onkey);
@@ -256,6 +262,7 @@
     return { active: selected, anchor, keys: new Set(selectedKeys) };
   }
 
+  const clean = $derived(status.entries.length === 0);
   const stagedCount = $derived(status.entries.filter((e) => e.index).length);
 
   /** Whether the selected file's hunks can be staged one at a time. */
@@ -432,16 +439,6 @@
     Working copy <span class="ct">· <span data-testid="head" class:detached={status.head.kind === "detached"}>{headText(status.head)}</span></span>
     <span class="r">Ctrl+1</span>
   </div>
-  <ChangesBar
-    bind:this={bar}
-    {filter}
-    {view}
-    {chips}
-    onview={(v) => {
-      setChangesView(v);
-      applySelection(singleFileSelection(selected));
-    }}
-  />
   {#snippet list(which: "changes" | "staged" | "all")}
     <StatusList
       {status}
@@ -456,7 +453,6 @@
       {busy}
       {selected}
       {selectedKeys}
-      {lastAction}
       {locks}
       {lfsPatterns}
       {order}
@@ -489,66 +485,97 @@
       {fileActions}
     />
   {/snippet}
-  {#if ticks}
-    <div class="slot changes" style:--h="{stagedHeight() + SPLIT_PX + changesHeight()}px">{@render list("all")}</div>
+  {#if clean}
+    <CleanPanel
+      head={status.head}
+      current={currentBranch}
+      {hasRemote}
+      canPush={actions?.can.push}
+      canPull={actions?.can.pull}
+      {lastAction}
+      onpush={actions?.runPush}
+      onpull={actions?.runPull}
+      onamend={() => commitBox?.amendLast()}
+    />
   {:else}
-    <div class="slot staged" style:--h="{stagedHeight()}px">{@render list("staged")}</div>
+    <ChangesBar
+      bind:this={bar}
+      {filter}
+      {view}
+      {chips}
+      onview={(v) => {
+        setChangesView(v);
+        applySelection(singleFileSelection(selected));
+      }}
+    />
+    {#if ticks}
+      <div class="slot changes" style:--h="{stagedHeight() + SPLIT_PX + changesHeight()}px">{@render list("all")}</div>
+    {:else}
+      <div class="slot staged" style:--h="{stagedHeight()}px">{@render list("staged")}</div>
+      <Splitter
+        orientation="horizontal"
+        label="Resize staged list"
+        class="wc-split1"
+        onstart={() => (lineStart = currentLists())}
+        ondrag={(d) => moveStaged(lineStart, d)}
+        onstep={(d) => moveStaged(currentLists(), d)}
+        onreset={() => setPaneSize("workingStagedHeight", null)}
+      />
+      <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>
+    {/if}
     <Splitter
       orientation="horizontal"
-      label="Resize staged list"
-      class="wc-split1"
-      onstart={() => (lineStart = currentLists())}
-      ondrag={(d) => moveStaged(lineStart, d)}
-      onstep={(d) => moveStaged(currentLists(), d)}
-      onreset={() => setPaneSize("workingStagedHeight", null)}
+      label="Resize changes list"
+      class="wc-split2"
+      onstart={() => (dragStart = changesHeight())}
+      ondrag={(d) => resizeChanges(dragStart + d)}
+      onstep={(d) => resizeChanges(changesHeight() + d)}
+      onreset={() => setPaneSize("workingChangesHeight", null)}
     />
-    <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>
+    <div class="diffbox">
+      {#if comparing}
+        <FileCompare
+          {repoId}
+          files={comparing}
+          bust={revision}
+          onclose={() => {
+            comparing = null;
+            backToFiles();
+          }}
+        />
+      {:else if selected}
+        {@const file = selected}
+        <WorkingFileDiff
+          bind:this={diffView}
+          {repoId}
+          path={file.path}
+          side={file.side}
+          {revision}
+          {perHunk}
+          {busy}
+          onhunk={(action, hunk) => onhunk(file.path, action, hunk)}
+          onlines={onlines ? (action, select) => onlines(file.path, action, select) : undefined}
+          {onhistory}
+          {onblame}
+          onback={overLists ? backToFiles : undefined}
+          onexpand={foldDiff || overLists || beside ? undefined : () => (reading = true)}
+        />
+      {:else}
+        <div class="no-file">
+          <span class="dh-empty">No file selected</span>
+          <p class="ab">Pick a file to see its diff.</p>
+        </div>
+      {/if}
+    </div>
   {/if}
-  <Splitter
-    orientation="horizontal"
-    label="Resize changes list"
-    class="wc-split2"
-    onstart={() => (dragStart = changesHeight())}
-    ondrag={(d) => resizeChanges(dragStart + d)}
-    onstep={(d) => resizeChanges(changesHeight() + d)}
-    onreset={() => setPaneSize("workingChangesHeight", null)}
-  />
-  <div class="diffbox">
-    {#if comparing}
-      <FileCompare {repoId} files={comparing} bust={revision} onclose={() => {
-          comparing = null;
-          backToFiles();
-        }} />
-    {:else if selected}
-      {@const file = selected}
-      <WorkingFileDiff
-        bind:this={diffView}
-        {repoId}
-        path={file.path}
-        side={file.side}
-        {revision}
-        {perHunk}
-        {busy}
-        onhunk={(action, hunk) => onhunk(file.path, action, hunk)}
-        onlines={onlines ? (action, select) => onlines(file.path, action, select) : undefined}
-        {onhistory}
-        {onblame}
-        onback={overLists ? backToFiles : undefined}
-        onexpand={foldDiff || overLists || beside ? undefined : () => (reading = true)}
-      />
-    {:else}
-      <div class="no-file">
-        <span class="dh-empty">No file selected</span>
-        <p class="ab">{status.entries.length ? "Pick a file to see its diff." : "Nothing changed since the last commit."}</p>
-      </div>
-    {/if}
-  </div>
   <StatusLane {notices}>
-    <span class="keys"
-      ><Icon name="kUpDown" /> files · Space stage / unstage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span
-    >
-    {#if onstash && status.entries.length}
-      <button class="stashbtn xxs" disabled={busy} onclick={onstash}>Stash…</button>
+    {#if !clean}
+      <span class="keys"
+        ><Icon name="kUpDown" /> files · Space stage / unstage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span
+      >
+      {#if onstash}
+        <button class="stashbtn xxs" disabled={busy} onclick={onstash}>Stash…</button>
+      {/if}
     {/if}
   </StatusLane>
   <CommitBox bind:this={commitBox} {repoId} root={status.root} staged={stagedCount} {branch} {busy} {oncommit} {ondraft} />
@@ -681,11 +708,15 @@
       grid-area: diff;
       border-left: 1px solid var(--line);
     }
+    .wc > :global(.clean) {
+      grid-area: 2 / 1 / lane / -1;
+    }
     .wc > :global(.lane) {
       grid-area: lane;
     }
     .wc > :global(form) {
       grid-area: commit;
+      max-height: none;
     }
   }
 </style>

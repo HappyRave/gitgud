@@ -14,7 +14,7 @@ test("files changed outside gitgud show up without a refresh button", async (t) 
   const app = await launchApp({ GITGUD_OPEN: repo.path });
   t.after(() => app.close());
   const { page } = app;
-  await page.getByText("Nothing to commit, working tree clean.").waitFor({ timeout: 10_000 });
+  await page.getByText("All committed").waitFor({ timeout: 10_000 });
 
   const t0 = performance.now();
   repo.write("Assets/new.txt", "outside\n");

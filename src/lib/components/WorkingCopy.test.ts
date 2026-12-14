@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FileDiff, Overlap, Status } from "$lib/api";
+import type { Branch, FileDiff, Overlap, Status } from "$lib/api";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -371,6 +371,47 @@ describe("WorkingCopy layout", () => {
     show({ overlap: committed, onseechange });
     await fireEvent.click(screen.getByRole("button", { name: "Show" }));
     expect(onseechange).toHaveBeenCalledWith(committed.files[0]);
+  });
+
+  describe("with nothing to commit", () => {
+    const branch = (over: Partial<Branch> = {}): Branch => ({ name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0, ...over });
+    const clean = (props = {}) => show({ hasRemote: true, ...props }, { ...STATUS, entries: [] });
+
+    it("says so once, with the last action, and shows no lists", () => {
+      clean({ currentBranch: branch(), lastAction: 'Commit "Tune foam"' });
+      expect(screen.getByText("All committed")).toBeInTheDocument();
+      expect(screen.getByText("main is up to date with origin/main.")).toBeInTheDocument();
+      expect(screen.getByText('Last action: Commit "Tune foam" · Ctrl+Z undoes it')).toBeInTheDocument();
+      expect(screen.queryByText("No file selected")).not.toBeInTheDocument();
+      expect(screen.queryByText(/files · Space stage/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Push|Pull|Amend/ })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [{ ahead: 1 }, "main has 1 commit origin doesn't have yet.", ["Push 1", "Amend last commit"]],
+      [{ behind: 3 }, "origin/main has 3 commits you don't have yet.", ["Pull 3"]],
+      [{ ahead: 2, behind: 1 }, "main has 2 commits origin doesn't have, and origin has 1 you don't.", ["Pull 1", "Amend last commit"]],
+      [{ upstream: null }, "main is only on this PC so far.", ["Publish…", "Amend last commit"]],
+    ])("offers the next step for %j", (over, line, buttons) => {
+      clean({ currentBranch: branch(over) });
+      const panel = screen.getByText("All committed").parentElement!;
+      expect(within(panel).getByText(line)).toBeInTheDocument();
+      expect(within(panel).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(buttons);
+    });
+
+    it("Amend last commit fills its message in and puts the cursor there", async () => {
+      clean({ currentBranch: branch({ ahead: 1 }) });
+      mockCommands({ head_commit_message: () => "Tune foam" });
+      await fireEvent.click(screen.getByRole("button", { name: "Amend last commit" }));
+      const box = screen.getByRole("textbox", { name: "Commit message" });
+      expect(box).toHaveFocus();
+      await vi.waitFor(() => expect(box).toHaveValue("Tune foam"));
+    });
+
+    it("invites a first commit in a repo without one", () => {
+      show({}, { ...STATUS, entries: [], head: { kind: "unborn", name: "main" } });
+      expect(screen.getByText("No commits yet")).toBeInTheDocument();
+    });
   });
 
   it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {

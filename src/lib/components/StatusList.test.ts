@@ -43,19 +43,6 @@ const ENTRIES: Entry[] = [
 ];
 
 describe("StatusList", () => {
-  it("says when the working tree is clean", () => {
-    render({ status: status([]) });
-
-    expect(screen.getByText("Nothing to commit, working tree clean.")).toBeInTheDocument();
-    expect(screen.queryByRole("list")).not.toBeInTheDocument();
-  });
-
-  it("names the last action Ctrl+Z would undo on the clean state", () => {
-    both({ status: status([]), lastAction: "Commit \"Tune foam\"", onstage: vi.fn(), onunstage: vi.fn() });
-
-    expect(screen.getByText("Last action: Commit \"Tune foam\" · Ctrl+Z undoes it")).toBeInTheDocument();
-  });
-
   it("puts changes, untracked files and conflicts in the Changes pane, staged files in the Staged pane", () => {
     render({ status: status(ENTRIES) });
 
@@ -68,7 +55,6 @@ describe("StatusList", () => {
       "Conflicts",
     ]);
     expect(rows("Staged")).toEqual(["Mboth.txt", "Anew.txt", "Todd.txt"]);
-    expect(screen.queryByText(/working tree clean/)).not.toBeInTheDocument();
   });
 
   it("always draws both pane headers, with a line where a pane is empty", () => {

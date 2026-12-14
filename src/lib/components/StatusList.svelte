@@ -59,7 +59,6 @@
     busy = false,
     selected = null,
     selectedKeys = null,
-    lastAction = null,
     locks = [],
     lfsPatterns = [],
     order: givenOrder,
@@ -98,8 +97,6 @@
     selected?: { path: string; side: Side } | null;
     /** All selected rows (`${side}:${path}`) when multi-selecting. */
     selectedKeys?: ReadonlySet<string> | null;
-    /** What Ctrl+Z would undo, named on the clean state (R1 state 5). */
-    lastAction?: string | null;
     locks?: LfsLock[];
     lfsPatterns?: string[];
     order?: { path: string; side: Side }[];
@@ -419,14 +416,7 @@
   </h2>
 
   <div class="body" bind:this={bodyEl}>
-    {#if pane !== "staged" && status.entries.length === 0}
-      <div class="empty">
-        <b>Nothing to commit, working tree clean.</b>
-        {#if lastAction}
-          <span class="ab">Last action: {lastAction} · Ctrl+Z undoes it</span>
-        {/if}
-      </div>
-    {:else if lists.every((l) => l.paths.length === 0)}
+    {#if lists.every((l) => l.paths.length === 0)}
       {#if lists.some((l) => l.total > 0) && onclearfilter}
         <p class="empty nomatch ab">No file matches the filter · <button type="button" class="bare link" onclick={onclearfilter}>Clear filter</button></p>
       {:else}
