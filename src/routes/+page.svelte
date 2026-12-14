@@ -37,6 +37,7 @@
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
   import { installPress } from "$lib/press";
+  import { installRadioKeys } from "$lib/radioKeys";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
   import { repoName } from "$lib/text";
@@ -470,6 +471,7 @@
 
   $effect(() => scheduleUpdateChecks(prefs.updateEvery));
   onMount(() => installPress(document));
+  onMount(() => installRadioKeys(document));
 
   onDestroy(() => {
     clearTimeout(gitCheckTimer);
