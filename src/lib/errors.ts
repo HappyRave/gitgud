@@ -1,4 +1,5 @@
-export type FixId = "pull" | "fetch" | "fetchPrune" | "stash" | "settings" | "forcePush" | "abortMerge";
+/** `retry` runs the failed network action again, so only its host can offer it. */
+export type FixId = "retry" | "pull" | "fetch" | "fetchPrune" | "stash" | "settings" | "forcePush" | "abortMerge" | "libraryFolder";
 
 export interface ExplainedError {
   title: string;
@@ -10,10 +11,16 @@ export interface ExplainedError {
 
 interface Rule {
   test: RegExp;
-  title: string;
+  title: string | ((raw: string) => string);
   explanation: string;
   concept?: string;
   fix?: { id: FixId; label: string };
+}
+
+/** The host git or ssh couldn't reach. */
+function remoteHost(raw: string): string | null {
+  const named = /Could not resolve host(?:name)?:? ([\w.-]+)|Failed to connect to ([\w.-]+)|connect to host ([\w.-]+)|:\/\/(?:[^@/\s]*@)?([\w.-]+)/i.exec(raw);
+  return named ? (named.slice(1).find(Boolean) ?? null) : null;
 }
 
 const RULES: Rule[] = [
@@ -104,10 +111,9 @@ const RULES: Rule[] = [
   },
   {
     test: /Could not resolve host|Failed to connect|Connection timed out|unable to access/i,
-    title: "Cannot reach remote server",
-    explanation: "Check your internet connection, VPN, or remote URL and retry.",
-    concept: "Network",
-    fix: { id: "fetch", label: "Retry fetch" },
+    title: (raw) => `Can't reach ${remoteHost(raw) ?? "the remote"}`,
+    explanation: "Check your connection or VPN.",
+    fix: { id: "retry", label: "Retry" },
   },
   {
     test: /is not fully merged/i,
@@ -116,9 +122,14 @@ const RULES: Rule[] = [
     concept: "Unmerged branch",
   },
   {
-    test: /pathspec '.*' did not match|unknown revision|bad revision/i,
-    title: "Branch, commit, or file wasn't found",
-    explanation: "That reference no longer exists or was mistyped. Fetching or refreshing the repo brings the latest list.",
+    test: /pathspec '.*' did not match/i,
+    title: "That file isn't there any more",
+    explanation: "It was moved, renamed or deleted since the list was read. The list now shows what's on disk: try again from there.",
+  },
+  {
+    test: /unknown revision|bad revision/i,
+    title: "Branch or commit wasn't found",
+    explanation: "That reference no longer exists or was mistyped. Fetching brings the latest list.",
     fix: { id: "fetch", label: "Fetch remotes" },
   },
   {
@@ -158,7 +169,7 @@ export function explainError(raw: string): ExplainedError {
   for (const rule of RULES) {
     if (rule.test.test(trimmed)) {
       return {
-        title: rule.title,
+        title: typeof rule.title === "string" ? rule.title : rule.title(trimmed),
         explanation: rule.explanation,
         concept: rule.concept,
         fix: rule.fix,

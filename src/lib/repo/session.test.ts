@@ -117,6 +117,32 @@ describe("RepoSession", () => {
     expect(session.error).toBeNull();
   });
 
+  it("offers a failed network action again, until another error shows", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    let online = false;
+    const push = vi.fn(async () => {
+      if (!online) {
+        throw "Could not resolve host: github.com";
+      }
+      return "Pushed";
+    });
+
+    await session.network("push", push);
+    expect(session.retry?.label).toBe("Retry push");
+    online = true;
+    session.retry?.run();
+    await vi.waitFor(() => expect(session.notice).toBe("Pushed"));
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(session.retry).toBeNull();
+
+    online = false;
+    await session.network("push", push);
+    session.error = "something else";
+    expect(session.retry).toBeNull();
+  });
+
   it("keeps a rebuild label until a rebuilt graph is shown, whichever read brings it", async () => {
     mockCommands({ open_repo: () => opened(), repo_state: () => state("main"), refresh_repo: () => opened() });
     const session = new RepoSession();

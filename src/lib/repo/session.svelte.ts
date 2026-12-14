@@ -23,6 +23,11 @@ export interface ShowHooks {
   after?: (next: Opened, state: RepoState) => void;
 }
 
+interface Retry {
+  label: string;
+  run: () => void;
+}
+
 const opLabel: Record<TaskOp, string> = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" };
 const NOTICE_MS = 6000;
 
@@ -59,6 +64,7 @@ export class RepoSession {
   #pending = $state(0);
   #activities: { id: number; label: string }[] = [];
   #activitySeq = 0;
+  #failed = $state.raw<{ error: string; retry: Retry } | null>(null);
   #rebuildFrom = 0;
   #rebuildTarget: GraphOrder | null = null;
   readonly busy = $derived(this.#pending > 0);
@@ -304,12 +310,18 @@ export class RepoSession {
           this.notice = `${opLabel[op]} cancelled`;
         } else {
           this.error = String(err);
+          this.#failed = { error: this.error, retry: { label: op === "lfs" ? "Retry download" : `Retry ${op}`, run: () => void this.network(op, run) } };
         }
       }
       return false;
     } finally {
       this.#drainDeferredRefresh();
     }
+  }
+
+  /** Runs the network action behind the shown error again; null when it came from something else. */
+  get retry(): Retry | null {
+    return this.#failed && this.#failed.error === this.error ? this.#failed.retry : null;
   }
 
   /** Runs a typed network task (such as LFS download) under `fetching` and rethrows failures. */

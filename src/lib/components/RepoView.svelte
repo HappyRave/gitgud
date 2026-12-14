@@ -190,6 +190,10 @@
   /** A stopped merge, rebase step or cherry-pick: the conflict view replaces graph and inspector. */
   const conflicted = $derived(conflicts.view);
   const planning = $derived(edits.planning);
+  /** The job whose failure the banner tells. */
+  const failedJob = $derived(
+    session.error ? jobCenter.jobs.find((j) => j.state === "failed" && j.repo === opened?.id && j.error?.trim() === session.error?.trim()) : undefined,
+  );
   const tabSuspended = $derived(!active || suspended || actions.dialogOpen);
 
   morphOnChange(morph, () => (!active || conflicted || actions.comparing ? null : `${layout}|${layout === "switch" ? shownPane : ""}`));
@@ -305,7 +309,13 @@
   />
 
   {#if session.error}
-    <ErrorBanner message={session.error} onfix={actions.handleErrorFix} ondismiss={() => { session.error = null; }} />
+    <ErrorBanner
+      message={session.error}
+      onfix={actions.handleErrorFix}
+      retry={session.retry}
+      onlog={failedJob ? () => jobCenter.show(failedJob.id) : undefined}
+      ondismiss={() => { session.error = null; }}
+    />
   {/if}
 
   {#if opened && status}

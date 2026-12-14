@@ -12,6 +12,30 @@ describe("ErrorBanner", () => {
     expect(onfix).toHaveBeenCalledWith("fetchPrune");
   });
 
+  it("runs a failed network action again only where the host can", async () => {
+    const run = vi.fn();
+    const message = "fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com";
+    const view = render(ErrorBanner, { message, onfix: vi.fn() });
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach github.com Check your connection or VPN.");
+    expect(screen.queryByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
+    await view.rerender({ message, retry: { label: "Retry push", run } });
+    await fireEvent.click(screen.getByRole("button", { name: "Retry push" }));
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("shows git's words on Details, or the job's log where there is one", async () => {
+    const onlog = vi.fn();
+    const view = render(ErrorBanner, { message: LOCKED_REF });
+    expect(screen.queryByText(LOCKED_REF)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText(LOCKED_REF)).toBeInTheDocument();
+
+    await view.rerender({ message: LOCKED_REF, onlog });
+    expect(screen.queryByText(LOCKED_REF)).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Show log" }));
+    expect(onlog).toHaveBeenCalledOnce();
+  });
+
   it("leaves out a fix the host can't do", () => {
     render(ErrorBanner, { message: LOCKED_REF, onfix: vi.fn(), fixes: ["settings"] });
     expect(screen.queryByRole("button", { name: "Fetch & prune" })).not.toBeInTheDocument();

@@ -1109,7 +1109,11 @@ describe("start page: fetch", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not resolve host");
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent("Can't reach example.invalid");
+    await fireEvent.click(within(banner).getByRole("button", { name: "Details" }));
+    expect(banner).toHaveTextContent("Could not resolve host");
+    expect(within(banner).getByRole("button", { name: "Retry fetch" })).toBeInTheDocument();
   });
 
   it("a second Fetch while one runs goes to the backend, which queues it", async () => {

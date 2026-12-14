@@ -19,6 +19,22 @@ describe("explainError", () => {
     expect(lfs.fix?.id).toBe("settings");
   });
 
+  it("tells a file that is gone from a commit git doesn't know: fetching only helps the second", () => {
+    const file = explainError("error: pathspec 'Assets/Old.prefab' did not match any file(s) known to git");
+    expect(file.title).toContain("file");
+    expect(file.fix).toBeUndefined();
+    expect(explainError("fatal: bad revision 'feature/x'").fix?.id).toBe("fetch");
+  });
+
+  it.each([
+    ["fatal: unable to access 'https://max@bitbucket.org/team/boat.git/': Could not resolve host: bitbucket.org", "Can't reach bitbucket.org"],
+    ["fatal: unable to access 'https://max@git.work.example/boat.git/': The requested URL returned error: 503", "Can't reach git.work.example"],
+    ["ssh: connect to host github.com port 22: Connection timed out", "Can't reach github.com"],
+    ["fatal: Connection timed out", "Can't reach the remote"],
+  ])("names the host it couldn't reach, for %j", (raw, title) => {
+    expect(explainError(raw)).toMatchObject({ title, fix: { id: "retry" } });
+  });
+
   it("falls back cleanly while keeping raw message intact", () => {
     const unknown = explainError("something unexpected happened\nsecond line");
     expect(unknown.title).toBe("Action failed");
