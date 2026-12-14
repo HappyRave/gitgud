@@ -68,6 +68,7 @@ export interface PaneSizes {
   /** The Changes pane with its header; with the Staged pane it sets where the working copy's diff starts. */
   workingChangesHeight: number | null;
   workingStagedHeight: number | null;
+  commitHeight: number | null;
   /** The commit / stash view's card and file list, above its diff. */
   commitListsHeight: number | null;
   conflictListWidth: number | null;
@@ -83,6 +84,7 @@ const DEFAULT_PANES: PaneSizes = {
   librarySidebarWidth: null,
   workingChangesHeight: null,
   workingStagedHeight: null,
+  commitHeight: null,
   commitListsHeight: null,
   conflictListWidth: null,
   stackHistoryHeight: null,
@@ -116,6 +118,7 @@ function readPanes(): PaneSizes {
       librarySidebarWidth: pick("librarySidebarWidth"),
       workingChangesHeight: pick("workingChangesHeight"),
       workingStagedHeight: pick("workingStagedHeight"),
+      commitHeight: pick("commitHeight"),
       commitListsHeight: pick("commitListsHeight"),
       conflictListWidth: pick("conflictListWidth"),
       stackHistoryHeight: pick("stackHistoryHeight"),

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, Side, Status } from "$lib/api";
-  import { changesHeight, clampList, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
+  import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
@@ -163,7 +163,7 @@
   let dragStart = 0;
   let lineStart = { staged: 0, changes: 0 };
   /** Everything but the pane being resized: header, view / filter bar, the other list, splitters, the smallest diff, lane and commit box. */
-  const fixedRest = (other: number) => 28 + BAR_PX + other + 2 * SPLIT_PX + 140 + 26 + 106;
+  const fixedRest = (other: number) => 28 + BAR_PX + other + 2 * SPLIT_PX + 140 + 26 + commitHeight();
   const BAR_PX = 55;
 
   function resizeChanges(h: number) {

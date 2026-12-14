@@ -35,7 +35,7 @@ test("stage a file, commit it, and see it in the graph", async (t) => {
   await page.getByRole("textbox", { name: "Commit message" }).fill("Second commit\n\nfrom the real window");
   await page.getByRole("button", { name: "Commit 1 file" }).click();
 
-  await page.getByText("Second commit", { exact: true }).waitFor({ timeout: 10_000 });
+  await page.locator(".subject .text", { hasText: "Second commit" }).waitFor({ timeout: 10_000 });
   assert.deepEqual(await subjects(page), ["Uncommitted changes", "Second commit", "first"]);
   assert.equal(repo.git("log", "-1", "--format=%B").trim(), "Second commit\n\nfrom the real window");
   assert.equal(await page.getByRole("textbox", { name: "Commit message" }).inputValue(), "");

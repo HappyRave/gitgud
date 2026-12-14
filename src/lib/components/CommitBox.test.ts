@@ -5,7 +5,8 @@ import { setCommitHistory } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import CommitBox from "./CommitBox.svelte";
 
-const box = () => screen.getByRole("textbox", { name: "Commit message" });
+const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Commit message" });
+const details = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Commit details" });
 const button = () => screen.getByRole("button", { name: /^(?:Commit(?: \d+ files?)?|Amend(?: .+)?)$/ });
 
 function setup(props: {
@@ -47,6 +48,83 @@ describe("CommitBox", () => {
 
     expect(oncommit).toHaveBeenCalledWith("Subject\n\nBody");
     expect(box()).toHaveValue("");
+  });
+
+  describe("one text over two fields", () => {
+    const key = (el: HTMLElement, key: string) => fireEvent.keyDown(el, { key });
+
+    it("Enter in the summary sends what follows the caret to the body, Backspace brings it back", async () => {
+      const oncommit = setup({ staged: 1 });
+      await fireEvent.input(box(), { target: { value: "Fix thrust and drag" } });
+      box().setSelectionRange(10, 10);
+      await key(box(), "Enter");
+      await vi.waitFor(() => expect(details()).toHaveFocus());
+      expect(box()).toHaveValue("Fix thrust");
+      expect(details()).toHaveValue(" and drag");
+      expect(details().selectionStart).toBe(0);
+
+      await key(details(), "Backspace");
+      await vi.waitFor(() => expect(box()).toHaveFocus());
+      expect(box()).toHaveValue("Fix thrust and drag");
+      expect(box().selectionStart).toBe(10);
+      expect(details()).toHaveValue("");
+
+      await key(box(), "Enter");
+      await fireEvent.input(details(), { target: { value: "and drag" } });
+      await fireEvent.keyDown(details(), { key: "Enter", ctrlKey: true });
+      expect(oncommit).toHaveBeenCalledWith("Fix thrust\n\nand drag");
+    });
+
+    it("Delete at the summary's end pulls the body's first line up", async () => {
+      setup({ staged: 1 });
+      await fireEvent.input(box(), { target: { value: "one\n\n two\nthree" } });
+      box().setSelectionRange(3, 3);
+      await key(box(), "Delete");
+      await vi.waitFor(() => expect(box()).toHaveValue("one two"));
+      expect(details()).toHaveValue("three");
+    });
+
+    it("Down goes into the body, and a paste's other lines go on top of it", async () => {
+      setup({ staged: 1 });
+      await fireEvent.input(box(), { target: { value: "one\n\nbody" } });
+      box().focus();
+      await key(box(), "ArrowDown");
+      await vi.waitFor(() => expect(details()).toHaveFocus());
+
+      await fireEvent.input(box(), { target: { value: "new one\npasted" } });
+      expect(box()).toHaveValue("new one");
+      expect(details()).toHaveValue("pasted\nbody");
+    });
+
+    it("leaves an Enter that ends an IME composition alone", async () => {
+      setup({ staged: 1 });
+      await fireEvent.input(box(), { target: { value: "日本" } });
+      await fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+      expect(box()).toHaveValue("日本");
+      expect(details()).not.toHaveFocus();
+    });
+
+    it("counts the summary and tints what runs past 72", async () => {
+      const { container } = render(CommitBox, { root: "C:/a", staged: 1, oncommit: vi.fn(async () => {}) });
+      expect(screen.queryByText(/ \/ 72$/)).toBeNull();
+      await fireEvent.input(box(), { target: { value: "a".repeat(72) } });
+      expect(screen.getByText("72 / 72")).not.toHaveClass("over");
+      expect(container.querySelector("mark")).toHaveTextContent("");
+      await fireEvent.input(box(), { target: { value: "a".repeat(72) + " tail" } });
+      expect(screen.getByText("77 / 72")).toHaveClass("over");
+      expect(container.querySelector("mark")).toHaveTextContent("tail");
+    });
+  });
+
+  it("takes its height from its splitter", async () => {
+    const { container } = render(CommitBox, { root: "C:/a", staged: 1, oncommit: vi.fn(async () => {}) });
+    const height = () => (container.querySelector("form") as HTMLElement).style.getPropertyValue("--commit-h");
+    expect(height()).toBe("124px");
+    const line = screen.getByRole("separator", { name: "Resize commit box" });
+    await fireEvent.keyDown(line, { key: "ArrowUp" });
+    expect(height()).toBe("140px");
+    await fireEvent.keyDown(line, { key: "Home" });
+    expect(height()).toBe("124px");
   });
 
   it("commits on Ctrl+Enter", async () => {
@@ -117,6 +195,40 @@ describe("CommitBox", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(box()).toHaveValue("");
+  });
+
+  it("keeps what was typed while the commit ran", async () => {
+    let finish: () => void = () => {};
+    setup({ staged: 1, oncommit: () => new Promise<void>((r) => (finish = r)) });
+    await fireEvent.input(box(), { target: { value: "first" } });
+    await fireEvent.click(button());
+    await fireEvent.input(box(), { target: { value: "the next one" } });
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(box()).toHaveValue("the next one");
+  });
+
+  it("doesn't keep the old commit's message as a draft when the box goes away while amending", async () => {
+    mockCommands({ head_commit_message: () => "previous subject" });
+    setup({ repoId: 4, root: "C:/amend", staged: 0 });
+    await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
+    await fireEvent.click(screen.getByLabelText("Amend"));
+    await vi.waitFor(() => expect(box()).toHaveValue("previous subject"));
+    cleanup();
+
+    setup({ repoId: 4, root: "C:/amend", staged: 0 });
+    expect(box()).toHaveValue("");
+  });
+
+  it("Esc closes the options and nothing else", async () => {
+    const outer = vi.fn();
+    window.addEventListener("keydown", outer);
+    setup({ staged: 1 });
+    await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
+    await fireEvent.keyDown(screen.getByLabelText("Amend"), { key: "Escape" });
+    expect(screen.queryByLabelText("Amend")).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", outer);
   });
 
   it("passes signoff and noVerify flags when toggled", async () => {
@@ -205,16 +317,23 @@ describe("CommitBox", () => {
     it("moves the caret inside a multi-line message before recalling", async () => {
       setup({ staged: 1 });
       await commit("older");
-      await fireEvent.input(box(), { target: { value: "line one\nline two" } });
-      const area = box() as HTMLTextAreaElement;
-      area.setSelectionRange(area.value.length, area.value.length);
+      await fireEvent.input(box(), { target: { value: "line one\nline two\nline three" } });
+      expect(details()).toHaveFocus();
+      expect(details()).toHaveValue("line two\nline three");
+
+      await fireEvent.keyDown(details(), { key: "ArrowUp" });
+      expect(details()).toHaveFocus();
+      details().setSelectionRange(2, 2);
+      await fireEvent.keyDown(details(), { key: "ArrowUp" });
+      await vi.waitFor(() => expect(box()).toHaveFocus());
+      expect(box()).toHaveValue("line one");
 
       await up();
-      expect(area).toHaveValue("line one\nline two");
-
-      area.setSelectionRange(2, 2);
-      await up();
-      await vi.waitFor(() => expect(area).toHaveValue("older"));
+      await vi.waitFor(() => expect(box()).toHaveValue("older"));
+      expect(details()).toHaveValue("");
+      await down();
+      await vi.waitFor(() => expect(details()).toHaveValue("line two\nline three"));
+      expect(box()).toHaveValue("line one");
     });
 
     it("keeps each message once, last use first, and survives a new box", async () => {

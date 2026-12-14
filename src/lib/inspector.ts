@@ -4,10 +4,18 @@ import { prefs } from "$lib/prefs.svelte";
 export const SPLIT_PX = 5;
 const CHANGES_PX = 200;
 const STAGED_PX = 120;
+const COMMIT_PX = 124;
+const MIN_COMMIT_PX = 88;
 export const MIN_LIST_PX = 60;
 
 export const changesHeight = () => prefs.panes.workingChangesHeight ?? CHANGES_PX;
 export const stagedHeight = () => prefs.panes.workingStagedHeight ?? STAGED_PX;
+export const commitHeight = () => prefs.panes.commitHeight ?? COMMIT_PX;
+
+/** The commit box's height after a drag: up to half the inspector, the diff giving way first. */
+export function clampCommit(h: number, inspector: number): number {
+  return Math.max(MIN_COMMIT_PX, Math.min(Math.floor(inspector / 2), Math.round(h)));
+}
 
 /** The commit view's card and file list, sized on their own (Max, 2026-12-02). */
 export const commitListsHeight = () => prefs.panes.commitListsHeight ?? CHANGES_PX + SPLIT_PX + STAGED_PX;

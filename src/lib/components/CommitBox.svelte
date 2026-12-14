@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { headCommitMessage, type CommitOptions } from "$lib/api";
   import { draftOf, keepDraft, rememberSent, sentMessages } from "$lib/commitMessages";
-  import { prefs } from "$lib/prefs.svelte";
+  import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/commitText";
+  import { clampCommit, commitHeight } from "$lib/inspector";
+  import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import Icon from "./Icon.svelte";
+  import Splitter from "./Splitter.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { ReactiveHold } from "$lib/hold.svelte";
@@ -33,7 +36,10 @@
     ondraft?: () => Promise<string | null>;
   } = $props();
 
-  let message = $state(untrack(() => draftOf(repoId)));
+  // One text in two fields: the summary stays in view over the body, and the keys cross the line between them.
+  let parts = $state(untrack(() => splitMessage(draftOf(repoId))));
+  const message = $derived(joinMessage(parts));
+  const setMessage = (text: string) => (parts = splitMessage(text));
   $effect(() => {
     const typed = message;
     untrack(() => keepDraft(repoId, typed));
@@ -47,6 +53,8 @@
   let showOptions = $state(false);
   let drafting = $state(false);
   let box = $state<HTMLTextAreaElement | null>(null);
+  let bodyBox = $state<HTMLTextAreaElement | null>(null);
+  let text = $state<HTMLDivElement | null>(null);
   let form = $state<HTMLFormElement | null>(null);
   let row = $state<HTMLDivElement | null>(null);
 
@@ -58,14 +66,25 @@
   morphOnChange(
     new LayoutMorph({
       container: () => form,
-      items: () => [box, row].filter((el): el is HTMLTextAreaElement | HTMLDivElement => !!el).map((el) => ({ el })),
+      items: () => [text, row].filter((el): el is HTMLDivElement => !!el).map((el) => ({ el })),
       sizeContainer: true,
     }),
     () => compact,
   );
 
+  let dragStart = 0;
+  function resize(h: number) {
+    setPaneSize("commitHeight", clampCommit(h, form?.parentElement?.clientHeight || 800));
+  }
+
   /** Puts the cursor in the message (C in the working copy). */
   export function focus() {
+    box?.focus();
+  }
+
+  /** Ticks Amend, the last commit's message filled in and the cursor in it. */
+  export function amendLast() {
+    toggleAmend(true);
     box?.focus();
   }
   const ready = $derived((staged > 0 || amend) && message.trim() !== "" && !busy);
@@ -86,14 +105,31 @@
         : "Commit",
   );
 
+  /** What Amend filled in: taken back, unless edited, when it's unticked or the box closes. */
+  let prefilled: string | null = null;
+
+  function dropPrefill() {
+    if (prefilled !== null && message === prefilled) {
+      setMessage("");
+      keepDraft(repoId, "");
+    }
+    prefilled = null;
+  }
+  onDestroy(dropPrefill);
+
   async function toggleAmend(checked: boolean) {
     amend = checked;
-    if (checked && repoId !== undefined && message.trim() === "") {
+    if (!checked) {
+      dropPrefill();
+      return;
+    }
+    if (repoId !== undefined && message.trim() === "") {
       try {
         const last = await headCommitMessage(repoId);
         // Unticked meanwhile: the old message would turn a new commit into a copy of the last.
         if (last && amend && message.trim() === "") {
-          message = last;
+          setMessage(last);
+          prefilled = message;
         }
       } catch (err) {
         // Unborn or unreadable HEAD: the user types a message.
@@ -107,14 +143,23 @@
       return;
     }
     const hasOptions = amend || signoff || noVerify;
+    const sent = message;
     try {
       if (hasOptions) {
-        await oncommit(message, { amend, signoff, noVerify });
+        await oncommit(sent, { amend, signoff, noVerify });
       } else {
-        await oncommit(message);
+        await oncommit(sent);
       }
-      rememberSent(message, root);
-      message = "";
+      rememberSent(sent, root);
+      // Only what was sent is cleared: the next message may be under way, and the box may be gone,
+      // its effect no longer saving the draft.
+      if (draftOf(repoId) === sent) {
+        keepDraft(repoId, "");
+      }
+      if (message === sent) {
+        setMessage("");
+      }
+      prefilled = null;
       historyAt = -1;
       amend = false;
       signoff = false;
@@ -133,7 +178,7 @@
     try {
       const drafted = await ondraft();
       if (drafted && drafted.trim() !== "") {
-        message = drafted;
+        setMessage(drafted);
         box?.focus();
       }
     } finally {
@@ -141,41 +186,84 @@
     }
   }
 
-  function onKey(event: KeyboardEvent) {
+  function onKey(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    const field = event.currentTarget;
+    if (event.isComposing) {
+      return;
+    }
     if (event.key === "Enter" && event.ctrlKey) {
       event.preventDefault();
       submit();
     } else if (event.key === "Escape") {
-      showOptions = false;
-      box?.blur();
-    } else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
-      recall(event, event.key === "ArrowUp" ? 1 : -1);
+      field.blur();
+    } else if (!event.ctrlKey && !event.altKey && !event.metaKey && field.selectionStart === field.selectionEnd) {
+      const inSummary = field === box;
+      const before = field.value.slice(0, field.selectionStart);
+      const after = field.value.slice(field.selectionStart);
+      if (event.key === "Enter" && inSummary) {
+        parts = { ...parts, summary: before, body: after && parts.body ? `${after}\n${parts.body}` : after || parts.body };
+        moveTo(event, "body", 0);
+      } else if ((event.key === "Backspace" && !inSummary && !before) || (event.key === "Delete" && inSummary && !after && parts.body)) {
+        const { summary, body } = splitMessage(parts.body);
+        const at = parts.summary.length;
+        parts = { ...parts, summary: parts.summary + summary, body };
+        moveTo(event, "summary", at);
+      } else if (event.key === "ArrowUp" && !event.shiftKey && !before.includes("\n")) {
+        if (inSummary) {
+          recall(event, 1);
+        } else {
+          moveTo(event, "summary", parts.summary.length);
+        }
+      } else if (event.key === "ArrowDown" && !event.shiftKey && !after.includes("\n")) {
+        if (inSummary && parts.body) {
+          moveTo(event, "body", 0);
+        } else {
+          recall(event, -1);
+        }
+      }
     }
   }
 
-  /** Steps through sent messages once the caret can't move further up / down in the text. */
+  /** Puts the caret in the other field, as one text would. */
+  async function moveTo(event: Event, to: "summary" | "body", at: number) {
+    event.preventDefault();
+    await tick();
+    const field = to === "summary" ? box : bodyBox;
+    field?.focus();
+    field?.setSelectionRange(at, at);
+  }
+
+  function onSummary(event: Event & { currentTarget: HTMLTextAreaElement }) {
+    historyAt = -1;
+    const field = event.currentTarget;
+    if (!/[\r\n]/.test(field.value)) {
+      parts.summary = field.value;
+      return;
+    }
+    // Pasted lines: the first stays, the others go on top of the body.
+    const { summary, gap, body } = splitMessage(field.value);
+    parts = { summary, gap, body: body && parts.body ? `${body}\n${parts.body}` : body || parts.body };
+    field.value = summary;
+    moveTo(event, "body", body.length);
+  }
+
+  /** Steps through sent messages. */
   async function recall(event: KeyboardEvent, by: 1 | -1) {
-    if (box === null || box.selectionStart !== box.selectionEnd) {
-      return;
-    }
-    const caret = box.selectionStart;
-    const atEdge = by === 1 ? !message.slice(0, caret).includes("\n") : !message.slice(caret).includes("\n");
-    if (!atEdge) {
-      return;
-    }
     const sent = sentMessages(prefs.commitHistory === "repo" ? root : null);
     const next = historyAt + by;
     if (next < -1 || next >= sent.length) {
       return;
     }
-    event.preventDefault();
     if (historyAt === -1) {
       typedDraft = message;
     }
     historyAt = next;
-    message = next === -1 ? typedDraft : sent[next];
-    await tick();
-    box?.setSelectionRange(message.length, message.length);
+    setMessage(next === -1 ? typedDraft : sent[next]);
+    if (parts.body) {
+      await moveTo(event, "body", parts.body.length);
+    } else {
+      await moveTo(event, "summary", parts.summary.length);
+    }
   }
 </script>
 
@@ -187,10 +275,19 @@
   }}
 />
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form
   bind:this={form}
   class:compact
+  style:--commit-h="{commitHeight()}px"
   aria-label="Commit"
+  onkeydown={(e) => {
+    if (e.key === "Escape" && showOptions) {
+      e.preventDefault();
+      e.stopPropagation();
+      showOptions = false;
+    }
+  }}
   onfocusout={(e) => {
     if (!(e.relatedTarget instanceof Node && form?.contains(e.relatedTarget))) {
       typing = false;
@@ -201,6 +298,17 @@
     submit();
   }}
 >
+  {#if !compact}
+    <Splitter
+      orientation="horizontal"
+      label="Resize commit box"
+      class="commit-split"
+      onstart={() => (dragStart = commitHeight())}
+      ondrag={(d) => resize(dragStart - d)}
+      onstep={(d) => resize(commitHeight() - d)}
+      onreset={() => setPaneSize("commitHeight", null)}
+    />
+  {/if}
   {#if showOptions}
     <div class="opts" role="group" aria-label="Commit options">
       <label>
@@ -217,16 +325,39 @@
       </label>
     </div>
   {/if}
-  <textarea
-    bind:this={box}
-    bind:value={message}
-    onkeydown={onKey}
-    oninput={() => (historyAt = -1)}
-    onfocus={() => (typing = true)}
-    placeholder="Summary · what changed and why"
-    aria-label="Commit message"
-    rows="3"
-  ></textarea>
+  <div class="text" bind:this={text}>
+    <div class="summary">
+      <div class="grow">
+        <!-- Sizes the field to its text, and tints what's past the limit behind it. -->
+        <div class="mirror" aria-hidden="true">{parts.summary.slice(0, SUMMARY_MAX)}<mark>{parts.summary.slice(SUMMARY_MAX)}</mark>&#8203;</div>
+        <textarea
+          bind:this={box}
+          value={parts.summary}
+          onkeydown={onKey}
+          oninput={onSummary}
+          onfocus={() => (typing = true)}
+          placeholder="Summary · what changed and why"
+          aria-label="Commit message"
+          rows="1"
+        ></textarea>
+      </div>
+      {#if parts.summary}
+        <span class="count" class:over={parts.summary.length > SUMMARY_MAX} title="Hosts cut a summary after {SUMMARY_MAX} characters"
+          >{parts.summary.length} / {SUMMARY_MAX}</span
+        >
+      {/if}
+    </div>
+    <textarea
+      class="body"
+      bind:this={bodyBox}
+      bind:value={parts.body}
+      onkeydown={onKey}
+      oninput={() => (historyAt = -1)}
+      onfocus={() => (typing = true)}
+      placeholder="Details, if there's more to say"
+      aria-label="Commit details"
+    ></textarea>
+  </div>
   <div class="bt" bind:this={row}>
     {#if !compact}
       <span class="ab" transition:foldX>{hint}</span>
@@ -262,6 +393,7 @@
     flex: none;
     box-sizing: border-box;
     height: var(--commit-h);
+    max-height: 50%;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     gap: 6px;
@@ -289,11 +421,77 @@
     align-items: center;
     gap: 4px;
   }
-  textarea {
-    resize: none;
+  /* Over the form's top line, so it takes no height of its own. */
+  form > :global(.commit-split) {
+    position: absolute;
+    inset: -3px 0 auto;
+    z-index: 1;
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
     min-height: 0;
-    height: 100%;
     box-sizing: border-box;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+  }
+  .text:focus-within {
+    border-color: var(--l0);
+    background: var(--panel);
+  }
+  .text textarea,
+  .mirror {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    resize: none;
+    box-sizing: border-box;
+  }
+  .summary {
+    flex: none;
+    display: flex;
+    gap: 10px;
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .grow {
+    display: grid;
+    min-width: 0;
+    max-height: 4lh;
+    overflow-y: auto;
+  }
+  .grow > * {
+    grid-area: 1 / 1;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+  .mirror {
+    color: transparent;
+  }
+  .mirror mark {
+    color: transparent;
+    background: var(--warn);
+  }
+  .count {
+    flex: none;
+    font: 11px var(--mono);
+    line-height: 1lh;
+    color: var(--muted);
+  }
+  .count.over {
+    color: var(--warn-ink);
+  }
+  .body {
+    flex: 1;
+    min-height: 0;
   }
   .bt {
     display: flex;
@@ -305,9 +503,13 @@
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto;
   }
-  form.compact textarea {
+  form.compact .text {
     height: 26px;
+    padding: 3px 8px;
     overflow: hidden;
+  }
+  form.compact .body {
+    display: none;
   }
   .ab,
   .badge {

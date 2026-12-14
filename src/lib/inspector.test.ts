@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampList, MIN_LIST_PX, moveStagedLine } from "./inspector";
+import { clampCommit, clampList, MIN_LIST_PX, moveStagedLine } from "./inspector";
 
 describe("moveStagedLine", () => {
   const start = { staged: 120, changes: 200 };
@@ -26,6 +26,14 @@ describe("moveStagedLine", () => {
     const { staged, changes } = moveStagedLine({ staged: 300, changes: 300 }, -10, 400);
     expect(staged + changes).toBeLessThanOrEqual(400);
     expect(staged).toBe(290);
+  });
+});
+
+describe("clampCommit", () => {
+  it("keeps the commit box between its floor and half the inspector", () => {
+    expect(clampCommit(10, 800)).toBe(88);
+    expect(clampCommit(900, 801)).toBe(400);
+    expect(clampCommit(150.6, 800)).toBe(151);
   });
 });
 
