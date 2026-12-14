@@ -63,7 +63,7 @@ describe("PdfViewer", () => {
   it("opens on the first changed page, highlights changed text and lists pages in the rail", async () => {
     mockCommands({});
     render(PdfViewer, { repoId: 1, path: "Docs/GDD.pdf", before: HEAD, after: DISK });
-    expect(await screen.findByText("PDF · 4 pages")).toBeInTheDocument();
+    expect(await screen.findByText("4 pages")).toBeInTheDocument();
     const rail = screen.getAllByRole("button").filter((b) => b.classList.contains("page"));
     expect(rail.map((b) => b.textContent)).toEqual(["1", "2", "3", "3→4"]);
     expect(rail[1]).toHaveAttribute("aria-current", "page");
@@ -90,7 +90,7 @@ describe("PdfViewer", () => {
       ),
     );
     render(PdfViewer, { repoId: 1, path: "Docs/GDD.pdf", before: HEAD, after: DISK });
-    expect(await screen.findByText("PDF · 4 pages")).toBeInTheDocument();
+    expect(await screen.findByText("4 pages")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("HEAD can't load: Docs/GDD.pdf's LFS object isn't downloaded");
   });
 

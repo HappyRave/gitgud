@@ -264,8 +264,7 @@
   }
   .chrome {
     position: absolute;
-    top: 6px;
-    right: 8px;
+    inset: auto auto 8px 10px;
     z-index: 3;
     display: flex;
     gap: 6px;
@@ -286,7 +285,8 @@
   .tracks {
     list-style: none;
     margin: 0;
-    padding: 6px 0;
+    /* The last tracks scroll clear of the pill. */
+    padding: 6px 0 44px;
     overflow-y: auto;
     border-right: 1px solid var(--line);
     font-size: 11px;

@@ -238,7 +238,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <ViewerFrame kind="pdf" label="PDF preview of {path}" bind:expanded {onkey}>
   {#snippet bar()}
-    {#if docs}<span class="pill">PDF · {docs.after.pages.length} pages</span>{/if}
+    <span class="pill">PDF</span>
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
   {/snippet}
 
@@ -362,7 +362,8 @@
   .stage {
     overflow: auto;
     min-height: 0;
-    padding: 12px;
+    /* Room on top for the version labels, which sit above the pages. */
+    padding: 26px 12px 12px;
     background: var(--bg);
   }
   .pages {

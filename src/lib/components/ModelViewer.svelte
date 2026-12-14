@@ -10,6 +10,7 @@
   import type { CompareMode, ModelStage } from "$lib/model/stage";
   import { prefs, setModelPlaying, setModelShading, setShaderBase, shaderBase } from "$lib/prefs.svelte";
   import { type BaseSlots, mergeBases } from "$lib/model/approximations";
+  import { plural } from "$lib/text";
   import { FLAT_MODES } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
@@ -89,6 +90,16 @@
   const duration = $derived(clips.find((c) => c.name === clip)?.duration ?? 0);
   const big = $derived((counts.after?.triangles ?? 0) > BIG_MESH);
   const fmt = (n: number) => n.toLocaleString("en-US");
+  const warnings = $derived(notes.length + approx.length + (errors.before ? 1 : 0));
+
+  const countsText = (n: ModelStats) =>
+    [
+      plural(n.meshes, "object"),
+      plural(n.triangles, "triangle"),
+      plural(n.vertices, "vertex", "vertices"),
+      plural(n.materials, "material"),
+      plural(n.textures, "texture"),
+    ].join(" · ");
 
   function delta(a: number | undefined, b: number): string {
     if (a === undefined || a === b) {
@@ -446,90 +457,88 @@
         </div>
       {/if}
 
-      <div class="chrome">
-        {#if chrome}
-          {@render chrome()}
-        {:else}
-        <div class="seg" role="radiogroup" aria-label="Shading">
-          <button
-            type="button"
-            class="tbtn"
-            class:on={shown === "textured"}
-            role="radio"
-            aria-checked={shown === "textured"}
-            onclick={() => setModelShading("textured")}>Textured</button
-          >
-          <button
-            type="button"
-            class="tbtn"
-            class:on={shown === "changes"}
-            role="radio"
-            aria-checked={shown === "changes"}
-            disabled={single && !sources}
-            onclick={() => setModelShading("changes")}>Changes</button
-          >
-        </div>
-        <button
-          type="button"
-          class="tbtn solo"
-          class:on={wire && !big}
-          aria-pressed={wire && !big}
-          disabled={big}
-          title={big ? "Wireframe is off for models this large" : undefined}
-          onclick={() => (wire = !wire)}>Wire</button
-        >
-        {#if shown === "changes"}
-          <button
-            type="button"
-            class="tbtn solo"
-            class:on={changedOnly}
-            aria-pressed={changedOnly}
-            title="Fade everything that didn't change"
-            onclick={() => (changedOnly = !changedOnly)}>Changed only</button
-          >
-        {/if}
-        {/if}
-      </div>
-
-      {#if counts.after && !chrome}
-        <div class="stats">
-          <b>{fmt(counts.after.triangles)}</b> tris
-          {#if counts.before}<span class="d">{delta(counts.before.triangles, counts.after.triangles)}</span>{/if}
-          · {fmt(counts.after.vertices)} verts · {counts.after.meshes} meshes · {counts.after.materials} materials · {counts.after.textures}
-          textures
-        </div>
-      {/if}
-
-      {#if notes.length > 0 || approx.length > 0 || errors.before}
-        {@const count = notes.length + approx.length + (errors.before ? 1 : 0)}
-        <button
-          type="button"
-          class="warn-btn"
-          class:on={notesOpen}
-          aria-expanded={notesOpen}
-          aria-label={`${count} ${count === 1 ? "warning" : "warnings"}`}
-          title={notesOpen ? "Hide warnings" : "Show warnings"}
-          onclick={() => (notesOpen = !notesOpen)}
-          ><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"
-            ><path d="M8 1.5 15 14H1z" fill="currentColor" /><path d="M8 6v4M8 11.6v.4" stroke="#1d1606" stroke-width="1.6" stroke-linecap="round" /></svg
-          >{count}</button
-        >
-        {#if notesOpen}
-          <div class="notes" role="note">
-            {#if errors.before}<span>{before?.label}: {errors.before}</span>{/if}
-            {#each approx as s (s)}
-              <span
-                >{s} is shown as a standard lit material{#if (bases[s]?.slots.length ?? 0) > 1}
-                  <label class="base"
-                    >· base map <select value={baseOf(s)} onchange={(e) => pickBase(s, e.currentTarget.value)}
-                      >{#each bases[s].slots as p (p)}<option value={p}>{p}</option>{/each}</select
-                    ></label
-                  >{/if}</span
-              >
-            {/each}
-            {#each notes as n (n)}<span>{n}</span>{/each}
+      <div class="foot" class:raised={clips.length > 0}>
+        {#if counts.after && !chrome}
+          <div class="stats" title={countsText(counts.after)}>
+            {plural(counts.after.meshes, "object")} · {plural(counts.after.triangles, "triangle")}
+            {#if counts.before}<span class="d">{delta(counts.before.triangles, counts.after.triangles)}</span>{/if}
           </div>
         {/if}
+        {#if warnings > 0}
+          <button
+            type="button"
+            class="warn-btn"
+            class:on={notesOpen}
+            aria-expanded={notesOpen}
+            aria-label={plural(warnings, "warning")}
+            title={notesOpen ? "Hide warnings" : "Show warnings"}
+            onclick={() => (notesOpen = !notesOpen)}
+            ><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"
+              ><path d="M8 1.5 15 14H1z" fill="currentColor" /><path d="M8 6v4M8 11.6v.4" stroke="#1d1606" stroke-width="1.6" stroke-linecap="round" /></svg
+            >{warnings}</button
+          >
+        {/if}
+        <div class="chrome">
+          {#if chrome}
+            {@render chrome()}
+          {:else}
+            <div class="seg" role="radiogroup" aria-label="Shading">
+              <button
+                type="button"
+                class="tbtn"
+                class:on={shown === "textured"}
+                role="radio"
+                aria-checked={shown === "textured"}
+                onclick={() => setModelShading("textured")}>Textured</button
+              >
+              <button
+                type="button"
+                class="tbtn"
+                class:on={shown === "changes"}
+                role="radio"
+                aria-checked={shown === "changes"}
+                disabled={single && !sources}
+                onclick={() => setModelShading("changes")}>Changes</button
+              >
+            </div>
+            <button
+              type="button"
+              class="tbtn solo"
+              class:on={wire && !big}
+              aria-pressed={wire && !big}
+              disabled={big}
+              title={big ? "Wireframe is off for models this large" : undefined}
+              onclick={() => (wire = !wire)}>Wire</button
+            >
+            {#if shown === "changes"}
+              <button
+                type="button"
+                class="tbtn solo"
+                class:on={changedOnly}
+                aria-pressed={changedOnly}
+                title="Fade everything that didn't change"
+                onclick={() => (changedOnly = !changedOnly)}>Changed only</button
+              >
+            {/if}
+          {/if}
+        </div>
+      </div>
+
+      {#if warnings > 0 && notesOpen}
+        <div class="notes" class:raised={clips.length > 0} role="note">
+          {#if errors.before}<span>{before?.label}: {errors.before}</span>{/if}
+          {#each approx as s (s)}
+            <span
+              >{s} is shown as a standard lit material{#if (bases[s]?.slots.length ?? 0) > 1}
+                <label class="base"
+                  >· base map <select value={baseOf(s)} onchange={(e) => pickBase(s, e.currentTarget.value)}
+                    >{#each bases[s].slots as p (p)}<option value={p}>{p}</option>{/each}</select
+                  ></label
+                >{/if}</span
+            >
+          {/each}
+          {#each notes as n (n)}<span>{n}</span>{/each}
+        </div>
       {/if}
 
       {#if clips.length > 0}
@@ -604,10 +613,24 @@
     background: var(--line);
     pointer-events: none;
   }
-  .chrome {
+  .foot {
     position: absolute;
-    top: 8px;
-    right: 8px;
+    inset: auto 8px 6px;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    pointer-events: none;
+  }
+  /* Clear of the transport. */
+  .foot.raised {
+    bottom: 42px;
+  }
+  .foot > * {
+    pointer-events: auto;
+  }
+  .chrome {
+    flex: none;
+    margin-left: auto;
     display: flex;
     gap: 6px;
     padding: 4px;
@@ -665,10 +688,7 @@
     font: 10px var(--mono);
   }
   .stats {
-    position: absolute;
-    left: 10px;
-    bottom: 46px;
-    max-width: calc(100% - 96px);
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -684,9 +704,7 @@
   .warn-btn {
     border: 0;
     height: auto;
-    position: absolute;
-    right: 10px;
-    bottom: 46px;
+    flex: none;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -705,10 +723,10 @@
   }
   .notes {
     position: absolute;
-    right: 10px;
-    bottom: 72px;
-    max-width: min(460px, calc(100% - 20px));
-    max-height: calc(100% - 130px);
+    right: 8px;
+    bottom: 46px;
+    max-width: min(460px, calc(100% - 16px));
+    max-height: calc(100% - 90px);
     overflow-y: auto;
     display: grid;
     align-content: start;
@@ -718,6 +736,9 @@
     background: var(--warn);
     color: var(--warn-ink);
     font-size: 11px;
+  }
+  .notes.raised {
+    bottom: 82px;
   }
   .notes .base {
     margin-left: 4px;

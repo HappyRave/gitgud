@@ -70,7 +70,7 @@ test("3D preview: glTF and prefab, compare modes, Changes legend", async (t) => 
 
   await changes.getByRole("button", { name: "Assets/boat.gltf", exact: true }).click();
   const gl = page.getByRole("application", { name: "3D preview of Assets/boat.gltf" });
-  await gl.getByText("1 meshes", { exact: false }).waitFor(WAIT);
+  await gl.getByText("1 object · 1 triangle", { exact: false }).waitFor(WAIT);
   await gl.getByText("On disk").waitFor(WAIT);
   await gl.getByRole("radio", { name: "Changes" }).click();
   await gl.getByRole("button", { name: /Tri.*moved 1\.00 m/ }).waitFor(WAIT);
@@ -80,7 +80,7 @@ test("3D preview: glTF and prefab, compare modes, Changes legend", async (t) => 
 
   await changes.getByRole("button", { name: "Assets/Box.prefab", exact: true }).click();
   const pf = page.getByRole("application", { name: "3D preview of Assets/Box.prefab" });
-  await pf.getByText("12", { exact: true }).waitFor(WAIT);
+  await pf.getByText("1 object · 12 triangles", { exact: false }).waitFor(WAIT);
   await pf.getByRole("button", { name: /Box.*moved 2\.00 m/ }).waitFor(WAIT);
   await pf.getByRole("radio", { name: "Onion" }).click();
   await pf.screenshot({ path: join("e2e", "out", "model-prefab.png") });

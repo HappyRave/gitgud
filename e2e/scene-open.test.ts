@@ -71,7 +71,7 @@ test("a big scene is built once per side: the card's warm-up and the opening sha
   await page.getByRole("button", { name: "Open in 3D" }).waitFor(WAIT);
   await page.waitForTimeout(1500);
   await page.getByRole("button", { name: "Open in 3D" }).click();
-  await page.getByRole("application", { name: "3D preview of Assets/Scenes/Big.unity" }).getByText(" meshes · ", { exact: false }).waitFor(WAIT);
+  await page.getByRole("application", { name: "3D preview of Assets/Scenes/Big.unity" }).getByText(/ objects · /).waitFor(WAIT);
 
   assert.equal(sceneInfos, 2, "the card's warm-up and the opening share one build per side");
 });
