@@ -120,7 +120,7 @@
             onchange={(e) => (keep = { ...keep, [repo.id]: !(e.currentTarget as HTMLInputElement).checked })}
           />
           <b>{repo.name}</b>
-          <span class="ab path">{repo.path}</span>
+          <span class="ab mono path">{repo.path}</span>
         </label>
       {/each}
     </div>

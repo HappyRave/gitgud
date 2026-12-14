@@ -62,6 +62,8 @@
   --z-expanded: 50;
   --z-update: 60;
   --z-menu: 70;
+  accent-color: var(--l0);
+  scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
   color-scheme: light;
 }
 
@@ -110,6 +112,9 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+:where(*) {
+  scrollbar-width: thin;
 }
 
 /* Line boxes in whole device pixels: every `font` / `line-height` declaration sets `--lh` and rounds
@@ -724,6 +729,9 @@ button.pri > .ripple {
 /* Quiet text beside something; mono only for a hash, a path or a key. */
 .ab {
   color: var(--muted);
+  font: 12px var(--body);
+}
+.ab.mono {
   font: 11px var(--mono);
 }
 

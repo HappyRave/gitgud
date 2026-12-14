@@ -359,7 +359,7 @@
       >
         <span class="grip"><Icon name="grip" /></span>
         <span class="act {row.action}" title="{a.label} ({a.key})"><b>{a.key}</b>{a.label}</span>
-        <span class="ab">{row.commit.shortId}</span>
+        <span class="ab mono">{row.commit.shortId}</span>
         <span class="t" title={row.commit.subject}>{row.commit.subject}</span>
         <span class="pred {p.cls}">{#if p.icon}<Icon name={p.icon} />{" "}{/if}{p.text}</span>
         {#if editing(row, i)}
