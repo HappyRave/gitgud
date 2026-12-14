@@ -653,6 +653,10 @@ export class RepoActions {
       if (!session.current(id)) {
         return null;
       }
+      const { edits } = this.deps;
+      if (edits.done?.branch === opts.branch) {
+        edits.done = { ...edits.done, pushed: null };
+      }
       await session.presentRefs(next);
       extras.overlapBump++;
       if (opts.unlockPaths.length > 0 && extras.locksSupported) {

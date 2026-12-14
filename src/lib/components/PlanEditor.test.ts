@@ -152,9 +152,43 @@ describe("PlanEditor", () => {
     expect(onstart).toHaveBeenCalledWith(expect.objectContaining({ onto: "master" }));
   });
 
+  it("Start waits for the prediction of the plan as it stands", async () => {
+    const { onstart } = setup();
+    await screen.findByText("no conflicts predicted");
+    const start = () => screen.getByRole("button", { name: /^Start/ });
+    expect(start()).toBeEnabled();
+
+    press("d");
+    await waitFor(() => expect(start()).toBeDisabled());
+    press("Enter", { ctrlKey: true });
+    expect(onstart).not.toHaveBeenCalled();
+    await waitFor(() => expect(start()).toBeEnabled());
+  });
+
+  it("a commit whose files can't be read doesn't block Start, and the next one clears the message", async () => {
+    mockCommands({});
+    const commitDetail = (id: string) => {
+      if (id === PLAN.commits[0].id) {
+        throw "bad object";
+      }
+      return { id, shortId: id.slice(0, 7), subject: "", body: "", author: { name: "M", email: "m", time: 0 }, committer: { name: "M", email: "m", time: 0 }, parents: [], files: [] };
+    };
+    mockCommands({
+      plan_preview: (args) => ({ prediction: clean(args.steps), rows: 9 }),
+      commit_detail: ({ commit: id }) => commitDetail(id),
+    });
+    render(PlanEditor, { repoId: 1, plan: PLAN, branches: ["master"], onpreview: vi.fn(), onstart: vi.fn(), oncancel: vi.fn() });
+    expect(await screen.findByRole("alert")).toHaveTextContent("bad object");
+    await waitFor(() => expect(screen.getByRole("button", { name: /Start rebase/ })).toBeEnabled());
+
+    press("ArrowDown");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   it("Update dependent branches is passed to Start; Esc cancels", async () => {
     const { onstart, oncancel } = setup();
     await fireEvent.click(screen.getByRole("checkbox", { name: /Update dependent branches \(1\)/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Start rebase/ })).toBeEnabled());
     await fireEvent.click(screen.getByRole("button", { name: /Start rebase/ }));
     expect(onstart).toHaveBeenCalledWith(expect.objectContaining({ updateRefs: true }));
 

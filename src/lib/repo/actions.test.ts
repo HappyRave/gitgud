@@ -54,7 +54,7 @@ function makeActions() {
     focusCommit: vi.fn(),
     getRootEl: () => null,
   });
-  return { actions, session, extras };
+  return { actions, session, extras, edits };
 }
 
 const sampleRow = (overrides: Partial<Row> = {}): Row => ({
@@ -179,6 +179,20 @@ describe("RepoActions", () => {
     expect(session.opened?.graphVersion).toBe(2);
     expect(extras.overlapBump).toBe(1);
     expect(session.notice).toBe("Fetched");
+  });
+
+  it("a push of the rewritten branch takes the Done panel's force-push offer away", async () => {
+    mockCommands({ push: () => ({ id: 7, root: "C:/work/game", rows: 10, graphVersion: 2 }) });
+    const { actions, edits } = makeActions();
+    const done = { branch: "main", before: 2, after: 1, changed: 0, dependents: [], pushed: "origin/main" };
+    const push = (branch: string) =>
+      actions.startPush({ remote: "origin", branch, remoteBranch: branch, setUpstream: false, forceWithLease: true, unlockPaths: [] });
+
+    edits.done = done as unknown as typeof edits.done;
+    await push("other");
+    expect(edits.done?.pushed).toBe("origin/main");
+    await push("main");
+    expect(edits.done?.pushed).toBeNull();
   });
 
   it("startPush unlocks multiple LFS paths in parallel with progress and uses presentRefs", async () => {

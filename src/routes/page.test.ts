@@ -2242,7 +2242,8 @@ describe("start page: Milestone 1 workflows", () => {
     const commits = screen.getByRole("listbox", { name: "Commits" });
     await fireEvent.click(await within(commits).findByText("tip commit"));
     await fireEvent.keyDown(commits, { key: "E", shiftKey: true });
-    await fireEvent.click(await screen.findByRole("button", { name: /Start rebase/ }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: /Start rebase/ })).toBeEnabled());
+    await fireEvent.click(screen.getByRole("button", { name: /Start rebase/ }));
     const done = await screen.findByRole("region", { name: "History edit done" });
 
     await fireEvent.click(within(done).getByRole("button", { name: "Open Pull Request" }));

@@ -61,7 +61,11 @@
   let onto = $state(plan.base);
   let updateRefs = $state(false);
   let prediction = $state<PlanPrediction | null>(null);
+  /** `prediction` is of the plan as it stands; an older one stays drawn until the new one lands. */
+  let predicted = $state(false);
   let error = $state<string | null>(null);
+  /** Why the selected commit's files or the predicted conflict can't show; never blocks Start. */
+  let viewError = $state<string | null>(null);
   /** Why the last key did nothing, e.g. a squash with nothing to fold into. */
   let note = $state<string | null>(null);
 
@@ -75,11 +79,13 @@
   $effect(() => {
     const ask = { onto, list: steps(rows) };
     const mine = ++request;
+    predicted = false;
     const timer = setTimeout(() => {
       repoProgress.activity("Predicting history rewrite…", () => planPreview(repoId, ask.onto, plan.base, ask.list)).then(
         (p) => {
           if (mine === request) {
             prediction = p.prediction;
+            predicted = true;
             error = null;
             onpreview(p.rows);
           }
@@ -108,6 +114,7 @@
     const id = selectedId;
     files = [];
     totalFiles = 0;
+    viewError = null;
     if (!id) {
       return;
     }
@@ -128,7 +135,7 @@
           },
           (err) => {
             if (!stale) {
-              error = String(err);
+              viewError = String(err);
             }
           },
         );
@@ -157,7 +164,7 @@
       }
     } catch (err) {
       if (mine === conflictSeq) {
-        error = String(err);
+        viewError = String(err);
       }
     }
   }
@@ -208,7 +215,7 @@
     apply(next, "That would leave a fold at the bottom with nothing to fold into.");
   }
 
-  const canStart = $derived(!busy && !error && rows.length > 0);
+  const canStart = $derived(!busy && !error && predicted && rows.length > 0);
 
   function start() {
     if (canStart) {
@@ -372,13 +379,16 @@
   </div>
 
   <div class="files">
+    {#if viewError}
+      <p class="flag bad" role="alert">{viewError}</p>
+    {/if}
     {#if showing}
       <div class="ph">Predicted conflict <span class="ct">· step {showing.step} · {showing.path}</span><button class="bare r" aria-label="Close predicted conflict" onclick={() => (showing = null)}><Icon name="close" /></button></div>
       <pre class="conflict" aria-label="Predicted conflict in {showing.path}">{#each markedLines(showing.text) as l, n (n)}<span class={l.side}>{l.line}
 </span>{/each}</pre>
     {:else}
       {#each files as f (f.path)}
-        <div class="ph">{rows[selected]?.commit.shortId} <span class="ct">· {f.path}</span></div>
+        <div class="ph"><span class="ct"><b>{rows[selected]?.commit.shortId}</b> · {f.path}</span></div>
         <DiffView diff={f} />
       {/each}
       {#if totalFiles > files.length}
@@ -415,6 +425,9 @@
     {#if note}
       <div class="ab" role="status">{note}</div>
     {/if}
+    {#if !conflict}
+      <div class="ab keys">P pick · R reword · E edit · S squash · F fixup · D drop · Alt+<Icon name="kUpDown" /> move</div>
+    {/if}
     <div class="ln2">
       {#if conflict}
         <button onclick={showConflict}>Show the conflict</button>
@@ -423,7 +436,6 @@
         <button onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
         <button disabled={!canStart} onclick={start}>Start anyway</button>
       {:else}
-        <span class="ab keys">P pick · R reword · E edit · S squash · F fixup · D drop · Alt+<Icon name="kUpDown" /> move</span>
         <span class="sp"></span>
         <button onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
         <button class="pri" disabled={!canStart} onclick={start}><span class="run">Start rebase <span class="k">Ctrl+<Icon name="kEnter" /></span></span></button>
