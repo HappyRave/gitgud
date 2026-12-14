@@ -236,7 +236,8 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
   const imported = new Map<string, Material>();
   const approximated = new Approximations();
   const missing = [...scene.missing];
-  const textures = new TrackedFiles(null, ctx.progress?.("textures"), ctx.signal);
+  // No signal: materials are shared by content, so a texture begun here outlives this build.
+  const textures = new TrackedFiles(null, ctx.progress?.("textures"));
   const loadTexture = ctx.loadTexture ?? textures.loadTexture;
 
   const bundled = inlineBatcher(ctx.meshesUrl, ctx.signal);
