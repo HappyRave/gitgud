@@ -181,6 +181,7 @@
   }
 
   async function send(label: string, pack: string | null) {
+    let sent = false;
     const mine = await withBusy(label, pack, async (idMine) => {
       const nextDraft = draft;
       const followed = repoProgress.runLfs
@@ -189,6 +190,7 @@
             notice: null,
           }))
         : await lfsPartialUpdate(repoId, nextDraft, null);
+      sent = true;
       if (mounted && idMine === seq && followed.plan) {
         plan = followed.plan;
       }
@@ -200,6 +202,23 @@
     queued = null;
     if (next) {
       await send(next.label, next.pack);
+    } else if (!sent) {
+      await showSaved(mine);
+    }
+  }
+
+  /** The choice was saved before its download stopped: show it, so it can be taken back. */
+  async function showSaved(mine: number) {
+    try {
+      const saved = await lfsPartialPlan(repoId, null);
+      if (mounted && mine === seq && !working) {
+        plan = saved;
+        draft = saved.state;
+      }
+    } catch (e) {
+      if (mounted && mine === seq) {
+        error ??= String(e);
+      }
     }
   }
 

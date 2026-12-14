@@ -217,6 +217,31 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
     });
   });
 
+  it("shows the saved choice after a cancelled download, so it can be taken back", async () => {
+    const all = { ...BUILD, kept: ["Assets/EXTERNAL_PACKS/MissionZ1"] };
+    let saved: PartialState = BUILD;
+    const updates: unknown[] = [];
+    mockCommands({
+      lfs_partial_plan: ({ state }) => plan(state ?? saved, true),
+      lfs_partial_update: ({ state }) => {
+        updates.push(state);
+        saved = state!;
+        throw "cancelled";
+      },
+      lfs_partial_save_seen: () => null,
+    });
+    render(LfsDownloadsDialog, { repoId: 1, repoName: "mission-z-2", oncancel: vi.fn() });
+    await screen.findByRole("button", { name: "Open MissionZ1" });
+    await fireEvent.click(within(card("MissionZ1")).getByRole("radio", { name: "All" }));
+    expect(updates).toHaveLength(1);
+    await vi.waitFor(() => expect(within(card("MissionZ1")).getByRole("radio", { name: "All" })).toHaveAttribute("aria-checked", "true"));
+    expect(saved).toMatchObject({ kept: all.kept });
+
+    await fireEvent.click(within(card("MissionZ1")).getByRole("radio", { name: "Auto" }));
+    await vi.waitFor(() => expect(updates).toHaveLength(2));
+    expect(saved.kept).toEqual([]);
+  });
+
   it("lets Close close the dialog while a download is running", async () => {
     mockCommands({
       lfs_partial_plan: () => plan(BUILD, true),
