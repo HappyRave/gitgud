@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { untrack } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import {
     unityPostMergeCheck,
     type LfsLock,
@@ -77,18 +77,15 @@
   const unconfirmedCount = $derived(
     unityVerify.reduce((acc, f) => acc + f.verify.filter((v) => !v.confirmed).length, 0),
   );
-  const unresolvedUnityCount = $derived(
-    ordered.filter((c) => !c.resolved && c.kind === "unityYaml").length,
-  );
 
   let chosen = $state<string | null>(null);
   const selected = $derived(ordered.find((c) => c.path === chosen) ?? left[0] ?? null);
   /** Text files git couldn't merge as text after all. */
   const sidePickOnly = new SvelteSet<string>();
-  /** Unity YAML files the user explicitly switched to Raw YAML text view. */
-  const rawYamlMode = new SvelteSet<string>();
-  /** Unity YAML files that could not be parsed as property tables. */
-  const unparseableUnity = new SvelteSet<string>();
+  /** Unity YAML files the user switched to Text. */
+  const textMode = new SvelteSet<string>();
+  /** Why a Unity file can't be merged by property. */
+  const propertyRefusals = new SvelteMap<string, string>();
   /** LFS Unity YAML files the user chose to merge by property (R9). */
   const propertyMode = new SvelteSet<string>();
   let lastMergeKey = "";
@@ -99,19 +96,23 @@
       if (key !== lastMergeKey) {
         lastMergeKey = key;
         sidePickOnly.clear();
-        rawYamlMode.clear();
-        unparseableUnity.clear();
+        textMode.clear();
+        propertyRefusals.clear();
         propertyMode.clear();
         chosen = null;
       }
     });
   });
 
+  const refusal = $derived(selected ? (propertyRefusals.get(selected.path) ?? null) : null);
+
   let postIssues = $state<UnityIntegrityIssue[] | null>(null);
   let postCheckedCount = $state(0);
+  let postError = $state<string | null>(null);
   const repoProgress = getRepoProgress();
 
   $effect(() => {
+    postError = null;
     if (left.length > 0) {
       postIssues = null;
       postCheckedCount = 0;
@@ -138,10 +139,11 @@
           postCheckedCount = unityPaths.length;
         }
       },
-      () => {
+      (err) => {
         if (!stale) {
           postIssues = null;
           postCheckedCount = 0;
+          postError = String(err);
         }
       },
     );
@@ -191,6 +193,45 @@
   }
 </script>
 
+{#snippet unityTools()}
+  {#if selected && onresolveunity}
+    {@const path = selected.path}
+    {@const asText = textMode.has(path) || !!refusal}
+    <span class="seg" role="radiogroup" aria-label="Merge">
+      <button
+        type="button"
+        class="xs"
+        class:on={!asText}
+        role="radio"
+        aria-checked={!asText}
+        disabled={!!refusal}
+        title={refusal ?? undefined}
+        onclick={() => textMode.delete(path)}>By property</button
+      >
+      <button type="button" class="xs" class:on={asText} role="radio" aria-checked={asText} onclick={() => textMode.add(path)}>Text</button>
+    </span>
+  {/if}
+  {#if unityInfo?.isUnity}
+    {#if !unityInfo.smartMergeConfigured && onsetupSmartMerge}
+      <button
+        type="button"
+        class="sm"
+        disabled={busy}
+        title="Unity's own merge tool (UnityYAMLMerge) merges this repo's Unity files again, now and in later merges. Written to .git/config and .git/info/attributes only; .gitattributes stays as it is."
+        onclick={onsetupSmartMerge}>Set up Smart Merge…</button
+      >
+    {:else if unityInfo.smartMergeConfigured && onremergeUnity}
+      <button
+        type="button"
+        class="sm"
+        disabled={busy}
+        title="Merge every Unity file still in conflict again with Unity's own tool (UnityYAMLMerge)"
+        onclick={onremergeUnity}>Run Smart Merge</button
+      >
+    {/if}
+  {/if}
+{/snippet}
+
 <div
   class="cv"
   bind:this={cvEl}
@@ -211,28 +252,6 @@
     {#if children}
       {@render children()}
     {:else}
-      {#if unityInfo?.isUnity && unresolvedUnityCount > 0}
-        {#if !unityInfo.smartMergeConfigured && onsetupSmartMerge}
-          <section class="smart-card" aria-label="Unity Smart Merge setup">
-            <div class="sc-body">
-              <strong>Unity Smart Merge is not configured</strong>
-              <span>
-                Configures <code>UnityYAMLMerge</code> in local <code>.git/config</code> and
-                <code>.git/info/attributes</code> only — leaves tracked <code>.gitattributes</code> untouched.
-              </span>
-            </div>
-            <button type="button" class="pri" disabled={busy} onclick={onsetupSmartMerge}>
-              Set up Smart Merge &amp; re-merge
-            </button>
-          </section>
-        {:else if unityInfo.smartMergeConfigured && onremergeUnity}
-          <section class="smart-card configured" aria-label="Unity Smart Merge">
-            <span>{unresolvedUnityCount} Unity YAML conflict(s) can be merged semantically with UnityYAMLMerge.</span>
-            <button type="button" disabled={busy} onclick={onremergeUnity}>Re-merge Unity YAML</button>
-          </section>
-        {/if}
-      {/if}
-
       {#if left.length === 0 && unityVerify.length > 0}
         <section class="verify-panel" aria-label="Smart Merge verification">
           {#each unityVerify as file (file.path)}
@@ -287,7 +306,11 @@
         </section>
       {/if}
 
-      {#if left.length === 0 && postIssues !== null && postCheckedCount > 0}
+      {#if postError}
+        <section class="post-check post-bad" role="alert" aria-label="Post-merge Unity check">
+          <Icon name="warning" /> The post-merge check couldn't run: {postError}
+        </section>
+      {:else if left.length === 0 && postIssues !== null && postCheckedCount > 0}
         <section
           class="post-check"
           class:post-bad={postIssues.length > 0}
@@ -330,7 +353,10 @@
               {suspended}
               onresolve={(picks) => withUnityPicks(selected.path, picks)}
               onback={() => propertyMode.delete(selected.path)}
-              onfallbacktext={() => propertyMode.delete(selected.path)}
+              onfallbacktext={(reason) => {
+                propertyMode.delete(selected.path);
+                propertyRefusals.set(selected.path, reason);
+              }}
             />
           {:else if selected.kind === "binary" || sidePickOnly.has(selected.path)}
             <SidePick
@@ -342,12 +368,13 @@
               {busy}
               {suspended}
               lock={locks.find((l) => l.path === selected.path) ?? null}
+              note={refusal}
               onpick={(side) => withSide(selected.path, side)}
               onmergebyproperty={onresolveunity && isUnityYaml(selected.path)
                 ? () => propertyMode.add(selected.path)
                 : undefined}
             />
-          {:else if selected.kind === "unityYaml" && onresolveunity && !rawYamlMode.has(selected.path) && !unparseableUnity.has(selected.path)}
+          {:else if selected.kind === "unityYaml" && onresolveunity && !textMode.has(selected.path) && !propertyRefusals.has(selected.path)}
             <UnityMergeTable
               {repoId}
               path={selected.path}
@@ -357,21 +384,16 @@
               {busy}
               {suspended}
               onresolve={(picks) => withUnityPicks(selected.path, picks)}
-              onrawyaml={() => rawYamlMode.add(selected.path)}
-              onfallbacktext={() => unparseableUnity.add(selected.path)}
+              tools={unityTools}
+              onfallbacktext={(reason) => propertyRefusals.set(selected.path, reason)}
             />
           {:else}
-            {#if selected.kind === "unityYaml" && onresolveunity && rawYamlMode.has(selected.path)}
-              <div class="rawbar">
-                <span>Viewing Raw YAML merge</span>
-                <button type="button" onclick={() => rawYamlMode.delete(selected.path)}>Back to Property Table</button>
-              </div>
-            {/if}
             <TextMerge
               {repoId}
               path={selected.path}
               {revision}
-              unity={selected.kind === "unityYaml"}
+              note={refusal}
+              tools={selected.kind === "unityYaml" ? unityTools : undefined}
               yoursLabel={branch}
               {theirsLabel}
               {busy}
@@ -413,25 +435,6 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-  }
-  .smart-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    background: var(--warn);
-    color: var(--warn-ink);
-    border-bottom: 1px solid var(--line);
-    font-size: 12px;
-  }
-  .smart-card.configured {
-    background: var(--sel);
-    color: var(--fg);
-  }
-  .sc-body {
-    flex: 1;
-    display: grid;
-    gap: 2px;
   }
   .verify-panel {
     padding: 10px 12px;
@@ -492,14 +495,5 @@
   .post-check ul {
     margin: 4px 0 0;
     padding-left: 18px;
-  }
-  .rawbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 5px 10px;
-    background: var(--sel);
-    border-bottom: 1px solid var(--line);
-    font-size: 11.5px;
   }
 </style>

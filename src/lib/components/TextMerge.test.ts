@@ -16,7 +16,7 @@ const TEXT: ConflictText = {
   ],
 };
 
-function setup(props: { unity?: boolean; text?: ConflictText | (() => never) } = {}) {
+function setup(props: { note?: string; text?: ConflictText | (() => never) } = {}) {
   const text = props.text ?? TEXT;
   const calls = mockCommands({ conflict_text: typeof text === "function" ? text : () => text });
   const onsave = vi.fn();
@@ -25,7 +25,7 @@ function setup(props: { unity?: boolean; text?: ConflictText | (() => never) } =
     repoId: 2,
     path: "src/a.cs",
     revision: 0,
-    unity: props.unity,
+    note: props.note,
     yoursLabel: "main",
     theirsLabel: "other",
     onsave,
@@ -131,11 +131,11 @@ describe("TextMerge", () => {
     expect(screen.getByText("Conflict 1 of 2")).toBeInTheDocument();
   });
 
-  it("notes that a Unity file merges as text", async () => {
-    setup({ unity: true });
+  it("shows the note it's given above the merge", async () => {
+    setup({ note: "line 4: unexpected indentation" });
     await screen.findByText("Conflict 1 of 2");
 
-    expect(screen.getByText(/Smart Merge isn't set up yet/)).toBeInTheDocument();
+    expect(screen.getByText("line 4: unexpected indentation")).toBeInTheDocument();
   });
 
   it("hands over to the side picker when Rust says the file can't merge as text", async () => {

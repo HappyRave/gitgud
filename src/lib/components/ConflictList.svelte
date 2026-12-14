@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Conflict } from "$lib/api";
-  import { groupByKind, KIND_LABEL } from "$lib/merge/resolve";
+  import { groupByKind, KIND_HOW, KIND_LABEL } from "$lib/merge/resolve";
   import Icon from "./Icon.svelte";
 
   let {
@@ -44,7 +44,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul onkeydown={onKeydown}>
     {#each groups as group (group.kind)}
-      <li class="grp">{KIND_LABEL[group.kind]}<span class="r">{group.conflicts.length}</span></li>
+      <li class="grp">{KIND_LABEL[group.kind]} <span class="how">· {KIND_HOW[group.kind]}</span><span class="r">{group.conflicts.length}</span></li>
       {#each group.conflicts as c (c.path)}
         <li>
           <button
@@ -58,13 +58,9 @@
           >
             <span class="st" class:ok={c.resolved}>{#if c.resolved}<Icon name="check" />{:else}U{/if}</span>
             <span class="n">{name(c.path)}</span>
-            <span class="r">
-              {#if c.resolved}
-                <span class="ok">{how.get(c.path) ?? "resolved"}</span>
-              {:else}
-                {c.kind === "binary" ? "pick a side" : "text merge"}
-              {/if}
-            </span>
+            {#if c.resolved}
+              <span class="r ok">{how.get(c.path) ?? "resolved"}</span>
+            {/if}
           </button>
         </li>
       {/each}
@@ -90,6 +86,11 @@
   }
   .grp {
     border-top-color: transparent;
+  }
+  .how {
+    font: 11.5px var(--body);
+    letter-spacing: 0;
+    text-transform: none;
   }
   .it {
     gap: 6px;

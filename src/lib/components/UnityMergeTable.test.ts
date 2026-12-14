@@ -83,7 +83,7 @@ describe("UnityMergeTable (R9 M2)", () => {
     await screen.findByText("Clashes · 2 to pick");
     expect(screen.getByText("Changed on one side · applied · 2")).toBeInTheDocument();
     expect(within(rowOf("m_LocalPosition.x")).getByText("theirs")).toBeInTheDocument();
-    const save = screen.getByRole("button", { name: /Save & mark resolved/ });
+    const save = screen.getByRole("button", { name: "Save and mark resolved" });
     expect(save).toBeDisabled();
 
     // The first clash is current: 2 takes theirs and moves to the next clash.
@@ -147,14 +147,14 @@ describe("UnityMergeTable (R9 M2)", () => {
     });
     expect(await screen.findByText(/which comes first/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: /Theirs first/ }));
-    expect(screen.getByRole("button", { name: /Save & mark resolved/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save and mark resolved" })).toBeEnabled();
   });
 
   it("picks every clash to one side at once", async () => {
     const { onresolve } = setup();
     await screen.findByText("Clashes · 2 to pick");
-    await fireEvent.click(screen.getByRole("button", { name: "Pick all lighting" }));
-    await fireEvent.click(screen.getByRole("button", { name: /Save & mark resolved/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "All theirs" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
     expect(onresolve).toHaveBeenCalledWith([
       { id: "12/speed", choice: "theirs", value: null },
       { id: "obj:yours:7", choice: "theirs", value: null },
@@ -195,10 +195,28 @@ describe("UnityMergeTable (R9 M2)", () => {
     expect(screen.queryByRole("button", { name: "Result in 3D" })).toBeNull();
   });
 
+  it("keeps the picks when the file is read again, dropping those whose row is gone", async () => {
+    let merge = MERGE;
+    mockCommands({ property_merge: () => merge, property_merge_check: () => ({ unresolved: 0, issues: [] }) });
+    const onresolve = vi.fn();
+    const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve, onfallbacktext: vi.fn() };
+    const view = render(UnityMergeTable, props);
+    await screen.findByText("Clashes · 2 to pick");
+    await fireEvent.click(screen.getByRole("button", { name: "All yours" }));
+
+    merge = { ...MERGE, clashes: 1, rows: MERGE.rows.filter((r) => r.id !== "obj:yours:7") };
+    await view.rerender({ ...props, revision: 1 });
+
+    expect(await screen.findByText("Clashes · 0 to pick")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByText("OldPier")).toBeNull());
+    await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
+    expect(onresolve.mock.lastCall![0]).toEqual([expect.objectContaining({ id: "12/speed" })]);
+  });
+
   it("goes back to picking a side", async () => {
     const { onback } = setup();
     await screen.findByText("Clashes · 2 to pick");
-    await fireEvent.click(screen.getByRole("button", { name: "Back to pick a side" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Pick a side instead" }));
     expect(onback).toHaveBeenCalled();
   });
 
@@ -216,7 +234,6 @@ describe("UnityMergeTable (R9 M2)", () => {
       yoursLabel: "main",
       theirsLabel: "feature",
       onresolve: vi.fn(),
-      onrawyaml: vi.fn(),
       onfallbacktext,
     });
     await vi.waitFor(() => expect(onfallbacktext).toHaveBeenCalled());

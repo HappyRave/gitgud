@@ -92,6 +92,13 @@ export const KIND_LABEL: Record<ConflictKind, string> = {
   binary: "Binary",
 };
 
+/** How each kind is resolved. */
+export const KIND_HOW: Record<ConflictKind, string> = {
+  unityYaml: "by property",
+  code: "line by line",
+  binary: "pick a side",
+};
+
 /** Conflicts grouped by kind, in list order; empty groups left out. */
 export function groupByKind(conflicts: Conflict[]): { kind: ConflictKind; conflicts: Conflict[] }[] {
   return (["unityYaml", "code", "binary"] as const)

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { capFit, snapTop } from "$lib/capFit";
   import { SvelteMap } from "svelte/reactivity";
   import {
@@ -27,6 +27,7 @@
   import { TINT } from "$lib/model/compare";
   import { setModelShading } from "$lib/prefs.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
+  import FileName from "./FileName.svelte";
   import Icon from "./Icon.svelte";
   import ModelViewer from "./ModelViewer.svelte";
 
@@ -41,7 +42,7 @@
     busy = false,
     suspended = false,
     onresolve,
-    onrawyaml,
+    tools,
     onback,
     onfallbacktext,
   }: {
@@ -53,8 +54,8 @@
     busy?: boolean;
     suspended?: boolean;
     onresolve: (picks: RowPick[]) => void;
-    /** Text Unity YAML: switch to the raw three-column text merge. */
-    onrawyaml?: () => void;
+    /** More controls for the file's bar. */
+    tools?: Snippet;
     /** LFS files: back to picking a side. */
     onback?: () => void;
     /** The file can't be merged by property: fall back to another resolver. */
@@ -147,12 +148,12 @@
     const fileKey = `${repoId}:${path}`;
     let stale = false;
     untrack(() => {
-      editing = null;
       if (!has3d && resultOpen) {
         resultOpen = false;
       }
       if (fileKey !== loadedFileKey) {
         loadedFileKey = fileKey;
+        editing = null;
         merge = null;
         picks.clear();
         filter = "all";
@@ -172,11 +173,16 @@
         if (stale || key !== `${repoId}:${path}:${revision}`) {
           return;
         }
+        const ids = new Set(m.rows.map((r) => r.id));
+        for (const id of [...picks.keys()]) {
+          if (!ids.has(id)) {
+            picks.delete(id);
+          }
+        }
         merge = m;
-        picks.clear();
-        filter = "all";
-        showAll = false;
-        currentId = m.rows[0]?.id ?? null;
+        if (!currentId || !ids.has(currentId)) {
+          currentId = m.rows[0]?.id ?? null;
+        }
         built = null;
         if (has3d && resultOpen) {
           buildResult();
@@ -403,7 +409,7 @@
     onclick={() => (currentId = row.id)}
   >
     <td class="prop">
-      <div class="obj">{row.objectPath}{#if row.component}<span class="comp"> › {row.component}</span>{/if}</div>
+      <div class="obj">{row.objectPath}{#if row.component}<span class="comp">{" › "}{row.component}</span>{/if}</div>
       <div class="pname mono">{row.property}</div>
     </td>
     <td><span class="v base" title={row.base ?? "absent"}>{row.base ?? "—"}</span></td>
@@ -432,6 +438,7 @@
       {:else if result === null}
         <span class="v need">pick 1 · 2{row.editable ? " · E" : ""}</span>
       {:else}
+        <div class="made">
         <span class="v out" title={result}>{result}</span>
         {#if typeof choice === "object"}
           <span class="chip edited" {@attach capFit(12)} {@attach snapTop}>edited</span>
@@ -452,6 +459,7 @@
             }}>E</button
           >
         {/if}
+        </div>
       {/if}
     </td>
   </tr>
@@ -487,26 +495,24 @@
 {/snippet}
 
 <section class="umt" aria-label="Merge by property for {path}">
-  <div class="ph">
-    <span class="name" title={path}>{path}</span>
-    <span class="ct">· merge by property{merge ? ` · ${totalClashes - left}/${totalClashes} clashes picked` : ""}</span>
-    <span class="r actions">
+  <div class="fbar wrap">
+    <FileName {path} />
+    {#if merge && totalClashes > 0}
+      <span>· {left === 0 ? "every clash picked" : `${left} ${left === 1 ? "clash" : "clashes"} left`}</span>
+    {/if}
+    <span class="r">
+      {@render tools?.()}
       {#if totalClashes > 0}
-        <button type="button" class="sm" onclick={() => pickAll("yours")}>Pick all {yoursLabel}</button>
-        <button type="button" class="sm" onclick={() => pickAll("theirs")}>Pick all {theirsLabel}</button>
+        <button type="button" class="sm" title="Pick {yoursLabel} for every clash" onclick={() => pickAll("yours")}>All yours</button>
+        <button type="button" class="sm" title="Pick {theirsLabel} for every clash" onclick={() => pickAll("theirs")}>All theirs</button>
       {/if}
       {#if onback}
-        <button type="button" class="sm" onclick={onback}>Back to pick a side</button>
-      {/if}
-      {#if onrawyaml}
-        <button type="button" class="sm" onclick={onrawyaml}>Raw YAML</button>
+        <button type="button" class="sm" onclick={onback}>Pick a side instead</button>
       {/if}
       {#if has3d}
-        <button type="button" class="sm" disabled={!merge} aria-pressed={resultOpen} onclick={toggleResult}>Result in 3D</button>
+        <button type="button" class="sm" class:on={resultOpen} disabled={!merge} aria-pressed={resultOpen} onclick={toggleResult}>Result in 3D</button>
       {/if}
-      <button type="button" class="pri sm" disabled={!merge || left > 0 || busy} onclick={save}>
-        Save &amp; mark resolved
-      </button>
+      <button type="button" class="pri sm" disabled={!merge || left > 0 || busy} onclick={save}>Save and mark resolved</button>
     </span>
   </div>
 
@@ -643,11 +649,13 @@
     text-transform: none;
     letter-spacing: 0;
   }
-  .actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
+  .fbar.wrap {
+    flex-wrap: wrap;
+    padding-block: 3px;
+  }
+  .fbar.wrap .r {
+    flex-wrap: wrap;
+    flex-shrink: 1;
   }
   .pills {
     display: flex;
@@ -777,6 +785,8 @@
     vertical-align: middle;
     font: 11.5px var(--mono);
     padding: 1px 6px;
+    /* The text keeps the column's edge; the box of a picked one hangs out. */
+    margin-left: -7px;
     border-radius: 3px;
     border: 1px solid transparent;
     background: none;
@@ -817,7 +827,21 @@
   .res {
     white-space: nowrap;
   }
+  .made {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 54px 24px;
+    align-items: center;
+  }
+  .made .v {
+    justify-self: start;
+    max-width: calc(100% + 7px);
+  }
+  .made .edit {
+    grid-column: 3;
+    justify-self: end;
+  }
   span.chip {
+    justify-self: start;
     display: inline-flex;
     align-items: center;
     font: 600 9.5px var(--mono);

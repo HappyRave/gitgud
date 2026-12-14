@@ -17,6 +17,7 @@
   import { formatBytes } from "$lib/text";
   import { viewerFor } from "$lib/viewers/route";
   import { getRepoProgress } from "$lib/repo/activity";
+  import FileName from "./FileName.svelte";
   import FilePreview from "./FilePreview.svelte";
   import LockIcon from "./LockIcon.svelte";
   import ImageDiff from "./ImageDiff.svelte";
@@ -30,6 +31,7 @@
     busy = false,
     suspended = false,
     lock = null,
+    note = null,
     onpick,
     onmergebyproperty,
   }: {
@@ -41,6 +43,8 @@
     busy?: boolean;
     suspended?: boolean;
     lock?: LfsLock | null;
+    /** Why this view shows rather than a better one. */
+    note?: string | null;
     onpick: (side: MergeSide) => void;
     /** Unity YAML: offered when all three versions can be merged by property (R9). */
     onmergebyproperty?: () => void;
@@ -224,18 +228,21 @@
 <svelte:window onkeydown={onKeydown} />
 
 <section class="pick" aria-label="Pick a side for {path}">
-  <div class="ph">
-    <span class="name">{path}</span>
+  <div class="fbar">
+    <FileName {path} />
     {#if fmtLabel}
       <span class="tag">{fmtLabel}</span>
     {/if}
-    <span class="ct">· {conflictKindLabel} · can't be merged, pick a side</span>
+    <span>{conflictKindLabel}</span>
     {#if lock}
       <span class="lockpill" class:theirs={!lock.ours} title="Locked by {lock.owner} since {lock.lockedAt}">
         <LockIcon size={10} /> {lock.ours ? "Locked by you" : `Locked by ${lock.owner}`}
       </span>
     {/if}
   </div>
+  {#if note}
+    <div class="flag note" role="status">{note}</div>
+  {/if}
   {#if onmergebyproperty}
     <div class="offer" aria-label="Merge by property">
       {#if offerError}
@@ -390,10 +397,9 @@
     overflow-y: auto;
     background: var(--panel);
   }
-  .name {
-    text-transform: none;
-    letter-spacing: 0;
-    color: var(--fg);
+  .note {
+    margin: 6px 10px 0;
+    flex: none;
   }
   .tag {
     font: 700 10px var(--mono);

@@ -81,7 +81,7 @@ test("unity repo setup, structural prefab diff, and a prefab conflict merged by 
   const tableSec = page.getByLabel("Merge by property for Assets/Prefabs/Enemy.prefab");
   await tableSec.waitFor(WAIT);
   await tableSec.getByRole("table", { name: "Changes" }).getByText("hp", { exact: true }).waitFor(WAIT);
-  await tableSec.getByRole("button", { name: /Pick all feature/ }).click();
+  await tableSec.getByRole("button", { name: "All theirs" }).click();
   await page.keyboard.press("Control+Enter");
 
   const banner = page.getByRole("region", { name: "Merge in progress" });

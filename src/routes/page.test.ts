@@ -1712,8 +1712,8 @@ describe("start page: merge", () => {
     expect(screen.queryByText("first commit")).not.toBeInTheDocument();
     const list = screen.getByRole("navigation", { name: "Conflicts" });
     expect(within(list).getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "U a.txt text merge",
-      "U t.png pick a side",
+      "U a.txt",
+      "U t.png",
     ]);
     expect(await screen.findByRole("region", { name: "Merge a.txt" })).toBeInTheDocument();
   });
@@ -3023,8 +3023,9 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     });
     render(Page);
 
-    const setupBtn = await screen.findByRole("button", { name: /Set up Smart Merge/ });
-    await fireEvent.click(setupBtn);
+    // The property merge isn't mocked here, so the file falls back to the text merge.
+    await vi.waitFor(() => expect(screen.getByRole("radio", { name: "Text" })).toBeChecked());
+    await fireEvent.click(screen.getByRole("button", { name: /Set up Smart Merge/ }));
 
     expect(await screen.findByText(/Auto-merged cleanly \(1 property\)/)).toBeInTheDocument();
     const summary = screen.getByRole("region", { name: "Merge summary" });
@@ -3378,7 +3379,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     render(Page);
 
     expect(await screen.findAllByText("Ship / Engine")).toHaveLength(2);
-    const save = screen.getByRole("button", { name: /Save & mark resolved/ });
+    const save = screen.getByRole("button", { name: "Save and mark resolved" });
     expect(save).toBeDisabled();
     await fireEvent.keyDown(window, { key: "1" });
     await fireEvent.click(save);
@@ -3430,7 +3431,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
 
     expect(await screen.findByText("Lighthouse")).toBeInTheDocument();
     expect(screen.getByText(/Changed on one side · applied · 2/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: /Save & mark resolved/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
     expect(calls.find((c) => c.cmd === "resolve_property_merge")?.args).toEqual({ id: 1, path, picks: [] });
   });
 

@@ -1,18 +1,20 @@
 <script lang="ts">
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
   import { conflictKey } from "$lib/keys";
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
+  import FileName from "./FileName.svelte";
   import Icon from "./Icon.svelte";
 
   let {
     repoId,
     path,
     revision,
-    unity = false,
+    note = null,
+    tools,
     yoursLabel,
     theirsLabel,
     busy = false,
@@ -23,8 +25,10 @@
     repoId: number;
     path: string;
     revision: number;
-    /** A Unity YAML file merged as text (no Smart Merge yet). */
-    unity?: boolean;
+    /** Why this view shows rather than a better one. */
+    note?: string | null;
+    /** More controls for the file's bar. */
+    tools?: Snippet;
     yoursLabel: string;
     theirsLabel: string;
     busy?: boolean;
@@ -232,19 +236,19 @@
 {/snippet}
 
 <section class="tm" aria-label="Merge {path}">
-  <div class="ph">
-    <span class="name">{path}</span><span class="ct">· 3-way text</span>
-    <span class="r">F7 next · Shift+F7 previous</span>
+  <div class="fbar">
+    <FileName {path} />
+    <span class="r">{@render tools?.()}</span>
   </div>
-  {#if unity}
-    <div class="flag note">Smart Merge isn't set up yet, so this Unity file merges as plain text.</div>
+  {#if note}
+    <div class="flag note" role="status">{note}</div>
   {/if}
 
   {#if error}
     <p role="alert" class="err">{error}</p>
   {:else if text}
     <div class="hk">
-      <span class="pos">
+      <span class="pos" title={conflicts.length ? "F7 next · Shift+F7 previous" : undefined}>
         {#if conflicts.length}
           Conflict {current + 1} of {conflicts.length}
         {:else}
@@ -348,13 +352,6 @@
     min-height: 0;
     height: 100%;
     background: var(--panel);
-  }
-  .name {
-    text-transform: none;
-    letter-spacing: 0;
-    color: var(--fg);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .note {
     margin: 6px 10px 0;

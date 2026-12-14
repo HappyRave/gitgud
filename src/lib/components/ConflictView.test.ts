@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import type { MergeState } from "$lib/api";
+import type { MergeState, UnityInfo } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import ConflictView from "./ConflictView.svelte";
 
@@ -46,12 +46,12 @@ describe("ConflictView", () => {
     const list = screen.getByRole("navigation", { name: "Conflicts" });
 
     expect(within(list).getAllByRole("listitem").map((l) => l.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Unity YAML1",
-      "U Ship.prefab text merge",
-      "Code1",
-      "U a.cs text merge",
-      "Binary1",
-      "U t.png pick a side",
+      "Unity YAML · by property1",
+      "U Ship.prefab",
+      "Code · line by line1",
+      "U a.cs",
+      "Binary · pick a side1",
+      "U t.png",
     ]);
     expect(within(list).getByRole("button", { current: true })).toHaveTextContent("Ship.prefab");
     // A Unity file git can't merge as text falls back to picking a side.
@@ -97,6 +97,60 @@ describe("ConflictView", () => {
     const summary = screen.getByRole("region", { name: "Merge summary" });
     expect(within(summary).getByText("3 files resolved")).toBeInTheDocument();
     expect(within(summary).getByRole("textbox", { name: "Merge commit message" })).toHaveValue("Merge branch 'other'");
+  });
+
+  it("a Unity file that can't merge by property opens as text and says why", async () => {
+    mockCommands({
+      property_merge: () => {
+        throw "can't merge yours by property: line 4: unexpected indentation";
+      },
+      conflict_text: () => ({ finalNewline: true, chunks: [{ kind: "conflict", yours: ["y"], base: [], theirs: ["t"] }] }),
+    });
+    render(ConflictView, {
+      repoId: 1,
+      merge: STATE,
+      revision: 0,
+      branch: "main",
+      how: new Map(),
+      message: "",
+      unityInfo: { isUnity: true, smartMergeConfigured: false } as UnityInfo,
+      onresolvewith: vi.fn(async () => true),
+      onresolveside: vi.fn(async () => true),
+      onresolveunity: vi.fn(async () => true),
+      onsetupSmartMerge: vi.fn(),
+      oncommit: vi.fn(),
+    });
+
+    const merge = await screen.findByRole("region", { name: "Merge Ship.prefab" });
+    expect(within(merge).getByRole("status")).toHaveTextContent("line 4: unexpected indentation");
+    expect(within(merge).getByRole("radio", { name: "Text" })).toBeChecked();
+    expect(within(merge).getByRole("radio", { name: "By property" })).toBeDisabled();
+    expect(within(merge).getByRole("button", { name: "Set up Smart Merge…" })).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: /a\.cs/ }));
+    expect(await screen.findByRole("region", { name: "Merge a.cs" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up Smart Merge…" })).toBeNull();
+  });
+
+  it("says when the post-merge check couldn't run", async () => {
+    mockCommands({
+      unity_post_merge_check: () => {
+        throw "Ship.prefab: access denied";
+      },
+    });
+    render(ConflictView, {
+      repoId: 1,
+      merge: { ...STATE, conflicts: STATE.conflicts.map((c) => ({ ...c, resolved: true })) },
+      revision: 0,
+      branch: "main",
+      how: new Map(),
+      message: "",
+      onresolvewith: vi.fn(async () => true),
+      onresolveside: vi.fn(async () => true),
+      oncommit: vi.fn(),
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The post-merge check couldn't run: Ship.prefab: access denied");
   });
 
   it("renders duplicate post-merge integrity issues without duplicate key errors", async () => {
