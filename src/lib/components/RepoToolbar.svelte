@@ -25,6 +25,7 @@
     branchName,
     currentBranch,
     branchesLoaded,
+    hasRemote = true,
     rebasing,
     merging,
     can,
@@ -51,6 +52,7 @@
     /** The branch list has been read: until then the pill's and the buttons' counts aren't known, and
      *  drawing them without would move every button when the counts arrive. */
     branchesLoaded: boolean;
+    hasRemote?: boolean;
     rebasing: RebaseState | null;
     merging: boolean;
     /** Which of the toolbar's commands can run now (the same rules as their keys and the palette). */
@@ -104,7 +106,7 @@
   const behind = $derived(currentBranch?.upstream ? currentBranch.behind : 0);
   const ahead = $derived(currentBranch?.upstream ? currentBranch.ahead : 0);
   const publish = $derived(!!currentBranch && !currentBranch.upstream);
-  const pushLit = $derived(publish ? (can.push ? "pri" : "") : ahead ? (behind ? "outline" : "pri") : "");
+  const pushLit = $derived(publish ? (can.push && hasRemote ? "pri" : "") : ahead ? (behind ? "outline" : "pri") : "");
 
   function openMore(event: MouseEvent) {
     const r = (event.currentTarget as HTMLElement).getBoundingClientRect();

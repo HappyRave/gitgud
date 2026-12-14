@@ -298,6 +298,7 @@
     branchName={actions.branchName}
     currentBranch={extras.currentBranch}
     branchesLoaded={extras.branchData !== null}
+    hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
     {rebasing}
     merging={!!merging}
     can={actions.can}

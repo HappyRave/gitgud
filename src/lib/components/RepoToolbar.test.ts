@@ -5,7 +5,7 @@ import RepoToolbar from "./RepoToolbar.svelte";
 
 const can = { fetch: true, pull: true, push: true, stash: true, undo: false, redo: false };
 
-function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true) {
+function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, hasRemote = true) {
   const currentBranch: Branch = { name: "DevMax", current: true, upstream: "origin/DevMax", ahead: 0, behind: 0, ...branch };
   render(RepoToolbar, {
     path: "C:/work/playfield",
@@ -14,6 +14,7 @@ function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true) {
     branchName: "DevMax",
     currentBranch: branchesLoaded ? currentBranch : null,
     branchesLoaded,
+    hasRemote,
     rebasing: null,
     merging: false,
     can: allowed,
@@ -77,6 +78,11 @@ describe("RepoToolbar sync buttons", () => {
   it("doesn't light Publish when there is nowhere to push", () => {
     const { push } = show({ upstream: null }, { ...can, push: false })!;
     expect(push).toHaveTextContent("Publish");
+    expect(push).not.toHaveClass("pri");
+  });
+
+  it("doesn't light Publish in a repo without a remote", () => {
+    const { push } = show({ upstream: null }, can, true, false)!;
     expect(push).not.toHaveClass("pri");
   });
 
