@@ -39,6 +39,7 @@
   let aiError = $state(false);
   let timings = $state<TimingSample[]>([]);
   let configHealth = $state<RepoConfigHealth | null>(null);
+  let configError = $state<string | null>(null);
   let configCleanedMsg = $state<string | null>(null);
   let configOptimizedMsg = $state<string | null>(null);
   let indexRefreshedMsg = $state<string | null>(null);
@@ -106,7 +107,7 @@
     if (activeRepoId != null) {
       repoConfigHealth(activeRepoId)
         .then((h) => (configHealth = h))
-        .catch(() => (configHealth = null));
+        .catch((err) => (configError = String(err)));
     }
   });
 </script>
@@ -155,7 +156,10 @@
       </button>
       {#if indexRefreshedMsg}<span class="ok">{indexRefreshedMsg}</span>{/if}
     </dd>
-    {#if configHealth}
+    {#if configError}
+      <dt>Git config</dt>
+      <dd class="bad" role="alert">Can't be read: {configError}</dd>
+    {:else if configHealth}
       <dt>Git config</dt>
       <dd class="gcache">
         {#if configHealth.staleLfsVerifyEntries > 0}
