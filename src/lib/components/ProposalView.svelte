@@ -122,7 +122,8 @@
       activeFile = proposal.files[next] ?? null;
       return;
     }
-    if (event.key === " " && activeFile && !(event.target instanceof HTMLInputElement)) {
+    const onControl = event.target instanceof Element && event.target.closest("input, button:not(.fbtn)");
+    if (event.key === " " && activeFile && !onControl) {
       event.preventDefault();
       toggleFile(activeFile);
     }
