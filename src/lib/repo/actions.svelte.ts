@@ -83,7 +83,7 @@ import {
 } from "$lib/api";
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/tree";
 import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
-import type { MenuItem } from "$lib/components/ContextMenu.svelte";
+import { grouped, type MenuItem } from "$lib/components/ContextMenu.svelte";
 import { detailCommit, type Detail } from "$lib/components/DetailPane.svelte";
 import type { Ask, AskOf, DialogActions, PushOptions } from "$lib/components/RepoDialogs.svelte";
 import type { FixId } from "$lib/errors";
@@ -795,7 +795,7 @@ export class RepoActions {
           },
         },
         {
-          label: "Revert commit…",
+          label: "Revert…",
           disabled: busy || conflicted,
           run: () => {
             this.ask = { kind: "sequencer", op: "revert", id: c.id, shortId: c.shortId, subject: c.subject };
@@ -813,30 +813,34 @@ export class RepoActions {
   };
 
   commitDetailActions = (c: { id: string; shortId: string; subject: string }): MenuItem[] => {
+    // The view already says which commit.
     const { create, apply } = this.commitActions(c);
-    return [...create, ...apply];
+    return [...create, ...apply].map((item) => ({ ...item, label: item.label.replace(/( to)? here…$/, "…") }));
   };
 
   menuItems = (row: Row, x: number, y: number): MenuItem[] => {
     const busy = this.busy;
     const conflicted = this.conflicted;
-    return [
-      { label: "Check out", hint: "Dbl-click", disabled: busy || conflicted, run: () => this.checkoutRow(row, x, y) },
-      { label: "Edit history from here…", hint: "Shift+E", disabled: busy, run: () => this.editRow(row, "plan") },
-      { label: isTip(row) ? "Reword" : "Reword…", hint: "R", disabled: busy, run: () => this.editRow(row, "reword") },
-      { label: "Fixup into parent", hint: "F", disabled: busy, run: () => this.editRow(row, "fixup") },
-      { label: "Drop", hint: "D", disabled: busy, run: () => this.editRow(row, "drop") },
-      ...this.commitActions(row).create,
-      ...this.mergeItems(row),
-      ...this.commitActions(row).apply,
-      {
-        label: `Compare with ${this.deps.extras.currentBranch?.name ?? "HEAD"}`,
-        hint: "Ctrl+click",
-        run: () => this.openCompare(compareRev(row.id), this.currentPoint()),
-      },
-      { label: "Compare with working copy", run: () => this.openCompare(compareRev(row.id), WORKING_COPY) },
-      { label: "Copy hash", hint: "Ctrl+C", run: () => this.copyHash(row) },
-    ];
+    const { create, apply } = this.commitActions(row);
+    return grouped(
+      [{ label: "Check out", hint: "Dbl-click", disabled: busy || conflicted, run: () => this.checkoutRow(row, x, y) }, ...create],
+      [
+        { label: isTip(row) ? "Reword" : "Reword…", hint: "R", disabled: busy, run: () => this.editRow(row, "reword") },
+        { label: "Fixup into parent", hint: "F", disabled: busy, run: () => this.editRow(row, "fixup") },
+        { label: "Drop", hint: "D", disabled: busy, run: () => this.editRow(row, "drop") },
+        { label: "Edit history from here…", hint: "Shift+E", disabled: busy, run: () => this.editRow(row, "plan") },
+      ],
+      [...this.mergeItems(row), ...apply],
+      [
+        {
+          label: `Compare with ${this.deps.extras.currentBranch?.name ?? "HEAD"}`,
+          hint: "Ctrl+click",
+          run: () => this.openCompare(compareRev(row.id), this.currentPoint()),
+        },
+        { label: "Compare with working copy", run: () => this.openCompare(compareRev(row.id), WORKING_COPY) },
+      ],
+      [{ label: "Copy hash", hint: "Ctrl+C", run: () => this.copyHash(row) }],
+    );
   };
 
   submitBranch = (a: AskOf<"branch">, name: string, checkoutNew: boolean) => {

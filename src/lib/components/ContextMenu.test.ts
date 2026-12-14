@@ -1,8 +1,33 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import ContextMenu from "./ContextMenu.svelte";
+import ContextMenu, { grouped } from "./ContextMenu.svelte";
+
+describe("grouped", () => {
+  const item = (label: string) => ({ label, run: () => {} });
+
+  it("marks where each group after the first begins, skipping empty ones", () => {
+    const items = grouped([], [item("a"), item("b")], [], [item("c")]);
+    expect(items.map((i) => [i.label, !!i.group])).toEqual([
+      ["a", false],
+      ["b", false],
+      ["c", true],
+    ]);
+  });
+});
 
 describe("ContextMenu", () => {
+  it("ticks what's on, draws a line between groups, and runs an entry once closed", async () => {
+    const calls: string[] = [];
+    const entry = (label: string, checked: boolean) => ({ label, checked, run: () => calls.push(label) });
+    render(ContextMenu, { x: 10, y: 10, items: grouped([entry("Red", true), entry("Green", false)], [entry("Sharp", false)]), onclose: () => calls.push("closed") });
+
+    expect(screen.getByRole("menuitemcheckbox", { name: "Red" })).toBeChecked();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Green" })).not.toBeChecked();
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
+    await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Green" }));
+    expect(calls).toEqual(["closed", "Green"]);
+  });
+
   it("clamps coordinates within the viewport and handles keyboard navigation", async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = () =>

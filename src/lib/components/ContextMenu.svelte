@@ -5,7 +5,18 @@
     /** Opens a page in the browser: drawn with the external-link icon. */
     external?: boolean;
     disabled?: boolean;
+    /** A setting the entry turns on and off, or one choice of several: drawn with a tick while on. */
+    checked?: boolean;
+    /** Opens a new group: a line above it. */
+    group?: boolean;
     run: () => void;
+  }
+
+  /** The groups one after the other, a line between them; empty ones leave no line. */
+  export function grouped(...groups: MenuItem[][]): MenuItem[] {
+    return groups
+      .filter((g) => g.length)
+      .flatMap((g, i) => (i ? [{ ...g[0], group: true }, ...g.slice(1)] : g));
   }
 </script>
 
@@ -17,17 +28,25 @@
   let {
     x,
     y,
+    right = false,
+    up = false,
     items,
     onclose,
   }: {
     x: number;
     y: number;
+    /** `x` is the menu's right edge, for a menu under a button at the right of its bar. */
+    right?: boolean;
+    /** `y` is the menu's bottom edge, for a menu over a button at the bottom of its pane. */
+    up?: boolean;
     items: MenuItem[];
     onclose: () => void;
   } = $props();
 
   let menu = $state<HTMLElement | null>(null);
   let pos = $state<{ x: number; y: number } | null>(null);
+
+  const ticks = $derived(items.some((i) => i.checked !== undefined));
 
   const left = $derived(pos?.x ?? x);
   const top = $derived(pos?.y ?? y);
@@ -41,8 +60,8 @@
     const maxX = Math.max(pad, window.innerWidth - rect.width - pad);
     const maxY = Math.max(pad, window.innerHeight - rect.height - pad);
     pos = {
-      x: Math.max(pad, Math.min(x, maxX)),
-      y: Math.max(pad, Math.min(y, maxY)),
+      x: Math.max(pad, Math.min(right ? x - rect.width : x, maxX)),
+      y: Math.max(pad, Math.min(up ? y - rect.height : y, maxY)),
     };
   }
 
@@ -82,16 +101,18 @@
 
 <div class="menu" role="menu" bind:this={menu} style:left="{left}px" style:top="{top}px">
   {#each items as item (item.label)}
+    {#if item.group}<hr />{/if}
     <button
       class="bare"
-      role="menuitem"
+      role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+      aria-checked={item.checked}
       disabled={item.disabled}
       onclick={() => {
         onclose();
         item.run();
       }}
     >
-      {item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}
+      {#if ticks}<span class="tick">{#if item.checked}<Icon name="check" />{/if}</span>{/if}{item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}
       {#if item.hint}<span class="k"><GlyphText text={item.hint} /></span>{/if}
     </button>
   {/each}
@@ -108,6 +129,14 @@
     border-radius: 7px;
     box-shadow: var(--shadow-pop);
     display: grid;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
+  }
+  hr {
+    width: 100%;
+    margin: 4px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
   }
   button {
     display: flex;
@@ -126,6 +155,12 @@
   }
   button:disabled {
     color: var(--muted);
+  }
+  .tick {
+    flex: none;
+    width: 11px;
+    margin-right: -4px;
+    color: var(--l0);
   }
   .k {
     margin-left: auto;

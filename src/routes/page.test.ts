@@ -2396,7 +2396,7 @@ describe("start page: Milestone 1 workflows", () => {
       clientX: 5,
       clientY: 5,
     });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Revert commit…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Revert…" }));
     const revDlg = await screen.findByRole("dialog", { name: "Revert ccccccc onto main" });
     await within(revDlg).findByText("a.txt");
     await fireEvent.click(within(revDlg).getByRole("button", { name: /Revert/ }));

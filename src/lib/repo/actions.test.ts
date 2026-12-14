@@ -97,11 +97,13 @@ describe("RepoActions", () => {
     const row = sampleRow();
     const { create, apply } = actions.commitActions(row);
     expect(create.map((m) => m.label)).toEqual(["New branch here…", "New tag here…"]);
-    expect(apply.map((m) => m.label)).toEqual(["Cherry-pick…", "Revert commit…", "Reset main to here…"]);
+    expect(apply.map((m) => m.label)).toEqual(["Cherry-pick…", "Revert…", "Reset main to here…"]);
 
     expect(actions.mergeItems(row).map((m) => m.label)).toEqual(["Merge feat into main…"]);
 
-    const labels = actions.menuItems(row, 10, 20).map((m) => m.label);
+    const items = actions.menuItems(row, 10, 20);
+    expect(items.filter((m) => m.group)).toHaveLength(4);
+    const labels = items.map((m) => m.label);
     expect(labels).toContain("Merge feat into main…");
     expect(labels).toContain("Compare with main");
     expect(labels).toContain("Compare with working copy");
