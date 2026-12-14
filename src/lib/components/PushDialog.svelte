@@ -212,7 +212,9 @@
       disabled={!info || !remote || busy || (info.ahead === 0 && !forceWithLease)}
       onclick={submit}
     >
-      {forceWithLease ? "Force-push with lease" : info?.upstream ? "Push" : "Publish branch"}
+      <span class="run"
+        >{forceWithLease ? "Force-push with lease" : info?.upstream ? "Push" : "Publish branch"} <span class="k"><Icon name="kEnter" /></span></span
+      >
     </button>
   {/snippet}
 </Dialog>
@@ -222,7 +224,7 @@
     display: flex;
     gap: 8px;
   }
-  label {
+  .row label {
     display: grid;
     gap: 3px;
   }

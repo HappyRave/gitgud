@@ -284,10 +284,16 @@
   }
   .undo {
     max-width: 380px;
+  }
+  .undo .run {
+    min-width: 0;
+  }
+  .undo .lbl {
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .pill .k {
+    flex: none;
     font: 10.5px var(--mono);
     border: 1px solid var(--line);
     border-radius: 3px;

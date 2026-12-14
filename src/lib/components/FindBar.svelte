@@ -266,7 +266,8 @@
       padding 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .count.shown {
-    padding-right: 6px;
+    width: calc(var(--cw) + 8px);
+    padding-right: 8px;
   }
   .roll {
     display: inline-block;
