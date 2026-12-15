@@ -259,6 +259,26 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("menuitem", { name: /Set upstream/ })).toBeNull();
   });
 
+  it("says when the stashes can't be read, and reads them again on Retry", async () => {
+    let broken = true;
+    mockCommands({
+      branches: () => DATA,
+      stashes: () => {
+        if (broken) {
+          throw "bad reflog";
+        }
+        return [];
+      },
+    });
+    render(Sidebar, { repoId: 4, revision: 0 });
+
+    const section = await screen.findByRole("region", { name: "Stashes" });
+    expect(within(section).getByRole("alert")).toHaveTextContent("bad reflog");
+    broken = false;
+    await fireEvent.click(within(section).getByRole("button", { name: "Retry" }));
+    await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Stashes" })).toBeNull());
+  });
+
   it("shows stashes section and handles select, pop, apply and drop", async () => {
     const onstashselect = vi.fn();
     const onstashpop = vi.fn();

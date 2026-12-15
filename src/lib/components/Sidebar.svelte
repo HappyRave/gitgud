@@ -138,6 +138,9 @@
 
   let error = $state<string | null>(null);
   let stashList = $state<StashEntry[]>([]);
+  let stashError = $state<string | null>(null);
+  /** Bumped by Retry, to read the lists again. */
+  let retries = $state(0);
   const collapsed = new SvelteSet<string>();
   const openRemotes = new SvelteSet<string>();
   /** The remotes and their open branch lists as rows, drawn as they near the view: an open remote can hold thousands. */
@@ -310,6 +313,7 @@
     let stale = false;
     const id = repoId;
     const rev = revision;
+    void retries;
     if (!active && rev === 0) {
       return;
     }
@@ -330,11 +334,12 @@
       (s) => {
         if (!stale && repoId === id && revision === rev) {
           stashList = s;
+          stashError = null;
         }
       },
       (err) => {
         if (!stale) {
-          console.error("stashes:", err);
+          stashError = String(err);
         }
       },
     );
@@ -672,9 +677,15 @@
     </section>
   {/if}
 
-  {#if stashList.length > 0}
+  {#if stashList.length > 0 || stashError}
     <section aria-label="Stashes">
-      <h3>Stashes <span class="ct">{stashList.length}</span></h3>
+      <h3>Stashes <span class="ct">{stashList.length || ""}</span></h3>
+      {#if stashError}
+        <p class="err" role="alert">
+          Can't read the stashes: {stashError}
+          <button type="button" class="link" onclick={() => (retries += 1)}>Retry</button>
+        </p>
+      {/if}
       <ul>
         {#each stashList as s (s.id)}
           <li>
@@ -758,6 +769,11 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--muted);
+  }
+  .err {
+    margin: 2px 10px 4px;
+    color: var(--bad-ink);
+    overflow-wrap: anywhere;
   }
   .ct {
     margin-left: auto;
