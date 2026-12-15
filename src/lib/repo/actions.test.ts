@@ -195,6 +195,35 @@ describe("RepoActions", () => {
     expect(edits.done?.pushed).toBeNull();
   });
 
+  it("a tag push runs beside writes, can be cancelled and retried", async () => {
+    let answer = () => {};
+    let cancel = true;
+    const calls = mockCommands({
+      push_tag: () =>
+        new Promise<null>((resolve, reject) => {
+          answer = () => (cancel ? reject("cancelled") : reject("could not read from remote"));
+        }),
+    });
+    const { actions, session } = makeActions();
+
+    const first = actions.pushTag("origin", "v1");
+    expect(session.fetching?.op).toBe("push");
+    expect(session.busy).toBe(false);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    answer();
+    expect(await first).toBe(false);
+    expect(session.notice).toBe("Push cancelled");
+    expect(session.error).toBeNull();
+
+    cancel = false;
+    const second = actions.pushTag("origin", "v1");
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    answer();
+    await second;
+    expect(session.error).toBe("could not read from remote");
+    expect(session.retry?.label).toBe("Retry push");
+  });
+
   it("startPush unlocks multiple LFS paths in parallel with progress and uses presentRefs", async () => {
     const calls = mockCommands({
       push: () => ({ id: 7, root: "C:/work/game", rows: 10, graphVersion: 2 }),

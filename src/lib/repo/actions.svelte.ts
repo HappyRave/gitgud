@@ -887,7 +887,7 @@ export class RepoActions {
   deleteTag = (name: string) => this.write((id) => deleteTag(id, name), `Deleted tag ${name}`, `Deleting tag ${name}…`);
 
   pushTag = (remote: string, name: string) => {
-    return this.deps.session.task(`Pushing tag ${name} to ${remote}…`, async (id) => {
+    return this.deps.session.network("push", async (id) => {
       await pushTag(id, remote, name);
       return `Pushed tag ${name} to ${remote}`;
     });
@@ -898,7 +898,7 @@ export class RepoActions {
   };
 
   private confirmDeleteRemoteTag = ({ remote, tag: name }: AskOf<"deleteRemoteTag">) => {
-    return this.deps.session.task(`Deleting tag ${name} on ${remote}…`, async (id) => {
+    return this.deps.session.network("push", async (id) => {
       await deleteRemoteTag(id, remote, name);
       return `Deleted tag ${name} on ${remote}`;
     });
