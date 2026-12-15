@@ -129,6 +129,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::restore_to,
             commands::repo::restore_files,
             commands::git::branches,
+            commands::git::branch_times,
             commands::git::checkout,
             commands::git::create_branch,
             commands::git::rename_branch,

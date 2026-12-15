@@ -88,13 +88,14 @@ describe("RepoToolbar sync buttons", () => {
 
   it("shows ahead / behind in the branch pill too", () => {
     show({ ahead: 2, behind: 3 });
-    const pill = screen.getByTitle("Current branch: DevMax · tracks origin/DevMax");
+    const pill = screen.getByRole("button", { name: "Current branch: DevMax" });
+    expect(pill.title).toContain("tracks origin/DevMax");
     expect(pill).toHaveTextContent(/^DevMax\s*2\s*3$/);
   });
 
   it("colours the pill's counts only when something is owed: ahead green, behind red", () => {
     show({ ahead: 2, behind: 0 });
-    const pill = screen.getByTitle("Current branch: DevMax · tracks origin/DevMax");
+    const pill = screen.getByRole("button", { name: "Current branch: DevMax" });
     const [up, down] = pill.querySelectorAll(".ab > span");
     expect(up).toHaveClass("up");
     expect(up).toHaveTextContent("2");

@@ -99,6 +99,7 @@ import {
   isPushKey,
   isSidebarKey,
   isSplitKey,
+  isSwitchBranchKey,
   opLogKey,
   paneKey,
 } from "$lib/keys";
@@ -179,8 +180,9 @@ export class RepoActions {
   checkoutMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   ask = $state<Ask | null>(null);
   inspector = $state<"working" | "oplog">("working");
+  pickingBranch = $state(false);
 
-  dialogOpen = $derived(!!this.ask || !!this.rowMenu || !!this.checkoutMenu);
+  dialogOpen = $derived(!!this.ask || this.pickingBranch || !!this.rowMenu || !!this.checkoutMenu);
   currentProposal = $derived.by(() => {
     const d = this.detail;
     return d?.kind === "proposal" ? (this.deps.extras.proposalList.find((p) => p.id === d.id) ?? null) : null;
@@ -226,6 +228,7 @@ export class RepoActions {
       undo: opened && !planning && !pulling,
       redo: opened && !planning && !pulling,
       newBranch: opened && !conflicted && !planning,
+      switchBranch: opened && !conflicted && !planning && !session.rebasing,
       find: opened && !conflicted && !this.comparing,
       sidebar: opened && this.deps.getLayout() !== "full",
     };
@@ -342,7 +345,7 @@ export class RepoActions {
     };
   }
 
-  private get commands(): Record<"fetch" | "pull" | "push" | "stash" | "undo" | "redo" | "newBranch" | "find" | "sidebar", () => void> {
+  private get commands(): Record<"fetch" | "pull" | "push" | "stash" | "undo" | "redo" | "newBranch" | "switchBranch" | "find" | "sidebar", () => void> {
     return {
       fetch: () => this.startFetch(),
       pull: () => this.startPull("auto", false),
@@ -356,6 +359,9 @@ export class RepoActions {
       redo: () => this.revert("redo"),
       newBranch: () => {
         this.ask = this.newBranchHere();
+      },
+      switchBranch: () => {
+        this.pickingBranch = !this.pickingBranch;
       },
       find: () => this.deps.openFind(),
       sidebar: () => this.deps.toggleSidebar(),
@@ -374,6 +380,7 @@ export class RepoActions {
   runStash = () => this.command("stash");
   runUndo = () => this.command("undo");
   runRedo = () => this.command("redo");
+  pickBranch = () => this.command("switchBranch");
   toggleSidebar = () => this.command("sidebar");
   newBranchFromDetached = () => {
     this.ask = { kind: "branch", mode: "create", at: null, atLabel: `detached HEAD (${this.branchName})` };
@@ -437,6 +444,11 @@ export class RepoActions {
       void this.write((id) => checkoutOption(id, option), `Checked out ${name} · Ctrl+Z undoes it`, `Checking out ${name}…`);
     });
   }
+
+  /** Switches to `local`, created to track `remote` (`origin/x`); asks for a name when there is a branch called so. */
+  checkoutRemoteBranch = (remote: string, local: string) => {
+    this.runCheckout({ kind: "track", remote, local, taken: !!this.localBranch(local) });
+  };
 
   checkoutRow = async (row: Row, x: number, y: number) => {
     const { session } = this.deps;
@@ -1377,6 +1389,7 @@ export class RepoActions {
     [isPullKey, "pull"],
     [isPushKey, "push"],
     [isNewBranchKey, "newBranch"],
+    [isSwitchBranchKey, "switchBranch"],
     [isFindKey, "find"],
     [isSidebarKey, "sidebar"],
   ];

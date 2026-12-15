@@ -643,6 +643,7 @@ export interface RepoCommands {
   fetch: { args: { id: number; prune?: boolean }; result: Opened };
   op_log: { args: { id: number }; result: OpEntry[] };
   branches: { args: { id: number }; result: Branches };
+  branch_times: { args: { id: number }; result: Record<string, number> };
   checkout: { args: { id: number; branch: string }; result: Opened };
   restore_to: { args: { id: number; entry: number }; result: Reverted };
   restore_files: { args: { id: number; entry: number }; result: Opened };
@@ -785,6 +786,8 @@ export const fetchRemotes = (id: number, prune = false) => call("fetch", prune ?
 /** Newest first. */
 export const opLog = (id: number) => call("op_log", { id });
 export const branches = (id: number) => call("branches", { id });
+/** Each branch's last commit time (Unix seconds), by full ref name. */
+export const branchTimes = (id: number) => call("branch_times", { id });
 /** Undoable with Ctrl+Z: switches back and restores the files it rewrote. */
 export const checkout = (id: number, branch: string) => call("checkout", { id, branch });
 export const restoreTo = (id: number, entry: number) => call("restore_to", { id, entry });

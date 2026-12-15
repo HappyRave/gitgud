@@ -412,6 +412,11 @@ export function installMock(scenario: string) {
       remotes: [{ name: "origin", branches: ["origin/master", "origin/feature/stack"] }],
       fetched: now - 720,
     }),
+    branch_times: () => ({
+      "refs/heads/conflict/theirs": now - 9000,
+      "refs/heads/feature/stack": now - 4 * 86400,
+      "refs/heads/hotfix/buoyancy": now - 40 * 86400,
+    }),
     worktree_file_diff: ({ path }) => ({
       path,
       binary: path.endsWith(".png"),

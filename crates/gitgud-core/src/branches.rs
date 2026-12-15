@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use gix::ObjectId;
 use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
@@ -170,6 +172,30 @@ impl Repo {
             remotes,
             fetched,
         })
+    }
+
+    /// When each branch's last commit was made, by full ref name
+    /// (`refs/heads/main`, `refs/remotes/origin/main`), in seconds since the Unix epoch.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when refs or commits can't be read.
+    pub fn branch_times(&self) -> Result<HashMap<String, i64>, Error> {
+        let repo = self.gix();
+        let refs = repo.references().map_err(read_err)?;
+        let mut times = HashMap::new();
+        for r in refs
+            .local_branches()
+            .map_err(read_err)?
+            .chain(refs.remote_branches().map_err(read_err)?)
+        {
+            let r = r.map_err(|e| Error::Read(e.to_string()))?;
+            if let Some(tip) = r.target().try_id() {
+                let commit = repo.find_commit(tip.to_owned()).map_err(read_err)?;
+                let time = commit.time().map_err(read_err)?.seconds;
+                times.insert(r.name().as_bstr().to_string(), time);
+            }
+        }
+        Ok(times)
     }
 
     /// Paths whose content differs between HEAD and branch `name`: what a

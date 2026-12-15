@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use gitgud_core::branches::{Branch, CheckoutOption};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
@@ -75,6 +77,32 @@ fn lists_branches_like_git_does() {
         Some("origin/hotfix"),
         "configured but never fetched"
     );
+}
+
+#[test]
+fn dates_every_branch_by_its_last_commit() {
+    let (repo, _origin) = with_upstream();
+    repo.git(&["branch", "old"]);
+    repo.write("a.txt", "newer\n").commit_all("newer");
+
+    let times = repo::open(repo.path()).unwrap().branch_times().unwrap();
+
+    let cli: HashMap<String, i64> = repo
+        .git(&[
+            "for-each-ref",
+            "--format=%(refname) %(committerdate:unix) %(symref)",
+            "refs/heads",
+            "refs/remotes",
+        ])
+        .lines()
+        .filter_map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
+            [name, time, ""] => Some((name.to_owned(), time.parse().unwrap())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(times, cli);
+    assert!(times["refs/heads/main"] > times["refs/heads/old"]);
+    assert!(times.contains_key("refs/remotes/origin/main"));
 }
 
 #[test]

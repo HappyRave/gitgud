@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use gitgud_core::branches::{Branches, CheckoutOption};
 use gitgud_core::config::{self, IdentityConfig, ToolDiagnostics};
 use gitgud_core::diff::{CommitDetail, FileDiff};
@@ -217,6 +219,7 @@ pub async fn git_config_compare<R: Runtime>(
 }
 
 session_cmd!(branches(id: u32) -> Branches => |s| s.get(id)?.repo.branches());
+session_cmd!(branch_times(id: u32) -> HashMap<String, i64> => |s| s.get(id)?.repo.branch_times());
 session_cmd!(checkout(id: u32, branch: String) -> Opened => |s| s.checkout(id, &branch));
 session_cmd!(create_branch(id: u32, name: String, at: Option<String>, checkout: bool) -> Opened => |s| {
     s.create_branch(id, &name, at.as_deref(), checkout)

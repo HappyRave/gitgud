@@ -13,6 +13,7 @@
     type RepoState,
   } from "$lib/api";
   import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
+  import BranchPicker from "$lib/components/BranchPicker.svelte";
   import CompareView from "$lib/components/CompareView.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
@@ -173,6 +174,7 @@
   const status = $derived(session.status);
   const merging = $derived(session.merging);
   const rebasing = $derived(session.rebasing);
+  let branchPill = $state<HTMLElement>();
   const sequencer = $derived(session.sequencer);
   /** Bumped on every status read, so the shown diff reloads with it. */
   const revision = $derived(session.revision);
@@ -307,10 +309,24 @@
     can={actions.can}
     {busy}
     {sideOpen}
+    picking={actions.pickingBranch}
+    bind:branchPill
     lastAction={session.lastAction}
     nextRedo={session.nextRedo}
     {onopenother}
   />
+
+  {#if actions.pickingBranch && opened && extras.branchData && branchPill}
+    <BranchPicker
+      repoId={opened.id}
+      branches={extras.branchData}
+      anchor={branchPill}
+      oncheckout={actions.guardedCheckout}
+      oncheckoutremote={actions.checkoutRemoteBranch}
+      onnewbranch={(name) => actions.openBranchCreate(undefined, name)}
+      onclose={() => (actions.pickingBranch = false)}
+    />
+  {/if}
 
   {#snippet errorBanner()}
     {#if session.error}

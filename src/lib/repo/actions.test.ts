@@ -82,6 +82,7 @@ describe("RepoActions", () => {
       undo: true,
       redo: true,
       newBranch: true,
+      switchBranch: true,
       find: true,
       sidebar: true,
     });

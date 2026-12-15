@@ -31,11 +31,14 @@
     can,
     busy,
     sideOpen = false,
+    picking = false,
+    branchPill = $bindable(),
     onsidebar = actions?.toggleSidebar,
     lastAction,
     nextRedo,
     onopenother,
     onnewbranch = actions?.newBranchFromDetached ?? (() => {}),
+    onpickbranch = actions?.pickBranch ?? (() => {}),
     onfetch = actions?.runFetch ?? (() => {}),
     onpull = actions?.runPull ?? (() => {}),
     onpush = actions?.runPush ?? (() => {}),
@@ -56,16 +59,20 @@
     rebasing: RebaseState | null;
     merging: boolean;
     /** Which of the toolbar's commands can run now (the same rules as their keys and the palette). */
-    can: { fetch: boolean; pull: boolean; push: boolean; stash: boolean; undo: boolean; redo: boolean; sidebar?: boolean };
+    can: { fetch: boolean; pull: boolean; push: boolean; stash: boolean; undo: boolean; redo: boolean; switchBranch?: boolean; sidebar?: boolean };
     busy: boolean;
     /** The sidebar drawer of a narrow window is open. */
     sideOpen?: boolean;
+    /** The branch picker is open, under `branchPill`. */
+    picking?: boolean;
+    branchPill?: HTMLElement;
     onsidebar?: () => void;
     lastAction: string | null;
     nextRedo: string | null;
     onopenother: () => void;
     /** "Create branch…" on a detached HEAD. */
     onnewbranch?: () => void;
+    onpickbranch?: () => void;
     onfetch?: () => void;
     onpull?: () => void;
     onpush?: () => void;
@@ -142,12 +149,23 @@
         <span class="ab">· rebasing</span>
       </span>
     {:else if status.head.kind === "detached"}
-      <span class="pill warn" {@attach capFit(PILL, inBar)} title="Commits made here belong to no branch">
+      <span class="pill warn" bind:this={branchPill} {@attach capFit(PILL, inBar)} title="Commits made here belong to no branch">
         <Icon name="warning" /> Detached HEAD at {branchName}
         <button class="bare link" disabled={busy} onclick={onnewbranch}>Create branch…</button>
       </span>
     {:else}
-      <span class="pill br" {@attach capFit(PILL, inBar)} title="Current branch: {branchName}{currentBranch?.upstream ? ` · tracks ${currentBranch.upstream}` : ' · not published'}">
+      <button
+        class="pill br"
+        class:on={picking}
+        bind:this={branchPill}
+        {@attach capFit(PILL, inBar)}
+        aria-label="Current branch: {branchName}"
+        aria-haspopup="dialog"
+        aria-expanded={picking}
+        title="Current branch: {branchName}{currentBranch?.upstream ? ` · tracks ${currentBranch.upstream}` : ' · not published'} · switch branch (Ctrl+Shift+K)"
+        disabled={!can.switchBranch}
+        onclick={onpickbranch}
+      >
         <Icon name="branch" />
         <span class="nm">{middleTruncate(branchName, 44)}</span>
         {#if !tucked && currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
@@ -157,7 +175,8 @@
           >
         {/if}
         {#if merging}<span class="ab">· merging</span>{/if}
-      </span>
+        <span class="ab"><Icon name="caret" /></span>
+      </button>
     {/if}
     {#if !tucked}
       <button {@attach capFit(BUTTON, inBar)} disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch} transition:foldX
@@ -267,6 +286,12 @@
     font-weight: 600;
     max-width: 420px;
     overflow: hidden;
+  }
+  .br:disabled {
+    color: inherit;
+  }
+  .br.on {
+    border-color: var(--l0);
   }
   .br .ab {
     font-weight: 400;

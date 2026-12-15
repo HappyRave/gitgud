@@ -743,6 +743,50 @@ describe("start page: sidebar", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "branches")).toHaveLength(2));
   });
 
+  it("the toolbar's branch pill finds a branch to switch to, or names a new one", async () => {
+    const opened = () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 });
+    const calls = app({
+      launch_path: () => "C:/work/repo",
+      branches: () => ({
+        local: [
+          { name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0 },
+          { name: "feature/login", current: false, upstream: null, ahead: 0, behind: 0 },
+        ],
+        remotes: [{ name: "origin", branches: ["origin/main", "origin/feature/logout"] }],
+        fetched: null,
+      }),
+      branch_times: () => ({ "refs/heads/feature/login": Date.now() / 1000 - 600 }),
+      checkout: opened,
+      checkout_option: opened,
+    });
+    render(Page);
+    const pill = await screen.findByRole("button", { name: "Current branch: main" });
+
+    await fireEvent.click(pill);
+    const options = () => within(screen.getByRole("dialog", { name: "Switch branch" })).getAllByRole("option").map((o) => o.textContent?.replace(/\s+/g, " ").trim());
+    await vi.waitFor(() => expect(options()).toEqual(["feature/login 10 min check out", "feature/logout", "New branch… Ctrl+B"]));
+    const input = screen.getByRole("textbox", { name: "Find a branch" });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "checkout")?.args).toEqual({ id: 1, branch: "feature/login" }));
+    expect(screen.queryByRole("dialog", { name: "Switch branch" })).toBeNull();
+
+    await fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+    await fireEvent.input(await screen.findByRole("textbox", { name: "Find a branch" }), { target: { value: "out" } });
+    await fireEvent.click(screen.getByRole("option", { name: /feature\/logout/ }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "checkout_option")?.args).toEqual({
+        id: 1,
+        option: { kind: "track", remote: "origin/feature/logout", local: "feature/logout", taken: false },
+      }),
+    );
+
+    await fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+    const again = await screen.findByRole("textbox", { name: "Find a branch" });
+    await fireEvent.input(again, { target: { value: "fix/boat" } });
+    await fireEvent.keyDown(again, { key: "Enter" });
+    expect(await screen.findByRole("textbox", { name: /name/i })).toHaveValue("fix/boat");
+  });
+
   it("a slow checkout shows what is running in the strip, over the last notice", async () => {
     let finish!: () => void;
     app({

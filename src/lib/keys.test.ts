@@ -7,6 +7,7 @@ import {
   isFindKey,
   isNewBranchKey,
   isSidebarKey,
+  isSwitchBranchKey,
   isPullKey,
   isPushKey,
   isQuickSwitchKey,
@@ -206,6 +207,11 @@ describe("pull, push, and new-branch keys", () => {
     expect(isSidebarKey(event({ key: "B", ctrlKey: true, shiftKey: true }))).toBe(true);
     expect(isSidebarKey(event({ key: "b", ctrlKey: true, shiftKey: true }, document.createElement("textarea")))).toBe(true);
     expect(isSidebarKey(event({ key: "b", ctrlKey: true }))).toBe(false);
+  });
+
+  it("maps Ctrl+Shift+K to the branch picker, Ctrl+K alone to nothing here", () => {
+    expect(isSwitchBranchKey(event({ key: "K", ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(isSwitchBranchKey(event({ key: "k", ctrlKey: true }))).toBe(false);
   });
 
   it("maps Ctrl+B outside text fields to new branch", () => {

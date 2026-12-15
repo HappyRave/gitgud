@@ -45,6 +45,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: "Ctrl+Shift+F", label: "Fetch all remotes" },
       { keys: "Ctrl+Shift+L", label: "Pull current branch" },
       { keys: "Ctrl+Shift+P", label: "Push current branch" },
+      { keys: "Ctrl+Shift+K", label: "Switch branch" },
       { keys: "Ctrl+B", label: "Create branch" },
     ],
   },
