@@ -72,18 +72,20 @@
     {#if filteredGroups.length === 0}
       <p class="empty ab">No shortcuts match "{query.trim()}".</p>
     {:else}
-      <div class="grid">
-        {#each filteredGroups as group (group.category)}
-          <section class="sgrp">
-            <h3>{group.category}</h3>
-            <dl>
-              {#each group.items as item (item.keys + item.label)}
-                <dt><kbd><GlyphText text={item.keys} /></kbd></dt>
-                <dd>{item.label}</dd>
-              {/each}
-            </dl>
-          </section>
-        {/each}
+      <div class="scroller">
+        <div class="groups">
+          {#each filteredGroups as group (group.category)}
+            <section class="sgrp">
+              <h3>{group.category}</h3>
+              <dl>
+                {#each group.items as item (item.keys + item.label)}
+                  <dt><kbd><GlyphText text={item.keys} /></kbd></dt>
+                  <dd>{item.label}</dd>
+                {/each}
+              </dl>
+            </section>
+          {/each}
+        </div>
       </div>
     {/if}
 </ModalShell>
@@ -136,14 +138,18 @@
     background: transparent;
     border: 0;
   }
-  .grid {
+  .scroller {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 16px 24px;
-    align-content: start;
+  }
+  .groups {
+    columns: 2 290px;
+    column-gap: 24px;
+  }
+  .sgrp {
+    break-inside: avoid;
+    padding-bottom: 16px;
   }
   .sgrp h3 {
     margin: 0 0 7px;
