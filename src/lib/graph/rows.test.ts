@@ -11,6 +11,8 @@ const row = (i: number): Row => ({
   time: 0,
   labels: [],
   wip: false,
+  place: "straight",
+  parentPlace: "straight",
   layout: { node: 0, segments: [], overflow: false },
 });
 

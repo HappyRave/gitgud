@@ -23,6 +23,8 @@ const ROW: Row = {
   time: 1_700_000_000,
   labels: [{ kind: "branch", name: "main", current: true }],
   wip: false,
+  place: "straight",
+  parentPlace: "straight",
   layout: { node: 0, segments: [], overflow: false },
 };
 
@@ -2431,10 +2433,12 @@ describe("start page: Milestone 1 workflows", () => {
         { kind: "branch", name: "other", current: false },
         { kind: "remote", name: "origin/other" },
       ],
+      place: "elsewhere",
     };
+    const LOOSE: Row = { ...BASE, place: "elsewhere" };
     const calls = repo({
       open_repo: () => ({ ...OPENED, rows: 3 }),
-      graph_rows: () => [TIP, SIDE, BASE],
+      graph_rows: () => [TIP, SIDE, LOOSE],
       predict_merge: () => [],
       merge: () => ({ ...OPENED, rows: 3, graphVersion: 1 }),
     });
@@ -2447,7 +2451,7 @@ describe("start page: Milestone 1 workflows", () => {
       });
 
     await fireEvent.contextMenu(await within(commits).findByText("tip commit"), { clientX: 5, clientY: 5 });
-    expect(screen.getByRole("menuitem", { name: "Merge commit ccccccc into main…" })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: "Merge into main… already in main" })).toBeDisabled();
     await fireEvent.keyDown(window, { key: "Escape" });
 
     await menuOn("side commit");
@@ -2460,7 +2464,7 @@ describe("start page: Milestone 1 workflows", () => {
     expect(calls.filter((c) => c.cmd === "merge").map((c) => c.args)).toEqual([{ id: 1, branch: "other" }]);
 
     await menuOn("base commit");
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge commit aaaaaaa into main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge into main…" }));
     const commitDlg = await screen.findByRole("dialog", { name: "Merge commit aaaaaaa into main" });
     await within(commitDlg).findByText(/No conflicts expected/);
     await fireEvent.click(within(commitDlg).getByRole("button", { name: /Merge/ }));
@@ -3638,6 +3642,8 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       time: 1_700_000_000,
       labels: [{ kind: "remote", name: "origin/main" }],
       wip: false,
+      place: "elsewhere",
+      parentPlace: "straight",
       layout: { node: 0, segments: [], overflow: false },
     };
     app({

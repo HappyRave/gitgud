@@ -159,7 +159,7 @@ export function installMock(scenario: string) {
   const lane = (node: number, segments: RowLayout["segments"] = []): RowLayout => ({ node, segments, overflow: false });
   const through = (...lanes: number[]) => lanes.map((l) => ({ from: l, to: l, part: "through" as const }));
   const ROWS: Row[] = [
-    { id: "w", shortId: "", subject: "Uncommitted changes", author: "", time: now, labels: [], wip: true, layout: lane(0, [{ from: 0, to: 0, part: "bottom" }]) },
+    { id: "w", shortId: "", subject: "Uncommitted changes", author: "", time: now, labels: [], wip: true, place: "elsewhere", parentPlace: "elsewhere", layout: lane(0, [{ from: 0, to: 0, part: "bottom" }]) },
     {
       id: "p100000000000000000000000000000000000000",
       shortId: "p100000",
@@ -168,6 +168,8 @@ export function installMock(scenario: string) {
       time: now - 180,
       labels: [{ kind: "proposal", name: "proposal/claude-code" }],
       wip: false,
+      place: "elsewhere",
+      parentPlace: "elsewhere",
       proposal: "p-1",
       layout: lane(1, [...through(0), { from: 1, to: 0, part: "bottom", stroke: "dashed" }]),
     },
@@ -182,7 +184,9 @@ export function installMock(scenario: string) {
     ),
   ];
   function row(id: string, subject: string, author: string, time: number, labels: Row["labels"], layout: RowLayout): Row {
-    return { id: id.padEnd(40, "0"), shortId: id, subject, author, time, labels, wip: false, layout };
+    const place = layout.node === 1 ? "elsewhere" : id === "c000039" ? "first" : "straight";
+    const parentPlace = id === "c000038" ? "first" : "straight";
+    return { id: id.padEnd(40, "0"), shortId: id, subject, author, time, labels, wip: false, place, parentPlace, layout };
   }
 
   let status: Status = {

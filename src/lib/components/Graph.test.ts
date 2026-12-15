@@ -17,6 +17,8 @@ function row(i: number, extra: Partial<Row> = {}): Row {
     time: 1_700_000_000,
     labels: [],
     wip: false,
+    place: "straight",
+    parentPlace: "straight",
     layout: { node: 0, segments: [{ from: 0, to: 0, part: "through" }], overflow: false },
     ...extra,
   };

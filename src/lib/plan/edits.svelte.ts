@@ -27,6 +27,26 @@ export type RowEdit = "reword" | "fixup" | "drop" | "plan";
 /** The row is the checked-out branch's tip. */
 export const isTip = (row: Row) => row.labels.some((l) => l.kind === "branch" && l.current);
 
+/** Why `edit` can't rewrite `row`, `null` when it can. The tip is reworded in place, wherever it stands. */
+export function cantEdit(row: Row, edit: RowEdit): string | null {
+  if (edit === "reword" && isTip(row)) {
+    return null;
+  }
+  const intoParent = edit === "fixup" && row.place === "straight";
+  switch (intoParent ? row.parentPlace : row.place) {
+    case "first":
+      return intoParent ? "its parent is the first commit" : "first commit";
+    case "behindMerge":
+      return "a merge is in the way";
+    case "elsewhere":
+      return "not on the current branch";
+    default:
+      return null;
+  }
+}
+
+const EDIT_VERB: Record<RowEdit, string> = { reword: "reword", fixup: "fix up", drop: "drop", plan: "edit history from" };
+
 /**
  * History edits of a repo tab (R2-A): the plan being edited and its graph preview, the Done panel
  * after a rewrite, and the single-commit quick edits (inline reword of the tip, fixup, drop).
@@ -107,9 +127,20 @@ export class HistoryEdits {
     }
   }
 
+  /** Why `edit` can't run on `row` now, `null` when it can. */
+  blocked(row: Row, edit: RowEdit): string | null {
+    const s = this.#session;
+    return s.stopped ?? (s.status?.head.kind === "detached" ? "no branch checked out" : cantEdit(row, edit));
+  }
+
   /** A history edit on `row` from the graph (keys R / F / D / Shift+E, or its menu). */
   async edit(row: Row, edit: RowEdit) {
     if (this.#session.busy || this.#session.fetching?.op === "pull" || this.planning) {
+      return;
+    }
+    const why = this.blocked(row, edit);
+    if (why) {
+      this.#session.notice = `Can't ${EDIT_VERB[edit]} ${row.shortId}: ${why}`;
       return;
     }
     if (edit === "plan") {

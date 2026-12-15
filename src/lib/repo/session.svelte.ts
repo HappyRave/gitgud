@@ -41,6 +41,11 @@ export class RepoSession {
   merging = $state.raw<MergeState | null>(null);
   rebasing = $state.raw<RebaseState | null>(null);
   sequencer = $state.raw<SequencerState | null>(null);
+  /** What stands in the way of a checkout, merge or history edit, as a menu's reason. */
+  readonly stopped = $derived.by(() => {
+    const op = this.merging ? "merge" : this.rebasing ? "rebase" : this.sequencer ? (this.sequencer.kind === "revert" ? "revert" : "cherry-pick") : null;
+    return op && `a ${op} is in progress`;
+  });
   lastAction = $state<string | null>(null);
   nextRedo = $state<string | null>(null);
   /** Bumped on every status read, so what shows the repo's state reloads with it. */

@@ -33,6 +33,7 @@ pub struct Graph {
     topology: Topology,
     layout: Arc<Layout>,
     search_rows: OnceLock<Vec<Option<SearchRow>>>,
+    places: OnceLock<Vec<Place>>,
 }
 
 /// Lightweight recent-commit metadata returned by [`Repo::recent_commits`].
@@ -70,7 +71,59 @@ pub struct Row {
     /// Agent proposal ID when this row represents an active proposal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proposal: Option<String>,
+    pub place: Place,
+    /// Its first parent's place, which a fixup rewrites too.
+    pub parent_place: Place,
     pub layout: RowLayout,
+}
+
+/// Where a commit stands in the checked-out history, which decides what can be done to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Place {
+    /// Not in HEAD's history.
+    #[default]
+    Elsewhere,
+    /// No merge from HEAD down to it: a plan can rewrite it.
+    Straight,
+    /// As `Straight`, but without a parent to rewrite it onto.
+    First,
+    /// A merge, or below one.
+    BehindMerge,
+}
+
+/// Every row's [`Place`], for the commit HEAD points to.
+fn places(topology: &Topology) -> Vec<Place> {
+    let mut places = vec![Place::Elsewhere; topology.len()];
+    let checked_out =
+        |l: &RefLabel| matches!(l, RefLabel::Head | RefLabel::Branch { current: true, .. });
+    let Some(head) = (0..topology.len()).find(|&row| topology.labels(row).iter().any(checked_out))
+    else {
+        return places;
+    };
+    places[head] = Place::BehindMerge;
+    for row in head..topology.len() {
+        if places[row] != Place::Elsewhere {
+            for &parent in topology.parents(row) {
+                places[parent as usize] = Place::BehindMerge;
+            }
+        }
+    }
+    let mut row = head;
+    loop {
+        match topology.parents(row) {
+            [] => {
+                places[row] = Place::First;
+                break;
+            }
+            [parent] => {
+                places[row] = Place::Straight;
+                row = *parent as usize;
+            }
+            _ => break,
+        }
+    }
+    places
 }
 
 impl Graph {
@@ -85,6 +138,7 @@ impl Graph {
             topology,
             layout,
             search_rows: OnceLock::new(),
+            places: OnceLock::new(),
         })
     }
 
@@ -100,6 +154,7 @@ impl Graph {
                 topology,
                 layout: self.layout.clone(),
                 search_rows: OnceLock::new(),
+                places: OnceLock::new(),
             })),
             TopologyUpdate::Incremental(topology) | TopologyUpdate::Full(topology) => {
                 let layout = Arc::new(Layout::build(&topology));
@@ -107,6 +162,7 @@ impl Graph {
                     topology,
                     layout,
                     search_rows: OnceLock::new(),
+                    places: OnceLock::new(),
                 }))
             }
         }
@@ -132,6 +188,7 @@ impl Graph {
             topology,
             layout,
             search_rows: OnceLock::new(),
+            places: OnceLock::new(),
         }
     }
 
@@ -163,6 +220,7 @@ impl Graph {
             topology,
             layout,
             search_rows: OnceLock::new(),
+            places: OnceLock::new(),
         })
     }
 
@@ -299,6 +357,7 @@ impl Graph {
     /// [`Error::Read`] when a commit can't be read.
     pub fn rows(&self, repo: &Repo, start: usize, count: usize) -> Result<Vec<Row>, Error> {
         let repo = repo.gix();
+        let places = self.places.get_or_init(|| places(&self.topology));
         self.layout
             .rows(&self.topology, start, count)
             .into_iter()
@@ -317,6 +376,8 @@ impl Graph {
                         faded: false,
                         stash: None,
                         proposal: None,
+                        place: Place::Elsewhere,
+                        parent_place: Place::Elsewhere,
                         layout,
                     });
                 }
@@ -333,6 +394,8 @@ impl Graph {
                         faded: false,
                         stash: None,
                         proposal: None,
+                        place: Place::Elsewhere,
+                        parent_place: Place::Elsewhere,
                         layout,
                     });
                 }
@@ -352,6 +415,12 @@ impl Graph {
                     faded: self.topology.stroke(row) == Stroke::Faded,
                     stash: self.topology.stash(row),
                     proposal: self.topology.proposal(row).map(str::to_owned),
+                    place: places[row],
+                    parent_place: self
+                        .topology
+                        .parents(row)
+                        .first()
+                        .map_or(Place::Elsewhere, |&p| places[p as usize]),
                     layout,
                 })
             })

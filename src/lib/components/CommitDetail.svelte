@@ -57,7 +57,7 @@
 
 {#snippet commitActions(detail: CommitDetail)}
   {#each actions?.(detail) ?? [] as item (item.label)}
-    <button type="button" disabled={item.disabled} title={item.hint} onclick={item.run}>{item.label}</button>
+    <button type="button" disabled={item.disabled || !!item.why} title={item.why ?? item.hint} onclick={item.run}>{item.label}</button>
   {/each}
 {/snippet}
 

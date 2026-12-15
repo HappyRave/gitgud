@@ -65,6 +65,8 @@ const sampleRow = (overrides: Partial<Row> = {}): Row => ({
   time: 1,
   labels: [{ kind: "branch", name: "feat", current: false }],
   wip: false,
+  place: "elsewhere",
+  parentPlace: "elsewhere",
   layout: { node: 0, segments: [], overflow: false },
   ...overrides,
 });
@@ -110,6 +112,22 @@ describe("RepoActions", () => {
 
     actions.mergeItems(row)[0].run();
     expect(actions.ask).toEqual({ kind: "merge", rev: "feat", label: "feat" });
+  });
+
+  it("says why a commit's entries can't run", () => {
+    const { actions, session } = makeActions();
+    const why = (row: Row) => Object.fromEntries(actions.menuItems(row, 0, 0).flatMap((m) => (m.why ? [[m.label, m.why]] : [])));
+
+    expect(why(sampleRow({ labels: [], place: "first" }))).toEqual({
+      "Reword…": "first commit",
+      "Fixup into parent": "first commit",
+      Drop: "first commit",
+      "Edit history from here…": "first commit",
+      "Merge into main…": "already in main",
+    });
+
+    session.sequencer = { kind: "revert", commit: "c", shortId: "c", subject: "s", message: "", conflicts: [] };
+    expect(why(sampleRow())).toMatchObject({ "Check out": "a revert is in progress", "Cherry-pick…": "a revert is in progress" });
   });
 
   it("keeps each staged / unstaged file pending until its write lands, then settles it; a later click on a file keeps it pending", async () => {

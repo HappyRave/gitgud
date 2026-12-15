@@ -84,8 +84,17 @@ export interface Row {
   stash?: number;
   /** Proposal id when this row is an active agent proposal ghost commit. */
   proposal?: string | null;
+  place: Place;
+  /** Its first parent's place, which a fixup rewrites too. */
+  parentPlace: Place;
   layout: RowLayout;
 }
+
+/**
+ * Where a commit stands in the checked-out history: not in it, on it with no merge from HEAD down
+ * (`first` when it has no parent), or a merge or below one.
+ */
+export type Place = "elsewhere" | "straight" | "first" | "behindMerge";
 
 export interface Person {
   name: string;

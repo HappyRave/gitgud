@@ -107,7 +107,7 @@ import { followedNotice, type LfsFollow } from "$lib/lfs/follow.svelte";
 import { withScene } from "$lib/lfs/partial";
 import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
-import { isTip, type HistoryEdits } from "$lib/plan/edits.svelte";
+import { isTip, type HistoryEdits, type RowEdit } from "$lib/plan/edits.svelte";
 import { toggleSplit } from "$lib/prefs.svelte";
 import { plural, repoName } from "$lib/text";
 import { age } from "$lib/time";
@@ -298,6 +298,11 @@ export class RepoActions {
   private get busy(): boolean {
     const { session } = this.deps;
     return session.busy || session.fetching?.op === "pull";
+  }
+
+  /** Why an entry that writes can't run now, `null` when it can. */
+  private get waiting(): string | null {
+    return this.busy ? "another action is running" : null;
   }
 
   private get conflicted(): boolean {
@@ -755,16 +760,16 @@ export class RepoActions {
     if (row.wip || row.stash != null || session.status?.head.kind !== "branch") {
       return [];
     }
-    const disabled = this.busy || this.conflicted || !!session.merging || row.labels.some((l) => l.kind === "head" || (l.kind === "branch" && l.current));
     const into = this.branchName;
+    const why = this.waiting ?? session.stopped ?? (row.place === "elsewhere" ? null : `already in ${into}`);
     const names = row.labels.flatMap((l) =>
       (l.kind === "branch" && !l.current) || l.kind === "remote" ? [l.name] : [],
     );
     if (names.length === 0) {
       return [
         {
-          label: `Merge commit ${row.shortId} into ${into}…`,
-          disabled,
+          label: `Merge into ${into}…`,
+          why,
           run: () => {
             this.ask = { kind: "merge", rev: row.id, label: `commit ${row.shortId}` };
           },
@@ -773,7 +778,7 @@ export class RepoActions {
     }
     return names.map((name) => ({
       label: `Merge ${name} into ${into}…`,
-      disabled,
+      why,
       run: () => {
         this.ask = { kind: "merge", rev: name, label: name };
       },
@@ -790,26 +795,26 @@ export class RepoActions {
     });
   };
 
-  editRow = (row: Row, edit: "reword" | "fixup" | "drop" | "plan") => this.deps.edits.edit(row, edit);
+  editRow = (row: Row, edit: RowEdit) => this.deps.edits.edit(row, edit);
 
   /** A commit's own actions: in its graph menu, and at the bottom of the commit view. */
   commitActions = (c: { id: string; shortId: string; subject: string }): { create: MenuItem[]; apply: MenuItem[] } => {
-    const busy = this.busy;
-    const conflicted = this.conflicted;
+    const waiting = this.waiting;
+    const stopped = this.deps.session.stopped;
     const headKind = this.deps.session.status?.head.kind;
     return {
       create: [
         {
           label: "New branch here…",
           hint: "Ctrl+B",
-          disabled: busy,
+          why: waiting,
           run: () => {
             this.ask = { kind: "branch", mode: "create", at: c.id, atLabel: `${c.shortId} "${c.subject}"` };
           },
         },
         {
           label: "New tag here…",
-          disabled: busy,
+          why: waiting,
           run: () => {
             this.ask = { kind: "tag", target: c.id, targetLabel: `${c.shortId} "${c.subject}"` };
           },
@@ -818,21 +823,21 @@ export class RepoActions {
       apply: [
         {
           label: "Cherry-pick…",
-          disabled: busy || conflicted,
+          why: waiting ?? stopped,
           run: () => {
             this.ask = { kind: "sequencer", op: "cherryPick", id: c.id, shortId: c.shortId, subject: c.subject };
           },
         },
         {
           label: "Revert…",
-          disabled: busy || conflicted,
+          why: waiting ?? stopped,
           run: () => {
             this.ask = { kind: "sequencer", op: "revert", id: c.id, shortId: c.shortId, subject: c.subject };
           },
         },
         {
           label: `Reset ${this.branchName || "branch"} to here…`,
-          disabled: busy || headKind !== "branch",
+          why: waiting ?? (headKind === "branch" ? null : "no branch checked out"),
           run: () => {
             this.ask = { kind: "reset", id: c.id, shortId: c.shortId, subject: c.subject };
           },
@@ -848,16 +853,20 @@ export class RepoActions {
   };
 
   menuItems = (row: Row, x: number, y: number): MenuItem[] => {
-    const busy = this.busy;
-    const conflicted = this.conflicted;
     const { create, apply } = this.commitActions(row);
+    const edit = (edit: RowEdit, label: string, hint: string): MenuItem => ({
+      label,
+      hint,
+      why: this.waiting ?? this.deps.edits.blocked(row, edit),
+      run: () => this.editRow(row, edit),
+    });
     return grouped(
-      [{ label: "Check out", hint: "Dbl-click", disabled: busy || conflicted, run: () => this.checkoutRow(row, x, y) }, ...create],
+      [{ label: "Check out", hint: "Dbl-click", why: this.waiting ?? (this.conflicted ? this.deps.session.stopped : null), run: () => this.checkoutRow(row, x, y) }, ...create],
       [
-        { label: isTip(row) ? "Reword" : "Reword…", hint: "R", disabled: busy, run: () => this.editRow(row, "reword") },
-        { label: "Fixup into parent", hint: "F", disabled: busy, run: () => this.editRow(row, "fixup") },
-        { label: "Drop", hint: "D", disabled: busy, run: () => this.editRow(row, "drop") },
-        { label: "Edit history from here…", hint: "Shift+E", disabled: busy, run: () => this.editRow(row, "plan") },
+        edit("reword", isTip(row) ? "Reword" : "Reword…", "R"),
+        edit("fixup", "Fixup into parent", "F"),
+        edit("drop", "Drop", "D"),
+        edit("plan", "Edit history from here…", "Shift+E"),
       ],
       [...this.mergeItems(row), ...apply],
       [

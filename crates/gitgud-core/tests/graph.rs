@@ -1,4 +1,4 @@
-use gitgud_core::graph::{Graph, GraphOrder, Part, RefLabel, Row};
+use gitgud_core::graph::{Graph, GraphOrder, Part, Place, RefLabel, Row};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -384,6 +384,57 @@ fn refresh_rebuilds_when_refs_move() {
             "{change:?}"
         );
     }
+}
+
+/// Each row's subject, its place and its parent's, as the history plan sees them.
+fn places(repo: &TestRepo) -> Vec<(String, Place, Place)> {
+    let mut places: Vec<_> = rows(repo, false)
+        .into_iter()
+        .map(|r| (r.subject, r.place, r.parent_place))
+        .collect();
+    places.sort_by(|a, b| a.0.cmp(&b.0));
+    places
+}
+
+#[test]
+fn rows_say_where_they_stand_in_the_checked_out_history() {
+    use Place::{BehindMerge, Elsewhere, First, Straight};
+    let repo = TestRepo::init();
+    for subject in ["1 root", "2 second", "3 third"] {
+        repo.write("a.txt", subject).commit_all(subject);
+    }
+    repo.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+    repo.write("b.txt", "b").commit_all("4 side");
+    repo.git(&["checkout", "-q", "main"]);
+    let of = |list: &[(&str, Place, Place)]| -> Vec<(String, Place, Place)> {
+        list.iter()
+            .map(|(s, p, q)| ((*s).to_owned(), *p, *q))
+            .collect()
+    };
+    assert_eq!(
+        places(&repo),
+        of(&[
+            ("1 root", First, Elsewhere),
+            ("2 second", Straight, First),
+            ("3 third", Straight, Straight),
+            ("4 side", Elsewhere, Straight),
+        ])
+    );
+
+    repo.git(&["merge", "-q", "--no-ff", "-m", "5 merge", "side"]);
+    repo.write("a.txt", "6").commit_all("6 on top");
+    repo.git(&["checkout", "-q", "--detach"]);
+    assert_eq!(
+        places(&repo),
+        of(&[
+            ("1 root", BehindMerge, Elsewhere),
+            ("2 second", BehindMerge, BehindMerge),
+            ("3 third", BehindMerge, BehindMerge),
+            ("4 side", BehindMerge, BehindMerge),
+            ("5 merge", BehindMerge, BehindMerge),
+            ("6 on top", Straight, BehindMerge),
+        ])
+    );
 }
 
 #[test]

@@ -5,6 +5,8 @@
     /** Opens a page in the browser: drawn with the external-link icon. */
     external?: boolean;
     disabled?: boolean;
+    /** Why the entry can't run now: greyed, with the reason in its hint's place. */
+    why?: string | null;
     /** A setting the entry turns on and off, or one choice of several: drawn with a tick while on. */
     checked?: boolean;
     /** Opens a new group: a line above it. */
@@ -125,14 +127,14 @@
       class="bare"
       role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={item.checked}
-      disabled={item.disabled}
+      disabled={item.disabled || !!item.why}
       onclick={() => {
         onclose();
         item.run();
       }}
     >
       {#if ticks}<span class="tick">{#if item.checked}<Icon name="check" />{/if}</span>{/if}{item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}
-      {#if item.hint}<span class="k"><GlyphText text={item.hint} /></span>{/if}
+      {#if item.why}<span class="why">{item.why}</span>{:else if item.hint}<span class="k"><GlyphText text={item.hint} /></span>{/if}
     </button>
   {/each}
 </div>
@@ -185,5 +187,10 @@
     margin-left: auto;
     font: 10.5px var(--mono);
     color: var(--muted);
+  }
+  .why {
+    margin-left: auto;
+    font-size: 11px;
+    font-style: italic;
   }
 </style>

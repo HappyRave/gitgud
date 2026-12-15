@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Branch, HistoryPlan, Opened, RepoState, Row } from "$lib/api";
-import { HistoryEdits } from "$lib/plan/edits.svelte";
+import type { Branch, HistoryPlan, Opened, Place, RepoState, Row } from "$lib/api";
+import { cantEdit, HistoryEdits } from "$lib/plan/edits.svelte";
 import { RepoSession } from "$lib/repo/session.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
@@ -33,6 +33,8 @@ const row = (id: string, tip = false): Row => ({
   time: 0,
   labels: tip ? [{ kind: "branch", name: "main", current: true }] : [],
   wip: false,
+  place: "straight",
+  parentPlace: "straight",
   layout: { lane: 0, color: 0, edges: [] } as unknown as Row["layout"],
 });
 
@@ -45,7 +47,35 @@ async function setup(handlers: Parameters<typeof mockCommands>[0], branch: Branc
   return { session, edits, hooks, calls };
 }
 
+describe("cantEdit", () => {
+  const at = (place: Place, parentPlace: Place = "elsewhere", tip = false) => ({ ...row("c".repeat(40), tip), place, parentPlace });
+
+  it("says why a commit can't be rewritten", () => {
+    expect(cantEdit(at("straight", "straight"), "fixup")).toBeNull();
+    expect(cantEdit(at("straight", "first"), "drop")).toBeNull();
+    expect(cantEdit(at("straight", "first"), "fixup")).toBe("its parent is the first commit");
+    expect(cantEdit(at("straight", "behindMerge"), "fixup")).toBe("a merge is in the way");
+    expect(cantEdit(at("first"), "drop")).toBe("first commit");
+    expect(cantEdit(at("behindMerge"), "plan")).toBe("a merge is in the way");
+    expect(cantEdit(at("elsewhere"), "reword")).toBe("not on the current branch");
+  });
+
+  it("the tip can always be reworded", () => {
+    expect(cantEdit(at("first", "elsewhere", true), "reword")).toBeNull();
+    expect(cantEdit(at("behindMerge", "behindMerge", true), "reword")).toBeNull();
+    expect(cantEdit(at("first", "elsewhere", true), "drop")).toBe("first commit");
+  });
+});
+
 describe("HistoryEdits", () => {
+  it("a key on a commit it can't rewrite says why, and runs nothing", async () => {
+    const { edits, calls, session } = await setup({});
+    await edits.edit({ ...row("r".repeat(40)), place: "first" }, "drop");
+
+    expect(calls.some((c) => c.cmd === "quick_edit")).toBe(false);
+    expect(session.notice).toBe("Can't drop rrrrrrr: first commit");
+  });
+
   it("opens a plan in place of the detail, previews it, and closes back to the graph", async () => {
     const { edits, hooks } = await setup({ history_plan: () => plan });
     await edits.open("c".repeat(40));
