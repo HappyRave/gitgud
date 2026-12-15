@@ -62,7 +62,7 @@ describe("stripView", () => {
     const view = stripView([older, newer], 1)!;
     expect(view.lead).toBe(newer);
     expect(view.failed).toBe(true);
-    expect(view.bars).toEqual([1]);
+    expect(view.bars).toEqual([]);
     expect(view.others).toBe(1);
     const running = job();
     expect(stripView([older, running], 1)).toMatchObject({ lead: running, failed: true, others: 1 });

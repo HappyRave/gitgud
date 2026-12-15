@@ -70,18 +70,20 @@ describe("words", () => {
     expect(laneLine([lobby, file("a", { on: "origin/main", trunk: true }), code])).toBe(
       "2 of your files also changed on origin/PartyGame, 1 on origin/main",
     );
-    expect(stripLabel(radar)).toEqual({ text: "1 file won't merge with origin/PartyGame", risk: "wontMerge" });
+    const wont = { what: "1 file won't merge", on: " with origin/PartyGame" };
+    expect(stripLabel(radar)).toEqual({ parts: [wont], risk: "wontMerge" });
     expect(stripLabel({ ...radar, files: [code, other] })).toEqual({
-      text: "2 files also changed on origin/PartyGame",
+      parts: [{ what: "2 files also changed", on: " on origin/PartyGame" }],
       risk: "mayConflict",
     });
     const main = file("Assets/Main.cs", { on: "origin/main", trunk: true, risk: "mayConflict" });
+    const onMain = { what: "1 file also changed", on: " on origin/main" };
     expect(stripLabel({ against: ["origin/PartyGame", "origin/main"], files: [lobby, main] })).toEqual({
-      text: "1 file won't merge with origin/PartyGame · 1 file also changed on origin/main",
+      parts: [wont, onMain],
       risk: "wontMerge",
     });
     expect(stripLabel({ against: ["origin/Adventure", "origin/main"], files: [main] })).toEqual({
-      text: "1 file also changed on origin/main",
+      parts: [onMain],
       risk: "mayConflict",
     });
     expect(stripLabel({ ...radar, files: [] })).toBeNull();

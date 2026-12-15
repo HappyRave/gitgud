@@ -83,7 +83,7 @@ export function stripView(jobs: Job[], repo: number | null): StripView | null {
     .map((j) => taskFraction(j.progress));
   return {
     lead,
-    bars: lead.state === "failed" ? [1] : bars,
+    bars,
     others: live.length + pinned.length - 1,
     failed: pinned.length > 0,
   };

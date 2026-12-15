@@ -24,18 +24,24 @@
   onclick={() => jobCenter.toggle()}
 >
   <Icon name={jobIcon(lead)} />
-  <span class="stack" aria-hidden="true">
-    {#each view.bars as bar, i (i)}
-      <span class="bar" class:job-sweep={bar === null}>{#if bar !== null}<i style:width="{Math.round(bar * 100)}%"></i>{/if}</span>
-    {:else}
-      <span class="bar" class:job-queued={lead.state === "queued"}></span>
-    {/each}
-  </span>
-  <span class="pct">{percentText(lead)}</span>
-  <span class="lbl">{lead.state === "failed" ? `${lead.title} failed` : line}</span>
-  <span class="more" class:bad={view.failed} class:none={view.others === 0 && !view.failed}>
-    {view.others > 0 ? `+${view.others}` : ""}{view.failed ? " !" : ""}
-  </span>
+  {#if lead.state === "failed"}
+    <span class="lbl">{lead.title} failed</span>
+    {#if view.others > 0}<span class="more bad">+{view.others}</span>{/if}
+    <span class="show">Show</span>
+  {:else}
+    <span class="stack" aria-hidden="true">
+      {#each view.bars as bar, i (i)}
+        <span class="bar" class:job-sweep={bar === null}>{#if bar !== null}<i style:width="{Math.round(bar * 100)}%"></i>{/if}</span>
+      {:else}
+        <span class="bar" class:job-queued={lead.state === "queued"}></span>
+      {/each}
+    </span>
+    <span class="pct">{percentText(lead)}</span>
+    <span class="lbl">{line}</span>
+    <span class="more" class:bad={view.failed} class:none={view.others === 0 && !view.failed}>
+      {view.others > 0 ? `+${view.others}` : ""}{view.failed ? " !" : ""}
+    </span>
+  {/if}
 </button>
 
 <style>
@@ -92,9 +98,14 @@
   .quiet .bar:first-child i {
     background: var(--muted);
   }
-  .failed .bar i {
-    width: 100%;
-    background: var(--bad-ink);
+  .failed {
+    grid-template-columns: 11px auto;
+    grid-auto-flow: column;
+    flex: none;
+  }
+  .show {
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .pct {
     font: 11px var(--mono);

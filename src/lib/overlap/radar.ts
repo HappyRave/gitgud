@@ -83,7 +83,7 @@ export function laneLine(files: OverlapFile[]): string {
 }
 
 /** The strip's count per remote branch (upstream first), worst risk first in each. */
-export function stripLabel(overlap: Overlap | null): { text: string; risk: Risk } | null {
+export function stripLabel(overlap: Overlap | null): { parts: { what: string; on: string }[]; risk: Risk } | null {
   const files = overlap?.files ?? [];
   if (!files.length) {
     return null;
@@ -95,7 +95,9 @@ export function stripLabel(overlap: Overlap | null): { text: string; risk: Risk 
     if (!mine.length) {
       return [];
     }
-    return wont ? [`${wont} ${many(wont)} won't merge with ${on}`] : [`${mine.length} ${many(mine.length)} also changed on ${on}`];
+    return wont
+      ? [{ what: `${wont} ${many(wont)} won't merge`, on: ` with ${on}` }]
+      : [{ what: `${mine.length} ${many(mine.length)} also changed`, on: ` on ${on}` }];
   });
-  return { text: parts.join(" · "), risk: files[0].risk };
+  return { parts, risk: files[0].risk };
 }

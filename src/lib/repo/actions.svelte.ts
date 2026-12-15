@@ -195,9 +195,13 @@ export class RepoActions {
       return null;
     }
     const { ahead, behind, upstream } = branch;
-    const where = ahead || behind ? `↑${ahead} ↓${behind} against ${upstream}` : `Up to date with ${upstream}`;
+    const apart = ahead || behind;
     const fetched = this.deps.extras.branchData?.fetched;
-    return `${where} · ${fetched ? `fetched ${age(fetched) === "now" ? "just now" : `${age(fetched)} ago`}` : "never fetched"}`;
+    return {
+      state: apart ? `↑${ahead} ↓${behind}` : "Up to date",
+      upstream: apart ? ` against ${upstream}` : ` with ${upstream}`,
+      fetched: ` · ${fetched ? `fetched ${age(fetched) === "now" ? "just now" : `${age(fetched)} ago`}` : "never fetched"}`,
+    };
   });
 
   /**

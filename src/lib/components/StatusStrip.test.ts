@@ -119,14 +119,14 @@ describe("StatusStrip jobs", () => {
     await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS);
     const ind = screen.getByRole("button", { name: /^Jobs:/ });
     // The banner has the reason; here it waits in the tooltip.
-    expect(ind).toHaveTextContent(/Push main failed\s*!/);
+    expect(ind).toHaveTextContent(/^Push main failed Show$/);
     expect(ind).toHaveAttribute("title", "Push main failed · rejected · Jobs (Ctrl+J)");
-    expect(ind).toHaveTextContent("!");
+    expect(ind.querySelector(".bar")).toBeNull();
     // A pinned failure hides neither what just happened nor the upstream line.
     await view.rerender({ notice: "Deleted old · Ctrl+Z undoes it" });
     expect(screen.getByRole("status")).toHaveTextContent("Deleted old · Ctrl+Z undoes it");
-    await view.rerender({ notice: null, upstreamLine: "origin/main · fetched 2 min ago" });
-    expect(screen.getByText("origin/main · fetched 2 min ago")).toBeInTheDocument();
+    await view.rerender({ notice: null, upstreamLine: { state: "Up to date", upstream: " with origin/main", fetched: " · fetched 2 min ago" } });
+    expect(screen.getByTitle("Up to date with origin/main · fetched 2 min ago")).toBeInTheDocument();
     await fireEvent.click(ind);
     expect(jobCenter.open).toBe(true);
   });
