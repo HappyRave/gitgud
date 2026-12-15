@@ -238,7 +238,7 @@
     }
     if (ondeletebranch) {
       const short = branch.slice(remoteName.length + 1);
-      items.push({ label: `Delete ${branch}…`, disabled: busy, run: () => ondeletebranch(short, remoteName) });
+      items.push({ label: `Delete ${branch}…`, disabled: busy || merging, run: () => ondeletebranch(short, remoteName) });
     }
     menu = { ...menuPosition(event), items };
   }

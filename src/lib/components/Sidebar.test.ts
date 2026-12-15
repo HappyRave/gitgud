@@ -175,6 +175,16 @@ describe("Sidebar", () => {
     }
   });
 
+  it("during a merge: a remote branch can't be deleted either", async () => {
+    mockCommands({ branches: () => DATA, stashes: () => [] });
+    render(Sidebar, { repoId: 4, revision: 0, merging: true, ondeletebranch: vi.fn() });
+    const remotes = screen.getByRole("region", { name: "Remotes" });
+    await fireEvent.click(await within(remotes).findByRole("button", { name: /origin/ }));
+    await fireEvent.contextMenu(within(remotes).getByText("feature/stack"));
+
+    expect(screen.getByRole("menuitem", { name: /Delete/ })).toBeDisabled();
+  });
+
   it("wires + button, F2/Delete keys, upstream, remote checkout, and PR links", async () => {
     const oncreatebranch = vi.fn();
     const onrenamebranch = vi.fn();
