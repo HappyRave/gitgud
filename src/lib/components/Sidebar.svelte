@@ -199,7 +199,7 @@
       if (branch.upstream) {
         items.push({ label: `Unset upstream (${branch.upstream})`, disabled: busy, run: () => onsetupstream(branch.name, null) });
       } else {
-        const candidate = data?.remotes.flatMap((r) => r.branches).find((rb) => rb.endsWith(`/${branch.name}`));
+        const candidate = data?.remotes.flatMap((r) => r.branches.filter((rb) => rb === `${r.name}/${branch.name}`))[0];
         if (candidate) {
           items.push({ label: `Set upstream to ${candidate}`, disabled: busy, run: () => onsetupstream(branch.name, candidate) });
         }

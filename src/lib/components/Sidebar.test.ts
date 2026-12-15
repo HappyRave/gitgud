@@ -244,6 +244,21 @@ describe("Sidebar", () => {
     expect(ondeletebranch).toHaveBeenCalledWith("feature/stack", "origin");
   });
 
+  it("doesn't offer another branch that ends with the same name as upstream", async () => {
+    mockCommands({
+      branches: () => ({
+        ...DATA,
+        local: [{ name: "stack", current: false, upstream: null, ahead: 0, behind: 0 }],
+      }),
+      stashes: () => [],
+    });
+    render(Sidebar, { repoId: 4, revision: 0, onsetupstream: vi.fn() });
+
+    await fireEvent.contextMenu(await screen.findByRole("button", { name: /stack/ }));
+
+    expect(screen.queryByRole("menuitem", { name: /Set upstream/ })).toBeNull();
+  });
+
   it("shows stashes section and handles select, pop, apply and drop", async () => {
     const onstashselect = vi.fn();
     const onstashpop = vi.fn();
