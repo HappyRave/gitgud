@@ -28,6 +28,7 @@
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import LibraryView from "$lib/components/LibraryView.svelte";
+  import PaneGuard from "$lib/components/PaneGuard.svelte";
   import QuickSwitch from "$lib/components/QuickSwitch.svelte";
   import RepoView from "$lib/components/RepoView.svelte";
   import ScanFolderDialog from "$lib/components/ScanFolderDialog.svelte";
@@ -552,50 +553,54 @@
       </div>
     {/if}
     <div class="view" class:off={!libShown} hidden={!libShown}>
-      <LibraryView
-        active={libShown}
-        suspended={appModalOpen}
-        ready={booted}
-        unreadable={libraryError !== null}
-        {library}
-        openPaths={openPathSet}
-        {git}
-        {fetchingMany}
-        {libBusy}
-        {scanning}
-        onlibactivity={runLibActivity}
-        onopen={openRepoTab}
-        onadd={(folderId) => chooseAndOpenRepo(folderId)}
-        onscan={runScanFolder}
-        onrescan={rescanFolder}
-        onclone={() => {
-          cloneOpen = true;
-        }}
-        onlocate={locateMissingRepo}
-        onfetchvisible={runFetchVisible}
-        onlibrarychange={(snap) => (library = snap)}
-        onrefreshsummaries={refreshSummaries}
-        onerror={(msg) => (globalError = msg)}
-      />
+      <PaneGuard what="The Library" text="Something in it broke. Your open tabs still work.">
+        <LibraryView
+          active={libShown}
+          suspended={appModalOpen}
+          ready={booted}
+          unreadable={libraryError !== null}
+          {library}
+          openPaths={openPathSet}
+          {git}
+          {fetchingMany}
+          {libBusy}
+          {scanning}
+          onlibactivity={runLibActivity}
+          onopen={openRepoTab}
+          onadd={(folderId) => chooseAndOpenRepo(folderId)}
+          onscan={runScanFolder}
+          onrescan={rescanFolder}
+          onclone={() => {
+            cloneOpen = true;
+          }}
+          onlocate={locateMissingRepo}
+          onfetchvisible={runFetchVisible}
+          onlibrarychange={(snap) => (library = snap)}
+          onrefreshsummaries={refreshSummaries}
+          onerror={(msg) => (globalError = msg)}
+        />
+      </PaneGuard>
     </div>
 
     {#each openTabs as tab (pathKey(tab.path))}
       {@const isTabActive = !whatsNew.shown && activePath !== null && pathKey(activePath) === pathKey(tab.path)}
       <div class="view" class:off={!isTabActive} hidden={!isTabActive}>
-        <RepoView
-          bind:this={repoViews[pathKey(tab.path)]}
-          path={tab.path}
-          active={isTabActive}
-          suspended={appModalOpen}
-          {git}
-          onopenother={() => chooseAndOpenRepo()}
-          onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
-          onopenfail={(msg) => onTabOpenFailed(tab.path, msg)}
-          onopensettings={(section) => {
-            settingsSection = section ?? null;
-            settingsOpen = true;
-          }}
-        />
+        <PaneGuard what="This repository" text="Something in its tab broke. Nothing in the repository changed, and your other tabs still work.">
+          <RepoView
+            bind:this={repoViews[pathKey(tab.path)]}
+            path={tab.path}
+            active={isTabActive}
+            suspended={appModalOpen}
+            {git}
+            onopenother={() => chooseAndOpenRepo()}
+            onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
+            onopenfail={(msg) => onTabOpenFailed(tab.path, msg)}
+            onopensettings={(section) => {
+              settingsSection = section ?? null;
+              settingsOpen = true;
+            }}
+          />
+        </PaneGuard>
       </div>
     {/each}
   </div>
@@ -675,13 +680,15 @@
 
 {#if settingsRepo}
   {#key settingsRepo.id}
-    <SettingsModal
-      open={settingsOpen}
-      activeRepoId={settingsRepo.id}
-      activeRepoName={settingsRepo.name}
-      section={settingsSection}
-      onclose={() => (settingsOpen = false)}
-    />
+    <PaneGuard what="This settings page" onclose={() => (settingsOpen = false)}>
+      <SettingsModal
+        open={settingsOpen}
+        activeRepoId={settingsRepo.id}
+        activeRepoName={settingsRepo.name}
+        section={settingsSection}
+        onclose={() => (settingsOpen = false)}
+      />
+    </PaneGuard>
   {/key}
 {/if}
 

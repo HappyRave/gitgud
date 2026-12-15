@@ -9,6 +9,7 @@
   import { windowSize } from "$lib/windowSize.svelte";
   import DetailPane from "./DetailPane.svelte";
   import OpLogPanel from "./OpLogPanel.svelte";
+  import PaneGuard from "./PaneGuard.svelte";
   import PlanDone from "./PlanDone.svelte";
   import PlanEditor from "./PlanEditor.svelte";
   import WorkingCopy from "./WorkingCopy.svelte";
@@ -57,27 +58,31 @@
 
 {#if planning}
   {#key planning}
-    <PlanEditor
-      repoId={opened.id}
-      plan={planning.plan}
-      preset={planning.preset}
-      branches={extras.branchData?.local.filter((b) => !b.current).map((b) => b.name) ?? []}
-      {busy}
-      onpreview={(rows) => edits.showPreview(rows)}
-      onstart={(run) => edits.start(run)}
-      oncancel={() => edits.close()}
-    />
+    <PaneGuard what="The plan">
+      <PlanEditor
+        repoId={opened.id}
+        plan={planning.plan}
+        preset={planning.preset}
+        branches={extras.branchData?.local.filter((b) => !b.current).map((b) => b.name) ?? []}
+        {busy}
+        onpreview={(rows) => edits.showPreview(rows)}
+        onstart={(run) => edits.start(run)}
+        oncancel={() => edits.close()}
+      />
+    </PaneGuard>
   {/key}
 {:else if actions.detail && (actions.detail.kind !== "proposal" || actions.currentProposal)}
-  <DetailPane
-    bind:detail={actions.detail}
-    repoId={opened.id}
-    root={opened.root}
-    findQuery={finding ? findQuery : null}
-    proposal={actions.currentProposal}
-    {busy}
-    {suspended}
-  />
+  <PaneGuard what={`The ${actions.detail.kind}`} of={actions.detail}>
+    <DetailPane
+      bind:detail={actions.detail}
+      repoId={opened.id}
+      root={opened.root}
+      findQuery={finding ? findQuery : null}
+      proposal={actions.currentProposal}
+      {busy}
+      {suspended}
+    />
+  </PaneGuard>
 {:else if edits.done}
   {@const done = edits.done}
   <PlanDone
@@ -89,45 +94,51 @@
     }}
     onopenpr={() => actions.openPrForBranch(done.branch)}
   >
+    <PaneGuard what="The op log">
+      <OpLogPanel
+        repoId={opened.id}
+        revision={revision + extras.opLogBump}
+        {busy}
+        stats={extras.opStats}
+        reflog={extras.reflogEntries}
+      />
+    </PaneGuard>
+  </PlanDone>
+{:else if actions.inspector === "oplog"}
+  <PaneGuard what="The op log">
     <OpLogPanel
       repoId={opened.id}
       revision={revision + extras.opLogBump}
       {busy}
       stats={extras.opStats}
       reflog={extras.reflogEntries}
+      onclose={() => {
+        actions.inspector = "working";
+      }}
     />
-  </PlanDone>
-{:else if actions.inspector === "oplog"}
-  <OpLogPanel
-    repoId={opened.id}
-    revision={revision + extras.opLogBump}
-    {busy}
-    stats={extras.opStats}
-    reflog={extras.reflogEntries}
-    onclose={() => {
-      actions.inspector = "working";
-    }}
-  />
+  </PaneGuard>
 {:else}
-  <WorkingCopy
-    bind:this={workingCopy}
-    repoId={opened.id}
-    stats={extras.stats}
-    {status}
-    foldDiff={foldsDiff(layout, windowSize.height)}
-    {revision}
-    branch={actions.branchName}
-    {busy}
-    {suspended}
-    lastAction={session.lastAction}
-    metaIssues={extras.metaIssues}
-    locks={extras.locks}
-    lfsPatterns={extras.lfs?.trackedPatterns ?? []}
-    locksSupported={extras.locksSupported}
-    overlap={session.merging || session.rebasing || session.sequencer ? null : watch.radar}
-    currentBranch={extras.currentBranch}
-    hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
-    pullAfterCommit={actions.pullAfterCommit}
-    bind:selected={actions.selectedFile}
-  />
+  <PaneGuard what="The working copy" of={revision}>
+    <WorkingCopy
+      bind:this={workingCopy}
+      repoId={opened.id}
+      stats={extras.stats}
+      {status}
+      foldDiff={foldsDiff(layout, windowSize.height)}
+      {revision}
+      branch={actions.branchName}
+      {busy}
+      {suspended}
+      lastAction={session.lastAction}
+      metaIssues={extras.metaIssues}
+      locks={extras.locks}
+      lfsPatterns={extras.lfs?.trackedPatterns ?? []}
+      locksSupported={extras.locksSupported}
+      overlap={session.merging || session.rebasing || session.sequencer ? null : watch.radar}
+      currentBranch={extras.currentBranch}
+      hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
+      pullAfterCommit={actions.pullAfterCommit}
+      bind:selected={actions.selectedFile}
+    />
+  </PaneGuard>
 {/if}

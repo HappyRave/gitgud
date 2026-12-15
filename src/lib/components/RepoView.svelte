@@ -21,6 +21,7 @@
   import Graph from "$lib/components/Graph.svelte";
   import HistoryHeader from "$lib/components/HistoryHeader.svelte";
   import RepoBanners from "$lib/components/RepoBanners.svelte";
+  import PaneGuard from "$lib/components/PaneGuard.svelte";
   import RepoConflictPane from "$lib/components/RepoConflictPane.svelte";
   import RepoDialogs from "$lib/components/RepoDialogs.svelte";
   import RepoHeadsUp from "$lib/components/RepoHeadsUp.svelte";
@@ -366,26 +367,28 @@
         <button class="bare scrim" aria-label="Close sidebar" tabindex="-1" onclick={() => (sideOpen = false)} transition:fade={{ duration: slideMs() }}></button>
       {/if}
       <div class="contents" data-pane="sidebar">
-        <Sidebar
-          repoId={opened.id}
-          revision={extras.extrasRefsRevision}
-          {active}
-          {busy}
-          refreshingLocks={extras.refreshingLocks}
-          bind:data={extras.branchData}
-          stopped={conflicted ? session.stopped : null}
-          selectedStash={actions.detail?.kind === "stash" ? actions.detail.index : null}
-          proposals={extras.activeProposals}
-          worktrees={extras.linkedWorktrees}
-          stacks={extras.stackList}
-          selectedProposal={actions.detail?.kind === "proposal" ? actions.detail.id : null}
-          workingOpen={actions.inspector === "working" && !actions.detail && !planning && !edits.done}
-          changesCount={status.entries.length}
-          oplogOpen={actions.inspector === "oplog" && !actions.detail}
-          lfsInfo={extras.lfs}
-          locks={extras.locks}
-          tags={extras.tagList}
-        />
+        <PaneGuard what="The sidebar" class="side">
+          <Sidebar
+            repoId={opened.id}
+            revision={extras.extrasRefsRevision}
+            {active}
+            {busy}
+            refreshingLocks={extras.refreshingLocks}
+            bind:data={extras.branchData}
+            stopped={conflicted ? session.stopped : null}
+            selectedStash={actions.detail?.kind === "stash" ? actions.detail.index : null}
+            proposals={extras.activeProposals}
+            worktrees={extras.linkedWorktrees}
+            stacks={extras.stackList}
+            selectedProposal={actions.detail?.kind === "proposal" ? actions.detail.id : null}
+            workingOpen={actions.inspector === "working" && !actions.detail && !planning && !edits.done}
+            changesCount={status.entries.length}
+            oplogOpen={actions.inspector === "oplog" && !actions.detail}
+            lfsInfo={extras.lfs}
+            locks={extras.locks}
+            tags={extras.tagList}
+          />
+        </PaneGuard>
       </div>
       <Splitter
         orientation="vertical"
@@ -397,67 +400,74 @@
         onreset={() => setPaneSize("sidebarWidth", null)}
       />
       {#if conflicted}
-        <RepoConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {conflicts} {extras} {busy} suspended={tabSuspended} />
+        <PaneGuard what="The conflicts">
+          <RepoConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {conflicts} {extras} {busy} suspended={tabSuspended} />
+        </PaneGuard>
       {:else if actions.comparing}
-        {#key actions.comparing.key}
-          <CompareView
-            repoId={opened.id}
-            {revision}
-            a={actions.comparing.a}
-            b={actions.comparing.b}
-            file={actions.comparing.file}
-            currentBranch={extras.currentBranch?.name ?? null}
-            root={opened.root}
-            onlaunchfail={actions.reportError}
-            {busy}
-            suspended={tabSuspended}
-            ontake={actions.takeFromCompare}
-            onclose={() => {
-              actions.comparing = null;
-              void tick().then(() => graph?.focus());
-            }}
-          />
+        {@const { a, b, file, key } = actions.comparing}
+        {#key key}
+          <PaneGuard what="The comparison">
+            <CompareView
+              repoId={opened.id}
+              {revision}
+              {a}
+              {b}
+              {file}
+              currentBranch={extras.currentBranch?.name ?? null}
+              root={opened.root}
+              onlaunchfail={actions.reportError}
+              {busy}
+              suspended={tabSuspended}
+              ontake={actions.takeFromCompare}
+              onclose={() => {
+                actions.comparing = null;
+                void tick().then(() => graph?.focus());
+              }}
+            />
+          </PaneGuard>
         {/key}
       {:else}
         <section class="pane center" aria-label="History" data-pane="graph" bind:clientWidth={() => centerW, (w) => w > 0 && (centerW = w)}>
-          <HistoryHeader
-            bind:this={historyHeader}
-            repoId={opened.id}
-            graphVersion={opened.graphVersion}
-            {centerW}
-            bind:finding
-            bind:hits={findHits}
-            onfind={() => actions.command("find")}
-            onreveal={(row) => graph?.reveal(row)}
-            onclosefind={() => {
-              finding = false;
-              graph?.focus();
-            }}
-            onerror={actions.reportError}
-          />
-          {#key opened.id}
-            {@const id = opened.id}
-            <Graph
-              bind:this={graph}
-              repoId={id}
-              rowCount={edits.preview?.rows ?? opened.rows}
-              rows={edits.preview ? (start, count) => previewRows(id, start, count) : undefined}
-              rowsVersion={`${opened.graphVersion}:${edits.preview?.version ?? 0}`}
-              bind:selected={actions.selectedRow}
-              onselect={actions.selectRow}
-              oncopy={actions.copyHash}
-              hits={finding ? findHits : null}
-              fadedIds={extras.staleOriginIds}
-              onedit={planning ? undefined : actions.editRow}
-              onmenu={planning ? undefined : (row, x, y) => { actions.rowMenu = { row, x, y }; }}
-              onrefs={planning ? undefined : actions.openRefs}
-              oncompare={planning ? undefined : (ra, rb) => actions.openCompare(actions.rowPoint(ra), actions.rowPoint(rb))}
-              renaming={edits.renaming}
-              onrename={(subject) => edits.rename(subject)}
-              onopen={layout === "switch" ? () => (shownPane = "inspector") : undefined}
-              oncheckout={planning ? undefined : actions.checkoutRow}
+          <PaneGuard what="The history" of={opened.graphVersion}>
+            <HistoryHeader
+              bind:this={historyHeader}
+              repoId={opened.id}
+              graphVersion={opened.graphVersion}
+              {centerW}
+              bind:finding
+              bind:hits={findHits}
+              onfind={() => actions.command("find")}
+              onreveal={(row) => graph?.reveal(row)}
+              onclosefind={() => {
+                finding = false;
+                graph?.focus();
+              }}
+              onerror={actions.reportError}
             />
-          {/key}
+            {#key opened.id}
+              {@const id = opened.id}
+              <Graph
+                bind:this={graph}
+                repoId={id}
+                rowCount={edits.preview?.rows ?? opened.rows}
+                rows={edits.preview ? (start, count) => previewRows(id, start, count) : undefined}
+                rowsVersion={`${opened.graphVersion}:${edits.preview?.version ?? 0}`}
+                bind:selected={actions.selectedRow}
+                onselect={actions.selectRow}
+                oncopy={actions.copyHash}
+                hits={finding ? findHits : null}
+                fadedIds={extras.staleOriginIds}
+                onedit={planning ? undefined : actions.editRow}
+                onmenu={planning ? undefined : (row, x, y) => { actions.rowMenu = { row, x, y }; }}
+                onrefs={planning ? undefined : actions.openRefs}
+                oncompare={planning ? undefined : (ra, rb) => actions.openCompare(actions.rowPoint(ra), actions.rowPoint(rb))}
+                renaming={edits.renaming}
+                onrename={(subject) => edits.rename(subject)}
+                onopen={layout === "switch" ? () => (shownPane = "inspector") : undefined}
+                oncheckout={planning ? undefined : actions.checkoutRow}
+              />
+            {/key}
+          </PaneGuard>
         </section>
         {#if layout === "stack"}
           <Splitter
@@ -524,16 +534,18 @@
     {/if}
     <!-- A hidden tab's dialog waits for its tab: it would hold the app's keys unseen. -->
     {#if active}
-      <RepoDialogs
-        bind:ask={actions.ask}
-        repoId={opened.id}
-        repoName={repoName(opened.root)}
-        branchName={actions.branchName}
-        {status}
-        {busy}
-        locksSupported={extras.locksSupported}
-        on={actions.dialogActions}
-      />
+      <PaneGuard what="This dialog" onclose={() => (actions.ask = null)}>
+        <RepoDialogs
+          bind:ask={actions.ask}
+          repoId={opened.id}
+          repoName={repoName(opened.root)}
+          branchName={actions.branchName}
+          {status}
+          {busy}
+          locksSupported={extras.locksSupported}
+          on={actions.dialogActions}
+        />
+      </PaneGuard>
     {/if}
   {:else}
     {@render errorBanner()}
@@ -548,7 +560,9 @@
   {/if}
 
   {#if active && jobCenter.open}
-    <JobsDrawer />
+    <PaneGuard what="The jobs" class="jobs-broken">
+      <JobsDrawer />
+    </PaneGuard>
   {/if}
   <StatusStrip
     {repoId}
@@ -610,6 +624,10 @@
     transform: none;
     visibility: visible;
     transition: transform var(--fold);
+  }
+  .app > :global(.jobs-broken) {
+    flex: none;
+    border-top: 1px solid var(--line);
   }
   /* Over the headers of the panes beside the sidebar: an error moves nothing under the pointer. */
   .errslot {
