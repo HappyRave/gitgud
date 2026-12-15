@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Branch, CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, Status } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
@@ -261,6 +262,19 @@
   function currentSelection(): FileSelection {
     return { active: selected, anchor, keys: new Set(selectedKeys) };
   }
+
+  // A focused row that leaves its list drops the focus on the page, and the pane's keys with it.
+  $effect.pre(() => {
+    void status;
+    if (!pane?.contains(document.activeElement)) {
+      return;
+    }
+    tick().then(() => {
+      if (document.activeElement === document.body) {
+        (pane?.querySelector<HTMLElement>("[data-file-row].current") ?? pane)?.focus({ preventScroll: true });
+      }
+    });
+  });
 
   const clean = $derived(status.entries.length === 0);
   const stagedCount = $derived(status.entries.filter((e) => e.index).length);

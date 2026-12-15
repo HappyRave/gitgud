@@ -171,6 +171,19 @@ describe("WorkingCopy keys", () => {
     expect(ondiscard.mock.calls).toEqual([[["both.txt"]]]);
   });
 
+  it("keeps the keyboard in the pane when the focused file leaves its list", async () => {
+    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    const props = { repoId: 1, revision: 0, branch: "main", onstage: vi.fn(), onunstage: vi.fn(), ondiscard: vi.fn(), onhunk: vi.fn(), oncommit: vi.fn() };
+    const view = render(WorkingCopy, { ...props, status: STATUS });
+    const row = screen.getByRole("button", { name: "stray.txt" });
+    row.focus();
+    await fireEvent.click(row);
+
+    await view.rerender({ status: { ...STATUS, entries: [STATUS.entries[0]] } });
+
+    await vi.waitFor(() => expect(screen.getByRole("group", { name: "Working copy pane" })).toContainElement(document.activeElement as HTMLElement));
+  });
+
   it("A stages every change and untracked file; C focuses the message", async () => {
     const { onstage } = setup();
 
