@@ -70,6 +70,21 @@ describe("OpLogPanel", () => {
     expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Restore whole repo to 13:21"]);
   });
 
+  it("shows two reflog moves made on one commit in the same second, as a rebase leaves", async () => {
+    mockCommands({ op_log: () => [] });
+    const move = { id: "c7f7d4c0", shortId: "c7f7d4c", selector: "HEAD@{1797329606}", time: 1797329606 };
+    render(OpLogPanel, {
+      repoId: 2,
+      revision: 0,
+      reflog: [
+        { ...move, action: "rebase (finish): returning to refs/heads/main" },
+        { ...move, action: "rebase (pick): Tune the jump" },
+      ],
+    });
+
+    expect(within(screen.getByRole("list", { name: "Git reflog", hidden: true })).getAllByRole("listitem", { hidden: true })).toHaveLength(2);
+  });
+
   it("says when there is nothing yet", async () => {
     setup([]);
     expect(await screen.findByText(/Nothing yet/)).toBeInTheDocument();

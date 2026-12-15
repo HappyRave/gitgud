@@ -135,7 +135,7 @@
     <details class="reflog">
       <summary>Outside gitgud (reflog) <span class="ct">· {reflog.length}</span></summary>
       <ul class="reflist" aria-label="Git reflog">
-        {#each reflog as r (`${r.selector}-${r.id}`)}
+        {#each reflog as r, i (i)}
           <li>
             <span class="selid mono">{r.selector}</span>
             <span class="rsha mono">{r.shortId}</span>
