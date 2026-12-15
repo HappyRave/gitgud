@@ -234,6 +234,7 @@ session_cmd!(checkout_remote(id: u32, remote_branch: String, local_name: String)
 });
 session_cmd!(checkout_options(id: u32, commit: String) -> Vec<CheckoutOption> => |s| s.get(id)?.repo.checkout_options(&commit));
 session_cmd!(checkout_option(id: u32, option: CheckoutOption) -> Opened => |s| s.checkout_option(id, &option));
+session_cmd!(stash_and_checkout(id: u32, option: CheckoutOption) -> Opened => |s| s.stash_and_checkout(id, &option));
 session_cmd!(branch_stacks(id: u32) -> Vec<BranchStack> => |s| s.branch_stacks(id));
 session_cmd!(restack(id: u32, top_branch: String, onto: String) -> Opened => |s| s.restack(id, &top_branch, &onto));
 session_cmd!(tags(id: u32) -> Vec<TagInfo> => |s| s.tags(id));

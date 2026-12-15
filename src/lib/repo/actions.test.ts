@@ -115,6 +115,34 @@ describe("RepoActions", () => {
     expect(actions.ask).toEqual({ kind: "merge", rev: "feat", label: "feat" });
   });
 
+  it("offers to stash and switch when edits stand in the way, to the branch that was asked for", async () => {
+    const { actions, session } = makeActions();
+    const stashed = vi.fn();
+    mockCommands({
+      checkout: () => {
+        throw "error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/a.cs\n\tAssets/b.cs\nAborting";
+      },
+      stash_and_checkout: ({ option }) => {
+        stashed(option);
+        return session.opened!;
+      },
+      repo_state: () => ({ status: session.status!, merge: null, rebase: null, sequencer: null, undo: null, redo: null }),
+    });
+
+    actions.guardedCheckout("feat/jump");
+    await vi.waitFor(() => expect(actions.heldSwitch).not.toBeNull());
+    expect(actions.heldSwitch).toMatchObject({
+      title: "Can't switch to feat/jump yet",
+      text: "your edits to a.cs and 1 other file would be overwritten",
+    });
+
+    actions.heldSwitch!.actions.find((a) => a.label === "Stash and switch")!.run();
+    await vi.waitFor(() => expect(session.notice).toContain("switched to feat/jump"));
+    expect(stashed).toHaveBeenCalledWith({ kind: "switch", branch: "feat/jump" });
+    expect(session.error).toBeNull();
+    expect(actions.heldSwitch).toBeNull();
+  });
+
   it("says why a commit's entries can't run", () => {
     const { actions, session } = makeActions();
     const why = (row: Row) => Object.fromEntries(actions.menuItems(row, 0, 0).flatMap((m) => (m.why ? [[m.label, m.why]] : [])));

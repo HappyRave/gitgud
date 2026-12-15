@@ -154,6 +154,7 @@ export function installMock(scenario: string) {
     undoAction: null,
     redoAction: null,
   };
+  let stashed = false;
   const opened = (): Opened => ({ id: 1, root: "C:/Users/Max/Documents/Projects/boat", rows: ROWS.length, graphVersion });
 
   const lane = (node: number, segments: RowLayout["segments"] = []): RowLayout => ({ node, segments, overflow: false });
@@ -562,7 +563,14 @@ export function installMock(scenario: string) {
     cherry_pick: () => opened(),
     revert_commit: () => opened(),
     sequencer_step: () => opened(),
-    stashes: () => [],
+    stash_and_checkout: () => {
+      stashed = true;
+      return opened();
+    },
+    stashes: () =>
+      stashed
+        ? [{ index: 0, id: "5".repeat(40), shortId: "5555555", message: "before switching to hotfix/buoyancy", branch: "master", time: now, parentId: ROWS[2].id }]
+        : [],
     stash_detail: () => ({
       id: "0".repeat(40),
       shortId: "0000000",

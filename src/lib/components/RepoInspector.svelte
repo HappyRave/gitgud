@@ -135,6 +135,7 @@
       lfsPatterns={extras.lfs?.trackedPatterns ?? []}
       locksSupported={extras.locksSupported}
       overlap={session.merging || session.rebasing || session.sequencer ? null : watch.radar}
+      stashes={extras.stashList}
       currentBranch={extras.currentBranch}
       hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
       pullAfterCommit={actions.pullAfterCommit}

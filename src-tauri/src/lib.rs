@@ -138,6 +138,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::git::checkout_remote,
             commands::git::checkout_options,
             commands::git::checkout_option,
+            commands::git::stash_and_checkout,
             commands::merge::predict_merge,
             commands::merge::merge,
             commands::merge::conflict_text,

@@ -671,6 +671,7 @@ export interface RepoCommands {
   checkout_remote: { args: { id: number; remoteBranch: string; localName: string }; result: Opened };
   checkout_options: { args: { id: number; commit: string }; result: CheckoutOption[] };
   checkout_option: { args: { id: number; option: CheckoutOption }; result: Opened };
+  stash_and_checkout: { args: { id: number; option: CheckoutOption }; result: Opened };
   stage: { args: { id: number; paths: string[] }; result: Opened };
   unstage: { args: { id: number; paths: string[] }; result: Opened };
   commit: { args: { id: number; message: string; amend?: boolean; signoff?: boolean; noVerify?: boolean }; result: Opened };
@@ -818,6 +819,7 @@ export const checkoutRemote = (id: number, remoteBranch: string, localName: stri
   call("checkout_remote", { id, remoteBranch, localName });
 export const checkoutOptions = (id: number, commit: string) => call("checkout_options", { id, commit });
 export const checkoutOption = (id: number, option: CheckoutOption) => call("checkout_option", { id, option });
+export const stashAndCheckout = (id: number, option: CheckoutOption) => call("stash_and_checkout", { id, option });
 export const stage = (id: number, paths: string[]) => call("stage", { id, paths });
 export const unstage = (id: number, paths: string[]) => call("unstage", { id, paths });
 export const commit = (id: number, message: string, options: CommitOptions = {}) =>

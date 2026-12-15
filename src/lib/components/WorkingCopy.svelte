@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Branch, CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, Status } from "$lib/api";
+  import type { Branch, CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, StashEntry, Status } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
   import { laneLine } from "$lib/overlap/radar";
+  import { leftStash } from "$lib/refs/leftStash";
   import { getRepoActions, type Pending } from "$lib/repo/actions.svelte";
   import { lfsMatcher } from "$lib/unity";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -70,6 +71,9 @@
     oncommit = actions?.commit ?? (async () => {}),
     ondraft = actions?.draftCommitMessage,
     onstash = actions?.openStash,
+    stashes = [],
+    onstashselect = actions?.selectStashFromDrawer,
+    onstashpop = actions?.stashPop,
     fileActions = {
       history: onhistory,
       blame: onblame,
@@ -103,6 +107,9 @@
     /** For the clean panel: what's left to push or pull. */
     currentBranch?: Branch | null;
     hasRemote?: boolean;
+    stashes?: StashEntry[];
+    onstashselect?: (index: number) => void;
+    onstashpop?: (index: number) => unknown;
     /** Shows the remote commit that changed a file. */
     onseechange?: (file: OverlapFile) => void;
     /** A file menu's Explorer / terminal / editor action failed. */
@@ -310,6 +317,8 @@
       !locks.some((l) => l.path === selected?.path),
   );
 
+  const left = $derived(status.head.kind === "branch" ? leftStash(stashes, status.head.name) : null);
+
   /** Everything that used to push the panes around, most urgent first; the lane shows the first. */
   const notices = $derived.by(() => {
     const out: LaneNotice[] = [];
@@ -334,6 +343,19 @@
     }
     if (risky.length && !pullAfterCommit) {
       out.push({ id: "overlap", label: "Also changed on the remote", text: laneLine(risky), quiet: true, actions: [{ label: "Show", run: showOverlap }] });
+    }
+    if (left) {
+      const { index } = left;
+      out.push({
+        id: "left",
+        text: `Stashed here before switching to ${left.to}`,
+        quiet: true,
+        icon: "stash",
+        actions: [
+          { label: "Show", run: () => onstashselect?.(index) },
+          { label: "Pop", run: () => onstashpop?.(index), disabled: busy },
+        ],
+      });
     }
     return out;
   });

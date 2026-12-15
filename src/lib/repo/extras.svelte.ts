@@ -22,6 +22,7 @@ import {
   type OpLogStats,
   type ProposalSummary,
   type ReflogEntry,
+  type StashEntry,
   type TagInfo,
   type UnityInfo,
   type WorktreeInfo,
@@ -52,7 +53,7 @@ export class RepoExtras {
   staleOriginIds = $state.raw<ReadonlySet<string>>(new Set());
   branchData = $state.raw<Branches | null>(null);
   currentBranch = $derived(this.branchData?.local.find((b) => b.current) ?? null);
-  extrasRevision = $state(0);
+  stashList = $state.raw<StashEntry[]>([]);  extrasRevision = $state(0);
   extrasRefsRevision = $state(0);
   overlapBump = $state(0);
   /** Lines added / removed per changed file (R20 W2). */

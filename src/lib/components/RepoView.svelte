@@ -335,6 +335,7 @@
         message={session.error}
         onfix={actions.handleErrorFix}
         retry={session.retry}
+        instead={actions.heldSwitch}
         onlog={failedJob ? () => jobCenter.show(failedJob.id) : undefined}
         ondismiss={() => { session.error = null; }}
       />
@@ -375,6 +376,7 @@
             {busy}
             refreshingLocks={extras.refreshingLocks}
             bind:data={extras.branchData}
+            bind:stashList={extras.stashList}
             stopped={conflicted ? session.stopped : null}
             selectedStash={actions.detail?.kind === "stash" ? actions.detail.index : null}
             proposals={extras.activeProposals}

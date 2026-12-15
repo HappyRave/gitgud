@@ -170,6 +170,12 @@ const RULES: Rule[] = [
   },
 ];
 
+/** The files git named when it refused to switch over them, and whether they are new ones; null for any other error. */
+export function blockingFiles(raw: string): { files: string[]; untracked: boolean } | null {
+  const named = /(local changes to the following|following untracked working tree) files would be overwritten by checkout:\r?\n((?:\t.+(?:\r?\n|$))+)/i.exec(raw);
+  return named && { files: named[2].split(/\r?\n/).map((l) => l.trim()).filter(Boolean), untracked: named[1].includes("untracked") };
+}
+
 export function explainError(raw: string): ExplainedError {
   const trimmed = raw.trim();
   for (const rule of RULES) {

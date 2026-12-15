@@ -46,6 +46,7 @@
     lfsInfo = null,
     locks = [],
     data = $bindable(null),
+    stashList = $bindable([]),
     oncheckout = actions?.guardedCheckout ?? (() => {}),
     onmerge = actions?.openMerge ?? (() => {}),
     onrebase = actions?.openRebase ?? (() => {}),
@@ -85,6 +86,7 @@
     onrebase?: (branch: string) => void;
     /** The loaded branches, bindable so the toolbar can show the current one's ahead / behind. */
     data?: Branches | null;
+    stashList?: StashEntry[];
     repoId: number;
     /** Changes after every write or outside change, so the lists reload. */
     revision: number;
@@ -139,7 +141,6 @@
   } = $props();
 
   let error = $state<string | null>(null);
-  let stashList = $state<StashEntry[]>([]);
   let stashError = $state<string | null>(null);
   /** Bumped by Retry, to read the lists again. */
   let retries = $state(0);

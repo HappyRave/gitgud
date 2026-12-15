@@ -1,3 +1,4 @@
+use gitgud_core::branches::CheckoutOption;
 use gitgud_core::graph::RefLabel;
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -98,6 +99,55 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
     assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
     session.undo(id).unwrap();
     assert_eq!(session.get(id).unwrap().repo.stashes().unwrap().len(), 1);
+}
+
+#[test]
+fn stash_and_checkout_is_one_undo_and_puts_the_edits_back_when_the_switch_fails() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "base\n")
+        .write("b.txt", "base\n")
+        .commit_all("init");
+    repo.git(&["checkout", "-q", "-b", "topic"]);
+    repo.write("a.txt", "topic\n").commit_all("topic");
+    repo.git(&["checkout", "-q", "main"]);
+    repo.write("a.txt", "edited\n")
+        .write("b.txt", "staged\n")
+        .write("new.txt", "untracked\n");
+    repo.git(&["add", "b.txt"]);
+    let before = repo.git(&["status", "--porcelain=v2"]);
+    let switch = |branch: &str| CheckoutOption::Switch {
+        branch: branch.into(),
+    };
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    assert!(session.checkout(id, "topic").is_err());
+
+    session.stash_and_checkout(id, &switch("topic")).unwrap();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "topic");
+    assert_eq!(read(&repo, "a.txt").unwrap(), "topic\n");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    let stashes = session.get(id).unwrap().repo.stashes().unwrap();
+    assert_eq!(stashes.len(), 1);
+    assert_eq!(stashes[0].branch, "main");
+    assert_eq!(stashes[0].message, "before switching to topic");
+
+    let undone = session.undo(id).unwrap();
+    assert_eq!(undone.action, "Stash changes and check out topic");
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(repo.git(&["status", "--porcelain=v2"]), before);
+    assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
+
+    // A worktree holds topic, so git refuses the switch after the stash.
+    let held = tempfile::tempdir().unwrap();
+    let path = held.path().join("wt");
+    repo.git(&["worktree", "add", "-q", path.to_str().unwrap(), "topic"]);
+    session
+        .stash_and_checkout(id, &switch("topic"))
+        .unwrap_err();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(repo.git(&["status", "--porcelain=v2"]), before);
+    assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
 }
 
 #[test]

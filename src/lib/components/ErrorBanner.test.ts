@@ -36,6 +36,16 @@ describe("ErrorBanner", () => {
     expect(onlog).toHaveBeenCalledOnce();
   });
 
+  it("says what the host knows better than the message, with its own ways out", async () => {
+    const run = vi.fn();
+    const instead = { title: "Can't switch to x yet", text: "your edits to a.cs would be overwritten", actions: [{ label: "Stash and switch", run, primary: true }] };
+    render(ErrorBanner, { message: LOCKED_REF, onfix: vi.fn(), instead });
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't switch to x yet your edits to a.cs would be overwritten");
+    expect(screen.queryByRole("button", { name: "Fetch & prune" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Stash and switch" }));
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it("leaves out a fix the host can't do", () => {
     render(ErrorBanner, { message: LOCKED_REF, onfix: vi.fn(), fixes: ["settings"] });
     expect(screen.queryByRole("button", { name: "Fetch & prune" })).not.toBeInTheDocument();

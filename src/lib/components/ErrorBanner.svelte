@@ -9,8 +9,11 @@
     retry = null,
     onlog,
     ondismiss,
+    instead = null,
   }: {
     message: string;
+    /** Says what failed and offers ways out, in place of what `message` alone tells. */
+    instead?: { title: string; text: string; actions: { label: string; run: () => void; primary?: boolean }[] } | null;
     onfix?: (fix: FixId) => void;
     /** The fixes `onfix` can do here; others are left out. All when not given. */
     fixes?: readonly FixId[];
@@ -36,18 +39,22 @@
 <div class="errbar" role="alert">
   <div class="head">
     <span class="what">
-      <strong class="title">{explained.title}</strong>
-      {#if explained.concept}
+      <strong class="title">{instead?.title ?? explained.title}</strong>
+      {#if explained.concept && !instead}
         <span class="concept">{explained.concept}</span>
       {/if}
-      <span class="exp">{explained.explanation}</span>
+      <span class="exp">{instead?.text ?? explained.explanation}</span>
     </span>
     {#if onlog}
       <button type="button" class="xs" onclick={onlog}>Show log</button>
     {:else if raw}
       <button type="button" class="xs" aria-expanded={showRaw} onclick={() => (showRaw = !showRaw)}>Details</button>
     {/if}
-    {#if fix}
+    {#if instead}
+      {#each instead.actions as a (a.label)}
+        <button type="button" class="xs" class:pri={a.primary} onclick={a.run}>{a.label}</button>
+      {/each}
+    {:else if fix}
       <button type="button" class="pri xs" onclick={fix.run}>{fix.label}</button>
     {/if}
     {#if ondismiss}

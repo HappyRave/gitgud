@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import type { IconName } from "$lib/icons";
+
   export interface LaneAction {
     label: string;
     run: () => void;
@@ -15,6 +17,8 @@
     actions?: LaneAction[];
     /** A reminder, not a call: no tint, its action a link. */
     quiet?: boolean;
+    /** A quiet notice's mark, a warning when not given. */
+    icon?: IconName;
   }
 </script>
 
@@ -56,7 +60,7 @@
 
 {#snippet notice(n: LaneNotice)}
   <span class="n" role="status" aria-label={n.label}>
-    {#if n.quiet}<span class="mark"><Icon name="warning" /></span>{/if}
+    {#if n.quiet}<span class="mark" class:plain={n.icon}><Icon name={n.icon ?? "warning"} /></span>{/if}
     <span class="t" title={n.quiet ? n.text : undefined}>
       {#if n.strong}<b>{n.strong}</b>{/if}
       {n.text}
@@ -119,6 +123,9 @@
   .mark {
     flex: none;
     color: var(--warn-ink);
+  }
+  .mark.plain {
+    color: var(--muted);
   }
   .n {
     flex: 1;

@@ -1588,6 +1588,41 @@ impl Session {
         )
     }
 
+    /// Stashes every change, untracked files included, then checks `option` out, as one
+    /// Ctrl+Z. The stash is named "before switching to …" on the branch left.
+    ///
+    /// # Errors
+    /// See [`Repo::run_checkout`]; the changes are then back as they were.
+    pub fn stash_and_checkout(&self, id: u32, option: &CheckoutOption) -> Result<Opened, Error> {
+        let (name, rev) = match option {
+            CheckoutOption::Switch { branch } => (branch.clone(), branch),
+            CheckoutOption::Track { remote, local, .. } => (local.clone(), remote),
+            CheckoutOption::FastForward { branch, remote } => (branch.clone(), remote),
+            CheckoutOption::Detach { commit } => (short_ref(commit), commit),
+        };
+        self.write_destructive_with(
+            id,
+            &format!("Stash changes and check out {name}"),
+            |repo, git| {
+                let mut paths = repo.stash_save_paths(true)?;
+                paths.extend(repo.checkout_rev_paths(git, rev)?);
+                paths.sort();
+                paths.dedup();
+                Ok(paths)
+            },
+            |repo, git| {
+                repo.stash_save(git, Some(&format!("before switching to {name}")), true)?;
+                repo.run_checkout(git, option)
+                    .map_err(|err| match repo.stash_put_back(git) {
+                        Ok(()) => err,
+                        Err(pop) => Error::Refused(format!(
+                            "{err}\nYour changes are still in stash@{{0}}, they couldn't be put back: {pop}"
+                        )),
+                    })
+            },
+        )
+    }
+
     /// Commits or amends with `message` and `options`; undoable with Ctrl+Z.
     ///
     /// # Errors

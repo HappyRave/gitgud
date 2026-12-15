@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainError } from "./errors";
+import { blockingFiles, explainError } from "./errors";
 
 describe("explainError", () => {
   it("explains common git errors with plain words and actionable fixes", () => {
@@ -17,6 +17,14 @@ describe("explainError", () => {
     const lfs = explainError("Error downloading object: Assets/Art/Tex.psd (LFS: smudge error)");
     expect(lfs.concept).toBe("Git LFS");
     expect(lfs.fix?.id).toBe("settings");
+  });
+
+  it("reads which files stand in the way of a switch", () => {
+    const edits = "error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/A b.cs\n\tREADME.md\nPlease commit your changes or stash them before you switch branches.\nAborting";
+    expect(blockingFiles(edits)).toEqual({ files: ["Assets/A b.cs", "README.md"], untracked: false });
+    const added = "error: The following untracked working tree files would be overwritten by checkout:\n\tnew.txt\nPlease move or remove them before you switch branches.\nAborting";
+    expect(blockingFiles(added)).toEqual({ files: ["new.txt"], untracked: true });
+    expect(blockingFiles("error: Your local changes to the following files would be overwritten by merge:\n\ta.txt\n")).toBeNull();
   });
 
   it("tells a file that is gone from a commit git doesn't know: fetching only helps the second", () => {

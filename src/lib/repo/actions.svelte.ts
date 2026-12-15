@@ -50,6 +50,7 @@ import {
   stage,
   stageHunk,
   stageLines,
+  stashAndCheckout,
   stashApply,
   stashDrop,
   stashFiles,
@@ -88,7 +89,7 @@ import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
 import { grouped, type MenuContent, type MenuItem, type OpenMenu } from "$lib/components/ContextMenu.svelte";
 import { detailCommit, type Detail, type ProposalFocus } from "$lib/components/DetailPane.svelte";
 import type { Ask, AskOf, DialogActions, PushOptions } from "$lib/components/RepoDialogs.svelte";
-import type { FixId } from "$lib/errors";
+import { blockingFiles, type FixId } from "$lib/errors";
 import { checkoutLabel, checkoutTarget } from "$lib/graph/checkout";
 import {
   inTextField,
@@ -429,20 +430,56 @@ export class RepoActions {
   }
 
   guardedCheckout = (branch: string) => {
-    void this.guardAssets(`Check out ${branch}`, `HEAD..${branch}`, () => {
-      void this.write((id) => checkout(id, branch), undefined, `Checking out ${branch}…`);
-    });
+    this.switchTo({ kind: "switch", branch }, (id) => checkout(id, branch));
   };
+
+  /** The switch git refused over uncommitted edits, until another error or action replaces its banner. */
+  #held = $state.raw<{ option: CheckoutOption; error: string } | null>(null);
+  readonly heldSwitch = $derived.by(() => {
+    const held = this.#held;
+    const blocking = held && held.error === this.deps.session.error ? blockingFiles(held.error) : null;
+    if (!held || !blocking) {
+      return null;
+    }
+    const { files, untracked } = blocking;
+    const first = files[0].slice(files[0].lastIndexOf("/") + 1);
+    const rest = files.length > 1 ? ` and ${plural(files.length - 1, "other file")}` : "";
+    return {
+      title: `Can't switch to ${checkoutTarget(held.option).name} yet`,
+      text: untracked ? `it has its own ${first}${rest}, which would replace yours` : `your edits to ${first}${rest} would be overwritten`,
+      actions: [
+        {
+          label: "Commit first",
+          run: () => {
+            this.deps.session.error = null;
+            this.goToCommit();
+          },
+        },
+        { label: "Stash and switch", primary: true, run: () => this.stashAndSwitch(held.option) },
+      ],
+    };
+  });
+
+  private switchTo(option: CheckoutOption, run: (id: number) => Promise<Opened>, done?: string) {
+    const { name, rev } = checkoutTarget(option);
+    void this.guardAssets(`Check out ${name}`, `HEAD..${rev}`, async () => {
+      const ok = await this.write(run, done, `Checking out ${name}…`);
+      const error = this.deps.session.error;
+      this.#held = !ok && error ? { option, error } : null;
+    });
+  }
+
+  private stashAndSwitch(option: CheckoutOption) {
+    const { name } = checkoutTarget(option);
+    void this.write((id) => stashAndCheckout(id, option), `Stashed your changes and switched to ${name} · Ctrl+Z undoes both`, `Checking out ${name}…`);
+  }
 
   private runCheckout(option: CheckoutOption) {
     if (option.kind === "track" && option.taken) {
       this.ask = { kind: "branch", mode: "checkoutRemote", remoteBranch: option.remote };
       return;
     }
-    const { name, rev } = checkoutTarget(option);
-    void this.guardAssets(`Check out ${name}`, `HEAD..${rev}`, () => {
-      void this.write((id) => checkoutOption(id, option), `Checked out ${name} · Ctrl+Z undoes it`, `Checking out ${name}…`);
-    });
+    this.switchTo(option, (id) => checkoutOption(id, option), `Checked out ${checkoutTarget(option).name} · Ctrl+Z undoes it`);
   }
 
   /** Switches to `local`, created to track `remote` (`origin/x`); asks for a name when there is a branch called so. */
@@ -968,7 +1005,11 @@ export class RepoActions {
       void this.write((id) => renameBranch(id, from, name), `Renamed ${from} to ${name} · Ctrl+Z undoes it`, `Renaming ${from}…`);
     } else if (a.mode === "checkoutRemote" && a.remoteBranch) {
       const remoteBranch = a.remoteBranch;
-      void this.write((id) => checkoutRemote(id, remoteBranch, name), `Checked out ${name} · Ctrl+Z undoes it`, `Checking out ${name}…`);
+      this.switchTo(
+        { kind: "track", remote: remoteBranch, local: name, taken: false },
+        (id) => checkoutRemote(id, remoteBranch, name),
+        `Checked out ${name} · Ctrl+Z undoes it`,
+      );
     }
   };
 

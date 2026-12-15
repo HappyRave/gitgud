@@ -366,6 +366,15 @@ impl Repo {
         self.run_stash_apply(git, &["stash", "pop", "-q", &spec])
     }
 
+    /// Pops `stash@{0}` with what was staged staged again.
+    ///
+    /// # Errors
+    /// [`Error::Command`] when it doesn't apply cleanly; the stash is then kept.
+    pub(crate) fn stash_put_back(&self, git: &GitCli) -> Result<(), Error> {
+        git.run(self.root(), &["stash", "pop", "-q", "--index"], None)
+            .map(drop)
+    }
+
     /// Removes `stash@{index}` from the stash list.
     ///
     /// # Errors

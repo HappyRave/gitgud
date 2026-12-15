@@ -427,6 +427,22 @@ describe("WorkingCopy layout", () => {
     });
   });
 
+  it("points at what 'Stash and switch' left on this branch, never at other stashes", async () => {
+    const stash = (index: number, branch: string, message: string) => ({ index, id: `${index}`, shortId: `${index}`, message, branch, time: 0, parentId: "" });
+    const onstashselect = vi.fn();
+    const onstashpop = vi.fn();
+    const props = { repoId: 1, status: STATUS, revision: 0, branch: "main", onstashselect, onstashpop };
+    const { rerender } = render(WorkingCopy, { ...props, stashes: [stash(0, "main", "wip"), stash(1, "topic", "before switching to main")] });
+    expect(screen.queryByText(/Stashed here/)).toBeNull();
+
+    await rerender({ stashes: [stash(0, "main", "wip"), stash(2, "main", "before switching to topic")] });
+    expect(screen.getByText("Stashed here before switching to topic")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Pop" }));
+    expect(onstashselect).toHaveBeenCalledWith(2);
+    expect(onstashpop).toHaveBeenCalledWith(2);
+  });
+
   it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {
     const onlock = vi.fn();
     show(
