@@ -1020,7 +1020,7 @@ impl Repo {
     }
 }
 
-/// Splits `--amend` / commit messages cleanly into a label.
+/// `verb` and the message's quoted subject, cut at 60 characters.
 fn label_with_subject(verb: &str, message: &str) -> String {
     let subject = message.lines().next().unwrap_or("").trim();
     let short: String = subject.chars().take(60).collect();
@@ -1032,7 +1032,6 @@ fn label_with_subject(verb: &str, message: &str) -> String {
     format!("{verb} \"{short}{cut}\"")
 }
 
-/// The blob `path` has in snapshot `tree`, `None` when the file wasn't there.
 /// The blob id each of `paths` would get in a snapshot (through git's clean
 /// filters, as `add` does), `None` where the file is gone: one `hash-object`
 /// for the files an undo checks, not a snapshot of the whole work tree.
@@ -1093,6 +1092,7 @@ fn worktree_blobs(
     Ok(results)
 }
 
+/// The blob `path` has in snapshot `tree`, `None` when the file wasn't there.
 fn blob_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<String>, Error> {
     let gix = repo.gix();
     let id = gix::ObjectId::from_hex(tree.as_bytes()).map_err(read_err)?;
