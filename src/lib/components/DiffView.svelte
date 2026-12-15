@@ -337,7 +337,8 @@
     border-left: 1px solid var(--line);
   }
   .half.none {
-    background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--hover) 4px 8px);
+    /* Tiles of half a line, so rows of any number of lines continue each other's stripes. */
+    background: linear-gradient(-45deg, var(--hover) 25%, transparent 25% 50%, var(--hover) 50% 75%, transparent 75%) 0 0 / 0.5lh 0.5lh;
   }
   .added .sign {
     color: var(--add-ink);
