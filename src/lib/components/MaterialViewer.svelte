@@ -308,7 +308,6 @@
     align-items: center;
     gap: 4px;
     font-size: 10.5px;
-    color: #c9d0da;
   }
   .base select {
     font-size: 10.5px;

@@ -65,9 +65,32 @@
   }
 </script>
 
-<ViewerFrame kind="data" bind:expanded>
+<ViewerFrame kind="data" facts={data && table ? [{ text: `${data.kind} · ${plural(table.rowCount, "row")}` }] : []} bind:expanded>
   {#snippet bar()}
-    {#if data && table}<span class="pill">{data.kind} · {plural(table.rowCount, "row")}</span>{/if}
+    {#if data && data.tables.length > 1}
+      <div class="seg" role="tablist" aria-label="Tables">
+        {#each data.tables as t, i (i)}
+          <button
+            type="button"
+            class="tbtn"
+            class:on={tab === i}
+            class:dirty={t.changed + t.added + t.removed > 0}
+            role="tab"
+            aria-selected={tab === i}
+            onclick={() => ((tab = i), (shown = PAGE))}>{t.name}</button
+          >
+        {/each}
+      </div>
+    {/if}
+    {#if compare}
+      <div class="seg" role="radiogroup" aria-label="Rows">
+        {#each ROW_FILTERS as f (f)}
+          <button type="button" class="tbtn" class:on={filter === f} role="radio" aria-checked={filter === f} onclick={() => pick(f)}
+            >{f === "changed" ? "Changed rows" : "All rows"}</button
+          >
+        {/each}
+      </div>
+    {/if}
   {/snippet}
 
   {#if error}
@@ -77,75 +100,47 @@
   {:else if !table}
     <p class="state">No table in this file.</p>
   {:else}
-    <div class="view">
-      <div class="top">
-        {#if data.tables.length > 1}
-          <div class="seg" role="tablist" aria-label="Tables">
-            {#each data.tables as t, i (i)}
-              <button
-                type="button"
-                class="tbtn"
-                class:on={tab === i}
-                class:dirty={t.changed + t.added + t.removed > 0}
-                role="tab"
-                aria-selected={tab === i}
-                onclick={() => ((tab = i), (shown = PAGE))}>{t.name}</button
-              >
+    <div class="grid">
+      <table>
+        <thead>
+          <tr>
+            {#each table.columns as c, ci (ci)}
+              <th class:add={addedCols.has(c)} class:del={removedCols.has(c)} class:key={c === table.key}>{c}</th>
             {/each}
-          </div>
-        {/if}
-        {#if compare}
-          <div class="seg right" role="radiogroup" aria-label="Rows">
-            {#each ROW_FILTERS as f (f)}
-              <button type="button" class="tbtn" class:on={filter === f} role="radio" aria-checked={filter === f} onclick={() => pick(f)}
-                >{f === "changed" ? "Changed rows" : "All rows"}</button
-              >
-            {/each}
-          </div>
-        {/if}
-      </div>
-      <div class="grid">
-        <table>
-          <thead>
-            <tr>
-              {#each table.columns as c, ci (ci)}
-                <th class:add={addedCols.has(c)} class:del={removedCols.has(c)} class:key={c === table.key}>{c}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each visible.slice(0, shown) as r, i (i)}
+            <tr class={r.state}>
+              {#each r.cells as [old, now], c (c)}
+                {#if r.state === "changed" && old !== now}
+                  {#if old !== null && now !== null}
+                    <td class="mod">{old} <span class="arrow">→</span> {now}</td>
+                  {:else if old !== null}
+                    <td class="mod"><span class="del">{old}</span> <span class="arrow">→</span> ∅</td>
+                  {:else}
+                    <td class="mod">∅ <span class="arrow">→</span> {now}</td>
+                  {/if}
+                {:else}
+                  <td>{now ?? old ?? ""}</td>
+                {/if}
               {/each}
             </tr>
-          </thead>
-          <tbody>
-            {#each visible.slice(0, shown) as r, i (i)}
-              <tr class={r.state}>
-                {#each r.cells as [old, now], c (c)}
-                  {#if r.state === "changed" && old !== now}
-                    {#if old !== null && now !== null}
-                      <td class="mod">{old} <span class="arrow">→</span> {now}</td>
-                    {:else if old !== null}
-                      <td class="mod"><span class="del">{old}</span> <span class="arrow">→</span> ∅</td>
-                    {:else}
-                      <td class="mod">∅ <span class="arrow">→</span> {now}</td>
-                    {/if}
-                  {:else}
-                    <td>{now ?? old ?? ""}</td>
-                  {/if}
-                {/each}
-              </tr>
-            {/each}
-            {#if visible.length > shown}
-              <tr class="note">
-                <td colspan={table.columns.length}>
-                  <button type="button" class="tbtn solo" onclick={() => (shown += PAGE)}
-                    >Show {Math.min(PAGE, visible.length - shown).toLocaleString("en-US")} more of {(visible.length - shown).toLocaleString("en-US")}</button
-                  >
-                </td>
-              </tr>
-            {/if}
-            {#if hidden > 0}
-              <tr class="note"><td colspan={table.columns.length}>{plural(hidden, "unchanged row")} hidden</td></tr>
-            {/if}
-          </tbody>
-        </table>
-      </div>
+          {/each}
+          {#if visible.length > shown}
+            <tr class="note">
+              <td colspan={table.columns.length}>
+                <button type="button" class="tbtn solo" onclick={() => (shown += PAGE)}
+                  >Show {Math.min(PAGE, visible.length - shown).toLocaleString("en-US")} more of {(visible.length - shown).toLocaleString("en-US")}</button
+                >
+              </td>
+            </tr>
+          {/if}
+          {#if hidden > 0}
+            <tr class="note"><td colspan={table.columns.length}>{plural(hidden, "unchanged row")} hidden</td></tr>
+          {/if}
+        </tbody>
+      </table>
     </div>
     <div class="cap">
       {#each tableCaption(table, compare) as p, i (i)}
@@ -158,32 +153,12 @@
 </ViewerFrame>
 
 <style>
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .state {
     margin: 12px 10px;
     font-size: 11.5px;
   }
   .err {
     color: var(--bad-ink);
-  }
-  .view {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    min-height: 0;
-  }
-  .top {
-    display: flex;
-    gap: 6px;
-    padding: 6px 10px;
-  }
-  .right {
-    margin-left: auto;
   }
   .grid {
     overflow: auto;

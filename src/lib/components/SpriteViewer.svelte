@@ -101,10 +101,16 @@
   );
 </script>
 
-<ViewerFrame kind="sprites" bind:expanded>
+<ViewerFrame kind="sprites" facts={title ? [{ text: title }] : []} bind:expanded>
   {#snippet bar()}
-    {#if sheet}<span class="pill">{title}</span>{/if}
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
+    {#if sheet && sheet.mode !== "none"}
+      <div class="seg" role="radiogroup" aria-label="Show">
+        {#each SPRITE_LAYERS as l (l)}
+          <button type="button" class="tbtn" class:on={layer === l} role="radio" aria-checked={layer === l} onclick={() => pick(l)}>{LABEL[l]}</button>
+        {/each}
+      </div>
+    {/if}
   {/snippet}
 
   {#if error}
@@ -113,17 +119,6 @@
     <p class="state"><LoadingBar label="Reading the slicing…" /></p>
   {:else}
     <div class="view">
-      {#if sheet.mode !== "none"}
-        <div class="chrome">
-          <div class="seg" role="radiogroup" aria-label="Show">
-            {#each SPRITE_LAYERS as l (l)}
-              <button type="button" class="tbtn" class:on={layer === l} role="radio" aria-checked={layer === l} onclick={() => pick(l)}
-                >{LABEL[l]}</button
-              >
-            {/each}
-          </div>
-        </div>
-      {/if}
       <div class="pages {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
         {#each sides as { key, side } (key)}
           {@const size = sizes[key]}
@@ -197,13 +192,6 @@
 </ViewerFrame>
 
 <style>
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .state {
     margin: 12px 10px;
     font-size: 11.5px;
@@ -215,18 +203,8 @@
     position: relative;
     overflow: auto;
     min-height: 0;
-    padding: 34px 12px 12px;
+    padding: 8px 12px 12px;
     background: repeating-conic-gradient(var(--hover) 0 25%, var(--panel) 0 50%) 0 0 / 16px 16px;
-  }
-  .chrome {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    z-index: 3;
-    padding: 3px;
-    border-radius: 7px;
-    background: var(--panel);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
   }
   .pages {
     position: relative;

@@ -3,6 +3,9 @@
   import { imageUrl, isImage } from "$lib/images";
   import FilePreview from "./FilePreview.svelte";
   import ImageDiff from "./ImageDiff.svelte";
+  import { dropViewerSlot } from "$lib/viewers/slot.svelte";
+
+  dropViewerSlot();
 
   let {
     repoId,

@@ -271,7 +271,7 @@ test("R7 viewers on real files", async (t) => {
   await shot(page, "sprites");
 
   await open(page, "Assets/Anims/Bob.anim");
-  await page.getByText("Clip · 2.00 s · loop").waitFor(WAIT);
+  await page.getByText("2.00 s · loop").waitFor(WAIT);
   await shot(page, "curves");
 
   await open(page, "Assets/Scenes/Harbour.unity");

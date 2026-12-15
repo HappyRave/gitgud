@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { prefs, setDiffLayout, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
+  import { getViewerSlot } from "$lib/viewers/slot.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FileName from "./FileName.svelte";
   import Icon from "./Icon.svelte";
@@ -38,6 +39,16 @@
   let width = $state(0);
   const narrow = $derived(width > 0 && width < NARROW);
 
+  const viewer = getViewerSlot();
+  /** One button, a step further each time: over the lists, then the viewer over the whole window. */
+  const grow = $derived(
+    onexpand
+      ? { label: "Expand the diff", title: "Read it over the file lists (double-click a file)", run: onexpand }
+      : viewer?.fill
+        ? { label: "Fill the window", title: "Fill the window (Esc goes back)", run: viewer.fill }
+        : null,
+  );
+
   let menu = $state<{ x: number; y: number } | null>(null);
   const toggleSplit = () => setDiffLayout(split ? "unified" : "split");
 
@@ -63,7 +74,11 @@
   {#if onback}
     <button type="button" class="sm" onclick={onback}><Icon name="list" /> <span class="run">Files <span class="k">Esc</span></span></button>
   {/if}
-  <FileName {path}>{#if tag}<RowTag text={tag} title="The {tag} changes" />{/if}</FileName>
+  <FileName {path}
+    >{#if tag}<RowTag text={tag} title="The {tag} changes" />{/if}{#if viewer?.facts.length}<span class="facts" title={viewer.facts.map((f) => f.title ?? f.text).join(" · ")}
+        >{#each viewer.facts as f, i (i)}{i ? " · " : ""}<span class:changed={f.changed}>{f.text}</span>{/each}</span
+      >{/if}</FileName
+  >
   <span class="r">
     <ViewSwitch {path} />
     {@render actions?.()}
@@ -83,10 +98,8 @@
         >
       {/if}
     {/if}
-    {#if onexpand}
-      <button type="button" class="ghost icon sm" title="Read it over the file lists (double-click a file)" aria-label="Expand the diff" onclick={onexpand}
-        ><Icon name="expand" /></button
-      >
+    {#if grow}
+      <button type="button" class="ghost icon sm" title={grow.title} aria-label={grow.label} onclick={grow.run}><Icon name="expand" /></button>
     {/if}
     {#if items.length}
       <button
@@ -107,3 +120,17 @@
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} right {items} onclose={() => (menu = null)} />
 {/if}
+
+<style>
+  /* Gives way after the folder, before the name. */
+  .facts {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11.5px;
+  }
+  .changed {
+    color: var(--warn-ink);
+  }
+</style>

@@ -142,6 +142,7 @@
 
   const formatLabel = $derived(path ? imageFormatLabel(path) : null);
   const deltaLabel = $derived(formatSizeDelta(beforeMeta?.size, afterMeta?.size));
+  const facts = $derived([...(formatLabel ? [{ text: formatLabel }] : []), ...(deltaLabel ? [{ text: deltaLabel, changed: true }] : [])]);
 
   function isGated(meta: BinarySide | null | undefined): meta is BinarySide {
     return Boolean(meta?.lfs && meta.hydrated === false && meta.size > LFS_AUTO_FETCH_MAX_BYTES);
@@ -349,12 +350,12 @@
     aria-haspopup="menu"
     onclick={(e) => {
       const box = e.currentTarget.getBoundingClientRect();
-      menu = { which, x: box.right, y: box.top - 5 };
+      menu = { which, x: box.right, y: box.bottom + 4 };
     }}>{label} <Icon name="caret" /></button
   >
 {/snippet}
 
-<ViewerFrame kind="image" rows="minmax(0, 1fr)" bind:expanded>
+<ViewerFrame kind="image" rows="minmax(0, 1fr)" {facts} bind:expanded>
   {#snippet bar()}
     <div class="seg" role="radiogroup" aria-label="Compare">
       {#each [["side", "Side by side"], ["swipe", "Swipe"], ["onion", "Onion"], ["diff", "Diff"]] as [m, label] (m)}
@@ -369,7 +370,13 @@
         >
       {/each}
     </div>
-    <span class="about">{[formatLabel, deltaLabel].filter(Boolean).join(" · ")}</span>
+    <div class="seg" role="group" aria-label="Zoom">
+      <button type="button" class="tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}><Icon name="remove" /></button>
+      <button type="button" class="tbtn" aria-label="Toggle fit zoom" onclick={toggleFitZoom}>{zoomLabel}</button>
+      <button type="button" class="tbtn" aria-label="Zoom in" onclick={() => stepZoom(1)}><Icon name="add" /></button>
+    </div>
+    {@render pillMenu("channel", "Channels", CHANNELS[channel])}
+    {@render pillMenu("backdrop", "Backdrop", BACKDROPS[backdrop])}
   {/snippet}
 
   <div class="box" class:full={expanded}>
@@ -528,20 +535,11 @@
         </label>
       {/if}
     </section>
-    <div class="pill-bar">
-      <div class="seg" role="group" aria-label="Zoom">
-        <button type="button" class="tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}><Icon name="remove" /></button>
-        <button type="button" class="tbtn" aria-label="Toggle fit zoom" onclick={toggleFitZoom}>{zoomLabel}</button>
-        <button type="button" class="tbtn" aria-label="Zoom in" onclick={() => stepZoom(1)}><Icon name="add" /></button>
-      </div>
-      {@render pillMenu("channel", "Channels", CHANNELS[channel])}
-      {@render pillMenu("backdrop", "Backdrop", BACKDROPS[backdrop])}
-    </div>
   </div>
 </ViewerFrame>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} right up items={menu.which === "channel" ? channelItems : backdropItems} onclose={() => (menu = null)} />
+  <ContextMenu x={menu.x} y={menu.y} right items={menu.which === "channel" ? channelItems : backdropItems} onclose={() => (menu = null)} />
 {/if}
 
 <style>
@@ -566,29 +564,8 @@
     gap: 8px;
     min-height: 0;
     overflow: auto;
-    /* The last row scrolls clear of the pill. */
-    padding: 8px 10px 44px;
+    padding: 8px 10px;
     font: 12px/18px var(--body);
-  }
-  .about {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font: 11.5px var(--body);
-    color: var(--muted);
-  }
-  .pill-bar {
-    position: absolute;
-    right: 8px;
-    bottom: 6px;
-    z-index: var(--z-sticky);
-    display: flex;
-    gap: 6px;
-    padding: 3px;
-    border-radius: 7px;
-    background: var(--panel);
-    box-shadow: var(--shadow-xs);
   }
   .diffbar {
     display: flex;
@@ -606,6 +583,7 @@
   .side {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
     gap: 10px;
   }
   figure {

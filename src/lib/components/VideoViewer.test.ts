@@ -55,7 +55,7 @@ describe("VideoViewer", () => {
     const [b, a] = (await screen.findAllByLabelText(/video$/)) as HTMLVideoElement[];
     await metadata(b, 8);
     await metadata(a, 8);
-    expect(screen.getByText("MP4 · 1080p")).toBeInTheDocument();
+    expect(screen.getByText("1080p")).toBeInTheDocument();
     expect(screen.getByText("8.0 Mb/s → 12 Mb/s")).toHaveClass("d-mod");
     expect(played).toHaveLength(0);
     expect(a.muted && b.muted).toBe(true);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sound } from "$lib/test/audio";
 import { fakeContext } from "$lib/test/canvas";
-import { audioCaption, clock, drawWave, needsWav } from "./audio";
+import { audioCaption, audioFacts, clock, drawWave, needsWav } from "./audio";
 
 describe("audioCaption", () => {
   it("spells out length, peak and loudness changes", () => {
@@ -23,6 +23,20 @@ describe("audioCaption", () => {
       "mono",
       "peak silent",
     ]);
+  });
+});
+
+describe("audioFacts", () => {
+  const texts = (parts: { text: string }[]) => parts.map((p) => p.text);
+
+  it("keeps what changed", () => {
+    const was = sound({ duration: 2.4, loudnessLufs: -20 });
+    expect(texts(audioFacts(was, sound({ duration: 2.85, loudnessLufs: -13.9 })))).toEqual(["2.40 → 2.85 s", "+6.1 LU"]);
+    expect(texts(audioFacts(was, sound({ duration: 2.4, loudnessLufs: -20, channels: 2 })))).toEqual(["mono → stereo"]);
+  });
+
+  it("gives a new sound's length", () => {
+    expect(texts(audioFacts(null, sound({ duration: 2 })))).toEqual(["2.00 s"]);
   });
 });
 

@@ -19,6 +19,9 @@
   import RevisionFiles from "./RevisionFiles.svelte";
   import Splitter from "./Splitter.svelte";
   import Icon from "./Icon.svelte";
+  import { provideViewerSlot } from "$lib/viewers/slot.svelte";
+
+  provideViewerSlot();
 
   let {
     repoId,

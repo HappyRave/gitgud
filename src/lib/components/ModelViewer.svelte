@@ -12,6 +12,7 @@
   import { type BaseSlots, mergeBases } from "$lib/model/approximations";
   import { plural } from "$lib/text";
   import { FLAT_MODES } from "$lib/viewers/compare";
+  import type { Fact } from "$lib/viewers/slot.svelte";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import Icon from "./Icon.svelte";
@@ -34,6 +35,9 @@
     merged = false,
     sources = null,
     variant = "",
+    lead,
+    facts,
+    expanded = $bindable(false),
   }: {
     repoId: number;
     path: string;
@@ -54,6 +58,11 @@
     sources?: Map<string, MergeSource> | null;
     /** Anything else the models depend on (the material ball's shape): a change reloads them in the same stage. */
     variant?: string;
+    /** Controls put first in the toolbar, by a viewer that switches to this one. */
+    lead?: Snippet;
+    /** Said beside the file's name instead of the counts. */
+    facts?: Fact[];
+    expanded?: boolean;
   } = $props();
 
   let canvas = $state<HTMLCanvasElement>();
@@ -81,7 +90,6 @@
   let wire = $state(false);
   let split = $state(0.5);
   let onion = $state(0.45);
-  let expanded = $state(false);
   let changedOnly = $state(false);
   let filter = $state("");
   let seq = 0;
@@ -406,10 +414,30 @@
   const FILTER_FROM = 8;
   const filtered = $derived(filter.trim() ? changes.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase())) : changes);
   const sym = { added: "+", removed: "−", modified: "~" } as const;
+  const ready = $derived(!loading && !errors.after);
+  const said = $derived.by<Fact[]>(() => {
+    const now = counts.after;
+    if (facts || chrome || !ready || !now) {
+      return facts ?? [];
+    }
+    const grown = delta(counts.before?.triangles, now.triangles);
+    return [
+      { text: `${plural(now.meshes, "object")} · ${plural(now.triangles, "triangle")}`, title: countsText(now) },
+      ...(grown ? [{ text: grown, changed: true }] : []),
+    ];
+  });
 </script>
 
-<ViewerFrame kind="model" label="3D preview of {path}" rows="minmax(0, 1fr)" wrapBar bind:expanded {onkey}>
+<ViewerFrame
+  kind="model"
+  label="3D preview of {path}"
+  rows="minmax(0, 1fr){ready && clips.length > 0 ? ' auto' : ''}"
+  facts={said}
+  bind:expanded
+  {onkey}
+>
   {#snippet bar()}
+    {@render lead?.()}
     <CompareModes
       bind:mode
       bind:onion
@@ -420,6 +448,62 @@
       onionMin={0.1}
       onionMax={0.9}
     />
+    {#if chrome}
+      {@render chrome()}
+    {:else if !errors.after}
+      <div class="seg" role="radiogroup" aria-label="Shading">
+        <button
+          type="button"
+          class="tbtn"
+          class:on={shown === "textured"}
+          role="radio"
+          aria-checked={shown === "textured"}
+          onclick={() => setModelShading("textured")}>Textured</button
+        >
+        <button
+          type="button"
+          class="tbtn"
+          class:on={shown === "changes"}
+          role="radio"
+          aria-checked={shown === "changes"}
+          disabled={single && !sources}
+          onclick={() => setModelShading("changes")}>Changes</button
+        >
+      </div>
+      <button
+        type="button"
+        class="tbtn solo"
+        class:on={wire && !big}
+        aria-pressed={wire && !big}
+        disabled={big}
+        title={big ? "Wireframe is off for models this large" : undefined}
+        onclick={() => (wire = !wire)}>Wire</button
+      >
+      {#if shown === "changes"}
+        <button
+          type="button"
+          class="tbtn solo"
+          class:on={changedOnly}
+          aria-pressed={changedOnly}
+          title="Fade everything that didn't change"
+          onclick={() => (changedOnly = !changedOnly)}>Changed only</button
+        >
+      {/if}
+    {/if}
+    {#if ready && warnings > 0}
+      <button
+        type="button"
+        class="warn-btn"
+        class:on={notesOpen}
+        aria-expanded={notesOpen}
+        aria-label={plural(warnings, "warning")}
+        title={notesOpen ? "Hide warnings" : "Show warnings"}
+        onclick={() => (notesOpen = !notesOpen)}
+        ><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"
+          ><path d="M8 1.5 15 14H1z" fill="currentColor" /><path d="M8 6v4M8 11.6v.4" stroke="var(--panel)" stroke-width="1.6" stroke-linecap="round" /></svg
+        >{warnings}</button
+      >
+    {/if}
   {/snippet}
 
   <div class="vp" bind:this={viewport}>
@@ -457,75 +541,8 @@
         </div>
       {/if}
 
-      <div class="foot" class:raised={clips.length > 0}>
-        {#if counts.after && !chrome}
-          <div class="stats" title={countsText(counts.after)}>
-            {plural(counts.after.meshes, "object")} · {plural(counts.after.triangles, "triangle")}
-            {#if counts.before}<span class="d">{delta(counts.before.triangles, counts.after.triangles)}</span>{/if}
-          </div>
-        {/if}
-        {#if warnings > 0}
-          <button
-            type="button"
-            class="warn-btn"
-            class:on={notesOpen}
-            aria-expanded={notesOpen}
-            aria-label={plural(warnings, "warning")}
-            title={notesOpen ? "Hide warnings" : "Show warnings"}
-            onclick={() => (notesOpen = !notesOpen)}
-            ><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"
-              ><path d="M8 1.5 15 14H1z" fill="currentColor" /><path d="M8 6v4M8 11.6v.4" stroke="#1d1606" stroke-width="1.6" stroke-linecap="round" /></svg
-            >{warnings}</button
-          >
-        {/if}
-        <div class="chrome">
-          {#if chrome}
-            {@render chrome()}
-          {:else}
-            <div class="seg" role="radiogroup" aria-label="Shading">
-              <button
-                type="button"
-                class="tbtn"
-                class:on={shown === "textured"}
-                role="radio"
-                aria-checked={shown === "textured"}
-                onclick={() => setModelShading("textured")}>Textured</button
-              >
-              <button
-                type="button"
-                class="tbtn"
-                class:on={shown === "changes"}
-                role="radio"
-                aria-checked={shown === "changes"}
-                disabled={single && !sources}
-                onclick={() => setModelShading("changes")}>Changes</button
-              >
-            </div>
-            <button
-              type="button"
-              class="tbtn solo"
-              class:on={wire && !big}
-              aria-pressed={wire && !big}
-              disabled={big}
-              title={big ? "Wireframe is off for models this large" : undefined}
-              onclick={() => (wire = !wire)}>Wire</button
-            >
-            {#if shown === "changes"}
-              <button
-                type="button"
-                class="tbtn solo"
-                class:on={changedOnly}
-                aria-pressed={changedOnly}
-                title="Fade everything that didn't change"
-                onclick={() => (changedOnly = !changedOnly)}>Changed only</button
-              >
-            {/if}
-          {/if}
-        </div>
-      </div>
-
       {#if warnings > 0 && notesOpen}
-        <div class="notes" class:raised={clips.length > 0} role="note">
+        <div class="notes" role="note">
           {#if errors.before}<span>{before?.label}: {errors.before}</span>{/if}
           {#each approx as s (s)}
             <span
@@ -538,29 +555,6 @@
             >
           {/each}
           {#each notes as n (n)}<span>{n}</span>{/each}
-        </div>
-      {/if}
-
-      {#if clips.length > 0}
-        <div class="transport">
-          <button
-            type="button"
-            class="play"
-            aria-label={prefs.modelPlaying ? "Pause" : "Play"}
-            onclick={() => setModelPlaying(!prefs.modelPlaying)}><Icon name={prefs.modelPlaying ? "pause" : "play"} /></button
-          >
-          <select aria-label="Clip" value={clip} onchange={(e) => pickClip(e.currentTarget.value)}>
-            {#each clips as c, i (i)}<option value={c.name}>{c.name} · {c.duration.toFixed(1)} s</option>{/each}
-          </select>
-          <input
-            type="range"
-            min="0"
-            max="1000"
-            value={duration ? Math.round((time / duration) * 1000) : 0}
-            aria-label="Animation time"
-            oninput={scrub}
-          />
-          <span class="time">{time.toFixed(2)} / {duration.toFixed(2)} s</span>
         </div>
       {/if}
     {/if}
@@ -576,6 +570,28 @@
       <ViewerError message={errors.after} />
     {/if}
   </div>
+  {#if ready && clips.length > 0}
+    <div class="transport">
+      <button
+        type="button"
+        class="play"
+        aria-label={prefs.modelPlaying ? "Pause" : "Play"}
+        onclick={() => setModelPlaying(!prefs.modelPlaying)}><Icon name={prefs.modelPlaying ? "pause" : "play"} /></button
+      >
+      <select aria-label="Clip" value={clip} onchange={(e) => pickClip(e.currentTarget.value)}>
+        {#each clips as c, i (i)}<option value={c.name}>{c.name} · {c.duration.toFixed(1)} s</option>{/each}
+      </select>
+      <input
+        type="range"
+        min="0"
+        max="1000"
+        value={duration ? Math.round((time / duration) * 1000) : 0}
+        aria-label="Animation time"
+        oninput={scrub}
+      />
+      <span class="time">{time.toFixed(2)} / {duration.toFixed(2)} s</span>
+    </div>
+  {/if}
 </ViewerFrame>
 
 <style>
@@ -613,30 +629,6 @@
     background: var(--line);
     pointer-events: none;
   }
-  .foot {
-    position: absolute;
-    inset: auto 8px 6px;
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    pointer-events: none;
-  }
-  /* Clear of the transport. */
-  .foot.raised {
-    bottom: 42px;
-  }
-  .foot > * {
-    pointer-events: auto;
-  }
-  .chrome {
-    flex: none;
-    margin-left: auto;
-    display: flex;
-    gap: 6px;
-    padding: 4px;
-    border-radius: 8px;
-    background: rgb(16 19 24 / 0.82);
-  }
   .legend {
     position: absolute;
     top: 34px;
@@ -645,7 +637,7 @@
     gap: 4px;
     justify-items: start;
     max-width: calc(50% - 20px);
-    max-height: calc(100% - 80px);
+    max-height: calc(100% - 44px);
     overflow-y: auto;
   }
   .legend .filter {
@@ -687,20 +679,6 @@
     color: var(--muted);
     font: 10px var(--mono);
   }
-  .stats {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font: 10.5px var(--mono);
-    color: #dfe4ea;
-    background: rgb(10 12 16 / 0.5);
-    padding: 3px 8px;
-    border-radius: 4px;
-  }
-  .stats .d {
-    color: #ffc533;
-  }
   .warn-btn {
     border: 0;
     height: auto;
@@ -711,22 +689,22 @@
     padding: 2px 7px 2px 5px;
     border-radius: 999px;
     font: 600 10.5px var(--mono);
-    color: #ffb020;
-    background: rgb(10 12 16 / 0.55);
+    color: var(--warn-ink);
+    background: var(--warn);
     cursor: default;
   }
   .warn-btn:hover,
   .warn-btn:focus-visible,
   .warn-btn.on {
-    background: rgb(10 12 16 / 0.8);
-    outline: 1px solid #ffb020;
+    outline: 1px solid var(--warn-ink);
   }
   .notes {
     position: absolute;
+    z-index: 3;
     right: 8px;
-    bottom: 46px;
+    top: 8px;
     max-width: min(460px, calc(100% - 16px));
-    max-height: calc(100% - 90px);
+    max-height: calc(100% - 16px);
     overflow-y: auto;
     display: grid;
     align-content: start;
@@ -736,9 +714,6 @@
     background: var(--warn);
     color: var(--warn-ink);
     font-size: 11px;
-  }
-  .notes.raised {
-    bottom: 82px;
   }
   .notes .base {
     margin-left: 4px;
@@ -754,39 +729,17 @@
     border-radius: 3px;
   }
   .transport {
-    position: absolute;
-    inset: auto 0 0 0;
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 18px 12px 9px;
+    padding: 4px 10px;
+    border-top: 1px solid var(--line);
     font: 10.5px var(--mono);
-    color: #e8ecf2;
-    background: linear-gradient(transparent, rgb(8 10 14 / 0.7));
-  }
-  .play {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 9px;
-    background: #fff;
-    color: #1b1f25;
-    cursor: default;
-    flex: none;
+    color: var(--muted);
   }
   .transport select {
     max-width: 240px;
     font: 10.5px var(--mono);
-    color: #e8ecf2;
-    background: rgb(255 255 255 / 0.1);
-    border: 1px solid rgb(255 255 255 / 0.2);
-    border-radius: 4px;
-  }
-  .transport select option {
-    background: var(--panel);
-    color: var(--fg);
   }
   .transport input {
     flex: 1;
@@ -808,8 +761,8 @@
   .filling {
     position: absolute;
     left: 10px;
-    bottom: 46px;
-    width: min(320px, calc(100% - 96px));
+    bottom: 8px;
+    width: min(320px, calc(100% - 20px));
     margin: 0;
     padding: 4px 8px;
     border-radius: 4px;

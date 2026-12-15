@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FileDiff, Side } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
+import { row, tableDiff } from "$lib/test/table";
 import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
 const diff = (text: string): FileDiff => ({
@@ -229,6 +230,30 @@ describe("WorkingFileDiff", () => {
     expect(await screen.findByText("+1 object")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("radio", { name: "Text" }));
     expect(await screen.findByText("raw yaml line")).toBeInTheDocument();
+  });
+
+  it("puts a viewer's facts beside the name and its expand in the file's bar", async () => {
+    mockCommands({
+      file_stamp: () => "1",
+      data_tables: () => ({ kind: "CSV", compared: true, tables: [tableDiff(["id"], [row("added", "foil")])] }),
+    });
+    const { rerender } = render(WorkingFileDiff, { repoId: 3, path: "Boats.csv", side: "unstaged", perHunk: false, revision: 0, onhunk: vi.fn() });
+
+    expect((await screen.findByText("CSV · 1 row")).closest(".fbar")).not.toBeNull();
+    const expand = screen.getByRole("button", { name: "Fill the window" });
+    await fireEvent.click(expand);
+    const viewer = document.querySelector<HTMLElement>(".viewer")!;
+    expect(viewer).toHaveClass("expanded");
+    expect(viewer).toHaveFocus();
+    await fireEvent.keyDown(viewer, { key: "Escape" });
+    expect(viewer).not.toHaveClass("expanded");
+
+    // Over the lists first, where there are lists.
+    const onexpand = vi.fn();
+    await rerender({ onexpand });
+    expect(screen.queryByRole("button", { name: "Fill the window" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Expand the diff" }));
+    expect(onexpand).toHaveBeenCalled();
   });
 
   it("shows a loading bar instead of the old view while a slow structural diff loads", async () => {

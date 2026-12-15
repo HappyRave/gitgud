@@ -5,7 +5,7 @@
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { prefs, setViewerChoice, setVolume, viewerChoice } from "$lib/prefs.svelte";
-  import { audioCaption, clock, drawWave, needsWav } from "$lib/viewers/audio";
+  import { audioCaption, audioFacts, clock, drawWave, needsWav } from "$lib/viewers/audio";
   import { fileUrl } from "$lib/viewers/route";
   import { errorText, fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
@@ -186,16 +186,18 @@
     };
   }
 
-  const ext = $derived(path.slice(path.lastIndexOf(".") + 1).toUpperCase());
   const lfs = $derived(!!(meta?.after?.lfs || meta?.before?.lfs));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<ViewerFrame kind="audio" label="Sound preview of {path}" rows="minmax(0, 1fr) auto auto auto" bind:expanded {onkey}>
-  {#snippet bar()}
-    <span class="pill">{ext}{lfs ? " · LFS" : ""}</span>
-  {/snippet}
-
+<ViewerFrame
+  kind="audio"
+  label="Sound preview of {path}"
+  rows="minmax(0, 1fr) auto auto auto"
+  facts={aInfo ? audioFacts(bInfo, aInfo) : []}
+  bind:expanded
+  {onkey}
+>
   {#if !sides}
     <p class="state"><LoadingBar label="Decoding the sound…" /></p>
   {:else if error && !aInfo}
@@ -264,19 +266,16 @@
           {#if i > 0}<span>·</span>{/if}
           {#if i === 0}<b>{p.text}</b>{:else}<span class:d-mod={p.changed}>{p.text}</span>{/if}
         {/each}
-        <span>· {aInfo.codec}</span>
+        <span>· {aInfo.codec}{lfs ? " · LFS" : ""}</span>
       </div>
     {/if}
   {/if}
 </ViewerFrame>
 
 <style>
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
+  /* The facts beside the name say the essential. */
+  :global(.viewer.short) > .cap {
+    display: none;
   }
   .state {
     margin: 12px 10px;
@@ -302,7 +301,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    min-height: 60px;
+    min-height: 0;
     opacity: 0.55;
   }
   .version.failed {

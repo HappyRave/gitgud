@@ -238,7 +238,6 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <ViewerFrame kind="pdf" label="PDF preview of {path}" bind:expanded {onkey}>
   {#snippet bar()}
-    <span class="pill">PDF</span>
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
   {/snippet}
 
@@ -306,13 +305,6 @@
 </ViewerFrame>
 
 <style>
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .body {
     display: grid;
     grid-template-columns: 46px minmax(0, 1fr);

@@ -47,6 +47,19 @@ export function audioCaption(before: AudioInfo | null, after: AudioInfo): Captio
   return out;
 }
 
+/** The caption cut to what fits beside a file's name: "2.40 → 2.85 s · +6.1 LU". */
+export function audioFacts(before: AudioInfo | null, after: AudioInfo): CaptionPart[] {
+  if (!before) {
+    return [{ text: sec(after.duration), changed: false }];
+  }
+  const [length, ...rest] = audioCaption(before, after);
+  const longer = length.text.includes("→");
+  return [
+    ...(longer ? [{ ...length, changed: true }] : []),
+    ...rest.slice(longer ? 1 : 0).flatMap((p) => (p.changed && !p.text.startsWith("peak") ? [{ ...p, text: p.text.replace(/^loudness /, "") }] : [])),
+  ];
+}
+
 /**
  * Draws one channel's min / max pairs into a lane `width` × `height` px; the
  * file fills `duration / span` of the width so versions share a time axis.

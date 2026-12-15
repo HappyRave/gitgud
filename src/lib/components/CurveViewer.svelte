@@ -78,6 +78,7 @@
     loader.clear();
   });
 
+  const facts = $derived(clip ? [{ text: `${clip.duration.toFixed(2)} s${clip.looping ? " · loop" : ""}` }] : []);
   const compare = $derived(!!clip && clip.keysBefore !== null);
   const effectiveMode = $derived<CurveMode>(mode === "3d" && users !== null && users.length === 0 ? "curves" : mode);
   const plotted = $derived(clip ? clip.tracks.filter((t) => selected.has(trackId(t))) : []);
@@ -130,44 +131,40 @@
   const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
 </script>
 
-<ViewerFrame kind="curves" bind:expanded>
-  {#snippet bar()}
-    {#if clip}<span class="pill">Clip · {clip.duration.toFixed(2)} s{clip.looping ? " · loop" : ""}</span>{/if}
-  {/snippet}
+{#snippet modes()}
+  <div class="seg" role="radiogroup" aria-label="Show">
+    {#each CURVE_MODES as m (m)}
+      <button
+        type="button"
+        class="tbtn"
+        class:on={effectiveMode === m}
+        role="radio"
+        aria-checked={effectiveMode === m}
+        disabled={m === "3d" && users !== null && users.length === 0}
+        title={m === "3d" && users?.length === 0 ? (usersError ?? "No prefab's Animator plays this clip") : undefined}
+        onclick={() => pick(m)}>{m === "3d" ? "3D" : "Curves"}</button
+      >
+    {/each}
+  </div>
+  {#if effectiveMode === "3d" && users && users.length > 1}
+    <select aria-label="Prefab that plays this clip" bind:value={user}>
+      {#each users as u (u)}<option value={u}>{u.slice(u.lastIndexOf("/") + 1)}</option>{/each}
+    </select>
+  {/if}
+{/snippet}
 
-  {#if error}
-    <ViewerError message={error} />
-  {:else if !clip}
-    <p class="state"><LoadingBar label="Reading the curves…" /></p>
-  {:else}
-    <div class="view">
-      <div class="chrome">
-        <div class="seg" role="radiogroup" aria-label="Show">
-          {#each CURVE_MODES as m (m)}
-            <button
-              type="button"
-              class="tbtn"
-              class:on={effectiveMode === m}
-              role="radio"
-              aria-checked={effectiveMode === m}
-              disabled={m === "3d" && users !== null && users.length === 0}
-              title={m === "3d" && users?.length === 0 ? (usersError ?? "No prefab's Animator plays this clip") : undefined}
-              onclick={() => pick(m)}>{m === "3d" ? "3D" : "Curves"}</button
-            >
-          {/each}
-        </div>
-        {#if effectiveMode === "3d" && users && users.length > 1}
-          <select aria-label="Prefab that plays this clip" bind:value={user}>
-            {#each users as u (u)}<option value={u}>{u.slice(u.lastIndexOf("/") + 1)}</option>{/each}
-          </select>
-        {/if}
-      </div>
-
-      {#if effectiveMode === "3d" && user}
-        {#key user}
-          <ModelViewer {repoId} path={user} {before} {after} {bust} startClip={clip.name} />
-        {/key}
-      {:else}
+{#if clip && effectiveMode === "3d" && user}
+  {#key user}
+    <ModelViewer {repoId} path={user} {before} {after} {bust} {facts} startClip={clip.name} lead={modes} bind:expanded />
+  {/key}
+{:else}
+  <ViewerFrame kind="curves" {facts} bind:expanded bar={clip ? modes : undefined}>
+    {#if error}
+      <ViewerError message={error} />
+    {:else if !clip}
+      <p class="state"><LoadingBar label="Reading the curves…" /></p>
+    {:else}
+      <div class="view">
         {#if before && clip.beforeError}
           <SideError label={before.label} error={clip.beforeError} />
         {/if}
@@ -219,11 +216,11 @@
                   ></span>
                 {/each}
               {/each}
+              <div class="vals"><span>{fmt(bounds[1])}</span><span>{fmt(bounds[0])}</span></div>
             </div>
             <div class="axis">
               {#each ticks as t, i (i)}<span>{t.toFixed(2)} s</span>{/each}
             </div>
-            <div class="vals"><span>{fmt(bounds[1])}</span><span>{fmt(bounds[0])}</span></div>
             {#each clip.flipbooks as f (trackId(f))}
               <div class="flip {f.state}" aria-label="{f.path} {f.label}">
                 {#each f.after ?? f.before ?? [] as [t, name], i (i)}
@@ -233,51 +230,31 @@
             {/each}
           </div>
         </div>
-      {/if}
-    </div>
-    <div class="cap">
-      {#if compare}<span>dashed = {before?.label} · solid = {after.label} ·</span>{/if}
-      {#each curveCaption(clip, compare) as p, i (i)}
-        {#if i > 0}<span>·</span>{/if}
-        <span class={p.tone ? `d-${p.tone}` : ""}>{p.text}</span>
-      {/each}
-      {#if clip.tracks.some((t) => t.approximated)}<span>· quaternion rotations shown as Euler angles</span>{/if}
-    </div>
-  {/if}
-</ViewerFrame>
+      </div>
+      <div class="cap">
+        {#if compare}<span>dashed = {before?.label} · solid = {after.label} ·</span>{/if}
+        {#each curveCaption(clip, compare) as p, i (i)}
+          {#if i > 0}<span>·</span>{/if}
+          <span class={p.tone ? `d-${p.tone}` : ""}>{p.text}</span>
+        {/each}
+        {#if clip.tracks.some((t) => t.approximated)}<span>· quaternion rotations shown as Euler angles</span>{/if}
+      </div>
+    {/if}
+  </ViewerFrame>
+{/if}
 
 <style>
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .view {
-    position: relative;
-    display: grid;
-    min-height: 0;
-  }
-  .view > :global(*) {
-    min-height: 0;
-  }
-  .chrome {
-    position: absolute;
-    inset: auto auto 8px 10px;
-    z-index: 3;
     display: flex;
-    gap: 6px;
-    padding: 3px;
-    border-radius: 7px;
-    background: var(--panel);
-    box-shadow: var(--shadow-xs);
+    flex-direction: column;
+    min-height: 0;
   }
-  .chrome select {
+  select {
     font-size: 10.5px;
     max-width: 180px;
   }
   .editor {
+    flex: 1;
     display: grid;
     grid-template-columns: 180px minmax(0, 1fr);
     min-height: 0;
@@ -285,8 +262,7 @@
   .tracks {
     list-style: none;
     margin: 0;
-    /* The last tracks scroll clear of the pill. */
-    padding: 6px 0 44px;
+    padding: 6px 0;
     overflow-y: auto;
     border-right: 1px solid var(--line);
     font-size: 11px;
@@ -352,12 +328,17 @@
     white-space: nowrap;
   }
   .plot {
-    position: relative;
-    padding: 36px 44px 8px 10px;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 44px 6px 10px;
     overflow: auto;
     min-height: 0;
   }
-  .canvas {
+  .plot > * {
+    flex: none;
+  }
+  .plot > .canvas {
+    flex: 1 0 90px;
     position: relative;
   }
   .key {
@@ -369,9 +350,9 @@
     border: 1px solid var(--panel);
   }
   svg {
-    display: block;
+    position: absolute;
     width: 100%;
-    height: 260px;
+    height: 100%;
     background: var(--bg);
     border: 1px solid var(--line);
   }
@@ -397,9 +378,8 @@
   }
   .vals {
     position: absolute;
-    top: 36px;
-    right: 4px;
-    height: 260px;
+    inset: 0 auto 0 100%;
+    padding-left: 4px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;

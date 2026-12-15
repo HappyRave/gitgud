@@ -37,7 +37,7 @@ describe("CurveViewer", () => {
   it("plots the changed tracks, HEAD dashed under the working copy, with keys as dots", async () => {
     mockCommands({ clip_curves: () => clip, clip_users: () => [] });
     render(CurveViewer, { repoId: 1, path: "Anims/Bob.anim", before: HEAD, after: DISK });
-    expect(await screen.findByText("Clip · 2.00 s · loop")).toBeInTheDocument();
+    expect(await screen.findByText("2.00 s · loop")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Position\.y/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Rotation\.x/ })).not.toBeChecked();
     const plot = screen.getByLabelText("Curves");

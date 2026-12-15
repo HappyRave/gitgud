@@ -161,6 +161,7 @@ describe("ModelViewer", () => {
     const chrome = createRawSnippet(() => ({ render: () => "<button>Sphere</button>" }));
     render(ModelViewer, { repoId: 1, path: "Assets/M/hull.mat", before: HEAD, after: DISK, opener, chrome });
     expect(await screen.findByRole("button", { name: "Sphere" })).toBeInTheDocument();
+    expect(await screen.findByText("On disk")).toBeInTheDocument();
     expect(opener.mock.calls.map(([s]) => s.label)).toEqual(["HEAD", "On disk"]);
     expect(screen.queryByRole("radio", { name: "Changes" })).toBeNull();
     expect(screen.queryByText(/tris/)).toBeNull();

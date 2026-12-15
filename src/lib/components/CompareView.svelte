@@ -34,7 +34,10 @@
   import LoadingBar from "./LoadingBar.svelte";
   import Icon from "./Icon.svelte";
   import RefPicker from "./RefPicker.svelte";
+  import { provideViewerSlot } from "$lib/viewers/slot.svelte";
   import RevisionFiles from "./RevisionFiles.svelte";
+
+  provideViewerSlot();
 
   let {
     repoId,

@@ -234,7 +234,6 @@
     }
   }
 
-  const ext = $derived(path.slice(path.lastIndexOf(".") + 1).toUpperCase());
   const lfs = $derived(!!(meta?.after?.lfs || meta?.before?.lfs));
   const caption = $derived(
     sides && metas.after
@@ -247,9 +246,15 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<ViewerFrame kind="video" label="Video preview of {path}" rows="minmax(0, 1fr) auto auto" bind:expanded {onkey}>
+<ViewerFrame
+  kind="video"
+  label="Video preview of {path}"
+  rows="minmax(0, 1fr) auto auto"
+  facts={metas.after ? [{ text: `${quality(metas.after.height)}${lfs ? " · LFS" : ""}` }] : []}
+  bind:expanded
+  {onkey}
+>
   {#snippet bar()}
-    <span class="pill">{ext}{lfs ? " · LFS" : ""}{metas.after ? ` · ${quality(metas.after.height)}` : ""}</span>
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
   {/snippet}
 
@@ -353,13 +358,6 @@
 </ViewerFrame>
 
 <style>
-  .pill {
-    font: 10.5px var(--mono);
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--hover);
-    color: var(--muted);
-  }
   .state {
     margin: 12px 10px;
     font-size: 11.5px;

@@ -3,6 +3,9 @@
   import DiffBar from "./DiffBar.svelte";
   import { type LineAction } from "./DiffView.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
+  import { provideViewerSlot } from "$lib/viewers/slot.svelte";
+
+  provideViewerSlot();
 
   let {
     repoId,

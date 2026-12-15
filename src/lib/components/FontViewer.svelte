@@ -134,9 +134,15 @@
   const STATE_WORD = { same: "", added: "added", removed: "removed", changed: "redrawn" };
 </script>
 
-<ViewerFrame kind="font" bind:expanded>
+<ViewerFrame kind="font" facts={aInfo ?? bInfo ? [{ text: fontPill(path, bInfo, aInfo) }] : []} bind:expanded>
   {#snippet bar()}
-    {#if aInfo ?? bInfo}<span class="pill">{fontPill(path, bInfo, aInfo)}</span>{/if}
+    {#if aInfo ?? bInfo}
+      <div class="seg" role="radiogroup" aria-label="Font view">
+        {#each TABS as t (t)}
+          <button type="button" class="tbtn" class:on={tab === t} role="radio" aria-checked={tab === t} onclick={() => pick(t)}>{TAB_LABEL[t]}</button>
+        {/each}
+      </div>
+    {/if}
   {/snippet}
 
   <div class="vp">
@@ -149,16 +155,6 @@
         <ViewerError message={failed} />
       {/if}
     {:else}
-      <div class="chrome">
-        <div class="seg" role="radiogroup" aria-label="Font view">
-          {#each TABS as t (t)}
-            <button type="button" class="tbtn" class:on={tab === t} role="radio" aria-checked={tab === t} onclick={() => pick(t)}
-              >{TAB_LABEL[t]}</button
-            >
-          {/each}
-        </div>
-      </div>
-
       {#if tab === "metrics"}
         <table class="metrics">
           <thead>
@@ -252,24 +248,11 @@
 </ViewerFrame>
 
 <style>
-  .pill {
-    padding: 1px 7px;
-  }
   .vp {
     position: relative;
     min-height: 0;
     overflow: auto;
-    padding: 36px 0 10px;
-  }
-  .chrome {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: var(--z-sticky);
-    padding: 3px;
-    border-radius: 7px;
-    background: var(--panel);
-    box-shadow: var(--shadow-xs);
+    padding: 8px 0 10px;
   }
   .err {
     font-size: 11.5px;
