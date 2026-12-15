@@ -81,6 +81,17 @@ describe("ProposalView", () => {
     );
   });
 
+  it("keeps the lines of a message with a body", async () => {
+    const message = "Improve steering\n\nThe boat drifted at low speed.";
+    const { onapprove } = setup({ ...PROPOSAL, message });
+
+    const msg = screen.getByLabelText("Proposal commit message") as HTMLTextAreaElement;
+    expect(msg.value).toBe(message);
+    expect(msg.rows).toBe(3);
+    await fireEvent.click(screen.getByRole("button", { name: "Approve & commit" }));
+    expect(onapprove.mock.calls[0][0]).toBe(message);
+  });
+
   it("submits edited message and selected file paths on approve", async () => {
     const { onapprove } = setup();
 

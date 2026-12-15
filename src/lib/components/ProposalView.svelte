@@ -152,7 +152,13 @@
       <div class="cbd">
         <label class="msg-wrap">
           <span class="lbl">Commit message</span>
-          <input class="msg" aria-label="Proposal commit message" bind:value={message} disabled={busy} />
+          <textarea
+            class="msg"
+            aria-label="Proposal commit message"
+            rows={Math.min(6, message.split("\n").length)}
+            bind:value={message}
+            disabled={busy}
+          ></textarea>
         </label>
         {#if proposal.why.trim()}
           <p class="why"><span class="lbl">Why:</span> {proposal.why}</p>
@@ -284,6 +290,12 @@
     background: var(--panel);
     color: var(--fg);
     font: inherit;
+  }
+  .msg {
+    height: auto;
+    padding: 4px 8px;
+    line-height: 16px;
+    resize: vertical;
   }
   .msg:focus,
   .feedback:focus {
