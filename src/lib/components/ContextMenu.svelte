@@ -11,7 +11,30 @@
     checked?: boolean;
     /** Opens a new group: a line above it. */
     group?: boolean;
+    /** Takes something away: drawn in red. */
+    danger?: boolean;
     run: () => void;
+  }
+
+  /** A menu's entries, under what they act on. */
+  export interface MenuContent {
+    title?: string;
+    detail?: string;
+    items: MenuItem[];
+  }
+
+  export interface OpenMenu extends MenuContent {
+    x: number;
+    y: number;
+  }
+
+  /** Where a `contextmenu` event opens its menu: at the pointer, or under the row for Shift+F10 and the menu key. */
+  export function menuPosition(event: MouseEvent): { x: number; y: number } {
+    if (event.clientX !== 0 || event.clientY !== 0) {
+      return { x: event.clientX, y: event.clientY };
+    }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    return { x: rect.left + 16, y: rect.bottom };
   }
 
   /** The groups one after the other, a line between them; empty ones leave no line. */
@@ -32,6 +55,8 @@
     y,
     right = false,
     up = false,
+    title,
+    detail,
     items,
     onclose,
   }: {
@@ -41,6 +66,8 @@
     right?: boolean;
     /** `y` is the menu's bottom edge, for a menu over a button at the bottom of its pane. */
     up?: boolean;
+    title?: string;
+    detail?: string;
     items: MenuItem[];
     onclose: () => void;
   } = $props();
@@ -120,11 +147,16 @@
 
 <svelte:window onpointerdown={onPointerDown} onblur={onclose} />
 
-<div class="menu" role="menu" bind:this={menu} style:left="{left}px" style:top="{top}px">
+<div class="menu" role="menu" aria-label={title} bind:this={menu} style:left="{left}px" style:top="{top}px">
+  {#if title}
+    <div class="head" title={detail ? `${title} · ${detail}` : title}><b>{title}</b>{#if detail}&nbsp;· {detail}{/if}</div>
+    <hr />
+  {/if}
   {#each items as item, i (i)}
     {#if item.group}<hr />{/if}
     <button
       class="bare"
+      class:danger={item.danger}
       role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={item.checked}
       disabled={item.disabled || !!item.why}
@@ -133,7 +165,7 @@
         item.run();
       }}
     >
-      {#if ticks}<span class="tick">{#if item.checked}<Icon name="check" />{/if}</span>{/if}{item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}
+      {#if ticks}<span class="tick">{#if item.checked}<Icon name="check" />{/if}</span>{/if}<span>{item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}</span>
       {#if item.why}<span class="why">{item.why}</span>{:else if item.hint}<span class="k"><GlyphText text={item.hint} /></span>{/if}
     </button>
   {/each}
@@ -152,6 +184,20 @@
     display: grid;
     max-height: calc(100vh - 8px);
     overflow-y: auto;
+  }
+  /* As wide as the entries ask: a long name is cut, it doesn't stretch the menu. */
+  .head {
+    width: 0;
+    min-width: 100%;
+    padding: 4px 10px 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 11px var(--mono);
+    color: var(--muted);
+  }
+  .head b {
+    color: var(--fg);
   }
   hr {
     width: 100%;
@@ -173,6 +219,9 @@
   button:focus-visible {
     background: var(--sel);
     outline: none;
+  }
+  .danger {
+    color: var(--bad-ink);
   }
   button:disabled {
     color: var(--muted);

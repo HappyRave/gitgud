@@ -75,7 +75,7 @@ test("unity repo setup, structural prefab diff, and a prefab conflict merged by 
   await changes.waitFor({ state: "detached", ...WAIT });
 
   await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /feature/ }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Merge feature into main…" }).click();
+  await page.getByRole("menuitem", { name: "Merge into main…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Merge/ }).click();
 
   const tableSec = page.getByLabel("Merge by property for Assets/Prefabs/Enemy.prefab");
@@ -135,7 +135,7 @@ test("an LFS scene conflict is merged by property and committed", async (t) => {
   const { page } = app;
 
   await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /lighting/ }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Merge lighting into main…" }).click();
+  await page.getByRole("menuitem", { name: "Merge into main…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Merge/ }).click();
 
   const offer = page.getByLabel("Merge by property", { exact: true });

@@ -27,7 +27,7 @@ test("merge a branch with conflicts, resolve text and binary, commit, then undo"
 
   const branches = page.getByRole("region", { name: "Branches" });
   await branches.getByRole("button", { name: /other/ }).click({ button: "right", timeout: 10_000 });
-  await page.getByRole("menuitem", { name: "Merge other into main…" }).click();
+  await page.getByRole("menuitem", { name: "Merge into main…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("2 files will conflict", { exact: false }).waitFor();
   await dialog.getByRole("button", { name: /Merge/ }).click();
@@ -71,7 +71,7 @@ test("abort goes back to before and Ctrl+Z brings the merge back", async (t) => 
   const { page } = app;
 
   await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /other/ }).click({ button: "right", timeout: 10_000 });
-  await page.getByRole("menuitem", { name: "Merge other into main…" }).click();
+  await page.getByRole("menuitem", { name: "Merge into main…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Merge/ }).click();
   const banner = page.getByRole("region", { name: "Merge in progress" });
   await banner.waitFor({ timeout: 10_000 });

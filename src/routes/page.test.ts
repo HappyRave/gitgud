@@ -1704,7 +1704,7 @@ describe("start page: merge", () => {
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /other/ }), { clientX: 5, clientY: 5 });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge other into main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge into main…" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("a.txt");
     await fireEvent.click(within(dialog).getByRole("button", { name: /Merge/ }));
@@ -1782,7 +1782,7 @@ describe("start page: merge", () => {
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /other/ }), { clientX: 5, clientY: 5 });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge other into main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge into main…" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/No conflicts expected/)).toBeInTheDocument();
     await fireEvent.click(within(dialog).getByRole("button", { name: /Merge/ }));
@@ -1796,7 +1796,7 @@ describe("start page: merge", () => {
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /other/ }), { clientX: 5, clientY: 5 });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge other into main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Merge into main…" }));
     await screen.findByRole("dialog");
 
     await fireEvent.keyDown(window, { key: "Escape" });
@@ -1890,7 +1890,7 @@ describe("start page: rebase", () => {
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /main/ }), { clientX: 5, clientY: 5 });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto it…" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/Replays 2 commits of feature on top of 1 new commit from main/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Step 1 \(f1f1f1f "f1"\) will conflict/)).toBeInTheDocument();
@@ -1934,7 +1934,7 @@ describe("start page: rebase", () => {
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /main/ }), { clientX: 5, clientY: 5 });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto it…" }));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/No conflicts expected/)).toBeInTheDocument();
     await fireEvent.click(within(dialog).getByRole("button", { name: /Rebase/ }));
@@ -1947,7 +1947,7 @@ describe("start page: rebase", () => {
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /main/ }), { clientX: 5, clientY: 5 });
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto main…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rebase feature onto it…" }));
     const dialog = await screen.findByRole("dialog");
 
     expect(await within(dialog).findByText(/already contains everything on main/)).toBeInTheDocument();
@@ -2350,7 +2350,7 @@ describe("start page: Milestone 1 workflows", () => {
     const remotes = screen.getByRole("region", { name: "Remotes" });
     await fireEvent.click(within(remotes).getByRole("button", { name: /origin/ }));
     await fireEvent.contextMenu(within(remotes).getByRole("button", { name: /other/ }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete origin/other…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete on origin…" }));
     const remoteDlg = await screen.findByRole("dialog", { name: "Delete remote branch origin/other?" });
     await fireEvent.click(within(remoteDlg).getByRole("button", { name: "Delete remote branch" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deleted origin/other"));

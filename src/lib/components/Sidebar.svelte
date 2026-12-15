@@ -21,7 +21,8 @@
   } from "$lib/api";
   import { aheadBehind, branchTree, visibleRows } from "$lib/sidebar/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import { branchMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "$lib/refs/menus";
+  import ContextMenu, { menuPosition, type MenuContent, type OpenMenu } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import GlyphText from "./GlyphText.svelte";
   import LockIcon from "./LockIcon.svelte";
@@ -39,7 +40,7 @@
     workingOpen = false,
     changesCount = 0,
     oplogOpen = false,
-    merging = false,
+    stopped = null,
     selectedStash = null,
     lfsInfo = null,
     locks = [],
@@ -92,8 +93,8 @@
     workingOpen?: boolean;
     changesCount?: number;
     oplogOpen?: boolean;
-    /** A merge or rebase is in progress: no checkout, merge or rebase. */
-    merging?: boolean;
+    /** The merge or rebase in progress, as a menu's reason: no checkout, merge or rebase. */
+    stopped?: string | null;
     selectedStash?: number | null;
     lfsInfo?: LfsInfo | null;
     locks?: LfsLock[];
@@ -164,134 +165,41 @@
     }
   });
 
-  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let menu = $state<OpenMenu | null>(null);
   const current = $derived(data?.local.find((b) => b.current)?.name ?? null);
 
-  function menuPosition(event: MouseEvent) {
-    // Shift+F10 / the menu key fire it with no pointer position: open under the row.
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
-    return { x: fromKeyboard ? rect.left + 16 : event.clientX, y: fromKeyboard ? rect.bottom : event.clientY };
-  }
+  const merging = $derived(!!stopped);
+  const waiting = $derived(busy ? "another action is running" : null);
 
-  function openLocalMenu(event: MouseEvent, branch: Branch) {
-    event.preventDefault();
-    const items: MenuItem[] = [
-      { label: `Check out ${branch.name}`, hint: "Dbl-click", disabled: busy || merging || branch.current, run: () => oncheckout(branch.name) },
-      {
-        label: current ? `Merge ${branch.name} into ${current}…` : `Merge ${branch.name}…`,
-        disabled: busy || merging || !current || branch.current,
-        run: () => onmerge(branch.name),
-      },
-      {
-        label: current ? `Rebase ${current} onto ${branch.name}…` : `Rebase onto ${branch.name}…`,
-        disabled: busy || merging || !current || branch.current,
-        run: () => onrebase(branch.name),
-      },
-    ];
-    if (oncompare && current && !branch.current) {
-      items.push({ label: `Compare with ${current}`, run: () => oncompare(branch.name) });
-    }
-    if (oncreatebranch) {
-      items.push({ label: `New branch from ${branch.name}…`, disabled: busy || merging, run: () => oncreatebranch(branch.name) });
-    }
-    if (onrenamebranch) {
-      items.push({ label: "Rename…", hint: "F2", disabled: busy || merging, run: () => onrenamebranch(branch.name) });
-    }
-    if (onsetupstream) {
-      if (branch.upstream) {
-        items.push({ label: `Unset upstream (${branch.upstream})`, disabled: busy, run: () => onsetupstream(branch.name, null) });
-      } else {
-        const candidate = data?.remotes.flatMap((r) => r.branches.filter((rb) => rb === `${r.name}/${branch.name}`))[0];
-        if (candidate) {
-          items.push({ label: `Set upstream to ${candidate}`, disabled: busy, run: () => onsetupstream(branch.name, candidate) });
-        }
-      }
-    }
-    if (onopenpr && (branch.upstream || (data?.remotes.length ?? 0) > 0)) {
-      items.push({ label: "Open Pull Request", external: true, run: () => onopenpr(branch.name) });
-    }
-    if (ondeletebranch) {
-      items.push({ label: `Delete ${branch.name}`, hint: "Del", disabled: busy || merging || branch.current, run: () => ondeletebranch(branch.name) });
-    }
-    menu = { ...menuPosition(event), items };
-  }
+  const refs = (): RefMenuContext => ({
+    current,
+    remotes: data?.remotes ?? [],
+    waiting,
+    blocked: waiting ?? stopped,
+    oncheckout,
+    oncheckoutremote,
+    onmerge,
+    onrebase,
+    oncompare,
+    oncomparetag,
+    oncreatebranch,
+    onrenamebranch,
+    ondeletebranch,
+    onsetupstream,
+    onopenpr,
+    onstashapply,
+    onstashpop,
+    onstashdrop,
+    onselecttag,
+    onpushtag,
+    ondeletetag,
+    ondeleteremotetag,
+  });
 
-  function openRemoteMenu(event: MouseEvent, branch: string, remoteName: string) {
+  function openMenu(event: MouseEvent, content: MenuContent) {
     event.preventDefault();
-    const items: MenuItem[] = [];
-    if (oncheckoutremote) {
-      items.push({ label: `Check out ${branch}…`, disabled: busy || merging, run: () => oncheckoutremote(branch) });
-    }
-    items.push({
-      label: current ? `Merge ${branch} into ${current}…` : `Merge ${branch}…`,
-      disabled: busy || merging || !current,
-      run: () => onmerge(branch),
-    });
-    items.push({
-      label: current ? `Rebase ${current} onto ${branch}…` : `Rebase onto ${branch}…`,
-      disabled: busy || merging || !current,
-      run: () => onrebase(branch),
-    });
-    if (oncompare && current) {
-      items.push({ label: `Compare with ${current}`, run: () => oncompare(branch) });
-    }
-    if (ondeletebranch) {
-      const short = branch.slice(remoteName.length + 1);
-      items.push({ label: `Delete ${branch}…`, disabled: busy || merging, run: () => ondeletebranch(short, remoteName) });
-    }
-    menu = { ...menuPosition(event), items };
-  }
-
-  function openStashMenu(event: MouseEvent, entry: StashEntry) {
-    event.preventDefault();
-    const items: MenuItem[] = [];
-    if (onstashpop) {
-      items.push({ label: "Pop stash", disabled: busy || merging, run: () => onstashpop(entry.index) });
-    }
-    if (onstashapply) {
-      items.push({ label: "Apply stash", disabled: busy || merging, run: () => onstashapply(entry.index) });
-    }
-    if (onstashdrop) {
-      items.push({ label: "Drop stash", disabled: busy, run: () => onstashdrop(entry.index) });
-    }
-    if (items.length > 0) {
-      menu = { ...menuPosition(event), items };
-    }
-  }
-
-  function openTagMenu(event: MouseEvent, tag: TagInfo) {
-    event.preventDefault();
-    const items: MenuItem[] = [];
-    if (onselecttag) {
-      items.push({ label: `Jump to ${tag.shortTarget}`, run: () => onselecttag(tag.target) });
-    }
-    if (oncomparetag) {
-      items.push({ label: `Compare ${tag.name} with ${current ?? "HEAD"}`, run: () => oncomparetag(tag.name) });
-    }
-    if (onpushtag) {
-      for (const remote of data?.remotes ?? []) {
-        items.push({
-          label: `Push tag to ${remote.name}`,
-          disabled: busy,
-          run: () => onpushtag(remote.name, tag.name),
-        });
-      }
-    }
-    if (ondeletetag) {
-      items.push({ label: `Delete tag ${tag.name}`, disabled: busy, run: () => ondeletetag(tag.name) });
-    }
-    if (ondeleteremotetag) {
-      for (const remote of data?.remotes ?? []) {
-        items.push({
-          label: `Delete tag ${tag.name} on ${remote.name}…`,
-          disabled: busy,
-          run: () => ondeleteremotetag(remote.name, tag.name),
-        });
-      }
-    }
-    if (items.length > 0) {
-      menu = { ...menuPosition(event), items };
+    if (content.items.length) {
+      menu = { ...menuPosition(event), ...content };
     }
   }
 
@@ -556,7 +464,7 @@
               aria-disabled={busy && !branch.current ? "true" : undefined}
               ondblclick={() => !branch.current && !merging && !busy && oncheckout(branch.name)}
               onkeydown={(e) => onBranchKey(e, branch)}
-              oncontextmenu={(e) => openLocalMenu(e, branch)}
+              oncontextmenu={(e) => openMenu(e, branchMenu(refs(), branch))}
             >
               <span class="ic">{#if branch.current}<Icon name="check" />{/if}</span><span class="nm">{node.name}</span><span class="r"
                 ><GlyphText text={aheadBehind(branch)} /></span
@@ -630,7 +538,7 @@
               </li>
             {:else}
               <li style:--depth={1}>
-                <button class="it leaf" title="{row.name} · right-click for actions" oncontextmenu={(e) => openRemoteMenu(e, row.name, row.remote)}>
+                <button class="it leaf" title="{row.name} · right-click for actions" oncontextmenu={(e) => openMenu(e, remoteBranchMenu(refs(), row.name, row.remote))}>
                   <span class="ic"></span><span class="nm">{row.name.slice(row.remote.length + 1)}</span>
                 </button>
               </li>
@@ -665,7 +573,7 @@
                 class="it"
                 title={tag.message ? `${tag.name} (${tag.shortTarget}) — ${tag.message}` : `${tag.name} (${tag.shortTarget})`}
                 onclick={() => onselecttag?.(tag.target)}
-                oncontextmenu={(e) => openTagMenu(e, tag)}
+                oncontextmenu={(e) => openMenu(e, tagMenu(refs(), tag))}
               >
                 <span class="ic"><Icon name={tag.annotated ? "tag" : "tagOutline"} /></span><span class="nm">{tag.name}</span>
                 <span class="r">{tag.shortTarget}</span>
@@ -694,7 +602,7 @@
               class:sel={selectedStash === s.index}
               title="stash@{`{${s.index}}`}: {s.message}"
               onclick={() => onstashselect?.(s.index)}
-              oncontextmenu={(e) => openStashMenu(e, s)}
+              oncontextmenu={(e) => openMenu(e, stashMenu(refs(), s))}
             >
               <span class="ic"><Icon name="stash" /></span><span class="nm">{s.message}</span>
             </button>
@@ -746,7 +654,7 @@
 </nav>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+  <ContextMenu {...menu} onclose={() => (menu = null)} />
 {/if}
 
 <style>

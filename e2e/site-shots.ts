@@ -127,7 +127,7 @@ try {
     app = await open(skyhopPrefabs(join(root, "prefabs", "skyhop")), "Faster, higher player after playtest");
     page = app.page;
     await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /floaty-jump/ }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Merge feature/floaty-jump into main…" }).click();
+    await page.getByRole("menuitem", { name: "Merge into main…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: /Merge/ }).click();
     await page.getByLabel("Merge by property for Assets/Prefabs/Player.prefab").getByRole("table", { name: "Changes" }).waitFor(WAIT);
     await page.waitForTimeout(600);

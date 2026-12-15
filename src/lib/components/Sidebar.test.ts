@@ -14,7 +14,7 @@ const DATA: Branches = {
   fetched: null,
 };
 
-function setup(props: { busy?: boolean; oplogOpen?: boolean; merging?: boolean } = {}) {
+function setup(props: { busy?: boolean; oplogOpen?: boolean; stopped?: string } = {}) {
   const calls = mockCommands({ branches: () => DATA, stashes: () => [] });
   const oncheckout = vi.fn();
   const onmerge = vi.fn();
@@ -120,10 +120,11 @@ describe("Sidebar", () => {
     await fireEvent.contextMenu(screen.getByRole("button", { name: /stack/ }), { clientX: 30, clientY: 40 });
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent?.trim());
     expect(items).toEqual([
-      "Check out feature/stack Dbl-click",
-      "Merge feature/stack into master…",
-      "Rebase master onto feature/stack…",
+      "Check out Dbl-click",
+      "Merge into master…",
+      "Rebase master onto it…",
     ]);
+    expect(screen.getByRole("menu", { name: "feature/stack" })).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("menuitem", { name: /Merge/ }));
     expect(onmerge).toHaveBeenCalledWith("feature/stack");
@@ -153,8 +154,8 @@ describe("Sidebar", () => {
 
     await fireEvent.contextMenu(within(remotes).getByRole("button", { name: /feature\/stack/ }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual([
-      "Merge origin/feature/stack into master…",
-      "Rebase master onto origin/feature/stack…",
+      "Merge into master…",
+      "Rebase master onto it…",
     ]);
     await fireEvent.keyDown(window, { key: "Escape" });
 
@@ -163,7 +164,7 @@ describe("Sidebar", () => {
   });
 
   it("during a merge: no checkout, merge disabled", async () => {
-    const { oncheckout } = setup({ merging: true });
+    const { oncheckout } = setup({ stopped: "a merge is in progress" });
     await screen.findByText("stack");
 
     await fireEvent.dblClick(screen.getByRole("button", { name: /stack/ }));
@@ -177,7 +178,7 @@ describe("Sidebar", () => {
 
   it("during a merge: a remote branch can't be deleted either", async () => {
     mockCommands({ branches: () => DATA, stashes: () => [] });
-    render(Sidebar, { repoId: 4, revision: 0, merging: true, ondeletebranch: vi.fn() });
+    render(Sidebar, { repoId: 4, revision: 0, stopped: "a merge is in progress", ondeletebranch: vi.fn() });
     const remotes = screen.getByRole("region", { name: "Remotes" });
     await fireEvent.click(await within(remotes).findByRole("button", { name: /origin/ }));
     await fireEvent.contextMenu(within(remotes).getByText("feature/stack"));
@@ -231,26 +232,26 @@ describe("Sidebar", () => {
     expect(ondeletebranch).toHaveBeenCalledTimes(1);
 
     await fireEvent.contextMenu(stackBtn);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Set upstream to origin/feature/stack" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Set upstream origin/feature/stack" }));
     expect(onsetupstream).toHaveBeenCalledWith("feature/stack", "origin/feature/stack");
 
     await fireEvent.contextMenu(screen.getByRole("button", { name: /master/ }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Unset upstream (origin/master)" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Unset upstream origin/master" }));
     expect(onsetupstream).toHaveBeenCalledWith("master", null);
 
     await fireEvent.contextMenu(stackBtn);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Open Pull Request" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Open pull request" }));
     expect(onopenpr).toHaveBeenCalledWith("feature/stack");
 
     const remotes = screen.getByRole("region", { name: "Remotes" });
     await fireEvent.click(within(remotes).getByRole("button", { name: /origin/ }));
     const remoteBranch = within(remotes).getByRole("button", { name: /feature\/stack/ });
     await fireEvent.contextMenu(remoteBranch);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Check out origin/feature/stack…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Check out…" }));
     expect(oncheckoutremote).toHaveBeenCalledWith("origin/feature/stack");
 
     await fireEvent.contextMenu(remoteBranch);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete origin/feature/stack…" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete on origin…" }));
     expect(ondeletebranch).toHaveBeenCalledWith("feature/stack", "origin");
   });
 
@@ -317,15 +318,15 @@ describe("Sidebar", () => {
     expect(onstashselect).toHaveBeenCalledWith(0);
 
     await fireEvent.contextMenu(row);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Pop stash" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Pop" }));
     expect(onstashpop).toHaveBeenCalledWith(0);
 
     await fireEvent.contextMenu(row);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Apply stash" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Apply, and keep it" }));
     expect(onstashapply).toHaveBeenCalledWith(0);
 
     await fireEvent.contextMenu(row);
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Drop stash" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Drop" }));
     expect(onstashdrop).toHaveBeenCalledWith(0);
   });
 

@@ -9,7 +9,7 @@
   import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
   import { chipDot, openWhatsNew } from "$lib/whatsNew.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
-  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import ContextMenu, { grouped, menuPosition, type OpenMenu } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
   import WindowControls from "./WindowControls.svelte";
@@ -57,15 +57,15 @@
     onerror?: (message: string) => void;
   } = $props();
 
-  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let menu = $state<OpenMenu | null>(null);
 
   function openTabMenu(event: MouseEvent, tab: RepoTabInfo) {
     event.preventDefault();
     const fail = (message: string) => (onerror ? onerror(message) : console.error(message));
     menu = {
-      x: event.clientX,
-      y: event.clientY,
-      items: [...launchItems(tab.path, null, fail), { label: "Close tab", hint: "Ctrl+W", run: () => onclose(tab.path) }],
+      ...menuPosition(event),
+      title: tab.name,
+      items: grouped(launchItems(tab.path, null, fail), [{ label: "Close tab", hint: "Ctrl+W", run: () => onclose(tab.path) }]),
     };
   }
 
@@ -432,7 +432,7 @@
 </nav>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+  <ContextMenu {...menu} onclose={() => (menu = null)} />
 {/if}
 
 <style>

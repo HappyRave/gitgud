@@ -15,9 +15,10 @@
     libraryRenameFolder,
     libraryUndo,
     type FetchManyProgress,
+    type LibraryRepo,
     type LibrarySnapshot,
   } from "$lib/api";
-  import ContextMenu, { type MenuItem } from "$lib/components/ContextMenu.svelte";
+  import ContextMenu, { grouped as groupedMenu, menuPosition, type OpenMenu } from "$lib/components/ContextMenu.svelte";
   import EmptyLibrary from "$lib/components/EmptyLibrary.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import LibraryRow from "$lib/components/LibraryRow.svelte";
@@ -98,7 +99,7 @@
   let selectedRepoId = $state<string | null>(null);
   let draft = $state<FolderDraft | null>(null);
   let dragItem = $state<DragItem | null>(null);
-  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let menu = $state<OpenMenu | null>(null);
   const refreshedOnce = new Set<string>();
   const refreshingSet = new Set<string>();
   const jobs = new Shown(() => stripView(jobCenter.jobs, null));
@@ -174,29 +175,33 @@
   function openFolderMenu(event: MouseEvent, folderId: string, folderName: string) {
     event.preventDefault();
     menu = {
-      x: event.clientX,
-      y: event.clientY,
-      items: [
-        { label: "Rescan…", disabled: scanning, run: () => onrescan(folderId) },
-        { label: "New subfolder…", run: () => (draft = { kind: "create", parentId: folderId, value: "" }) },
-        { label: "Rename", hint: "F2", run: () => (draft = { kind: "rename", id: folderId, value: folderName }) },
-        { label: "Delete folder", run: () => mutate(() => libraryDeleteFolder(folderId)) },
-      ],
+      ...menuPosition(event),
+      title: folderName,
+      items: groupedMenu(
+        [
+          { label: "Rescan…", why: scanning ? "a scan is running" : null, run: () => onrescan(folderId) },
+          { label: "New subfolder…", run: () => (draft = { kind: "create", parentId: folderId, value: "" }) },
+          { label: "Rename", hint: "F2", run: () => (draft = { kind: "rename", id: folderId, value: folderName }) },
+        ],
+        [{ label: "Delete folder", danger: true, run: () => mutate(() => libraryDeleteFolder(folderId)) }],
+      ),
     };
   }
 
-  function openRepoMenu(event: MouseEvent, repoId: string, path: string, pinned: boolean, missing: boolean) {
+  function openRepoMenu(event: MouseEvent, repo: LibraryRepo) {
     event.preventDefault();
-    const items: MenuItem[] = [];
-    if (!missing) {
-      items.push({ label: "Open in tab", hint: "Enter", run: () => onopen(path) });
-      items.push(...launchItems(path, null, onerror));
-    } else {
-      items.push({ label: "Locate…", run: () => onlocate(repoId) });
-    }
-    items.push({ label: pinned ? "Unpin" : "Pin to top", run: () => mutate(() => libraryPinRepo(repoId, !pinned)) });
-    items.push({ label: "Remove from gitgud", hint: "Del", run: () => mutate(() => libraryRemoveRepo(repoId)) });
-    menu = { x: event.clientX, y: event.clientY, items };
+    const { id, path, pinned } = repo;
+    const missing = repo.cached?.missing ?? false;
+    menu = {
+      ...menuPosition(event),
+      title: repo.name,
+      items: groupedMenu(
+        missing ? [{ label: "Locate…", run: () => onlocate(id) }] : [{ label: "Open in tab", hint: "Enter", run: () => onopen(path) }],
+        missing ? [] : launchItems(path, null, onerror),
+        [{ label: pinned ? "Unpin" : "Pin to top", run: () => mutate(() => libraryPinRepo(id, !pinned)) }],
+        [{ label: "Remove from gitgud", hint: "Del", danger: true, run: () => mutate(() => libraryRemoveRepo(id)) }],
+      ),
+    };
   }
 
   const keyRows = $derived(grouped.flat.map((r) => ({ id: r.id, path: r.path, missing: r.cached?.missing ?? false })));
@@ -456,7 +461,7 @@
                   isOpen={openPaths.has(pathKey(repo.path))}
                   onselect={() => (selectedRepoId = repo.id)}
                   onopen={() => onopen(repo.path)}
-                  onmenu={(e) => openRepoMenu(e, repo.id, repo.path, repo.pinned, repo.cached?.missing ?? false)}
+                  onmenu={(e) => openRepoMenu(e, repo)}
                   onpin={() => mutate(() => libraryPinRepo(repo.id, !repo.pinned))}
                   onlocate={() => onlocate(repo.id)}
                   onremove={() => mutate(() => libraryRemoveRepo(repo.id))}
@@ -501,7 +506,7 @@
 </main>
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+  <ContextMenu {...menu} onclose={() => (menu = null)} />
 {/if}
 {#if more}
   <ContextMenu

@@ -20,7 +20,7 @@ test("rebase onto a branch, resolve the stopped step, continue, then undo it all
   const { page } = app;
 
   await page.getByRole("region", { name: "Branches" }).getByRole("button", { name: /main/ }).click({ button: "right", timeout: 10_000 });
-  await page.getByRole("menuitem", { name: "Rebase feature onto main…" }).click();
+  await page.getByRole("menuitem", { name: "Rebase feature onto it…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Step 1", { exact: false }).waitFor();
   await dialog.getByRole("button", { name: /Rebase/ }).click();

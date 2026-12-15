@@ -354,7 +354,7 @@
           {busy}
           refreshingLocks={extras.refreshingLocks}
           bind:data={extras.branchData}
-          merging={!!conflicted}
+          stopped={conflicted ? session.stopped : null}
           selectedStash={actions.detail?.kind === "stash" ? actions.detail.index : null}
           proposals={extras.activeProposals}
           worktrees={extras.linkedWorktrees}
@@ -485,6 +485,8 @@
       <ContextMenu
         x={actions.rowMenu.x}
         y={actions.rowMenu.y}
+        title={actions.rowMenu.row.shortId}
+        detail={actions.rowMenu.row.subject}
         items={actions.menuItems(actions.rowMenu.row, actions.rowMenu.x, actions.rowMenu.y)}
         onclose={() => {
           actions.rowMenu = null;
