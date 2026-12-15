@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { age, clock, fullDate, longDate, tinyAge } from "./time";
+import { age, clock, dayClock, dayName, fullDate, longDate, tinyAge } from "./time";
 
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime() / 1000;
 
@@ -19,6 +19,23 @@ describe("age", () => {
 
   it("treats future times (clock skew) as now", () => {
     expect(age(now + 500, now)).toBe("now");
+  });
+});
+
+describe("dayName and dayClock", () => {
+  const now = at(2026, 12, 15, 0, 30);
+
+  it("go by the calendar day, not by 24 hours", () => {
+    expect(dayName(at(2026, 12, 15, 0, 1), now)).toBe("Today");
+    expect(dayName(at(2026, 12, 14, 23, 59), now)).toBe("Yesterday");
+    expect(dayName(at(2026, 12, 14, 0, 5), now)).toBe("Yesterday");
+    expect(dayName(at(2026, 12, 11), now)).toBe("Fri 11 Dec");
+    expect(dayName(at(2025, 12, 11), now)).toBe("Thu 11 Dec 2025");
+  });
+
+  it("leave today out of a moment's name", () => {
+    expect(dayClock(at(2026, 12, 15, 0, 1), now)).toBe("00:01");
+    expect(dayClock(at(2026, 12, 14, 17, 52), now)).toBe("Yesterday 17:52");
   });
 });
 

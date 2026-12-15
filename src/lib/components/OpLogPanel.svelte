@@ -2,7 +2,7 @@
   import { opLog, type OpEntry, type OpLogStats, type ReflogEntry } from "$lib/api";
   import { getRepoActions } from "$lib/repo/actions.svelte";
   import { formatBytes } from "$lib/text";
-  import { clock } from "$lib/time";
+  import { clock, dayClock, dayName } from "$lib/time";
   import Icon from "./Icon.svelte";
 
   const actions = getRepoActions();
@@ -85,7 +85,11 @@
     <p class="note">Nothing yet. Every stage, commit and discard lands here, and Ctrl+Z undoes it.</p>
   {:else if entries}
     <ul aria-label="Actions">
-      {#each entries as entry (entry.id)}
+      {#each entries as entry, i (entry.id)}
+        {@const day = dayName(entry.time)}
+        {#if i === 0 || dayName(entries[i - 1].time) !== day}
+          <li class="day" role="presentation">{day}</li>
+        {/if}
         <li class:undone={entry.undone} class:selected={entry.id === selectedId}>
           <button class="row" aria-pressed={entry.id === selectedId} onclick={() => (selectedId = entry.id)}>
             <span class="tm">{clock(entry.time)}</span>
@@ -103,8 +107,8 @@
     </ul>
 
     {#if selected}
-      <div class="card" aria-label="Entry {clock(selected.time)}">
-        <b>{clock(selected.time)} · {selected.action}</b>
+      <div class="card" aria-label="Entry {dayClock(selected.time)}">
+        <b>{dayClock(selected.time)} · {selected.action}</b>
         {#if selected.paths.length > 0}
           <p class="ab">Snapshot before: {selected.paths.join(", ")}</p>
         {/if}
@@ -113,7 +117,7 @@
             {#if selected.paths.length > 0}
               <button class="pri" disabled={busy} onclick={() => onrestorefiles(selected)}>Restore these files</button>
             {/if}
-            <button disabled={busy} onclick={() => onrestoreto(selected)}>Restore whole repo to {clock(selected.time)}</button>
+            <button disabled={busy} onclick={() => onrestoreto(selected)}>Restore whole repo to {dayClock(selected.time)}</button>
           </div>
         {/if}
       </div>
@@ -137,7 +141,7 @@
       <ul class="reflist" aria-label="Git reflog">
         {#each reflog as r, i (i)}
           <li>
-            <span class="selid mono">{r.selector}</span>
+            <span class="selid mono" title={r.selector}>{dayClock(r.time)}</span>
             <span class="rsha mono">{r.shortId}</span>
             <span class="raction" title={r.action}>{r.action}</span>
             {#if onrestorereflog}
@@ -177,8 +181,15 @@
     height: var(--row-h, 24px);
     padding-right: 6px;
   }
-  li:hover {
+  li:not(.day):hover {
     background: var(--hover);
+  }
+  .day {
+    padding-left: 10px;
+    font: 600 10.5px var(--mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   li.selected {
     background: var(--sel);

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpEntry } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import OpLogPanel from "./OpLogPanel.svelte";
@@ -23,6 +23,24 @@ function setup(entries = ENTRIES) {
 const rows = () => within(screen.getByRole("list", { name: "Actions" })).getAllByRole("listitem");
 
 describe("OpLogPanel", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: at(14, 0) * 1000 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("puts a heading over each day", async () => {
+    const DAY = 86_400;
+    setup([ENTRIES[1], { ...ENTRIES[2], time: at(13, 21) - DAY }, { ...ENTRIES[3], time: at(13, 20) - DAY }]);
+    await screen.findByText("Discard Engine.cs");
+
+    const list = screen.getByRole("list", { name: "Actions" });
+    expect([...list.children].map((li) => (li.className.includes("day") ? li.textContent : "·"))).toEqual(["Today", "·", "Yesterday", "·", "·"]);
+    await fireEvent.click(within(rows()[2]).getByRole("button", { name: /Stage hunk/ }));
+    expect(screen.getByRole("button", { name: "Restore whole repo to Yesterday 13:20" })).toBeInTheDocument();
+  });
+
   it("lists every action newest first with its time", async () => {
     const { calls } = setup();
 
