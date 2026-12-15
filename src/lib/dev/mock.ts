@@ -502,7 +502,12 @@ export function installMock(scenario: string) {
     unstage_lines: () => opened(),
     discard_lines: () => opened(),
     commit: () => opened(),
-    checkout: () => opened(),
+    checkout: ({ branch }) => {
+      if (branch ==="hotfix/buoyancy") {
+        throw "error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/Scripts/Boat/Engine.cs\nPlease commit your changes or stash them before you switch branches.\nAborting";
+      }
+      return opened();
+    },
     undo: () => ({ opened: opened(), action: log[0].action }),
     redo: () => ({ opened: opened(), action: log[0].action }),
     restore_to: () => ({ opened: opened(), action: log[1].action }),

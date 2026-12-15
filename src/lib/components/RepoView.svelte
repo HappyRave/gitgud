@@ -312,15 +312,17 @@
     {onopenother}
   />
 
-  {#if session.error}
-    <ErrorBanner
-      message={session.error}
-      onfix={actions.handleErrorFix}
-      retry={session.retry}
-      onlog={failedJob ? () => jobCenter.show(failedJob.id) : undefined}
-      ondismiss={() => { session.error = null; }}
-    />
-  {/if}
+  {#snippet errorBanner()}
+    {#if session.error}
+      <ErrorBanner
+        message={session.error}
+        onfix={actions.handleErrorFix}
+        retry={session.retry}
+        onlog={failedJob ? () => jobCenter.show(failedJob.id) : undefined}
+        ondismiss={() => { session.error = null; }}
+      />
+    {/if}
+  {/snippet}
 
   {#if opened && status}
     <RepoBanners {merging} {planning} {rebasing} {sequencer} branchName={actions.branchName} {conflicts} {busy} />
@@ -481,6 +483,9 @@
       {#if !conflicted && !actions.comparing}
         <RepoHeadsUp {watch} {follow} midway={!!(planning || merging || rebasing || sequencer)} busy={busy || !!fetching} />
       {/if}
+      {#if session.error}
+        <div class="errslot">{@render errorBanner()}</div>
+      {/if}
     </div>
     {#if actions.rowMenu}
       <ContextMenu
@@ -516,6 +521,7 @@
       />
     {/if}
   {:else}
+    {@render errorBanner()}
     <div class="start empty">
       {#if session.loading}
         <b>Opening…</b>
@@ -589,6 +595,20 @@
     transform: none;
     visibility: visible;
     transition: transform var(--fold);
+  }
+  /* Over the headers of the panes beside the sidebar: an error moves nothing under the pointer. */
+  .errslot {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    grid-row: 1;
+    grid-column: 1 / -1;
+    z-index: var(--z-toast);
+    box-shadow: var(--shadow-pop);
+  }
+  .body[data-layout="full"] > .errslot {
+    grid-column-start: 3;
   }
   .scrim {
     position: absolute;
