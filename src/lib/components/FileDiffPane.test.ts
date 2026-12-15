@@ -57,7 +57,7 @@ describe("FileDiffPane", () => {
     expect(screen.queryByText("a.rs late")).not.toBeInTheDocument();
   });
 
-  it("falls back to the text diff when the structural one can't be read", async () => {
+  it("falls back to the text diff when the structural one can't be read, and says why", async () => {
     setViewMode("Assets/Hero.prefab", "structure");
     const loadUnity = vi.fn().mockRejectedValue("not Unity YAML");
     const load = vi.fn(async () => ({ ...diffOf("textual"), path: "Assets/Hero.prefab" }));
@@ -65,6 +65,7 @@ describe("FileDiffPane", () => {
 
     expect(await screen.findByText("textual")).toBeInTheDocument();
     expect(loadUnity).toHaveBeenCalledOnce();
+    expect(screen.getByText("Structure can't be shown: not Unity YAML")).toBeInTheDocument();
   });
 
   it("shows the reason a diff can't be read", async () => {

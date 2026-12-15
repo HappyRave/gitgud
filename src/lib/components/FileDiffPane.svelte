@@ -5,6 +5,7 @@
   import { imageUrl, isImage } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { prefs, viewModeFor } from "$lib/prefs.svelte";
+  import { sameData } from "$lib/same";
   import { isUnityYaml } from "$lib/unity";
   import { viewerFor } from "$lib/viewers/route";
   import DiffView, { type LineAction } from "./DiffView.svelte";
@@ -59,6 +60,8 @@
   let diff = $state.raw<FileDiff | null>(null);
   let unityDiff = $state.raw<UnityYamlDiff | null>(null);
   let error = $state<string | null>(null);
+  /** Why the text diff stands in for the structural one. */
+  let structureError = $state<string | null>(null);
   /** Bumped after an LFS object arrives, so the versions load again. */
   let fetchRev = $state(0);
   let width = $state(0);
@@ -161,6 +164,7 @@
       shownView = view;
       diff = null;
       unityDiff = null;
+      structureError = null;
     }
     error = null;
     if (skipTextDiff) {
@@ -172,7 +176,7 @@
         (d) => {
           if (!stale) {
             // The same content keeps its object, so picked lines and open cards survive a status read.
-            if (JSON.stringify(d) !== JSON.stringify(diff)) {
+            if (!sameData(d, diff)) {
               diff = d;
             }
             unityDiff = null;
@@ -187,12 +191,17 @@
     if (wantUnity && loadUnity) {
       untrack(() => loadUnity()).then(
         (u) => {
-          if (!stale && JSON.stringify(u) !== JSON.stringify(unityDiff)) {
+          if (stale) {
+            return;
+          }
+          structureError = null;
+          if (!sameData(u, unityDiff)) {
             unityDiff = u;
           }
         },
-        () => {
+        (err) => {
           if (!stale) {
+            structureError = String(err);
             loadText();
           }
         },
@@ -230,6 +239,9 @@
   {:else if structural && unityDiff}
     <UnityDiffView diff={unityDiff} />
   {:else if diff}
+    {#if structureError}
+      <p class="note why" title={structureError}>Structure can't be shown: {structureError}</p>
+    {/if}
     <DiffView {diff} {busy} {hunkActions} {lineActions} {focused} {images} {split} onfetchlfs={fetchLfs} />
   {:else}
     <p class="note"><LoadingBar label={structural ? "Loading structural diff…" : "Loading diff…"} /></p>
@@ -247,5 +259,13 @@
   .note {
     margin: 12px 10px;
     font-size: 11.5px;
+  }
+  .why {
+    flex: none;
+    margin: 4px 10px;
+    color: var(--warn-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>
