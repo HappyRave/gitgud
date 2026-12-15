@@ -122,9 +122,9 @@
 {/if}
 
 <style>
-  /* Gives way after the folder, before the name. */
+  /* Gives way after the folder, before the name: a name a fraction of a pixel short already shows "…". */
   .facts {
-    flex: 0 1000 auto;
+    flex: 0 100000 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

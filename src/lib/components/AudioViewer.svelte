@@ -355,6 +355,7 @@
   }
   .transport input[aria-label="Position"] {
     flex: 1;
+    min-width: 40px;
   }
   .time,
   .vol {

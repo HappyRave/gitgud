@@ -29,7 +29,7 @@
   }
   /* The folder gives way first. */
   .folder {
-    flex: 0 1000000 auto;
+    flex: 0 100000000 auto;
     min-width: 0;
     color: var(--muted);
   }

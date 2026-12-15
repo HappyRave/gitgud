@@ -256,6 +256,18 @@
 >
   {#snippet bar()}
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
+    {#if both && !error && !unplayable}
+      {#if scan}
+        <span>Comparing frames… {scan.done} / {scan.total}</span>
+        <button type="button" class="tbtn solo" onclick={() => scanRun?.abort()}>Cancel</button>
+      {:else if spans}
+        <span class:d-mod={spans.length > 0} title={spans.length ? "Marked on the position bar" : undefined}
+          >{spans.length ? `frames differ in ${spans.length} ${spans.length === 1 ? "stretch" : "stretches"}` : "every sampled frame matches"}</span
+        >
+      {:else}
+        <button type="button" class="tbtn solo" onclick={findDifferences}>Find where frames differ</button>
+      {/if}
+    {/if}
   {/snippet}
 
   {#if error}
@@ -342,22 +354,15 @@
         {#if i > 0}<span>·</span>{/if}
         {#if i === 0}<b>{p.text}</b>{:else}<span class:d-mod={p.changed}>{p.text}</span>{/if}
       {/each}
-      {#if both}
-        <span>·</span>
-        {#if scan}
-          <span>Comparing frames… {scan.done} / {scan.total}</span>
-          <button type="button" class="tbtn solo" onclick={() => scanRun?.abort()}>Cancel</button>
-        {:else if spans}
-          <span class:d-mod={spans.length > 0}>{spans.length ? `frames differ in ${spans.length} ${spans.length === 1 ? "stretch" : "stretches"}, marked on the bar` : "every sampled frame matches"}</span>
-        {:else}
-          <button type="button" class="tbtn solo" onclick={findDifferences}>Find where frames differ</button>
-        {/if}
-      {/if}
     </div>
   {/if}
 </ViewerFrame>
 
 <style>
+  /* The picture needs the room more. */
+  :global(.viewer.short) > .cap {
+    display: none;
+  }
   .state {
     margin: 12px 10px;
     font-size: 11.5px;
@@ -370,6 +375,7 @@
     display: flex;
     gap: 8px;
     min-height: 0;
+    overflow: hidden;
     padding: 8px;
     background: #0d1117;
   }

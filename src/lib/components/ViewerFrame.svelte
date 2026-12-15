@@ -123,6 +123,7 @@
 <style>
   .viewer {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     height: 100%;
     background: var(--panel);
   }

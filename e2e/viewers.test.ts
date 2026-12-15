@@ -296,9 +296,25 @@ test("R7 viewers on real files", async (t) => {
   if (existsSync(MP4)) {
     await page.getByRole("list", { name: "Untracked" }).getByRole("button", { name: "Assets/Video/Intro.mp4", exact: true }).click();
     const mp4 = page.getByRole("application", { name: "Video preview of Assets/Video/Intro.mp4" });
-    await mp4.getByText(/fps/).waitFor(WAIT);
+    // Read from the file; a pane this short leaves the details out.
+    await mp4.getByText(/fps/).waitFor({ ...WAIT, state: "attached" });
     await mp4.getByLabel("Position").fill("500");
     await page.waitForTimeout(800);
     await shot(page, "video-mp4");
+  }
+
+  // A small pane keeps the controls inside and the file's name whole.
+  await page.setViewportSize({ width: 900, height: 760 });
+  for (const path of ["Assets/Audio/Horn.wav", "Assets/Anims/Bob.anim"]) {
+    await open(page, path);
+    await page.locator(".viewer input").first().waitFor(WAIT);
+    await page.waitForTimeout(500);
+    const fit = await page.evaluate(() => {
+      const right = document.querySelector(".viewer")!.getBoundingClientRect().right;
+      const name = document.querySelector(".fbar .file b")!;
+      const controls = [...document.querySelectorAll(".viewer input, .viewer button")];
+      return { outside: controls.filter((c) => c.getBoundingClientRect().right > right + 0.5).length, cut: name.scrollWidth > name.clientWidth };
+    });
+    assert.deepEqual(fit, { outside: 0, cut: false }, path);
   }
 });
