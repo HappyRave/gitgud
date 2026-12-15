@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { blameFile, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
+  import { detectLanguage, highlightLine } from "$lib/diff/highlight";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";
@@ -31,6 +32,7 @@
     typeChange: "T",
   };
 
+  const lang = $derived(detectLanguage(path));
   let mode = $state<"history" | "blame">("history");
   let history = $state.raw<FileCommit[] | null>(null);
   let blame = $state.raw<BlameLine[] | null>(null);
@@ -207,7 +209,7 @@
                     {/if}
                   </td>
                   <td class="ln mono">{line.lineNo}</td>
-                  <td class="code mono">{line.text}</td>
+                  <td class="code mono">{#each highlightLine(line.text, lang) as tok, t (t)}<span class="tok-{tok.kind}">{tok.text}</span>{/each}</td>
                 </tr>
               {/each}
             </tbody>

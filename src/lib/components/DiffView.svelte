@@ -389,25 +389,6 @@
     box-shadow: inset 3px 0 0 var(--l0);
     filter: brightness(0.96);
   }
-  .tok-kw {
-    color: var(--syn-kw);
-  }
-  .tok-str {
-    color: var(--syn-str);
-  }
-  .tok-num {
-    color: var(--syn-num);
-  }
-  .tok-com {
-    color: var(--syn-com);
-    font-style: italic;
-  }
-  .tok-type {
-    color: var(--syn-type);
-  }
-  .tok-fn {
-    color: var(--syn-fn);
-  }
   .sign {
     user-select: none;
     color: var(--muted);

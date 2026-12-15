@@ -91,6 +91,7 @@ describe("FileHistoryBlame", () => {
     const own = await screen.findByText("Not committed yet");
     expect(own.closest("button")).toBeNull();
     expect(screen.queryByText("0000000")).toBeNull();
+    expect(screen.getByText("int")).toHaveClass("tok-kw");
   });
 
   it("displays backend errors cleanly", async () => {

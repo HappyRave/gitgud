@@ -859,6 +859,27 @@ button.pri > .ripple {
   gap: 4px;
   font-size: 12px;
 }
+/* Syntax colours of a diff's and a blame's lines. */
+.tok-kw {
+  color: var(--syn-kw);
+}
+.tok-str {
+  color: var(--syn-str);
+}
+.tok-num {
+  color: var(--syn-num);
+}
+.tok-com {
+  color: var(--syn-com);
+  font-style: italic;
+}
+.tok-type {
+  color: var(--syn-type);
+}
+.tok-fn {
+  color: var(--syn-fn);
+}
+
 :where(.chk) {
   display: flex;
   gap: 6px;
