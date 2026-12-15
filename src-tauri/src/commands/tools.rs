@@ -44,6 +44,32 @@ pub async fn launch_path() -> Option<String> {
     std::env::var("GITGUD_OPEN").ok().filter(|p| !p.is_empty())
 }
 
+/// Draws the whole interface at `percent` of its size, the window's smallest size growing along.
+#[tauri::command]
+pub async fn set_text_size<R: Runtime>(
+    window: tauri::WebviewWindow<R>,
+    percent: u16,
+) -> Result<(), Error> {
+    if !(50..=200).contains(&percent) {
+        return Err(Error::Refused(format!(
+            "{percent} % isn't a text size gitgud can draw (50–200 %)."
+        )));
+    }
+    let scale = f64::from(percent) / 100.0;
+    let failed = |e: tauri::Error| Error::Refused(format!("Couldn't change the text size: {e}"));
+    window.set_zoom(scale).map_err(failed)?;
+    let config = window.config();
+    let least = config
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == window.label())
+        .and_then(|w| w.min_width.zip(w.min_height));
+    window
+        .set_min_size(least.map(|(w, h)| tauri::LogicalSize::new(w * scale, h * scale)))
+        .map_err(failed)
+}
+
 #[tauri::command]
 pub async fn open_external_url(url: String) -> Result<(), Error> {
     launch::open_external_url(&url)

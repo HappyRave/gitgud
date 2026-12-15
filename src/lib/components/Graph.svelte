@@ -788,7 +788,7 @@
     padding: 0 5px;
     border-radius: 3px;
     border: 1px solid currentColor;
-    font: 600 10.5px/16px var(--mono);
+    font: 600 10.5px/12px var(--mono);
     color: var(--lane);
   }
   .label.current {

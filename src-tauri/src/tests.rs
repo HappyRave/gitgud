@@ -416,6 +416,17 @@ fn the_window_leaves_drag_and_drop_to_the_page() {
 }
 
 #[test]
+fn the_text_size_is_set_within_bounds() {
+    let ipc = Ipc::new();
+    ipc.call("set_text_size", json!({ "percent": 120 }))
+        .unwrap();
+    let err = ipc
+        .call("set_text_size", json!({ "percent": 500 }))
+        .unwrap_err();
+    assert!(err.to_string().contains("500 %"), "{err}");
+}
+
+#[test]
 fn git_management_commands_answer_over_ipc() {
     let ipc = Ipc::new();
     let inv = ipc.call("git_inventory", json!({})).unwrap();

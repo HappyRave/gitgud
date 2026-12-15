@@ -79,6 +79,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: "Ctrl+Z", label: "Undo last repository or library action" },
       { keys: "Ctrl+Y / Ctrl+Shift+Z", label: "Redo" },
+      { keys: "Ctrl+= / Ctrl+-", label: "Larger / smaller text" },
+      { keys: "Ctrl+0", label: "Text back to 100 %" },
       { keys: "Ctrl+,", label: "Open settings" },
       { keys: "?", label: "Show keyboard shortcuts" },
     ],

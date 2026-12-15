@@ -55,7 +55,9 @@
     isSettingsKey,
     isShortcutSheetKey,
     tabCycleKey,
+    textSizeKey,
   } from "$lib/keys";
+  import { stepTextSize } from "$lib/textSize";
   import { folderChoices, folderPathLabel, pathKey } from "$lib/library/filter";
   import { applyDensity, applyTheme, prefs } from "$lib/prefs.svelte";
 
@@ -367,6 +369,12 @@
   function onGlobalKeydown(event: KeyboardEvent) {
     if (event.key === "F5" || event.key === "F7") {
       event.preventDefault();
+      return;
+    }
+    const size = textSizeKey(event);
+    if (size !== null) {
+      event.preventDefault();
+      void stepTextSize(size);
       return;
     }
     // These keys swap the app's own panels; any other dialog keeps them.

@@ -4,11 +4,13 @@
     setDensity,
     setDiffLayout,
     setTheme,
+    TEXT_SIZES,
     toggleIgnoreWhitespace,
     type Density,
     type DiffLayout,
     type ThemeMode,
   } from "$lib/prefs.svelte";
+  import { setTextSize } from "$lib/textSize";
 </script>
 
 <h3>Appearance &amp; Diff</h3>
@@ -19,6 +21,12 @@
       <option value="system">System</option>
       <option value="light">Light</option>
       <option value="dark">Dark</option>
+    </select>
+  </label>
+  <label title="Ctrl+= and Ctrl+- step through these, Ctrl+0 goes back to 100 %">
+    <span>Text size</span>
+    <select value={prefs.textSize} onchange={(e) => setTextSize(Number(e.currentTarget.value))}>
+      {#each TEXT_SIZES as s (s)}<option value={s}>{s} %</option>{/each}
     </select>
   </label>
   <label>

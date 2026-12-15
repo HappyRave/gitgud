@@ -91,6 +91,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
         .invoke_handler(tauri::generate_handler![
             commands::git::git_info,
             commands::tools::launch_path,
+            commands::tools::set_text_size,
             commands::repo::open_repo,
             commands::repo::close_repo,
             commands::repo::repo_state,

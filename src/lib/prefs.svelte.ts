@@ -9,6 +9,7 @@ const LAYOUT_KEY = "gitgud.diff.layout";
 const WS_KEY = "gitgud.diff.ignoreWs";
 const DENSITY_KEY = "gitgud.ui.density";
 const THEME_KEY = "gitgud.ui.theme";
+const TEXT_SIZE_KEY = "gitgud.ui.textSize";
 const PANES_KEY = "gitgud.ui.panes";
 const MODEL_SHADING_KEY = "gitgud.model.shading";
 const MODEL_PLAYING_KEY = "gitgud.model.playing";
@@ -31,6 +32,9 @@ const EDITOR_PROGRAM_KEY = "gitgud.tools.editorProgram";
 const GRAPH_ORDER_KEY = "gitgud.graph.order";
 const COMMIT_HISTORY_KEY = "gitgud.commit.historyScope";
 const CHANGES_VIEW_KEY = "gitgud.changes.view";
+
+/** Sizes the interface is drawn at, in percent. */
+export const TEXT_SIZES: readonly number[] = [90, 100, 110, 120, 130, 140, 150];
 
 export type TerminalChoice = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
 export const TERMINALS: readonly TerminalChoice[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
@@ -194,6 +198,7 @@ export const prefs = $state({
   ignoreWhitespace: readStorage(WS_KEY) === "1",
   density: (storedDensity === "compact" ? "compact" : "standard") as Density,
   theme: (storedTheme === "light" || storedTheme === "dark" ? storedTheme : "system") as ThemeMode,
+  textSize: TEXT_SIZES.find((s) => String(s) === readStorage(TEXT_SIZE_KEY)) ?? 100,
   panes: readPanes(),
   /** The 3D viewer's last shading (R6: remembered). */
   modelShading: (readStorage(MODEL_SHADING_KEY) === "changes" ? "changes" : "textured") as ModelShading,
@@ -438,6 +443,12 @@ export function setDensity(density: Density) {
   prefs.density = density;
   writeStorage(DENSITY_KEY, density);
   applyDensity(density);
+}
+
+/** Only remembers it: `setTextSize` in $lib/textSize also draws at it. */
+export function storeTextSize(percent: number) {
+  prefs.textSize = percent;
+  writeStorage(TEXT_SIZE_KEY, String(percent));
 }
 
 let themeQuery: MediaQueryList | null = null;

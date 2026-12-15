@@ -20,6 +20,7 @@ import {
   planKey,
   sideKey,
   tabCycleKey,
+  textSizeKey,
   workingKey,
 } from "./keys";
 
@@ -226,6 +227,16 @@ describe("pull, push, and new-branch keys", () => {
     expect(tabCycleKey(event({ key: "Tab", ctrlKey: true }))).toBe(1);
     expect(tabCycleKey(event({ key: "Tab", ctrlKey: true, shiftKey: true }))).toBe(-1);
     expect(tabCycleKey(event({ key: "Tab" }))).toBeNull();
+  });
+
+  it("maps Ctrl +, Ctrl − and Ctrl+0 to the text size, on AZERTY too", () => {
+    expect(textSizeKey(event({ key: "=", ctrlKey: true }))).toBe(1);
+    expect(textSizeKey(event({ key: "+", ctrlKey: true, shiftKey: true }))).toBe(1);
+    expect(textSizeKey(event({ key: "-", ctrlKey: true }))).toBe(-1);
+    expect(textSizeKey(event({ key: "0", code: "Digit0", ctrlKey: true }))).toBe(0);
+    expect(textSizeKey(event({ key: "à", code: "Digit0", ctrlKey: true }))).toBe(0);
+    expect(textSizeKey(event({ key: "+" }))).toBeNull();
+    expect(textSizeKey(event({ key: "1", code: "Digit1", ctrlKey: true }))).toBeNull();
   });
 
   it("maps Ctrl+K, Ctrl+,, and ? outside text fields", () => {

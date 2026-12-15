@@ -13,6 +13,7 @@ import {
   setUpdateEvery,
   setTextureMax,
   TEXTURE_MAX_DEFAULT,
+  storeTextSize,
 } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import SettingsModal from "./SettingsModal.svelte";
@@ -252,6 +253,7 @@ describe("SettingsModal", () => {
         return null;
       },
       cache_stats: () => stats({ commitGraphBytes: graph }),
+      set_text_size: () => null,
       git_inventory: () => ({
         choice: { mode: "auto" },
         active: { path: "C:/Git/cmd/git.exe", version: "2.56.1", source: "system" },
@@ -284,6 +286,9 @@ describe("SettingsModal", () => {
     expect(prefs.theme).toBe("dark");
     await fireEvent.change(screen.getByLabelText("Density"), { target: { value: "compact" } });
     expect(prefs.density).toBe("compact");
+    await fireEvent.change(screen.getByLabelText("Text size"), { target: { value: "120" } });
+    expect(calls.at(-1)).toEqual({ cmd: "set_text_size", args: { percent: 120 } });
+    storeTextSize(100);
 
     expect(await screen.findByText("Not built")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Build" }));

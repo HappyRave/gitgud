@@ -234,6 +234,21 @@ export function isCommandPaletteKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "k";
 }
 
+/** Ctrl + and Ctrl − step the text size, Ctrl+0 puts it back to 100 %. */
+export function textSizeKey(event: KeyboardEvent): 1 | -1 | 0 | null {
+  if (!event.ctrlKey || event.altKey || event.metaKey) {
+    return null;
+  }
+  if (event.key === "+" || event.key === "=") {
+    return 1;
+  }
+  if (event.shiftKey) {
+    return null;
+  }
+  // By place for 0: that key types "à" on an AZERTY keyboard.
+  return event.key === "-" ? -1 : event.code === "Digit0" || event.code === "Numpad0" ? 0 : null;
+}
+
 /** Ctrl+, opens Settings (spec §5). */
 export function isSettingsKey(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key === ",";

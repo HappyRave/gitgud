@@ -325,6 +325,7 @@ export function installMock(scenario: string) {
   } = {
     git_info: () => ({ path: "C:/Program Files/Git/cmd/git.exe", version: "2.56.1" }),
     launch_path: () => (manyTabs > 1 ? null : opened().root),
+    set_text_size: () => null,
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),

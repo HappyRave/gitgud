@@ -620,6 +620,7 @@ export interface WorktreeInfo {
 export interface RepoCommands {
   git_info: { args: Record<string, never>; result: GitInfo };
   launch_path: { args: Record<string, never>; result: string | null };
+  set_text_size: { args: { percent: number }; result: null };
   open_repo: { args: { path: string }; result: Opened };
   close_repo: { args: { id: number }; result: null };
   repo_state: { args: { id: number }; result: RepoState };

@@ -7,6 +7,7 @@
     toggleIgnoreWhitespace,
     toggleSplit,
   } from "$lib/prefs.svelte";
+  import { stepTextSize } from "$lib/textSize";
   import Icon from "./Icon.svelte";
   import ModalShell from "./ModalShell.svelte";
 
@@ -144,6 +145,8 @@
         group: "View",
         run: () => setDensity(prefs.density === "compact" ? "standard" : "compact"),
       },
+      { id: "text-larger", label: `Larger text (now ${prefs.textSize} %)`, group: "View", hint: "Ctrl+=", run: () => void stepTextSize(1) },
+      { id: "text-smaller", label: `Smaller text (now ${prefs.textSize} %)`, group: "View", hint: "Ctrl+-", run: () => void stepTextSize(-1) },
       {
         id: "theme-cycle",
         label: `Theme: switch (current: ${prefs.theme})`,
