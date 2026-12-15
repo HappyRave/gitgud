@@ -72,6 +72,27 @@ describe("FileHistoryBlame", () => {
     expect(onclose).toHaveBeenCalled();
   });
 
+  it("doesn't open a commit for a line that isn't committed yet", async () => {
+    mockCommands({
+      blame_file: () => [
+        {
+          lineNo: 1,
+          commit: "0".repeat(40),
+          shortCommit: "0000000",
+          author: "Not Committed Yet",
+          time: 1_700_100_000,
+          summary: "Version of Player.cs from Player.cs",
+          text: "int speed;",
+        },
+      ],
+    });
+    render(FileHistoryBlame, { repoId: 3, path: "Player.cs", initialMode: "blame", onclose: vi.fn() });
+
+    const own = await screen.findByText("Not committed yet");
+    expect(own.closest("button")).toBeNull();
+    expect(screen.queryByText("0000000")).toBeNull();
+  });
+
   it("displays backend errors cleanly", async () => {
     mockCommands({
       file_history: () => {

@@ -191,7 +191,9 @@
                 {@const same = i > 0 && lines[i - 1].commit === line.commit}
                 <tr class:block={!same}>
                   <td class="gutter" style:--stripe={laneVar(line.commit)}>
-                    {#if !same}
+                    {#if !same && /^0+$/.test(line.commit)}
+                      <i class="own">Not committed yet</i>
+                    {:else if !same}
                       <button
                         type="button"
                         class="bare cbtn"
@@ -308,6 +310,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--fg);
+  }
+  .own {
+    color: var(--muted);
   }
   .dt {
     color: var(--muted);
