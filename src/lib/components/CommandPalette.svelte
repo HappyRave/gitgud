@@ -187,7 +187,7 @@
   const filteredCommands = $derived.by(() => {
     const scored: { item: CommandItem; score: number }[] = [];
     for (const item of commands) {
-      const score = fuzzyMatch(`${item.group} ${item.label} ${item.git ?? ""}`, query);
+      const score = fuzzyMatch(`${item.label} ${item.git ?? ""}`, query);
       if (score !== null) {
         scored.push({ item, score: score - (item.disabled ? 50 : 0) });
       }
