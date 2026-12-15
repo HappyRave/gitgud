@@ -82,10 +82,29 @@ describe("ImageDiff", () => {
     await fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
     expect(screen.getByAltText("On disk")).toHaveClass("swipe");
     await fireEvent.input(screen.getByRole("slider", { name: "Swipe position" }), { target: { value: "20" } });
-    expect((screen.getByAltText("On disk").closest(".stack") as HTMLElement).style.getPropertyValue("--mix")).toBe("20%");
+    expect(screen.getByAltText("On disk").style.getPropertyValue("--cut")).toBe("20%");
 
     await fireEvent.click(screen.getByRole("radio", { name: "Onion" }));
     expect(screen.getByAltText("On disk")).toHaveStyle({ opacity: "0.2" });
+  });
+
+  it("swipes two images of different sizes across one box, each cut at the line", async () => {
+    render(ImageDiff, { before: BEFORE, after: AFTER });
+    await load(screen.getByAltText("HEAD"), 200, 400);
+    await load(screen.getByAltText("On disk"), 400, 300);
+    await fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
+
+    const pair = document.querySelector(".pair") as HTMLElement;
+    expect([pair.style.getPropertyValue("--w"), pair.style.getPropertyValue("--h")]).toEqual(["400", "400"]);
+    const before = screen.getByAltText("HEAD");
+    const after = screen.getByAltText("On disk");
+    expect([before.style.width, before.style.height]).toEqual(["50%", "100%"]);
+    expect([after.style.width, after.style.height]).toEqual(["100%", "75%"]);
+    expect(before).toHaveClass("swipe");
+    expect(after).toHaveClass("swipe");
+    // The line's place in the box, as a share of each image's own width.
+    expect(before.style.getPropertyValue("--cut")).toBe("100%");
+    expect(after.style.getPropertyValue("--cut")).toBe("50%");
   });
 
   it("supports channel isolation, zoom, pixelated, backdrop, and Diff mode", async () => {
@@ -196,7 +215,7 @@ describe("ImageDiff", () => {
     vi.spyOn(pair, "getBoundingClientRect").mockReturnValue(new DOMRect(400, 0, 200, 200));
 
     await fireEvent.pointerDown(stack, { button: 0, clientX: 550 });
-    expect(stack.style.getPropertyValue("--mix")).toBe("75%");
+    expect(screen.getByAltText("On disk").style.getPropertyValue("--cut")).toBe("75%");
     await fireEvent.pointerUp(window);
   });
 });

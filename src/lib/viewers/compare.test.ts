@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { swipeDrag } from "./compare";
+import { overlay, swipeDrag } from "./compare";
 
 function pointer(type: string, clientX: number) {
   const e = new MouseEvent(type, { clientX }) as PointerEvent;
@@ -36,5 +36,21 @@ describe("swipeDrag", () => {
     handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
     expect(set.mock.lastCall![0]).toBeCloseTo(0.22);
     action.destroy();
+  });
+});
+
+describe("overlay", () => {
+  it("shows two sizes at one scale, in a box that holds both", () => {
+    expect(overlay({ w: 200, h: 400 }, { w: 400, h: 300 })).toEqual({
+      w: 400,
+      h: 400,
+      before: { w: 0.5, h: 1 },
+      after: { w: 1, h: 0.75 },
+    });
+  });
+
+  it("lays a rescaled image over the whole of the other", () => {
+    const whole = { w: 1, h: 1 };
+    expect(overlay({ w: 2048, h: 1024 }, { w: 512, h: 256 })).toEqual({ w: 2048, h: 1024, before: whole, after: whole });
   });
 });

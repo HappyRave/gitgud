@@ -62,6 +62,24 @@ export function swipeDrag(handle: HTMLElement, opts: SwipeDrag) {
   };
 }
 
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/**
+ * The box two images are laid over each other in, and each one's share of it. They keep one scale
+ * from the top left corner, as the pixel diff reads them; the same proportions at another size is
+ * a rescaled image, and fills the box.
+ */
+export function overlay(before: Size, after: Size): Size & { before: Size; after: Size } {
+  const w = Math.max(before.w, after.w, 1);
+  const h = Math.max(before.h, after.h, 1);
+  const rescaled = before.w * after.h === after.w * before.h;
+  const share = (s: Size) => (rescaled ? { w: 1, h: 1 } : { w: s.w / w, h: s.h / h });
+  return { w, h, before: share(before), after: share(after) };
+}
+
 /** How two versions of a 2D view are shown. */
 export type FlatMode = "side" | "swipe" | "onion";
 

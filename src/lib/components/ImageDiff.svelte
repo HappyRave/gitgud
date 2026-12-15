@@ -10,6 +10,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { LFS_AUTO_FETCH_MAX_BYTES, type BinarySide } from "$lib/api";
+  import { overlay, type Size } from "$lib/viewers/compare";
   import type { Channel } from "$lib/viewers/heatmap";
   import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
@@ -130,12 +131,17 @@
     }
   }
 
-  const both = $derived(
-    [before, after].every((s) => {
-      const l = loaded[s.url];
-      return l && !("error" in l);
-    }),
-  );
+  function sizeOf(url: string): Size | null {
+    const l = loaded[url];
+    return l && !("error" in l) ? l : null;
+  }
+
+  const overlaid = $derived.by(() => {
+    const b = sizeOf(before.url);
+    const a = sizeOf(after.url);
+    return b && a ? overlay(b, a) : null;
+  });
+  const both = $derived(overlaid !== null);
 
   /** What shows: there is nothing to compare until both versions are in. */
   const mode = $derived<Mode>(both ? chosenMode : "side");
@@ -496,29 +502,32 @@
             <canvas bind:this={diffCanvas} class:pixelated style={transformStyle} aria-label="Pixel difference heatmap"></canvas>
           {/if}
         </div>
-      {:else}
+      {:else if overlaid}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="stack bg-{backdrop}"
           class:zoomed={zoom !== "fit"}
           class:swipable={mode === "swipe" && zoom === "fit"}
-          style:--mix="{mix}%"
           onwheel={onWheel}
           onpointerdown={onViewportPointerDown}
           ondblclick={resetView}
         >
-          <div class="pair" bind:this={pairEl} style={transformStyle}>
-            <img src={before.url} alt={before.label} crossorigin="anonymous" class:pixelated style:filter={filterCss} />
-            <img
-              class="top"
-              class:swipe={mode === "swipe"}
-              class:pixelated
-              src={after.url}
-              alt={after.label}
-              crossorigin="anonymous"
-              style:opacity={mode === "onion" ? mix / 100 : 1}
-              style:filter={filterCss}
-            />
+          <div class="pair" bind:this={pairEl} style={transformStyle} style:--w={overlaid.w} style:--h={overlaid.h}>
+            {#each [{ side: before, share: overlaid.before, top: false }, { side: after, share: overlaid.after, top: true }] as { side, share, top } (top)}
+              <img
+                class:top
+                class:swipe={mode === "swipe"}
+                class:pixelated
+                src={side.url}
+                alt={side.label}
+                crossorigin="anonymous"
+                style:width="{share.w * 100}%"
+                style:height="{share.h * 100}%"
+                style:--cut="{mix / share.w}%"
+                style:opacity={top && mode === "onion" ? mix / 100 : 1}
+                style:filter={filterCss}
+              />
+            {/each}
             {#if mode === "swipe"}<SwipeDivider value={mix / 100} interactive={false} lineClass="static" />{/if}
           </div>
         </div>
@@ -671,14 +680,24 @@
   }
   .pair {
     position: relative;
-    display: grid;
-    place-items: center;
+    width: min(var(--w) * 1px, 100%, var(--img-h) * var(--w) / var(--h));
+    aspect-ratio: var(--w) / var(--h);
+  }
+  .zoomed .pair {
+    width: calc(var(--w) * 1px);
   }
   .pair img {
-    grid-area: 1 / 1;
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: none;
+    max-height: none;
+  }
+  .pair .swipe {
+    clip-path: inset(0 calc(100% - var(--cut)) 0 0);
   }
   .pair .top.swipe {
-    clip-path: inset(0 0 0 var(--mix));
+    clip-path: inset(0 0 0 var(--cut));
   }
   .pair :global(.swipe-line.static)::before {
     width: 2px;
