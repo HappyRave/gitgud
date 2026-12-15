@@ -261,6 +261,22 @@ describe("CommitBox", () => {
     await vi.waitFor(() => expect(box()).toHaveValue("Tune steering curve"));
   });
 
+  it("offers a draft instead of putting it over what was typed meanwhile", async () => {
+    let finish = (_: string) => {};
+    const ondraft = () => new Promise<string>((resolve) => (finish = resolve));
+    render(CommitBox, { root: "C:/a", staged: 2, oncommit: vi.fn(async () => {}), ondraft });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Draft" }));
+    await fireEvent.input(box(), { target: { value: "my own words" } });
+    finish("Tune steering curve");
+
+    const use = await screen.findByRole("button", { name: "Use draft" });
+    expect(box()).toHaveValue("my own words");
+    await fireEvent.click(use);
+    expect(box()).toHaveValue("Tune steering curve");
+    expect(screen.getByRole("button", { name: "Draft" })).toBeInTheDocument();
+  });
+
   it("clears the message after a commit even when the history can't be saved", async () => {
     const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");

@@ -52,6 +52,8 @@
   let noVerify = $state(false);
   let showOptions = $state(false);
   let drafting = $state(false);
+  /** A draft that came back after the message was typed in: offered, not put over it. */
+  let readyDraft = $state<string | null>(null);
   let box = $state<HTMLTextAreaElement | null>(null);
   let bodyBox = $state<HTMLTextAreaElement | null>(null);
   let text = $state<HTMLDivElement | null>(null);
@@ -160,6 +162,7 @@
         setMessage("");
       }
       prefilled = null;
+      readyDraft = null;
       historyAt = -1;
       amend = false;
       signoff = false;
@@ -170,16 +173,27 @@
     }
   }
 
+  function useDraft(drafted: string) {
+    setMessage(drafted);
+    readyDraft = null;
+    box?.focus();
+  }
+
   async function runDraft() {
     if (!ondraft || busy || drafting || staged === 0) {
       return;
     }
     drafting = true;
+    const before = message;
     try {
       const drafted = await ondraft();
-      if (drafted && drafted.trim() !== "") {
-        setMessage(drafted);
-        box?.focus();
+      if (!drafted?.trim()) {
+        return;
+      }
+      if (message === before) {
+        useDraft(drafted);
+      } else {
+        readyDraft = drafted;
       }
     } finally {
       drafting = false;
@@ -365,7 +379,11 @@
       {#if noVerify}<span class="badge warn" transition:foldX>no-verify</span>{/if}
     {/if}
     <span class="sp"></span>
-    {#if ondraft}
+    {#if readyDraft !== null}
+      <button type="button" title={`Replaces what you typed with:\n\n${readyDraft}`} onclick={() => useDraft(readyDraft!)}
+        ><Icon name="sparkle" /> Use draft</button
+      >
+    {:else if ondraft}
       <button
         type="button"
         disabled={busy || drafting || staged === 0}
