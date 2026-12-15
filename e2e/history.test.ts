@@ -275,7 +275,7 @@ test("quick edits: F from the row menu, R renames the tip inline, D drops, Ctrl+
   assert.equal(subjects(repo), "fixup! Engine\nEngine\nAdd camera rgiht");
 });
 
-test("refusals: history with a merge commit, and the first commit, say why", async (t) => {
+test("refusals: history with a merge commit says why", async (t) => {
   const repo = new TestRepo();
   repo.write("a.txt", "a\n").commitAll("root");
   repo.git("checkout", "-q", "-b", "side");
@@ -288,15 +288,28 @@ test("refusals: history with a merge commit, and the first commit, say why", asy
 
   await commits.getByText("side work", { exact: true }).click(WAIT);
   await page.keyboard.press("Shift+E");
-  await page.getByRole("alert").getByText("history with merge commits can't be edited yet", { exact: false }).waitFor(WAIT);
+  await page.getByText(/Can't edit history from \w+: a merge is in the way/).waitFor(WAIT);
   assert.equal(await page.getByRole("region", { name: "Planning" }).count(), 0);
 
   await commits.getByText("Merge side", { exact: true }).click();
   await page.keyboard.press("d");
-  await page.getByRole("alert").getByText("merge commits", { exact: false }).waitFor(WAIT);
+  await page.getByText(/Can't drop \w+: a merge is in the way/).waitFor(WAIT);
+  assert.equal(repo.git("rev-parse", "HEAD").trim(), head);
+});
 
-  await commits.getByText("root", { exact: true }).click();
+test("refusals: the first commit can't be rewritten, nor fixed up into", async (t) => {
+  const repo = new TestRepo();
+  repo.write("a.txt", "a\n").commitAll("root");
+  repo.write("b.txt", "b\n").commitAll("second");
+  const head = repo.git("rev-parse", "HEAD").trim();
+  const { page, commits } = await open(t, repo);
+
+  await commits.getByText("root", { exact: true }).click(WAIT);
   await page.keyboard.press("Shift+E");
-  await page.getByRole("alert").getByText("the first commit can't be edited yet", { exact: false }).waitFor(WAIT);
+  await page.getByText(/Can't edit history from \w+: first commit/).waitFor(WAIT);
+
+  await commits.getByText("second", { exact: true }).click();
+  await page.keyboard.press("f");
+  await page.getByText(/Can't fix up \w+: its parent is the first commit/).waitFor(WAIT);
   assert.equal(repo.git("rev-parse", "HEAD").trim(), head);
 });

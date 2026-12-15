@@ -10,9 +10,7 @@
 <style>
   .tag {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    font: 600 9.5px var(--mono);
+    font: 600 9.5px/8px var(--mono);
     padding: 0 4px;
     border-radius: 3px;
     background: var(--hover);

@@ -1020,7 +1020,7 @@ fn merge_with_conflicts_through_ipc() {
         json!({
             "theirs": "other",
             "message": "Merge branch 'other'",
-            "conflicts": [{ "path": "a.txt", "kind": "code", "resolved": false }],
+            "conflicts": [{ "path": "a.txt", "kind": "code", "lfs": false, "resolved": false }],
         })
     );
     assert_eq!(
@@ -1327,6 +1327,8 @@ fn graph_rows_shape() {
             "wip": false,
             "after": null,
             "faded": false,
+            "place": "straight",
+            "parentPlace": "first",
             "layout": {
                 "node": 0,
                 "segments": [{ "from": 0, "to": 0, "part": "bottom" }],
