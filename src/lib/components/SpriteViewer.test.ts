@@ -11,12 +11,16 @@ const HEAD: ModelSide = { label: "HEAD", at: { at: "head" } };
 const DISK: ModelSide = { label: "On disk", at: { at: "worktree" } };
 const sp = (name: string, x: number, border = 0): Sprite => ({ name, rect: [x, 0, 32, 32], pivot: [0.5, 0.5], border: [border, 0, 0, 0] });
 
+async function loadImage(name: string, w: number, h: number) {
+  const img = screen.getByRole("img", { name });
+  Object.defineProperty(img, "naturalWidth", { configurable: true, value: w });
+  Object.defineProperty(img, "naturalHeight", { configurable: true, value: h });
+  await fireEvent.load(img);
+}
+
 async function loadImages() {
-  for (const img of screen.getAllByRole("img", { name: /texture$/ }) as HTMLImageElement[]) {
-    Object.defineProperty(img, "naturalWidth", { configurable: true, value: 128 });
-    Object.defineProperty(img, "naturalHeight", { configurable: true, value: 32 });
-    await fireEvent.load(img);
-  }
+  await loadImage("HEAD texture", 128, 32);
+  await loadImage("On disk texture", 128, 32);
 }
 
 beforeEach(() => {
@@ -53,6 +57,39 @@ describe("SpriteViewer", () => {
     expect(viewerChoice("Other.png", "sprites", SPRITE_LAYERS)).toBe("pivots");
     await fireEvent.click(screen.getByRole("radio", { name: "Pixels" }));
     expect(screen.queryByLabelText("On disk slices")).toBeNull();
+  });
+
+  it("swipes two textures of different sizes across one box, each cut at the line", async () => {
+    mockCommands({ sprite_sheet: () => ({ mode: "multiple", before: [sp("a", 0)], after: [sp("a", 0)], changes: [] }) });
+    render(SpriteViewer, { repoId: 1, path: "UI/HUD.png", before: HEAD, after: DISK });
+    await screen.findByText("Sprite sheet · 1 slices");
+    expect(screen.getByRole("radio", { name: "Swipe" })).toBeDisabled();
+    await loadImage("HEAD texture", 64, 128);
+    await loadImage("On disk texture", 128, 96);
+    await fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
+
+    const pages = document.querySelector(".pages") as HTMLElement;
+    expect([pages.style.getPropertyValue("--w"), pages.style.getPropertyValue("--h")]).toEqual(["128", "128"]);
+    const [before, after] = [...document.querySelectorAll<HTMLElement>(".sheet")];
+    expect([before.style.width, before.style.height]).toEqual(["50%", "100%"]);
+    expect([after.style.width, after.style.height]).toEqual(["100%", "75%"]);
+    // The line's place in the box, as a share of each texture's own width.
+    expect(before.style.getPropertyValue("--cut")).toBe("100%");
+    expect(after.style.getPropertyValue("--cut")).toBe("50%");
+  });
+
+  it("keeps the slices on a texture shrunk to the height limit", async () => {
+    mockCommands({ sprite_sheet: () => ({ mode: "multiple", before: [sp("a", 0)], after: [sp("a", 0)], changes: [] }) });
+    render(SpriteViewer, { repoId: 1, path: "UI/HUD.png", before: HEAD, after: DISK });
+    await screen.findByText("Sprite sheet · 1 slices");
+    await loadImage("HEAD texture", 64, 128);
+    await loadImage("On disk texture", 128, 128);
+
+    // As wide as the texture is at 560 px tall: the slices are stretched over this box.
+    const widths = () => [...document.querySelectorAll<HTMLElement>(".canvas")].map((c) => c.style.maxWidth);
+    expect(widths()).toEqual(["280px", "560px"]);
+    await fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
+    expect(widths()).toEqual(["", ""]);
   });
 
   it("shows a plain texture without slice controls", async () => {

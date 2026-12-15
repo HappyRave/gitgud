@@ -6,7 +6,7 @@
   import { toVersion } from "$lib/model/source";
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
-  import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
+  import { FLAT_MODES, type FlatMode, overlay } from "$lib/viewers/compare";
   import { SPRITE_LAYERS, type SpriteLayer, spriteBox, spriteCaption, spriteStates } from "$lib/viewers/sprites";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
@@ -36,6 +36,8 @@
   } = $props();
 
   const LABEL: Record<SpriteLayer, string> = { slices: "Slices", pixels: "Pixels", pivots: "Pivots" };
+  /** Tallest a texture is drawn, in px. */
+  const MAX_HEIGHT = 560;
 
   const loader = new VersionLoad<SpriteSheet>();
   const sheet = $derived(loader.data);
@@ -81,7 +83,13 @@
   }
 
   const states = $derived(sheet ? spriteStates(sheet) : new Map());
-  const both = $derived(!!before);
+  const overlaid = $derived.by(() => {
+    const { before: b, after: a } = sizes;
+    return before && b && a ? overlay({ w: b[0], h: b[1] }, { w: a[0], h: a[1] }) : null;
+  });
+  const both = $derived(overlaid !== null);
+  /** The box the two textures share in Swipe and Onion. */
+  const box = $derived(mode === "side" ? null : overlaid);
   const sides = $derived([...(before ? [{ key: "before" as const, side: before }] : []), { key: "after" as const, side: after }]);
   const spritesOf = (k: "before" | "after") => (k === "before" ? (sheet?.before ?? sheet?.after ?? []) : (sheet?.after ?? []));
   const borderChanged = $derived(new Set(sheet?.changes.filter((c) => c.kinds.includes("border")).map((c) => c.name) ?? []));
@@ -118,14 +126,20 @@
   {:else if !sheet}
     <p class="state"><LoadingBar label="Reading the slicing…" /></p>
   {:else}
-    <div class="view">
-      <div class="pages {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
+    <div class="view" style:--max-h="{MAX_HEIGHT}px">
+      <div class="pages {box ? mode : 'side'}" style:--w={box?.w} style:--h={box?.h} style:--onion={onion}>
         {#each sides as { key, side } (key)}
           {@const size = sizes[key]}
           {@const imgErr = imgErrors[key]}
-          <figure class="sheet {key}">
+          {@const share = box?.[key]}
+          <figure
+            class="sheet {key}"
+            style:width={share && `${share.w * 100}%`}
+            style:height={share && `${share.h * 100}%`}
+            style:--cut={share && `${(split * 100) / share.w}%`}
+          >
             <figcaption>{side.label}</figcaption>
-            <div class="canvas">
+            <div class="canvas" style:max-width={size && !box ? `${(MAX_HEIGHT * size[0]) / size[1]}px` : undefined}>
               {#if imgErr}
                 {#if (key === "after" ? meta?.after?.lfs : meta?.before?.lfs) && /isn't downloaded/.test(imgErr)}
                   <LfsBinaryCard {path} {meta} {onfetch} />
@@ -218,14 +232,22 @@
   }
   .pages.swipe,
   .pages.onion {
-    display: grid;
+    display: block;
+    width: min(100%, var(--max-h) * var(--w) / var(--h));
+    aspect-ratio: var(--w) / var(--h);
+    margin: 0 auto;
   }
   .pages.swipe > .sheet,
   .pages.onion > .sheet {
-    grid-area: 1 / 1;
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+  .pages.swipe > .sheet.before {
+    clip-path: inset(0 calc(100% - var(--cut)) 0 0);
   }
   .pages.swipe > .sheet.after {
-    clip-path: inset(0 0 0 calc(var(--split) * 100%));
+    clip-path: inset(0 0 0 var(--cut));
   }
   .pages.onion > .sheet.before {
     z-index: 1;
@@ -245,19 +267,19 @@
   }
   .canvas {
     position: relative;
-  }
-  .pages.swipe .canvas,
-  .pages.onion .canvas {
-    display: grid;
-    place-items: center;
+    margin: 0 auto;
   }
   img {
     display: block;
     width: 100%;
     height: auto;
-    max-height: 560px;
+    max-height: var(--max-h);
     object-fit: contain;
     image-rendering: pixelated;
+  }
+  .pages.swipe :is(.canvas, img),
+  .pages.onion :is(.canvas, img) {
+    height: 100%;
   }
   svg {
     position: absolute;
