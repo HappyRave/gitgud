@@ -78,6 +78,24 @@ function setup(merge: PropertyMerge = MERGE) {
 const rowOf = (text: string) => screen.getByText(text).closest("tr") as HTMLElement;
 
 describe("UnityMergeTable (R9 M2)", () => {
+  it("boxes only the clashes, with their key, and quiets the one passed over", async () => {
+    setup();
+    await screen.findByText("Clashes · 2 to pick");
+    const clash = within(rowOf("speed"));
+    const [mine, theirs] = [clash.getByRole("button", { name: "main: 15" }), clash.getByRole("button", { name: "lighting: 22" })];
+    expect(mine).toHaveClass("choice");
+    expect(mine).toHaveTextContent("151");
+    expect(theirs).toHaveTextContent("222");
+    const applied = within(rowOf("hp")).getByRole("button", { name: "main: 80" });
+    expect(applied).not.toHaveClass("choice");
+    expect(applied).toHaveTextContent(/^80$/);
+
+    await fireEvent.click(mine);
+    expect(mine).toHaveClass("chosen");
+    expect(theirs).toHaveClass("settled");
+    expect(theirs).not.toHaveClass("chosen");
+  });
+
   it("applies one-sided changes, waits for every clash, then saves only the choices made", async () => {
     const { onresolve } = setup();
     await screen.findByText("Clashes · 2 to pick");

@@ -388,14 +388,17 @@
   <button
     type="button"
     class="v {side}"
+    class:choice={row.source === "clash"}
     class:chosen
+    class:settled={row.source === "clash" && choiceOf(row, picks) !== null}
     class:same={unchanged && !chosen}
     title={text ?? "absent"}
     aria-label="{sideName(side)}: {text ?? 'absent'}"
     onclick={(e) => {
       e.stopPropagation();
       choose(row, side);
-    }}>{text ?? "—"}</button
+    }}
+    >{#if row.source === "clash"}<span class="val">{text ?? "—"}</span><span class="k">{side === "yours" ? 1 : 2}</span>{:else}{text ?? "—"}{/if}</button
   >
 {/snippet}
 
@@ -803,8 +806,12 @@
     cursor: default;
     height: auto;
   }
-  button.v:hover {
+  button.v:hover:not(.choice) {
     border-color: var(--line);
+  }
+  button.v.choice:hover:not(.chosen) {
+    border-color: currentColor;
+    background: var(--hover);
   }
   .v.yours {
     color: var(--yours);
@@ -812,13 +819,29 @@
   .v.theirs {
     color: var(--theirs);
   }
-  .v.yours.chosen {
-    background: var(--yours-bg);
-    border-color: var(--yours);
+  /* Boxed: something to pick. A value already applied is plain, though clicking it still takes it. */
+  .v.choice {
+    display: inline-flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 64px;
+    border-color: currentColor;
+    background: var(--panel);
   }
-  .v.theirs.chosen {
+  .v.choice .val {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .v.choice.settled:not(.chosen) {
+    border-color: var(--line);
+  }
+  .v.choice.yours.chosen {
+    background: var(--yours-bg);
+  }
+  .v.choice.theirs.chosen {
     background: var(--theirs-bg);
-    border-color: var(--theirs);
   }
   .v.need {
     color: var(--bad-ink);
