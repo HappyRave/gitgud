@@ -3,7 +3,8 @@
   import { SvelteSet } from "svelte/reactivity";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { capFit, capFitRows } from "$lib/capFit";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoActions, type RepoActions } from "$lib/repo/actions.svelte";
+  import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/sets";
   import { plural } from "$lib/text";
   import {
@@ -196,10 +197,20 @@
     ondeleteremotetag,
   });
 
-  function openMenu(event: MouseEvent, content: MenuContent) {
+  function openMenu(event: MouseEvent, content: MenuContent | null) {
     event.preventDefault();
-    if (content.items.length) {
+    if (content?.items.length) {
       menu = { ...menuPosition(event), ...content };
+    }
+  }
+
+  async function openRemoteMenu(event: MouseEvent, acts: RepoActions, remote: string) {
+    event.preventDefault();
+    const at = menuPosition(event);
+    try {
+      menu = { ...at, ...(await remoteMenu(acts, repoId, remote)) };
+    } catch (err) {
+      acts.reportError(String(err));
     }
   }
 
@@ -393,6 +404,7 @@
               }}
               onclick={(e) => pickProposal(e, proposal.id)}
               onkeydown={(e) => onProposalKey(e, proposal.id)}
+              oncontextmenu={actions && ((e) => openMenu(e, proposalMenu(actions, proposal, picked.has(proposal.id) ? pickedIds : undefined)))}
             >
               <span class="ic"><Icon name="sparkle" /></span>
               <span class="nm">{subject}</span>
@@ -414,7 +426,7 @@
       <ul>
         {#each worktrees as wt (wt.path)}
           {@const label = wt.branch ?? wt.path.split(/[\\/]/).pop() ?? wt.path}
-          <li>
+          <li oncontextmenu={actions && ((e) => openMenu(e, worktreeMenu(actions, wt)))}>
             <div class="it" title={wt.path}>
               <span class="ic"><Icon name="worktree" /></span>
               <span class="nm">{label}</span>
@@ -451,7 +463,14 @@
       {#each rows as { node, depth } (node.kind === "folder" ? node.path : node.branch.name)}
         <li style:--depth={depth}>
           {#if node.kind === "folder"}
-            <button class="it" title="{node.path}/" aria-expanded={!collapsed.has(node.path)} onclick={() => toggleSet(collapsed, node.path)}>
+            <button
+              class="it"
+              title={node.path}
+              aria-expanded={!collapsed.has(node.path)}
+              onclick={() => toggleSet(collapsed, node.path)}
+              oncontextmenu={actions &&
+                ((e) => openMenu(e, branchFolderMenu(actions, node.path, !collapsed.has(node.path), () => toggleSet(collapsed, node.path))))}
+            >
               <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span><span class="nm">{node.name}/</span>
             </button>
           {:else}
@@ -483,7 +502,8 @@
         {@const top = stack.levels[stack.levels.length - 1]}
         {@const stale = stack.levels.some((l) => l.needsRestack)}
         <div class="stack-grp">
-          <div class="stack-head">
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="stack-head" oncontextmenu={actions && ((e) => openMenu(e, stackMenu(actions, stack.root, stack.levels)))}>
             <span class="nm">on {stack.root}</span>
             {#if stale && onrestack && top}
               <button
@@ -498,7 +518,7 @@
           </div>
           <ul>
             {#each stack.levels as lvl (lvl.branch)}
-              <li>
+              <li oncontextmenu={actions && ((e) => openMenu(e, stackLevelMenu(actions, lvl)))}>
                 <div class="it" class:cur={lvl.current} title="{lvl.branch} → {lvl.base}">
                   <span class="ic"><Icon name={lvl.needsRestack ? "refresh" : lvl.current ? "check" : "stackChild"} /></span>
                   <span class="nm">{lvl.branch}</span>
@@ -532,7 +552,12 @@
           {#each block as row (row.kind === "remote" ? `remote ${row.remote}` : row.name)}
             {#if row.kind === "remote"}
               <li>
-                <button class="it" aria-expanded={openRemotes.has(row.remote)} onclick={() => toggleSet(openRemotes, row.remote)}>
+                <button
+                  class="it"
+                  aria-expanded={openRemotes.has(row.remote)}
+                  onclick={() => toggleSet(openRemotes, row.remote)}
+                  oncontextmenu={actions && ((e) => openRemoteMenu(e, actions, row.remote))}
+                >
                   <span class="ic"><Icon name={openRemotes.has(row.remote) ? "chevronDown" : "chevronRight"} /></span><span class="nm">{row.remote}</span>
                 </button>
               </li>
@@ -629,7 +654,7 @@
         <ul>
           {#each locks as lock (lock.id + lock.path)}
             {@const base = lock.path.split("/").pop() ?? lock.path}
-            <li>
+            <li oncontextmenu={actions && ((e) => openMenu(e, lockMenu(actions, lock)))}>
               <div class="it" title="{lock.path} · {lock.owner}">
                 <span class="ic"><LockIcon size={10} /></span>
                 <span class="nm">{base}</span>

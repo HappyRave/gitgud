@@ -101,6 +101,8 @@ export interface RemoteInfo {
   transport: "https" | "ssh" | "other";
   /** The URL over the other protocol (HTTPS ⇄ SSH), when it can be told. */
   swapped: string | null;
+  /** Its page in a browser, when the URL names one. */
+  web: string | null;
 }
 
 export interface SshTarget {

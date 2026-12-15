@@ -331,7 +331,7 @@
     const li = (event.target as HTMLElement).closest<HTMLElement>("li[data-index]");
     const index = li ? Number(li.dataset.index) : null;
     const row = index === null ? undefined : store.get(index);
-    if (!onmenu || !editable(row)) {
+    if (!onmenu || !row || row.after != null) {
       return;
     }
     event.preventDefault();

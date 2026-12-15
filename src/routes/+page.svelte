@@ -83,6 +83,13 @@
   let paletteOpen = $state(false);
   let shortcutsOpen = $state(false);
   let settingsOpen = $state(false);
+  /** The section Settings opens at, when something asked for one. */
+  let settingsSection = $state<string | null>(null);
+  $effect(() => {
+    if (!settingsOpen) {
+      settingsSection = null;
+    }
+  });
   let copyMenu = $state<{ x: number; y: number; text: string } | null>(null);
   let scanResult = $state<ScanResult | null>(null);
   /** The Library folder the open scan dialog rescans, if it is a rescan. */
@@ -506,6 +513,11 @@
     onselect={selectTab}
     onclose={closeTab}
     onadd={() => chooseAndOpenRepo()}
+    libraryMenu={() => [
+      { label: "Add a repository…", run: () => void chooseAndOpenRepo() },
+      { label: "Clone…", run: () => (cloneOpen = true) },
+      { label: "Scan a folder…", why: scanning ? "a scan is running" : null, run: () => void runScanFolder() },
+    ]}
     onquickswitch={() => (quickSwitchOpen = true)}
     onpalette={() => (paletteOpen = true)}
     onshortcuts={() => (shortcutsOpen = true)}
@@ -579,7 +591,10 @@
           onopenother={() => chooseAndOpenRepo()}
           onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
           onopenfail={(msg) => onTabOpenFailed(tab.path, msg)}
-          onopensettings={() => (settingsOpen = true)}
+          onopensettings={(section) => {
+            settingsSection = section ?? null;
+            settingsOpen = true;
+          }}
         />
       </div>
     {/each}
@@ -664,6 +679,7 @@
       open={settingsOpen}
       activeRepoId={settingsRepo.id}
       activeRepoName={settingsRepo.name}
+      section={settingsSection}
       onclose={() => (settingsOpen = false)}
     />
   {/key}

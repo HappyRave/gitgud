@@ -9,6 +9,7 @@
     currentName = "",
     atLabel = null,
     remoteBranch = null,
+    startName = "",
     busy = false,
     onsubmit,
     oncancel,
@@ -17,6 +18,8 @@
     currentName?: string;
     atLabel?: string | null;
     remoteBranch?: string | null;
+    /** What a new branch's name starts as: a folder, or the whole name. */
+    startName?: string;
     busy?: boolean;
     onsubmit: (name: string, checkout: boolean) => void;
     oncancel: () => void;
@@ -36,10 +39,12 @@
   const valid = $derived(validRefName(name.trim()));
 
   onMount(() => {
-    name = mode === "rename" ? currentName : mode === "checkoutRemote" ? (remoteBranch?.split("/").slice(1).join("/") ?? "") : "";
+    name = mode === "rename" ? currentName : mode === "checkoutRemote" ? (remoteBranch?.split("/").slice(1).join("/") ?? "") : startName;
     requestAnimationFrame(() => {
       input?.focus();
-      input?.select();
+      if (!name.endsWith("/")) {
+        input?.select();
+      }
     });
   });
 

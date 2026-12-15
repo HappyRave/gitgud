@@ -14,6 +14,7 @@
         at?: string | null;
         atLabel?: string | null;
         remoteBranch?: string | null;
+        name?: string;
       }
     | { kind: "deleteBranch"; type: "remote" | "forceLocal"; branch: string; remote?: string | null }
     | { kind: "deleteRemoteTag"; remote: string; tag: string }
@@ -120,6 +121,7 @@
     currentName={ask.currentName}
     atLabel={ask.atLabel}
     remoteBranch={ask.remoteBranch}
+    startName={ask.name}
     {busy}
     onsubmit={then("branch", on.branch)}
     oncancel={close}

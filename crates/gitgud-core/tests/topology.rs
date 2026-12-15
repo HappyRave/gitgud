@@ -290,7 +290,10 @@ fn reorder_keeps_stash_wip_and_label_rows_like_a_fresh_walk() {
         "history doesn't tell the orders apart"
     );
     assert!(date.is_wip(0));
-    assert!((0..date.len()).any(|row| date.stash(row).is_some()));
+    let stash = (0..date.len())
+        .find(|&row| date.stash(row).is_some())
+        .unwrap();
+    assert_eq!(date.row_of(date.id(stash)), Some(stash));
 
     let reordered = date.reorder(GraphOrder::Ancestor);
     assert_eq!(rows(&reordered), rows(&ancestor));

@@ -35,7 +35,8 @@
   import { launchItems } from "$lib/launch";
   import { lfsMatcher } from "$lib/unity";
   import { overlapLookup } from "$lib/overlap/radar";
-  import ContextMenu, { grouped, type MenuItem } from "./ContextMenu.svelte";
+  import { plural } from "$lib/text";
+  import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "./ContextMenu.svelte";
   import { canCompare } from "$lib/viewers/route";
   import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable } from "$lib/working";
   import ChangeBadge from "./ChangeBadge.svelte";
@@ -202,7 +203,33 @@
     };
   }
 
-  let fileMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  let menu = $state<OpenMenu | null>(null);
+  const waiting = $derived(busy ? "another action is running" : null);
+
+  function openFolderMenu(event: MouseEvent, row: Extract<Row, { kind: "dir" }>, title: ListTitle) {
+    event.preventDefault();
+    const { paths } = row;
+    const side = pane === "all" ? null : VERBS[title].side;
+    const ticked = pane === "all" ? tickState(entriesOf(paths)) : null;
+    const verb = ticked ? (ticked === "on" ? "Unstage" : "Stage") : VERBS[title].verb;
+    const { stash } = fileActions;
+    const n = plural(paths.length, "file");
+    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
+    menu = {
+      ...menuPosition(event),
+      title: `${row.path.slice(row.path.lastIndexOf("/") + 1)}/`,
+      detail: n,
+      items: grouped(
+        [
+          { label: `${verb} ${n}`, why: title === "Conflicts" ? waiting : null, run: () => (ticked ? tick(paths, ticked) : act(title, paths)) },
+          ...(side && stash ? [{ label: `Stash only ${paths.length === 1 ? "this file" : `these ${paths.length} files`}…`, why: waiting, run: () => stash(paths) }] : []),
+        ],
+        [{ label: row.open ? "Fold" : "Unfold", run: () => onfold?.(row.key, !row.open) }],
+        launchItems(status.root, row.path, fail),
+        side === "unstaged" && ondiscard ? [{ label: `Discard ${n}…`, danger: true, why: waiting, run: () => ondiscard(paths) }] : [],
+      ),
+    };
+  }
 
   function openFileMenu(event: MouseEvent, row: Extract<Row, { kind: "file" }>, title: ListTitle) {
     event.preventDefault();
@@ -222,17 +249,14 @@
       {
         label: `${side === "staged" ? "Unstage" : VERBS[title].verb}${count}`,
         hint: side ? "Space" : undefined,
-        disabled: !side && busy,
+        why: side ? null : waiting,
         run: () => act(side === "staged" ? "Staged" : title, batch),
       },
     ];
-    if (side === "unstaged" && ondiscard) {
-      work.push({ label: picked ? `Discard${count}…` : "Discard changes…", hint: "Shift+⌫", disabled: busy, run: () => ondiscard(batch) });
-    }
     if (side && stash) {
       work.push({
         label: picked ? `Stash only these ${picked.length} files…` : "Stash only this file…",
-        disabled: busy,
+        why: waiting,
         run: () => stash(picked ?? [path]),
       });
     }
@@ -251,15 +275,24 @@
     const guard: MenuItem[] = [];
     const lock = lockByPath.get(path);
     if (locksSupported && lock && onunlock) {
-      guard.push({ label: lock.ours ? "Unlock file" : "Force unlock…", disabled: busy, run: () => onunlock(path, !lock.ours) });
+      guard.push({ label: lock.ours ? "Unlock file" : "Force unlock…", danger: !lock.ours, why: waiting, run: () => onunlock(path, !lock.ours) });
     } else if (locksSupported && !lock && onlock && ownIsLfs(path)) {
-      guard.push({ label: "Lock file", disabled: busy, run: () => onlock(path) });
+      guard.push({ label: "Lock file", why: waiting, run: () => onlock(path) });
     }
     if (untracked && ignore) {
-      guard.push({ label: "Ignore…", disabled: busy, run: () => ignore(path) });
+      guard.push({ label: "Ignore…", why: waiting, run: () => ignore(path) });
     }
 
-    fileMenu = { x: event.clientX, y: event.clientY, items: grouped(work, look, guard, launchItems(status.root, path, fail, { onDisk })) };
+    const away: MenuItem[] =
+      side === "unstaged" && ondiscard
+        ? [{ label: picked ? `Discard${count}…` : "Discard changes…", hint: "Shift+⌫", danger: true, why: waiting, run: () => ondiscard(batch) }]
+        : [];
+
+    menu = {
+      ...menuPosition(event),
+      title: picked ? plural(picked.length, "file") : path.slice(path.lastIndexOf("/") + 1),
+      items: grouped(work, look, guard, launchItems(status.root, path, fail, { onDisk }), away),
+    };
   }
 
   function compareItems(picked: string[], side: Side): MenuItem[] {
@@ -267,7 +300,7 @@
       return [];
     }
     const ok = canCompare(picked);
-    return [{ label: `Compare ${picked.length} files`, hint: ok ? undefined : "not one kind", disabled: !ok, run: () => oncompare(picked, side) }];
+    return [{ label: `Compare ${picked.length} files`, why: ok ? null : "not one kind", run: () => oncompare(picked, side) }];
   }
 
   function isRowSelected(path: string, side: Side | null): boolean {
@@ -574,7 +607,7 @@
 {/snippet}
 
 {#snippet dirRow(row: Extract<Row, { kind: "dir" }>, group: PaneList)}
-  <li class="dirrow" class:nested={row.depth > 0} class:pend={isPending(row.paths)} style:--depth={row.depth}>
+  <li class="dirrow" class:nested={row.depth > 0} class:pend={isPending(row.paths)} style:--depth={row.depth} oncontextmenu={(e) => openFolderMenu(e, row, group.title)}>
     {#if pane === "all"}
       {@render checkbox(row.paths, `Commit ${row.path}`)}
     {/if}
@@ -596,8 +629,8 @@
   {/if}
 {/snippet}
 
-{#if fileMenu}
-  <ContextMenu x={fileMenu.x} y={fileMenu.y} items={fileMenu.items} onclose={() => (fileMenu = null)} />
+{#if menu}
+  <ContextMenu {...menu} onclose={() => (menu = null)} />
 {/if}
 
 <style>

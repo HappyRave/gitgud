@@ -1,9 +1,11 @@
 <script lang="ts" module>
+  export type ProposalFocus = "approve" | "changes";
+
   /** What the inspector shows instead of the working copy. */
   export type Detail =
     | { kind: "commit"; id: string }
     | { kind: "stash"; index: number }
-    | { kind: "proposal"; id: string }
+    | { kind: "proposal"; id: string; focus?: ProposalFocus }
     /** A file's history or blame; Close goes back to the commit it was opened from, if any. */
     | { kind: "file"; path: string; mode: "history" | "blame"; rev: string | null; from: string | null };
 
@@ -82,6 +84,7 @@
   <ProposalView
     {repoId}
     proposal={p}
+    focus={detail.focus}
     {busy}
     {suspended}
     onapprove={(message, paths) => onapprove(p.id, message, paths)}

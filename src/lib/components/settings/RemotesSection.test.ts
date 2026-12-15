@@ -10,6 +10,7 @@ const https: RemoteInfo = {
   pushUrl: null,
   transport: "https",
   swapped: "git@bitbucket.org:studio/boat.git",
+  web: "https://bitbucket.org/studio/boat",
 };
 const ssh: RemoteInfo = { ...https, url: https.swapped!, transport: "ssh", swapped: "https://bitbucket.org/studio/boat.git" };
 

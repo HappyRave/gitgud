@@ -391,14 +391,14 @@ describe("StatusList actions", () => {
       const { onstage, ondiscard, fileActions } = withActions();
       expect(await menuOf("Changes", "both.txt")).toEqual([
         "Stage",
-        "Discard changes…",
         "Stash only this file…",
         "File history",
         "Blame",
         "Compare with HEAD",
         ...LAUNCH,
+        "Discard changes…",
       ]);
-      expect(screen.getByRole("menu").querySelectorAll("hr")).toHaveLength(2);
+      expect(screen.getByRole("menu", { name: "both.txt" })).toBeInTheDocument();
 
       await fireEvent.click(screen.getByRole("menuitem", { name: /^Stage/ }));
       expect(onstage).toHaveBeenCalledWith(["both.txt"]);
@@ -414,7 +414,7 @@ describe("StatusList actions", () => {
       const { fileActions } = withActions();
       expect(await menuOf("Staged", "both.txt")).not.toContain("Discard changes…");
       await fireEvent.keyDown(window, { key: "Escape" });
-      expect(await menuOf("Untracked", "stray.txt")).toEqual(["Stage", "Discard changes…", "Stash only this file…", "Ignore…", ...LAUNCH]);
+      expect(await menuOf("Untracked", "stray.txt")).toEqual(["Stage", "Stash only this file…", "Ignore…", ...LAUNCH, "Discard changes…"]);
       await fireEvent.click(screen.getByRole("menuitem", { name: "Ignore…" }));
       expect(fileActions.ignore).toHaveBeenCalledWith("stray.txt");
       expect(await menuOf("Conflicts", "conflict.txt")).toEqual(["Mark resolved", "File history", "Blame", ...LAUNCH]);
@@ -426,12 +426,46 @@ describe("StatusList actions", () => {
         selectedKeys: new Set(["unstaged:both.txt", "unstaged:gone.txt"]),
       });
       const labels = await menuOf("Changes", "gone.txt");
-      expect(labels.slice(0, 3)).toEqual(["Stage 2", "Discard 2…", "Stash only these 2 files…"]);
+      expect(labels.slice(0, 2)).toEqual(["Stage 2", "Stash only these 2 files…"]);
+      expect(labels.at(-1)).toBe("Discard 2…");
       await fireEvent.click(screen.getByRole("menuitem", { name: /^Stage 2/ }));
       expect(onstage).toHaveBeenCalledWith(["both.txt", "gone.txt"]);
       await menuOf("Changes", "gone.txt");
       await fireEvent.click(screen.getByRole("menuitem", { name: /these 2 files/ }));
       expect(fileActions.stash).toHaveBeenCalledWith(["both.txt", "gone.txt"]);
+    });
+
+    const IN_FOLDER: Entry[] = [
+      { path: "art/a.txt", kind: "tracked", index: null, worktree: "modified" },
+      { path: "art/b.txt", kind: "tracked", index: null, worktree: "modified" },
+      { path: "c.txt", kind: "tracked", index: null, worktree: "modified" },
+    ];
+
+    it("a folder's menu acts on the files inside it", async () => {
+      const onfold = vi.fn();
+      const { onstage, ondiscard, fileActions } = withActions({ status: status(IN_FOLDER), view: "tree", onfold });
+      const pick = async (name: RegExp) => {
+        const labels = await menuOf("Changes", "art");
+        await fireEvent.click(screen.getByRole("menuitem", { name }));
+        return labels;
+      };
+      expect(await pick(/^Stage/)).toEqual(["Stage 2 files", "Stash only these 2 files…", "Fold", ...LAUNCH, "Discard 2 files…"]);
+      expect(onstage).toHaveBeenCalledWith(["art/a.txt", "art/b.txt"]);
+      await pick(/^Stash/);
+      expect(fileActions.stash).toHaveBeenCalledWith(["art/a.txt", "art/b.txt"]);
+      await pick(/^Discard/);
+      expect(ondiscard).toHaveBeenCalledWith(["art/a.txt", "art/b.txt"]);
+      await pick(/^Fold/);
+      expect(onfold).toHaveBeenCalledWith(expect.any(String), false);
+    });
+
+    it("a ticked folder's menu unstages it in the Ticks pane", async () => {
+      const onunstage = vi.fn();
+      const staged = IN_FOLDER.map((e) => ({ ...e, index: "modified" as const, worktree: null }));
+      renderComponent(StatusList, { status: status(staged), pane: "all", onstage: vi.fn(), onunstage });
+      expect(await menuOf("Changes", "art")).toEqual(["Unstage 2 files", "Fold", ...LAUNCH]);
+      await fireEvent.click(screen.getByRole("menuitem", { name: /^Unstage/ }));
+      expect(onunstage).toHaveBeenCalledWith(["art/a.txt", "art/b.txt"]);
     });
 
     it("offers the lock where locks work", async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { toggleSet } from "$lib/sets";
   import { proposalFileDiff, type ProposalStatus, type ProposalSummary } from "$lib/api";
@@ -9,6 +10,7 @@
   let {
     repoId,
     proposal,
+    focus,
     busy = false,
     suspended = false,
     onapprove,
@@ -18,6 +20,8 @@
   }: {
     repoId: number;
     proposal: ProposalSummary;
+    /** The control to go to once it shows. */
+    focus?: "approve" | "changes";
     busy?: boolean;
     suspended?: boolean;
     onapprove: (message: string, selectedPaths: string[]) => void;
@@ -59,7 +63,17 @@
     }
   });
 
-  const toggleFile = (path: string) => toggleSet(checked, path);
+  let approveButton = $state<HTMLButtonElement | null>(null);
+  $effect(() => {
+    void proposal.id;
+    if (focus) {
+      const target = focus === "approve" ? approveButton : feedbackInput;
+      // After the menu that asked for it has closed and handed its own focus back.
+      void tick().then(() => target?.focus());
+    }
+  });
+
+  const toggleFile =(path: string) => toggleSet(checked, path);
 
   function submitApprove() {
     if (!canApprove) {
@@ -244,7 +258,7 @@
     </div>
     <div class="btn-row">
       <button type="button" class="bad" disabled={busy} title="Reject proposal (Ctrl+Shift+X)" onclick={onreject}>Reject</button>
-      <button type="button" class="pri" disabled={!canApprove} title="Approve and commit selected files (Ctrl+Enter)" onclick={submitApprove}
+      <button bind:this={approveButton} type="button" class="pri" disabled={!canApprove} title="Approve and commit selected files (Ctrl+Enter)" onclick={submitApprove}
         >Approve & commit</button
       >
     </div>

@@ -688,12 +688,17 @@ impl Topology {
         self.proposals.get(&to_u32(row)).map(String::as_str)
     }
 
-    /// The row of commit `id`, if it is in the graph.
+    /// The row of commit `id`, a stash's or proposal's included, if it is in the graph.
     pub fn row_of(&self, id: ObjectId) -> Option<usize> {
-        self.history
-            .index_of
-            .get(&id)
-            .and_then(|&c| self.commit_to_row.get(c as usize).map(|&r| r as usize))
+        match self.history.index_of.get(&id) {
+            Some(&c) => self.commit_to_row.get(c as usize).map(|&r| r as usize),
+            None => self
+                .stashes
+                .keys()
+                .chain(self.proposals.keys())
+                .map(|&row| row as usize)
+                .find(|&row| self.id(row) == id),
+        }
     }
 
     /// A copy with `ghosts` (newest first) inserted as a chain before row `at`,

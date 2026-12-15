@@ -319,6 +319,23 @@ pub fn swap_protocol(url: &str) -> Option<String> {
     (!path.is_empty()).then(|| format!("https://{host}/{path}"))
 }
 
+/// The repository's page in a browser, `None` for a URL that isn't HTTPS or SSH.
+#[must_use]
+pub fn web_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    let https = if transport(url) == Transport::Https {
+        url.to_owned()
+    } else {
+        swap_protocol(url)?
+    };
+    let (scheme, rest) = https.split_once("://")?;
+    let (authority, path) = rest.split_once('/')?;
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    (!path.is_empty()).then(|| format!("{scheme}://{host}/{path}"))
+}
+
 fn percent_encode(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for byte in input.bytes() {
@@ -334,6 +351,32 @@ fn percent_encode(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_has_a_web_page_over_either_protocol() {
+        for (url, page) in [
+            (
+                "https://max@bitbucket.org/vex/boat.git",
+                Some("https://bitbucket.org/vex/boat"),
+            ),
+            (
+                "git@github.com:Max/boat.git",
+                Some("https://github.com/Max/boat"),
+            ),
+            (
+                "git@ssh.dev.azure.com:v3/org/proj/boat",
+                Some("https://dev.azure.com/org/proj/_git/boat"),
+            ),
+            (
+                "http://git.local:3000/boat",
+                Some("http://git.local:3000/boat"),
+            ),
+            ("C:/remotes/boat.git", None),
+            ("", None),
+        ] {
+            assert_eq!(web_url(url).as_deref(), page, "{url}");
+        }
+    }
 
     #[test]
     fn detects_github_and_bitbucket_urls() {

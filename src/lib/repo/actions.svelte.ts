@@ -85,8 +85,8 @@ import {
 } from "$lib/api";
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
 import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
-import { grouped, type MenuItem } from "$lib/components/ContextMenu.svelte";
-import { detailCommit, type Detail } from "$lib/components/DetailPane.svelte";
+import { grouped, type MenuContent, type MenuItem } from "$lib/components/ContextMenu.svelte";
+import { detailCommit, type Detail, type ProposalFocus } from "$lib/components/DetailPane.svelte";
 import type { Ask, AskOf, DialogActions, PushOptions } from "$lib/components/RepoDialogs.svelte";
 import type { FixId } from "$lib/errors";
 import { checkoutLabel, checkoutTarget } from "$lib/graph/checkout";
@@ -109,10 +109,13 @@ import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { isTip, type HistoryEdits, type RowEdit } from "$lib/plan/edits.svelte";
 import { toggleSplit } from "$lib/prefs.svelte";
+import { stashMenu, type RefMenuContext } from "$lib/refs/menus";
 import { plural, repoName } from "$lib/text";
 import { age } from "$lib/time";
 import type { BodyLayout } from "$lib/windowFit";
+import { stageable } from "$lib/working";
 import type { RepoExtras } from "./extras.svelte";
+import { proposalMenu, workingMenu } from "./rowMenus";
 import type { RepoSession } from "./session.svelte";
 
 export interface RepoActionsDeps {
@@ -137,7 +140,7 @@ export interface RepoActionsDeps {
   focusWorking: () => void;
   focusCommit: () => void;
   getRootEl: () => HTMLElement | null;
-  onopensettings?: () => void;
+  onopensettings?: (section?: string) => void;
 }
 
 const PULLED_NOTICE = {
@@ -301,8 +304,17 @@ export class RepoActions {
   }
 
   /** Why an entry that writes can't run now, `null` when it can. */
-  private get waiting(): string | null {
+  get root(): string {
+    return this.deps.session.opened?.root ?? "";
+  }
+
+  get waiting(): string | null {
     return this.busy ? "another action is running" : null;
+  }
+
+  /** As `waiting`, for what a stopped merge or rebase also blocks. */
+  get blocked(): string | null {
+    return this.waiting ?? (this.conflicted ? this.deps.session.stopped : null);
   }
 
   private get conflicted(): boolean {
@@ -722,8 +734,9 @@ export class RepoActions {
     this.openCompare(compareRev("HEAD"), WORKING_COPY, path);
   };
 
-  openBranchCreate = (at?: string) => {
-    this.ask = { kind: "branch", mode: "create", at: at ?? null, atLabel: at ?? null };
+  /** `name`: what the branch's name starts as. */
+  openBranchCreate = (at?: string, name?: string) => {
+    this.ask = { kind: "branch", mode: "create", at: at ?? null, atLabel: at ?? null, name };
   };
 
   openBranchRename = (branch: string) => {
@@ -852,6 +865,50 @@ export class RepoActions {
     return [...create, ...apply].map((item) => ({ ...item, label: item.label.replace(/( to)? here…$/, "…") }));
   };
 
+  localBranch = (name: string) => this.deps.extras.branchData?.local.find((b) => b.name === name) ?? null;
+
+  /** What the menus of branches, tags and stashes act with. */
+  refs = (): RefMenuContext => ({
+    current: this.deps.extras.currentBranch?.name ?? null,
+    remotes: this.deps.extras.branchData?.remotes ?? [],
+    waiting: this.waiting,
+    blocked: this.blocked,
+    oncheckout: this.guardedCheckout,
+    oncheckoutremote: this.openCheckoutRemote,
+    onmerge: this.openMerge,
+    onrebase: this.openRebase,
+    oncompare: this.compareBranch,
+    oncomparetag: this.compareTag,
+    oncreatebranch: this.openBranchCreate,
+    onrenamebranch: this.openBranchRename,
+    ondeletebranch: this.deleteBranch,
+    onsetupstream: this.setBranchUpstream,
+    onopenpr: this.openPrForBranch,
+    onstashapply: this.stashApply,
+    onstashpop: this.stashPop,
+    onstashdrop: this.stashDrop,
+    onselecttag: this.selectTagFromDrawer,
+    onpushtag: this.pushTag,
+    ondeletetag: this.deleteTag,
+    ondeleteremotetag: this.deleteRemoteTag,
+  });
+
+  /** The menu of any history row: a commit, the uncommitted changes, a stash or a proposal. */
+  rowMenuContent = (row: Row, x: number, y: number): MenuContent => {
+    const { session, extras } = this.deps;
+    if (row.wip && session.status) {
+      return workingMenu(this, session.status);
+    }
+    const proposal = row.proposal && extras.proposalList.find((p) => p.id === row.proposal);
+    if (proposal) {
+      return proposalMenu(this, proposal);
+    }
+    if (row.stash != null) {
+      return stashMenu(this.refs(), { index: row.stash, message: row.subject });
+    }
+    return { title: row.shortId, detail: row.subject, items: this.menuItems(row, x, y) };
+  };
+
   menuItems = (row: Row, x: number, y: number): MenuItem[] => {
     const { create, apply } = this.commitActions(row);
     const edit = (edit: RowEdit, label: string, hint: string): MenuItem => ({
@@ -861,7 +918,7 @@ export class RepoActions {
       run: () => this.editRow(row, edit),
     });
     return grouped(
-      [{ label: "Check out", hint: "Dbl-click", why: this.waiting ?? (this.conflicted ? this.deps.session.stopped : null), run: () => this.checkoutRow(row, x, y) }, ...create],
+      [{ label: "Check out", hint: "Dbl-click", why: this.blocked, run: () => this.checkoutRow(row, x, y) }, ...create],
       [
         edit("reword", isTip(row) ? "Reword" : "Reword…", "R"),
         edit("fixup", "Fixup into parent", "F"),
@@ -955,11 +1012,47 @@ export class RepoActions {
   openFileHistory = (path: string) => this.openFileInspect(path, "history");
   openFileBlame = (path: string) => this.openFileInspect(path, "blame");
 
-  showProposal = (id: string) => {
+  /** `focus`: the control of its view to go to. */
+  showProposal = (id: string, focus?: ProposalFocus) => {
     this.deps.edits.done = null;
     this.inspector = "working";
-    this.detail = { kind: "proposal", id };
+    this.detail = { kind: "proposal", id, focus };
   };
+
+  /** Scrolls the history to a commit, stash or proposal and selects it. */
+  revealInGraph = (commitId: string) => {
+    const { session } = this.deps;
+    const id = session.id;
+    if (id === null) {
+      return;
+    }
+    this.deps.closeSidebar();
+    this.deps.setShownPane("history");
+    graphRowOf(id, commitId).then(
+      (row) => {
+        if (session.current(id)) {
+          if (row == null) {
+            session.notice = "It isn't in the history";
+          } else {
+            this.deps.revealRow(row);
+          }
+        }
+      },
+      (err) => this.reportError(String(err)),
+    );
+  };
+
+  goToCommit = () => {
+    this.openWorkingFromDrawer();
+    void tick().then(() => this.deps.focusCommit());
+  };
+
+  stageEverything = () => {
+    const entries = this.deps.session.status?.entries ?? [];
+    this.stage(stageable(entries, entries.map((e) => e.path), this.pending));
+  };
+
+  openSettings = (section?: string) => this.deps.onopensettings?.(section);
 
   approveProposal = async (proposalId: string, message: string, selectedPaths: string[]) => {
     const ok = await this.write(

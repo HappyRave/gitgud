@@ -67,7 +67,8 @@
     onopenother: () => void;
     onstatuschange?: (dirtyCount: number) => void;
     onopenfail?: (message: string) => void;
-    onopensettings?: () => void;
+    /** `section`: the id of the one to show. */
+    onopensettings?: (section?: string) => void;
   } = $props();
 
   let rootEl = $state<HTMLElement | null>(null);
@@ -157,7 +158,7 @@
     focusWorking: () => inspectorRef?.focusWorking(),
     focusCommit: () => inspectorRef?.focusCommit(),
     getRootEl: () => rootEl,
-    onopensettings: () => onopensettings?.(),
+    onopensettings: (section) => onopensettings?.(section),
   });
 
   setRepoProgress({
@@ -485,9 +486,7 @@
       <ContextMenu
         x={actions.rowMenu.x}
         y={actions.rowMenu.y}
-        title={actions.rowMenu.row.shortId}
-        detail={actions.rowMenu.row.subject}
-        items={actions.menuItems(actions.rowMenu.row, actions.rowMenu.x, actions.rowMenu.y)}
+        {...actions.rowMenuContent(actions.rowMenu.row, actions.rowMenu.x, actions.rowMenu.y)}
         onclose={() => {
           actions.rowMenu = null;
         }}

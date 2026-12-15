@@ -9,7 +9,7 @@
   import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
   import { chipDot, openWhatsNew } from "$lib/whatsNew.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
-  import ContextMenu, { grouped, menuPosition, type OpenMenu } from "./ContextMenu.svelte";
+  import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
   import WindowControls from "./WindowControls.svelte";
@@ -30,6 +30,7 @@
     onselect,
     onclose,
     onadd,
+    libraryMenu,
     onquickswitch,
     onpalette,
     onshortcuts,
@@ -49,6 +50,8 @@
     onselect: (path: string | null) => void;
     onclose: (path: string) => void;
     onadd: () => void;
+    /** The Library tab's menu. */
+    libraryMenu?: () => MenuItem[];
     onquickswitch: () => void;
     onpalette?: () => void;
     onshortcuts?: () => void;
@@ -272,6 +275,11 @@
         title="Library"
         class:on={activePath === null && whatsNew !== "shown"}
         aria-selected={activePath === null && whatsNew !== "shown"}
+        oncontextmenu={libraryMenu &&
+          ((e) => {
+            e.preventDefault();
+            menu = { ...menuPosition(e), title: "Library", items: libraryMenu() };
+          })}
         onclick={() => {
           overflowOpen = false;
           onselect(null);

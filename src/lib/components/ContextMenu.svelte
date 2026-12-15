@@ -185,9 +185,10 @@
     max-height: calc(100vh - 8px);
     overflow-y: auto;
   }
-  /* As wide as the entries ask: a long name is cut, it doesn't stretch the menu. */
+  /* A long name is cut at 260 px, or at the entries' width when they ask for more. */
   .head {
-    width: 0;
+    box-sizing: border-box;
+    max-width: 260px;
     min-width: 100%;
     padding: 4px 10px 3px;
     overflow: hidden;

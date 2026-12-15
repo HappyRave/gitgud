@@ -184,6 +184,18 @@ describe("Graph", () => {
     expect(oncheckout.mock.calls.map(([row, x, y]) => [row.subject, x, y])).toEqual([["commit 1", 40, 50]]);
   });
 
+  it("a right-click asks for a menu on every row but a plan's ghosts", async () => {
+    serve(4, { 0: { wip: true, subject: "Uncommitted changes" }, 1: { stash: 0, subject: "WIP on main" }, 2: { after: { tag: "S" } as never, subject: "ghost" } });
+    const onmenu = vi.fn();
+    render(Graph, { repoId: 1, rowCount: 4, onmenu });
+    await screen.findByText("commit 3");
+
+    for (const subject of ["Uncommitted changes", "WIP on main", "ghost", "commit 3"]) {
+      await fireEvent.contextMenu(screen.getByText(subject));
+    }
+    expect(onmenu.mock.calls.map(([row]) => row.subject)).toEqual(["Uncommitted changes", "WIP on main", "commit 3"]);
+  });
+
   it("Ctrl+C hands over the selected commit; nothing for the working-copy row", async () => {
     serve(3, { 0: { wip: true, subject: "Uncommitted changes" } });
     const oncopy = vi.fn();

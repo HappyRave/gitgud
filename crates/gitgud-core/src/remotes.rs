@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::cli::GitCli;
-use crate::remote_url::{SshTarget, Transport, ssh_target, swap_protocol, transport};
+use crate::remote_url::{SshTarget, Transport, ssh_target, swap_protocol, transport, web_url};
 use crate::repo::{Error, read_err};
 
 /// Extracts `(target, remote_name)` pairs for every SSH URL and push URL in `remotes`.
@@ -35,6 +35,8 @@ pub struct RemoteInfo {
     pub transport: Transport,
     /// The URL over the other protocol (HTTPS ⇄ SSH), when gitgud can tell it.
     pub swapped: Option<String>,
+    /// Its page in a browser, when the URL names one.
+    pub web: Option<String>,
 }
 
 /// The repository's remotes, in config order.
@@ -60,6 +62,7 @@ pub fn list(_git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
                         push_url: None,
                         transport: Transport::Other,
                         swapped: None,
+                        web: None,
                     });
                     remotes.len() - 1
                 }
@@ -75,6 +78,7 @@ pub fn list(_git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
                     remote.url = value;
                     remote.transport = transport(&remote.url);
                     remote.swapped = swap_protocol(&remote.url);
+                    remote.web = web_url(&remote.url);
                 } else if key.eq_ignore_ascii_case(SAVED_HTTPS) {
                     if let Some(prev) = saved.iter_mut().find(|(idx, _)| *idx == at) {
                         prev.1 = value;
@@ -196,6 +200,10 @@ mod tests {
         assert_eq!(
             remotes[0].swapped.as_deref(),
             Some("git@github.com:Max/boat.git")
+        );
+        assert_eq!(
+            remotes[0].web.as_deref(),
+            Some("https://github.com/Max/boat")
         );
         assert_eq!(remotes[1].name, "team.mirror", "a dot in the name survives");
         assert_eq!(remotes[1].transport, Transport::Ssh);

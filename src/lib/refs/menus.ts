@@ -92,7 +92,7 @@ export function remoteBranchMenu(c: RefMenuContext, branch: string, remote: stri
   };
 }
 
-export function stashMenu(c: RefMenuContext, entry: StashEntry): MenuContent {
+export function stashMenu(c: RefMenuContext, entry: Pick<StashEntry, "index" | "message">): MenuContent {
   return {
     title: entry.message,
     detail: `stash@{${entry.index}}`,

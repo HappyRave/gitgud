@@ -26,11 +26,14 @@
     open = true,
     activeRepoId = null,
     activeRepoName = null,
+    section = null,
     onclose,
   }: {
     open?: boolean;
     activeRepoId?: number | null;
     activeRepoName?: string | null;
+    /** The id of the section to open at. */
+    section?: string | null;
     onclose: () => void;
   } = $props();
 
@@ -198,6 +201,10 @@
     tick().then(() => {
       if (open) {
         field?.focus();
+        const at = untrack(() => section);
+        if (at) {
+          void jumpTo(at);
+        }
       }
     });
     loadSettings(repoId);
