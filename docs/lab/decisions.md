@@ -43,6 +43,11 @@ everything, and commit along the way for each defect fixed").
   for a row goes away, one that only can't run now stays grey with its reason; the picker's shortcut is
   Ctrl+Shift+K; the stash of "Stash and switch" is shown when you return to its branch, never applied
   by itself; the text size stays at 100 % by default.
+- **Built:** all of it: the 11 redesigns, the format fixes F25–F40 and the code findings C55–C70, a
+  commit per defect or pair of related ones.
+- **Claude's picks, built:** the one ⤢ opens a file over the lists first, then fills the window (U21);
+  once a clash is picked, the side passed over loses its coloured frame (U22); the text size goes in
+  steps of 10 % and takes the icons, rows and the window's smallest size along (U23).
 
 ## UI review · Every view (2026-12-14)
 

@@ -336,9 +336,13 @@ replaying at most 255 rows (spike 4.3).
   assets get a card (`PreviewCard.svelte`); "Open in default app" (`open_version`) writes a
   read-only copy under `%TEMP%/gitgud-open/<pid>/`, deleted on exit (stale folders after a day).
   Choices inside a viewer are remembered per format with `viewerChoice` / `prefs.viewer`.
-  Shared by the viewers: `ViewerFrame.svelte` (toolbar with Expand / Close, Esc, the fixed overlay,
-  the `.seg` / `.tbtn` buttons, view controls in the pill at the bottom) around the image diff, font,
-  data, PDF, audio, video, curve, sprite and `ModelViewer`, `SwipeDivider.svelte`, `ViewerError.svelte`,
+  Shared by the viewers: `ViewerFrame.svelte` (the toolbar holding every control of the viewer, so none
+  floats over the content; the fixed overlay, Close / Esc) around the image diff, font, data, PDF, audio,
+  video, curve, sprite and `ModelViewer`. Where a `DiffBar` is above, its host calls `provideViewerSlot()`
+  (`$lib/viewers/slot.svelte.ts`): the viewer's `facts` ("2.40 → 2.85 s · +6.1 LU") show beside the file's
+  name and `DiffBar`'s one ⤢ opens the file over the lists, then fills the window; without a slot
+  (conflicts, file compare, history, proposals) the viewer's own bar has both. `SwipeDivider.svelte`,
+  `ViewerError.svelte`,
   `MediaClock` (`$lib/viewers/mediaClock.svelte.ts`) plays audio and video (lead player, followers
   kept within 80 ms); `SideFetches<S>` (`$lib/lfsFetch.svelte.ts`) is every per-side "Fetch LFS object"
   button's state (including `SidePick`). `versionQuery` (`$lib/images`) builds every protocol URL of a file
@@ -356,12 +360,12 @@ replaying at most 255 rows (spike 4.3).
   Fonts (`font.rs`, `FontViewer.svelte`, `$lib/viewers/font.ts`): `font_info` reads TTF / OTF / TTC /
   WOFF / WOFF2 with `ttf-parser` (+ `woff2-patched`, WOFF1 unwrapped by hand) into names, metrics,
   axes and a hash per glyph outline; the webview draws both versions as `FontFace`s from `/file`,
-  Sample / All glyphs / Metrics in the pill, added / removed / redrawn glyphs tinted.
+  Sample / All glyphs / Metrics in the bar, added / removed / redrawn glyphs tinted.
   Materials (`MaterialViewer.svelte`, `$lib/viewers/material.ts`, `$lib/model/primitive.ts`):
   `material_view` lists every `.mat` property (Inspector labels for built-in / URP / HDRP names,
   properties a custom shader's source no longer declares marked stale), keywords and render queue;
   the 3D stage is `ModelViewer` with an `opener` building a sphere / cube / plane and a `chrome`
-  snippet for the shape pill; "Your mesh" opens a prefab or model from `material_users`
+  snippet for the shapes in its bar; "Your mesh" opens a prefab or model from `material_users`
   (`git grep` for the material's GUID at that version, prefabs first).
   Audio (`audio.rs`, `AudioViewer.svelte`, `$lib/viewers/audio.ts`): `audio_info` decodes with
   `symphonia` (true rate, channels, length, min/max peaks per channel) and measures sample peak and
@@ -388,7 +392,7 @@ replaying at most 255 rows (spike 4.3).
   Sprite sheets (`model/sprites.rs`, `SpriteViewer.svelte`, `$lib/viewers/sprites.ts`): an image's
   `.meta` opens `sprite_sheet` — the texture's Single / Multiple slicing from `TextureImporter`,
   sprites matched by name (added / removed / moved / resized / pivot / border) — drawn over the
-  texture, Slices / Pixels / Pivots in the pill, 9-slice borders on hover (always when changed).
+  texture, Slices / Pixels / Pivots in the bar, 9-slice borders on hover (always when changed).
   The PNG's own diff stays the image diff. `.spriteatlas` goes through `data_tables` as "Sprite
   Atlas": packables as a one-column table, settings as fields, packed data skipped.
   Animation curves (`model/curves.rs`, `CurveViewer.svelte`, `$lib/viewers/curves.ts`):
@@ -480,6 +484,18 @@ replaying at most 255 rows (spike 4.3).
   bundling. Saved files must stay readable by older builds (going back to Release): only add optional
   fields; a breaking change bumps the file's own `version`, which an older build refuses without
   writing (`library.json` does).
+- **UI review 2** (2026-12-15, `docs/lab/ui-review-2.html`): every row answers a right-click; a menu
+  names its thing once as a heading, drops entries that never apply, and greys the ones that can't run
+  now with the reason. The toolbar's branch pill (Ctrl+Shift+K) opens a searchable branch picker, a
+  commit's "+N" the list of its refs, a file's history the picked version's diff under the list.
+  `PaneGuard.svelte` is the error boundary around each pane, tab and dialog (`CrashCard` in its place;
+  `CrashPage` from `+layout.svelte` when the whole page breaks; `hooks.client.ts` keeps the real
+  error). A switch git refuses because of edits offers "Stash and switch" (`stash_and_checkout`, one
+  undo step; the edits come back if the switch fails), and `leftStash` (`$lib/refs/leftStash.ts`)
+  shows that stash on return to its branch, never applying it. **Text size** (`$lib/textSize.ts`,
+  `prefs.textSize`, 90–150 %, Ctrl + / − / 0): `set_text_size` sets WebView2's zoom, so
+  `devicePixelRatio` changes and every fit follows through `screenScale`, and scales the window's
+  minimum size; `+layout.ts` applies it before the first paint.
 - **App stats** (`app_stats.rs`, `AppStatsBar.svelte`, `$lib/appStats.svelte.ts`, R8): `app_stats`
   samples gitgud's process tree with `sysinfo` (CPU as a share of the whole machine; RAM split app /
   WebView2 / git and helpers, using `PROCESS_MEMORY_COUNTERS_EX2` private working set on Windows so

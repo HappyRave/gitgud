@@ -11,3 +11,26 @@ Going back is safe: choosing Release keeps the build you have until a release pa
 ### What's new
 
 These notes now open as a tab after an update to a new release, with every earlier release beside them. On Dev, the builds since the last release are listed too.
+
+### Switch branches faster
+
+Click the branch in the toolbar, or press **Ctrl+Shift+K**, for a searchable list of branches. If your changes block the switch, **Stash and switch** puts them aside, and gitgud reminds you of them when you come back.
+
+### Text size
+
+Make everything larger or smaller, from 90 to 150 %, in Settings › Appearance or with **Ctrl +**, **Ctrl −** and **Ctrl+0**.
+
+### Clearer menus
+
+Every row now has a right-click menu. Menus name the branch or file once, group their entries, and say why something can't be done right now.
+
+### Previews with nothing in the way
+
+A preview's controls are in its bar instead of floating over the picture, and what changed is next to the file's name. One button makes it wide, then full window.
+
+### Also new
+
+- A file's history shows what each version changed.
+- Click **+N** on a commit to see all its branches and tags.
+- Merging by property only boxes the values you still have to pick.
+- If one part of the window breaks, the rest keeps working and you can reload just that part.
