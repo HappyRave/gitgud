@@ -752,6 +752,7 @@ export function installMock(scenario: string) {
         author: "Max",
         time: now - 3600 * 4,
         change: "modified",
+        path,
       },
       {
         id: "b000000000000000000000000000000000000000",
@@ -760,6 +761,7 @@ export function installMock(scenario: string) {
         author: "Max",
         time: now - 3600 * 48,
         change: "added",
+        path,
       },
     ],
     blame_file: ({ path }) => [

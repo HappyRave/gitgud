@@ -110,6 +110,7 @@
     path={detail.path}
     initialMode={detail.mode}
     rev={detail.rev}
+    {from}
     {onselectcommit}
     onclose={() => (from ? (detail = { kind: "commit", id: from }) : close())}
   />

@@ -1506,7 +1506,7 @@ describe("start page: outside changes", () => {
       }),
       commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       file_history: () => [
-        { id: ROW.id, shortId: ROW.shortId, subject: "first commit", author: "Ada", time: 1_700_000_000, change: "modified" },
+        { id: ROW.id, shortId: ROW.shortId, subject: "first commit", author: "Ada", time: 1_700_000_000, change: "modified", path: "Assets/SystemStaticSettings.cs" },
       ],
     });
   }
@@ -1539,7 +1539,8 @@ describe("start page: outside changes", () => {
         entries: [{ path: "src/app.ts", index: null, worktree: "modified", kind: "tracked", binary: false, bytes: 40, conflicted: false }],
       }),
       worktree_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
-      file_history: () => [{ id: ROW.id, shortId: ROW.shortId, subject: "Touch app.ts", author: "Ada", time: 1_700_000_000, change: "modified" }],
+      file_history: () => [{ id: ROW.id, shortId: ROW.shortId, subject: "Touch app.ts", author: "Ada", time: 1_700_000_000, change: "modified", path: "src/app.ts" }],
+      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       commit_detail: () => ({
         id: ROW.id,
         shortId: ROW.shortId,
@@ -1557,7 +1558,7 @@ describe("start page: outside changes", () => {
     const row = () => screen.getByRole("option", { name: /first commit/ });
     expect(row()).toHaveAttribute("aria-selected", "false");
 
-    await fireEvent.click(await screen.findByText("Touch app.ts"));
+    await fireEvent.click(await screen.findByRole("button", { name: "Open commit" }));
 
     expect(await screen.findByRole("region", { name: "Commit" })).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "graph_row_of")?.args).toEqual({ id: 1, commit: ROW.id });
@@ -3263,8 +3264,10 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           author: "Max",
           time: 1_700_000_000,
           change: "modified",
+          path: "src/app.ts",
         },
       ],
+      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       blame_file: () => [
         {
           lineNo: 1,
@@ -3318,7 +3321,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
 
     await fireEvent.click(await screen.findByTitle("src/app.ts"));
     await fireEvent.click(await screen.findByRole("button", { name: "File history" }));
-    expect(await screen.findByText("Touch app.ts")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Touch app\.ts/ })).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Blame" }));
     expect(await screen.findByText((_, el) => el?.tagName === "TD" && el.textContent === "export const ok = true;")).toBeInTheDocument();

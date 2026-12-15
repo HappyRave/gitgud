@@ -22,6 +22,12 @@ fn file_history_follow_blame_and_outside_reflog_and_commit_graph() {
     assert_eq!(hist.len(), 2);
     assert_eq!(hist[0].subject, "rename and edit");
     assert_eq!(hist[1].subject, "create old");
+    let named: Vec<_> = hist.iter().map(|c| (&*c.change, &*c.path)).collect();
+    assert_eq!(
+        named,
+        [("renamed", "src/new.txt"), ("added", "src/old.txt")],
+        "each commit under the name the file had then"
+    );
 
     let blame = opened.blame_file(&git, "src/new.txt", None).unwrap();
     assert_eq!(blame.len(), 6);

@@ -16,6 +16,8 @@ pub struct FileCommit {
     pub author: String,
     pub time: i64,
     pub change: String,
+    /// The file's path in this commit, before any later rename.
+    pub path: String,
 }
 
 /// One annotated line returned by `git blame --porcelain`.
@@ -54,6 +56,7 @@ impl Repo {
                 "log",
                 "--follow",
                 "--name-status",
+                "-z",
                 "--date=unix",
                 "--format=%x1e%H%x1f%h%x1f%s%x1f%an%x1f%at",
                 "-n",
@@ -63,7 +66,7 @@ impl Repo {
             ],
             None,
         )?;
-        Ok(parse_file_history(&out))
+        Ok(parse_file_history(&out, path))
     }
 
     /// Returns line-by-line blame annotations for `path` at `rev` (or worktree HEAD if omitted).
@@ -99,46 +102,42 @@ impl Repo {
     }
 }
 
-fn parse_file_history(raw: &str) -> Vec<FileCommit> {
+/// Reads `log -z --name-status`, newest first: each record's header, then its
+/// status and path (both paths for a rename). One without (a merge) keeps `path`.
+fn parse_file_history(raw: &str, path: &str) -> Vec<FileCommit> {
     let mut out = Vec::new();
+    let mut path = path.to_owned();
     for rec in raw.split('\x1e') {
-        let trimmed = rec.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let mut lines = trimmed.lines();
-        let Some(header) = lines.next() else {
+        let mut fields = rec
+            .split('\0')
+            .map(|f| f.trim_start_matches('\n'))
+            .filter(|f| !f.is_empty());
+        let Some(header) = fields.next() else {
             continue;
         };
         let cols: Vec<&str> = header.split('\x1f').collect();
         if cols.len() < 5 {
             continue;
         }
-        let mut change = "modified".to_owned();
-        for status_line in lines {
-            let s = status_line.trim();
-            if s.is_empty() {
-                continue;
-            }
-            let code = s.split('\t').next().unwrap_or("");
-            change = match code.chars().next() {
-                Some('A') => "added",
-                Some('D') => "deleted",
-                Some('R') => "renamed",
-                Some('T') => "typeChange",
-                _ => "modified",
-            }
-            .to_owned();
-            break;
-        }
+        let change = match fields.next().and_then(|code| code.chars().next()) {
+            Some('A') => "added",
+            Some('D') => "deleted",
+            Some('R') => "renamed",
+            Some('T') => "typeChange",
+            _ => "modified",
+        };
+        let from = fields.next().map_or(path, str::to_owned);
+        let here = fields.next().map_or(from.clone(), str::to_owned);
         out.push(FileCommit {
             id: cols[0].to_owned(),
             short_id: cols[1].to_owned(),
             subject: cols[2].to_owned(),
             author: cols[3].to_owned(),
             time: cols[4].trim().parse().unwrap_or(0),
-            change,
+            change: change.to_owned(),
+            path: here,
         });
+        path = from;
     }
     out
 }

@@ -274,6 +274,8 @@ export interface FileCommit {
   author: string;
   time: number;
   change: string;
+  /** The file's path in this commit, before any later rename. */
+  path: string;
 }
 
 export interface BlameLine {

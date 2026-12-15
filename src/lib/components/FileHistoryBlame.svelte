@@ -1,18 +1,23 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { blameFile, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
+  import { tick, untrack } from "svelte";
+  import { blameFile, commitFileDiff, commitUnityDiff, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
   import { detectLanguage, highlightLine } from "$lib/diff/highlight";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
+  import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
+  import { setPaneSize } from "$lib/prefs.svelte";
   import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";
   import ChangeBadge from "./ChangeBadge.svelte";
+  import FileDiffPane from "./FileDiffPane.svelte";
   import Icon from "./Icon.svelte";
+  import Splitter from "./Splitter.svelte";
 
   let {
     repoId,
     path,
     initialMode = "history",
     rev = null,
+    from = null,
     onselectcommit,
     onclose,
   }: {
@@ -20,6 +25,8 @@
     path: string;
     initialMode?: "history" | "blame";
     rev?: string | null;
+    /** The commit it was opened from: its version shows first. */
+    from?: string | null;
     onselectcommit?: (commitId: string) => void;
     onclose: () => void;
   } = $props();
@@ -35,6 +42,9 @@
   const lang = $derived(detectLanguage(path));
   let mode = $state<"history" | "blame">("history");
   let history = $state.raw<FileCommit[] | null>(null);
+  /** The version whose changes show under the list. */
+  let at = $state(0);
+  const shown = $derived(history?.[at] ?? null);
   let blame = $state.raw<BlameLine[] | null>(null);
   /** Blame rows drawn as they near the view: a long file has tens of thousands. */
   const BLOCK = 200;
@@ -88,6 +98,14 @@
         (items) => {
           if (!stale) {
             history = items;
+            at = Math.max(0, items.findIndex((c) => c.id === untrack(() => from)));
+            void tick().then(() => {
+              reveal();
+              // Up / Down walk the versions at once, unless something else has the focus.
+              if (document.activeElement === document.body) {
+                histEl?.focus({ preventScroll: true });
+              }
+            });
           }
         },
         (err) => {
@@ -117,6 +135,35 @@
     };
   });
 
+  const ROW_PX = 24;
+
+  function reveal() {
+    const top = at * ROW_PX;
+    if (histEl && (top < histEl.scrollTop || top + ROW_PX * 2 > histEl.scrollTop + histEl.clientHeight)) {
+      histEl.scrollTop = top - histEl.clientHeight / 2;
+    }
+  }
+
+  function walk(event: KeyboardEvent) {
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (!step || !history) {
+      return;
+    }
+    event.preventDefault();
+    at = Math.max(0, Math.min(history.length - 1, at + step));
+    reveal();
+  }
+
+  let el = $state<HTMLElement | null>(null);
+  let dragStart = 0;
+  /** Header, splitter, the version's line and the smallest diff. */
+  const REST_PX = 28 + SPLIT_PX + 34 + 120;
+  const listHeight = () => histEl?.offsetHeight ?? commitListsHeight();
+
+  function resizeList(h: number) {
+    setPaneSize("commitListsHeight", clampList(h, el?.clientHeight || 800, REST_PX));
+  }
+
   function laneVar(commit: string): string {
     let sum = 0;
     for (let i = 0; i < Math.min(commit.length, 8); i++) {
@@ -126,7 +173,7 @@
   }
 </script>
 
-<section class="fhb" aria-label="File history and blame for {path}">
+<section class="fhb" bind:this={el} aria-label="File history and blame for {path}">
   <div class="ph">
     <span class="title mono" title={path}>{path}</span>
     <span class="r actions">
@@ -156,13 +203,24 @@
     {:else if history.length === 0}
       <p class="note">No commits recorded for this file.</p>
     {:else}
-      <div class="scroll" bind:this={histEl}>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Up / Down walk its versions) -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div class="versions" style:--h="{commitListsHeight()}px" role="group" aria-label="Versions" tabindex="0" bind:this={histEl} onkeydown={walk}>
         <ul class="hist" aria-label="File commits">
           {#each histBlocks as block, b (b)}
             {#if histShown.drawn.has(b)}
-              {#each block as item (item.id)}
+              {#each block as item, j (item.id)}
+                {@const i = b * BLOCK + j}
                 <li>
-                  <button type="button" class="hrow it" onclick={() => onselectcommit?.(item.id)}>
+                  <button
+                    type="button"
+                    class="hrow it"
+                    class:sel={i === at}
+                    aria-current={i === at}
+                    tabindex="-1"
+                    onclick={() => (at = i)}
+                    ondblclick={() => onselectcommit?.(item.id)}
+                  >
                     <ChangeBadge letter={CHANGE_BADGE[item.change] ?? "M"} />
                     <span class="sha mono">{item.shortId}</span>
                     <span class="subj">{item.subject}</span>
@@ -171,11 +229,36 @@
                 </li>
               {/each}
             {:else}
-              <li class="spacer" aria-hidden="true" style:height="{block.length * 24}px" use:histShown.spacer={b}></li>
+              <li class="spacer" aria-hidden="true" style:height="{block.length * ROW_PX}px" use:histShown.spacer={b}></li>
             {/if}
           {/each}
         </ul>
       </div>
+      <Splitter
+        orientation="horizontal"
+        label="Resize the version list"
+        onstart={() => (dragStart = listHeight())}
+        ondrag={(d) => resizeList(dragStart + d)}
+        onstep={(d) => resizeList(listHeight() + d)}
+        onreset={() => setPaneSize("commitListsHeight", null)}
+      />
+      {#if shown}
+        {@const { id, change, path: name } = shown}
+        <div class="version">
+          <b title={shown.subject}>{shown.subject}</b>
+          <span class="meta" title={fullDate(shown.time)}>{shown.author} · {age(shown.time)}</span>
+          {#if onselectcommit}<button type="button" class="sm" onclick={() => onselectcommit(id)}>Open commit</button>{/if}
+        </div>
+        <FileDiffPane
+          {repoId}
+          path={name}
+          version={id}
+          load={(ws) => commitFileDiff(repoId, id, name, ws)}
+          loadUnity={() => commitUnityDiff(repoId, id, name)}
+          before={change === "added" || change === "renamed" ? null : { label: "Before", at: { at: "parent", commit: id } }}
+          after={{ label: shown.shortId, at: { at: "commit", commit: id } }}
+        />
+      {/if}
     {/if}
   {:else if blame === null}
     <p class="note">Loading blame…</p>
@@ -252,16 +335,45 @@
     min-height: 0;
     overflow: auto;
   }
+  .versions {
+    flex: none;
+    max-height: var(--h);
+    overflow: auto;
+    outline: none;
+  }
+  .versions:focus-visible .sel {
+    box-shadow: inset 2px 0 0 var(--l0);
+  }
+  .version {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .version b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .version button {
+    margin-left: auto;
+    flex: none;
+  }
   .hist {
     list-style: none;
     margin: 0;
-    padding: 2px 0;
+    padding: 0;
   }
   .hrow {
     display: grid;
     grid-template-columns: 16px 58px minmax(0, 1fr) auto;
     gap: 8px;
-    padding: 4px 10px;
+    height: 24px;
+    padding: 0 10px;
   }
   .sha {
     font-size: 11px;

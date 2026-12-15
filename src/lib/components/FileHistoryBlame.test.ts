@@ -14,6 +14,7 @@ describe("FileHistoryBlame", () => {
           author: "Max",
           time: 1_700_100_000,
           change: "renamed",
+          path: "Assets/Player.cs",
         },
         {
           id: "b".repeat(40),
@@ -22,8 +23,10 @@ describe("FileHistoryBlame", () => {
           author: "Ada",
           time: 1_700_000_000,
           change: "added",
+          path: "Assets/Hero.cs",
         },
       ],
+      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       blame_file: () => [
         {
           lineNo: 1,
@@ -55,10 +58,20 @@ describe("FileHistoryBlame", () => {
       onclose,
     });
 
-    await screen.findByText("Rename player script");
+    await screen.findByRole("button", { name: /Rename player script/ });
     expect(calls[0]).toEqual({ cmd: "file_history", args: { id: 3, path: "Assets/Player.cs", limit: 200 } });
 
+    // The newest version's changes first; Down walks to the older one, under the name it had.
+    const diffed = () => calls.filter((c) => c.cmd === "commit_file_diff").at(-1)?.args;
+    await vi.waitFor(() => expect(diffed()).toMatchObject({ commit: "c".repeat(40), path: "Assets/Player.cs" }));
+    const versions = screen.getByRole("group", { name: "Versions" });
+    expect(versions).toHaveFocus();
+    await fireEvent.keyDown(versions, { key: "ArrowDown" });
+    await vi.waitFor(() => expect(diffed()).toMatchObject({ commit: "b".repeat(40), path: "Assets/Hero.cs" }));
     await fireEvent.click(screen.getByRole("button", { name: /Rename player script/ }));
+    await vi.waitFor(() => expect(diffed()).toMatchObject({ commit: "c".repeat(40) }));
+    expect(onselectcommit).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Open commit" }));
     expect(onselectcommit).toHaveBeenCalledWith("c".repeat(40));
 
     await fireEvent.click(screen.getByRole("button", { name: "Blame" }));
