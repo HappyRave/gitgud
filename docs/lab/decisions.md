@@ -25,6 +25,25 @@ TypeScript ("if there are advantages and no big drawbacks to typescript, why sta
   it); S3's portable and failed-check notices; the confirm dialog listing the dev notes since the
   release you'd go back to.
 
+## UI review, second pass (2026-12-15)
+
+Round: `docs/lab/ui-review-2.html`. Brief (Max): "a deep review of the UI ... Focus also on clarity of
+context menus, fluidity of the app, and readability". Verdict (Max: "Go with your picks", "fix
+everything, and commit along the way for each defect fixed").
+
+- **Decided (Claude's picks, Max: "Go with your picks"):** U13 A (menus name the thing once, as a
+  heading, then grouped actions), U14 A (every row answers a right-click), U15 A (an entry that can't
+  run stays, greyed, with the reason), U16 A (the toolbar's branch pill opens a branch picker), U17 A
+  (a file's history shows the change under the list), U18 A ("+N" on a commit opens its refs), U19 A
+  (a broken pane fails alone, B's crash page behind it), U20 A ("Stash and switch" in the banner),
+  U21 A (no control floats over a viewer, one Expand), U22 A (only clashes are boxed), U23 A (a text
+  size setting, also Ctrl + / − / 0).
+- **Decided (Max: "'new branch from it' can just become 'branch'"):** that entry reads "Branch…".
+- **Decided (Claude's answers to the open questions, same verdict):** an entry that never makes sense
+  for a row goes away, one that only can't run now stays grey with its reason; the picker's shortcut is
+  Ctrl+Shift+K; the stash of "Stash and switch" is shown when you return to its branch, never applied
+  by itself; the text size stays at 100 % by default.
+
 ## UI review · Every view (2026-12-14)
 
 Round: `docs/lab/ui-review.html`. Brief (Max): "a deep review of the UI ... see how every page, every
