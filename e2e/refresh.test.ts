@@ -18,7 +18,7 @@ test("files changed outside gitgud show up without a refresh button", async (t) 
 
   const t0 = performance.now();
   repo.write("Assets/new.txt", "outside\n");
-  await page.getByRole("list", { name: "Untracked" }).getByText("Assets/new.txt").waitFor({ timeout: 5_000 });
+  await page.getByRole("list", { name: "Untracked" }).getByTitle("Assets/new.txt", { exact: true }).waitFor({ timeout: 5_000 });
   const ms = performance.now() - t0;
   console.log(`outside edit visible after ${ms.toFixed(0)} ms`);
   assert.ok(ms <= TARGET_MS, `took ${ms.toFixed(0)} ms`);

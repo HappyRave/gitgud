@@ -17,7 +17,7 @@
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
   import type { Pending } from "$lib/repo/actions.svelte";
   import { CHANGE_LETTER } from "$lib/changes";
-  import { markRuns, parseFilter, type FilterQuery } from "$lib/changes/filter";
+  import { parseFilter, type FilterQuery } from "$lib/changes/filter";
   import {
     itemPaths,
     NO_STATS,
@@ -45,6 +45,7 @@
   import LineStat from "./LineStat.svelte";
   import LockIcon from "./LockIcon.svelte";
   import OverlapMark from "./OverlapMark.svelte";
+  import RowPath from "./RowPath.svelte";
   import RowTag from "./RowTag.svelte";
 
   const EMPTY_QUERY = parseFilter("");
@@ -488,8 +489,6 @@
   </div>
 </section>
 
-{#snippet marked(text: string)}{#each markRuns(text, query.words) as run, i (i)}{#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}{/snippet}
-
 {#snippet checkbox(paths: string[], label: string)}
   {@const state = tickState(entriesOf(paths))}
   {@const pend = isPending(paths)}
@@ -537,6 +536,7 @@
         data-file-row
         class:current={selected?.path === path && selected.side === side}
         aria-pressed={rowSelected}
+        aria-label={path}
         title={path}
         onmousedown={(e) => {
           if (e.shiftKey) {
@@ -552,10 +552,10 @@
             onselectfile(path, side);
           }
         }}
-        ondblclick={onopenfile}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</button
+        ondblclick={onopenfile}><RowPath dir={row.dir} name={row.name} words={query.words} /></button
       >
     {:else}
-      <span class="path" title={path}><span class="dir">{@render marked(row.dir)}</span>{@render marked(row.name)}</span>
+      <span class="path" title={path}><RowPath dir={row.dir} name={row.name} words={query.words} /></span>
     {/if}
     {#if row.item.meta}
       <RowTag text="+meta" title="{row.item.meta.path} changed too; it stages with its asset" />
@@ -773,14 +773,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: default;
-  }
-  .dir {
-    color: var(--muted);
-  }
-  mark {
-    background: color-mix(in srgb, var(--l0) 22%, transparent);
-    color: inherit;
-    border-radius: 2px;
   }
   /* The box is an icon (boxOff / boxOn / boxPart) on the row's line, so it sits on the name's capitals. */
   .cb {

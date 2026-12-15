@@ -64,7 +64,7 @@ describe("CommitDetail", () => {
 
       const row = await findRow("tests/frob.rs");
       expect(row).toHaveAttribute("aria-pressed", "true");
-      expect(row.querySelector("mark")).toHaveTextContent("tests/");
+      expect([...row.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["tests", "/"]);
       expect(rows().getByTitle("src/frob.rs").querySelector("mark")).toBeNull();
       await vi.waitFor(() => expect(scrolled).toHaveBeenCalled());
       expect(scrolled.mock.contexts[0]).toBe(row);

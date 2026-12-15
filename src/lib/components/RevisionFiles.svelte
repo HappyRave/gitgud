@@ -3,12 +3,11 @@
   import type { FileStat } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes";
   import type { PaneList, Row } from "$lib/changes/rows";
-  import { markRuns } from "$lib/changes/filter";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import { pathParts } from "$lib/graph/match";
   import ChangeBadge from "./ChangeBadge.svelte";
   import FolderRow from "./FolderRow.svelte";
   import LineStat from "./LineStat.svelte";
+  import RowPath from "./RowPath.svelte";
   import RowTag from "./RowTag.svelte";
 
   let {
@@ -59,8 +58,6 @@
   });
 </script>
 
-{#snippet marked(text: string)}{#each markRuns(text, words) as run, i (i)}{#if run.hit}<mark class="f">{run.text}</mark>{:else}{run.text}{/if}{/each}{/snippet}
-
 {#snippet fileRow(row: Extract<Row, { kind: "file" }>)}
   {@const path = row.item.entry.path}
   {@const change = row.item.entry.index}
@@ -72,16 +69,12 @@
       class:current={path === current}
       class:picked={multi}
       aria-pressed={multi || path === current}
+      aria-label={change ? `${path}, ${change}` : path}
       title={path}
       onmousedown={(e) => e.shiftKey && e.preventDefault()}
       onclick={(e) => onfile(e, path)}
     >
-      {#if change}<ChangeBadge letter={CHANGE_LETTER[change]} />{/if}<span class="fp"
-        >{#if findQuery}{#each pathParts(row.dir + row.name, findQuery) as part, i (i)}{#if part.mark}<mark class:dir={part.dir}>{part.text}</mark
-              >{:else if part.dir}<span class="dir">{part.text}</span>{:else}{part.text}{/if}{/each}{:else}<span class="dir"
-            >{@render marked(row.dir)}</span
-          >{@render marked(row.name)}{/if}</span
-      >
+      {#if change}<ChangeBadge letter={CHANGE_LETTER[change]} />{/if}<RowPath dir={row.dir} name={row.name} {words} {findQuery} />
     </button>
     {#if row.item.meta}
       <RowTag text="+meta" title="{row.item.meta.path} changed too" />
@@ -176,26 +169,6 @@
     text-align: left;
     white-space: nowrap;
     cursor: default;
-  }
-  .fp {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .dir {
-    color: var(--muted);
-  }
-  /* The history's find match, as the graph marks it. */
-  mark {
-    color: inherit;
-    background: color-mix(in srgb, var(--l4) 26%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--l4) 45%, transparent);
-    border-radius: 2px;
-  }
-  /* The filter's words, as the working copy marks them. */
-  mark.f {
-    background: color-mix(in srgb, var(--l0) 22%, transparent);
-    box-shadow: none;
   }
   .nomatch {
     flex: none;

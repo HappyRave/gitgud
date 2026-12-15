@@ -521,7 +521,7 @@ describe("WorkingCopy views and filter (R20)", () => {
     render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries: tree }, revision: 0, branch: "main", onstage, oncommit: vi.fn(async () => {}) });
     await fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tests" }));
-    expect(screen.queryByRole("button", { name: "A.cs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Assets/Tests/A.cs" })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "zed.txt" }));
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }), { ctrlKey: true });
@@ -533,7 +533,7 @@ describe("WorkingCopy views and filter (R20)", () => {
     // Ctrl again takes the folder's files off; Shift picks the range from the anchor through the folder.
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }), { ctrlKey: true });
     expect(screen.queryByRole("group", { name: "Selected files" })).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Boat.cs" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Assets/Boat.cs" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tests" }), { shiftKey: true });
     await fireEvent.click(screen.getByRole("button", { name: "Stage 2" }));
     expect(onstage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs"]);
