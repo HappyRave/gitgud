@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Conflict } from "$lib/api";
-  import { groupByKind, KIND_HOW, KIND_LABEL } from "$lib/merge/resolve";
+  import { groupByKind } from "$lib/merge/resolve";
   import Icon from "./Icon.svelte";
 
   let {
@@ -18,10 +18,6 @@
 
   const groups = $derived(groupByKind(conflicts));
   const left = $derived(conflicts.filter((c) => !c.resolved).length);
-
-  function name(path: string) {
-    return path.slice(path.lastIndexOf("/") + 1);
-  }
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
@@ -43,8 +39,8 @@
   <div class="ph">Conflicts <span class="ct">· {left ? `${left} of ${conflicts.length} left` : "all resolved"}</span><span class="r"><Icon name="kUpDown" /></span></div>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul onkeydown={onKeydown}>
-    {#each groups as group (group.kind)}
-      <li class="grp">{KIND_LABEL[group.kind]} <span class="how">· {KIND_HOW[group.kind]}</span><span class="r">{group.conflicts.length}</span></li>
+    {#each groups as group (group.label)}
+      <li class="grp">{group.label} <span class="how">· {group.how}</span><span class="r">{group.conflicts.length}</span></li>
       {#each group.conflicts as c (c.path)}
         <li>
           <button
@@ -57,7 +53,8 @@
             onclick={() => onselect(c.path)}
           >
             <span class="st" class:ok={c.resolved}>{#if c.resolved}<Icon name="check" />{:else}U{/if}</span>
-            <span class="n">{name(c.path)}</span>
+            <span class="n">{c.path.slice(c.path.lastIndexOf("/") + 1)}</span>
+            <span class="in">{c.path.split("/").at(-2)}</span>
             {#if c.resolved}
               <span class="r ok">{how.get(c.path) ?? "resolved"}</span>
             {/if}
@@ -109,10 +106,16 @@
   .st.ok {
     color: var(--add-ink);
   }
-  .n {
+  .n,
+  .in {
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+  }
+  /* The folder gives way first. */
+  .in {
+    flex: 0 1000000 auto;
+    color: var(--muted);
   }
   .done .n {
     color: var(--muted);

@@ -104,14 +104,16 @@ describe("describePicks", () => {
 });
 
 describe("groupByKind", () => {
-  it("orders Unity, code, binary and drops empty groups", () => {
+  it("orders Unity, code, LFS, binary and drops empty groups", () => {
     const groups = groupByKind([
-      { path: "b.png", kind: "binary", resolved: false },
-      { path: "a.cs", kind: "code", resolved: true },
+      { path: "b.png", kind: "binary", lfs: false, resolved: false },
+      { path: "big.psd", kind: "binary", lfs: true, resolved: false },
+      { path: "a.cs", kind: "code", lfs: false, resolved: true },
     ]);
-    expect(groups.map((g) => [g.kind, g.conflicts.map((c) => c.path)])).toEqual([
-      ["code", ["a.cs"]],
-      ["binary", ["b.png"]],
+    expect(groups.map((g) => [g.label, g.conflicts.map((c) => c.path)])).toEqual([
+      ["Code", ["a.cs"]],
+      ["LFS", ["big.psd"]],
+      ["Binary", ["b.png"]],
     ]);
   });
 });

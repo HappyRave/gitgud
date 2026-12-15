@@ -118,6 +118,7 @@ fn a_conflicted_merge_stops_with_its_files() {
         [Conflict {
             path: "a.txt".into(),
             kind: ConflictKind::Code,
+            lfs: false,
             resolved: false
         }]
     );
@@ -161,22 +162,22 @@ fn conflicts_are_grouped_unity_code_binary() {
 
     session.merge(id, "other").unwrap();
 
-    let kinds: Vec<(String, ConflictKind)> = session
+    let kinds: Vec<(String, ConflictKind, bool)> = session
         .merge_state(id)
         .unwrap()
         .unwrap()
         .conflicts
         .into_iter()
-        .map(|c| (c.path, c.kind))
+        .map(|c| (c.path, c.kind, c.lfs))
         .collect();
     assert_eq!(
         kinds,
         [
-            ("Ship.prefab".into(), ConflictKind::UnityYaml),
-            ("Engine.cs".into(), ConflictKind::Code),
-            ("Art.psd".into(), ConflictKind::Binary),
-            ("bin.dat".into(), ConflictKind::Binary),
-            ("gone.txt".into(), ConflictKind::Binary),
+            ("Ship.prefab".into(), ConflictKind::UnityYaml, false),
+            ("Engine.cs".into(), ConflictKind::Code, false),
+            ("Art.psd".into(), ConflictKind::Binary, true),
+            ("bin.dat".into(), ConflictKind::Binary, false),
+            ("gone.txt".into(), ConflictKind::Binary, false),
         ]
     );
 
@@ -662,6 +663,7 @@ fn a_merge_finished_in_a_terminal_leaves_no_stale_state_for_the_next_one() {
         [Conflict {
             path: "c.txt".into(),
             kind: ConflictKind::Code,
+            lfs: false,
             resolved: false
         }]
     );

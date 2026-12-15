@@ -119,6 +119,7 @@ fn a_conflicted_rebase_stops_resolves_and_continues_and_every_step_undoes() {
         [Conflict {
             path: "a.txt".into(),
             kind: ConflictKind::Code,
+            lfs: false,
             resolved: false
         }]
     );

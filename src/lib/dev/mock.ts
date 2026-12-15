@@ -206,9 +206,9 @@ export function installMock(scenario: string) {
           message: "Merge branch 'conflict/theirs' into conflict/ours",
           conflicts: [
             { path: "Assets/Prefabs/ReplayCameras.prefab", kind: "unityYaml", resolved: false },
-            { path: "Assets/scenes/_levels/level_Island.unity", kind: "binary", resolved: false },
+            { path: "Assets/scenes/_levels/level_Island.unity", kind: "binary", lfs: true, resolved: false },
             { path: "Assets/Scripts/Boat/Engine.cs", kind: "code", resolved: false },
-            { path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png", kind: "binary", resolved: false },
+            { path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png", kind: "binary", lfs: true, resolved: false },
           ],
         }
       : null;

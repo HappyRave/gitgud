@@ -208,6 +208,8 @@ export type ConflictKind = "unityYaml" | "code" | "binary";
 export interface Conflict {
   path: string;
   kind: ConflictKind;
+  /** Stored in git LFS. */
+  lfs?: boolean;
   /** Staged since the merge stopped. */
   resolved: boolean;
 }

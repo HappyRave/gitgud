@@ -42,6 +42,9 @@ pub enum ConflictKind {
 pub struct Conflict {
     pub path: String,
     pub kind: ConflictKind,
+    /// Stored in git LFS.
+    #[serde(default)]
+    pub lfs: bool,
     /// Staged since the merge stopped.
     pub resolved: bool,
 }
@@ -670,7 +673,8 @@ impl Repo {
                 let blob = repo.find_blob(oid).map_err(read_err)?;
                 Ok(is_binary(&blob.data))
             };
-            let kind = if lfs.contains(path)
+            let lfs = lfs.contains(path);
+            let kind = if lfs
                 || one_side_deleted
                 || is_binary_side(yours_oid)?
                 || is_binary_side(theirs_oid)?
@@ -684,6 +688,7 @@ impl Repo {
             conflicts.push(Conflict {
                 path: path.clone(),
                 kind,
+                lfs,
                 resolved: false,
             });
         }

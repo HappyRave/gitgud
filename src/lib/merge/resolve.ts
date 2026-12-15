@@ -86,24 +86,20 @@ export function foldSame(
   return { head, hidden, tail };
 }
 
-export const KIND_LABEL: Record<ConflictKind, string> = {
-  unityYaml: "Unity YAML",
-  code: "Code",
-  binary: "Binary",
-};
+const GROUPS: { label: string; how: string; kind: ConflictKind; lfs?: boolean }[] = [
+  { label: "Unity YAML", how: "by property", kind: "unityYaml" },
+  { label: "Code", how: "line by line", kind: "code" },
+  { label: "LFS", how: "pick a side", kind: "binary", lfs: true },
+  { label: "Binary", how: "pick a side", kind: "binary", lfs: false },
+];
 
-/** How each kind is resolved. */
-export const KIND_HOW: Record<ConflictKind, string> = {
-  unityYaml: "by property",
-  code: "line by line",
-  binary: "pick a side",
-};
-
-/** Conflicts grouped by kind, in list order; empty groups left out. */
-export function groupByKind(conflicts: Conflict[]): { kind: ConflictKind; conflicts: Conflict[] }[] {
-  return (["unityYaml", "code", "binary"] as const)
-    .map((kind) => ({ kind, conflicts: conflicts.filter((c) => c.kind === kind) }))
-    .filter((g) => g.conflicts.length > 0);
+/** Conflicts grouped by how they're resolved, in list order; empty groups left out. */
+export function groupByKind(conflicts: Conflict[]): { label: string; how: string; conflicts: Conflict[] }[] {
+  return GROUPS.map(({ label, how, kind, lfs }) => ({
+    label,
+    how,
+    conflicts: conflicts.filter((c) => c.kind === kind && (lfs === undefined || lfs === !!c.lfs)),
+  })).filter((g) => g.conflicts.length > 0);
 }
 
 /** The prefilled merge message: git's subject, then what was picked per file. */
