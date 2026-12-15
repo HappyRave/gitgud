@@ -1,5 +1,6 @@
-import type { Branch, Remote, StashEntry, TagInfo } from "$lib/api";
+import type { Branch, RefLabel, Remote, StashEntry, TagInfo } from "$lib/api";
 import { grouped, type MenuContent, type MenuItem } from "$lib/components/ContextMenu.svelte";
+import { midCut } from "$lib/graph/labels";
 
 /** What the menus of branches, tags and stashes can do; an action left out leaves its entry out. */
 export interface RefMenuContext {
@@ -88,6 +89,47 @@ export function remoteBranchMenu(c: RefMenuContext, branch: string, remote: stri
         why: c.blocked,
         run: () => run(branch.slice(remote.length + 1), remote),
       })),
+    ),
+  };
+}
+
+/** Past `max` entries, the first `keep` and one that opens them all. */
+function folded(items: MenuItem[], max: number, keep: number, more: string): MenuItem[] {
+  return items.length > max ? [...items.slice(0, keep), { label: more, opens: () => ({ title: `${items.length}`, detail: "on this commit", items }) }] : items;
+}
+
+/** Every branch and tag on a commit: a click checks a local branch out or opens the ref's own menu. */
+export function refsMenu(c: RefMenuContext, labels: RefLabel[], branches: Branch[], tags: TagInfo[]): MenuContent {
+  const cut = (name: string) => midCut(name, 44);
+  const local = labels.flatMap((l): MenuItem[] => {
+    const b = l.kind === "branch" && branches.find((x) => x.name === l.name);
+    if (!b) {
+      return [];
+    }
+    const opens = () => branchMenu(c, b);
+    const { oncheckout } = c;
+    return b.current || c.blocked || !oncheckout
+      ? [{ label: cut(b.name), hint: b.current ? "current branch" : undefined, opens }]
+      : [{ label: cut(b.name), hint: "check out", opens, run: () => oncheckout(b.name) }];
+  });
+  const tagged = labels.flatMap((l): MenuItem[] => {
+    const t = l.kind === "tag" && tags.find((x) => x.name === l.name);
+    return t ? [{ label: cut(t.name), hint: t.annotated ? "tag · annotated" : "tag", opens: () => tagMenu(c, t) }] : [];
+  });
+  const remote = c.remotes.map((r) => ({
+    name: r.name,
+    items: labels.flatMap((l): MenuItem[] =>
+      l.kind === "remote" && r.branches.includes(l.name) ? [{ label: cut(l.name), opens: () => remoteBranchMenu(c, l.name, r.name) }] : [],
+    ),
+  }));
+  const total = local.length + tagged.length + remote.reduce((n, r) => n + r.items.length, 0);
+  return {
+    title: total === 1 ? "1 ref" : `${total} refs`,
+    detail: "on this commit",
+    items: grouped(
+      folded(local, 10, 8, `${local.length - 8} more branches`),
+      folded(tagged, 5, 4, `${tagged.length - 4} more tags`),
+      ...remote.map((r) => folded(r.items, 4, 0, `${r.items.length} branches on ${r.name}`)),
     ),
   };
 }

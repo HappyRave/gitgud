@@ -16,7 +16,7 @@ describe("launchItems", () => {
     const items = launchItems("C:/work/repo", "Assets/Lobby.unity", vi.fn());
     expect(items.map((i) => i.label)).toEqual(["Open in VS Code", "Show in Explorer", "Open Windows Terminal here", "Copy path"]);
     for (const i of items) {
-      i.run();
+      i.run?.();
     }
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     expect(calls).toEqual([
@@ -38,7 +38,7 @@ describe("launchItems", () => {
     const onerror = vi.fn();
     const items = launchItems("C:/work/repo", null, onerror);
     expect(items.map((i) => i.label)).toEqual(["Open in Rider", "Show in Explorer", "Open Git Bash here"]);
-    items[0].run();
+    items[0].run?.();
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith("Rider isn't installed; pick another editor in Settings › Tools"));
   });
 

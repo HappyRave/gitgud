@@ -85,7 +85,7 @@ import {
 } from "$lib/api";
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
 import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
-import { grouped, type MenuContent, type MenuItem } from "$lib/components/ContextMenu.svelte";
+import { grouped, type MenuContent, type MenuItem, type OpenMenu } from "$lib/components/ContextMenu.svelte";
 import { detailCommit, type Detail, type ProposalFocus } from "$lib/components/DetailPane.svelte";
 import type { Ask, AskOf, DialogActions, PushOptions } from "$lib/components/RepoDialogs.svelte";
 import type { FixId } from "$lib/errors";
@@ -110,7 +110,7 @@ import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { isTip, type HistoryEdits, type RowEdit } from "$lib/plan/edits.svelte";
 import { toggleSplit } from "$lib/prefs.svelte";
-import { stashMenu, type RefMenuContext } from "$lib/refs/menus";
+import { refsMenu, stashMenu, type RefMenuContext } from "$lib/refs/menus";
 import { plural, repoName } from "$lib/text";
 import { age } from "$lib/time";
 import type { BodyLayout } from "$lib/windowFit";
@@ -177,7 +177,7 @@ export class RepoActions {
   pullAfterCommit = $state(false);
   comparing = $state<{ a: ComparePoint; b: ComparePoint; file: string | null; key: number } | null>(null);
   rowMenu = $state<{ row: Row; x: number; y: number } | null>(null);
-  checkoutMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  checkoutMenu = $state.raw<OpenMenu | null>(null);
   ask = $state<Ask | null>(null);
   inspector = $state<"working" | "oplog">("working");
   pickingBranch = $state(false);
@@ -908,6 +908,12 @@ export class RepoActions {
     ondeletetag: this.deleteTag,
     ondeleteremotetag: this.deleteRemoteTag,
   });
+
+  /** The branches and tags of a history row, from its "+N". */
+  openRefs = (row: Row, x: number, y: number) => {
+    const { branchData, tagList } = this.deps.extras;
+    this.checkoutMenu = { x, y, ...refsMenu(this.refs(), row.labels, branchData?.local ?? [], tagList) };
+  };
 
   /** The menu of any history row: a commit, the uncommitted changes, a stash or a proposal. */
   rowMenuContent = (row: Row, x: number, y: number): MenuContent => {

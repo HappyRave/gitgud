@@ -29,7 +29,7 @@ function fakeActions(over: Record<string, unknown> = {}) {
 }
 
 const labels = (menu: MenuContent | null) => menu?.items.map((i) => (i.why ? `${i.label} (${i.why})` : i.label));
-const pick = (menu: MenuContent | null, label: string) => menu!.items.find((i) => i.label === label)!.run();
+const pick = (menu: MenuContent | null, label: string) => menu!.items.find((i) => i.label === label)!.run!();
 
 const proposal = { id: "p1", commitId: "abc", agent: "claude-code", message: "Fix the hull\n\nIt leaked." } as ProposalSummary;
 

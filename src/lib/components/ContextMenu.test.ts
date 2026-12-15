@@ -28,6 +28,24 @@ describe("ContextMenu", () => {
     expect(calls).toEqual(["closed", "Green"]);
   });
 
+  it("shows an entry's own menu in its place on a click or a right-click, and Esc comes back", async () => {
+    const run = vi.fn();
+    const onclose = vi.fn();
+    const opens = () => ({ title: "v1.0", items: [{ label: "Delete", run }] });
+    render(ContextMenu, { x: 10, y: 10, items: [{ label: "fix", opens, run }, { label: "2 more tags", opens }], onclose });
+
+    await fireEvent.click(screen.getByRole("menuitem", { name: "2 more tags" }));
+    expect(await screen.findByRole("menu", { name: "v1.0" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "fix" })).toBeNull();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await fireEvent.contextMenu(screen.getByRole("menuitem", { name: "fix" }));
+    expect(run).not.toHaveBeenCalled();
+    expect(onclose).not.toHaveBeenCalled();
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
   it("shows two entries with the same text", () => {
     const entry = { label: "Level.unity", run: () => {} };
     render(ContextMenu, { x: 10, y: 10, items: [entry, { ...entry }], onclose: () => {} });

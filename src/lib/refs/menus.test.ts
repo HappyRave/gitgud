@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Branch } from "$lib/api";
 import type { MenuContent } from "$lib/components/ContextMenu.svelte";
-import { branchMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "./menus";
+import { branchMenu, refsMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "./menus";
 
 const context = (over: Partial<RefMenuContext> = {}): RefMenuContext => ({
   current: "main",
@@ -67,11 +67,43 @@ describe("ref menus", () => {
 
   it("acts on the branch it was opened on", () => {
     const c = context();
-    const run = (menu: MenuContent, label: string) => menu.items.find((i) => i.label === label)?.run();
+    const run = (menu: MenuContent, label: string) => menu.items.find((i) => i.label === label)?.run?.();
     run(branchMenu(c, branch()), "Set upstream");
     expect(c.onsetupstream).toHaveBeenCalledWith("feature/max/menu", "origin/feature/max/menu");
     run(remoteBranchMenu(c, "origin/feature/max/menu", "origin"), "Delete on origin…");
     expect(c.ondeletebranch).toHaveBeenCalledWith("feature/max/menu", "origin");
+  });
+
+  it("lists a commit's refs: a branch checks out, the rest open their own menu, long groups fold", () => {
+    const c = context({ remotes: [{ name: "origin", branches: ["origin/main", "origin/a", "origin/b", "origin/c", "origin/d"] }] });
+    const tag = (i: number) => ({ name: `build-${i}`, target: "a".repeat(40), shortTarget: "aaaaaaa", annotated: i === 0, message: null, time: 0 });
+    const tags = [0, 1, 2, 3, 4, 5].map(tag);
+    const menu = refsMenu(
+      c,
+      [
+        { kind: "head" },
+        { kind: "branch", name: "main", current: true },
+        { kind: "branch", name: "fix", current: false },
+        ...tags.map((t) => ({ kind: "tag" as const, name: t.name })),
+        ...c.remotes[0].branches.map((name) => ({ kind: "remote" as const, name })),
+      ],
+      [branch({ name: "main", current: true }), branch({ name: "fix" })],
+      tags,
+    );
+
+    expect(shape(menu)).toEqual([
+      "13 refs · on this commit",
+      "main | fix",
+      "build-0 | build-1 | build-2 | build-3 | 2 more tags",
+      "5 branches on origin",
+    ]);
+    const [main, fix, build] = menu.items;
+    expect([main.hint, fix.hint, build.hint]).toEqual(["current branch", "check out", "tag · annotated"]);
+    expect(main.run).toBeUndefined();
+    fix.run?.();
+    expect(c.oncheckout).toHaveBeenCalledWith("fix");
+    expect(fix.opens?.().title).toBe("fix");
+    expect(menu.items.at(-1)?.opens?.().items.map((i) => i.label)).toEqual(c.remotes[0].branches);
   });
 
   it("groups the remote branch, stash and tag menus the same way", () => {

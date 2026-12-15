@@ -178,7 +178,7 @@ export function installMock(scenario: string) {
     row("6bb2f7d", "fixup! WIP engine thrust tweak", "Max", now - 2470, [], lane(1, [...through(0), { from: 1, to: 1, part: "top" }, { from: 1, to: 1, part: "bottom" }])),
     row("a1b2c3d", "Tune foam shader falloff", "Lea", now - 7200, [{ kind: "remote", name: "origin/master" }], lane(0, [...through(1), { from: 0, to: 0, part: "top" }, { from: 0, to: 0, part: "bottom" }])),
     row("4592a21", "WIP engine thrust tweak", "Max", now - 9000, [], lane(1, [...through(0), { from: 1, to: 1, part: "top" }, { from: 1, to: 0, part: "bottom" }])),
-    row("6acf5f7", "Remove EmojiOne assets (#209)", "upstream", now - 30 * 86400, [{ kind: "tag", name: "v0.9" }], lane(0, [{ from: 0, to: 0, part: "top" }, { from: 1, to: 0, part: "top" }, { from: 0, to: 0, part: "bottom" }])),
+    row("6acf5f7", "Remove EmojiOne assets (#209)", "upstream", now - 30 * 86400, [{ kind: "branch", name: "conflict/theirs", current: false }, { kind: "branch", name: "hotfix/buoyancy", current: false }, { kind: "tag", name: "v0.4.2" }], lane(0, [{ from: 0, to: 0, part: "top" }, { from: 1, to: 0, part: "top" }, { from: 0, to: 0, part: "bottom" }])),
     ...Array.from({ length: 40 }, (_, i) =>
       row(`c${String(i).padStart(6, "0")}`, `Older work ${40 - i}`, i % 3 ? "Sam" : "Lea", now - (40 + i) * 86400, [], lane(0, [{ from: 0, to: 0, part: "top" }, { from: 0, to: 0, part: "bottom" }])),
     ),

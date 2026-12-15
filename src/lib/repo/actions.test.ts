@@ -111,7 +111,7 @@ describe("RepoActions", () => {
     expect(labels).toContain("Compare with main");
     expect(labels).toContain("Compare with working copy");
 
-    actions.mergeItems(row)[0].run();
+    actions.mergeItems(row)[0].run?.();
     expect(actions.ask).toEqual({ kind: "merge", rev: "feat", label: "feat" });
   });
 

@@ -13,7 +13,9 @@
     group?: boolean;
     /** Takes something away: drawn in red. */
     danger?: boolean;
-    run: () => void;
+    /** A menu of the entry's own, shown in this one's place by a right-click, or a click when there is no `run`. */
+    opens?: () => MenuContent;
+    run?: () => void;
   }
 
   /** A menu's entries, under what they act on. */
@@ -46,7 +48,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import Icon from "./Icon.svelte";
   import GlyphText from "./GlyphText.svelte";
 
@@ -75,7 +77,27 @@
   let menu = $state<HTMLElement | null>(null);
   let pos = $state<{ x: number; y: number } | null>(null);
 
-  const ticks = $derived(items.some((i) => i.checked !== undefined));
+  /** The menus opened from this one's entries, the last one showing. */
+  let opened = $state.raw<MenuContent[]>([]);
+  const shown = $derived<MenuContent>(opened.at(-1) ?? { title, detail, items });
+  const ticks = $derived(shown.items.some((i) => i.checked !== undefined));
+
+  async function show(menus: MenuContent[]) {
+    opened = menus;
+    pos = null;
+    await tick();
+    clampPosition();
+    focusFirst();
+  }
+
+  function choose(item: MenuItem) {
+    if (!item.run && item.opens) {
+      void show([...opened, item.opens()]);
+      return;
+    }
+    onclose();
+    item.run?.();
+  }
 
   const left = $derived(pos?.x ?? x);
   const top = $derived(pos?.y ?? y);
@@ -94,10 +116,12 @@
     };
   }
 
+  const focusFirst = () => menu?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+
   onMount(() => {
     const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clampPosition();
-    menu?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    focusFirst();
     window.addEventListener("keydown", onKeydown, { capture: true });
     return () => {
       window.removeEventListener("keydown", onKeydown, { capture: true });
@@ -109,10 +133,14 @@
   });
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" || (event.key === "ArrowLeft" && opened.length)) {
       event.preventDefault();
       event.stopPropagation();
-      onclose();
+      if (opened.length) {
+        void show(opened.slice(0, -1));
+      } else {
+        onclose();
+      }
       return;
     }
     const buttons = [...(menu?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
@@ -147,12 +175,12 @@
 
 <svelte:window onpointerdown={onPointerDown} onblur={onclose} />
 
-<div class="menu" role="menu" aria-label={title} bind:this={menu} style:left="{left}px" style:top="{top}px">
-  {#if title}
-    <div class="head" title={detail ? `${title} · ${detail}` : title}><b>{title}</b>{#if detail}&nbsp;· {detail}{/if}</div>
+<div class="menu" role="menu" aria-label={shown.title} bind:this={menu} style:left="{left}px" style:top="{top}px">
+  {#if shown.title}
+    <div class="head" title={shown.detail ? `${shown.title} · ${shown.detail}` : shown.title}><b>{shown.title}</b>{#if shown.detail}&nbsp;· {shown.detail}{/if}</div>
     <hr />
   {/if}
-  {#each items as item, i (i)}
+  {#each shown.items as item, i (i)}
     {#if item.group}<hr />{/if}
     <button
       class="bare"
@@ -160,13 +188,19 @@
       role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={item.checked}
       disabled={item.disabled || !!item.why}
-      onclick={() => {
-        onclose();
-        item.run();
+      aria-haspopup={item.opens && !item.run ? "menu" : undefined}
+      onclick={() => choose(item)}
+      oncontextmenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (item.opens) {
+          void show([...opened, item.opens()]);
+        }
       }}
     >
       {#if ticks}<span class="tick">{#if item.checked}<Icon name="check" />{/if}</span>{/if}<span>{item.label}{#if item.external}&nbsp;<Icon name="external" />{/if}</span>
       {#if item.why}<span class="why">{item.why}</span>{:else if item.hint}<span class="k"><GlyphText text={item.hint} /></span>{/if}
+      {#if item.opens && !item.run}<span class="go" class:far={!item.hint && !item.why}><Icon name="chevronRight" /></span>{/if}
     </button>
   {/each}
 </div>
@@ -237,6 +271,13 @@
     margin-left: auto;
     font: 10.5px var(--mono);
     color: var(--muted);
+  }
+  .go {
+    margin: 0 -4px 0 -6px;
+    color: var(--muted);
+  }
+  .go.far {
+    margin-left: auto;
   }
   .why {
     margin-left: auto;

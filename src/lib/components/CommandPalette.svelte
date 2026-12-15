@@ -46,7 +46,7 @@
     onlfsdownloads?: () => void;
     oncompare?: () => void;
     /** Show in Explorer / Open terminal / Open in editor for the repo. */
-    launch?: { label: string; disabled?: boolean; run: () => void }[];
+    launch?: { label: string; disabled?: boolean; run?: () => void }[];
   }
 
   type BranchOp = "checkout" | "merge" | "rebase" | "delete";

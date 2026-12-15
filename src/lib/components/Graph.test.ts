@@ -519,6 +519,18 @@ describe("Graph", () => {
     }
   });
 
+  it("opens the list of a commit's refs from its +N, without selecting the row", async () => {
+    serve(1, { 0: { labels: ["one", "two", "three"].map((n) => ({ kind: "branch", name: `feature/long-enough-to-fold/${n}`, current: false })) } });
+    const onrefs = vi.fn();
+    const onselect = vi.fn();
+    render(Graph, { repoId: 1, rowCount: 1, onrefs, onselect });
+
+    await fireEvent.click(await screen.findByRole("button", { name: "3 refs on this commit" }));
+
+    expect(onrefs).toHaveBeenCalledWith(expect.objectContaining({ subject: "commit 0" }), 0, 2);
+    expect(onselect).not.toHaveBeenCalled();
+  });
+
   it("renders a commit with a same-name branch and tag without duplicate key errors", async () => {
     serve(1, {
       0: {

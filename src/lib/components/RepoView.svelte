@@ -450,6 +450,7 @@
               fadedIds={extras.staleOriginIds}
               onedit={planning ? undefined : actions.editRow}
               onmenu={planning ? undefined : (row, x, y) => { actions.rowMenu = { row, x, y }; }}
+              onrefs={planning ? undefined : actions.openRefs}
               oncompare={planning ? undefined : (ra, rb) => actions.openCompare(actions.rowPoint(ra), actions.rowPoint(rb))}
               renaming={edits.renaming}
               onrename={(subject) => edits.rename(subject)}
@@ -515,9 +516,7 @@
     {/if}
     {#if actions.checkoutMenu}
       <ContextMenu
-        x={actions.checkoutMenu.x}
-        y={actions.checkoutMenu.y}
-        items={actions.checkoutMenu.items}
+        {...actions.checkoutMenu}
         onclose={() => {
           actions.checkoutMenu = null;
         }}

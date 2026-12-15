@@ -26,6 +26,7 @@
     rows: fetchRows = (start, count) => graphRows(repoId, start, count),
     onedit,
     onmenu,
+    onrefs,
     oncompare,
     renaming = null,
     onrename,
@@ -58,6 +59,8 @@
     onedit?: (row: Row, edit: "reword" | "fixup" | "drop" | "plan") => void;
     /** Right-click on a commit row. */
     onmenu?: (row: Row, x: number, y: number) => void;
+    /** A click on a row's "+N": the list of its branches and tags, under it. */
+    onrefs?: (row: Row, x: number, y: number) => void;
     /** Ctrl+click on a second row: compare the selected row (A) with it (B) (R12). */
     oncompare?: (a: Row, b: Row) => void;
     /** Id of the commit whose subject is being renamed inline (R on the tip). */
@@ -528,7 +531,22 @@
                 >
               {/each}
               {#if more.length}
-                <span class="label more" {@attach capFit(18, { within: () => rowHeight })} title={more.map(labelName).join("\n")}>+{more.length}</span>
+                <button
+                  type="button"
+                  class="bare label more"
+                  tabindex="-1"
+                  {@attach capFit(18, { within: () => rowHeight })}
+                  title="{more.slice(0, 10).map(labelName).join('\n')}{more.length > 10 ? `\n… ${more.length - 10} more` : ''}"
+                  aria-label="{row.labels.length} refs on this commit"
+                  aria-haspopup="menu"
+                  disabled={!onrefs}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    const r = event.currentTarget.getBoundingClientRect();
+                    onrefs?.(row, r.left, r.bottom + 2);
+                  }}
+                  ondblclick={(event) => event.stopPropagation()}>+{more.length}</button
+                >
               {/if}
             {/if}
             {#if renaming !== null && renaming === row.id && !row.wip && row.after == null}
@@ -800,7 +818,12 @@
   }
   .label.more {
     color: var(--muted);
-    border-color: var(--line);
+    border: 1px solid var(--line);
+    cursor: default;
+  }
+  .label.more:hover:not(:disabled) {
+    color: var(--fg);
+    background: var(--hover);
   }
   .label.head {
     background: var(--warn);
