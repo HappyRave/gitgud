@@ -28,6 +28,13 @@ describe("ContextMenu", () => {
     expect(calls).toEqual(["closed", "Green"]);
   });
 
+  it("shows two entries with the same text", () => {
+    const entry = { label: "Level.unity", run: () => {} };
+    render(ContextMenu, { x: 10, y: 10, items: [entry, { ...entry }], onclose: () => {} });
+
+    expect(screen.getAllByRole("menuitem", { name: "Level.unity" })).toHaveLength(2);
+  });
+
   it("clamps coordinates within the viewport and handles keyboard navigation", async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = () =>

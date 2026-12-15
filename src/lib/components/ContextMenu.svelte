@@ -100,7 +100,7 @@
 <svelte:window onpointerdown={onPointerDown} onblur={onclose} />
 
 <div class="menu" role="menu" bind:this={menu} style:left="{left}px" style:top="{top}px">
-  {#each items as item (item.label)}
+  {#each items as item, i (i)}
     {#if item.group}<hr />{/if}
     <button
       class="bare"
