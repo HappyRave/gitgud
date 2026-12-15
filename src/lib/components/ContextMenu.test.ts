@@ -35,6 +35,33 @@ describe("ContextMenu", () => {
     expect(screen.getAllByRole("menuitem", { name: "Level.unity" })).toHaveLength(2);
   });
 
+  it("jumps with Home, End and an entry's first letter", async () => {
+    const entry = (label: string) => ({ label, run: () => {} });
+    render(ContextMenu, { x: 10, y: 10, items: [entry("Rename…"), entry("Compare"), entry("Rebase…"), entry("Delete")], onclose: () => {} });
+    const focused = () => document.activeElement?.textContent?.trim();
+
+    for (const [key, at] of [["End", "Delete"], ["Home", "Rename…"], ["r", "Rebase…"], ["r", "Rename…"], ["z", "Rename…"]]) {
+      await fireEvent.keyDown(window, { key });
+      expect(focused()).toBe(at);
+    }
+  });
+
+  it("gives the focus back when it closes, unless something took it", () => {
+    const row = document.body.appendChild(document.createElement("button"));
+    const other = document.body.appendChild(document.createElement("input"));
+    const open = () => render(ContextMenu, { x: 10, y: 10, items: [{ label: "Copy", run: () => {} }], onclose: () => {} });
+    row.focus();
+
+    open().unmount();
+    expect(row).toHaveFocus();
+    const menu = open();
+    other.focus();
+    menu.unmount();
+    expect(other).toHaveFocus();
+    row.remove();
+    other.remove();
+  });
+
   it("clamps coordinates within the viewport and handles keyboard navigation", async () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     HTMLElement.prototype.getBoundingClientRect = () =>

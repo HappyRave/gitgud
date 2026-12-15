@@ -66,10 +66,17 @@
   }
 
   onMount(() => {
+    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clampPosition();
     menu?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     window.addEventListener("keydown", onKeydown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeydown, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKeydown, { capture: true });
+      // Unless the entry that ran, or a click elsewhere, put the focus somewhere.
+      if (document.activeElement === document.body || menu?.contains(document.activeElement)) {
+        from?.focus({ preventScroll: true });
+      }
+    };
   });
 
   function onKeydown(event: KeyboardEvent) {
@@ -79,15 +86,27 @@
       onclose();
       return;
     }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+    const buttons = [...(menu?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const letter = event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.altKey && !event.metaKey;
+    let next: HTMLButtonElement | undefined;
+    if (event.key === "ArrowDown") {
+      next = buttons[(at + 1) % buttons.length];
+    } else if (event.key === "ArrowUp") {
+      next = buttons[(Math.max(at, 0) + buttons.length - 1) % buttons.length];
+    } else if (event.key === "Home") {
+      next = buttons[0];
+    } else if (event.key === "End") {
+      next = buttons.at(-1);
+    } else if (letter) {
+      const starts = (b: HTMLButtonElement) => b.textContent?.trim().toLowerCase().startsWith(event.key.toLowerCase());
+      next = [...buttons.slice(at + 1), ...buttons.slice(0, at + 1)].find(starts);
+    } else {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-    const buttons = [...(menu?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next = (at + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
-    buttons[next]?.focus();
+    next?.focus();
   }
 
   function onPointerDown(event: PointerEvent) {
