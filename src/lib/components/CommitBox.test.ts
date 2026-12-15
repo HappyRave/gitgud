@@ -261,6 +261,21 @@ describe("CommitBox", () => {
     await vi.waitFor(() => expect(box()).toHaveValue("Tune steering curve"));
   });
 
+  it("clears the message after a commit even when the history can't be saved", async () => {
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    setup({ staged: 1 });
+    await fireEvent.input(box(), { target: { value: "landed" } });
+    await fireEvent.click(button());
+
+    await vi.waitFor(() => expect(box()).toHaveValue(""));
+    expect(logged).toHaveBeenCalled();
+    full.mockRestore();
+    logged.mockRestore();
+  });
+
   it("keeps the typed message per repo when the box is closed and reopened", async () => {
     const first = render(CommitBox, { root: "C:/a", repoId: 31, staged: 1, oncommit: vi.fn(async () => {}) });
     await fireEvent.input(box(), { target: { value: "half written" } });

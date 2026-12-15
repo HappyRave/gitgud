@@ -59,5 +59,10 @@ export function rememberSent(message: string, root: string) {
     return;
   }
   const rest = readSent().filter((s) => s.message !== message || s.root !== root);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify([{ message, root }, ...rest].slice(0, HISTORY_MAX)));
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify([{ message, root }, ...rest].slice(0, HISTORY_MAX)));
+  } catch (err) {
+    // Storage full: the commit itself went through.
+    console.error("commit message history:", err);
+  }
 }
