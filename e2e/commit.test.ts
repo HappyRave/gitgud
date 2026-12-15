@@ -75,7 +75,8 @@ test("stage one hunk of a file, commit it, keep the other hunk", async (t) => {
   const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
   repo.write("f.txt", lines.join("\n") + "\n").commitAll("first");
   lines[2] = "line three";
-  lines[36] = "line thirty-seven";
+  const long = `line thirty-seven${" and on".repeat(60)}`;
+  lines[36] = long;
   repo.write("f.txt", lines.join("\n") + "\n");
 
   const app = await launchApp({ GITGUD_OPEN: repo.path });
@@ -90,6 +91,9 @@ test("stage one hunk of a file, commit it, keep the other hunk", async (t) => {
   const stageButtons = diff.getByRole("button", { name: /^Stage hunk/ });
   await stageButtons.first().waitFor();
   assert.equal(await stageButtons.count(), 2);
+  const pane = (await diff.boundingBox())!;
+  const button = (await stageButtons.first().boundingBox())!;
+  assert.ok(button.x + button.width <= pane.x + pane.width, "a long line doesn't push the hunk's buttons out of the pane");
 
   await stageButtons.first().click();
   await page.getByRole("list", { name: "Staged" }).waitFor();
@@ -103,7 +107,7 @@ test("stage one hunk of a file, commit it, keep the other hunk", async (t) => {
   await page.getByRole("textbox", { name: "Commit message" }).fill("Only the first hunk");
   await page.getByRole("button", { name: "Commit 1 file" }).click();
   await page.getByText("Only the first hunk", { exact: true }).waitFor({ timeout: 10_000 });
-  assert.deepEqual(repo.git("diff", "-U0").match(/^[-+][^-+].*$/gm), ["-line 37", "+line thirty-seven"]);
+  assert.deepEqual(repo.git("diff", "-U0").match(/^[-+][^-+].*$/gm), ["-line 37", `+${long}`]);
 
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, "hunk.png") });

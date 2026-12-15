@@ -219,24 +219,28 @@
                 {@const hunk = diff.hunks[h]}
                 <tr class="hunk" class:focused={focused === h} data-hunk={h}>
                   <td colspan={split ? 4 : 3}>
-                    {header(hunk)}
-                    <!-- Picked lines take the bar over, so it stays one row and the code doesn't move. -->
-                    {#if selectedHunk === h && selectedLines.size > 0 && lineActions.length > 0}
-                      <button type="button" class="clear-sel xs" disabled={busy} onclick={clearSelection} title="Clear line selection"
-                        >Clear ({selectedLines.size})</button
-                      >
-                      {#each [...lineActions].reverse() as la, ai (ai)}
-                        <button type="button" class="line-act xs on" disabled={busy} onclick={() => runLineAction(hunk, la)}
-                          >{actionLabel(la.label, selectedLines.size)}</button
-                        >
-                      {/each}
-                    {:else}
-                      {#each hunkActions as action (action.label)}
-                        <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
-                          ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
-                        >
-                      {/each}
-                    {/if}
+                    <div class="hbar">
+                      <span class="lines">{header(hunk)}</span>
+                      <!-- Picked lines take the bar over, so it stays one row and the code doesn't move. -->
+                      <span class="hacts">
+                        {#if selectedHunk === h && selectedLines.size > 0 && lineActions.length > 0}
+                          <button type="button" class="clear-sel xs" disabled={busy} onclick={clearSelection} title="Clear line selection"
+                            >Clear ({selectedLines.size})</button
+                          >
+                          {#each [...lineActions].reverse() as la, ai (ai)}
+                            <button type="button" class="line-act xs on" disabled={busy} onclick={() => runLineAction(hunk, la)}
+                              >{actionLabel(la.label, selectedLines.size)}</button
+                            >
+                          {/each}
+                        {:else}
+                          {#each hunkActions as action (action.label)}
+                            <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
+                              ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
+                            >
+                          {/each}
+                        {/if}
+                      </span>
+                    </div>
                   </td>
                 </tr>
               {:else if row.kind === "pair"}
@@ -280,6 +284,9 @@
     overflow: auto;
     font: 12px/18px var(--mono);
   }
+  .diff:not(.fill) {
+    container-type: inline-size;
+  }
   .diff.fill {
     display: flex;
     flex: 1;
@@ -317,9 +324,26 @@
     box-shadow: inset 3px 0 0 var(--l0);
     color: var(--fg);
   }
-  .hunk button {
-    float: right;
-    margin-left: 6px;
+  /* As wide as the pane, whatever the code's width, and kept in view while the code scrolls sideways. */
+  .hbar {
+    position: sticky;
+    left: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100cqw - 20px);
+  }
+  .lines {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The main action first for the keyboard, rightmost on screen. */
+  .hacts {
+    flex: none;
+    display: flex;
+    flex-direction: row-reverse;
+    gap: 6px;
+    margin-left: auto;
   }
   .added {
     background: var(--add);
