@@ -109,7 +109,7 @@
       const res = await gitUpdateSystem();
       updateMsg =
         res.kind === "installerStarted"
-          ? "The Git for Windows installer is running. Re-check when it's done."
+          ? "The Git for Windows installer is running. When it's done, look for git again."
           : res.message || "System git is up to date.";
     } catch (err) {
       error = String(err);
@@ -123,7 +123,7 @@
     updateMsg = null;
     try {
       await gitInstallSystem();
-      updateMsg = "winget is installing Git for Windows in its own window. Re-check when it's done.";
+      updateMsg = "winget is installing Git for Windows in its own window. When it's done, look for git again.";
     } catch (err) {
       error = String(err);
     }
@@ -225,15 +225,15 @@
 {#snippet tools()}
   <div class="tools">
     <button type="button" disabled={gitRelease.checking} onclick={() => checkLatestGit(true)}
-      >{gitRelease.checking ? "Checking…" : "Check for updates"}</button
+      >{gitRelease.checking ? "Looking…" : "Look for a newer git"}</button
     >
-    {#if latest}<span class="muted">Latest Git for Windows: <b class="mono">{latest.version}</b></span>{/if}
-    <button type="button" disabled={!inv} onclick={load}>Re-check</button>
+    <button type="button" disabled={!inv} onclick={load}>Look for git again</button>
     {#if activeRepoId != null}
       <button type="button" disabled={!inv || checkingRemote} onclick={checkRemote}
-        >{checkingRemote ? "Reaching remote…" : "Check remote access"}</button
+        >{checkingRemote ? "Reaching the remote…" : "Test the remote's login"}</button
       >
     {/if}
+    {#if latest}<span class="muted" title="Git for Windows {latest.version}">newest: {latest.version.replace(/\.windows\.\d+$/, "")}</span>{/if}
   </div>
   {#if updating || checkingRemote || gitRelease.checking}
     <LoadingBar
@@ -370,6 +370,9 @@
     justify-content: space-between;
     margin-bottom: 8px;
   }
+  .sec-h h3 {
+    margin: 0;
+  }
   .running {
     display: flex;
     align-items: baseline;
@@ -406,7 +409,7 @@
     font: 600 12px var(--body);
     margin-right: auto;
   }
-  .ver {
+  .card p.ver {
     margin: 0;
     font-size: 14px;
     font-weight: 600;

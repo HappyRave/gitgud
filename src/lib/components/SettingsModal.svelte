@@ -258,7 +258,7 @@
           <section id="sec-identity" class="sec kit" hidden={out("sec-identity")}>
             <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
           </section>
-          <section id="sec-git" class="sec" aria-label="Git" hidden={out("sec-git")}>
+          <section id="sec-git" class="sec kit" aria-label="Git" hidden={out("sec-git")}>
             <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} />
           </section>
         <section id="sec-ssh" class="sec kit" aria-label="SSH" hidden={out("sec-ssh")}>
@@ -450,6 +450,7 @@
     border-top: 0;
     padding-top: 0;
     margin-top: 0;
+    scroll-margin-top: 41px;
   }
   /* Sticks while scrolling, so it's always clear whether a section is app-wide or this repo's. */
   .group-h {
