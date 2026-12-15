@@ -9,6 +9,8 @@
     branches,
     tags,
     stashes,
+    error = null,
+    onopen,
     onpick,
   }: {
     /** "A" or "B", for the tag and the labels. */
@@ -17,6 +19,10 @@
     branches: Branches | null;
     tags: TagInfo[];
     stashes: StashEntry[];
+    /** Why some of the lists are missing. */
+    error?: string | null;
+    /** The list is about to show: a chance to read it again. */
+    onopen?: () => void;
     onpick: (p: ComparePoint) => void;
   } = $props();
 
@@ -66,6 +72,7 @@
     open = !open;
     if (open) {
       activeIdx = 0;
+      onopen?.();
       queueMicrotask(() => input?.focus());
     }
   }
@@ -119,6 +126,9 @@
         aria-label="Find a branch, tag, stash or commit for {side}"
         onkeydown={onKeydown}
       />
+      {#if error}
+        <p class="err" role="alert">{error}</p>
+      {/if}
       <ul role="listbox" aria-label="{side} side">
         {#if typed}
           <li><button type="button" role="option" class:act={clampedIdx === 0} aria-selected={clampedIdx === 0} onclick={() => pick(rev(typed))}>Use <b>{typed}</b></button></li>
@@ -200,6 +210,11 @@
   }
   input {
     margin: 6px;
+  }
+  .err {
+    margin: 0 10px 6px;
+    color: var(--bad-ink);
+    overflow-wrap: anywhere;
   }
   ul {
     list-style: none;

@@ -91,31 +91,37 @@
   let loading = $state(false);
   let conflicts = $state<string[] | null>(null);
 
-  let refs = $state.raw<{ branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[] }>({ branches: null, tags: [], stashes: [] });
+  let refs = $state.raw<{ branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[]; error: string | null }>({
+    branches: null,
+    tags: [],
+    stashes: [],
+    error: null,
+  });
   let stats = $state.raw<ReadonlyMap<string, FileStat>>(new Map());
   // svelte-ignore state_referenced_locally
   let file = $state<string | null>(initialFile);
   let split = $state(false);
   let text = $state(false);
 
-  $effect(() => {
+  /** Reads the pickers' lists: at first, and whenever one opens, since branches come and go meanwhile. */
+  async function readRefs() {
     const id = repoId;
-    let stale = false;
-    Promise.all([readBranches(id), readTags(id), readStashes(id)]).then(
-      ([br, tg, st]) => {
-        if (!stale && repoId === id) {
-          refs = { branches: br, tags: tg, stashes: st };
-        }
-      },
-      (err) => {
-        if (!stale) {
-          console.error("compare pickers:", err);
-        }
-      },
-    );
-    return () => {
-      stale = true;
+    const [br, tg, st] = await Promise.allSettled([readBranches(id), readTags(id), readStashes(id)]);
+    if (repoId !== id) {
+      return;
+    }
+    const failed = [br, tg, st].find((r) => r.status === "rejected");
+    refs = {
+      branches: br.status === "fulfilled" ? br.value : refs.branches,
+      tags: tg.status === "fulfilled" ? tg.value : refs.tags,
+      stashes: st.status === "fulfilled" ? st.value : refs.stashes,
+      error: failed ? String(failed.reason) : null,
     };
+  }
+
+  $effect(() => {
+    void repoId;
+    untrack(() => void readRefs());
   });
 
   const repoProgress = getRepoProgress();
@@ -279,9 +285,9 @@
 
 <section class="compare" aria-label="Compare">
   <div class="bar">
-    <RefPicker side="A" value={a} {...refs} onpick={(p) => (a = p)} />
+    <RefPicker side="A" value={a} {...refs} onopen={readRefs} onpick={(p) => (a = p)} />
     <button type="button" class="sm" title="Swap A and B" aria-label="Swap A and B" onclick={swap}><Icon name="swap" /></button>
-    <RefPicker side="B" value={b} {...refs} onpick={(p) => (b = p)} />
+    <RefPicker side="B" value={b} {...refs} onopen={readRefs} onpick={(p) => (b = p)} />
     <span class="seg" role="radiogroup" aria-label="Compare mode">
       <button
         type="button"

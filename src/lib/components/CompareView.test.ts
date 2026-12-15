@@ -190,6 +190,23 @@ describe("CompareView", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "compare").at(-1)?.args).toMatchObject({ b: { kind: "rev", rev: "1a2b3c4" } }));
   });
 
+  it("reads the pickers again when one opens, and says what it couldn't read", async () => {
+    let names = ["main"];
+    setup({
+      branches: () => ({ local: names.map((name) => ({ name, current: false, upstream: null, ahead: 0, behind: 0 })), remotes: [], fetched: null }),
+      stashes: () => {
+        throw "bad stash ref";
+      },
+    });
+    await screen.findByText("feature: a");
+    names = ["main", "made-meanwhile"];
+
+    await fireEvent.click(screen.getByRole("button", { name: "A: main" }));
+
+    expect(await screen.findByText("made-meanwhile")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("bad stash ref");
+  });
+
   it("right-click on a file row opens it in Explorer from the work tree", async () => {
     const { calls } = setup({ reveal_path: () => null }, { root: "C:/work/repo" });
     const tree = await screen.findByRole("list", { name: "Changed files" });
