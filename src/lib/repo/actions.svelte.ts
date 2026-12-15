@@ -1454,12 +1454,10 @@ export class RepoActions {
     if (!opened || !session.status) {
       return null;
     }
-    const name = repoName(opened.root);
     return {
       repoId: opened.id,
-      repoName: name,
+      repoName: repoName(opened.root),
       actions: {
-        repoName: name,
         branches: extras.branchData?.local ?? [],
         canFetch: this.can.fetch,
         canPull: this.can.pull,

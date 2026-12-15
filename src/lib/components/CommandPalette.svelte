@@ -16,7 +16,6 @@
   }
 
   export interface PaletteRepoActions {
-    repoName: string;
     branches: PaletteBranch[];
     canPull: boolean;
     canPush: boolean;
@@ -55,7 +54,8 @@
   interface CommandItem {
     id: string;
     label: string;
-    group: string;
+    /** What it acts on, when that isn't the open repo. */
+    group?: string;
     git?: string;
     hint?: string;
     disabled?: boolean;
@@ -97,31 +97,31 @@
     const items: CommandItem[] = [];
     if (repo) {
       items.push(
-        { id: "fetch", label: "Fetch all remotes", group: repo.repoName, git: "git fetch --all", hint: "Ctrl+Shift+F", disabled: repo.canFetch === false, run: repo.onfetch },
-        { id: "pull", label: "Pull current branch", group: repo.repoName, git: "git pull", hint: "Ctrl+Shift+L", disabled: !repo.canPull, run: repo.onpull },
-        { id: "push", label: "Push current branch", group: repo.repoName, git: "git push", hint: "Ctrl+Shift+P", disabled: !repo.canPush, run: repo.onpush },
-        { id: "stash", label: "Stash uncommitted changes…", group: repo.repoName, git: "git stash push", disabled: !repo.canStash, run: repo.onstash },
-        { id: "checkout", label: "Checkout branch…", group: repo.repoName, git: "git switch <branch>", branchOp: "checkout", disabled: branchOpsDisabled },
-        { id: "merge", label: "Merge branch into HEAD…", group: repo.repoName, git: "git merge <branch>", branchOp: "merge", disabled: branchOpsDisabled },
-        { id: "rebase", label: "Rebase current branch onto…", group: repo.repoName, git: "git rebase <branch>", branchOp: "rebase", disabled: branchOpsDisabled },
-        { id: "new-branch", label: "Create new branch…", group: repo.repoName, git: "git switch -c", hint: "Ctrl+B", disabled: repo.canNewBranch === false, run: repo.onnewbranch },
-        ...(repo.oncreatetag ? [{ id: "new-tag", label: "Create tag…", group: repo.repoName, git: "git tag", run: repo.oncreatetag }] : []),
-        { id: "delete-branch", label: "Delete branch…", group: repo.repoName, git: "git branch -d", branchOp: "delete", disabled: branchOpsDisabled },
-        { id: "find", label: "Find in commit graph", group: repo.repoName, hint: "Ctrl+F", disabled: repo.canFind === false, run: repo.onfind },
-        { id: "oplog", label: "Toggle operation history (Op log)", group: repo.repoName, hint: "Ctrl+3", run: repo.onoplog },
-        ...(repo.onsidebar ? [{ id: "sidebar", label: "Show sidebar: branches, remotes, stashes", group: repo.repoName, hint: "Ctrl+Shift+B", run: repo.onsidebar }] : []),
+        { id: "fetch", label: "Fetch all remotes", git: "git fetch --all", hint: "Ctrl+Shift+F", disabled: repo.canFetch === false, run: repo.onfetch },
+        { id: "pull", label: "Pull current branch", git: "git pull", hint: "Ctrl+Shift+L", disabled: !repo.canPull, run: repo.onpull },
+        { id: "push", label: "Push current branch", git: "git push", hint: "Ctrl+Shift+P", disabled: !repo.canPush, run: repo.onpush },
+        { id: "stash", label: "Stash uncommitted changes…", git: "git stash push", disabled: !repo.canStash, run: repo.onstash },
+        { id: "checkout", label: "Checkout branch…", git: "git switch <branch>", branchOp: "checkout", disabled: branchOpsDisabled },
+        { id: "merge", label: "Merge branch into HEAD…", git: "git merge <branch>", branchOp: "merge", disabled: branchOpsDisabled },
+        { id: "rebase", label: "Rebase current branch onto…", git: "git rebase <branch>", branchOp: "rebase", disabled: branchOpsDisabled },
+        { id: "new-branch", label: "Create new branch…", git: "git switch -c", hint: "Ctrl+B", disabled: repo.canNewBranch === false, run: repo.onnewbranch },
+        ...(repo.oncreatetag ? [{ id: "new-tag", label: "Create tag…", git: "git tag", run: repo.oncreatetag }] : []),
+        { id: "delete-branch", label: "Delete branch…", git: "git branch -d", branchOp: "delete", disabled: branchOpsDisabled },
+        { id: "find", label: "Find in commit graph", hint: "Ctrl+F", disabled: repo.canFind === false, run: repo.onfind },
+        { id: "oplog", label: "Toggle operation history (Op log)", hint: "Ctrl+3", run: repo.onoplog },
+        ...(repo.onsidebar ? [{ id: "sidebar", label: "Show sidebar: branches, remotes, stashes", hint: "Ctrl+Shift+B", run: repo.onsidebar }] : []),
         ...(repo.onoptimizegraph
-          ? [{ id: "optimize-graph", label: "Optimize commit-graph cache", group: repo.repoName, git: "git commit-graph write", run: repo.onoptimizegraph }]
+          ? [{ id: "optimize-graph", label: "Optimize commit-graph cache", git: "git commit-graph write", run: repo.onoptimizegraph }]
           : []),
-        ...(repo.launch ?? []).map((l, i) => ({ id: `launch-${i}`, label: l.label, group: repo.repoName, disabled: l.disabled, run: l.run })),
+        ...(repo.launch ?? []).map((l, i) => ({ id: `launch-${i}`, label: l.label, disabled: l.disabled, run: l.run })),
         ...(repo.oncompare
-          ? [{ id: "compare", label: "Compare two branches, tags or commits…", group: repo.repoName, git: "git diff A...B", run: repo.oncompare }]
+          ? [{ id: "compare", label: "Compare two branches, tags or commits…", git: "git diff A...B", run: repo.oncompare }]
           : []),
         ...(repo.onlfsdownloads
-          ? [{ id: "lfs-downloads", label: "LFS downloads: choose what to download…", group: repo.repoName, git: "git lfs pull", run: repo.onlfsdownloads }]
+          ? [{ id: "lfs-downloads", label: "LFS downloads: choose what to download…", git: "git lfs pull", run: repo.onlfsdownloads }]
           : []),
-        { id: "undo", label: "Undo last repository action", group: repo.repoName, hint: "Ctrl+Z", disabled: !repo.canUndo, run: repo.onundo },
-        { id: "redo", label: "Redo last undone action", group: repo.repoName, hint: "Ctrl+Y", disabled: !repo.canRedo, run: repo.onredo },
+        { id: "undo", label: "Undo last repository action", hint: "Ctrl+Z", disabled: !repo.canUndo, run: repo.onundo },
+        { id: "redo", label: "Redo last undone action", hint: "Ctrl+Y", disabled: !repo.canRedo, run: repo.onredo },
       );
     }
     items.push(
@@ -380,8 +380,8 @@
               onmouseenter={() => !c.disabled && (activeIdx = i)}
               onclick={() => activateCommand(c)}
             >
-              <span class="cgrp">{c.group}</span>
               <span class="nm">{c.label}</span>
+              {#if c.group}<span class="cgrp">{c.group}</span>{/if}
               {#if c.git}<code class="gitcmd">{c.git}</code>{/if}
               {#if c.hint}<span class="k">{c.hint}</span>{/if}
             </button>
@@ -430,11 +430,8 @@
     background: var(--sel);
   }
   .cgrp {
-    min-width: 72px;
     font: 500 10.5px var(--mono);
     color: var(--muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .nm {

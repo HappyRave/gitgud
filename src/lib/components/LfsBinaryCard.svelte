@@ -72,7 +72,7 @@
               <strong>{formatBytes(s.size)}</strong>
               {#if s.lfs}
                 <span class="pill" class:ok={hydrated} class:ptr={!hydrated}>
-                  {hydrated ? "Hydrated" : "Pointer only"}
+                  {hydrated ? "Downloaded" : "Not downloaded"}
                 </span>
               {:else}
                 <span class="pill">Git blob</span>

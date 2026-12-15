@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import CommandPalette from "./CommandPalette.svelte";
 
 const mkRepo = () => ({
-  repoName: "boat",
   branches: [
     { name: "main", current: true },
     { name: "feature/physics", current: false },
@@ -50,23 +49,6 @@ describe("CommandPalette", () => {
 
     expect(onclose).toHaveBeenCalled();
     expect(repo.onfetch).toHaveBeenCalled();
-  });
-
-  it("doesn't match commands by the repo's name", async () => {
-    render(CommandPalette, {
-      repo: { ...mkRepo(), repoName: "quizzy" },
-      onopenrepo: vi.fn(),
-      onscanfolder: vi.fn(),
-      onclone: vi.fn(),
-      onquickswitch: vi.fn(),
-      onshortcuts: vi.fn(),
-      onsettings: vi.fn(),
-      onclose: vi.fn(),
-    });
-
-    await fireEvent.input(screen.getByLabelText("Filter commands"), { target: { value: "quizzy" } });
-
-    expect(screen.getByText("No matching commands")).toBeInTheDocument();
   });
 
   it("steps into inline branch picker and supports Backspace back to commands", async () => {

@@ -385,7 +385,7 @@
                 {#if item.meta?.lfs}
                   <span class="badge lfs">LFS</span>
                   <span class="pill" class:ok={item.meta.hydrated !== false} class:ptr={item.meta.hydrated === false}>
-                    {item.meta.hydrated === false ? "Pointer only" : "Hydrated"}
+                    {item.meta.hydrated === false ? "Not downloaded" : "Downloaded"}
                   </span>
                 {/if}
               </figcaption>

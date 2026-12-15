@@ -110,8 +110,8 @@ describe("DiffView", () => {
     const card = screen.getByRole("region", { name: "Binary details for Assets/Model.fbx" });
     expect(card).toHaveTextContent("FBX");
     expect(card).toHaveTextContent("1.0 MB larger");
-    expect(card).toHaveTextContent("Hydrated");
-    expect(card).toHaveTextContent("Pointer only");
+    expect(card).toHaveTextContent("Downloaded");
+    expect(card).toHaveTextContent("Not downloaded");
 
     await fireEvent.click(within(card).getByRole("button", { name: "Fetch LFS object (2.0 MB)" }));
     expect(onfetchlfs).toHaveBeenCalledWith("after", afterMeta);

@@ -58,7 +58,7 @@
           <button class="pri" disabled={busy} onclick={onforcepush}>Force-push with lease…</button>
         {/if}
         {#if done.pushed && onopenpr}
-          <button disabled={busy} onclick={onopenpr}>Open Pull Request <Icon name="external" /></button>
+          <button disabled={busy} onclick={onopenpr}>Open pull request <Icon name="external" /></button>
         {/if}
         <button disabled={busy} onclick={onundo}><span class="run">Undo rebase <span class="k">Ctrl+Z</span></span></button>
       </div>

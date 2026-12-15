@@ -204,7 +204,7 @@ describe("WorkingFileDiff", () => {
       size: 4096,
       path: "Assets/Data.bin",
     });
-    await waitFor(() => expect(screen.getAllByText("Hydrated")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText("Downloaded")).toHaveLength(2));
   });
 
   it("opens a prefab in Visual first, and the view is remembered per format", async () => {

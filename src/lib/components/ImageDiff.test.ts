@@ -169,8 +169,8 @@ describe("ImageDiff", () => {
 
     expect(screen.queryByAltText("On disk")).toBeNull();
     expect(screen.getByAltText("HEAD")).toBeInTheDocument();
-    expect(screen.getByText("Pointer only")).toBeInTheDocument();
-    expect(screen.getByText("Hydrated")).toBeInTheDocument();
+    expect(screen.getByText("Not downloaded")).toBeInTheDocument();
+    expect(screen.getByText("Downloaded")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Fetch LFS object (30 MB)" }));
     expect(onfetch).toHaveBeenCalledWith("after", largeMeta);

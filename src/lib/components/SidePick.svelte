@@ -321,14 +321,11 @@
               {#if info.lfs}
                 {@const hydrated = info.hydrated !== false}
                 <span class="badge lfs">LFS</span>
-                <span class="pill" class:ok={hydrated} class:ptr={!hydrated}>
-                  {hydrated ? "Hydrated" : "Pointer only"}
+                <span class="pill" class:ok={hydrated} class:ptr={!hydrated} title={info.oid ? `sha256:${info.oid}` : undefined}>
+                  {hydrated ? "Downloaded" : "Not downloaded"}
                 </span>
               {/if}
             </span>
-            {#if info.oid}
-              <span class="oid mono" title="sha256:{info.oid}">OID {info.oid.slice(0, 12)}</span>
-            {/if}
             {#if info.lfs && info.hydrated === false && info.oid}
               <button
                 type="button"
@@ -464,10 +461,6 @@
   }
   .delta {
     font: 600 11px var(--mono);
-    color: var(--muted);
-  }
-  .oid {
-    font-size: 11px;
     color: var(--muted);
   }
   .ferr {
