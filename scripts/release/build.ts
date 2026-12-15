@@ -23,9 +23,9 @@ export function builtFiles(version: string) {
  * Builds the installer (signed for the updater) and the portable files for `version`. The version is
  * handed to Tauri as config and to cargo / vite as `GITGUD_VERSION`; the version files are not touched.
  */
-export function build(version: string) {
-  parse(version);
-  const env: NodeJS.ProcessEnv = { GITGUD_VERSION: version };
+/** The updater signing key for Tauri, from the environment or `%USERPROFILE%\\.tauri\\gitgud.key`; fails without one. */
+export function signingEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "" };
   if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
     const key = join(process.env.USERPROFILE ?? "", ".tauri", "gitgud.key");
     if (!existsSync(key)) {
@@ -33,7 +33,12 @@ export function build(version: string) {
     }
     env.TAURI_SIGNING_PRIVATE_KEY = readFileSync(key, "utf8").trim();
   }
-  env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "";
+  return env;
+}
+
+export function build(version: string) {
+  parse(version);
+  const env: NodeJS.ProcessEnv = { GITGUD_VERSION: version, ...signingEnv() };
   const versionConf = join(ROOT, "target", "gitgud-version.conf.json");
   mkdirSync(join(ROOT, "target"), { recursive: true });
   writeFileSync(versionConf, JSON.stringify({ version }));

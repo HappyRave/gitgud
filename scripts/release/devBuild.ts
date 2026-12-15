@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "./build.ts";
+import { build, signingEnv } from "./build.ts";
 import { frontMatter, itemsOf, REPO, summaryOf, withFrontMatter } from "./changelog.ts";
 import { publish } from "./publish.ts";
 import { compare, devVersion } from "./semver.ts";
@@ -84,6 +84,9 @@ async function main() {
   if (!summaryOf(body) && itemsOf(body).length === 0) {
     fail(`${NEXT} is empty`);
   }
+  if (local) {
+    signingEnv();
+  }
   if (dryRun) {
     console.log(`Dry run: preflight passed; would commit docs/changelog/dev/${version}.md and build it ${local ? "here" : "on GitHub Actions"}.`);
     return;
@@ -92,18 +95,29 @@ async function main() {
     checks(flags.has("e2e"));
   }
 
+  // The build reads the notes from the work tree (What's new), so they are written first; nothing is
+  // committed or pushed until the build has worked, and a failure before that puts next.md back.
+  const original = readFileSync(NEXT, "utf8");
   const target = join(DEV_DIR, `${version}.md`);
-  writeFileSync(
-    NEXT,
-    withFrontMatter({ date: new Date().toISOString().slice(0, 10), built: local ? "locally" : "actions" }, body),
-  );
-  renameSync(NEXT, target);
+  let undo: (() => void) | null = () => {
+    writeFileSync(NEXT, original);
+    rmSync(target, { force: true });
+    console.error(`${version}'s notes are back in ${NEXT}; nothing was committed or pushed.`);
+  };
+  process.on("exit", () => undo?.());
+  writeFileSync(target, withFrontMatter({ date: new Date().toISOString().slice(0, 10), built: local ? "locally" : "actions" }, body));
+  rmSync(NEXT);
+  if (local) {
+    build(version);
+  }
   step("git commit", "git", ["add", "--", "docs/changelog/dev"]);
   step("git commit", "git", ["commit", "--quiet", "-m", `Dev build ${version}`]);
   const depth = Number(version.split("-dev.")[1]);
   if (commitCount() !== depth) {
-    fail(`the notes commit is ${commitCount()} deep, not ${depth}; nothing was pushed`);
+    out("git", ["reset", "--quiet", "HEAD~1"]);
+    fail(`the notes commit was ${commitCount() + 1} deep, not ${depth}; it was taken back`);
   }
+  undo = null;
   step("git push", "git", ["push", "--quiet", "origin", "dev"]);
   const sha = out("git", ["rev-parse", "HEAD"]);
 
@@ -112,7 +126,6 @@ async function main() {
     console.log(`Building ${version} on GitHub Actions: https://github.com/${REPO}/actions/workflows/dev.yml`);
     return;
   }
-  build(version);
   const publishing = Date.now();
   await publish(version, sha, "locally");
   console.log(`${timingReport()}\n  (publish ${Math.round((Date.now() - publishing) / 1000)} s, in the total)`);
