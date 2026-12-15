@@ -496,6 +496,7 @@
       oncontextmenu={onContextMenu}
     >
       {#each visible as { index, row } (index)}
+        {@const dated = !row.wip && !row.after}
         <li
           id="{listId}-row-{index}"
           class="row"
@@ -554,8 +555,8 @@
             {/if}
           </span>
           <span class="author">{row.wip ? "" : row.author}</span>
-          <span class="date" title={row.wip ? undefined : fullDate(row.time)}
-            >{#if !row.wip}<span class="long" aria-hidden={tiny || undefined}>{age(row.time)}</span><span class="short" aria-hidden={!tiny || undefined}
+          <span class="date" title={dated ? fullDate(row.time) : undefined}
+            >{#if dated}<span class="long" aria-hidden={tiny || undefined}>{age(row.time)}</span><span class="short" aria-hidden={!tiny || undefined}
                 >{tinyAge(row.time)}</span
               >{/if}</span
           >

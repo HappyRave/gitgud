@@ -301,6 +301,7 @@ describe("Graph", () => {
     const ghost = (await screen.findByText("Move camera right")).closest("li")!;
     expect(ghost).toHaveClass("ghost");
     expect(within(ghost).getByText("reworded")).toBeInTheDocument();
+    expect(ghost.querySelector(".date")).toHaveTextContent(/^$/);
     expect(screen.getByText("commit 1").closest("li")).toHaveClass("faded");
 
     const next = (start: number, count: number) => Promise.resolve([row(0, { subject: "Move camera, again", after: "reworded" })].slice(start, start + count));
