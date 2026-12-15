@@ -2256,7 +2256,7 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Start rebase/ }));
     const done = await screen.findByRole("region", { name: "History edit done" });
 
-    await fireEvent.click(within(done).getByRole("button", { name: "Open Pull Request" }));
+    await fireEvent.click(within(done).getByRole("button", { name: "Open pull request" }));
     await vi.waitFor(() =>
       expect(calls.find((c) => c.cmd === "open_external_url")?.args).toEqual({
         url: "https://github.com/org/repo/pull/new/main",
@@ -3277,7 +3277,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     expect(await screen.findByText("Touch app.ts")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Blame" }));
-    expect(await screen.findByText("export const ok = true;")).toBeInTheDocument();
+    expect(await screen.findByText((_, el) => el?.tagName === "TD" && el.textContent === "export const ok = true;")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Close file inspector" }));
 
     await fireEvent.click(screen.getByRole("button", { name: "Op log" }));

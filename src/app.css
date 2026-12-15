@@ -880,6 +880,10 @@ button.pri > .ripple {
   color: var(--syn-fn);
 }
 
+/* Lined up with the fields above it, and as far from its words as the gap says. */
+:where(input[type="checkbox"]) {
+  margin: 0;
+}
 :where(.chk) {
   display: flex;
   gap: 6px;
