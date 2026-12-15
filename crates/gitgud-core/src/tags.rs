@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
+use crate::tag_order::sort_tags;
 
 /// Metadata for a repository tag (lightweight or annotated).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -16,7 +17,7 @@ pub struct TagInfo {
 }
 
 impl Repo {
-    /// Lists tags in the repository, newest first.
+    /// Lists tags in the repository, the newest version first.
     ///
     /// # Errors
     /// [`Error::Read`] when tag references or objects can't be read.
@@ -81,7 +82,7 @@ impl Repo {
             });
         }
 
-        out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.name.cmp(&b.name)));
+        sort_tags(&mut out);
         Ok(out)
     }
 

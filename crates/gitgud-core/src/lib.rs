@@ -56,6 +56,7 @@ pub mod stacks;
 pub mod stash;
 mod state_file;
 pub mod table;
+mod tag_order;
 pub mod tags;
 pub mod task;
 #[cfg(any(test, feature = "test-util"))]
