@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Branch } from "$lib/api";
-import { aheadBehind, branchTree, visibleRows, type Node } from "./tree";
+import { aheadBehind, branchTree, remoteTreeRows, visibleRows, type Node, type RemoteRow } from "./tree";
 
 const b = (name: string, extra: Partial<Branch> = {}): Branch => ({
   name,
@@ -50,6 +50,30 @@ describe("visibleRows", () => {
 
     expect(labels(visibleRows(tree, new Set(["feature/"])))).toEqual(["main", "feature/"]);
     expect(labels(visibleRows(tree, new Set(["feature/ui/"])))).toEqual(["main", "feature/", "  a", "  ui/"]);
+  });
+});
+
+describe("remoteTreeRows", () => {
+  const drawn = (rows: RemoteRow[]) =>
+    rows.map((r) => (r.kind === "remote" ? `${r.remote} ${r.count}` : "  ".repeat(r.depth) + (r.kind === "folder" ? `${r.name}/ ${r.count}` : r.label)));
+  const origin = { name: "origin", branches: ["origin/main", "origin/feature/ui/theme", "origin/feature/login"] };
+
+  it("lists an open remote's branches in folders with their counts", () => {
+    expect(drawn(remoteTreeRows([origin], new Set(), new Set()))).toEqual(["origin 3"]);
+
+    const rows = remoteTreeRows([origin], new Set(["origin"]), new Set());
+    expect(drawn(rows)).toEqual(["origin 3", "  main", "  feature/ 2", "    login", "    ui/ 1", "      theme"]);
+    expect(rows.flatMap((r) => (r.kind === "branch" ? [r.name] : []))).toEqual(["origin/main", "origin/feature/login", "origin/feature/ui/theme"]);
+
+    const feature = rows.find((r) => r.kind === "folder")!.key;
+    expect(drawn(remoteTreeRows([origin], new Set(["origin"]), new Set([feature])))).toEqual(["origin 3", "  main", "  feature/ 2"]);
+  });
+
+  it("starts a big remote with its folders folded", () => {
+    const big = { name: "origin", branches: Array.from({ length: 40 }, (_, i) => `origin/feature/${i % 2 ? "max" : "sarah"}/${i}`) };
+    const rows = remoteTreeRows([big], new Set(["origin"]), new Set());
+    expect(drawn(rows)).toEqual(["origin 40", "  feature/ 40"]);
+    expect(drawn(remoteTreeRows([big], new Set(["origin"]), new Set([rows[1].key])))).toEqual(["origin 40", "  feature/ 40", "    max/ 20", "    sarah/ 20"]);
   });
 });
 

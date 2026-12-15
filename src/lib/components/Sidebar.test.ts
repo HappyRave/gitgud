@@ -70,7 +70,10 @@ describe("Sidebar", () => {
     await fireEvent.click(within(remotes).getByRole("button", { name: /origin/ }));
 
     expect(within(remotes).getByText("master")).toBeInTheDocument();
-    expect(within(remotes).getByText("feature/stack")).toBeInTheDocument();
+    expect(within(remotes).getByTitle(/^origin\/feature\/stack/)).toHaveTextContent("stack");
+
+    await fireEvent.click(within(remotes).getByRole("button", { name: /^feature\// }));
+    expect(within(remotes).queryByText("stack")).toBeNull();
   });
 
   it("has the op log entry", async () => {
@@ -152,7 +155,7 @@ describe("Sidebar", () => {
     const remotes = await screen.findByRole("region", { name: "Remotes" });
     await fireEvent.click(await within(remotes).findByRole("button", { name: /origin/ }));
 
-    await fireEvent.contextMenu(within(remotes).getByRole("button", { name: /feature\/stack/ }));
+    await fireEvent.contextMenu(within(remotes).getByRole("button", { name: "stack" }));
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual([
       "Merge into master…",
       "Rebase master onto it…",
@@ -181,7 +184,7 @@ describe("Sidebar", () => {
     render(Sidebar, { repoId: 4, revision: 0, stopped: "a merge is in progress", ondeletebranch: vi.fn() });
     const remotes = screen.getByRole("region", { name: "Remotes" });
     await fireEvent.click(await within(remotes).findByRole("button", { name: /origin/ }));
-    await fireEvent.contextMenu(within(remotes).getByText("feature/stack"));
+    await fireEvent.contextMenu(within(remotes).getByText("stack"));
 
     expect(screen.getByRole("menuitem", { name: /Delete/ })).toBeDisabled();
   });
@@ -245,7 +248,7 @@ describe("Sidebar", () => {
 
     const remotes = screen.getByRole("region", { name: "Remotes" });
     await fireEvent.click(within(remotes).getByRole("button", { name: /origin/ }));
-    const remoteBranch = within(remotes).getByRole("button", { name: /feature\/stack/ });
+    const remoteBranch = within(remotes).getByRole("button", { name: "stack" });
     await fireEvent.contextMenu(remoteBranch);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Check out…" }));
     expect(oncheckoutremote).toHaveBeenCalledWith("origin/feature/stack");

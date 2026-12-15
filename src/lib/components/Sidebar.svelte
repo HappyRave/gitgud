@@ -20,7 +20,7 @@
     type TagInfo,
     type WorktreeInfo,
   } from "$lib/api";
-  import { aheadBehind, branchTree, visibleRows } from "$lib/sidebar/tree";
+  import { aheadBehind, branchTree, remoteTreeRows, visibleRows } from "$lib/sidebar/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { branchMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "$lib/refs/menus";
   import ContextMenu, { menuPosition, type MenuContent, type OpenMenu } from "./ContextMenu.svelte";
@@ -145,14 +145,9 @@
   let retries = $state(0);
   const collapsed = new SvelteSet<string>();
   const openRemotes = new SvelteSet<string>();
+  const flippedFolders = new SvelteSet<string>();
   /** The remotes and their open branch lists as rows, drawn as they near the view: an open remote can hold thousands. */
-  const remoteRows = $derived(
-    (data?.remotes ?? []).flatMap((r) => [
-      { kind: "remote" as const, remote: r.name },
-      ...(openRemotes.has(r.name) ? r.branches.map((name) => ({ kind: "branch" as const, remote: r.name, name })) : []),
-    ]),
-  );
-  const remoteBlocks = $derived(blocks(remoteRows, 200));
+  const remoteBlocks = $derived(blocks(remoteTreeRows(data?.remotes ?? [], openRemotes, flippedFolders), 200));
   const remotesShown = new DrawnBlocks();
   let sideEl = $state<HTMLElement | null>(null);
   $effect(() => {
@@ -549,22 +544,35 @@
         {#if !remotesShown.drawn.has(b)}
           <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h-sm, 22px))" use:remotesShown.spacer={b}></li>
         {:else}
-          {#each block as row (row.kind === "remote" ? `remote ${row.remote}` : row.name)}
+          {#each block as row (row.key)}
             {#if row.kind === "remote"}
               <li>
                 <button
                   class="it"
-                  aria-expanded={openRemotes.has(row.remote)}
+                  aria-expanded={row.open}
                   onclick={() => toggleSet(openRemotes, row.remote)}
                   oncontextmenu={actions && ((e) => openRemoteMenu(e, actions, row.remote))}
                 >
-                  <span class="ic"><Icon name={openRemotes.has(row.remote) ? "chevronDown" : "chevronRight"} /></span><span class="nm">{row.remote}</span>
+                  <span class="ic"><Icon name={row.open ? "chevronDown" : "chevronRight"} /></span><span class="nm">{row.remote}</span><span class="r">{row.count}</span>
+                </button>
+              </li>
+            {:else if row.kind === "folder"}
+              {@const toggle = () => toggleSet(flippedFolders, row.key)}
+              <li style:--depth={row.depth}>
+                <button
+                  class="it"
+                  title="{row.remote}/{row.path}"
+                  aria-expanded={row.open}
+                  onclick={toggle}
+                  oncontextmenu={actions && ((e) => openMenu(e, branchFolderMenu(actions, row.path, row.open, toggle)))}
+                >
+                  <span class="ic"><Icon name={row.open ? "folderOpen" : "folder"} /></span><span class="nm">{row.name}/</span><span class="r">{row.count}</span>
                 </button>
               </li>
             {:else}
-              <li style:--depth={1}>
+              <li style:--depth={row.depth}>
                 <button class="it leaf" title="{row.name} · right-click for actions" oncontextmenu={(e) => openMenu(e, remoteBranchMenu(refs(), row.name, row.remote))}>
-                  <span class="ic"></span><span class="nm">{row.name.slice(row.remote.length + 1)}</span>
+                  <span class="ic"></span><span class="nm">{row.label}</span>
                 </button>
               </li>
             {/if}
