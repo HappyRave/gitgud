@@ -579,7 +579,8 @@ fn app_stats_and_repo_caches_answer_over_ipc() {
 fn open_repo_returns_id_root_and_row_count() {
     let ipc = Ipc::new();
     let opened = open(&ipc, &history());
-    assert_eq!(opened.as_object().unwrap().len(), 5);
+    assert_eq!(opened.as_object().unwrap().len(), 6);
+    assert_eq!(opened["state"]["status"]["entries"], json!([]));
     assert!(opened["id"].is_u64());
     assert!(opened["root"].is_string());
     assert_eq!(opened["rows"], 2);
@@ -666,7 +667,14 @@ fn a_failed_commit_returns_gits_message() {
     let err = ipc
         .call("commit", json!({ "id": id, "message": "nothing staged" }))
         .unwrap_err();
-    assert!(err.as_str().unwrap().contains("nothing to commit"), "{err}");
+    assert_eq!(err["kind"], "nothingStaged");
+    assert!(
+        err["message"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to commit"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -793,7 +801,7 @@ fn worktree_diff_and_hunk_staging_through_ipc() {
         )
         .unwrap_err();
     assert_eq!(
-        stale,
+        stale["message"],
         "f.txt changed since its diff was shown; look again and retry"
     );
 }
@@ -820,7 +828,7 @@ fn undo_and_redo_name_the_action() {
         "Stage 2 files"
     );
     assert_eq!(
-        ipc.call("undo", json!({ "id": id })).unwrap_err(),
+        ipc.call("undo", json!({ "id": id })).unwrap_err()["message"],
         "nothing to undo"
     );
     assert_eq!(
@@ -1282,8 +1290,10 @@ fn open_repo_rejects_a_plain_folder_with_a_message() {
     let err = Ipc::new()
         .call("open_repo", json!({ "path": dir.path() }))
         .unwrap_err();
+    assert_eq!(err["kind"], "notARepo");
     assert!(
-        err.as_str()
+        err["message"]
+            .as_str()
             .unwrap()
             .ends_with("is not inside a git repository"),
         "{err}"
@@ -1382,7 +1392,7 @@ fn closed_and_unknown_ids_fail_with_a_message() {
     let err = ipc
         .call("graph_rows", json!({ "id": id, "start": 0, "count": 1 }))
         .unwrap_err();
-    assert_eq!(err, format!("repository {id} is not open"));
+    assert_eq!(err["message"], format!("repository {id} is not open"));
     assert!(ipc.call("repo_state", json!({ "id": 4242 })).is_err());
 }
 
@@ -1519,7 +1529,7 @@ fn pull_push_sequencer_and_pr_url_through_ipc() {
     local.write("p.txt", "p").commit_all("pushable");
     ipc.call(
         "push",
-        json!({ "id": id, "remote": "origin", "branch": "main", "remoteBranch": "main", "setUpstream": false, "forceWithLease": false }),
+        json!({ "id": id, "remote": "origin", "branch": "main", "remoteBranch": "main", "setUpstream": false, "forceWithLease": false, "unlock": [] }),
     )
     .unwrap();
     assert_eq!(
@@ -1867,7 +1877,7 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
 }
 
 #[test]
-fn unity_lfs_tga_and_background_refresh_through_ipc() {
+fn unity_lfs_and_tga_through_ipc() {
     let ipc = Ipc::new();
     let repo = TestRepo::init();
     // Minimal valid 1x1 32bpp uncompressed TGA
@@ -1950,14 +1960,6 @@ fn unity_lfs_tga_and_background_refresh_through_ipc() {
             .unwrap()
             .contains("Bitbucket Cloud")
     );
-
-    let bg = ipc.call("background_refresh", json!({ "id": id })).unwrap();
-    assert_eq!(bg, false);
-    // No upstream branch: nothing to download ahead of a pull.
-    let lfs = ipc
-        .call("prefetch_upstream_lfs", json!({ "id": id }))
-        .unwrap();
-    assert_eq!(lfs, false);
 
     // TGA image protocol decodes and serves as image/png.
     let r = images::respond(
@@ -2140,40 +2142,24 @@ fn compares_two_branches_and_takes_a_file_through_ipc() {
 }
 
 #[test]
-fn overlap_main_check_toggles_through_ipc_and_emits_overlap_changed_only() {
+fn the_shown_repo_tells_its_overlap_and_again_when_the_main_check_is_toggled() {
     use std::sync::mpsc;
     use std::time::Duration;
     use tauri::Listener;
 
     let ipc = Ipc::new();
-    let repo = history();
-    let id = open(&ipc, &repo)["id"].clone();
     let (tx, rx) = mpsc::channel();
-    let (repo_tx, repo_rx) = mpsc::channel();
-    ipc.app.listen_any(OVERLAP_CHANGED, move |event| {
-        let _ = tx.send(event.payload().to_owned());
+    ipc.app.listen_any(REPO_NEWS, move |event| {
+        let news: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+        if news["kind"] == "overlap" {
+            let _ = tx.send(news);
+        }
     });
+    let (repo_tx, repo_rx) = mpsc::channel();
     ipc.app.listen_any(REPO_CHANGED, move |event| {
         let _ = repo_tx.send(event.payload().to_owned());
     });
-    let args = json!({ "id": id });
-    assert_eq!(ipc.call("overlap_main_check", args.clone()).unwrap(), true);
-    ipc.call("set_overlap_main_check", json!({ "id": id, "on": false }))
-        .unwrap();
-    assert_eq!(ipc.call("overlap_main_check", args).unwrap(), false);
-    let payload = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("overlap-changed");
-    assert_eq!(payload, id.to_string());
-    assert!(
-        repo_rx.try_recv().is_err(),
-        "overlap toggle must not emit repo-changed"
-    );
-}
-
-#[test]
-fn overlap_reports_a_file_changed_on_both_sides_through_ipc() {
-    let ipc = Ipc::new();
+    let told = || rx.recv_timeout(Duration::from_secs(10)).expect("overlap");
     let bare = tempfile::tempdir().unwrap();
     let url = bare.path().join("o.git");
     let url = url.to_str().unwrap();
@@ -2182,11 +2168,6 @@ fn overlap_reports_a_file_changed_on_both_sides_through_ipc() {
     mine.git(&["init", "-q", "--bare", "-b", "main", url]);
     mine.git(&["remote", "add", "origin", url]);
     mine.git(&["push", "-q", "-u", "origin", "main"]);
-    let id = open(&ipc, &mine)["id"].clone();
-    assert_eq!(
-        ipc.call("overlap", json!({ "id": id })).unwrap()["files"],
-        json!([])
-    );
 
     let theirs = TestRepo::init();
     theirs.git(&["config", "user.name", "JG"]);
@@ -2197,14 +2178,32 @@ fn overlap_reports_a_file_changed_on_both_sides_through_ipc() {
     mine.git(&["fetch", "-q"]);
     mine.write("a.txt", "mine\n");
 
-    let got = ipc.call("overlap", json!({ "id": id })).unwrap();
-    assert_eq!(got["against"], json!(["origin/main"]));
-    let file = &got["files"][0];
+    let id = open(&ipc, &mine)["id"].clone();
+    ipc.call("show_repo", json!({ "id": id, "lfsPrefetch": false }))
+        .unwrap();
+    let got = told();
+    assert_eq!(got["id"], id);
+    assert_eq!(got["fresh"], json!([]), "it merges, so no heads-up");
+    assert_eq!(got["overlap"]["against"], json!(["origin/main"]));
+    let file = &got["overlap"]["files"][0];
     assert_eq!(file["path"], "a.txt");
     assert_eq!(file["risk"], "mayConflict");
     assert_eq!(file["authors"], json!(["JG"]));
     assert_eq!(file["dirty"], true);
     assert!(file["newestCommit"].as_str().unwrap().len() == 40);
+
+    let args = json!({ "id": id });
+    assert_eq!(ipc.call("overlap_main_check", args.clone()).unwrap(), true);
+    while repo_rx.try_recv().is_ok() {}
+    ipc.call("set_overlap_main_check", json!({ "id": id, "on": false }))
+        .unwrap();
+    assert_eq!(ipc.call("overlap_main_check", args.clone()).unwrap(), false);
+    told();
+    assert!(
+        repo_rx.try_recv().is_err(),
+        "overlap toggle must not emit repo-changed"
+    );
+    ipc.call("hide_repo", args).unwrap();
 }
 
 #[test]
@@ -2288,8 +2287,6 @@ fn a_partial_clone_downloads_the_build_scenes_and_every_shape() {
     assert_eq!(plan["partial"], true);
     assert_eq!(plan["toDownload"], json!({ "bytes": 0, "files": 0 }));
     assert_eq!(plan["parts"]["cloud"]["files"], 1);
-    let check = ipc.call("lfs_follow_check", json!({ "id": id })).unwrap();
-    assert_eq!(check["toDownload"], json!({ "bytes": 0, "files": 0 }));
 }
 
 #[test]
@@ -2336,17 +2333,6 @@ fn partial_lfs_plans_applies_and_keeps_downloads_through_ipc() {
         std::fs::read_to_string(repo.path().join("Assets/Pack/Rock.png"))
             .unwrap()
             .starts_with("version https://git-lfs")
-    );
-
-    let check = ipc.call("lfs_follow_check", json!({ "id": id })).unwrap();
-    assert_eq!(
-        check,
-        json!({
-            "partial": true,
-            "toDownload": { "bytes": 0, "files": 0 },
-            "offers": [],
-            "askAbove": gitgud_core::partial_lfs::ask_above()
-        })
     );
 
     let state = json!({ "buildScenes": true, "kept": ["Assets/Pack"] });

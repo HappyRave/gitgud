@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import type { ModelSide } from "$lib/model/open";
 import { prefs } from "$lib/prefs.svelte";
 import { sound } from "$lib/test/audio";
@@ -77,7 +78,7 @@ describe("AudioViewer", () => {
     mockCommands({
       audio_info: ({ version }) => {
         if (version === "head") {
-          throw new Error("Audio/Horn.wav's LFS object isn't downloaded");
+          throw new Failure("Audio/Horn.wav's LFS object isn't downloaded", "notDownloaded");
         }
         return sound({ duration: 2.85 });
       },

@@ -2,6 +2,7 @@
   import { onDestroy, type Snippet, untrack } from "svelte";
   import type { Material, Object3D } from "three";
   import type { BinaryMeta, BinarySide } from "$lib/api";
+  import { type Failure, failure } from "$lib/failure";
   import { type Change, type MergeSource, type ModelStats, stats, TINT } from "$lib/model/compare";
   import { modelCache } from "$lib/model/cache";
   import type { LoadedModel } from "$lib/model/load";
@@ -72,7 +73,7 @@
   /** Shown, with meshes still arriving. */
   let filling = $state(false);
   let status = $state<Summary>({ label: "Loading model…", value: null });
-  let errors = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
+  let errors = $state<{ before: Failure | null; after: Failure | null }>({ before: null, after: null });
   let lfsMissing = $state(false);
   let single = $state(true);
   // Raw: each change holds a three.js object, which must never be proxied.
@@ -150,7 +151,7 @@
   async function load(token: number, signal: AbortSignal) {
     // Read now: props are live, and after an await they may already be the next file's.
     const at = { repoId, path, before, after, bust, opener };
-    const [{ openSide, needsLfsFetch }, { LoadProgress }, { preferNewest }] = await Promise.all([
+    const [{ openSide }, { LoadProgress }, { preferNewest }] = await Promise.all([
       import("$lib/model/open"),
       import("$lib/model/progress"),
       import("$lib/model/fbxPool"),
@@ -186,9 +187,8 @@
       disposeLoaded(a.model);
       return;
     }
-    const absent = (o: Opened | null) => !!o?.error && /not in that version/.test(o.error);
-    errors = { before: absent(b) ? null : (b?.error ?? null), after: a.error };
-    lfsMissing = needsLfsFetch(errors.before) || needsLfsFetch(errors.after);
+    errors = { before: b?.error?.kind === "notInVersion" ? null : (b?.error ?? null), after: a.error };
+    lfsMissing = errors.before?.kind === "notDownloaded" || errors.after?.kind === "notDownloaded";
     if (!a.model || !canvas) {
       disposeLoaded(b?.model);
       disposeLoaded(a.model);
@@ -231,7 +231,7 @@
       }
     } catch (e) {
       if (token === seq) {
-        errors = { ...errors, after: e instanceof Error ? e.message : String(e) };
+        errors = { ...errors, after: failure(e) };
         filling = false;
       }
       return;
@@ -284,7 +284,7 @@
     const token = ++seq;
     load(token, run.signal).catch((e) => {
       if (token === seq) {
-        errors = { ...errors, after: e instanceof Error ? e.message : String(e) };
+        errors = { ...errors, after: failure(e) };
         loading = false;
         filling = false;
       }

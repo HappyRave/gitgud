@@ -17,14 +17,14 @@
 
 <script lang="ts">
   import type { CommitDetail as CommitDetailData, ProposalSummary } from "$lib/api";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab } from "$lib/repo/context";
   import type { MenuItem } from "$lib/components/ContextMenu.svelte";
   import CommitDetail from "$lib/components/CommitDetail.svelte";
   import FileHistoryBlame from "$lib/components/FileHistoryBlame.svelte";
   import ProposalView from "$lib/components/ProposalView.svelte";
   import StashDetail from "$lib/components/StashDetail.svelte";
 
-  const actions = getRepoActions();
+  const { session, nav, actions, menus } = getRepoTab();
 
   let {
     detail = $bindable(),
@@ -36,10 +36,10 @@
     onapprove = actions?.approveProposal ?? (() => {}),
     onrequestchanges = actions?.requestProposalChanges ?? (() => {}),
     onreject = actions?.rejectSingleProposal ?? (() => {}),
-    onlaunchfail = actions?.reportError ?? (() => {}),
-    onselectcommit = actions?.inspectCommit ?? (() => {}),
-    commitActions = actions?.commitDetailActions,
-    onclose = actions?.closeDetail ?? (() => {}),
+    onlaunchfail = session?.reportError ?? (() => {}),
+    onselectcommit = nav?.inspectCommit ?? (() => {}),
+    commitActions = menus?.commitDetailActions,
+    onclose = nav?.closeDetail ?? (() => {}),
     findQuery = null,
     suspended = false,
   }: {
@@ -57,7 +57,7 @@
     onapprove?: (id: string, message: string, paths: string[]) => void;
     onrequestchanges?: (id: string, comment: string) => void;
     onreject?: (id: string) => void;
-    onlaunchfail?: (message: string) => void;
+    onlaunchfail?: (err: unknown) => void;
     /** A commit picked in a file's history. */
     onselectcommit?: (id: string) => void;
     /** A shown commit's actions (branch, tag, cherry-pick, revert, reset). */

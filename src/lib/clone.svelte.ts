@@ -1,4 +1,5 @@
 import { cancelClone, cloneRepo, onCloneProgress, type Progress } from "$lib/api";
+import { failure } from "$lib/failure";
 
 export interface CloneRequest {
   url: string;
@@ -25,7 +26,7 @@ class CloneTask {
       stop = await onCloneProgress((p) => (this.progress = p));
       return await cloneRepo(request.url, request.dest, request.folderPath, request.longPaths, request.lfsPartial);
     } catch (err) {
-      if (String(err) === "cancelled") {
+      if (failure(err).kind === "cancelled") {
         return null;
       }
       throw err;

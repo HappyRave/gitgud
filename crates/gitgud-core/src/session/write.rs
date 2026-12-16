@@ -1,0 +1,389 @@
+use std::sync::Arc;
+use std::time::Instant;
+
+use super::keeper::Wake;
+use super::slot::RepoSlot;
+use super::status::{InvalidateOnDrop, add_edits_since, patch_status_entries, status_key};
+use super::{OpenRepo, Opened, Session, config_stamp, lock, opened};
+use crate::cli::GitCli;
+use crate::config;
+use crate::jobs::{self, JobKind, JobSpec};
+use crate::oplog::OpLog;
+use crate::repo::{self, Error, Repo};
+use crate::unity_yaml;
+use crate::watch::{self, RepoWatcher, WatchDelta};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RefreshKind {
+    Full,
+    RefsOnly,
+}
+
+impl Session {
+    /// Re-reads a repository after something changed it. The graph is rebuilt only
+    /// when a ref or HEAD moved, the working copy turned clean or dirty, or the
+    /// graph order changed. The answer carries the new state.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], or a read error.
+    pub fn refresh(&self, id: u32) -> Result<Opened, Error> {
+        let mut opened = self.refresh_inner(id, RefreshKind::Full, false)?;
+        opened.state = Some(self.repo_state(id)?);
+        Ok(opened)
+    }
+
+    pub(super) fn refresh_inner(
+        &self,
+        id: u32,
+        kind: RefreshKind,
+        force_reload: bool,
+    ) -> Result<Opened, Error> {
+        let slot = self.get(id)?.slot;
+        let opened = self.refresh_slot(id, &slot, kind, force_reload)?;
+        slot.wake(Wake::Changed);
+        Ok(opened)
+    }
+
+    fn refresh_slot(
+        &self,
+        id: u32,
+        slot: &Arc<RepoSlot>,
+        kind: RefreshKind,
+        force_reload: bool,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        if kind == RefreshKind::Full {
+            slot.watch(RepoWatcher::catch_up);
+        }
+        let _one_refresh = lock(&slot.folder.refreshing);
+        // Read after the lock: a refresh that just finished may have swapped it.
+        let open = self.get(id)?;
+        if kind == RefreshKind::Full {
+            open.repo.invalidate_index_cache();
+            unity_yaml::forget_guid_index(&open.repo);
+        }
+        let stamp = config_stamp(&open.repo);
+        let stamp_changed = stamp != open.config_stamp;
+        let new_hash = if force_reload || stamp_changed {
+            config::config_meaningful_hash(&open.repo)
+        } else {
+            open.config_hash
+        };
+        let reload =
+            force_reload || (stamp_changed && (new_hash.is_none() || new_hash != open.config_hash));
+        let repo = if reload {
+            let fresh_repo = repo::open(open.repo.root())?;
+            fresh_repo.carry_over_from(&open.repo);
+            let arc = Arc::new(fresh_repo);
+            *lock(&slot.folder.live) = Arc::downgrade(&arc);
+            arc
+        } else {
+            open.repo.clone()
+        };
+        let dirty = match kind {
+            RefreshKind::Full => {
+                if slot.watched() {
+                    !self.read_status_cached(&open, &repo)?.entries.is_empty()
+                } else {
+                    repo.is_dirty()?
+                }
+            }
+            RefreshKind::RefsOnly => open.graph.asked_wip(),
+        };
+        let order = self.graph_order();
+        let Some(fresh_graph) = open.graph.refresh(&repo, dirty, order)? else {
+            if reload || stamp_changed {
+                let updated = OpenRepo {
+                    repo,
+                    config_stamp: stamp,
+                    config_hash: new_hash,
+                    ..open
+                };
+                return self.replace(id, updated);
+            }
+            return Ok(opened(id, &open));
+        };
+        let (final_stamp, final_hash) = if reload {
+            (config_stamp(&repo), config::config_meaningful_hash(&repo))
+        } else {
+            (stamp, new_hash)
+        };
+        let fresh = OpenRepo {
+            config_stamp: final_stamp,
+            config_hash: final_hash,
+            repo,
+            graph: Arc::new(fresh_graph),
+            graph_version: open.graph_version + 1,
+            slot: slot.clone(),
+        };
+        if !open.graph.same_refs(&fresh.graph) {
+            self.keep_commit_graph(&fresh);
+        }
+        let opened = self.replace(id, fresh)?;
+        self.record_timing(
+            match kind {
+                RefreshKind::Full => "refresh",
+                RefreshKind::RefsOnly => "refresh_refs",
+            },
+            started,
+        );
+        Ok(opened)
+    }
+
+    /// Runs a git write on repository `id` with the watcher paused, records it in
+    /// the op log as `action` (Ctrl+Z undoes it), then refreshes.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Git`] when git is unusable, or the write's error.
+    pub fn write(
+        &self,
+        id: u32,
+        action: &str,
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive(id, action, |open, git| {
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
+    }
+
+    pub(super) fn write_paths(
+        &self,
+        id: u32,
+        action: &str,
+        paths: &[String],
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive_paths(id, action, |open, git| {
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
+            Ok(((), paths.to_vec()))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
+    }
+
+    /// As [`Session::write`], for an action that can lose work-tree content in
+    /// `paths`: the work tree is snapshotted first, so Ctrl+Z gets it back.
+    ///
+    /// # Errors
+    /// As [`Session::write`], or a snapshot error (then `op` doesn't run).
+    pub fn write_destructive(
+        &self,
+        id: u32,
+        action: &str,
+        paths: &[String],
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive_paths(id, action, |open, git| {
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                action,
+                paths,
+                || op(&open.repo, git),
+            )?;
+            Ok(((), paths.to_vec()))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
+    }
+
+    /// As [`Session::write_destructive`], computing `paths` under the write lock
+    /// to avoid TOCTOU races with concurrent writes or external edits.
+    ///
+    /// # Errors
+    /// As [`Session::write_destructive`], or `prepare`'s error.
+    pub fn write_destructive_with(
+        &self,
+        id: u32,
+        action: &str,
+        prepare: impl FnOnce(&Repo, &GitCli) -> Result<Vec<String>, Error>,
+        op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        self.exclusive(id, action, |open, git| {
+            let paths = prepare(&open.repo, git)?;
+            OpLog::for_repo(&open.repo)
+                .record_destructive(&open.repo, git, action, &paths, || op(&open.repo, git))
+        })?;
+        self.record_timing(action, started);
+        self.refresh(id)
+    }
+
+    /// Runs `f` as the only write on repo `id`, with its watcher paused, as a
+    /// write job called `title` (or part of the job this thread already runs).
+    pub(super) fn exclusive<T>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.exclusive_paths(id, title, |open, git| Ok((f(open, git)?, Vec::new())))
+    }
+
+    pub(super) fn exclusive_paths<T>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+    ) -> Result<T, Error> {
+        self.exclusive_job(id, title, false, f)
+    }
+
+    /// As [`Session::exclusive`], for work nobody asked for (a background job).
+    pub(super) fn exclusive_background<T>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.exclusive_job(id, title, true, |open, git| Ok((f(open, git)?, Vec::new())))
+    }
+
+    fn exclusive_job<T>(
+        &self,
+        id: u32,
+        title: &str,
+        background: bool,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+    ) -> Result<T, Error> {
+        if jobs::current().is_some() {
+            return self.exclusive_inner(id, f);
+        }
+        let kind = if background {
+            JobKind::Maintenance
+        } else {
+            JobKind::Write
+        };
+        let mut spec = self.repo_job(id, JobSpec::new(kind, title).uncancellable())?;
+        spec.background = background;
+        self.as_job(spec, |job| {
+            job.start();
+            self.exclusive_inner(id, f)
+        })
+    }
+
+    fn exclusive_inner<T>(
+        &self,
+        id: u32,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
+    ) -> Result<T, Error> {
+        let slot = self.get(id)?.slot;
+        let git = self.git()?;
+        let _one_writer = lock(&slot.folder.writing);
+        let open = self.get(id)?;
+        let (dirty, _paused) = slot.watch(|w| (w.dirty(), w.pause())).unzip();
+        let key_before = status_key(&open.repo);
+        let prev_cache = if let Some(d) = &dirty {
+            lock(&slot.status).clone().filter(|c| {
+                c.head == key_before.head
+                    && c.head_name == key_before.head_name
+                    && c.index_stamp == key_before.index_stamp
+                    && lock(d).changes_since(c.epoch) == WatchDelta::Unchanged
+            })
+        } else {
+            None
+        };
+        let (mut invalidate, enter_epoch) = InvalidateOnDrop::new(&slot.status, dirty.clone());
+        let (value, mut touched) = f(&open, &git).inspect_err(|_| {
+            // git moved something before failing: the view has to look. Changed files
+            // are reported by the watcher itself.
+            if status_key(&open.repo) != key_before {
+                slot.report_change();
+            }
+        })?;
+        if let (Some(mut cached), Some(dirty_arc)) = (prev_cache, dirty)
+            && !touched.is_empty()
+            && let Some(seen_epoch) = add_edits_since(&mut touched, &dirty_arc, enter_epoch)
+            && touched.len() <= watch::MAX_PATCH_PATHS
+            && touched.iter().all(|p| watch::is_incremental_path(p))
+        {
+            open.repo.invalidate_index_cache();
+            let key_after = status_key(&open.repo);
+            if key_after.head == cached.head
+                && key_after.head_name == cached.head_name
+                && let Ok((fresh, has_stale_stats)) = open.repo.status_entries_of_checked(&touched)
+            {
+                patch_status_entries(&mut cached.status.entries, &touched, fresh);
+                let mut d = lock(&dirty_arc);
+                if d.epoch() == seen_epoch {
+                    let exit_epoch = d.mark_full();
+                    drop(d);
+                    cached.epoch = exit_epoch;
+                    cached.index_stamp = key_after.index_stamp;
+                    *lock(&slot.status) = Some(cached);
+                    invalidate.disarm();
+                    if has_stale_stats {
+                        self.maybe_refresh_index_stats(
+                            &open,
+                            dirty_arc,
+                            exit_epoch,
+                            key_after.head,
+                            key_after.head_name,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jobs::JobState;
+    use crate::oplog::label_paths;
+    use crate::testing::TestRepo;
+
+    #[test]
+    fn an_open_and_every_write_answer_with_the_state_they_leave() {
+        let session = Session::default();
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        repo.write("b.txt", "b\n");
+        let opened = session.open(repo.path()).unwrap();
+        let first = opened.state.unwrap();
+        assert_eq!(first.status.entries.len(), 1);
+        assert_eq!(first.undo, None);
+
+        let paths = ["b.txt".to_owned()];
+        let staged = session.stage(opened.id, &paths).unwrap().state.unwrap();
+        assert!(staged.read > first.read);
+        assert_eq!(staged.undo, Some(label_paths("Stage", &paths)));
+        let now = session.repo_state(opened.id).unwrap();
+        assert!(now.read > staged.read);
+        assert_eq!(now.status, staged.status);
+    }
+
+    #[test]
+    fn every_write_is_a_job_named_after_its_action_with_git_in_its_log() {
+        let session = Session::default();
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let id = session.open(repo.path()).unwrap().id;
+        repo.write("b.txt", "b\n");
+        session.stage(id, &["b.txt".to_owned()]).unwrap();
+        let job = session
+            .jobs
+            .list()
+            .into_iter()
+            .find(|j| j.kind == JobKind::Write)
+            .expect("a write job");
+        assert_eq!(job.title, label_paths("Stage", &["b.txt".to_owned()]));
+        assert_eq!(
+            (job.state, job.repo, job.cancellable),
+            (JobState::Done, Some(id), false)
+        );
+        let log = session.jobs.detail(job.id).unwrap().log;
+        assert!(
+            log.iter()
+                .any(|l| l.kind == jobs::LogKind::Command && l.text.starts_with("git ")),
+            "{log:?}"
+        );
+    }
+}

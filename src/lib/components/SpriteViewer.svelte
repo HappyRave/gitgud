@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { type BinaryMeta, type BinarySide, type Sprite, type SpriteSheet, spriteSheet } from "$lib/api";
+  import { type Failure, failure, refusal } from "$lib/failure";
   import { imageUrl } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
@@ -42,7 +43,7 @@
   const loader = new VersionLoad<SpriteSheet>();
   const sheet = $derived(loader.data);
   const error = $derived(loader.error);
-  let imgErrors = $state<{ before: string | null; after: string | null }>({ before: null, after: null });
+  let imgErrors = $state<{ before: Failure | null; after: Failure | null }>({ before: null, after: null });
   let layer = $state<SpriteLayer>(untrack(() => viewerChoice(path, "sprites", SPRITE_LAYERS)));
   let mode = $state<FlatMode>("side");
   let split = $state(0.5);
@@ -71,11 +72,11 @@
 
   async function onImgError(k: "before" | "after", url: string) {
     const token = seq;
-    imgErrors = { ...imgErrors, [k]: "Couldn't load texture image" };
+    imgErrors = { ...imgErrors, [k]: failure("Couldn't load texture image") };
     try {
       const r = await fetch(url);
       if (token === seq && !r.ok) {
-        imgErrors = { ...imgErrors, [k]: (await r.text()) || `HTTP ${r.status}` };
+        imgErrors = { ...imgErrors, [k]: await refusal(r) };
       }
     } catch {
       // keep fallback error message
@@ -141,7 +142,7 @@
             <figcaption>{side.label}</figcaption>
             <div class="canvas" style:max-width={size && !box ? `${(MAX_HEIGHT * size[0]) / size[1]}px` : undefined}>
               {#if imgErr}
-                {#if (key === "after" ? meta?.after?.lfs : meta?.before?.lfs) && /isn't downloaded/.test(imgErr)}
+                {#if (key === "after" ? meta?.after?.lfs : meta?.before?.lfs) && imgErr.kind === "notDownloaded"}
                   <LfsBinaryCard {path} {meta} {onfetch} />
                 {:else}
                   <SideError label={side.label} error={imgErr} meta={key === "before" ? meta?.before : meta?.after} {onfetch} />

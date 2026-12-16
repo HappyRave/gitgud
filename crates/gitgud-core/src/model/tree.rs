@@ -63,7 +63,7 @@ impl Fetcher<'_> {
         };
         let bytes = match read {
             Ok(b) => b,
-            Err(Error::Refused(_)) => return Ok(None),
+            Err(Error::NotInVersion(_) | Error::Refused(_)) => return Ok(None),
             Err(e) => return Err(e),
         };
         if parse_lfs_pointer(&bytes).is_none() {
@@ -204,7 +204,7 @@ impl<'a> Files<'a> {
     /// `None` when it isn't there.
     ///
     /// # Errors
-    /// [`Error::Refused`] when the LFS object isn't downloaded and can't be fetched.
+    /// [`Error::NotDownloaded`] when the LFS object isn't here and can't be fetched.
     pub fn read(&self, path: &str) -> Result<Option<Vec<u8>>, Error> {
         if let Some(bytes) = self.prefetched.borrow_mut().remove(path) {
             return Ok(Some(bytes));

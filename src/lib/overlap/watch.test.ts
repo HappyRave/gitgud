@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Overlap, OverlapFile } from "$lib/api";
-import { OverlapWatch, RADAR_DELAY_MS } from "$lib/overlap/watch.svelte";
+import { describe, expect, it } from "vitest";
+import type { NewsOf, OverlapFile } from "$lib/api";
+import { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
-const file = (path: string, risk: OverlapFile["risk"] = "wontMerge", newestCommit = "c1"): OverlapFile => ({
+const file = (path: string, newestCommit = "c1"): OverlapFile => ({
   path,
-  risk,
+  risk: "wontMerge",
   on: "origin/main",
   trunk: false,
   authors: ["Ana"],
@@ -14,49 +14,32 @@ const file = (path: string, risk: OverlapFile["risk"] = "wontMerge", newestCommi
   newestCommit,
   dirty: true,
 });
+const news = (files: OverlapFile[], fresh: OverlapFile[] = []): NewsOf<"overlap"> => ({
+  id: 1,
+  kind: "overlap",
+  overlap: { against: ["origin/main"], files },
+  fresh,
+});
 
 describe("OverlapWatch", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("reads after the settle delay, tells each won't-merge file once, and keeps it while still there", async () => {
-    vi.useFakeTimers();
-    let next: Overlap = { against: ["origin/main"], files: [file("a.png"), file("b.cs", "mayConflict")] };
-    const calls = mockCommands({ overlap: () => next, notify: () => null });
+  it("shows the fresh heads-ups first, keeps one while its file still overlaps, and drops the dismissed", () => {
+    mockCommands({ notify: () => null });
     const watch = new OverlapWatch();
+    const [a, b] = [file("a.png"), file("b.png")];
 
-    watch.schedule(1, () => "C:/work/repo");
-    await vi.advanceTimersByTimeAsync(RADAR_DELAY_MS);
+    watch.take(news([a], [a]), "C:/work/repo");
+    watch.take(news([a, b], [b]), "C:/work/repo");
     expect(watch.radar?.files).toHaveLength(2);
-    expect(watch.headsUp.map((f) => f.path)).toEqual(["a.png"]);
+    expect(watch.headsUp).toEqual([b, a]);
+
+    const newer = file("a.png", "c2");
+    watch.take(news([newer, b]), "C:/work/repo");
+    expect(watch.headsUp).toEqual([b]);
 
     watch.dismiss();
-    watch.schedule(1, () => "C:/work/repo");
-    await vi.advanceTimersByTimeAsync(RADAR_DELAY_MS);
+    watch.take(news([newer, b]), "C:/work/repo");
     expect(watch.headsUp).toEqual([]);
-
-    next = { against: ["origin/main"], files: [file("a.png", "wontMerge", "c2")] };
-    watch.schedule(1, () => "C:/work/repo");
-    await vi.advanceTimersByTimeAsync(RADAR_DELAY_MS);
-    expect(watch.headsUp.map((f) => f.newestCommit)).toEqual(["c2"]);
-    expect(calls.filter((c) => c.cmd === "overlap")).toHaveLength(3);
-  });
-
-  it("a newer schedule cancels the pending read, and another repo starts over", async () => {
-    vi.useFakeTimers();
-    const calls = mockCommands({ overlap: () => ({ against: [], files: [file("a.png")] }), notify: () => null });
-    const watch = new OverlapWatch();
-
-    const cancel = watch.schedule(1, () => "C:/work/repo");
-    cancel();
-    watch.schedule(1, () => "C:/work/repo");
-    await vi.advanceTimersByTimeAsync(RADAR_DELAY_MS);
-    expect(calls.filter((c) => c.cmd === "overlap")).toHaveLength(1);
-    expect(watch.headsUp).toHaveLength(1);
-
-    watch.schedule(2, () => "C:/work/other");
-    expect(watch.headsUp).toEqual([]);
+    watch.take({ ...news([]), overlap: null }, "C:/work/repo");
     expect(watch.radar).toBeNull();
   });
 });

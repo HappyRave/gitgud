@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Overlap, OverlapFile } from "$lib/api";
-import { advice, freshHeadsUps, headline, headsUpKey, initials, laneLine, overlapFor, overlapLookup, personColor, stripLabel } from "./radar";
+import { advice, headline, initials, laneLine, overlapFor, overlapLookup, personColor, stripLabel } from "./radar";
 
 const NOW = 1_800_000_000;
 
@@ -32,15 +32,6 @@ describe("overlapFor", () => {
     expect(overlapFor(null, "Assets/Code.cs")).toBeNull();
     const lookup = overlapLookup(radar);
     expect([lookup("Assets/Code.cs"), lookup("Assets/Scenes/Playfield 1 - Lobby.unity.meta"), lookup("Assets/Mine.cs")]).toEqual([code, lobby, null]);
-  });
-});
-
-describe("freshHeadsUps", () => {
-  it("announces only won't-merge files, once per origin commit", () => {
-    expect(freshHeadsUps(radar, new Set())).toEqual([lobby]);
-    expect(freshHeadsUps(radar, new Set([headsUpKey(lobby)]))).toEqual([]);
-    const newer = { ...lobby, newestCommit: "c-next" };
-    expect(freshHeadsUps({ ...radar, files: [newer] }, new Set([headsUpKey(lobby)]))).toEqual([newer]);
   });
 });
 

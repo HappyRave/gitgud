@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { type BinaryMeta, type BinarySide, type MaterialView, materialUsers, materialView } from "$lib/api";
+  import { Failure } from "$lib/failure";
   import { imageUrl } from "$lib/images";
   import type { ModelSide, Opened } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
@@ -93,7 +94,7 @@
   async function opener(side: ModelSide): Promise<Opened> {
     const view = side === before ? pair.before : pair.after;
     if (!view) {
-      return { model: null, error: (side === before && pair.beforeError) || `${path} is not in that version` };
+      return { model: null, error: (side === before && pair.beforeError) || new Failure(`${path} is not in that version`, "notInVersion") };
     }
     const { primitiveModel } = await import("$lib/model/primitive");
     const prim = shown === "mesh" ? "sphere" : shown;
@@ -146,11 +147,10 @@
   {#if !pair.after && !pair.error}
     <p class="state"><LoadingBar label="Reading the material…" /></p>
   {:else if pair.error || !pair.after}
-    {@const errMsg = pair.error ?? "Material couldn't be read"}
-    {#if meta?.after?.lfs && /isn't downloaded/.test(errMsg)}
+    {#if meta?.after?.lfs && pair.error?.kind === "notDownloaded"}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
-      <div class="state"><SideError label={after.label} error={errMsg} meta={meta?.after} {onfetch} /></div>
+      <div class="state"><SideError label={after.label} error={pair.error ?? "Material couldn't be read"} meta={meta?.after} {onfetch} /></div>
     {/if}
   {:else}
     {@const afterMat = pair.after}

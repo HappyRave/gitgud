@@ -10,7 +10,7 @@ use gitgud_core::ignore::IgnoreScope;
 use gitgud_core::remote::{PullStrategy, PushInfo};
 use gitgud_core::remotes::RemoteInfo;
 use gitgud_core::repo::Error;
-use gitgud_core::session::{Opened, PullResult, Session};
+use gitgud_core::session::{Opened, PullResult, PushResult, Session};
 use gitgud_core::stacks::BranchStack;
 use gitgud_core::stash::StashEntry;
 use gitgud_core::tags::TagInfo;
@@ -76,7 +76,8 @@ pub async fn push<R: Runtime>(
     remote_branch: Option<String>,
     set_upstream: bool,
     force_with_lease: bool,
-) -> Result<Opened, Error> {
+    unlock: Vec<String>,
+) -> Result<PushResult, Error> {
     crate::blocking(app, move |app| {
         let target = remote_branch.as_deref().unwrap_or(&branch);
         app.state::<Session>().push(
@@ -86,6 +87,7 @@ pub async fn push<R: Runtime>(
             target,
             set_upstream,
             force_with_lease,
+            &unlock,
             |progress| crate::emit_task_progress(app, id, "push", progress),
         )
     })
@@ -260,9 +262,6 @@ session_cmd!(stash_drop(id: u32, index: usize) -> Opened => |s| s.stash_drop(id,
 session_cmd!(push_info(id: u32, remote: Option<String>) -> PushInfo => |s| s.get(id)?.repo.push_info(remote.as_deref()));
 session_cmd!(delete_remote_branch(id: u32, remote: String, branch: String) -> Opened => |s| {
     s.delete_remote_branch(id, &remote, &branch)
-});
-session_cmd!(background_refresh(id: u32, min_age_secs: Option<u64>) -> bool => |s| {
-    s.background_refresh(id, min_age_secs.unwrap_or(600))
 });
 session_cmd!(pr_url(id: u32, branch: String) -> Option<String> => |s| s.get(id)?.repo.pr_url(&branch));
 session_cmd!(pr_url_with_base(id: u32, branch: String, base: Option<String>) -> Option<String> => |s| {

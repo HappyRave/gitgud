@@ -346,7 +346,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             .guids
             .files
             .read_text(path)?
-            .ok_or_else(|| Error::Refused(format!("{path} is not in that version")))?;
+            .ok_or_else(|| Error::NotInVersion(path.to_owned()))?;
         let docs = parse(&text);
         self.building.push(path.to_owned());
         let tree = self.tree(path, &text, docs, 0)?;

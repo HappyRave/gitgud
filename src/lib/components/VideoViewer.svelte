@@ -271,7 +271,7 @@
   {/snippet}
 
   {#if error}
-    {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
+    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
       <ViewerError message={error} />

@@ -1,4 +1,5 @@
 import type { Overlap, OverlapFile, Risk } from "$lib/api";
+import { fileName } from "$lib/text";
 import { age } from "$lib/time";
 
 export const RISK_LABEL: Record<Risk, string> = {
@@ -42,13 +43,6 @@ export function personColor(name: string): string {
 
 /** Key of one heads-up: a file and the newest origin commit that changed it. */
 export const headsUpKey = (f: OverlapFile) => `${f.path}@${f.newestCommit}`;
-
-/** Won't-merge overlaps not announced yet; the others stay marks only (R11 Q4). */
-export function freshHeadsUps(overlap: Overlap | null, seen: ReadonlySet<string>): OverlapFile[] {
-  return (overlap?.files ?? []).filter((f) => f.risk === "wontMerge" && !seen.has(headsUpKey(f)));
-}
-
-const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /** "40 min ago", "just now". */
 export function ago(seconds: number, now = Date.now() / 1000): string {

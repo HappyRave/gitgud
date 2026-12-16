@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mockCommands } from "$lib/test/ipc";
 import type { HostRepos, RepoHost } from "$lib/api";
 import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
+import type { WireFailure } from "$lib/failure";
 import CloneDialog from "./CloneDialog.svelte";
 
 const signedOut = ({ host }: { host: RepoHost }): HostRepos => ({ host, access: "signedOut", account: null, repos: [] });
@@ -31,12 +32,12 @@ describe("CloneDialog", () => {
   });
 
   it("starts the clone, shows the pull's progress line, and Esc hides it without cancelling", async () => {
-    let rejectClone!: (err: string) => void;
+    let rejectClone!: (err: WireFailure) => void;
     const calls = mockCommands({
       "plugin:dialog|open": () => "D:/Work/boat",
       clone_repo: () => new Promise((_, rej) => (rejectClone = rej)),
       cancel_clone: () => {
-        rejectClone("cancelled");
+        rejectClone({ kind: "cancelled", message: "cancelled" });
         return true;
       },
       remote_repos: signedOut,

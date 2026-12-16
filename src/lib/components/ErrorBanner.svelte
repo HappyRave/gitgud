@@ -1,9 +1,10 @@
 <script lang="ts">
   import { explainError, type FixId } from "$lib/errors";
+  import type { Failure } from "$lib/failure";
   import Icon from "./Icon.svelte";
 
   let {
-    message,
+    error,
     onfix,
     fixes,
     retry = null,
@@ -11,8 +12,8 @@
     ondismiss,
     instead = null,
   }: {
-    message: string;
-    /** Says what failed and offers ways out, in place of what `message` alone tells. */
+    error: Failure;
+    /** Says what failed and offers ways out, in place of what `error` alone tells. */
     instead?: { title: string; text: string; actions: { label: string; run: () => void; primary?: boolean }[] } | null;
     onfix?: (fix: FixId) => void;
     /** The fixes `onfix` can do here; others are left out. All when not given. */
@@ -24,7 +25,7 @@
     ondismiss?: () => void;
   } = $props();
 
-  const explained = $derived(explainError(message));
+  const explained = $derived(explainError(error));
   const fix = $derived.by(() => {
     const offered = explained.fix;
     if (offered?.id === "retry") {
@@ -32,7 +33,7 @@
     }
     return onfix && offered && (!fixes || fixes.includes(offered.id)) ? { label: offered.label, run: () => onfix(offered.id) } : null;
   });
-  const raw = $derived(explained.raw.trim() !== explained.explanation ? explained.raw.trim() : "");
+  const raw = $derived(error.message.trim() !== explained.explanation ? error.message.trim() : "");
   let showRaw = $state(false);
 </script>
 

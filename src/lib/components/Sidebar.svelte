@@ -3,7 +3,8 @@
   import { SvelteSet } from "svelte/reactivity";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { capFit, capFitRows } from "$lib/capFit";
-  import { getRepoActions, type RepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab } from "$lib/repo/context";
+  import type { RepoMenus } from "$lib/repo/menus";
   import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/sets";
   import { plural } from "$lib/text";
@@ -29,7 +30,7 @@
   import GlyphText from "./GlyphText.svelte";
   import LockIcon from "./LockIcon.svelte";
 
-  const actions = getRepoActions();
+  const { nav, actions, menus } = getRepoTab();
   // The small framed actions' height (CSS px), fitted to their labels at every screen scale.
   const SACT = 18;
 
@@ -49,34 +50,34 @@
     data = $bindable(null),
     stashList = $bindable([]),
     oncheckout = actions?.guardedCheckout ?? (() => {}),
-    onmerge = actions?.openMerge ?? (() => {}),
-    onrebase = actions?.openRebase ?? (() => {}),
-    oncompare = actions?.compareBranch,
-    oncomparetag = actions?.compareTag,
-    onworking = actions?.openWorkingFromDrawer,
-    onoplog = actions?.toggleOpLogFromDrawer ?? (() => {}),
-    oncreatebranch = actions?.openBranchCreate,
-    onrenamebranch = actions?.openBranchRename,
+    onmerge = nav?.openMerge ?? (() => {}),
+    onrebase = nav?.openRebase ?? (() => {}),
+    oncompare = nav?.compareBranch,
+    oncomparetag = nav?.compareTag,
+    onworking = nav?.openWorkingFromDrawer,
+    onoplog = nav?.toggleOpLogFromDrawer ?? (() => {}),
+    oncreatebranch = nav?.openBranchCreate,
+    onrenamebranch = nav?.openBranchRename,
     ondeletebranch = actions?.deleteBranch,
     onsetupstream = actions?.setBranchUpstream,
-    oncheckoutremote = actions?.openCheckoutRemote,
+    oncheckoutremote = nav?.openCheckoutRemote,
     onopenpr = actions?.openPrForBranch,
-    onstashselect = actions?.selectStashFromDrawer,
+    onstashselect = nav?.selectStashFromDrawer,
     onstashapply = actions?.stashApply,
     onstashpop = actions?.stashPop,
     onstashdrop = actions?.stashDrop,
     onrefreshlocks = actions ? () => actions.refreshLocks() : undefined,
     onunlock = actions?.unlockFile,
     tags = [],
-    oncreatetag = actions?.openTagCreate,
+    oncreatetag = nav?.openTagCreate,
     onpushtag = actions?.pushTag,
     ondeletetag = actions?.deleteTag,
-    ondeleteremotetag = actions?.deleteRemoteTag,
-    onselecttag = actions?.selectTagFromDrawer,
+    ondeleteremotetag = nav?.openDeleteRemoteTag,
+    onselecttag = nav?.selectTagFromDrawer,
     proposals = [],
     unreadable = [],
     selectedProposal = null,
-    onselectproposal = actions?.selectProposalFromDrawer,
+    onselectproposal = nav?.selectProposalFromDrawer,
     onrejectproposals = actions?.rejectProposals,
     onremoveunreadable = actions?.removeUnreadableProposal,
     stacks = [],
@@ -205,13 +206,13 @@
     }
   }
 
-  async function openRemoteMenu(event: MouseEvent, acts: RepoActions, remote: string) {
+  async function openRemoteMenu(event: MouseEvent, menus: RepoMenus, remote: string) {
     event.preventDefault();
     const at = menuPosition(event);
     try {
-      menu = { ...at, ...(await remoteMenu(acts, repoId, remote)) };
+      menu = { ...at, ...(await remoteMenu(menus, repoId, remote)) };
     } catch (err) {
-      acts.reportError(String(err));
+      menus.deps.session.reportError(err);
     }
   }
 
@@ -405,7 +406,7 @@
               }}
               onclick={(e) => pickProposal(e, proposal.id)}
               onkeydown={(e) => onProposalKey(e, proposal.id)}
-              oncontextmenu={actions && ((e) => openMenu(e, proposalMenu(actions, proposal, picked.has(proposal.id) ? pickedIds : undefined)))}
+              oncontextmenu={menus &&((e) => openMenu(e, proposalMenu(menus,proposal, picked.has(proposal.id) ? pickedIds : undefined)))}
             >
               <span class="ic"><Icon name="sparkle" /></span>
               <span class="nm">{subject}</span>
@@ -418,7 +419,7 @@
           </li>
         {/each}
         {#each unreadable as u (u.id)}
-          <li oncontextmenu={actions && ((e) => openMenu(e, unreadableMenu(actions, u)))}>
+          <li oncontextmenu={menus &&((e) => openMenu(e, unreadableMenu(menus,u)))}>
             <div class="it" title="Damaged, or written by a newer gitgud: {u.reason}">
               <span class="ic warn-ct"><Icon name="warning" /></span>
               <span class="nm">Unreadable proposal</span>
@@ -446,7 +447,7 @@
       <ul>
         {#each worktrees as wt (wt.path)}
           {@const label = wt.branch ?? wt.path.split(/[\\/]/).pop() ?? wt.path}
-          <li oncontextmenu={actions && ((e) => openMenu(e, worktreeMenu(actions, wt)))}>
+          <li oncontextmenu={menus &&((e) => openMenu(e, worktreeMenu(menus,wt)))}>
             <div class="it" title={wt.path}>
               <span class="ic"><Icon name="worktree" /></span>
               <span class="nm">{label}</span>
@@ -488,8 +489,8 @@
               title={node.path}
               aria-expanded={!collapsed.has(node.path)}
               onclick={() => toggleSet(collapsed, node.path)}
-              oncontextmenu={actions &&
-                ((e) => openMenu(e, branchFolderMenu(actions, node.path, !collapsed.has(node.path), () => toggleSet(collapsed, node.path))))}
+              oncontextmenu={menus &&
+                ((e) => openMenu(e, branchFolderMenu(menus,node.path, !collapsed.has(node.path), () => toggleSet(collapsed, node.path))))}
             >
               <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span><span class="nm">{node.name}/</span>
             </button>
@@ -523,7 +524,7 @@
         {@const stale = stack.levels.some((l) => l.needsRestack)}
         <div class="stack-grp">
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="stack-head" oncontextmenu={actions && ((e) => openMenu(e, stackMenu(actions, stack.root, stack.levels)))}>
+          <div class="stack-head" oncontextmenu={menus &&((e) => openMenu(e, stackMenu(menus,stack.root, stack.levels)))}>
             <span class="nm">on {stack.root}</span>
             {#if stale && onrestack && top}
               <button
@@ -538,7 +539,7 @@
           </div>
           <ul>
             {#each stack.levels as lvl (lvl.branch)}
-              <li oncontextmenu={actions && ((e) => openMenu(e, stackLevelMenu(actions, lvl)))}>
+              <li oncontextmenu={menus &&((e) => openMenu(e, stackLevelMenu(menus,lvl)))}>
                 <div class="it" class:cur={lvl.current} title="{lvl.branch} → {lvl.base}">
                   <span class="ic"><Icon name={lvl.needsRestack ? "refresh" : lvl.current ? "check" : "stackChild"} /></span>
                   <span class="nm">{lvl.branch}</span>
@@ -576,7 +577,7 @@
                   class="it"
                   aria-expanded={row.open}
                   onclick={() => toggleSet(openRemotes, row.remote)}
-                  oncontextmenu={actions && ((e) => openRemoteMenu(e, actions, row.remote))}
+                  oncontextmenu={menus &&((e) => openRemoteMenu(e, menus, row.remote))}
                 >
                   <span class="ic"><Icon name={row.open ? "chevronDown" : "chevronRight"} /></span><span class="nm">{row.remote}</span><span class="r">{row.count}</span>
                 </button>
@@ -589,7 +590,7 @@
                   title="{row.remote}/{row.path}"
                   aria-expanded={row.open}
                   onclick={toggle}
-                  oncontextmenu={actions && ((e) => openMenu(e, branchFolderMenu(actions, row.path, row.open, toggle)))}
+                  oncontextmenu={menus &&((e) => openMenu(e, branchFolderMenu(menus,row.path, row.open, toggle)))}
                 >
                   <span class="ic"><Icon name={row.open ? "folderOpen" : "folder"} /></span><span class="nm">{row.name}/</span><span class="r">{row.count}</span>
                 </button>
@@ -687,7 +688,7 @@
         <ul>
           {#each locks as lock (lock.id + lock.path)}
             {@const base = lock.path.split("/").pop() ?? lock.path}
-            <li oncontextmenu={actions && ((e) => openMenu(e, lockMenu(actions, lock)))}>
+            <li oncontextmenu={menus &&((e) => openMenu(e, lockMenu(menus,lock)))}>
               <div class="it" title="{lock.path} · {lock.owner}">
                 <span class="ic"><LockIcon size={10} /></span>
                 <span class="nm">{base}</span>

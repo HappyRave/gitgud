@@ -418,17 +418,16 @@ impl Repo {
     /// --diff3` over the three index stages).
     ///
     /// # Errors
-    /// [`Error::Refused`] when `path` isn't a conflicted text file with both sides.
+    /// [`Error::NotText`] when `path` isn't a text file with both sides; [`Error::Refused`]
+    /// when it isn't conflicted.
     pub fn conflict_text(&self, git: &GitCli, path: &str) -> Result<ConflictText, Error> {
         let [base, yours, theirs] = self.stages(path)?;
         let (Some(yours), Some(theirs)) = (yours, theirs) else {
-            return Err(Error::Refused(format!(
-                "{path} was deleted on one side: pick a side"
-            )));
+            return Err(Error::NotText(format!("{path} was deleted on one side")));
         };
         let base = base.unwrap_or_default();
         if is_binary(&yours) || is_binary(&theirs) || is_binary(&base) {
-            return Err(Error::Refused(format!("{path} is binary: pick a side")));
+            return Err(Error::NotText(format!("{path} is binary")));
         }
         let dir = crate::repo::Scratch::new(self, "merge-file")?;
         let (y, b, t) = (

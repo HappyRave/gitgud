@@ -22,6 +22,7 @@
     type LibrarySnapshot,
     type ScanResult,
   } from "$lib/api";
+  import { type Failure, failure } from "$lib/failure";
   import { listenWhileMounted } from "$lib/listen";
   import CloneDialog from "$lib/components/CloneDialog.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
@@ -78,9 +79,9 @@
   const libShown = $derived(activePath === null && !whatsNew.shown);
   let prevTabOnOpen = $state<string | null>(null);
   let booted = $state(false);
-  let globalError = $state<string | null>(null);
+  let globalError = $state.raw<Failure | null>(null);
   /** Why the Library couldn't be read; its file stays as it is until the app restarts. */
-  let libraryError = $state<string | null>(null);
+  let libraryError = $state.raw<Failure | null>(null);
 
   let quickSwitchOpen = $state(false);
   let paletteOpen = $state(false);
@@ -222,14 +223,18 @@
     persistTabs();
   }
 
-  function onTabOpenFailed(path: string, message: string) {
+  const showError = (err: unknown) => {
+    globalError = failure(err);
+  };
+
+  function onTabOpenFailed(path: string, error: Failure) {
     const k = pathKey(path);
     openTabs = openTabs.filter((t) => pathKey(t.path) !== k);
     if (activePath !== null && pathKey(activePath) === k) {
       activePath =
         prevTabOnOpen && openTabs.some((t) => pathKey(t.path) === pathKey(prevTabOnOpen!)) ? prevTabOnOpen : null;
     }
-    globalError = message;
+    globalError = error;
     persistTabs();
   }
 
@@ -248,7 +253,7 @@
       const folderPath = folderId ? folderPathLabel(library.folders, folderId) : null;
       libraryAddRepos([{ path: picked, folderPath }])
         .then((snap) => (library = snap))
-        .catch((err) => (globalError = String(err)));
+        .catch(showError);
     }
   }
 
@@ -265,7 +270,7 @@
     try {
       scanResult = await runLibActivity("Scanning folder…", () => scanFolder(root));
     } catch (err) {
-      globalError = String(err);
+      showError(err);
     } finally {
       scanning = false;
     }
@@ -280,7 +285,7 @@
       scanResult = await runLibActivity("Rescanning folder…", () => libraryRescanFolder(folderId));
       rescanOf = folderPathLabel(library.folders, folderId);
     } catch (err) {
-      globalError = String(err);
+      showError(err);
     } finally {
       scanning = false;
     }
@@ -294,7 +299,7 @@
         removeIds.length > 0 ? libraryApplyScan(entries, removeIds) : libraryAddRepos(entries),
       );
     } catch (err) {
-      globalError = String(err);
+      showError(err);
     }
   }
 
@@ -306,7 +311,7 @@
     try {
       library = await runLibActivity("Locating repository…", () => libraryLocateRepo(id, picked));
     } catch (err) {
-      globalError = String(err);
+      showError(err);
     }
   }
 
@@ -318,7 +323,7 @@
       applySummaries(await runLibActivity("Refreshing visible statuses…", () => librarySummaries(paths)));
       return true;
     } catch (err) {
-      globalError = String(err);
+      showError(err);
       return false;
     }
   }
@@ -335,14 +340,15 @@
       fetchingMany = { done: paths.length, total: paths.length, path: "", error: null };
       applySummaries(summaries);
     } catch (err) {
-      if (String(err) !== "cancelled") {
-        globalError = String(err);
+      const error = failure(err);
+      if (error.kind !== "cancelled") {
+        globalError = error;
       }
     } finally {
       fetchingMany = null;
       if (fetchManyErrors.length > 0 && !globalError) {
         const extra = fetchManyErrors.length > 3 ? ` (+${fetchManyErrors.length - 3} more)` : "";
-        globalError = `Fetch failed for ${fetchManyErrors.slice(0, 3).join("; ")}${extra}`;
+        showError(`Fetch failed for ${fetchManyErrors.slice(0, 3).join("; ")}${extra}`);
       }
     }
   }
@@ -361,7 +367,7 @@
       if (cloneOpen) {
         cloneError = String(err);
       } else {
-        globalError = String(err);
+        showError(err);
       }
     }
   }
@@ -483,7 +489,7 @@
     if (libRes.status === "fulfilled") {
       library = libRes.value;
     } else {
-      libraryError = String(libRes.reason);
+      libraryError = failure(libRes.reason);
     }
     booted = true;
     const launch = launchRes.status === "fulfilled" ? launchRes.value : null;
@@ -531,7 +537,7 @@
     onpalette={() => (paletteOpen = true)}
     onshortcuts={() => (shortcutsOpen = true)}
     onsettings={() => (settingsOpen = true)}
-    onerror={(message) => (globalError = message)}
+    onerror={showError}
     whatsNew={whatsNewTab()}
     onwhatsnew={showWhatsNew}
     onclosewhatsnew={closeWhatsNew}
@@ -539,7 +545,7 @@
 
   {#if globalError}
     <ErrorBanner
-      message={globalError}
+      error={globalError}
       fixes={["settings"]}
       onfix={() => (settingsOpen = true)}
       ondismiss={() => (globalError = null)}
@@ -548,9 +554,9 @@
 
   {#if libraryError && libShown}
     <ErrorBanner
-      message={libraryError}
+      error={libraryError}
       fixes={["libraryFolder"]}
-      onfix={() => libraryReveal().catch((err) => (globalError = String(err)))}
+      onfix={() => libraryReveal().catch(showError)}
     />
   {/if}
 
@@ -585,7 +591,7 @@
           onfetchvisible={runFetchVisible}
           onlibrarychange={(snap) => (library = snap)}
           onrefreshsummaries={refreshSummaries}
-          onerror={(msg) => (globalError = msg)}
+          onerror={showError}
         />
       </PaneGuard>
     </div>
@@ -602,7 +608,7 @@
             {git}
             onopenother={() => chooseAndOpenRepo()}
             onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
-            onopenfail={(msg) => onTabOpenFailed(tab.path, msg)}
+            onopenfail={(error) => onTabOpenFailed(tab.path, error)}
             onopensettings={(section) => {
               settingsSection = section ?? null;
               settingsOpen = true;
@@ -681,7 +687,7 @@
   <ContextMenu
     x={copyMenu.x}
     y={copyMenu.y}
-    items={[{ label: "Copy", hint: "Ctrl+C", run: () => navigator.clipboard.writeText(text).catch((e) => (globalError = String(e))) }]}
+    items={[{ label: "Copy", hint: "Ctrl+C", run: () => navigator.clipboard.writeText(text).catch(showError) }]}
     onclose={() => (copyMenu = null)}
   />
 {/if}

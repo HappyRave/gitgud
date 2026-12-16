@@ -1,9 +1,11 @@
 <script lang="ts">
+  import type { Failure } from "$lib/failure";
+
   let {
     message,
     className = "state err",
   }: {
-    message: string;
+    message: Failure | string;
     className?: string;
   } = $props();
 </script>

@@ -38,22 +38,21 @@ export function editorName(): string {
 export function launchItems(
   root: string,
   path: string | null,
-  onerror: (message: string) => void,
+  onerror: (err: unknown) => void,
   { onDisk = true }: { onDisk?: boolean } = {},
 ): MenuItem[] {
-  const fail = (err: unknown) => onerror(String(err));
   const items: MenuItem[] = [
     {
       label: `Open in ${editorName()}`,
       disabled: !onDisk,
-      run: () => openInEditor(root, path, chosenEditor()).catch(fail),
+      run: () => openInEditor(root, path, chosenEditor()).catch(onerror),
     },
-    { label: "Show in Explorer", run: () => revealPath(root, path).catch(fail) },
-    { label: `Open ${TERMINAL_NAME[prefs.terminal]} here`, run: () => openTerminal(root, path, prefs.terminal).catch(fail) },
+    { label: "Show in Explorer", run: () => revealPath(root, path).catch(onerror) },
+    { label: `Open ${TERMINAL_NAME[prefs.terminal]} here`, run: () => openTerminal(root, path, prefs.terminal).catch(onerror) },
   ];
   if (path) {
     const full = `${root.replace(/[\\/]+$/, "")}\\${path.replaceAll("/", "\\")}`;
-    items.push({ label: "Copy path", run: () => navigator.clipboard.writeText(full).catch(fail) });
+    items.push({ label: "Copy path", run: () => navigator.clipboard.writeText(full).catch(onerror) });
   }
   return items;
 }

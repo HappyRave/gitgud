@@ -1,18 +1,8 @@
 use gitgud_core::lfs::{LfsCacheStats, LfsInfo, LfsLock};
-use gitgud_core::library::LibraryStore;
-use gitgud_core::partial_lfs::{FollowCheck, Followed, LfsPlan, PartialState};
+use gitgud_core::partial_lfs::{Followed, LfsPlan, PartialState};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use tauri::{AppHandle, Manager, Runtime};
-
-#[tauri::command]
-pub async fn lfs_locks<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<Vec<LfsLock>, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .lfs_locks_and_record(id, &app.state::<LibraryStore>())
-    })
-    .await
-}
 
 #[tauri::command]
 pub async fn lfs_partial_apply<R: Runtime>(
@@ -39,6 +29,21 @@ pub async fn lfs_partial_update<R: Runtime>(
     crate::blocking(app, move |app| {
         app.state::<Session>()
             .lfs_partial_update(id, state, limit, |progress| {
+                crate::emit_task_progress(app, id, "lfs", progress);
+            })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lfs_follow_scene<R: Runtime>(
+    app: AppHandle<R>,
+    id: u32,
+    scene: String,
+) -> Result<Followed, Error> {
+    crate::blocking(app, move |app| {
+        app.state::<Session>()
+            .lfs_follow_scene(id, &scene, |progress| {
                 crate::emit_task_progress(app, id, "lfs", progress);
             })
     })
@@ -79,5 +84,3 @@ session_cmd!(lfs_cache_stats(id: u32) -> LfsCacheStats => |s| s.lfs_cache_stats(
 session_cmd!(lfs_prune(id: u32) -> LfsCacheStats => |s| s.lfs_prune(id));
 session_cmd!(lfs_partial_plan(id: u32, state: Option<PartialState>) -> LfsPlan => |s| s.lfs_partial_plan(id, state));
 session_cmd!(lfs_partial_save_seen(id: u32, seen: Vec<String>) -> () => |s| s.lfs_partial_save_seen(id, &seen));
-session_cmd!(lfs_follow_check(id: u32) -> FollowCheck => |s| s.lfs_follow_check(id));
-session_cmd!(prefetch_upstream_lfs(id: u32) -> bool => |s| s.prefetch_upstream_lfs(id));

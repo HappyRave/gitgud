@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { LfsFollow } from "$lib/lfs/follow.svelte";
   import type { OverlapWatch } from "$lib/overlap/watch.svelte";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab, type RepoTab } from "$lib/repo/context";
   import LfsHeadsUp from "./LfsHeadsUp.svelte";
   import OverlapHeadsUp from "./OverlapHeadsUp.svelte";
 
-  const actions = getRepoActions()!;
+  const { nav, actions } = getRepoTab() as RepoTab;
 
   let {
     watch,
@@ -32,9 +32,9 @@
     oncommitpull={actions.commitThenPull}
     onmerge={(b) => {
       watch.dismiss();
-      actions.openMerge(b);
+      nav.openMerge(b);
     }}
-    onsee={actions.seeTheirChange}
+    onsee={(file) => nav.revealInGraph(file.newestCommit)}
     ondismiss={() => watch.dismiss()}
   />
 {:else if follow.waiting || follow.offers.length}
@@ -42,11 +42,9 @@
     waiting={follow.waiting}
     offer={follow.offers[0] ?? null}
     {busy}
-    ondownload={() => actions.followLfs(null, null)}
+    ondownload={actions.downloadForScenes}
     onfollow={actions.followScene}
-    onshow={() => {
-      actions.ask = { kind: "lfs" };
-    }}
+    onshow={nav.openLfsDownloads}
     ondismiss={() => (follow.waiting ? follow.dismissWaiting() : follow.dismissOffer())}
   />
 {/if}

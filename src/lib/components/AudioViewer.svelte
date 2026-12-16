@@ -7,7 +7,8 @@
   import { prefs, setViewerChoice, setVolume, viewerChoice } from "$lib/prefs.svelte";
   import { audioCaption, audioFacts, clock, drawWave, needsWav } from "$lib/viewers/audio";
   import { fileUrl } from "$lib/viewers/route";
-  import { errorText, fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
+  import { type Failure, failure } from "$lib/failure";
+  import { fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import SideError from "./SideError.svelte";
@@ -41,7 +42,7 @@
   const pair = new VersionPair<Side>((side, key, signal) => open(key, side, signal), release);
   /** The opened versions, earlier first; empty when the later one failed. */
   const sides = $derived(pair.after ? (pair.before ? [pair.before, pair.after] : [pair.after]) : pair.error ? [] : null);
-  let playError = $state<string | null>(null);
+  let playError = $state.raw<Failure | null>(null);
   const error = $derived(pair.error ?? playError);
   const beforeError = $derived(pair.beforeError);
   let ab = $state<"a" | "b">(untrack(() => viewerChoice(path, "ab", AB)));
@@ -52,7 +53,7 @@
       return s ? [s.el] : [];
     },
     span: () => span,
-    onfail: (e) => (playError = `Can't play this version: ${errorText(e)}`),
+    onfail: (e) => (playError = failure(`Can't play this version: ${failure(e)}`)),
   });
   let expanded = $state(false);
   let lanes = $state<HTMLDivElement>();
@@ -201,7 +202,7 @@
   {#if !sides}
     <p class="state"><LoadingBar label="Decoding the sound…" /></p>
   {:else if error && !aInfo}
-    {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
+    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
       <ViewerError message={error} />

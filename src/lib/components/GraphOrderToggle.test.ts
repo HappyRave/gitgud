@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import { prefs, setGraphOrderPref } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import GraphOrderToggle from "./GraphOrderToggle.svelte";
@@ -36,7 +37,7 @@ describe("GraphOrderToggle", () => {
     const onerror = vi.fn();
     render(GraphOrderToggle, { onerror });
     await fireEvent.click(screen.getByRole("button", { name: "Ancestor" }));
-    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(expect.stringContaining("no session")));
+    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(new Failure("no session")));
     expect(prefs.graphOrder).toBe("date");
   });
 });

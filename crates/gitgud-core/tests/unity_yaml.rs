@@ -355,7 +355,7 @@ fn structural_diff_reads_lfs_stored_prefabs_from_the_local_cache() {
 
     assert!(matches!(
         commit_unity_diff(&r, &head, path),
-        Err(Error::Refused(m)) if m.contains("isn't downloaded")
+        Err(Error::NotDownloaded(_))
     ));
 
     hydrate(&repo, &a, &yaml(50));

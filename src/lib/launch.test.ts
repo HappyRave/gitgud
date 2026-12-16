@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Failure } from "./failure";
 import { chosenEditor, editorName, launchItems } from "./launch";
 import { prefs, setEditor, setTerminal } from "./prefs.svelte";
 import { mockCommands } from "./test/ipc";
@@ -39,7 +40,7 @@ describe("launchItems", () => {
     const items = launchItems("C:/work/repo", null, onerror);
     expect(items.map((i) => i.label)).toEqual(["Open in Rider", "Show in Explorer", "Open Git Bash here"]);
     items[0].run?.();
-    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith("Rider isn't installed; pick another editor in Settings › Tools"));
+    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(new Failure("Rider isn't installed; pick another editor in Settings › Tools")));
   });
 
   it("can't open a file that isn't on disk in the editor", () => {

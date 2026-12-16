@@ -54,7 +54,7 @@ describe("AppStatsBar", () => {
     expect(await within(pop).findByText("Freed 826 MB")).toBeInTheDocument();
     expect(calls.filter((c) => c.cmd === "clear_repo_caches").map((c) => c.args)).toEqual([{ root: "C:/boat" }]);
     expect(clear).toHaveBeenCalledOnce();
-    expect(within(pop).getByRole("button", { name: "Clear" })).toBeDisabled();
+    expect(await within(pop).findByRole("button", { name: "Clear" })).toBeDisabled();
 
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("AppStatsBar", () => {
     await fireEvent.click(within(pop).getByRole("button", { name: "Clear g" }));
     expect(await within(pop).findByText("Freed 700 MB")).toBeInTheDocument();
     expect(calls.filter((c) => c.cmd === "clear_repo_caches").map((c) => c.args)).toEqual([{ root: "C:/g" }]);
-    expect(within(pop).getByRole("button", { name: /Clear all 2\.1 GB/ })).toBeEnabled();
+    expect(await within(pop).findByRole("button", { name: /Clear all 2\.1 GB/ })).toBeEnabled();
   });
 
   it("says when CPU and RAM can't be read, and still offers the caches", async () => {

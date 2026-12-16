@@ -1,3 +1,4 @@
+import type { WireFailure } from "$lib/failure";
 import { call } from "./client";
 import type { MergeState, RebaseState, SequencerState } from "./merge";
 import type { GitInfo } from "./settings";
@@ -22,8 +23,10 @@ export interface Status {
   entries: Entry[];
 }
 
-/** What the repo view reads after every write or outside change, in one call. */
+/** What the repo view shows after every write or outside change. */
 export interface RepoState {
+  /** When the read began, in the backend's order: an answer with a lower one is out of date. */
+  read: number;
   status: Status;
   merge: MergeState | null;
   rebase: RebaseState | null;
@@ -45,6 +48,8 @@ export interface Opened {
   /** Bumped each time the graph is rebuilt: cached rows are stale. */
   graphVersion: number;
   graphOrder?: GraphOrder;
+  /** What an open, a write or a refresh leaves; none when only refs were read again. */
+  state?: RepoState | null;
 }
 
 export type RefLabel =
@@ -323,6 +328,12 @@ export interface PullResult {
   lfs?: Followed | null;
 }
 
+export interface PushResult {
+  opened: Opened;
+  /** The files it was asked to unlock but couldn't. */
+  stillLocked: string[];
+}
+
 export interface PushCommit {
   shortId: string;
   subject: string;
@@ -534,15 +545,20 @@ export interface Followed {
   plan: LfsPlan | null;
 }
 
-/** What following a partial repo's scenes would do now. */
-export interface FollowCheck {
-  partial: boolean;
-  toDownload: Share;
-  /** Unfollowed scenes open in Unity, with what following them brings. */
-  offers: SceneShare[];
-  /** Automatic downloads above this many bytes ask first (R17-B6: 500 MiB). */
-  askAbove: number;
-}
+/** What the backend's work on the shown repo found, for repo `id`'s view. */
+export type RepoNews = { id: number } & (
+  | { kind: "refs"; opened: Opened }
+  /** `fresh`: the won't-merge files not told before. */
+  | { kind: "overlap"; overlap: Overlap | null; fresh: OverlapFile[] }
+  /** `ask`: the download is above the limit and wasn't told before; `offers`: unfollowed scenes open in Unity. */
+  | { kind: "follow"; toDownload: Share; ask: boolean; offers: SceneShare[]; fresh: SceneShare[] }
+  | { kind: "followed"; followed: Followed }
+  | { kind: "followFailed"; error: WireFailure }
+  | { kind: "checkingLocks" }
+  /** `null`: the server couldn't be asked. */
+  | { kind: "locks"; locks: LfsLock[] | null }
+);
+export type NewsOf<K extends RepoNews["kind"]> = Extract<RepoNews, { kind: K }>;
 
 /** One side of a comparison (R12): a branch, tag, stash, commit id, or the working copy. */
 export type ComparePoint = { kind: "rev"; rev: string } | { kind: "worktree" };
@@ -653,7 +669,8 @@ export interface RepoCommands {
   discard_hunk: { args: { id: number; path: string; hunk: HunkHeader }; result: Opened };
   discard_lines: { args: { id: number; path: string; select: LineSelect }; result: Opened };
   refresh_repo: { args: { id: number }; result: Opened };
-  refresh_refs: { args: { id: number }; result: Opened };
+  show_repo: { args: { id: number; lfsPrefetch: boolean }; result: null };
+  hide_repo: { args: { id: number }; result: null };
   set_graph_order: { args: { order: GraphOrder }; result: null };
   undo: { args: { id: number }; result: Reverted };
   redo: { args: { id: number }; result: Reverted };
@@ -675,8 +692,9 @@ export interface RepoCommands {
       remoteBranch?: string | null;
       setUpstream: boolean;
       forceWithLease: boolean;
+      unlock: string[];
     };
-    result: Opened;
+    result: PushResult;
   };
   delete_remote_branch: { args: { id: number; remote: string; branch: string }; result: Opened };
   create_branch: { args: { id: number; name: string; at?: string | null; checkout: boolean }; result: Opened };
@@ -703,7 +721,6 @@ export interface RepoCommands {
   stash_drop: { args: { id: number; index: number }; result: Opened };
   pr_url: { args: { id: number; branch: string }; result: string | null };
   unity_info: { args: { id: number }; result: UnityInfo };
-  unity_configure_smart_merge: { args: { id: number; toolPath?: string | null }; result: UnityInfo };
   unity_meta_issues: { args: { id: number }; result: MetaIssue[] };
   change_stats: { args: { id: number }; result: ChangeStats };
   commit_stats: { args: { id: number; commit: string }; result: FileStat[] };
@@ -715,13 +732,11 @@ export interface RepoCommands {
     result: UnityRepoSetupStatus;
   };
   lfs_info: { args: { id: number }; result: LfsInfo };
-  lfs_locks: { args: { id: number }; result: LfsLock[] };
+  refresh_locks: { args: { id: number }; result: null };
   lfs_lock: { args: { id: number; path: string }; result: null };
   lfs_unlock: { args: { id: number; path: string; force?: boolean }; result: null };
   lfs_locks_in_push: { args: { id: number; remote: string; remoteBranch: string; branch: string }; result: LfsLock[] };
   lfs_fetch_object: { args: { id: number; oid: string; size: number; path?: string | null }; result: boolean };
-  background_refresh: { args: { id: number; minAgeSecs?: number }; result: boolean };
-  prefetch_upstream_lfs: { args: { id: number }; result: boolean };
   refresh_index: { args: { id: number }; result: Opened };
   stale_origin_commits: { args: { id: number; upstream: string }; result: string[] };
   tags: { args: { id: number }; result: TagInfo[] };
@@ -751,8 +766,8 @@ export interface RepoCommands {
   lfs_partial_plan: { args: { id: number; state: PartialState | null }; result: LfsPlan };
   lfs_partial_apply: { args: { id: number; state: PartialState | null }; result: LfsPlan };
   lfs_partial_update: { args: { id: number; state: PartialState | null; limit: number | null }; result: Followed };
+  lfs_follow_scene: { args: { id: number; scene: string }; result: Followed };
   lfs_partial_save_seen: { args: { id: number; seen: string[] }; result: null };
-  lfs_follow_check: { args: { id: number }; result: FollowCheck };
   compare: { args: { id: number; a: ComparePoint; b: ComparePoint; mode: CompareMode }; result: Comparison };
   compare_stats: { args: { id: number; from: ComparePoint; to: ComparePoint }; result: FileStat[] };
   compare_file_diff: {
@@ -761,7 +776,6 @@ export interface RepoCommands {
   };
   compare_unity_diff: { args: { id: number; from: ComparePoint; to: ComparePoint; path: string }; result: UnityYamlDiff };
   take_version: { args: { id: number; rev: string; path: string }; result: Opened };
-  overlap: { args: { id: number }; result: Overlap | null };
   overlap_main_check: { args: { id: number }; result: boolean };
   set_overlap_main_check: { args: { id: number; on: boolean }; result: null };
   worktrees_list: { args: { id: number }; result: WorktreeInfo[] };
@@ -796,7 +810,9 @@ export const discard = (id: number, paths: string[]) => call("discard", { id, pa
 export const discardHunk = (id: number, path: string, hunk: HunkHeader) => call("discard_hunk", { id, path, hunk });
 export const discardLines = (id: number, path: string, select: LineSelect) => call("discard_lines", { id, path, select });
 export const refreshRepo = (id: number) => call("refresh_repo", { id });
-export const refreshRefs = (id: number) => call("refresh_refs", { id });
+/** Repo `id` is the one on screen: the backend fetches it, reads its locks and overlaps, and tells `repo-news`. */
+export const showRepo = (id: number, lfsPrefetch: boolean) => call("show_repo", { id, lfsPrefetch });
+export const hideRepo = (id: number) => call("hide_repo", { id });
 /** Every open repo gets `repo-changed` and refreshes into the new order. */
 export const setGraphOrder = (order: GraphOrder) => call("set_graph_order", { order });
 export const undo = (id: number) => call("undo", { id });
@@ -821,7 +837,8 @@ export const push = (
   remoteBranch: string | null,
   setUpstream: boolean,
   forceWithLease: boolean,
-) => call("push", { id, remote, branch, remoteBranch, setUpstream, forceWithLease });
+  unlock: string[],
+) => call("push", { id, remote, branch, remoteBranch, setUpstream, forceWithLease, unlock });
 export const deleteRemoteBranch = (id: number, remote: string, branch: string) =>
   call("delete_remote_branch", { id, remote, branch });
 export const createBranch = (id: number, name: string, at: string | null, checkout: boolean) =>
@@ -855,8 +872,6 @@ export const stashPop = (id: number, index: number) => call("stash_pop", { id, i
 export const stashDrop = (id: number, index: number) => call("stash_drop", { id, index });
 export const prUrl = (id: number, branch: string) => call("pr_url", { id, branch });
 export const unityInfo = (id: number) => call("unity_info", { id });
-export const unityConfigureSmartMerge = (id: number, toolPath: string | null = null) =>
-  call("unity_configure_smart_merge", { id, toolPath });
 export const unityMetaIssues = (id: number) => call("unity_meta_issues", { id });
 export const changeStats = (id: number) => call("change_stats", { id });
 export const commitStats = (id: number, commit: string) => call("commit_stats", { id, commit });
@@ -866,15 +881,14 @@ export const unityRepoSetupStatus = (id: number) => call("unity_repo_setup_statu
 export const unityApplyRepoSetup = (id: number, writeGitignore: boolean, writeGitattributes: boolean) =>
   call("unity_apply_repo_setup", { id, writeGitignore, writeGitattributes });
 export const lfsInfo = (id: number) => call("lfs_info", { id });
-export const lfsLocks = (id: number) => call("lfs_locks", { id });
+/** The locks come as `repo-news`. */
+export const refreshLocks = (id: number) => call("refresh_locks", { id });
 export const lfsLock = (id: number, path: string) => call("lfs_lock", { id, path });
 export const lfsUnlock = (id: number, path: string, force = false) => call("lfs_unlock", { id, path, force });
 export const lfsLocksInPush = (id: number, remote: string, remoteBranch: string, branch: string) =>
   call("lfs_locks_in_push", { id, remote, remoteBranch, branch });
 export const lfsFetchObject = (id: number, oid: string, size: number, path: string | null = null) =>
   call("lfs_fetch_object", { id, oid, size, path });
-export const backgroundRefresh = (id: number, minAgeSecs = 600) => call("background_refresh", { id, minAgeSecs });
-export const prefetchUpstreamLfs = (id: number) => call("prefetch_upstream_lfs", { id });
 export const refreshIndex = (id: number) => call("refresh_index", { id });
 export const staleOriginCommits = (id: number, upstream: string) => call("stale_origin_commits", { id, upstream });
 export const tags = (id: number) => call("tags", { id });
@@ -918,9 +932,8 @@ export const lfsPartialApply = (id: number, state: PartialState | null) => call(
 /** Saves `state` (null: the saved one) and downloads what it wants; only adds. Above `limit` bytes it waits. */
 export const lfsPartialUpdate = (id: number, state: PartialState | null, limit: number | null) =>
   call("lfs_partial_update", { id, state, limit });
+export const lfsFollowScene = (id: number, scene: string) => call("lfs_follow_scene", { id, scene });
 export const lfsPartialSaveSeen = (id: number, seen: string[]) => call("lfs_partial_save_seen", { id, seen });
-/** What following the scenes would download now, and the unfollowed scenes open in Unity. */
-export const lfsFollowCheck = (id: number) => call("lfs_follow_check", { id });
 /** Compares two points (R12 compare view). */
 export const compare = (id: number, a: ComparePoint, b: ComparePoint, mode: CompareMode) =>
   call("compare", { id, a, b, mode });
@@ -931,8 +944,6 @@ export const compareUnityDiff = (id: number, from: ComparePoint, to: ComparePoin
   call("compare_unity_diff", { id, from, to, path });
 /** Takes `path` as it is at `rev` into the working copy, staged; undoable. */
 export const takeVersion = (id: number, rev: string, path: string) => call("take_version", { id, rev, path });
-/** Files changed both in your work and on the upstream as last fetched; null: nothing to compare with. */
-export const overlap = (id: number) => call("overlap", { id });
 /** Whether the overlap radar also checks the main branch in this repo (default on). */
 export const overlapMainCheck = (id: number) => call("overlap_main_check", { id });
 export const setOverlapMainCheck = (id: number, on: boolean) => call("set_overlap_main_check", { id, on });

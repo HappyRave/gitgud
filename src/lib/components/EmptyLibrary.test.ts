@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { FoundRepos } from "$lib/api";
+import { Failure } from "$lib/failure";
 import { mockCommands } from "$lib/test/ipc";
 import EmptyLibrary from "./EmptyLibrary.svelte";
 
@@ -41,7 +42,7 @@ describe("EmptyLibrary", () => {
       throw "disk gone";
     });
     expect(await screen.findByText("Add one you have, scan a folder for them, or clone one.")).toBeInTheDocument();
-    expect(on.onerror).toHaveBeenCalledWith("disk gone");
+    expect(on.onerror).toHaveBeenCalledWith(new Failure("disk gone"));
     await fireEvent.click(screen.getByRole("button", { name: "Open repository…" }));
     await fireEvent.click(screen.getByRole("button", { name: "Scan a folder…" }));
     await fireEvent.click(screen.getByRole("button", { name: "Clone…" }));

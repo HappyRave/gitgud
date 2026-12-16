@@ -3,7 +3,7 @@
   import { capFit, snapTop } from "$lib/capFit";
   import { graphOrderOp, prefs, setGraphOrderPref } from "$lib/prefs.svelte";
 
-  let { onerror }: { onerror: (message: string) => void } = $props();
+  let { onerror }: { onerror: (err: unknown) => void } = $props();
 
   const options: { order: GraphOrder; label: string; title: string }[] = [
     { order: "date", label: "Date", title: "Date order: commits by time, branches interleaved" },
@@ -30,7 +30,7 @@
         graphOrderOp.order = prev;
         graphOrderOp.status = "failed";
       }
-      onerror(String(e));
+      onerror(e);
     }
   }
 </script>

@@ -1,5 +1,5 @@
 import { call } from "./client";
-import type { BinarySide, Conflict, Opened, Row } from "./repo";
+import type { BinarySide, Conflict, Opened, Row, UnityInfo } from "./repo";
 
 export interface VerifyItem {
   fileId: string;
@@ -220,6 +220,7 @@ export interface MergeCommands {
   cherry_pick: { args: { id: number; commit: string }; result: Opened };
   revert_commit: { args: { id: number; commit: string }; result: Opened };
   sequencer_step: { args: { id: number; step: SequencerStep }; result: Opened };
+  unity_setup_and_remerge: { args: { id: number }; result: { opened: Opened; unity: UnityInfo } };
   unity_remerge_conflicts: { args: { id: number }; result: Opened };
   unity_confirm_verify: {
     args: { id: number; path: string; fileId?: string | null; property?: string | null; confirmed: boolean };
@@ -256,6 +257,7 @@ export const predictRevert = (id: number, commit: string) => call("predict_rever
 export const cherryPick = (id: number, commit: string) => call("cherry_pick", { id, commit });
 export const revertCommit = (id: number, commit: string) => call("revert_commit", { id, commit });
 export const sequencerStep = (id: number, step: SequencerStep) => call("sequencer_step", { id, step });
+export const unitySetupAndRemerge = (id: number) => call("unity_setup_and_remerge", { id });
 export const unityRemergeConflicts = (id: number) => call("unity_remerge_conflicts", { id });
 export const unityConfirmVerify = (
   id: number,

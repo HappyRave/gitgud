@@ -62,7 +62,7 @@
     filesLabel: string;
     /** The work tree, for the file rows' Explorer / terminal / editor menu. */
     root?: string | null;
-    onlaunchfail?: (message: string) => void;
+    onlaunchfail?: (err: unknown) => void;
     onhistory?: (path: string) => void;
     onblame?: (path: string, rev: string) => void;
     onclose: () => void;
@@ -208,8 +208,7 @@
       const rev = detail.id;
       look.push({ label: "Blame", run: () => onblame(path, rev) });
     }
-    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
-    const items = grouped(look, root ? launchItems(root, path, fail) : []);
+    const items = grouped(look, root ? launchItems(root, path, onlaunchfail ?? console.error) : []);
     if (!items.length) {
       return;
     }

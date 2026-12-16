@@ -29,7 +29,7 @@ describe("gitInfo", () => {
       },
     });
 
-    await expect(gitInfo()).rejects.toBe("git was not found on PATH");
+    await expect(gitInfo()).rejects.toThrow("git was not found on PATH");
   });
 });
 
@@ -39,6 +39,7 @@ describe("repo commands", () => {
     const calls = mockCommands({
       open_repo: () => opened,
       repo_state: () => ({
+        read: 1,
         status: { root: "C:/r", head: { kind: "branch", name: "main" }, entries: [] },
         merge: null,
         rebase: null,

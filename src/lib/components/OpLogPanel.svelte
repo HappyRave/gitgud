@@ -1,11 +1,11 @@
 <script lang="ts">
   import { opLog, type OpEntry, type OpLogStats, type ReflogEntry } from "$lib/api";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab } from "$lib/repo/context";
   import { formatBytes } from "$lib/text";
   import { clock, dayClock, dayName } from "$lib/time";
   import Icon from "./Icon.svelte";
 
-  const actions = getRepoActions();
+  const { nav, actions, commands } = getRepoTab();
 
   let {
     repoId,
@@ -13,11 +13,11 @@
     busy = false,
     stats = null,
     reflog = [],
-    onundo = actions?.runUndo ?? (() => {}),
+    onundo = commands?.runUndo ?? (() => {}),
     onrestoreto = actions?.restoreToEntry ?? (() => {}),
     onrestorefiles = actions?.restoreEntryFiles ?? (() => {}),
     onprune = actions?.pruneOpLog,
-    onrestorereflog = actions ? (entry) => actions.inspectCommit(entry.id) : undefined,
+    onrestorereflog = nav ? (entry) => nav.inspectCommit(entry.id) : undefined,
     onclose,
   }: {
     repoId: number;

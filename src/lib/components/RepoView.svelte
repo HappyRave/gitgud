@@ -3,12 +3,13 @@
   import { fade, slide } from "svelte/transition";
   import {
     gitInfo,
-    onOverlapChanged,
+    hideRepo,
     onRepoChanged,
+    onRepoNews,
     onTaskProgress,
-    onUnityScenes,
     previewRows,
     setWindowTitle,
+    showRepo,
     type Opened,
     type RepoState,
   } from "$lib/api";
@@ -31,6 +32,7 @@
   import Splitter from "$lib/components/Splitter.svelte";
   import StatusStrip from "$lib/components/StatusStrip.svelte";
   import JobsDrawer from "$lib/components/jobs/JobsDrawer.svelte";
+  import type { Failure } from "$lib/failure";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { LfsFollow } from "$lib/lfs/follow.svelte";
@@ -41,9 +43,14 @@
   import { OverlapWatch } from "$lib/overlap/watch.svelte";
   import { HistoryEdits } from "$lib/plan/edits.svelte";
   import { graphOrderOp, prefs, setPaneSize } from "$lib/prefs.svelte";
-  import { RepoActions, setRepoActions } from "$lib/repo/actions.svelte";
+  import { RepoActions } from "$lib/repo/actions.svelte";
   import { setRepoProgress } from "$lib/repo/activity";
+  import { RepoCommands } from "$lib/repo/commands.svelte";
+  import { setRepoTab } from "$lib/repo/context";
   import { attachRepoEffects, RepoExtras } from "$lib/repo/extras.svelte";
+  import { RepoMenus } from "$lib/repo/menus";
+  import { RepoNavigation } from "$lib/repo/navigation.svelte";
+  import { showNews } from "$lib/repo/news";
   import { openQueue, type OpenTicket } from "$lib/repo/openQueue";
   import { clampHistory, clampInspector, clampSidebar, measuredHistoryH, measuredInspectorW, measuredSidebarW } from "$lib/repo/paneSizing";
   import { RepoSession } from "$lib/repo/session.svelte";
@@ -68,7 +75,7 @@
     git: ReturnType<typeof gitInfo>;
     onopenother: () => void;
     onstatuschange?: (dirtyCount: number) => void;
-    onopenfail?: (message: string) => void;
+    onopenfail?: (error: Failure) => void;
     /** `section`: the id of the one to show. */
     onopensettings?: (section?: string) => void;
   } = $props();
@@ -85,10 +92,6 @@
   let settled: BodyLayout | null = null;
   const layout = $derived((settled = settleLayout(settled, windowSize.width, windowSize.height)));
   const shortWindow = new ReactiveHold(TIGHT_STACK_BELOW, () => windowSize.height);
-  /** The sidebar drawer of a narrow window. */
-  let sideOpen = $state(false);
-  /** The pane a narrow, short window shows. */
-  let shownPane = $state<"history" | "inspector">("history");
 
   // R15: the panes glide from one layout to the next, and between History and Changes.
   const morph = new LayoutMorph({
@@ -115,59 +118,60 @@
 
   $effect(() => {
     if (layout === "full") {
-      sideOpen = false;
+      nav.sideOpen = false;
     }
   });
 
   const session = new RepoSession({
-    before: (next, state) => actions.beforeShow(next, state),
+    before: (next, state) => {
+      nav.beforeShow(next, state);
+      conflicts.beforeShow(next, state);
+    },
     after: afterShow,
   });
   const conflicts = new Conflicts(session);
   const extras = new RepoExtras();
   const edits = new HistoryEdits(session, {
     currentBranch: () => extras.currentBranch,
-    closeDetail: () => actions.closeDetail(),
+    closeDetail: () => nav.closeDetail(),
     focusGraph: () => tick().then(() => graph?.focus()),
   });
   const watch = new OverlapWatch();
   const follow = new LfsFollow();
-  const actions = new RepoActions({
+  const nav = new RepoNavigation({
+    session,
+    extras,
+    edits,
+    getLayout: () => layout,
+    getRootEl: () => rootEl,
+    revealRow: (row) => graph?.reveal(row),
+    focusGraph: () => graph?.focus(),
+    focusWorking: () => inspectorRef?.focusWorking(),
+    focusCommit: () => inspectorRef?.focusCommit(),
+    onopensettings: (section) => onopensettings?.(section),
+  });
+  const actions = new RepoActions({ session, conflicts, extras, edits, watch, follow, nav });
+  const commands = new RepoCommands({
     session,
     conflicts,
     extras,
     edits,
-    watch,
-    follow,
-    getLayout: () => layout,
+    nav,
+    actions,
     getActive: () => active,
     getSuspended: () => suspended,
     openFind: () => {
       finding = true;
       void tick().then(() => historyHeader?.focusFind());
     },
-    toggleSidebar: () => (sideOpen = !sideOpen),
-    closeDrawerToInspector: () => {
-      sideOpen = false;
-      shownPane = "inspector";
-    },
-    isSideOpen: () => sideOpen,
-    closeSidebar: () => (sideOpen = false),
-    getShownPane: () => shownPane,
-    setShownPane: (pane) => (shownPane = pane),
-    revealRow: (row) => graph?.reveal(row),
-    focusGraph: () => graph?.focus(),
-    focusWorking: () => inspectorRef?.focusWorking(),
-    focusCommit: () => inspectorRef?.focusCommit(),
-    getRootEl: () => rootEl,
-    onopensettings: (section) => onopensettings?.(section),
   });
+  const menus = new RepoMenus({ session, conflicts, extras, edits, nav, actions, commands });
 
   setRepoProgress({
     activity: (label, run) => session.activity(label, run),
     runLfs: (run) => session.runNetwork("lfs", run),
   });
-  setRepoActions(actions);
+  setRepoTab({ session, nav, actions, commands, menus });
 
   const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
@@ -180,8 +184,7 @@
   /** Bumped on every status read, so the shown diff reloads with it. */
   const revision = $derived(session.revision);
   const fetching = $derived(session.fetching);
-  const pulling = $derived(fetching?.op === "pull");
-  const busy = $derived(session.busy || pulling);
+  const busy = $derived(session.busy);
   // Writes and network runs are jobs, shown by the strip's job indicator.
   const stripBusy = $derived(session.loading || !!session.rebuilding || session.refreshing || !!session.activeActivity);
   const stripWorking = $derived(
@@ -198,27 +201,35 @@
   const planning = $derived(edits.planning);
   /** The job whose failure the banner tells. */
   const failedJob = $derived(
-    session.error ? jobCenter.jobs.find((j) => j.state === "failed" && j.repo === opened?.id && j.error?.trim() === session.error?.trim()) : undefined,
+    session.error ? jobCenter.jobs.find((j) => j.state === "failed" && j.repo === opened?.id && j.error?.trim() === session.error?.message.trim()) : undefined,
   );
-  const tabSuspended = $derived(!active || suspended || actions.dialogOpen);
+  const tabSuspended = $derived(!active || suspended || nav.dialogOpen);
 
-  morphOnChange(morph, () => (!active || conflicted || actions.comparing ? null : `${layout}|${layout === "switch" ? shownPane : ""}`));
+  morphOnChange(morph, () => (!active || conflicted || nav.comparing ? null : `${layout}|${layout === "switch" ? nav.shownPane : ""}`));
 
   $effect(() => {
-    if (actions.dialogOpen || actions.comparing) {
-      sideOpen = false;
+    if (nav.dialogOpen || nav.comparing) {
+      nav.sideOpen = false;
     }
   });
 
   attachRepoEffects({
     session,
     extras,
-    watch,
     getActive: () => active,
-    getConflicted: () => !!conflicted,
-    getInspector: () => actions.inspector,
+    getInspector: () => nav.inspector,
     getPushed: () => edits.done?.pushed,
-    checkLfsFollow: (id) => actions.checkLfsFollow(id),
+  });
+
+  $effect(() => {
+    const id = repoId;
+    if (!active || id === null) {
+      return;
+    }
+    showRepo(id, prefs.lfsPrefetch).catch((err) => console.error("show repo:", err));
+    return () => {
+      hideRepo(id).catch((err) => console.error("hide repo:", err));
+    };
   });
 
   const windowTitle = $derived(opened ? `${repoName(opened.root)} · ${opened.root} — gitgud` : "gitgud");
@@ -240,7 +251,7 @@
   }
 
   export function getPaletteContext(): { repoId: number; repoName: string; actions: PaletteRepoActions } | null {
-    return actions.getPaletteContext();
+    return commands.getPaletteContext();
   }
 
   // The backend rebuilds the graph in a new order, which can take seconds on a big history.
@@ -263,18 +274,7 @@
 
   listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
   listenWhileMounted(
-    onOverlapChanged((id) => {
-      if (id === repoId) {
-        extras.overlapBump++;
-      }
-    }),
-  );
-  listenWhileMounted(
-    onUnityScenes((id) => {
-      if (active && id === repoId) {
-        actions.checkLfsFollow(id);
-      }
-    }),
+    onRepoNews((news) => showNews(news, { session, extras, watch, follow, download: actions.downloadForScenes })),
   );
   listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 
@@ -289,51 +289,50 @@
   });
   onDestroy(() => {
     openTicket?.cancel();
-    follow.destroy();
     session.destroy();
   });
 </script>
 
-<svelte:window onkeydown={actions.handleKeydown} />
+<svelte:window onkeydown={commands.handleKeydown} />
 
 <main class="app" bind:this={rootEl}>
   <RepoToolbar
     {path}
     root={opened?.root ?? null}
     {status}
-    branchName={actions.branchName}
+    branchName={session.branchName}
     currentBranch={extras.currentBranch}
     branchesLoaded={extras.branchData !== null}
     hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
     {rebasing}
     merging={!!merging}
-    can={actions.can}
+    can={commands.can}
     {busy}
-    {sideOpen}
-    picking={actions.pickingBranch}
+    sideOpen={nav.sideOpen}
+    picking={nav.pickingBranch}
     bind:branchPill
     lastAction={session.lastAction}
     nextRedo={session.nextRedo}
     {onopenother}
   />
 
-  {#if actions.pickingBranch && opened && extras.branchData && branchPill}
+  {#if nav.pickingBranch && opened && extras.branchData && branchPill}
     <BranchPicker
       repoId={opened.id}
       branches={extras.branchData}
       anchor={branchPill}
       oncheckout={actions.guardedCheckout}
       oncheckoutremote={actions.checkoutRemoteBranch}
-      onnewbranch={(name) => actions.openBranchCreate(undefined, name)}
-      onclose={() => (actions.pickingBranch = false)}
+      onnewbranch={(name) => nav.openBranchCreate(undefined, name)}
+      onclose={() => (nav.pickingBranch = false)}
     />
   {/if}
 
   {#snippet errorBanner()}
     {#if session.error}
       <ErrorBanner
-        message={session.error}
-        onfix={actions.handleErrorFix}
+        error={session.error}
+        onfix={commands.handleErrorFix}
         retry={session.retry}
         instead={actions.heldSwitch}
         onlog={failedJob ? () => jobCenter.show(failedJob.id) : undefined}
@@ -343,29 +342,29 @@
   {/snippet}
 
   {#if opened && status}
-    <RepoBanners {merging} {planning} {rebasing} {sequencer} branchName={actions.branchName} {conflicts} {busy} />
-    {#if layout === "switch" && !conflicted && !actions.comparing}
+    <RepoBanners {merging} {planning} {rebasing} {sequencer} branchName={session.branchName} {conflicts} {busy} />
+    {#if layout === "switch" && !conflicted && !nav.comparing}
       <div class="switchbar" role="tablist" aria-label="Pane" transition:slide={{ duration: slideMs(), easing: foldEase }}>
-        <button role="tab" class="ghost" class:on={shownPane === "history"} aria-selected={shownPane === "history"} onclick={() => (shownPane = "history")}>History</button>
-        <button role="tab" class="ghost" class:on={shownPane === "inspector"} aria-selected={shownPane === "inspector"} onclick={() => (shownPane = "inspector")}>
-          {#if planning}Plan{:else if actions.detail}Details{:else if actions.inspector === "oplog"}Op log{:else}Changes <span class="n">{status.entries.length}</span>{/if}
+        <button role="tab" class="ghost" class:on={nav.shownPane === "history"} aria-selected={nav.shownPane === "history"} onclick={() => (nav.shownPane = "history")}>History</button>
+        <button role="tab" class="ghost" class:on={nav.shownPane === "inspector"} aria-selected={nav.shownPane === "inspector"} onclick={() => (nav.shownPane = "inspector")}>
+          {#if planning}Plan{:else if nav.detail}Details{:else if nav.inspector === "oplog"}Op log{:else}Changes <span class="n">{status.entries.length}</span>{/if}
         </button>
       </div>
     {/if}
     <div
       class="body"
       bind:this={bodyEl}
-      class:merging={!!conflicted || !!actions.comparing}
-      class:side-open={sideOpen}
+      class:merging={!!conflicted || !!nav.comparing}
+      class:side-open={nav.sideOpen}
       class:tight={layout === "stack" && shortWindow.value}
       data-layout={layout}
-      data-shown={shownPane}
+      data-shown={nav.shownPane}
       style:--side-w={prefs.panes.sidebarWidth != null ? `${prefs.panes.sidebarWidth}px` : undefined}
       style:--insp-w={prefs.panes.inspectorWidth != null ? `${prefs.panes.inspectorWidth}px` : undefined}
       style:--hist-h={prefs.panes.stackHistoryHeight != null ? `${prefs.panes.stackHistoryHeight}px` : undefined}
     >
-      {#if sideOpen}
-        <button class="bare scrim" aria-label="Close sidebar" tabindex="-1" onclick={() => (sideOpen = false)} transition:fade={{ duration: slideMs() }}></button>
+      {#if nav.sideOpen}
+        <button class="bare scrim" aria-label="Close sidebar" tabindex="-1" onclick={() => (nav.sideOpen = false)} transition:fade={{ duration: slideMs() }}></button>
       {/if}
       <div class="contents" data-pane="sidebar">
         <PaneGuard what="The sidebar" class="side">
@@ -378,15 +377,15 @@
             bind:data={extras.branchData}
             bind:stashList={extras.stashList}
             stopped={conflicted ? session.stopped : null}
-            selectedStash={actions.detail?.kind === "stash" ? actions.detail.index : null}
+            selectedStash={nav.detail?.kind === "stash" ? nav.detail.index : null}
             proposals={extras.activeProposals}
             unreadable={extras.unreadableProposals}
             worktrees={extras.linkedWorktrees}
             stacks={extras.stackList}
-            selectedProposal={actions.detail?.kind === "proposal" ? actions.detail.id : null}
-            workingOpen={actions.inspector === "working" && !actions.detail && !planning && !edits.done}
+            selectedProposal={nav.detail?.kind === "proposal" ? nav.detail.id : null}
+            workingOpen={nav.inspector === "working" && !nav.detail && !planning && !edits.done}
             changesCount={status.entries.length}
-            oplogOpen={actions.inspector === "oplog" && !actions.detail}
+            oplogOpen={nav.inspector === "oplog" && !nav.detail}
             lfsInfo={extras.lfs}
             locks={extras.locks}
             tags={extras.tagList}
@@ -406,8 +405,8 @@
         <PaneGuard what="The conflicts">
           <RepoConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {conflicts} {extras} {busy} suspended={tabSuspended} />
         </PaneGuard>
-      {:else if actions.comparing}
-        {@const { a, b, file, key } = actions.comparing}
+      {:else if nav.comparing}
+        {@const { a, b, file, key } = nav.comparing}
         {#key key}
           <PaneGuard what="The comparison">
             <CompareView
@@ -418,12 +417,12 @@
               {file}
               currentBranch={extras.currentBranch?.name ?? null}
               root={opened.root}
-              onlaunchfail={actions.reportError}
+              onlaunchfail={session.reportError}
               {busy}
               suspended={tabSuspended}
               ontake={actions.takeFromCompare}
               onclose={() => {
-                actions.comparing = null;
+                nav.comparing = null;
                 void tick().then(() => graph?.focus());
               }}
             />
@@ -439,13 +438,13 @@
               {centerW}
               bind:finding
               bind:hits={findHits}
-              onfind={() => actions.command("find")}
+              onfind={() => commands.run("find")}
               onreveal={(row) => graph?.reveal(row)}
               onclosefind={() => {
                 finding = false;
                 graph?.focus();
               }}
-              onerror={actions.reportError}
+              onerror={session.reportError}
             />
             {#key opened.id}
               {@const id = opened.id}
@@ -455,18 +454,18 @@
                 rowCount={edits.preview?.rows ?? opened.rows}
                 rows={edits.preview ? (start, count) => previewRows(id, start, count) : undefined}
                 rowsVersion={`${opened.graphVersion}:${edits.preview?.version ?? 0}`}
-                bind:selected={actions.selectedRow}
-                onselect={actions.selectRow}
+                bind:selected={nav.selectedRow}
+                onselect={nav.selectRow}
                 oncopy={actions.copyHash}
                 hits={finding ? findHits : null}
                 fadedIds={extras.staleOriginIds}
-                onedit={planning ? undefined : actions.editRow}
-                onmenu={planning ? undefined : (row, x, y) => { actions.rowMenu = { row, x, y }; }}
-                onrefs={planning ? undefined : actions.openRefs}
-                oncompare={planning ? undefined : (ra, rb) => actions.openCompare(actions.rowPoint(ra), actions.rowPoint(rb))}
+                onedit={planning ? undefined : (row, edit) => edits.edit(row, edit)}
+                onmenu={planning ? undefined : (row, x, y) => { nav.rowMenu = { row, x, y }; }}
+                onrefs={planning ? undefined : menus.openRefs}
+                oncompare={planning ? undefined : (ra, rb) => nav.openCompare(nav.rowPoint(ra), nav.rowPoint(rb))}
                 renaming={edits.renaming}
                 onrename={(subject) => edits.rename(subject)}
-                onopen={layout === "switch" ? () => (shownPane = "inspector") : undefined}
+                onopen={layout === "switch" ? () => (nav.shownPane = "inspector") : undefined}
                 oncheckout={planning ? undefined : actions.checkoutRow}
               />
             {/key}
@@ -510,39 +509,39 @@
           />
         </aside>
       {/if}
-      {#if !conflicted && !actions.comparing}
+      {#if !conflicted && !nav.comparing}
         <RepoHeadsUp {watch} {follow} midway={!!(planning || merging || rebasing || sequencer)} busy={busy || !!fetching} />
       {/if}
       {#if session.error}
         <div class="errslot">{@render errorBanner()}</div>
       {/if}
     </div>
-    {#if actions.rowMenu}
+    {#if nav.rowMenu}
       <ContextMenu
-        x={actions.rowMenu.x}
-        y={actions.rowMenu.y}
-        {...actions.rowMenuContent(actions.rowMenu.row, actions.rowMenu.x, actions.rowMenu.y)}
+        x={nav.rowMenu.x}
+        y={nav.rowMenu.y}
+        {...menus.rowMenuContent(nav.rowMenu.row, nav.rowMenu.x, nav.rowMenu.y)}
         onclose={() => {
-          actions.rowMenu = null;
+          nav.rowMenu = null;
         }}
       />
     {/if}
-    {#if actions.checkoutMenu}
+    {#if nav.checkoutMenu}
       <ContextMenu
-        {...actions.checkoutMenu}
+        {...nav.checkoutMenu}
         onclose={() => {
-          actions.checkoutMenu = null;
+          nav.checkoutMenu = null;
         }}
       />
     {/if}
     <!-- A hidden tab's dialog waits for its tab: it would hold the app's keys unseen. -->
     {#if active}
-      <PaneGuard what="This dialog" onclose={() => (actions.ask = null)}>
+      <PaneGuard what="This dialog" onclose={() => (nav.ask = null)}>
         <RepoDialogs
-          bind:ask={actions.ask}
+          bind:ask={nav.ask}
           repoId={opened.id}
           repoName={repoName(opened.root)}
-          branchName={actions.branchName}
+          branchName={session.branchName}
           {status}
           {busy}
           locksSupported={extras.locksSupported}
@@ -573,7 +572,7 @@
     busy={stripBusy}
     working={stripWorking}
     notice={session.notice}
-    upstreamLine={actions.upstreamLine}
+    upstreamLine={extras.upstreamLine}
     radar={watch.radar}
     {active}
     {git}

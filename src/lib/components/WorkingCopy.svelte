@@ -8,7 +8,8 @@
   import { changesFilterFor } from "$lib/changes/state.svelte";
   import { laneLine } from "$lib/overlap/radar";
   import { leftStash } from "$lib/refs/leftStash";
-  import { getRepoActions, type Pending } from "$lib/repo/actions.svelte";
+  import type { Pending } from "$lib/repo/actions.svelte";
+  import { getRepoTab } from "$lib/repo/context";
   import { windowSize } from "$lib/windowSize.svelte";
   import {
     applyFileClick,
@@ -35,7 +36,7 @@
   import Icon from "./Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
-  const actions = getRepoActions();
+  const { session, nav, actions, commands } = getRepoTab();
 
   let {
     repoId,
@@ -52,8 +53,8 @@
     pullAfterCommit = false,
     currentBranch = null,
     hasRemote = false,
-    onseechange = actions?.seeTheirChange,
-    onlaunchfail = actions?.reportError,
+    onseechange = nav && ((file) => nav.revealInGraph(file.newestCommit)),
+    onlaunchfail = session?.reportError,
     selected = $bindable(null),
     onstage = actions?.stage ?? (() => {}),
     onunstage = actions?.unstage ?? (() => {}),
@@ -62,22 +63,22 @@
     ondiscard = actions?.discard ?? (() => {}),
     onhunk = actions?.hunk ?? (() => {}),
     onlines = actions?.lines,
-    onhistory = actions?.openFileHistory,
-    onblame = actions?.openFileBlame,
+    onhistory = nav?.openFileHistory,
+    onblame = nav?.openFileBlame,
     onlock = actions?.lockFile,
     onunlock = actions?.unlockFile,
     oncommit = actions?.commit ?? (async () => {}),
     ondraft = actions?.draftCommitMessage,
-    onstash = actions?.openStash,
+    onstash = nav?.openStash,
     stashes = [],
-    onstashselect = actions?.selectStashFromDrawer,
+    onstashselect = nav?.selectStashFromDrawer,
     onstashpop = actions?.stashPop,
     fileActions = {
       history: onhistory,
       blame: onblame,
-      compareHead: actions?.compareWithHead,
-      stash: actions?.openStashFiles,
-      ignore: actions?.openIgnore,
+      compareHead: nav?.compareWithHead,
+      stash: nav?.openStashFiles,
+      ignore: nav?.openIgnore,
     },
     foldDiff = false,
     stats = NO_STATS,
@@ -110,7 +111,7 @@
     /** Shows the remote commit that changed a file. */
     onseechange?: (file: OverlapFile) => void;
     /** A file menu's Explorer / terminal / editor action failed. */
-    onlaunchfail?: (message: string) => void;
+    onlaunchfail?: (err: unknown) => void;
     /** The file whose diff is shown. */
     selected?: FileRef | null;
     onstage?: (paths: string[]) => void;
@@ -523,11 +524,11 @@
       head={status.head}
       current={currentBranch}
       {hasRemote}
-      canPush={actions?.can.push}
-      canPull={actions?.can.pull}
+      canPush={commands?.can.push}
+      canPull={commands?.can.pull}
       {lastAction}
-      onpush={actions?.runPush}
-      onpull={actions?.runPull}
+      onpush={commands?.runPush}
+      onpull={commands?.runPull}
       onamend={() => commitBox?.amendLast()}
     />
   {:else}

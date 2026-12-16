@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import type { ModelSide } from "$lib/model/open";
 import { prefs, viewerChoice } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -100,7 +101,7 @@ describe("FontViewer", () => {
     const onfetch = vi.fn(async () => {});
     mockCommands({
       font_info: () => {
-        throw new Error("UI/Lfs.ttf: this LFS version isn't downloaded");
+        throw new Failure("UI/Lfs.ttf: this LFS version isn't downloaded", "notDownloaded");
       },
     });
     await view.rerender({

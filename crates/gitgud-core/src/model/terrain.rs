@@ -58,14 +58,14 @@ impl Repo {
     /// disk cache by the terrain's and its layer textures' content.
     ///
     /// # Errors
-    /// [`Error::Refused`] when `path` isn't in that version; [`Error::Read`] when it
+    /// [`Error::NotInVersion`]; [`Error::Read`] when it
     /// isn't a TerrainData this reader follows.
     pub fn terrain_glb(&self, path: &str, version: &Version, max: u32) -> Result<Vec<u8>, Error> {
         let files = Files::new(self, version)?;
         let guids = Guids::new(&files);
         let bytes = files
             .read(path)?
-            .ok_or_else(|| Error::Refused(format!("{path} is not in that version")))?;
+            .ok_or_else(|| Error::NotInVersion(path.to_owned()))?;
         let serialized =
             SerializedFile::parse(&bytes).map_err(|e| Error::Read(format!("{path}: {e}")))?;
         let size = if max == 0 {

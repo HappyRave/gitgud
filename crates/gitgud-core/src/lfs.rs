@@ -206,7 +206,7 @@ pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
                 false,
                 Some("Add a GitHub or self-hosted LFS remote to use file locks".into()),
             ),
-            None => (installed, None),
+            None => (supports_locks(git, repo), None),
         };
 
     Ok(LfsInfo {
@@ -216,6 +216,15 @@ pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
         supports_locks,
         locks_unsupported_reason,
     })
+}
+
+/// Whether git-lfs is here and the repo's remote can keep locks.
+#[must_use]
+pub fn supports_locks(git: &GitCli, repo: &Repo) -> bool {
+    let host = repo.primary_host();
+    host != HostKind::None
+        && locks_unsupported_reason(host).is_none()
+        && git.lfs_version().is_some()
 }
 
 /// Lists active LFS locks from the remote via `git lfs locks --json`.

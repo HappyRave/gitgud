@@ -7,6 +7,7 @@ import { mockCommands } from "$lib/test/ipc";
 const opened: Opened = { id: 1, root: "C:/work/repo", rows: 3, graphVersion: 0 };
 
 const state: RepoState = {
+  read: 0,
   status: { root: "C:/work/repo", head: { kind: "branch", name: "main" }, entries: [] },
   merge: null,
   rebase: null,
@@ -120,7 +121,7 @@ describe("HistoryEdits", () => {
     });
     edits.renaming = "t".repeat(40);
     await edits.rename("  ");
-    expect(session.error).toBe("A commit needs a subject");
+    expect(session.error?.message).toBe("A commit needs a subject");
 
     edits.renaming = "t".repeat(40);
     await edits.rename("new");

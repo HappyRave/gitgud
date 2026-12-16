@@ -284,7 +284,9 @@ fn serve_image(
 
 fn fail(e: Error) -> (StatusCode, String) {
     let status = match e {
-        Error::Refused(_) | Error::UnknownRepo(_) => StatusCode::NOT_FOUND,
+        // Tells the viewers to offer "Fetch".
+        Error::NotDownloaded(_) => StatusCode::FAILED_DEPENDENCY,
+        Error::Refused(_) | Error::NotInVersion(_) | Error::UnknownRepo(_) => StatusCode::NOT_FOUND,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, e.to_string())
@@ -365,7 +367,7 @@ mod tests {
                 "http://gitgud.localhost/model?repo={id}&path=Art%2Fcrate.fbx&at=head&fetch=0"
             ),
         );
-        assert_ne!(r.status(), StatusCode::OK);
+        assert_eq!(r.status(), StatusCode::FAILED_DEPENDENCY);
         assert!(String::from_utf8_lossy(r.body()).contains("isn't downloaded"));
     }
 

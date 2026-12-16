@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { MergeState, RebaseState, SequencerState } from "$lib/api";
   import type { Conflicts } from "$lib/merge/conflicts.svelte";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab, type RepoTab } from "$lib/repo/context";
   import type { RepoExtras } from "$lib/repo/extras.svelte";
   import ConflictView from "./ConflictView.svelte";
   import OpLogPanel from "./OpLogPanel.svelte";
 
-  const actions = getRepoActions()!;
+  const { session, nav, actions } = getRepoTab() as RepoTab;
 
   let {
     repoId,
@@ -41,7 +41,7 @@
     stats={extras.opStats}
     reflog={extras.reflogEntries}
     onclose={() => {
-      actions.inspector = "working";
+      nav.inspector = "working";
     }}
   />
 {/snippet}
@@ -73,7 +73,7 @@
   {repoId}
   {merge}
   {revision}
-  branch={rebasing && !merging ? `${rebasing.onto} (rebased so far)` : actions.branchName}
+  branch={rebasing && !merging ? `${rebasing.onto} (rebased so far)` : session.branchName}
   how={conflicts.how}
   bind:message={() => conflicts.draft, (v) => { conflicts.messageEdit = v; }}
   {busy}
@@ -87,6 +87,6 @@
   onsetupSmartMerge={actions.setupAndRemergeUnity}
   onremergeUnity={conflicts.remergeUnity}
   onconfirmVerify={conflicts.confirmVerify}
-  children={actions.inspector === "oplog" ? opLogView : undefined}
+  children={nav.inspector ==="oplog" ? opLogView : undefined}
   whenResolved={merging ? undefined : continueOp}
 />

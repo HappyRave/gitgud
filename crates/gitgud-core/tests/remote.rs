@@ -108,6 +108,24 @@ fn pull_rebase_remembers_and_stops_on_conflict() {
 }
 
 #[test]
+fn a_push_names_the_files_it_could_not_unlock() {
+    let (local, _origin, _other) = with_remote();
+    local.write("ship.psd", "v1\n").commit_all("paint");
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+
+    // A folder remote keeps no locks, so giving one back fails.
+    let files = ["ship.psd".to_owned()];
+    let pushed = session
+        .push(id, "origin", "main", "main", false, false, &files, |_| {})
+        .unwrap();
+    assert_eq!(pushed.still_locked, files);
+    assert_eq!(pushed.opened.state, None, "a push only moves refs");
+    let info = session.get(id).unwrap().repo.push_info(None).unwrap();
+    assert_eq!(info.ahead, 0);
+}
+
+#[test]
 fn push_publish_force_with_lease_and_delete_remote_branch() {
     let (local, _origin, other) = with_remote();
     local.git(&["checkout", "-q", "-b", "feature/ui"]);
@@ -131,6 +149,7 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
             "feature/ui",
             true,
             false,
+            &[],
             |_| {},
         )
         .unwrap();
@@ -155,6 +174,7 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
             "feature/ui",
             false,
             true,
+            &[],
             |_| {},
         )
         .unwrap();

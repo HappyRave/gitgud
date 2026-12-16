@@ -89,7 +89,7 @@
     onfetchvisible: (paths: string[]) => void;
     onlibrarychange: (snap: LibrarySnapshot) => void;
     onrefreshsummaries: (paths: string[]) => Promise<boolean> | boolean | void;
-    onerror: (msg: string) => void;
+    onerror: (err: unknown) => void;
   } = $props();
 
   let selection = $state<LibrarySelection>({ kind: "smart", filter: "all" });
@@ -158,7 +158,7 @@
     try {
       onlibrarychange(await run());
     } catch (err) {
-      onerror(String(err));
+      onerror(err);
     }
   }
 

@@ -4,7 +4,7 @@
   import { ReactiveHold } from "$lib/hold.svelte";
   import { capFit } from "$lib/capFit";
   import { foldX } from "$lib/motion";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab } from "$lib/repo/context";
   import { screenScale } from "$lib/screenScale.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { jobLine, stripView } from "$lib/jobs/strip";
@@ -13,7 +13,7 @@
   import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
 
-  const actions = getRepoActions();
+  const { nav, commands } = getRepoTab();
   // The pills' and buttons' heights (CSS px), fitted to their labels at every screen scale.
   const PILL = 26;
   const BUTTON = 24;
@@ -33,18 +33,18 @@
     sideOpen = false,
     picking = false,
     branchPill = $bindable(),
-    onsidebar = actions?.toggleSidebar,
+    onsidebar = commands?.toggleSidebar,
     lastAction,
     nextRedo,
     onopenother,
-    onnewbranch = actions?.newBranchFromDetached ?? (() => {}),
-    onpickbranch = actions?.pickBranch ?? (() => {}),
-    onfetch = actions?.runFetch ?? (() => {}),
-    onpull = actions?.runPull ?? (() => {}),
-    onpush = actions?.runPush ?? (() => {}),
-    onstash = actions?.runStash ?? (() => {}),
-    onundo = actions?.runUndo ?? (() => {}),
-    onredo = actions?.runRedo ?? (() => {}),
+    onnewbranch = nav?.newBranchFromDetached ?? (() => {}),
+    onpickbranch = commands?.pickBranch ?? (() => {}),
+    onfetch = commands?.runFetch ?? (() => {}),
+    onpull = commands?.runPull ?? (() => {}),
+    onpush = commands?.runPush ?? (() => {}),
+    onstash = commands?.runStash ?? (() => {}),
+    onundo = commands?.runUndo ?? (() => {}),
+    onredo = commands?.runRedo ?? (() => {}),
   }: {
     /** The path the tab opened, named while the repo isn't open yet. */
     path: string;

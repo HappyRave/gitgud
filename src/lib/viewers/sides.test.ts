@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import type { ModelSide } from "$lib/model/open";
 import { VersionLoad, VersionPair, versionKey } from "./sides.svelte";
 
@@ -9,12 +10,12 @@ describe("VersionPair", () => {
   it("shows both versions, and the before's failure in its own slot", async () => {
     const pair = new VersionPair<string>(async (side) => {
       if (side === HEAD) {
-        throw new Error("not downloaded");
+        throw new Failure("a.wav's LFS object isn't here", "notDownloaded");
       }
       return side.label;
     });
     await pair.load(HEAD, DISK);
-    expect([pair.before, pair.after, pair.beforeError, pair.error]).toEqual([null, "On disk", "not downloaded", null]);
+    expect([pair.before, pair.after, pair.beforeError?.kind, pair.error]).toEqual([null, "On disk", "notDownloaded", null]);
   });
 
   it("has nothing to show when the after version fails, and releases the before", async () => {
@@ -26,7 +27,7 @@ describe("VersionPair", () => {
       return side.label;
     }, release);
     await pair.load(HEAD, DISK);
-    expect([pair.after, pair.error]).toEqual([null, "gone"]);
+    expect([pair.after, pair.error?.message]).toEqual([null, "gone"]);
     expect(release).toHaveBeenCalledWith("HEAD");
   });
 
@@ -84,7 +85,7 @@ describe("VersionLoad", () => {
     const loader = new VersionLoad<string>();
     await loader.load(() => Promise.reject(new Error("boom")));
     expect(loader.data).toBeNull();
-    expect(loader.error).toBe("boom");
+    expect(loader.error?.message).toBe("boom");
     expect(loader.loading).toBe(false);
     loader.clear();
     expect(loader.error).toBeNull();

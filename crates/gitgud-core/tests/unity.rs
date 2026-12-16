@@ -194,12 +194,12 @@ fn smart_merge_remerge_and_v1_property_verification_gate() {
     assert_eq!(st.conflicts[0].path, "Assets/Ship.prefab");
 
     // Configure Smart Merge and remerge the conflicted prefab.
-    session
-        .unity_configure_smart_merge(sid, Some(tool.to_str().unwrap()))
+    let remerged = session
+        .unity_setup_and_remerge(sid, Some(tool.to_str().unwrap()))
         .unwrap();
-    session.unity_remerge_conflicts(sid).unwrap();
+    assert!(remerged.unity.smart_merge_configured);
 
-    let st2 = session.merge_state(sid).unwrap().unwrap();
+    let st2 = remerged.opened.state.unwrap().merge.unwrap();
     assert!(st2.conflicts[0].resolved);
     assert_eq!(st2.unity_verify.len(), 1);
     assert_eq!(st2.unity_verify[0].auto_merged.len(), 1);

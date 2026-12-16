@@ -23,7 +23,7 @@
     onopen: () => void;
     onscan: () => void;
     onclone: () => void;
-    onerror: (message: string) => void;
+    onerror: (err: unknown) => void;
   } = $props();
 
   let found = $state.raw<FoundRepos | null>(null);
@@ -37,10 +37,7 @@
       asked = true;
       searching = true;
       libraryFindRepos()
-        .then(
-          (f) => (found = f),
-          (err) => onerror(String(err)),
-        )
+        .then((f) => (found = f), onerror)
         .finally(() => (searching = false));
     }
   });

@@ -13,6 +13,7 @@ const merge = (resolved: boolean[]): MergeState => ({
 });
 
 const state = (m: MergeState | null): RepoState => ({
+  read: 0,
   status: { root: "C:/work/repo", head: { kind: "branch", name: "main" }, entries: [] },
   merge: m,
   rebase: null,

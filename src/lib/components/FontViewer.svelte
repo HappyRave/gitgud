@@ -149,7 +149,7 @@
     {#if !sides}
       <p class="state"><LoadingBar label="Reading the font…" /></p>
     {:else if failed}
-      {#if meta?.after?.lfs && /isn't downloaded/.test(failed)}
+      {#if meta?.after?.lfs && failed.kind === "notDownloaded"}
         <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
       {:else}
         <ViewerError message={failed} />

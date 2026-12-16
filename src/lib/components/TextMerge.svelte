@@ -2,6 +2,7 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { tick, untrack, type Snippet } from "svelte";
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
+  import { failure } from "$lib/failure";
   import { conflictKey } from "$lib/keys";
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
@@ -119,8 +120,8 @@
         if (stale) {
           return;
         }
-        const message = String(err);
-        if (message.includes("pick a side")) {
+        const { kind, message } = failure(err);
+        if (kind === "notText") {
           onunmergeable(file);
         } else {
           error = message;

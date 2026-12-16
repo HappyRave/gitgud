@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { failure } from "$lib/failure";
 import type { JobCommands } from "./jobs";
 import type { LibraryCommands } from "./library";
 import type { MergeCommands } from "./merge";
-import type { RepoCommands } from "./repo";
+import type { RepoCommands, RepoNews } from "./repo";
 import type { SettingsCommands } from "./settings";
 import type { ViewerCommands } from "./viewers";
 
@@ -49,7 +50,7 @@ export interface WindowCommands {
   };
 }
 
-/** Every command the frontend invokes: its arguments and its Ok value. Errors arrive as strings. */
+/** Every command the frontend invokes: its arguments and its Ok value. Its errors reach callers as `Failure`s. */
 export type Commands = RepoCommands &
   JobCommands &
   MergeCommands &
@@ -59,7 +60,9 @@ export type Commands = RepoCommands &
   WindowCommands;
 
 export function call<K extends keyof Commands>(cmd: K, args?: Commands[K]["args"]): Promise<Commands[K]["result"]> {
-  return invoke<Commands[K]["result"]>(cmd, args);
+  return invoke<Commands[K]["result"]>(cmd, args).catch((err) => {
+    throw failure(err);
+  });
 }
 
 /** Names the open repo in the taskbar and Alt+Tab. */
@@ -87,11 +90,8 @@ export const onTaskProgress = (handler: (id: number, op: TaskOp, progress: Progr
   );
 /** Calls `handler` with a repo id when its files or refs change outside gitgud. Resolves to an unsubscribe. */
 export const onRepoChanged = (handler: (id: number) => void) => listen<number>("repo-changed", (e) => handler(e.payload));
-/** Calls `handler` with a repo id when its overlap settings change. Resolves to an unsubscribe. */
-export const onOverlapChanged = (handler: (id: number) => void) =>
-  listen<number>("overlap-changed", (e) => handler(e.payload));
-/** Calls `handler` with a repo id when Unity opens a scene in its project. Resolves to an unsubscribe. */
-export const onUnityScenes = (handler: (id: number) => void) => listen<number>("unity-scenes", (e) => handler(e.payload));
+/** Calls `handler` with what the backend's work on the shown repo found. Resolves to an unsubscribe. */
+export const onRepoNews = (handler: (news: RepoNews) => void) => listen<RepoNews>("repo-news", (e) => handler(e.payload));
 export const onCloneProgress = (handler: (progress: Progress) => void) =>
   listen<Progress>("clone-progress", (e) => handler(e.payload));
 export const onFetchManyProgress = (handler: (progress: FetchManyProgress) => void) =>

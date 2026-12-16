@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { createRawSnippet } from "svelte";
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import { compare } from "$lib/model/compare";
 import type { LoadedModel } from "$lib/model/load";
 import type { ModelSide, Opened } from "$lib/model/open";
@@ -262,14 +263,14 @@ describe("ModelViewer", () => {
     await view.rerender({ repoId: 1, path: "Assets/boat.fbx", after: { ...DISK, at: { ...DISK.at } } });
     expect(asked).toEqual(["Assets/boat.fbx On disk"]);
 
-    opened.set("On disk", { model: null, error: "Assets/raft.fbx: not an FBX file" });
+    opened.set("On disk", { model: null, error: new Failure("Assets/raft.fbx: not an FBX file") });
     await view.rerender({ repoId: 1, path: "Assets/raft.fbx", after: DISK });
     expect(await screen.findByText(/not an FBX file/)).toBeInTheDocument();
     expect(stages[0].clear).toHaveBeenCalled();
   });
 
   it("offers the LFS download when the model isn't on this machine", async () => {
-    opened.set("On disk", { model: null, error: "Assets/boat.fbx: LFS object (38 MB) isn't downloaded — click Fetch to download" });
+    opened.set("On disk", { model: null, error: new Failure("Assets/boat.fbx: LFS object (38 MB) isn't downloaded", "notDownloaded") });
     const onfetch = vi.fn(async () => {});
     const meta = { before: null, after: { size: 40_000_000, lfs: true, oid: "ab12", hydrated: false } };
     render(ModelViewer, { repoId: 1, path: "Assets/boat.fbx", after: DISK, meta, onfetch });

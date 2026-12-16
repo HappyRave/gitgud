@@ -397,8 +397,8 @@ impl Repo {
     /// local object.
     ///
     /// # Errors
-    /// [`Error::Refused`] when `path` isn't an image, doesn't exist in that
-    /// version, or its LFS object isn't downloaded; [`Error::Read`] otherwise.
+    /// [`Error::Refused`] when `path` isn't an image, [`Error::NotInVersion`],
+    /// [`Error::NotDownloaded`] for its LFS object, or [`Error::Read`].
     pub fn image_bytes(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
         let stored = self.stored_image(path, version)?;
         let resolved = self.lfs_resolve_with_fetch(None, path, stored, 0)?;
@@ -452,8 +452,8 @@ impl Repo {
     /// A gitignored file has no versions, so every version reads its disk copy.
     ///
     /// # Errors
-    /// [`Error::Refused`] when `path` escapes the repo, is inside `.git`, or isn't in
-    /// that version; [`Error::Read`] otherwise.
+    /// [`Error::Refused`] when `path` escapes the repo or is inside `.git`,
+    /// [`Error::NotInVersion`], or [`Error::Read`].
     pub fn file_at(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
         // Windows opens `.git.`, `.git ` and the short name `GIT~1` as `.git`.
         let is_git_dir = |name: &std::ffi::OsStr| {
@@ -471,8 +471,8 @@ impl Repo {
             )));
         }
         match self.versioned_file(path, version) {
-            Err(Error::Refused(m)) if self.ignored_on_disk(path) => {
-                std::fs::read(self.root().join(path)).map_err(|_| Error::Refused(m))
+            Err(missing @ Error::NotInVersion(_)) if self.ignored_on_disk(path) => {
+                std::fs::read(self.root().join(path)).map_err(|_| missing)
             }
             found => found,
         }
@@ -533,7 +533,7 @@ impl Repo {
     }
 
     fn versioned_file(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
-        let missing = || Error::Refused(format!("{path} is not in that version"));
+        let missing = || Error::NotInVersion(path.to_owned());
         match version {
             Version::Worktree => match std::fs::read(self.root().join(path)) {
                 Ok(d) => Ok(d),
@@ -598,7 +598,7 @@ impl Repo {
             .ok_or_else(|| Error::Read(format!("{path} has a malformed LFS pointer")))?;
         if !lfs_is_hydrated(self, &oid) {
             if auto_fetch_max_bytes > 0 && size > auto_fetch_max_bytes {
-                return Err(Error::Refused(format!(
+                return Err(Error::NotDownloaded(format!(
                     "{path}: LFS object ({}) isn't downloaded — click Fetch to download",
                     format_bytes(size)
                 )));
@@ -613,9 +613,9 @@ impl Repo {
         let object = lfs_object_path(self, &oid);
         match std::fs::read(&object) {
             Ok(d) => Ok(d),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::Refused(format!(
-                "{path}: this LFS version isn't downloaded"
-            ))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::NotDownloaded(
+                format!("{path}: this LFS version isn't downloaded"),
+            )),
             Err(e) => Err(read_err(e)),
         }
     }

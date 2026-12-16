@@ -1,9 +1,11 @@
 use std::path::Path;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use gitgud_core::partial_lfs::{Level, LfsPlan, Part, PartialState};
 use gitgud_core::remote::{PullOutcome, PullStrategy};
 use gitgud_core::repo::Error;
-use gitgud_core::session::Session;
+use gitgud_core::session::{News, Session};
 use gitgud_core::testing::TestRepo;
 
 const POINTER: &str = "version https://git-lfs.github.com/spec/v1\n";
@@ -171,7 +173,7 @@ fn model_reads_without_fetch_download_nothing() {
 
     let refused = session.model_bytes(id, fbx, &Version::Worktree, false);
     assert!(
-        matches!(&refused, Err(Error::Refused(m)) if m.contains("isn't downloaded")),
+        matches!(&refused, Err(Error::NotDownloaded(_))),
         "{refused:?}"
     );
     assert!(
@@ -459,6 +461,37 @@ fn a_checkout_is_followed_through_the_check_and_big_downloads_wait() {
 }
 
 #[test]
+fn the_keeper_downloads_what_an_edited_scene_now_uses() {
+    let (_origin, _bare, clone, session, id) = made_partial();
+    let session = Arc::new(session);
+    let mut keeper = session.keeper(id).unwrap();
+    keeper.pace.settle = Duration::from_millis(10);
+    let (tx, news) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let keeping = session.clone();
+    let running = std::thread::spawn(move || {
+        keeper.run(&keeping, &|n| {
+            let _ = tx.lock().unwrap().send(n);
+        });
+    });
+    clone.write("Assets/Hull.mat", &refs(&[5, 8]));
+    session.show(id, false).unwrap();
+
+    let followed = loop {
+        match news.recv_timeout(Duration::from_secs(30)).unwrap() {
+            News::Followed { followed } => break followed,
+            News::FollowFailed { error } => panic!("{error}"),
+            _ => {}
+        }
+    };
+    assert_eq!(followed.downloaded.files, 1);
+    assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
+
+    session.close(id).unwrap();
+    running.join().unwrap();
+}
+
+#[test]
 fn an_edited_scene_is_followed_and_kept_on_the_list() {
     let (_origin, _bare, clone, session, id) = made_partial();
     // Old.unity is downloaded to be edited, then saved using Unused.png.
@@ -505,6 +538,13 @@ fn a_scene_open_in_unity_is_offered_with_what_it_brings() {
     assert_eq!(check.offers[0].path, "Assets/Scenes/Old.unity");
     assert_eq!(check.offers[0].alone.files, 2);
     assert_eq!(check.to_download.files, 0, "an offer downloads nothing");
+
+    let followed = session
+        .lfs_follow_scene(id, "Assets/Scenes/Old.unity", |_| {})
+        .unwrap();
+    assert_eq!(followed.downloaded.files, 2);
+    assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
+    assert_eq!(session.lfs_follow_check(id).unwrap().offers.len(), 0);
 }
 
 #[test]

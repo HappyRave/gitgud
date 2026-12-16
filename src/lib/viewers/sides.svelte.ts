@@ -1,3 +1,4 @@
+import { type Failure, failure, refusal } from "$lib/failure";
 import type { ModelSide } from "$lib/model/open";
 
 /** What names a viewer's two versions: a change loads them again. */
@@ -5,9 +6,7 @@ export function versionKey(repoId: number, path: string, bust: number, before: M
   return JSON.stringify([repoId, path, bust, before?.at ?? null, after.at, before?.path ?? null, after.path ?? null]);
 }
 
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-type Settled<T> = { value: T } | { error: string };
+type Settled<T> = { value: T } | { error: Failure };
 
 /**
  * A viewer's two versions, each opened by `open`. A new `load` aborts the run before it (its
@@ -17,9 +16,9 @@ export class VersionPair<T> {
   before = $state.raw<T | null>(null);
   after = $state.raw<T | null>(null);
   /** Why the after version couldn't open: there is nothing to show. */
-  error = $state<string | null>(null);
+  error = $state.raw<Failure | null>(null);
   /** Why the before version couldn't open: shown in its own slot. */
-  beforeError = $state<string | null>(null);
+  beforeError = $state.raw<Failure | null>(null);
   #open: (side: ModelSide, key: "before" | "after", signal: AbortSignal) => Promise<T>;
   readonly #release: (value: T) => void;
   #run: AbortController | null = null;
@@ -37,7 +36,7 @@ export class VersionPair<T> {
     const settle = (side: ModelSide, key: "before" | "after"): Promise<Settled<T>> =>
       this.#open(side, key, run.signal).then(
         (value) => ({ value }),
-        (e) => ({ error: errorText(e) }),
+        (e) => ({ error: failure(e) }),
       );
     return Promise.all([before ? settle(before, "before") : null, settle(after, "after")]).then(([b, a]) => {
       const opened = [b, a].flatMap((s) => (s && "value" in s ? [s.value] : []));
@@ -78,7 +77,7 @@ export class VersionPair<T> {
 export async function fetchBlobUrl(url: string, signal: AbortSignal): Promise<string> {
   const res = await fetch(url, { signal });
   if (!res.ok) {
-    throw new Error(await res.text());
+    throw await refusal(res);
   }
   return URL.createObjectURL(await res.blob());
 }
@@ -86,7 +85,7 @@ export async function fetchBlobUrl(url: string, signal: AbortSignal): Promise<st
 /** Single-IPC paired viewer loader (drops stale responses when a newer `load` starts). */
 export class VersionLoad<T> {
   data = $state.raw<T | null>(null);
-  error = $state<string | null>(null);
+  error = $state.raw<Failure | null>(null);
   loading = $state(false);
   #seq = 0;
 
@@ -106,7 +105,7 @@ export class VersionLoad<T> {
       },
       (e) => {
         if (token === this.#seq) {
-          this.error = errorText(e);
+          this.error = failure(e);
           this.loading = false;
         }
         return null;

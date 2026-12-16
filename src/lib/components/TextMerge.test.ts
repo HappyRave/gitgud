@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { ConflictText } from "$lib/api";
+import { Failure } from "$lib/failure";
 import { mockCommands } from "$lib/test/ipc";
 import TextMerge from "./TextMerge.svelte";
 
@@ -141,7 +142,7 @@ describe("TextMerge", () => {
   it("hands over to the side picker when Rust says the file can't merge as text", async () => {
     const { onunmergeable } = setup({
       text: () => {
-        throw "t.bin is binary: pick a side";
+        throw new Failure("t.bin is binary: pick a side", "notText");
       },
     });
 

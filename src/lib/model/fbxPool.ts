@@ -1,4 +1,4 @@
-import { ModelLoadError } from "./load";
+import { Failure, failure, refusal } from "$lib/failure";
 import { type BundledMesh, readMeshBundle } from "./meshBundle";
 import { fetchGeometry } from "./geometryCache";
 import type { PackedModel } from "./packFbx";
@@ -72,7 +72,7 @@ function spawn(): Slot {
     if (e.data.error === undefined) {
       held?.job.resolve(e.data);
     } else {
-      held?.job.reject(new ModelLoadError(e.data.error));
+      held?.job.reject(new Failure(e.data.error));
     }
     dispatch();
     idleSoon();
@@ -93,7 +93,7 @@ function fail(slot: Slot, why: string) {
   for (const [id, held] of running) {
     if (held.slot === slot) {
       running.delete(id);
-      held.job.reject(new ModelLoadError(`${held.job.url}: ${why}`));
+      held.job.reject(new Failure(`${held.job.url}: ${why}`));
     }
   }
   slot.worker.terminate();
@@ -213,7 +213,7 @@ function dispatch() {
     } catch (err) {
       pick.busy--;
       running.delete(job.id);
-      job.reject(err instanceof Error ? err : new ModelLoadError(String(err)));
+      job.reject(failure(err));
     }
   }
 }
@@ -229,12 +229,12 @@ async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob): P
       try {
         return { packed: (await fetchGeometry(url, kind, cache)).packed };
       } catch (e) {
-        throw new ModelLoadError(e instanceof Error ? e.message : String(e));
+        throw failure(e);
       }
     }
     const res = await fetch(url);
     if (!res.ok) {
-      throw new ModelLoadError((await res.text()) || `${res.status} ${res.statusText}`);
+      throw await refusal(res);
     }
     return { meshes: (await readMeshBundle(await res.arrayBuffer())).meshes };
   }
@@ -251,7 +251,7 @@ async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob): P
 export async function parseScene(url: string, bytes: ArrayBuffer, format: SceneFormat, refs: string): Promise<PackedScene> {
   const { scene } = await run(url, "scene", undefined, { bytes, format, refs });
   if (!scene) {
-    throw new ModelLoadError(`nothing came back for ${url}`);
+    throw new Failure(`nothing came back for ${url}`);
   }
   return scene;
 }
@@ -263,7 +263,7 @@ export async function parseScene(url: string, bytes: ArrayBuffer, format: SceneF
 export async function loadGeometry(url: string, kind: GeometryKind, cache?: string): Promise<PackedModel> {
   const { packed } = await run(url, kind, cache);
   if (!packed) {
-    throw new ModelLoadError(`no geometry came back for ${url}`);
+    throw new Failure(`no geometry came back for ${url}`);
   }
   return packed;
 }
@@ -272,7 +272,7 @@ export async function loadGeometry(url: string, kind: GeometryKind, cache?: stri
 export async function loadMeshBundle(url: string): Promise<BundledMesh[]> {
   const { meshes } = await run(url, "bundle");
   if (!meshes) {
-    throw new ModelLoadError(`no meshes came back for ${url}`);
+    throw new Failure(`no meshes came back for ${url}`);
   }
   return meshes;
 }

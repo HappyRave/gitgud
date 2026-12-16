@@ -104,9 +104,9 @@ describe("SidePick", () => {
     });
 
     const region = await screen.findByRole("region", { name: "Pick a side for Art/Hero_D.dds" });
+    expect(await screen.findByRole("region", { name: "Image diff" })).toBeInTheDocument();
     expect(region).toHaveTextContent("Locked by Ada");
     expect(region).toHaveTextContent("LFS binary");
-    expect(screen.getByRole("region", { name: "Image diff" })).toBeInTheDocument();
 
     const fetchButtons = await screen.findAllByRole("button", { name: "Fetch LFS object (30 MB)" });
     await fireEvent.click(fetchButtons[0]);

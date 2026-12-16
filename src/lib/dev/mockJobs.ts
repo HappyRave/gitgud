@@ -1,5 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import type { Job, JobDetail, JobFile, JobKind, JobLogLine } from "$lib/api";
+import { Failure } from "$lib/failure";
 
 const ROOT = "C:/work/boat";
 const TICK_MS = 120;
@@ -72,7 +73,7 @@ export class MockJobs {
   async #play(run: Run, steps: string[], files: string[]) {
     if (run.cancelled) {
       this.#set(run, { state: "cancelled", endedAt: Date.now() });
-      throw "cancelled";
+      throw new Failure("cancelled", "cancelled");
     }
     this.#set(run, { state: "running", waiting: null, startedAt: Date.now() });
     this.#log(run, "command", `git ${run.job.kind} --progress origin`);
@@ -86,7 +87,7 @@ export class MockJobs {
           this.#step(run, s, "failed");
           this.#log(run, "error", "cancelled");
           this.#set(run, { state: "cancelled", endedAt: Date.now() });
-          throw "cancelled";
+          throw new Failure("cancelled", "cancelled");
         }
         const file = name.startsWith("LFS") ? files[Math.floor(((i - 1) / perStep) * files.length)] : undefined;
         if (file) {

@@ -1,5 +1,6 @@
 import { untrack } from "svelte";
 import { clearDraft } from "$lib/commitMessages";
+import { type Failure, failure } from "$lib/failure";
 import {
   closeRepo,
   openRepo,
@@ -52,7 +53,7 @@ export class RepoSession {
   revision = $state(0);
   /** Bumped on ref/HEAD/graph changes (skipped on index-only stage/unstage updates). */
   refsRevision = $state(0);
-  error = $state<string | null>(null);
+  error = $state.raw<Failure | null>(null);
   #notice = $state<string | null>(null);
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
   loading = $state(false);
@@ -69,17 +70,24 @@ export class RepoSession {
   #pending = $state(0);
   #activities: { id: number; label: string }[] = [];
   #activitySeq = 0;
-  #failed = $state.raw<{ error: string; retry: Retry } | null>(null);
+  #failed = $state.raw<{ error: Failure; retry: Retry } | null>(null);
   #rebuildFrom = 0;
   #rebuildTarget: GraphOrder | null = null;
-  readonly busy = $derived(this.#pending > 0);
+  /** A write runs or waits. */
+  readonly writing = $derived(this.#pending > 0);
+  /** A write or a pull, which moves the branch and its files too: nothing else that writes may start. */
+  readonly busy = $derived(this.writing || this.fetching?.op === "pull");
   activeActivity = $state<string | null>(null);
   readonly id = $derived(this.opened?.id ?? null);
+  readonly root = $derived(this.opened?.root ?? "");
+  readonly branchName = $derived.by(() => {
+    const head = this.status?.head;
+    return !head ? "" : head.kind === "detached" ? head.id.slice(0, 7) : head.name;
+  });
 
   #hooks: ShowHooks;
   #queue: Promise<unknown> = Promise.resolve();
-  #readSeq = 0;
-  #shownSeq = 0;
+  #shownRead = 0;
   #refreshing = false;
   #refreshAgain = false;
   #refreshAfterBusy = false;
@@ -107,6 +115,10 @@ export class RepoSession {
     }
   }
 
+  reportError = (err: unknown) => {
+    this.error = failure(err);
+  };
+
   /** Runs a non-queue-blocking read or helper while showing `label` in the status strip if it takes >120ms. */
   async activity<T>(label: string, run: () => Promise<T>): Promise<T> {
     if (this.#destroyed) {
@@ -127,21 +139,20 @@ export class RepoSession {
     }
   }
 
-  /** Reads the repo's state after `next` (an open, write or refresh) and shows it. */
+  /** Shows what an open, write or refresh answered with, unless something newer is shown. */
   async present(next: Opened, statusOnly = false): Promise<void> {
     if (this.#destroyed) {
       return;
     }
-    const seq = ++this.#readSeq;
-    const state = await repoState(next.id);
-    if (this.#destroyed || seq < this.#shownSeq) {
+    const state = next.state ?? (await repoState(next.id));
+    if (this.#destroyed || state.read < this.#shownRead) {
       return;
     }
     // A fetch showed a newer graph meanwhile: that graph stays, with this status.
     if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
       next = this.opened;
     }
-    this.#shownSeq = seq;
+    this.#shownRead = state.read;
     this.#hooks.before?.(next, state);
     this.opened = next;
     this.status = state.status;
@@ -176,6 +187,7 @@ export class RepoSession {
       return;
     }
     const state: RepoState = {
+      read: this.#shownRead,
       status: this.status,
       merge: this.merging,
       rebase: this.rebasing,
@@ -256,7 +268,7 @@ export class RepoSession {
         return true;
       } catch (err) {
         if (!this.#destroyed) {
-          this.error = String(err);
+          this.error = failure(err);
         }
         return false;
       }
@@ -310,17 +322,24 @@ export class RepoSession {
       }
       return true;
     } catch (err) {
-      if (!this.#destroyed) {
-        if (String(err) === "cancelled") {
-          this.notice = `${opLabel[op]} cancelled`;
-        } else {
-          this.error = String(err);
-          this.#failed = { error: this.error, retry: { label: op === "lfs" ? "Retry download" : `Retry ${op}`, run: () => void this.network(op, run) } };
-        }
-      }
+      this.failed(op, err, () => void this.network(op, run));
       return false;
     } finally {
       this.#drainDeferredRefresh();
+    }
+  }
+
+  /** Shows a network run's error with a way to `retry` it; a cancelled one only says so. */
+  failed(op: TaskOp, err: unknown, retry: () => void) {
+    if (this.#destroyed) {
+      return;
+    }
+    const error = failure(err);
+    if (error.kind === "cancelled") {
+      this.notice = `${opLabel[op]} cancelled`;
+    } else {
+      this.error = error;
+      this.#failed = { error,retry: { label: op === "lfs" ? "Retry download" : `Retry ${op}`, run: retry } };
     }
   }
 
@@ -344,10 +363,11 @@ export class RepoSession {
       return value;
     } catch (err) {
       if (!this.#destroyed) {
-        if (String(err) === "cancelled") {
+        const error = failure(err);
+        if (error.kind === "cancelled") {
           this.notice = `${opLabel[op]} cancelled`;
         } else {
-          this.error = String(err);
+          this.error = error;
         }
       }
       throw err;
@@ -368,10 +388,6 @@ export class RepoSession {
     return this.opened?.id === id;
   }
 
-  get downloadingLfs(): boolean {
-    return this.#networks.some((e) => e.op === "lfs");
-  }
-
   /** A progress line for the run of kind `op` (the first run when `null`). */
   progress(id: number, op: TaskOp | null, progress: Progress) {
     if (this.opened?.id !== id) {
@@ -388,7 +404,7 @@ export class RepoSession {
     if (this.#destroyed || this.opened?.id !== id) {
       return;
     }
-    if (this.busy || this.#networks.some((e) => e.op !== "lfs")) {
+    if (this.writing || this.#networks.some((e) => e.op !== "lfs")) {
       this.#refreshAfterBusy = true;
       return;
     }
@@ -412,7 +428,7 @@ export class RepoSession {
       } while (this.#refreshAgain && !this.#destroyed && this.current(id));
     } catch (err) {
       if (!this.#destroyed) {
-        this.error = String(err);
+        this.error = failure(err);
         this.rebuilding = null;
       }
     } finally {
@@ -421,7 +437,7 @@ export class RepoSession {
     }
   }
 
-  async load(path: string, onfail?: (message: string) => void) {
+  async load(path: string, onfail?: (error: Failure) => void) {
     this.loading = true;
     this.error = null;
     const prevId = this.opened?.id ?? null;
@@ -446,11 +462,11 @@ export class RepoSession {
         closeRepo(openedNext.id).catch((err) => console.error("close repo:", err));
       }
       if (!this.#destroyed) {
-        const msg = String(err);
+        const error = failure(err);
         if (!this.opened && onfail) {
-          onfail(msg);
+          onfail(error);
         } else {
-          this.error = msg;
+          this.error = error;
         }
       }
     } finally {

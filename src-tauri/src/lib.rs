@@ -22,10 +22,8 @@ pub(crate) async fn blocking<R: Runtime, T: Send + 'static>(
 
 /// Emitted with the repo id when files or refs change outside gitgud.
 pub(crate) const REPO_CHANGED: &str = "repo-changed";
-/// Emitted with the repo id when Unity opens a scene (it writes only under the ignored `Library/`).
-pub(crate) const UNITY_SCENES: &str = "unity-scenes";
-/// Emitted with the repo id when overlap radar settings change.
-pub(crate) const OVERLAP_CHANGED: &str = "overlap-changed";
+/// Emitted with what the shown repo's background work found (`gitgud_core::session::News` and its `id`).
+pub(crate) const REPO_NEWS: &str = "repo-news";
 /// Emitted while fetch, pull, push, tag, or partial-LFS runs: `{ id, op, progress }`.
 pub(crate) const TASK_PROGRESS: &str = "task-progress";
 pub(crate) const CLONE_PROGRESS: &str = "clone-progress";
@@ -107,7 +105,9 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::discard,
             commands::repo::discard_hunk,
             commands::repo::refresh_repo,
-            commands::repo::refresh_refs,
+            commands::keeper::show_repo,
+            commands::keeper::hide_repo,
+            commands::keeper::refresh_locks,
             commands::repo::set_graph_order,
             commands::repo::stage,
             commands::repo::unstage,
@@ -223,18 +223,15 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::ssh::ssh_use_key,
             commands::ssh::ssh_generate,
             commands::unity::unity_info,
-            commands::unity::unity_configure_smart_merge,
             commands::unity::unity_meta_issues,
+            commands::unity::unity_setup_and_remerge,
             commands::unity::unity_remerge_conflicts,
             commands::unity::unity_confirm_verify,
             commands::unity::unity_check_open_assets,
             commands::lfs::lfs_info,
-            commands::lfs::lfs_locks,
             commands::lfs::lfs_lock,
             commands::lfs::lfs_unlock,
             commands::lfs::lfs_locks_in_push,
-            commands::git::background_refresh,
-            commands::lfs::prefetch_upstream_lfs,
             commands::git::tags,
             commands::git::create_tag,
             commands::git::delete_tag,
@@ -292,7 +289,6 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::lfs::lfs_cache_stats,
             commands::lfs::lfs_prune,
             commands::lfs::lfs_partial_plan,
-            commands::repo::overlap,
             commands::repo::change_stats,
             commands::repo::commit_stats,
             commands::repo::stash_stats,
@@ -310,8 +306,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::take_version,
             commands::lfs::lfs_partial_apply,
             commands::lfs::lfs_partial_update,
+            commands::lfs::lfs_follow_scene,
             commands::lfs::lfs_partial_save_seen,
-            commands::lfs::lfs_follow_check,
             commands::lfs::lfs_fetch_object,
             commands::tools::ai_providers,
             commands::tools::ai_draft_commit_message,

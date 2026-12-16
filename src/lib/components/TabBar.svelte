@@ -57,14 +57,14 @@
     onshortcuts?: () => void;
     onsettings?: () => void;
     /** A tab menu action failed (an editor that isn't installed…). */
-    onerror?: (message: string) => void;
+    onerror?: (err: unknown) => void;
   } = $props();
 
   let menu = $state<OpenMenu | null>(null);
 
   function openTabMenu(event: MouseEvent, tab: RepoTabInfo) {
     event.preventDefault();
-    const fail = (message: string) => (onerror ? onerror(message) : console.error(message));
+    const fail = onerror ?? console.error;
     menu = {
       ...menuPosition(event),
       title: tab.name,

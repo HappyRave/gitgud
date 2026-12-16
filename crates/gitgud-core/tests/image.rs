@@ -58,11 +58,11 @@ fn refuses_non_images_and_missing_versions() {
     ));
     assert!(matches!(
         r.image_bytes("new.png", &Version::Head),
-        Err(Error::Refused(_))
+        Err(Error::NotInVersion(_))
     ));
     assert!(matches!(
         r.image_bytes("new.png", &Version::Parent(id)),
-        Err(Error::Refused(_))
+        Err(Error::NotInVersion(_))
     ));
     assert_eq!(r.image_bytes("new.png", &Version::Worktree).unwrap(), V1);
 
@@ -110,7 +110,7 @@ fn lfs_pointers_resolve_to_the_local_object() {
 
     assert!(matches!(
         r.image_bytes("t.png", &Version::Head),
-        Err(Error::Refused(m)) if m.contains("isn't downloaded")
+        Err(Error::NotDownloaded(_))
     ));
 
     let dir = repo.path().join(".git/lfs/objects/ab/ab");
@@ -173,7 +173,7 @@ fn large_unhydrated_lfs_pointer_refuses_auto_fetch_and_prompts_fetch() {
         .image_bytes(id, "big.png", &Version::Head)
         .unwrap_err();
     assert!(
-        matches!(err, Error::Refused(m) if m.contains("click Fetch")),
+        matches!(err, Error::NotDownloaded(m) if m.contains("click Fetch")),
         "unexpected error for >25 MiB pointer"
     );
 }

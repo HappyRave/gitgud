@@ -1,6 +1,7 @@
 import { pushTo } from "$lib/map";
 import { loadMeshBundle } from "./fbxPool";
-import { type LoadedModel, ModelLoadError } from "./load";
+import { Failure } from "$lib/failure";
+import type { LoadedModel } from "./load";
 import { unpackFbx } from "./packFbx";
 
 /** Meshes per request: few requests, yet a scene still fills in nearest first. */
@@ -35,7 +36,7 @@ export function inlineBatcher(
           if (m && "packed" in m) {
             b.resolve(unpackFbx(m.packed, 1));
           } else {
-            b.reject(new ModelLoadError(m?.error ?? `${path} sent nothing for Mesh &${b.id}`));
+            b.reject(new Failure(m?.error ?? `${path} sent nothing for Mesh &${b.id}`));
           }
         }
       },

@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Change,
@@ -6,6 +7,7 @@ import type {
   GitChoice,
   GitInventory,
   HistoryPlan,
+  LfsLock,
   LfsPlan,
   LibrarySnapshot,
   MergeRow,
@@ -13,12 +15,14 @@ import type {
   MergeState,
   Opened,
   OpEntry,
+  OverlapFile,
   PlanCommit,
   PropertyMerge,
   ProposalSummary,
   UnreadableProposal,
   RebaseState,
   RepoCache,
+  RepoNews,
   Row,
   RowLayout,
   Status,
@@ -26,6 +30,8 @@ import type {
 } from "$lib/api";
 import { agentEntries, mockChangeStats } from "./mockAgent";
 import { MockJobs } from "./mockJobs";
+import { Failure } from "$lib/failure";
+import { withScene } from "$lib/lfs/partial";
 import { APP_VERSION } from "$lib/version";
 
 /**
@@ -40,6 +46,21 @@ export function installMock(scenario: string) {
   let commitGraphBuilt = false;
   let gitChoice: GitChoice = { mode: "auto" };
   let mockTick = 0;
+  let keeping: ReturnType<typeof setTimeout> | undefined;
+  let kept = false;
+  const tell = (news: RepoNews) => void emit("repo-news", news);
+  /** What the backend's background work tells once the repo is shown. */
+  const keep = (id: number) => {
+    const files = mockOverlaps(now);
+    tell({ id, kind: "locks", locks: MOCK_LOCKS });
+    tell({ id, kind: "overlap", overlap: { against: ["origin/main"], files }, fresh: kept ? [] : files.filter((f) => f.risk === "wontMerge") });
+    if (mockLfsState) {
+      const plan = mockLfsPlan(mockLfsState);
+      const offers = plan.scenes.filter((s) => s.open && !s.on);
+      tell({ id, kind: "follow", toDownload: plan.toDownload, ask: plan.toDownload.bytes > MOCK_ASK_ABOVE, offers, fresh: kept ? [] : offers });
+    }
+    kept = true;
+  };
   const mockCache = (root: string, gb: number): RepoCache => ({
     root,
     previewBytes: Math.round(gb * 1024 ** 3),
@@ -331,12 +352,22 @@ export function installMock(scenario: string) {
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),
-    refresh_refs: () => opened(),
+    show_repo: ({ id }) => {
+      clearTimeout(keeping);
+      keeping = setTimeout(() => keep(id), 1500);
+      return null;
+    },
+    hide_repo: () => null,
+    refresh_locks: ({ id }) => {
+      tell({ id, kind: "locks", locks: MOCK_LOCKS });
+      return null;
+    },
     set_graph_order: () => null,
     repo_state: () => {
       const done = log.findIndex((e) => !e.undone);
       const undone = done < 0 ? log : log.slice(0, done);
       return {
+        read: 0,
         status,
         merge,
         rebase: rebaseState,
@@ -513,7 +544,9 @@ export function installMock(scenario: string) {
     commit: () => opened(),
     checkout: ({ branch }) => {
       if (branch ==="hotfix/buoyancy") {
-        throw "error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/Scripts/Boat/Engine.cs\nPlease commit your changes or stash them before you switch branches.\nAborting";
+        throw new Failure("error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/Scripts/Boat/Engine.cs\nAborting", "editsInTheWay", {
+          files: ["Assets/Scripts/Boat/Engine.cs"],
+        });
       }
       return opened();
     },
@@ -547,7 +580,7 @@ export function installMock(scenario: string) {
       remotes: ["origin"],
       prUrl: "https://github.com/Max/boat/pull/new/master",
     }),
-    push: () => jobs.run("push", "Push master", ["Push", "Update view"], [], opened),
+    push: () => jobs.run("push", "Push master", ["Push", "Update view"], [], () => ({ opened: opened(), stillLocked: [] })),
     delete_remote_branch: () => opened(),
     create_branch: () => opened(),
     rename_branch: () => opened(),
@@ -699,18 +732,21 @@ export function installMock(scenario: string) {
       smartMergeToolPath: "C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe",
       detectedEditors: ["C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe"],
     }),
-    unity_configure_smart_merge: () => ({
-      isUnity: true,
-      projectRoot: opened().root,
-      editorOpen: false,
-      editorVersion: "6000.0.12f1",
-      smartMergeConfigured: true,
-      smartMergeToolPath: "C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe",
-      detectedEditors: ["C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe"],
-    }),
     unity_meta_issues: () => [],
     change_stats: () => mockChangeStats(status.entries),
     unity_remerge_conflicts: () => opened(),
+    unity_setup_and_remerge: () => ({
+      opened: opened(),
+      unity: {
+        isUnity: true,
+        projectRoot: opened().root,
+        editorOpen: false,
+        editorVersion: "6000.0.12f1",
+        smartMergeConfigured: true,
+        smartMergeToolPath: "C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe",
+        detectedEditors: ["C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe"],
+      },
+    }),
     unity_confirm_verify: () => opened(),
     unity_check_open_assets: () => false,
     file_stamp: () => "same",
@@ -721,16 +757,9 @@ export function installMock(scenario: string) {
       supportsLocks: true,
       locksUnsupportedReason: null,
     }),
-    lfs_locks: () => [
-      { id: "101", path: "Assets/Art/Terrain.psd", owner: "Max", lockedAt: "2026-11-22T12:00:00Z", ours: true },
-    ],
     lfs_lock: () => null,
     lfs_unlock: () => null,
-    lfs_locks_in_push: () => [
-      { id: "101", path: "Assets/Art/Terrain.psd", owner: "Max", lockedAt: "2026-11-22T12:00:00Z", ours: true },
-    ],
-    background_refresh: () => false,
-    prefetch_upstream_lfs: () => false,
+    lfs_locks_in_push: () => MOCK_LOCKS,
     tags: () => [...mockTags],
     create_tag: ({ name, target, message }) => {
       const hex = (target ?? "c000000000000000000000000000000000000000").padEnd(40, "0");
@@ -1331,33 +1360,6 @@ export function installMock(scenario: string) {
     take_version: () => opened(),
     overlap_main_check: () => true,
     set_overlap_main_check: () => null,
-    overlap: () => ({
-      against: ["origin/main"],
-      files: [
-        {
-          path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png",
-          risk: "wontMerge",
-          on: "origin/main",
-          trunk: false,
-          authors: ["JG"],
-          commits: 2,
-          newest: now - 40 * 60,
-          newestCommit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-          dirty: true,
-        },
-        {
-          path: "Assets/Scripts/Boat/Engine.cs",
-          risk: "mayConflict",
-          on: "origin/main",
-          trunk: false,
-          authors: ["Jean Paul", "MM"],
-          commits: 3,
-          newest: now - 2 * 3600,
-          newestCommit: "b1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-          dirty: true,
-        },
-      ],
-    }),
     notify: () => null,
     lfs_partial_plan: ({ state }) => mockLfsPlan(state ?? mockLfsState ?? MOCK_LFS_BUILD),
     lfs_partial_apply: async ({ state }) => {
@@ -1378,6 +1380,8 @@ export function installMock(scenario: string) {
       before.files.filter((f) => f.part !== "cloud").forEach((f) => mockLfsDisk.add(f.path));
       return { downloaded: before.toDownload, waiting: share(0), newPacks, plan: mockLfsPlan(mockLfsState ?? MOCK_LFS_BUILD) };
     },
+    lfs_follow_scene: ({ id, scene }) =>
+      handlers.lfs_partial_update!({ id, state: withScene(mockLfsState ?? MOCK_LFS_BUILD, scene, true), limit: null }),
     lfs_partial_save_seen: ({ seen }) => {
       if (mockLfsState) {
         const next = [...mockLfsState.seen];
@@ -1389,13 +1393,6 @@ export function installMock(scenario: string) {
         mockLfsState = { ...mockLfsState, seen: next };
       }
       return null;
-    },
-    lfs_follow_check: () => {
-      if (!mockLfsState) {
-        return { partial: false, toDownload: share(0), offers: [], askAbove: MOCK_ASK_ABOVE };
-      }
-      const plan = mockLfsPlan(mockLfsState);
-      return { partial: true, toDownload: plan.toDownload, offers: plan.scenes.filter((s) => s.open && !s.on), askAbove: MOCK_ASK_ABOVE };
     },
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
@@ -1435,6 +1432,35 @@ export function installMock(scenario: string) {
     { shouldMockEvents: true },
   );
 }
+
+const MOCK_LOCKS: LfsLock[] = [
+  { id: "101", path: "Assets/Art/Terrain.psd", owner: "Max", lockedAt: "2026-11-22T12:00:00Z", ours: true },
+];
+
+const mockOverlaps = (now: number): OverlapFile[] => [
+  {
+    path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png",
+    risk: "wontMerge",
+    on: "origin/main",
+    trunk: false,
+    authors: ["JG"],
+    commits: 2,
+    newest: now - 40 * 60,
+    newestCommit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    dirty: true,
+  },
+  {
+    path: "Assets/Scripts/Boat/Engine.cs",
+    risk: "mayConflict",
+    on: "origin/main",
+    trunk: false,
+    authors: ["Jean Paul", "MM"],
+    commits: 3,
+    newest: now - 2 * 3600,
+    newestCommit: "b1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    dirty: true,
+  },
+];
 
 // R10 / R18 partial LFS: mission-z-2's measured packs (2026-12-05), as an example.
 const GIB = 1024 ** 3;

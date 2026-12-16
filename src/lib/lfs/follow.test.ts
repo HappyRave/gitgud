@@ -1,34 +1,58 @@
 import { describe, expect, it, vi } from "vitest";
-import type { FollowCheck, SceneShare } from "$lib/api";
-import { LfsFollow, followStep, followedNotice } from "./follow.svelte";
+import type { NewsOf, SceneShare } from "$lib/api";
+import { mockCommands } from "$lib/test/ipc";
+import { LfsFollow, followedNotice } from "./follow.svelte";
 
 const share = (bytes: number, files = 1) => ({ bytes, files });
 const scene = (path: string, bytes = 10): SceneShare => ({ path, build: false, on: false, edited: false, open: true, alone: share(bytes) });
-const ASK_ABOVE = 500 * 2 ** 20;
-const check = (over: Partial<FollowCheck> = {}): FollowCheck => ({
-  partial: true,
+const news = (over: Partial<NewsOf<"follow">> = {}): NewsOf<"follow"> => ({
+  id: 1,
+  kind: "follow",
   toDownload: share(0, 0),
+  ask: false,
   offers: [],
-  askAbove: ASK_ABOVE,
+  fresh: [],
   ...over,
 });
 
 describe("following a partial repo's scenes (R17)", () => {
-  it("downloads under the limit, asks above it, each amount once", () => {
-    const told = new Set<string>();
-    expect(followStep(check({ toDownload: share(100) }), told).download).toBe("auto");
-    expect(followStep(check({ toDownload: share(100) }), told).download).toBe(null);
-    expect(followStep(check({ toDownload: share(ASK_ABOVE + 1, 9) }), told).download).toBe("ask");
-    expect(followStep(check({ toDownload: share(2000, 2), askAbove: 1000 }), told).download).toBe("ask");
-    expect(followStep(check({ partial: false, toDownload: share(5) }), new Set()).download).toBe(null);
+  it("asks about a download above the limit until it's dismissed or came down", () => {
+    mockCommands({ notify: () => null });
+    const follow = new LfsFollow();
+    follow.take(news({ toDownload: share(900, 3), ask: true }), "C:/work/repo");
+    expect(follow.waiting).toEqual(share(900, 3));
+    follow.take(news({ toDownload: share(900, 3) }), "C:/work/repo");
+    expect(follow.waiting).toEqual(share(900, 3));
+    follow.take(news(), "C:/work/repo");
+    expect(follow.waiting).toBeNull();
   });
 
-  it("offers each scene open in Unity once, never one with nothing to get", () => {
-    const told = new Set<string>();
-    const offers = [scene("Sam.unity"), scene("Empty.unity", 0)];
-    offers[1].alone = share(0, 0);
-    expect(followStep(check({ offers }), told).offers.map((o) => o.path)).toEqual(["Sam.unity"]);
-    expect(followStep(check({ offers }), told).offers).toEqual([]);
+  it("offers a fresh scene while Unity has it open", () => {
+    mockCommands({ notify: () => null });
+    const follow = new LfsFollow();
+    const [sam, ada] = [scene("Sam.unity"), scene("Ada.unity")];
+    follow.take(news({ offers: [sam, ada], fresh: [sam, ada] }), "C:/work/repo");
+    follow.dismissOffer();
+    expect(follow.offers).toEqual([ada]);
+    follow.take(news({ offers: [sam, ada] }), "C:/work/repo");
+    expect(follow.offers).toEqual([ada]);
+    follow.take(news({ offers: [sam] }), "C:/work/repo");
+    expect(follow.offers).toEqual([]);
+  });
+
+  it("sends a notification only while gitgud isn't focused", () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      const calls = mockCommands({ notify: () => null });
+      const sam = scene("Assets/Sam.unity", 2048);
+      new LfsFollow().take(news({ offers: [sam], fresh: [sam] }), "C:/work/repo");
+      expect(calls.map((c) => c.args)).toEqual([{ title: "gitgud · repo", body: "You opened Sam in Unity: 2.0 KB isn't downloaded" }]);
+      focus.mockReturnValue(true);
+      new LfsFollow().take(news({ offers: [sam], fresh: [sam] }), "C:/work/repo");
+      expect(calls).toHaveLength(1);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   it("says what came down, what waits and which packs are new", () => {
@@ -39,15 +63,5 @@ describe("following a partial repo's scenes (R17)", () => {
     expect(followedNotice({ downloaded: share(0, 0), waiting: share(1024, 2), newPacks: ["A", "B"], plan: null })).toMatch(
       / waits for your OK · 2 new packs$/,
     );
-  });
-
-  it("retries auto-download when the first attempt fails or is skipped", async () => {
-    const follow = new LfsFollow();
-    const download = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    follow.check(1, () => "C:/work/repo", download, async () => check({ toDownload: share(100) }));
-    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(1));
-
-    follow.check(1, () => "C:/work/repo", download, async () => check({ toDownload: share(100) }));
-    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(2));
   });
 });

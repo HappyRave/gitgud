@@ -1,7 +1,7 @@
 import { type Mesh, MeshBasicMaterial, MeshStandardMaterial, Texture } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelInfo, ModelMaterial } from "$lib/api";
-import { loadModel, ModelLoadError } from "./load";
+import { loadModel } from "./load";
 import { prefs, setShaderBase } from "$lib/prefs.svelte";
 import { materialFrom, withBase } from "./materials";
 
@@ -138,14 +138,12 @@ describe("loadModel", () => {
     expect((mesh.material as MeshBasicMaterial).map ?? null).toBeNull();
 
     const gone = loadModel({ kind: "asset", url: "m://Room.unity?mesh=8", refUrl: (r) => r, imageUrl: (p) => p, info: null, geometryOnly: true });
-    await expect(gone).rejects.toBeInstanceOf(ModelLoadError);
     await expect(gone).rejects.toThrow("x.fbx is not in that version");
   });
 
   it("reports the backend's reason when the file can't be served", async () => {
     serve({});
     const load = loadModel({ kind: "fbx", url: "m://x.fbx", refUrl: (r) => r, imageUrl: (p) => p, info: null });
-    await expect(load).rejects.toBeInstanceOf(ModelLoadError);
     await expect(load).rejects.toThrow("x.fbx is not in that version");
   });
 });

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Commands, Job, MergeRow, MergeState, OverlapFile, ProposalSummary, RebaseState, Row, SequencerState, Status } from "$lib/api";
+import type { Commands, Job, MergeRow, MergeState, OverlapFile, ProposalSummary, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
+import { Failure, type WireFailure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -32,8 +33,15 @@ type Handlers = Parameters<typeof mockCommands>[0];
 
 type Answer<T> = () => T | Promise<T>;
 
+type News = RepoNews extends infer N ? (N extends RepoNews ? Omit<N, "id"> : never) : never;
+
+/** What the backend's background work tells repo `id`'s view. */
+const tell = (news: News, id = 1) => emit("repo-news", { id, ...news });
+
 /** The parts `repo_state` answers with, overridable one by one. */
 interface StateParts {
+  /** Told as soon as the repo is shown. */
+  news?: News[];
   repo_status?: Answer<Status>;
   merge_state?: Answer<MergeState | null>;
   rebase_state?: Answer<RebaseState | null>;
@@ -154,17 +162,7 @@ function app(extra: Handlers & StateParts = {}) {
       smartMergeToolPath: null,
       detectedEditors: [],
     }),
-    unity_configure_smart_merge: () => ({
-      isUnity: true,
-      projectRoot: "C:/work/repo",
-      editorOpen: false,
-      editorVersion: "6000.0.12f1",
-      smartMergeConfigured: true,
-      smartMergeToolPath: null,
-      detectedEditors: [],
-    }),
     unity_meta_issues: () => [],
-    unity_remerge_conflicts: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unity_confirm_verify: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unity_check_open_assets: () => false,
     lfs_info: () => ({
@@ -174,14 +172,11 @@ function app(extra: Handlers & StateParts = {}) {
       supportsLocks: false,
       locksUnsupportedReason: null,
     }),
-    lfs_locks: () => [],
-    lfs_follow_check: () => ({ partial: false, toDownload: { bytes: 0, files: 0 }, offers: [], askAbove: 500 * 2 ** 20 }),
+    hide_repo: () => null,
+    refresh_locks: () => null,
     lfs_lock: () => null,
     lfs_unlock: () => null,
     lfs_locks_in_push: () => [],
-    background_refresh: () => false,
-    prefetch_upstream_lfs: () => false,
-    overlap: () => null,
     notify: () => null,
     tags: () => [],
     create_tag: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
@@ -251,7 +246,6 @@ function app(extra: Handlers & StateParts = {}) {
     agent_setup: () => "GITGUD_AGENT.md",
     stale_origin_commits: () => [],
     refresh_index: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    refresh_refs: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     repo_config_health: () => ({
       configBytes: 1024,
       staleLfsVerifyEntries: 0,
@@ -301,13 +295,17 @@ function app(extra: Handlers & StateParts = {}) {
       headMoved: false,
     }),
   };
-  const parts: Required<StateParts> = {
+  const parts: Required<Omit<StateParts, "news">> = {
     repo_status: () => STATUS,
     merge_state: () => null,
     rebase_state: () => null,
     sequencer_state: () => null,
   };
-  const { repo_status, merge_state, rebase_state, sequencer_state, ...rest } = extra;
+  const { repo_status, merge_state, rebase_state, sequencer_state, news = [], ...rest } = extra;
+  handlers.show_repo = ({ id }) => {
+    setTimeout(() => news.forEach((n) => void tell(n, id)));
+    return null;
+  };
   Object.assign(handlers, rest);
   Object.assign(parts, Object.fromEntries(Object.entries({ repo_status, merge_state, rebase_state, sequencer_state }).filter(([, h]) => h)));
   // repo_state is built from its parts, so a test overrides just the status or the merge.
@@ -316,6 +314,7 @@ function app(extra: Handlers & StateParts = {}) {
     const done = log.findIndex((e) => !e.undone);
     const undone = done < 0 ? log : log.slice(0, done);
     return {
+      read: 0,
       status: await parts.repo_status(),
       merge: await parts.merge_state(),
       rebase: await parts.rebase_state(),
@@ -1094,24 +1093,21 @@ describe("start page: fetch", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(2));
   });
 
-  it("the background fetch downloads the upstream's LFS files next, unless turned off", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  it("tells the backend which repo is shown and whether to download the upstream's LFS files", async () => {
     try {
-      const calls = app({ launch_path: () => "C:/work/repo", background_refresh: () => true });
-      render(Page);
+      const calls = app({ launch_path: () => "C:/work/repo" });
+      const { unmount } = render(Page);
       await screen.findByText("first commit");
-      expect(calls.some((c) => c.cmd === "prefetch_upstream_lfs")).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(120_000);
-      await vi.waitFor(() => expect(calls.find((c) => c.cmd === "prefetch_upstream_lfs")?.args).toEqual({ id: 1 }));
+      const shown = () => calls.filter((c) => c.cmd === "show_repo").map((c) => c.args);
+      expect(shown()).toEqual([{ id: 1, lfsPrefetch: true }]);
 
       prefs.lfsPrefetch = false;
-      await vi.advanceTimersByTimeAsync(120_000);
-      await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "background_refresh")).toHaveLength(2));
-      expect(calls.filter((c) => c.cmd === "prefetch_upstream_lfs")).toHaveLength(1);
+      await vi.waitFor(() => expect(shown().at(-1)).toEqual({ id: 1, lfsPrefetch: false }));
+
+      unmount();
+      expect(calls.filter((c) => c.cmd === "hide_repo").at(-1)?.args).toEqual({ id: 1 });
     } finally {
       prefs.lfsPrefetch = true;
-      vi.useRealTimers();
     }
   });
 
@@ -1126,12 +1122,12 @@ describe("start page: fetch", () => {
   });
 
   it("Cancel in the jobs drawer stops it and says so, without an error", async () => {
-    let reject!: (e: string) => void;
+    let reject!: (e: WireFailure) => void;
     const calls = app({
       launch_path: () => "C:/work/repo",
       fetch: () => new Promise((_, r) => (reject = r)),
       cancel_job: () => {
-        reject("cancelled");
+        reject({ kind: "cancelled", message: "cancelled" });
         return true;
       },
     });
@@ -1156,7 +1152,7 @@ describe("start page: fetch", () => {
     app({
       launch_path: () => "C:/work/repo",
       fetch: () => {
-        throw "fatal: unable to access 'https://example.invalid/': Could not resolve host";
+        throw new Failure("fatal: unable to access 'https://example.invalid/': Could not resolve host", "unreachable", { host: "example.invalid" });
       },
     });
     render(Page);
@@ -1315,25 +1311,16 @@ describe("start page: working-copy diffs and hunks", () => {
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: /changes in a\.txt/ })).not.toBeInTheDocument());
   });
 
-  it("a scene opened in Unity runs the LFS follow check at once; another repo's doesn't", async () => {
-    const checks: number[] = [];
-    app({
-      launch_path: () => "C:/work/repo",
-      lfs_follow_check: ({ id }) => {
-        checks.push(id);
-        return { partial: false, toDownload: { bytes: 0, files: 0 }, offers: [], askAbove: 500 * 2 ** 20 };
-      },
-    });
+  it("a download above the limit asks in a heads-up, only in its own repo", async () => {
+    const ask: News = { kind: "follow", toDownload: { bytes: 2 ** 30, files: 12 }, ask: true, offers: [], fresh: [] };
+    app({ launch_path: () => "C:/work/repo" });
     render(Page);
     await screen.findByRole("button", { name: "a.txt" });
-    await vi.waitFor(() => expect(checks.length).toBeGreaterThan(0));
-    const before = checks.length;
 
-    await emit("unity-scenes", 2);
-    await emit("unity-scenes", 1);
-
-    await vi.waitFor(() => expect(checks.length).toBe(before + 1));
-    expect(checks.at(-1)).toBe(1);
+    await tell(ask, 2);
+    expect(screen.queryByRole("alert", { name: "LFS heads-up" })).not.toBeInTheDocument();
+    await tell(ask);
+    expect(await screen.findByRole("alert", { name: "LFS heads-up" })).toHaveTextContent("12 files, more than gitgud downloads without asking");
   });
 });
 
@@ -1433,7 +1420,7 @@ describe("start page: outside changes", () => {
   it("drops a slow refresh that a newer read overtook", async () => {
     let answerOld!: () => void;
     let reads = 0;
-    const state = (entries: Status["entries"]) => ({ status: { ...STATUS, entries }, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
+    const state = (read: number, entries: Status["entries"]) => ({ read, status: { ...STATUS, entries }, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
     app({
       launch_path: () => "C:/work/repo",
       refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
@@ -1442,9 +1429,9 @@ describe("start page: outside changes", () => {
         reads++;
         if (reads === 2) {
           // The outside change's read: answers last, with what the repo looked like before.
-          return new Promise((resolve) => (answerOld = () => resolve(state([{ path: "old.txt", kind: "untracked", index: null, worktree: null }]))));
+          return new Promise((resolve) => (answerOld = () => resolve(state(2, [{ path: "old.txt", kind: "untracked", index: null, worktree: null }]))));
         }
-        return state(reads === 1 ? STATUS.entries : [{ path: "new.txt", kind: "untracked", index: null, worktree: null }]);
+        return state(reads, reads === 1 ? STATUS.entries : [{ path: "new.txt", kind: "untracked", index: null, worktree: null }]);
       },
     });
     render(Page);
@@ -1517,8 +1504,7 @@ describe("start page: outside changes", () => {
     await screen.findByText("first commit");
     await fireEvent.keyDown(window, { key: "f", ctrlKey: true });
     await fireEvent.input(screen.getByRole("textbox", { name: "Find commits" }), { target: { value: "first" } });
-    await screen.findByRole("region", { name: "Commit" });
-    await fireEvent.click(screen.getByRole("button", { name: "File history" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "File history" }));
     const history = { name: "File history and blame for Assets/SystemStaticSettings.cs" };
     expect(await screen.findByRole("region", history)).toBeInTheDocument();
 
@@ -2256,7 +2242,7 @@ describe("start page: Milestone 1 workflows", () => {
         commits: [{ shortId: "ccccccc", subject: "tip commit" }],
         prUrl: "https://github.com/org/repo/pull/new/main",
       }),
-      push: () => ({ ...OPENED, graphVersion: 1 }),
+      push: () => ({ opened: { ...OPENED, graphVersion: 1 }, stillLocked: [] }),
       history_plan: () => ({
         branch: "main",
         base: BASE.id,
@@ -2292,6 +2278,7 @@ describe("start page: Milestone 1 workflows", () => {
       remoteBranch: "main",
       setUpstream: false,
       forceWithLease: false,
+      unlock: [],
     });
 
     const commits = screen.getByRole("listbox", { name: "Commits" });
@@ -2348,7 +2335,7 @@ describe("start page: Milestone 1 workflows", () => {
       delete_branch: ({ force }) => {
         deleteTry++;
         if (!force && deleteTry === 1) {
-          throw "error: The branch 'other' is not fully merged.";
+          throw new Failure("error: The branch 'other' is not fully merged.", "notFullyMerged");
         }
         return { ...OPENED, graphVersion: 3 };
       },
@@ -2791,7 +2778,7 @@ describe("a Library that can't be read", () => {
   it("says so instead of looking empty, offers its folder, and saves nothing over it", async () => {
     const calls = app({
       library_load: () => {
-        throw "corrupt library file C:/data/library.json: expected value at line 1";
+        throw new Failure("corrupt library file C:/data/library.json: expected value at line 1", "libraryDamaged");
       },
       library_reveal: () => null,
       "plugin:dialog|open": () => "C:/work/repo",
@@ -2903,7 +2890,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
         prUrl: null,
       }),
       push: () => {
-        throw "! [rejected] main -> main (non-fast-forward)";
+        throw new Failure("! [rejected] main -> main (non-fast-forward)", "remoteAhead");
       },
       pull: () => ({
         opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 },
@@ -2997,18 +2984,20 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         smartMergeToolPath: "C:/Unity/UnityYAMLMerge.exe",
         detectedEditors: ["C:/Unity/UnityYAMLMerge.exe"],
       }),
-      unity_configure_smart_merge: () => ({
-        isUnity: true,
-        projectRoot: "C:/work/unity",
-        editorOpen: false,
-        editorVersion: "6000.0.12f1",
-        smartMergeConfigured: true,
-        smartMergeToolPath: "C:/Unity/UnityYAMLMerge.exe",
-        detectedEditors: ["C:/Unity/UnityYAMLMerge.exe"],
-      }),
-      unity_remerge_conflicts: () => {
+      unity_setup_and_remerge: () => {
         remerged = true;
-        return { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 };
+        return {
+          opened: { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 },
+          unity: {
+            isUnity: true,
+            projectRoot: "C:/work/unity",
+            editorOpen: false,
+            editorVersion: "6000.0.12f1",
+            smartMergeConfigured: true,
+            smartMergeToolPath: "C:/Unity/UnityYAMLMerge.exe",
+            detectedEditors: ["C:/Unity/UnityYAMLMerge.exe"],
+          },
+        };
       },
       unity_confirm_verify: ({ confirmed: c }) => {
         confirmed = c;
@@ -3059,8 +3048,8 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
-      lfs_locks: () => [
-        { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true },
+      news: [
+        { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true }] },
       ],
       lfs_locks_in_push: () => [
         { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true },
@@ -3077,7 +3066,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: ["origin"],
         prUrl: null,
       }),
-      push: () => ({ id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }),
+      push: () => ({ opened: { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }, stillLocked: [] }),
     });
     render(Page);
 
@@ -3113,8 +3102,8 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
-      lfs_locks: () => [
-        { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: false },
+      news: [
+        { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: false }] },
       ],
       tags: () => [{ name: "v1", target: ROW.id, shortTarget: ROW.shortId, annotated: false, message: null, time: 0 }],
     });
@@ -3161,8 +3150,8 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
-      lfs_locks: () => [
-        { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true },
+      news: [
+        { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true }] },
       ],
       lfs_locks_in_push: () => [
         { id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true },
@@ -3179,24 +3168,19 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: ["origin"],
         prUrl: null,
       }),
-      push: () => ({ id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }),
+      push: () => ({ opened: { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }, stillLocked: [] }),
     });
     render(Page);
 
-    expect(await screen.findByRole("region", { name: "Locks" })).toHaveTextContent("Ship.psd");
+    const locks = await screen.findByRole("region", { name: "Locks" });
+    await vi.waitFor(() => expect(locks).toHaveTextContent("Ship.psd"));
 
     await fireEvent.click(screen.getByRole("button", { name: /Push/ }));
     const dlg = await screen.findByRole("dialog", { name: "Push main" });
     expect(await within(dlg).findByText("Unlock")).toBeInTheDocument();
     await fireEvent.click(within(dlg).getByRole("button", { name: "Push" }));
 
-    await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "lfs_unlock")?.args).toEqual({
-        id: 1,
-        path: "Assets/Art/Ship.psd",
-        force: false,
-      }),
-    );
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "push")?.args).toMatchObject({ unlock: ["Assets/Art/Ship.psd"] }));
   });
 
   it("lists and creates tags, inspects file history/blame, and prunes op log + views reflog", async () => {
@@ -3345,7 +3329,6 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
-      lfs_locks: () => [],
       lfs_lock: () => null,
       repo_status: () => ({
         root: "C:/work/unity",
@@ -3863,17 +3846,18 @@ describe("overlap radar (R11-B)", () => {
     newestCommit: "c".repeat(40),
     dirty: true,
   };
-  const radar = (files = [SCENE]) => ({ against: ["origin/main"], files });
+  const radar = (files = [SCENE], fresh = files): News => ({ kind: "overlap", overlap: { against: ["origin/main"], files }, fresh });
 
   it("names the main branch for its files and offers a merge, not a pull, for them", async () => {
+    const files = [{ ...SCENE, trunk: true }];
     const calls = app({
       launch_path: () => "C:/work/repo",
       repo_status: () => ({ ...STATUS, entries: [{ path: "a.txt", kind: "tracked", index: "modified", worktree: null }] }),
-      overlap: () => ({ against: ["origin/Adventure", "origin/main"], files: [{ ...SCENE, trunk: true }] }),
+      news: [{ kind: "overlap", overlap: { against: ["origin/Adventure", "origin/main"], files }, fresh: files }],
       predict_merge: () => [],
     });
     render(Page);
-    const line = await screen.findByRole("status", { name: "Also changed on the remote" }, RADAR_WAIT);
+    const line = await screen.findByRole("status", { name: "Also changed on the remote" });
     expect(line).toHaveTextContent("1 of your files also changed on origin/main");
     expect(screen.queryByText(/changed on origin\/Adventure/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pull now" })).not.toBeInTheDocument();
@@ -3884,17 +3868,15 @@ describe("overlap radar (R11-B)", () => {
     await fireEvent.click(within(toast).getByRole("button", { name: "Merge origin/main…" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "predict_merge")?.args).toMatchObject({ branch: "origin/main" }));
-  }, 15_000);
-  const RADAR_WAIT = { timeout: 4000 };
+  });
 
-  it("gives one heads-up per origin commit, marks the row, and commits then pulls", async () => {
+  it("gives a heads-up, marks the row, and commits then pulls", async () => {
     let version = 0;
     const calls = app({
       launch_path: () => "C:/work/repo",
       repo_status: () =>
         version === 0 ? { ...STATUS, entries: [{ path: "a.txt", kind: "tracked", index: "modified", worktree: null }] } : STATUS,
-      overlap: () => radar(),
-      refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      news: [radar()],
       commit: () => {
         version++;
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
@@ -3904,7 +3886,7 @@ describe("overlap radar (R11-B)", () => {
     render(Page);
     await screen.findByText("first commit");
 
-    const toast = await screen.findByRole("alert", { name: "Overlap heads-up" }, RADAR_WAIT);
+    const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
     expect(toast).toHaveTextContent("a.txt changed on origin/main 40 min ago");
     expect(toast).toHaveTextContent("JG changed it and you're editing it");
     expect(screen.getByText(/won't merge/, { selector: ".mark" })).toBeInTheDocument();
@@ -3912,9 +3894,8 @@ describe("overlap radar (R11-B)", () => {
 
     await fireEvent.click(within(toast).getByRole("button", { name: "Commit, then pull" }));
     expect(screen.queryByRole("alert", { name: "Overlap heads-up" })).not.toBeInTheDocument();
-    await emit("repo-changed", 1);
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "overlap").length).toBeGreaterThan(1), RADAR_WAIT);
-    expect(screen.queryByRole("alert", { name: "Overlap heads-up" }), "told once per origin commit").not.toBeInTheDocument();
+    await tell(radar([SCENE], []));
+    expect(screen.queryByRole("alert", { name: "Overlap heads-up" })).not.toBeInTheDocument();
 
     expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveFocus();
     expect(screen.getByText("Pulls after this commit")).toBeInTheDocument();
@@ -3922,29 +3903,22 @@ describe("overlap radar (R11-B)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "pull")).toBe(true));
     expect(calls.findIndex((c) => c.cmd === "commit")).toBeLessThan(calls.findIndex((c) => c.cmd === "pull"));
-  }, 15_000);
+  });
 
   it("says it again when origin changes the file again", async () => {
-    let commit = "c".repeat(40);
-    const calls = app({
-      launch_path: () => "C:/work/repo",
-      overlap: () => radar([{ ...SCENE, newestCommit: commit }]),
-      refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    });
+    const calls = app({ launch_path: () => "C:/work/repo", news: [radar()] });
     render(Page);
-    const toast = await screen.findByRole("alert", { name: "Overlap heads-up" }, RADAR_WAIT);
+    const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
     await fireEvent.click(within(toast).getByRole("button", { name: "Not now" }));
 
-    commit = "d".repeat(40);
-    await emit("repo-changed", 1);
-    expect(await screen.findByRole("alert", { name: "Overlap heads-up" }, RADAR_WAIT)).toBeInTheDocument();
+    await tell(radar([{ ...SCENE, newestCommit: "d".repeat(40) }]));
+    expect(await screen.findByRole("alert", { name: "Overlap heads-up" })).toBeInTheDocument();
     expect(calls.some((c) => c.cmd === "notify")).toBe(false);
-  }, 15_000);
+  });
 
   it("stays quiet for files git can merge", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo", overlap: () => radar([{ ...SCENE, risk: "mayConflict" }]) });
+    app({ launch_path: () => "C:/work/repo", news: [radar([{ ...SCENE, risk: "mayConflict" }], [])] });
     render(Page);
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "overlap")).toBe(true), RADAR_WAIT);
     expect(await screen.findByText(/may conflict/, { selector: ".mark" })).toBeInTheDocument();
     expect(screen.queryByRole("alert", { name: "Overlap heads-up" })).not.toBeInTheDocument();
   });
@@ -3952,9 +3926,9 @@ describe("overlap radar (R11-B)", () => {
   it("sends a Windows notification while gitgud is in the background, unless turned off", async () => {
     const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     try {
-      const calls = app({ launch_path: () => "C:/work/repo", overlap: () => radar() });
+      const calls = app({ launch_path: () => "C:/work/repo", news: [radar()] });
       render(Page);
-      await vi.waitFor(() => expect(calls.some((c) => c.cmd === "notify")).toBe(true), RADAR_WAIT);
+      await vi.waitFor(() => expect(calls.some((c) => c.cmd === "notify")).toBe(true));
       const args = calls.find((c) => c.cmd === "notify")!.args as { title: string; body: string };
       expect(args.title).toBe("gitgud · repo: a.txt changed on origin/main 40 min ago");
       expect(args.body).toMatch(/^JG changed it/);
@@ -3967,9 +3941,9 @@ describe("overlap radar (R11-B)", () => {
     const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     prefs.overlapNotify = false;
     try {
-      const calls = app({ launch_path: () => "C:/work/repo", overlap: () => radar() });
+      const calls = app({ launch_path: () => "C:/work/repo", news: [radar()] });
       render(Page);
-      expect(await screen.findByRole("alert", { name: "Overlap heads-up" }, RADAR_WAIT)).toBeInTheDocument();
+      expect(await screen.findByRole("alert", { name: "Overlap heads-up" })).toBeInTheDocument();
       expect(calls.some((c) => c.cmd === "notify")).toBe(false);
     } finally {
       prefs.overlapNotify = true;

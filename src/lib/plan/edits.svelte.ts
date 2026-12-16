@@ -11,6 +11,7 @@ import {
   type Row,
 } from "$lib/api";
 import type { PlanResult } from "$lib/components/PlanDone.svelte";
+import { failure } from "$lib/failure";
 import type { RepoSession } from "$lib/repo/session.svelte";
 import { describe, steps, type PlanRow } from "./plan";
 
@@ -69,7 +70,7 @@ export class HistoryEdits {
 
   async open(from: string, preset?: { id: string; action: PlanAction }) {
     const s = this.#session;
-    if (!s.opened || s.busy || s.fetching?.op === "pull") {
+    if (!s.opened || s.busy) {
       return;
     }
     const id = s.opened.id;
@@ -85,7 +86,7 @@ export class HistoryEdits {
       this.planning = { plan, preset };
     } catch (err) {
       if (mine === this.#openSeq && s.current(id)) {
-        s.error = String(err);
+        s.error = failure(err);
       }
     }
   }
@@ -135,7 +136,7 @@ export class HistoryEdits {
 
   /** A history edit on `row` from the graph (keys R / F / D / Shift+E, or its menu). */
   async edit(row: Row, edit: RowEdit) {
-    if (this.#session.busy || this.#session.fetching?.op === "pull" || this.planning) {
+    if (this.#session.busy || this.planning) {
       return;
     }
     const why = this.blocked(row, edit);
@@ -174,7 +175,7 @@ export class HistoryEdits {
       return;
     }
     if (!subject.trim()) {
-      s.error = "A commit needs a subject";
+      s.error = failure("A commit needs a subject");
       this.#hooks.focusGraph();
       return;
     }
@@ -195,7 +196,7 @@ export class HistoryEdits {
       }
     } catch (err) {
       if (s.current(repoId)) {
-        s.error = String(err);
+        s.error = failure(err);
       }
     }
     this.#hooks.focusGraph();

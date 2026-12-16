@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VideoInfo } from "$lib/api";
+import { Failure } from "$lib/failure";
 import type { ModelSide } from "$lib/model/open";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -98,7 +99,7 @@ describe("VideoViewer", () => {
     mockCommands({
       video_info: ({ version }) => {
         if (version === "head") {
-          throw new Error("Video/Intro.mp4's LFS object isn't downloaded");
+          throw new Failure("Video/Intro.mp4's LFS object isn't downloaded", "notDownloaded");
         }
         return info();
       },

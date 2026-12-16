@@ -85,7 +85,7 @@ describe("PdfViewer", () => {
       "fetch",
       vi.fn(async (url: string) =>
         new URL(url).searchParams.get("at") === "head"
-          ? new Response("Docs/GDD.pdf's LFS object isn't downloaded", { status: 404 })
+          ? new Response("Docs/GDD.pdf's LFS object isn't downloaded", { status: 424 })
           : new Response("worktree", { status: 200 }),
       ),
     );

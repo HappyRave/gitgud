@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import { mockCommands } from "$lib/test/ipc";
 import TabBar from "./TabBar.svelte";
 
@@ -120,7 +121,7 @@ describe("TabBar", () => {
 
     await fireEvent.contextMenu(screen.getByRole("tab", { name: /repo-0/ }), { clientX: 5, clientY: 5 });
     await fireEvent.click(screen.getByRole("menuitem", { name: "Open in VS Code" }));
-    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith("VS Code isn't installed; pick another editor in Settings › Tools"));
+    await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(new Failure("VS Code isn't installed; pick another editor in Settings › Tools")));
 
     await fireEvent.contextMenu(screen.getByRole("tab", { name: /repo-0/ }), { clientX: 5, clientY: 5 });
     await fireEvent.click(screen.getByRole("menuitem", { name: /Close tab/ }));

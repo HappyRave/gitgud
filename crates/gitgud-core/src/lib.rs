@@ -15,6 +15,7 @@ pub mod compare;
 pub mod config;
 pub mod diff;
 mod disk_cache;
+pub mod failure;
 pub mod find_repos;
 pub mod font;
 pub mod git;

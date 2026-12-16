@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { failure } from "$lib/failure";
   import { listenWhileMounted } from "$lib/listen";
   import {
     cancelTask,
@@ -168,7 +169,8 @@
       await task(mine);
     } catch (e) {
       if (mounted && mine === seq) {
-        error = String(e) === "cancelled" ? null : String(e);
+        const { kind, message } = failure(e);
+        error = kind === "cancelled" ? null : message;
       }
     } finally {
       if (mounted && mine === seq) {

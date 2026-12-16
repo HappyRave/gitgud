@@ -67,7 +67,7 @@
     currentBranch?: string | null;
     /** The work tree, for the file rows' Explorer / terminal / editor menu. */
     root?: string | null;
-    onlaunchfail?: (message: string) => void;
+    onlaunchfail?: (err: unknown) => void;
     busy?: boolean;
     suspended?: boolean;
     /** "Take B's version of this file" (R12 Q3). */
@@ -253,8 +253,7 @@
       return;
     }
     event.preventDefault();
-    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
-    fileMenu = { x: event.clientX, y: event.clientY, items: launchItems(root, path, fail) };
+    fileMenu = { x: event.clientX, y: event.clientY, items: launchItems(root, path, onlaunchfail ?? console.error) };
   }
 
   function swap() {

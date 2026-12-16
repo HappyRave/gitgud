@@ -11,7 +11,7 @@ use gix::status::index_worktree::iter::Summary;
 use gix::status::tree_index::TrackRenames;
 use gix::status::{Item, UntrackedFiles};
 use gix::worktree::stack::state::attributes::Source;
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 use crate::model::cache::InfoCache;
 use crate::unity_yaml::GuidIndex;
@@ -644,6 +644,14 @@ pub enum Error {
     /// gitgud won't do this, for a reason the message gives in plain words.
     #[error("{0}")]
     Refused(String),
+    /// A version's LFS object isn't in the store.
+    #[error("{0}")]
+    NotDownloaded(String),
+    #[error("{0} is not in that version")]
+    NotInVersion(String),
+    /// A conflicted file that can't be merged as text, with why.
+    #[error("{0}: pick a side")]
+    NotText(String),
     #[error("cancelled")]
     Cancelled,
     #[error(transparent)]
@@ -651,12 +659,6 @@ pub enum Error {
     /// A git CLI call failed; `message` is git's own output.
     #[error("{message}")]
     Command { command: String, message: String },
-}
-
-impl Serialize for Error {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(self)
-    }
 }
 
 pub(crate) fn rev_walk_excluding<'a>(

@@ -6,7 +6,8 @@
   import { changedRuns, matchPages, type PageMatch, pageLabel, pdfCaption } from "$lib/viewers/pdf";
   import type { Box, PdfPageText } from "$lib/viewers/pdfdoc";
   import { fileUrl } from "$lib/viewers/route";
-  import { errorText, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
+  import { type Failure, failure, refusal } from "$lib/failure";
+  import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "./CompareModes.svelte";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
@@ -57,7 +58,7 @@
     const { openPdf, readPages } = await import("$lib/viewers/pdfdoc");
     const res = await fetch(fileUrl(repoId, side.path ?? path, side.at, bust), { signal });
     if (!res.ok) {
-      throw new Error(await res.text());
+      throw await refusal(res);
     }
     const doc = await openPdf(await res.arrayBuffer());
     try {
@@ -81,7 +82,7 @@
   const pair = new VersionPair<Loaded>(load, (d) => void d.doc.loadingTask.destroy());
   const docs = $derived(pair.after ? { before: pair.before, after: pair.after } : null);
   /** Why the shown page can't be drawn; the others still can. */
-  let drawError = $state<string | null>(null);
+  let drawError = $state.raw<Failure | null>(null);
   const error = $derived(pair.error);
   const beforeError = $derived(pair.beforeError);
 
@@ -213,7 +214,7 @@
     drawError = null;
     draw(token).catch((e) => {
       if (!destroyed && token === drawSeq) {
-        drawError = errorText(e);
+        drawError = failure(e);
       }
     });
   });
@@ -242,7 +243,7 @@
   {/snippet}
 
   {#if error}
-    {#if meta?.after?.lfs && /isn't downloaded/.test(error)}
+    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
       <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else}
       <ViewerError message={error} />

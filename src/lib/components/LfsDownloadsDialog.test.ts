@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { Level, LfsPlan, Pack, PartialState, PlanFile } from "$lib/api";
+import { Failure } from "$lib/failure";
 import { mockCommands } from "$lib/test/ipc";
 import LfsDownloadsDialog from "./LfsDownloadsDialog.svelte";
 
@@ -226,7 +227,7 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
       lfs_partial_update: ({ state }) => {
         updates.push(state);
         saved = state!;
-        throw "cancelled";
+        throw new Failure("cancelled", "cancelled");
       },
       lfs_partial_save_seen: () => null,
     });

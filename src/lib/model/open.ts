@@ -1,6 +1,8 @@
 import { modelInfo } from "$lib/api";
+import { type Failure, failure } from "$lib/failure";
 import { type ImageAt, imageUrl, protocolUrl } from "$lib/images";
 import { prefs, previewTexture } from "$lib/prefs.svelte";
+import { fileName } from "$lib/text";
 import type { Object3D } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loadShared } from "./shared";
@@ -24,13 +26,7 @@ export interface ModelSide {
  */
 export type Opened =
   | { model: LoadedModel; error: null; load?: () => Promise<LoadedModel> }
-  | { model: null; error: string; load?: undefined };
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const fileName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-
-/** The LFS object isn't on this machine, so the LFS card should offer to fetch it. */
-export const needsLfsFetch = (error: string | null) => !!error && /isn't downloaded/.test(error);
+  | { model: null; error: Failure; load?: undefined };
 
 /**
  * Loads `path` at `side`'s version with its Unity materials, reporting each
@@ -47,7 +43,7 @@ export async function openSide(
 ): Promise<Opened> {
   const kind = meshFileKind(path);
   if (!kind) {
-    return { model: null, error: `${path} is not a 3D model` };
+    return { model: null, error: failure(`${path} is not a 3D model`) };
   }
   const key = (what: string) => `${side.label}:${what}`;
   try {
@@ -87,6 +83,6 @@ export async function openSide(
   } catch (e) {
     progress.report(key(path), { phase: "done" });
     progress.report(key("info"), { phase: "done" });
-    return { model: null, error: message(e) };
+    return { model: null, error: failure(e) };
   }
 }

@@ -37,6 +37,14 @@ impl PartialState {
             ..Self::default()
         }
     }
+
+    /// Adds `scene`, switched on.
+    pub fn follow(&mut self, scene: &str) {
+        self.off.retain(|s| s != scene);
+        if !self.scenes.iter().any(|s| s == scene) {
+            self.scenes.push(scene.to_owned());
+        }
+    }
 }
 
 /// Bytes and files of one share of the LFS content.

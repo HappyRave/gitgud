@@ -22,6 +22,9 @@ export function andList(items: string[]): string {
   return items.length < 2 ? items.join() : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
+/** The last part of a path inside a repo. */
+export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
 /** A repo's folder name, from its path. */
 export function repoName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);

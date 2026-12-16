@@ -63,7 +63,7 @@ describe("ImageDiff", () => {
   });
 
   it("says why a version is missing, from the protocol's answer", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("t.png: this LFS version isn't downloaded", { status: 404 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("t.png: this LFS version isn't downloaded", { status: 424 })));
     render(ImageDiff, { before: BEFORE, after: AFTER });
 
     await fireEvent.error(screen.getByAltText("HEAD"));

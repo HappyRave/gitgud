@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Opened, RepoState } from "$lib/api";
+import { Failure } from "$lib/failure";
 import { RepoSession } from "$lib/repo/session.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
 const opened = (graphVersion = 0): Opened => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion });
 
-const state = (branch: string, undo: string | null = null): RepoState => ({
+const state = (branch: string, undo: string | null = null, read = 0): RepoState => ({
+  read,
   status: { root: "C:/work/repo", head: { kind: "branch", name: branch }, entries: [] },
   merge: null,
   rebase: null,
@@ -21,21 +23,16 @@ function deferred<T>() {
 }
 
 describe("RepoSession", () => {
-  it("drops a state read that finishes after a newer one", async () => {
-    const reads = [deferred<RepoState>(), deferred<RepoState>()];
-    let n = 0;
-    mockCommands({ repo_state: () => reads[n++].promise });
+  it("shows the state a write answers with, and drops an older one that arrives after it", async () => {
+    const calls = mockCommands({});
     const session = new RepoSession();
 
-    const older = session.present(opened());
-    const newer = session.present(opened());
-    reads[1].resolve(state("newer"));
-    await newer;
-    reads[0].resolve(state("older"));
-    await older;
+    await session.present({ ...opened(), state: state("newer", null, 2) });
+    await session.present({ ...opened(), state: state("older", null, 1) });
 
     expect(session.status?.head).toMatchObject({ name: "newer" });
     expect(session.revision).toBe(1);
+    expect(calls).toEqual([]);
   });
 
   it("calls the hooks around each shown read, the old state still in place before", async () => {
@@ -72,7 +69,7 @@ describe("RepoSession", () => {
     expect(await second).toBe(false);
     expect(order).toEqual(["first", "second"]);
     expect(session.notice).toBe("First done");
-    expect(session.error).toBe("Error: nope");
+    expect(session.error?.message).toBe("nope");
     expect(session.busy).toBe(false);
   });
 
@@ -97,7 +94,7 @@ describe("RepoSession", () => {
     const queued = deferred<string>();
     const pull = session.network("pull", async () => {
       await gate.promise;
-      throw "cancelled";
+      throw new Failure("cancelled", "cancelled");
     });
     const push = session.network("push", () => queued.promise);
     expect(session.fetching?.op).toBe("pull");
@@ -139,7 +136,7 @@ describe("RepoSession", () => {
 
     online = false;
     await session.network("push", push);
-    session.error = "something else";
+    session.error = new Failure("something else");
     expect(session.retry).toBeNull();
   });
 
@@ -170,7 +167,7 @@ describe("RepoSession", () => {
     session.awaitRebuild("Ordering history by date…");
     await session.outsideChange(1);
     expect(session.rebuilding).toBeNull();
-    expect(session.error).toBe("read failed");
+    expect(session.error?.message).toBe("read failed");
   });
 
   it("reports a failed open to the tab when nothing is shown yet", async () => {
@@ -182,7 +179,7 @@ describe("RepoSession", () => {
     const session = new RepoSession();
     const onfail = vi.fn();
     await session.load("C:/nowhere", onfail);
-    expect(onfail).toHaveBeenCalledWith("not a git repository");
+    expect(onfail).toHaveBeenCalledWith(new Failure("not a git repository"));
     expect(session.loading).toBe(false);
   });
 
@@ -273,7 +270,7 @@ describe("RepoSession", () => {
     const onfail = vi.fn();
     await session.load("C:/work/repo", onfail);
     await Promise.resolve();
-    expect(onfail).toHaveBeenCalledWith("state failed");
+    expect(onfail).toHaveBeenCalledWith(new Failure("state failed"));
     expect(calls.map((c) => c.cmd)).toEqual(["open_repo", "repo_state", "close_repo"]);
   });
 

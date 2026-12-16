@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { MergeState, UnityInfo } from "$lib/api";
+import { Failure } from "$lib/failure";
 import { mockCommands } from "$lib/test/ipc";
 import ConflictView from "./ConflictView.svelte";
 
@@ -18,7 +19,7 @@ function setup(merge: MergeState = STATE, sides = { yours: { size: 10, lfs: fals
   const calls = mockCommands({
     conflict_text: ({ path }) => {
       if (path === "Ship.prefab") {
-        throw "Ship.prefab is binary: pick a side";
+        throw new Failure("Ship.prefab is binary: pick a side", "notText");
       }
       return { finalNewline: true, chunks: [{ kind: "conflict", yours: ["y"], base: [], theirs: ["t"] }] };
     },

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { BinarySide } from "$lib/api";
+  import type { Failure } from "$lib/failure";
   import { SideFetches } from "$lib/lfsFetch.svelte";
   import { formatBytes } from "$lib/text";
 
@@ -11,14 +12,14 @@
     onfetch,
   }: {
     label: string;
-    error: string;
+    error: Failure | string;
     which?: "before" | "after";
     meta?: BinarySide | null;
     onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
   } = $props();
 
   const fetches = new SideFetches();
-  const missing = $derived(!!meta?.lfs && /isn't downloaded/.test(error));
+  const missing = $derived(!!meta?.lfs && typeof error !== "string" && error.kind === "notDownloaded");
 
   function run() {
     const fetch = onfetch;

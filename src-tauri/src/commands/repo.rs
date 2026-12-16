@@ -8,7 +8,6 @@ use gitgud_core::graph::{GraphOrder, Row};
 use gitgud_core::library::LibraryStore;
 use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
 use gitgud_core::ops::{CommitOptions, ResetMode};
-use gitgud_core::overlap::Overlap;
 use gitgud_core::proposals::{Inbox, ProposalSummary, WorktreeInfo};
 use gitgud_core::repo::Error;
 use gitgud_core::repo_state::RepoState;
@@ -28,12 +27,8 @@ pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Op
         if let Err(e) = library.touch_repo(opened.root.to_string_lossy().as_ref()) {
             eprintln!("gitgud: cannot update library last_opened: {e}");
         }
-        let id = opened.id;
-        let scenes_app = app.clone();
-        if let Err(e) = session.watch_unity_scenes(id, move || {
-            crate::emit(&scenes_app, crate::UNITY_SCENES, id);
-        }) {
-            let _ = session.close(id);
+        if let Err(e) = super::keeper::start(app, opened.id, &opened.root) {
+            let _ = session.close(opened.id);
             return Err(e);
         }
         Ok(opened)
@@ -71,24 +66,8 @@ pub async fn set_graph_order<R: Runtime>(
     .await
 }
 
-/// Emits `overlap-changed` so the active view refreshes its radar without rebuilding the graph.
-#[tauri::command]
-pub async fn set_overlap_main_check<R: Runtime>(
-    app: AppHandle<R>,
-    id: u32,
-    on: bool,
-) -> Result<(), Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>().set_overlap_main_check(id, on)?;
-        crate::emit(app, crate::OVERLAP_CHANGED, id);
-        Ok(())
-    })
-    .await
-}
-
 session_cmd!(repo_state(id: u32) -> RepoState => |s| s.repo_state(id));
 session_cmd!(refresh_repo(id: u32) -> Opened => |s| s.refresh(id));
-session_cmd!(refresh_refs(id: u32) -> Opened => |s| s.refresh_refs(id));
 session_cmd!(refresh_index(id: u32) -> Opened => |s| s.refresh_index(id));
 session_cmd!(graph_rows(id: u32, start: usize, count: usize) -> Vec<Row> => |s| s.graph_rows(id, start, count));
 session_cmd!(graph_find(id: u32, query: String) -> Vec<usize> => |s| {
@@ -142,11 +121,11 @@ session_cmd!(compare_file_diff(id: u32, from: Point, to: Point, path: String, ig
 session_cmd!(take_version(id: u32, rev: String, path: String) -> Opened => |s| s.take_version(id, &rev, &path));
 session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<FileCommit> => |s| s.file_history(id, &path, limit));
 session_cmd!(blame_file(id: u32, path: String, rev: Option<String>) -> Vec<BlameLine> => |s| s.blame_file(id, &path, rev.as_deref()));
-session_cmd!(overlap(id: u32) -> Option<Overlap> => |s| s.overlap(id));
 session_cmd!(change_stats(id: u32) -> ChangeStats => |s| s.change_stats(id));
 session_cmd!(commit_stats(id: u32, commit: String) -> Vec<FileStat> => |s| s.commit_stats(id, &commit));
 session_cmd!(stash_stats(id: u32, index: usize) -> Vec<FileStat> => |s| s.stash_stats(id, index));
 session_cmd!(overlap_main_check(id: u32) -> bool => |s| s.overlap_main_check(id));
+session_cmd!(set_overlap_main_check(id: u32, on: bool) -> () => |s| s.set_overlap_main_check(id, on));
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
 session_cmd!(proposals_list(id: u32) -> Inbox => |s| s.proposals_list(id));
 session_cmd!(proposal_remove(id: u32, proposal_id: String) -> Opened => |s| s.proposal_remove(id, &proposal_id));

@@ -88,12 +88,26 @@ Open repos live in `session::Session` (Tauri managed state), by id: `open_repo` 
 starts the watcher, then walks the history and scans the status side by side, once (the scan is kept for
 the first state read), and later commands (`repo_status`, `graph_rows`, ...) take the id. The graph keeps topology
 plus lane checkpoints every 256 rows (`graph::Layout`), so any window of rows is laid out by
-replaying at most 255 rows (spike 4.3).
+replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, one file per domain
+(`write`, `status`, `network`, `history`, `branches`, `merge`, `changes`, `lfs`, `previews`, ...), over
+`slot.rs` (an open repo's locks, caches and wakes).
 
 - **Writes** go through `Session::write(id, action, op)`: one writer per repo, watcher paused, the
   op recorded in the op log as `action`, then `Session::refresh`. Ops use `cli::GitCli` (paths via
   `--pathspec-from-file` on stdin under `--literal-pathspecs`; git's own message is the error, with embedded HTTP(S) URL credentials redacted).
-  Write commands return the refreshed `Opened`. User-facing refusals are `Error::Refused`.
+  Write commands return the refreshed `Opened`, its `state` (the `repo_state` read) included. User-facing
+  refusals are `Error::Refused`.
+- **Errors** (`failure.rs`, `$lib/failure.ts`): `Error` crosses IPC as `{ kind, message, … }` (`Failure`:
+  `notFullyMerged`, `editsInTheWay { files }`, `unreachable { host }`, `cancelled`, ...); git's words are
+  read in one place, `of_text`. `call` rejects with the `Failure` class, and the UI goes by `kind`,
+  never by the text: `errors.ts` holds the plain-English explanations, keyed by it.
+- **Keeper** (`session/keeper.rs`, `commands/keeper.rs`): each open repo has one thread that works only
+  while its tab is the one shown (`show_repo` / `hide_repo`): the background fetch every 2 min, then the
+  LFS prefetch; the LFS locks; the overlap radar 1.5 s after refreshes settle; the partial-LFS follow
+  250 ms after, or at once when Unity opens a scene. Each kind of work has its own lane, so a slow one
+  holds up nothing else. What it finds goes out as `repo-news`, shown by `showNews` (`$lib/repo/news.ts`).
+  What was already told is remembered in Rust (`fresh`, `ask`); the notification texts and the
+  window-focus check stay in the UI.
 - **Op log** (`oplog.rs`, spec §3.3): before and after each write it keeps HEAD, the branch tip and
   a file copy of `.git/index` in `.git/gitgud/oplog/` (no git process). Undo / redo refuse when
   HEAD or the staged entries changed outside gitgud (stat-only index rewrites from `git status`
@@ -197,8 +211,9 @@ replaying at most 255 rows (spike 4.3).
   `merge.json` gating `merge_commit`, `.meta` auto-pairing (`Session::{stage,unstage,discard}`) +
   non-blocking `.meta` warnings, Git LFS locks (disabled on Bitbucket Cloud per O1; yours as the
   server says with `git lfs locks --verify`, by `user.name` where it can't) + unlock-on-push
-  + inline unlock suggestion (`WorkingCopy.svelte`), quiet non-interactive 10-min `background_refresh`
-  (`cli::GitCli::run_background`), pure-Rust multi-document Unity YAML structural diff (`UnityDiffView.svelte`)
+  (`push` takes the paths, `PushResult.still_locked` names the ones that failed) + inline unlock suggestion
+  (`WorkingCopy.svelte`), `unity_setup_and_remerge` (Smart Merge set up and the stopped merge run again, in
+  one command), quiet non-interactive `background_refresh` (`cli::GitCli::run_background`), pure-Rust multi-document Unity YAML structural diff (`UnityDiffView.svelte`)
   and GUID/`fileID` resolution (`GuidIndex`), post-merge duplicate-`fileID` / broken-reference check, and
   one-click Unity `.gitignore`/`.gitattributes` + `Force Text` check (`settings/UnitySetupSection.svelte`).
 - **Merge by property** (R9, `unity_merge/`, `UnityMergeTable.svelte`, `$lib/merge/property.ts`): the
@@ -273,21 +288,25 @@ replaying at most 255 rows (spike 4.3).
   Tabs open through `openQueue` (`$lib/repo/openQueue.ts`): the shown tab at once, hidden ones (restored
   at launch) one at a time once no shown tab is opening, a hidden tab jumping the queue when selected.
   A repo tab (`RepoView`) wires plain state classes and sub-views: `RepoExtras` / `attachRepoEffects`
-  (`$lib/repo/extras.svelte.ts`), `RepoActions` context (`$lib/repo/actions.svelte.ts`), `Conflicts`
+  (`$lib/repo/extras.svelte.ts`), `RepoNavigation` (`navigation.svelte.ts`: what's shown, selected or
+  open, dialogs included), `RepoActions` (`actions.svelte.ts`: what runs git), `RepoCommands`
+  (`commands.svelte.ts`: `can`, keys, Ctrl+K) and `RepoMenus` (`menus.ts`, `rowMenus.ts`), which
+  components reach through `getRepoTab()` (`$lib/repo/context.ts`), `Conflicts`
   (`$lib/merge/conflicts.svelte.ts`), `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch`
   (`$lib/overlap/watch.svelte.ts`), `HistoryHeader`, `RepoBanners`, `RepoConflictPane`, `RepoInspector`,
   `RepoHeadsUp`, and `$lib/repo/paneSizing.ts`; the inspector shows one `Detail` (`DetailPane.svelte`);
   toolbar, keys and Ctrl+K share one `can` rule per command (the strictest; undo / redo queue while
-  busy, Max 2026-11-30).
+  busy, Max 2026-11-30); `RepoSession.busy` (a write or a pull) is the one rule for what must wait, and
+  `writing` leaves the pull out, since network runs queue behind it.
   After every open, write or outside change `RepoSession.present` (`$lib/repo/session.svelte.ts`,
-  which also owns the write queue, `task()` and the one network run at a time) reads `repo_state` (`repo_state.rs`:
-  status, stopped merge / rebase / cherry-pick, Undo / Redo labels) in one call; a read older than
+  which also owns the write queue, `task()` and the network runs) shows the state the answer carries (`repo_state.rs`:
+  status, stopped merge / rebase / cherry-pick, Undo / Redo labels; its `read` number); one older than
   the one already shown is dropped. Ref-only operations (`fetch`, `push`, `delete_remote_branch`,
   `background_refresh`, up-to-date/diverged `pull`) use `refresh_refs` and `RepoSession.presentRefs`
   so the working tree is not re-scanned. The slower reads (Unity, LFS, tags, stacks, proposals,
-  worktrees, branches, overlap radar) follow `extrasRevision`: the visible tab's only, 250 ms after
-  status reads settle; a hidden tab catches up when shown. LFS locks (a server round-trip) are read
-  once per repo and after lock / unlock / push / the background fetch.
+  worktrees, branches) follow `extrasRevision`: the visible tab's only, 250 ms after
+  status reads settle; a hidden tab catches up when shown. LFS locks (a server round-trip) are read by the
+  keeper, once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: a paused watcher (`exclusive*` writes) still notes work-tree edits as dirty: the write
   patches them into the cached status with its own paths, and the pause's end reports them unless a full
   refresh began (`catch_up`). A write that fails after moving HEAD, the index or a file reports a change; one
@@ -304,12 +323,13 @@ replaying at most 255 rows (spike 4.3).
   Ignored folders deeper down (`Game/Library/`) are watched but not reported: `IgnoredDirs` (`ignored_dirs.rs`) asks
   git's rules once per folder, forgets them when a `.gitignore` or the index changes, and never hides a folder holding a tracked file. `scene_watch::UnityScenesWatcher` watches a Unity
   project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
-  emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.
+  wakes the keeper, which runs the partial-LFS follow check at once.
 - **Images** (`image.rs`, `src-tauri/src/images.rs`): the webview loads image versions from the
   custom protocol `gitgud` (`http://gitgud.localhost/image?repo=&path=&at=` on WebView2; `at` is
   head / index / worktree / yours / theirs / commit / parent), not over IPC. LFS pointers are read
   from the LFS store (`Repo::lfs_objects`: `.git/lfs/objects`, or where `lfs.storage` points) (and `.tga` / flat `.psd` decode purely in Rust to PNG); a version that
-  isn't there answers 404 with the reason as text.
+  isn't there answers 404 with the reason as text, an LFS object not downloaded 424 (`refusal` in
+  `$lib/failure.ts` reads them).
 - **3D models** (`model/`, `$lib/model/*` incl. `$lib/model/events.ts`, `ModelViewer.svelte`): the protocol's `/model` serves a model
   file at a version (LFS resolved; a Unity `Mesh` `.asset` converted to GLB in `mesh_asset.rs`) and
   `/ref?path=<model>&ref=<name>` the texture or buffer it names (`Files::find_near`). `model_info`
@@ -552,13 +572,13 @@ replaying at most 255 rows (spike 4.3).
   files Kept, both `adopt`ed into the state. `update(state?, limit)` only adds: saves the state,
   sets the include list, runs `git lfs pull`, and above `limit` waits (`Followed.waiting`); only
   `apply` (Free) makes pointers. A pull follows with `ask_above()` (`ASK_ABOVE`, 500 MiB; debug builds
-  take `GITGUD_LFS_ASK_ABOVE` bytes for e2e, and `FollowCheck.askAbove` hands it to the frontend) and returns
+  take `GITGUD_LFS_ASK_ABOVE` bytes for e2e) and returns
   `PullResult.lfs`; any other HEAD move, an edit, or a scene Unity opened (`Library/LastSceneManagerSetup.txt`,
   unfollowed ones become `offers`) is caught by `Session::lfs_follow_check`, cached by `follow_key`
-  (HEAD, the state file's and Unity's mtimes, edited paths), which the tab (`$lib/lfs/follow.svelte.ts`)
-  calls after each settled status read, on `unity-scenes` and on the 2-min tick: under the limit it downloads at
-  once on the strip, above it or for an offer it shows `LfsHeadsUp` (and a notification when the
-  window isn't focused), each amount / scene once. The dialog (`LfsDownloadsDialog.svelte` +
+  (HEAD, the state file's and Unity's mtimes, edited paths), which the keeper calls: under the limit it
+  downloads at once on the strip, above it or for an offer the tab (`$lib/lfs/follow.svelte.ts`) shows
+  `LfsHeadsUp` (and a notification when the window isn't focused), each amount / scene once. Following an
+  offered scene is one command, `lfs_follow_scene`. The dialog (`LfsDownloadsDialog.svelte` +
   `src/lib/components/lfs/*`) is R18's D2 pack shelf: donut and legend, scene chips with switches and Unity's offers, filter pills and search (a pack, prop or
   file), a card per pack (three clay pictures, gauge in the five colours, why line, Lean / Auto / All;
   raising downloads at once through `update`), an opened card's tree, and the gathered "Free…" footer.
@@ -581,8 +601,7 @@ replaying at most 255 rows (spike 4.3).
   tree's file in git form, written to `.git/gitgud/overlap/`. Refs, the setting and the merge base are read
   with gix, and git runs only when there is something to compare; the answer is kept (`Repo::overlap`) until
   HEAD, a target's tip, your changed paths, an overlapping file, the attributes or the day change. It looks at the
-  remote-tracking refs, so it is only as fresh as the last fetch: `RepoView` reads it 1.5 s after each status read, and the active
-  tab's background fetch runs every 2 min. Each won't-merge `path@newest commit` gets one heads-up (a
+  remote-tracking refs, so it is only as fresh as the last fetch; the keeper runs both. Each won't-merge `path@newest commit` gets one heads-up (a
   toast over the history; `notify` → `tauri-plugin-notification` when the window isn't focused, off with
   `prefs.overlapNotify`). A dirty file offers "Commit, then pull" (git won't pull over it, and the conflict
   view needs a merge, not a stash pop): the next commit runs the pull. The toast is the one that asks;

@@ -80,7 +80,7 @@ ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 
 <div class="wrap">
   <header class="top">
     <h1>gitgud code review: backend and UI link</h1>
-    <p>Current <code>dev</code> (0fe0988), reviewed 15 December 2026. Max, the same day: “ok with your picks! fix them”, then “Yes, C76 to C82”, “Yes, C84 to C86” and “Yes, C87 to C90”. <b>Fixed so far: C71 to C90</b>, marked below; one harmless log line of C82 stays. Numbers carry on from the <a href="ui-review-2.html">second UI review</a>; nothing here repeats it.</p>
+    <p>Current <code>dev</code> (0fe0988), reviewed 15 December 2026. Max, the same day: “ok with your picks! fix them”, then “Yes, C76 to C82”, “Yes, C84 to C86”, “Yes, C87 to C90” and “Yes, C91 to C95”. <b>All fixed: C71 to C95</b>, marked below; one harmless log line of C82 stays. Numbers carry on from the <a href="ui-review-2.html">second UI review</a>; nothing here repeats it.</p>
     <p>Each finding says how sure it is: <span class="tag t-ran">Proven</span> a throwaway program outside the repo showed it happen, <span class="tag t-ran">Measured</span> timed or counted, <span class="tag t-read">Read in code</span> not run, so start with the failing test.
       Size of the fix: <b>S</b> one place, <b>M</b> a few files, <b>L</b> its own round of work.</p>
   </header>
@@ -161,7 +161,7 @@ ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 
     <p class="key"><b class="ui">Blue</b>: UI. <b class="rs">Orange</b>: Rust.</p>
   </section>
   <section class="part" id="dup"><h2>Duplicated and dead code</h2>
-    <p class="lead">All read in code. The first group matters most: the copies can drift apart and disagree.</p>
+    <p class="lead">All read in code. The first group matters most: the copies can drift apart and disagree. <b>Not part of C71 to C95, and most are still there</b> (checked 16 December); line numbers are from the review.</p>
     <div class="f box"><div class="scroll"><table>
       <tr><th>What</th><th>Where</th><th>Fix</th></tr>
       <tr><td><b>“Is this path safe?”</b>, four versions</td><td><code>watch.rs:90</code>, <code>snapshot.rs:266</code>, <code>worktree.rs:452</code>, <code>partial_lfs.rs:424</code></td><td>One <code>RepoPath</code> check</td></tr>
@@ -316,25 +316,25 @@ const FINDINGS = [
     ran: "8 ms on 20,000 commits. Only worth it for much bigger histories.",
     fix: ["Keep it when the commits are the same, as the layout already does."] },
 
-  { part: "arch", id: "C91", sev: "medium", how: "Read in code", size: "L", t: "The background loop lives in the UI",
+  { part: "arch", id: "C91", done: "one thread per open repo fetches, reads locks and overlaps, and downloads for scenes, only while its tab is the one shown. It remembers what it already told you. The notification's wording, and whether the window is in front, stay in the UI.", sev: "medium", how: "Read in code", size: "L", t: "The background loop lives in the UI",
     where: "src/lib/repo/extras.svelte.ts:272, lfs/follow.svelte.ts, overlap/watch.svelte.ts",
     what: ["A timer in the webview decides when to fetch, refresh, read locks, download LFS files, check scenes and warn about overlaps. Each step goes back and forth, and each needs its own “is this still the same repo?” check."],
     fix: ["One loop per repo in Rust. The UI only says which tab is shown. What was already announced and when to notify go with it."] },
-  { part: "arch", id: "C92", sev: "medium", how: "Read in code", size: "M", t: "Operations made of several calls from the UI",
+  { part: "arch", id: "C92", done: "push and unlock, following a scene, and Smart Merge's set-up and re-merge are one command each, and every write answers with the new state. Commit then pull stays two: as one, the commit would only show once the pull ended, and nothing is lost if the window closes in between.", sev: "medium", how: "Read in code", size: "M", t: "Operations made of several calls from the UI",
     where: "src/lib/repo/actions.svelte.ts: startPush, commit, followScene",
     what: ["Push then unlock the files; commit then pull; plan, change and download a scene. If the window reloads or the tab closes in between, the rest never happens and files stay locked. A write also takes two calls: the write, then the state."],
     fix: ["One command each, and let every write answer with the new state."] },
-  { part: "arch", id: "C93", sev: "medium", how: "Read in code", size: "M", t: "Errors cross as plain text and the UI guesses what they were",
+  { part: "arch", id: "C93", done: "every error carries its kind, and the files or host it names. git's own sentences are read in one place, in Rust. The UI's explanations and buttons go by the kind.", sev: "medium", how: "Read in code", size: "M", t: "Errors cross as plain text and the UI guesses what they were",
     where: "crates/gitgud-core/src/repo.rs:602, src/lib/errors.ts, actions.svelte.ts:1231, session.svelte.ts:314",
     what: ["Rust knows whether something was refused, cancelled or failed in git, then turns it into a sentence. The UI finds out again by searching for words: “not fully merged” decides whether to offer a forced delete, “cancelled” whether to stay quiet. A reworded message breaks the button."],
     fix: ["Send the kind along. The plain-English explanations stay in the UI, keyed by kind."],
     code: "{ kind: \"notFullyMerged\", message: \"error: the branch 'x' is not fully merged\" }" },
-  { part: "arch", id: "C94", sev: "medium", how: "Read in code", size: "L", t: "session.rs does everything",
+  { part: "arch", id: "C94", done: "17 files by subject. What belongs to an open repo is in one struct, dropped whole when it closes.", sev: "medium", how: "Read in code", size: "L", t: "session.rs does everything",
     where: "crates/gitgud-core/src/session.rs (5,319 lines, about 260 functions)",
     what: ["Sixteen fields each behind their own lock, several of them maps keyed by repo that `close` must remember to empty one by one. Any new feature adds a field there."],
     fix: ["One struct per open repo holding its locks, graph, status, watchers and timers, so closing drops them all. Then split the file by subject. Rust lets `impl Session` spread over files, so that part is moving code, not rewriting it."],
     code: "session/\n  mod.rs       open, close, find\n  slot.rs      one open repo: locks, graph, status, watchers\n  write.rs     exclusive, write, refresh\n  network.rs   fetch, pull, push, the queue\n  keeper.rs    the background loop (C91)\n  files.rs  history.rs  lfs.rs  merge.rs  proposals.rs" },
-  { part: "arch", id: "C95", sev: "medium", how: "Read in code", size: "L", t: "actions.svelte.ts is the same problem on the UI side",
+  { part: "arch", id: "C95", done: "four classes: what's shown, what runs git, commands with their keys, and menus. `actions.svelte.ts` is about 750 lines. `busy` is in `RepoSession`.", sev: "medium", how: "Read in code", size: "L", t: "actions.svelte.ts is the same problem on the UI side",
     where: "src/lib/repo/actions.svelte.ts (1,569 lines)",
     what: ["One class holds menus, dialogs, keys, focus, selection and every git action, and gets 22 things handed in to do it. The “busy” rule is written in three places."],
     fix: ["After C91 and C92, split what's left: git actions, menus, navigation. One `busy` in `RepoSession`."] },

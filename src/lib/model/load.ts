@@ -2,6 +2,7 @@ import { type AnimationClip, Group, LoadingManager, type Material, type Mesh, ty
 import type { SceneFormat } from "./readScene";
 import { BitmapTextureLoader } from "./bitmapTexture";
 import type { ModelInfo, ModelKind } from "$lib/api";
+import { Failure, refusal } from "$lib/failure";
 import { type LoadTexture, materialFrom, textureEvents } from "./materials";
 import type { Step } from "./progress";
 import { Approximations, type BaseSlots } from "./approximations";
@@ -44,9 +45,6 @@ export interface LoadSource {
   signal?: AbortSignal;
 }
 
-/** Thrown when the protocol answers with an error; `message` is the backend's reason. */
-export class ModelLoadError extends Error {}
-
 /** Fetches `url`, reporting bytes as they arrive (when the response says its size). */
 export async function fetchBytes(
   url: string,
@@ -57,7 +55,7 @@ export async function fetchBytes(
   report({ phase: "request", name });
   const res = await fetch(url, { signal });
   if (!res.ok) {
-    throw new ModelLoadError((await res.text()) || `${res.status} ${res.statusText}`);
+    throw await refusal(res);
   }
   const total = Number(res.headers.get("content-length")) || 0;
   if (!res.body) {
@@ -179,7 +177,7 @@ export async function loadModel(src: LoadSource): Promise<LoadedModel> {
   }
   const format = SCENE_FORMATS[src.kind];
   if (!format) {
-    throw new ModelLoadError(`${src.kind} files aren't loaded by loadModel`);
+    throw new Failure(`${src.kind} files aren't loaded by loadModel`);
   }
   const bytes = await fetchBytes(src.url, src.name ?? "model", report, src.signal);
   const files = new TrackedFiles(src.refUrl, report, src.signal);

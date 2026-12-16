@@ -52,7 +52,11 @@ review of gitgud's backend and ui link". Verdict (Max: "ok with your picks! fix 
   since that folder stays still when a worktree switches branch or its files change.
 - **Known:** 0.9 opens a log written since, but refuses to undo the newer actions and doesn't list
   their files. They work again in a newer build.
-- **Not applied yet:** C91–C95.
+- **Built (2026-12-16, Max: "Yes, C91 to C95"):** C91–C95, in the order C94, C91, C92, C93, C95. Two
+  changes from the plan: the notifications' wording and the window-focus check stay in the UI (C91), and
+  "Commit, then pull" stays two commands (C92), since as one the commit would only show once the pull
+  ended. "Commit, then pull" and "See their change" now also bring their pane to the front in a small window.
+- **Still open:** most of the page's duplicates table, which has no numbers of its own.
 
 ## UI review, second pass (2026-12-15)
 

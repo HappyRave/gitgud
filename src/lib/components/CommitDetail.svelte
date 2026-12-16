@@ -23,7 +23,7 @@
     root?: string | null;
     /** What can be done with the commit, a row under the diff. */
     actions?: (detail: CommitDetail) => MenuItem[];
-    onlaunchfail?: (message: string) => void;
+    onlaunchfail?: (err: unknown) => void;
     onhistory?: (path: string) => void;
     onblame?: (path: string, rev: string) => void;
     onclose: () => void;

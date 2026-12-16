@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Failure } from "$lib/failure";
 import type { ModelSide } from "$lib/model/open";
 import { AUTO_3D_DEFAULT, prefs, setAuto3dLimit, viewModeFor } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -24,7 +25,7 @@ describe("FilePreview", () => {
   it("offers the LFS fetch when the shown .asset can't be probed", async () => {
     mockCommands({
       unity_asset_info: () => {
-        throw new Error("Terrain/Island.asset's LFS object isn't downloaded");
+        throw new Failure("Terrain/Island.asset's LFS object isn't downloaded", "notDownloaded");
       },
     });
     const onfetch = vi.fn(async () => {});

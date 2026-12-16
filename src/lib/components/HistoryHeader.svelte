@@ -26,7 +26,7 @@
     onfind: () => void;
     onreveal: (row: number) => void;
     onclosefind: () => void;
-    onerror: (message: string) => void;
+    onerror: (err: unknown) => void;
   } = $props();
 
   let findBar = $state<ReturnType<typeof FindBar> | null>(null);

@@ -98,7 +98,7 @@
     /** Files also changed on the upstream (R11 overlap radar), marked on their rows. */
     overlap?: Overlap | null;
     /** A file menu's Explorer / terminal / editor action failed. */
-    onlaunchfail?: (message: string) => void;
+    onlaunchfail?: (err: unknown) => void;
     onstage: (paths: string[]) => void;
     onunstage: (paths: string[]) => void;
     /** Files with a stage / unstage on its way: their boxes show where they're going, their rows that
@@ -202,7 +202,6 @@
     const verb = ticked ? (ticked === "on" ? "Unstage" : "Stage") : VERBS[title].verb;
     const { stash } = fileActions;
     const n = plural(paths.length, "file");
-    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
     menu = {
       ...menuPosition(event),
       title: `${row.path.slice(row.path.lastIndexOf("/") + 1)}/`,
@@ -213,7 +212,7 @@
           ...(side && stash ? [{ label: `Stash only ${paths.length === 1 ? "this file" : `these ${paths.length} files`}…`, why: waiting, run: () => stash(paths) }] : []),
         ],
         [{ label: row.open ? "Fold" : "Unfold", run: () => onfold?.(row.key, !row.open) }],
-        launchItems(status.root, row.path, fail),
+        launchItems(status.root, row.path, onlaunchfail ?? console.error),
         side === "unstaged" && ondiscard ? [{ label: `Discard ${n}…`, danger: true, why: waiting, run: () => ondiscard(paths) }] : [],
       ),
     };
@@ -224,7 +223,6 @@
     const { item, side } = row;
     const { entry } = item;
     const { path } = entry;
-    const fail = (m: string) => (onlaunchfail ? onlaunchfail(m) : console.error(m));
     const onDisk = entry.worktree !== "deleted" && !(entry.index === "deleted" && entry.worktree === null);
     const untracked = entry.kind === "untracked";
     const many = side ? pickedPaths(selectedKeys ?? new Set(), side) : [];
@@ -279,7 +277,7 @@
     menu = {
       ...menuPosition(event),
       title: picked ? plural(picked.length, "file") : path.slice(path.lastIndexOf("/") + 1),
-      items: grouped(work, look, guard, launchItems(status.root, path, fail, { onDisk }), away),
+      items: grouped(work, look, guard, launchItems(status.root, path, onlaunchfail ?? console.error, { onDisk }), away),
     };
   }
 

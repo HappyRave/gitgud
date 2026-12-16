@@ -2,7 +2,7 @@
   import type { Opened, Status } from "$lib/api";
   import type { OverlapWatch } from "$lib/overlap/watch.svelte";
   import type { HistoryEdits } from "$lib/plan/edits.svelte";
-  import { getRepoActions } from "$lib/repo/actions.svelte";
+  import { getRepoTab, type RepoTab } from "$lib/repo/context";
   import type { RepoExtras } from "$lib/repo/extras.svelte";
   import type { RepoSession } from "$lib/repo/session.svelte";
   import { foldsDiff, type BodyLayout } from "$lib/windowFit";
@@ -14,7 +14,7 @@
   import PlanEditor from "./PlanEditor.svelte";
   import WorkingCopy from "./WorkingCopy.svelte";
 
-  const actions = getRepoActions()!;
+  const { nav, actions, commands } = getRepoTab() as RepoTab;
 
   let {
     opened,
@@ -71,14 +71,14 @@
       />
     </PaneGuard>
   {/key}
-{:else if actions.detail && (actions.detail.kind !== "proposal" || actions.currentProposal)}
-  <PaneGuard what={`The ${actions.detail.kind}`} of={actions.detail}>
+{:else if nav.detail && (nav.detail.kind !== "proposal" || nav.currentProposal)}
+  <PaneGuard what={`The ${nav.detail.kind}`} of={nav.detail}>
     <DetailPane
-      bind:detail={actions.detail}
+      bind:detail={nav.detail}
       repoId={opened.id}
       root={opened.root}
       findQuery={finding ? findQuery : null}
-      proposal={actions.currentProposal}
+      proposal={nav.currentProposal}
       {busy}
       {suspended}
     />
@@ -88,10 +88,8 @@
   <PlanDone
     {done}
     {busy}
-    onundo={actions.runUndo}
-    onforcepush={() => {
-      actions.ask = { kind: "push", initialForce: true };
-    }}
+    onundo={commands.runUndo}
+    onforcepush={() => nav.openPush(true)}
     onopenpr={() => actions.openPrForBranch(done.branch)}
   >
     <PaneGuard what="The op log">
@@ -104,7 +102,7 @@
       />
     </PaneGuard>
   </PlanDone>
-{:else if actions.inspector === "oplog"}
+{:else if nav.inspector === "oplog"}
   <PaneGuard what="The op log">
     <OpLogPanel
       repoId={opened.id}
@@ -113,7 +111,7 @@
       stats={extras.opStats}
       reflog={extras.reflogEntries}
       onclose={() => {
-        actions.inspector = "working";
+        nav.inspector = "working";
       }}
     />
   </PaneGuard>
@@ -126,7 +124,7 @@
       {status}
       foldDiff={foldsDiff(layout, windowSize.height)}
       {revision}
-      branch={actions.branchName}
+      branch={session.branchName}
       {busy}
       {suspended}
       lastAction={session.lastAction}
@@ -138,7 +136,7 @@
       currentBranch={extras.currentBranch}
       hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
       pullAfterCommit={actions.pullAfterCommit}
-      bind:selected={actions.selectedFile}
+      bind:selected={nav.selectedFile}
     />
   </PaneGuard>
 {/if}

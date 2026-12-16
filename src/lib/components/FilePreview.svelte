@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { type BinaryMeta, type BinarySide, type UnityAssetInfo, unityAssetInfo } from "$lib/api";
+  import { type Failure, failure } from "$lib/failure";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { warmScene } from "$lib/model/warm";
@@ -66,7 +67,7 @@
   const probes = $derived(kind === "asset" || kind === "material" || kind === "curves" || kind === "scene" || isPrefab);
 
   let probed = $state<{ key: string; before: UnityAssetInfo | null; after: UnityAssetInfo | null } | null>(null);
-  let probeError = $state<string | null>(null);
+  let probeError = $state.raw<Failure | null>(null);
 
   // A string, so a parent passing equal versions as new objects doesn't re-probe (and remount the viewer).
   const probeKey = $derived(`${repoId}:${target}:${JSON.stringify(before)}:${JSON.stringify(after)}:${bust}`);
@@ -91,7 +92,7 @@
         },
         (err) => {
           if (key === probeKey) {
-            probeError = err instanceof Error ? err.message : String(err);
+            probeError = failure(err);
           }
         },
       );

@@ -1,16 +1,14 @@
 use gitgud_core::compare::Point;
 use gitgud_core::preview::UnityAssetInfo;
-use gitgud_core::session::Opened;
+use gitgud_core::session::{Opened, Remerged};
 use gitgud_core::unity::{MetaIssue, UnityInfo};
 use gitgud_core::unity_merge::{MergeCheck, MergeOffer, PropertyMerge, RowPick};
 use gitgud_core::unity_yaml::{UnityIntegrityIssue, UnityRepoSetupStatus, UnityYamlDiff};
 use gitgud_core::worktree::Side;
 
 session_cmd!(unity_info(id: u32) -> UnityInfo => |s| s.unity_info(id));
-session_cmd!(unity_configure_smart_merge(id: u32, tool_path: Option<String>) -> UnityInfo => |s| {
-    s.unity_configure_smart_merge(id, tool_path.as_deref())
-});
 session_cmd!(unity_meta_issues(id: u32) -> Vec<MetaIssue> => |s| s.unity_meta_issues(id));
+session_cmd!(unity_setup_and_remerge(id: u32) -> Remerged => |s| s.unity_setup_and_remerge(id, None));
 session_cmd!(unity_remerge_conflicts(id: u32) -> Opened => |s| s.unity_remerge_conflicts(id));
 session_cmd!(unity_confirm_verify(
     id: u32,
