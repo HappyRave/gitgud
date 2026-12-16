@@ -234,6 +234,10 @@ mod tests {
             summaries.iter().map(|s| s.dirty_count).collect::<Vec<_>>()
         };
         assert_eq!(dirty(), [0, 0]);
+        // Opening may refresh the index in the background, after which a status is read afresh.
+        while !lock(&session.index_stat_refreshes).is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
 
         // Only the tab's kept status knows of this one.
         let open = session.get(watched).unwrap();
