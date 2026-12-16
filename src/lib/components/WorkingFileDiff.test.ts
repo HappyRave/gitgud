@@ -58,6 +58,24 @@ describe("WorkingFileDiff", () => {
     expect(onhunk).toHaveBeenCalledWith("unstage", expect.objectContaining({ oldStart: 1 }));
   });
 
+  it("greys out hunk actions and line picks while whitespace is ignored, since git's hunks differ", async () => {
+    prefs.ignoreWhitespace = true;
+    try {
+      const { onhunk, view } = setup();
+      await screen.findByText("version 0");
+
+      const stage = screen.getByRole("button", { name: /^Stage hunk/ });
+      expect(stage).toBeDisabled();
+      expect(stage).toHaveAttribute("title", "Show whitespace changes to stage hunks or lines");
+      expect(view.component.hunkKey("stage")).toBe(false);
+      await fireEvent.click(screen.getByText("version 0"));
+      expect(screen.queryByRole("button", { name: /Stage 1 line/ })).not.toBeInTheDocument();
+      expect(onhunk).not.toHaveBeenCalled();
+    } finally {
+      prefs.ignoreWhitespace = false;
+    }
+  });
+
   it("has no hunk buttons where only whole files stage", async () => {
     setup({ perHunk: false });
     await screen.findByText("version 0");

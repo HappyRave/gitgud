@@ -2,7 +2,7 @@ import {
   commitDetail,
   historyPlan,
   quickEdit,
-  rewordHead,
+  rewordTip,
   runPlan,
   type Branch,
   type HistoryPlan,
@@ -189,9 +189,8 @@ export class HistoryEdits {
         this.#hooks.focusGraph();
         return;
       }
-      const message = detail.body ? `${subject}\n\n${detail.body}` : subject;
       const branch = this.#hooks.currentBranch();
-      if (await s.write((id) => rewordHead(id, message), "Reworded · Ctrl+Z undoes it", "Rewording…")) {
+      if (await s.write((id) => rewordTip(id, target, subject), "Reworded · Ctrl+Z undoes it", "Rewording…")) {
         this.#quickDone(branch, 1, 1, `Reworded "${detail.subject}" → "${subject}"`);
       }
     } catch (err) {

@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud code review 2: backend and UI link</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #fff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577; --accent: #c2410c; --link: #0067a3;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #7d5200;
+  --hi: #fde4df; --hi-ink: #a32f17; --add: #e3f5ea; --add-ink: #1d6b3f;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #2b3440; --fg: #e4e8ef; --muted: #9aa4b4; --accent: #ff8a5c; --link: #6cc0f0;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --hi: #3d1f18; --hi-ink: #ff9d80; --add: #173326; --add-ink: #7fd9a6; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px max(20px, 2vw) 110px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+h2 { font-size: 28px; }
+h3 { font-size: 18px; }
+p { margin: 0; max-width: 78ch; }
+a { color: var(--link); }
+code { font: .9em var(--mono); overflow-wrap: anywhere; }
+.top { display: grid; gap: 12px; }
+.top p, .lead { color: var(--muted); }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; margin-top: 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a, .bar button { font: 500 13px var(--body); color: var(--fg); text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.bar a:hover, .bar button:hover { border-color: var(--fg); }
+.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar .sp { flex: 1; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-top: 48px; }
+.f { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.box { display: grid; gap: 10px; padding: 18px 20px; }
+.id { font: 700 14px var(--mono); color: var(--accent); min-width: 42px; }
+.tag { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.s-high { background: var(--hi); color: var(--hi-ink); }
+.s-medium { background: var(--open); color: var(--open-ink); }
+.s-low, .t-read, .t-size { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.t-ran { background: var(--add); color: var(--add-ink); }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.t-q { background: var(--pick); color: var(--pick-ink); }
+.where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; max-width: none; }
+summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 11px 16px; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font: 600 15px var(--mono); color: var(--muted); }
+details[open] summary::after { content: "−"; }
+.ct { flex: 1; min-width: min(240px, 100%); font-weight: 600; }
+.cb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 16px 16px; }
+.ran { color: var(--add-ink); }
+.vote { display: inline-flex; gap: 4px; justify-self: start; }
+.vote button { font: 600 12.5px var(--body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vote button:hover { border-color: var(--fg); }
+.vote button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--panel); }
+pre { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--hi-ink); overflow-x: auto; font: 12.5px/1.55 var(--mono); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12.5px; color: var(--muted); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key { font-size: 13px; color: var(--muted); }
+ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 80ch; }
+.pickline { background: var(--pick); color: var(--pick-ink); border-radius: 8px; padding: 9px 13px; max-width: none; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { .bar { position: static; } }
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>gitgud code review 2: backend and UI link</h1>
+    <p>Current <code>dev</code> (ac2df8f), reviewed 16 December 2026. Round one was <a href="code-review.html">C71 to C95</a>, all fixed; nothing here repeats it, and numbers carry on from it. This round also covers what round one skipped: the Unity YAML parsers, the 3D, image and media readers, and the viewers.</p>
+    <p>Five reviewers each took one area: core plumbing, the command layer and protocol, the frontend's logic, Unity / 3D / media, and history / diff / git operations. I checked every finding against the code before it went on this page. One finding was dropped: it said hidden tabs poll cache stats, but they don't.</p>
+    <p>Each finding says how sure it is: <span class="tag t-ran">Proven</span> a throwaway program outside the repo showed it happen, <span class="tag t-ran">Measured</span> timed or counted, <span class="tag t-read">Read in code</span> traced but not run, so start with the failing test.
+      Size of the fix: <b>S</b> one place, <b>M</b> a few files, <b>L</b> its own round of work. <span class="tag t-q">Question</span> means Max decides first.</p>
+  </header>
+  <nav class="bar" aria-label="Sections and filters">
+    <a href="#verdict">Verdict</a><a href="#bugs">Bugs</a><a href="#speed">Speed</a><a href="#ui">UI is just a UI?</a><a href="#arch">Architecture</a><a href="#dup">Duplicates</a><a href="#order">Order of work</a><a href="#open">Questions</a>
+    <span class="sp"></span>
+    <button id="hi" aria-pressed="false">High only</button>
+    <button id="all" aria-pressed="false">Open all</button>
+    <button id="copy">Copy my calls</button>
+  </nav>
+
+  <section class="part" id="verdict"><h2>Verdict</h2>
+    <div class="f box">
+      <ul class="l">
+        <li><b>Still healthy.</b> Clippy and svelte-check are clean (1,481 files, no warnings). All 231 commands are typed the same on both sides; only one has no caller. No command runs on the window's thread, and the image protocol works on the blocking pool with panics caught.</li>
+        <li><b>The big waste is work redone when nothing it depends on moved.</b> Creating a branch throws away the cached status (<a href="#C111">C111</a>). Every file save re-reads seven ref panels (<a href="#C112">C112</a>), the open diff (<a href="#C114">C114</a>) and the merge table (<a href="#C115">C115</a>). Above 10,000 commits, file search in history never hits its cache (<a href="#C110">C110</a>). Each fix is mostly keying the work on what it really depends on.</li>
+        <li><b>Four bugs act on something other than what you see.</b> Line staging with “Ignore whitespace” on (<a href="#C96">C96</a>), the Unity open-assets guard (<a href="#C97">C97</a>), rewording a tip that moved (<a href="#C98">C98</a>), and a proposal approval that globs file names (<a href="#C99">C99</a>).</li>
+        <li><b>Big media is loaded whole.</b> Videos are read into memory once in Rust, again in WebView2 and again in a blob, for each side. 8k textures fail to preview, or skip the texture-size setting. Terrain layers decode at full size (<a href="#C126">C126</a>, <a href="#C104">C104</a>, <a href="#C127">C127</a>).</li>
+        <li><b>The UI is a UI, except for a few leftovers.</b> Five places still decide in TypeScript something Rust knows better. The worst is the UI guessing what to re-read after a refresh from counters, because Rust doesn't say what moved.</li>
+      </ul>
+    </div>
+    <p class="key">Not covered: I ran nothing on a 200,000-commit repo, and nothing was profiled in the running window. These were only skimmed: prefab override application, merge-by-property merge rules, <code>history.rs</code>'s plan run, stash apply / pop, hosting and SSH, dialogs and Settings sections. Costs marked “read in code” are estimates from the code and round one's per-process timings.</p>
+  </section>
+
+  <section class="part" id="bugs"><h2>Bugs</h2><p class="lead">Ranked. Every high one can put something you didn't pick into a commit or into Unity's files.</p></section>
+
+  <section class="part" id="speed"><h2>Speed and resources</h2>
+    <p class="lead">Debug core unless said. “mission-z-2” and “hyperdash” are Max's real Unity repos, read only.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>What</th><th>Time</th><th></th></tr>
+      <tr><td>Status read: cached / full scan</td><td class="n">0.2 ms / 77–115 ms (mission-z-2), 240–300 ms (hyperdash)</td><td>Each lost cache costs the full scan</td></tr>
+      <tr><td>Next status read after Write commit-graph, after an overlap setting change (20k files)</td><td class="n">25–27 ms instead of 0.16</td><td><a href="#C111">C111</a></td></tr>
+      <tr><td>Create a tag with 9,000 untracked files</td><td class="n">47.7 ms, nearly all rescan</td><td><a href="#C111">C111</a></td></tr>
+      <tr><td>Ctrl-click <code>Assets/</code> (9,000 files), then Space</td><td class="n">372 ms frozen</td><td><a href="#C121">C121</a></td></tr>
+      <tr><td>One fetch in the Library's open tabs: refreshes it causes</td><td class="n">2 full, instead of 0</td><td><a href="#C102">C102</a></td></tr>
+      <tr><td>Partial-LFS GUID dedupe, a 300k-reference scene</td><td class="n">722 ms, 3.9 ms with a set</td><td><a href="#C122">C122</a></td></tr>
+      <tr><td>A 4096² TGA into the 3D cache: PNG encode + decode before shrinking</td><td class="n">210 ms, 115 MB extra</td><td><a href="#C123">C123</a></td></tr>
+      <tr><td>Opening a repo, then one fetch: change stats and inbox calls</td><td class="n">2 on open, +1 per fetch</td><td><a href="#C113">C113</a></td></tr>
+    </table></div></div>
+  </section>
+
+  <section class="part" id="ui"><h2>Is the UI just a UI?</h2>
+    <p class="lead">Almost. Round one moved the background loop, the multi-step operations and the error kinds into Rust. What's left is small, but each piece is a rule that can drift from Rust's.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>Still decided in TypeScript</th><th>Verdict</th></tr>
+      <tr><td>What to re-read after a refresh, guessed from <code>refsRevision</code> / <code>extrasRevision</code> counters bumped on every refresh</td><td><b>Move the knowing.</b> Rust already knows whether refs, config or the index moved; it should say so in the answer: <a href="#C112">C112</a>, <a href="#C113">C113</a></td></tr>
+      <tr><td>Whether Unity is open, before a checkout, merge or rebase, from a cached flag</td><td><b>Move.</b> The command refuses itself: <a href="#C97">C97</a></td></tr>
+      <tr><td>Inline reword: reads the body, builds the message, then amends whatever HEAD is</td><td><b>Move.</b> One command with the expected commit: <a href="#C98">C98</a></td></tr>
+      <tr><td>The merge commit's “Conflicts resolved” summary, from memory</td><td><b>Move.</b> Into <code>merge.json</code>: <a href="#C107">C107</a></td></tr>
+      <tr><td>Branches and stashes loaded by the Sidebar component</td><td><b>Move</b> into <code>RepoExtras</code>: <a href="#C140">C140</a></td></tr>
+      <tr><td>Folder keys, “left stash” text, job-keeping rules, the failed job found by its error text</td><td><b>Move.</b> Rust sends the key or flag: <a href="#C142">C142</a></td></tr>
+      <tr><td>What counts as “busy”: AI drafts, lock calls and reads go through the write queue</td><td><b>Fix in the UI.</b> It's a UI rule, applied too widely: <a href="#C103">C103</a></td></tr>
+      <tr><td>Lists, filters, folders, syntax colours, graph drawing, three.js</td><td><b>Keep.</b> Measured in round one; a round trip per key would be slower</td></tr>
+    </table></div>
+    <p class="pickline"><b>Never blocking:</b> nothing in Rust blocks the window. Two things in TypeScript still freeze it: a big selection with Space (372 ms, <a href="#C121">C121</a>), and the title bar re-measuring itself after every status read in any tab (<a href="#C130">C130</a>). And the UI still pulls whole payloads it barely uses: a hidden tab re-reads everything just to update its count (<a href="#C117">C117</a>).</p></div>
+  </section>
+
+  <section class="part" id="arch"><h2>Architecture</h2><p class="lead">No big moves this round. These make the code shorter or stop copies drifting.</p></section>
+
+  <section class="part" id="dup"><h2>Duplicated and dead code</h2>
+    <p class="lead">Duplicates that need more than a line are cards above (<a href="#C143">C143</a> to <a href="#C146">C146</a>). Dead code:</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>What</th><th>Where</th><th>Fix</th></tr>
+      <tr><td>Command nobody calls: <code>pr_url_with_base</code>. Its test repeats one that <code>branch_stacks</code> already covers</td><td><code>commands/git.rs:267</code>, <code>lib.rs:286</code>, <code>tests.rs:2646</code></td><td>Delete</td></tr>
+      <tr><td><code>Session::shrink_texture</code>, <code>Session::compressed_texture</code>, <code>Session::model_ref_bytes</code>: no caller (images.rs serves <code>/ref</code> itself)</td><td><code>session/previews.rs:73</code>, <code>:211</code>, <code>:342</code></td><td>Delete</td></tr>
+      <tr><td><code>Repo::preview_texture</code> and <code>shrink_image</code>: only tests call them; production uses <code>preview_texture_owned</code></td><td><code>image.rs:78</code>, <code>:292–351</code></td><td>Point the tests at the owned one, delete</td></tr>
+      <tr><td><code>"plugin:dialog|open"</code> typed in <code>WindowCommands</code>, never <code>call</code>ed</td><td><code>api/client.ts:49</code></td><td>Delete the entry</td></tr>
+      <tr><td>Silent breaks in a read loop: <code>Ok(0) | Err(_) =&gt; break</code> takes a read error for the end of the file</td><td><code>partial_lfs.rs:1285</code></td><td>Log the error (fail loud), with <a href="#C105">C105</a></td></tr>
+    </table></div></div>
+  </section>
+
+  <section class="part" id="order"><h2>Order of work</h2>
+    <div class="f box">
+      <p><span class="tag t-pick">Claude's pick</span></p>
+      <ol class="q">
+        <li><b>Wrong target.</b> C96 to C99. Each starts from a failing test; C99 is already reproduced.</li>
+        <li><b>Status trust.</b> C100, C102 and C111 together: they all touch the pause and status-cache code in <code>write.rs</code> / <code>watch.rs</code>. Then C116, which leans on C111.</li>
+        <li><b>Redone work.</b> C110, then C112 + C113 (Rust says what moved: one answer field fixes both), C114, C115. These are the ones you'd feel.</li>
+        <li><b>Big media.</b> C104, C126, C127, C123, C124, C125: one round in the image / protocol code.</li>
+        <li><b>The rest of the bugs and speed</b>, medium first. Take the lows when a step touches their file.</li>
+        <li><b>Structure and duplicates</b> last: C140 to C146, dead code with them.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="part" id="good"><h2>Worth keeping as it is</h2>
+    <div class="f box"><ul class="l">
+      <li>Round one's fixes hold: edits during a write are patched in, a failed write that moved something reports it, and the keeper does the background work only for the shown tab.</li>
+      <li>Locks are always taken in one order (tasks → jobs → job). Listeners are called outside every lock.</li>
+      <li>Graph windows replay at most 255 rows, and only visible rows are drawn. Diff hunks and <code>@@</code> numbers match git.</li>
+      <li>Git argument hygiene: <code>--end-of-options</code>, <code>--literal-pathspecs</code> and <code>--</code> everywhere but the one place in C99.</li>
+      <li>Binary readers (Unity serialized files, meshes, terrain, fonts, TGA / PSD) check sizes and overflow before they allocate.</li>
+      <li>Every in-memory cache is bounded, and the 3D model cache disposes what it trims.</li>
+      <li>Every listener is removed on unmount, and stale answers are guarded throughout the frontend.</li>
+    </ul></div>
+  </section>
+
+  <section class="part" id="open"><h2>Questions for Max</h2><div class="f box"><ol class="q">
+    <li><b>C101 and C117: refresh while busy or hidden.</b> Today a tab ignores outside edits during any fetch or push, but fully re-reads itself on every edit while hidden. My pick: the opposite. Refresh during network runs (only a pull waits). A hidden tab notes the change and reads once when shown, with Rust sending the changed-file count in <code>repo-changed</code> so the tab's badge stays live. OK?</li>
+    <li><b>C96: “Ignore whitespace” and line staging.</b> My pick: while it's on, hunk and line actions are greyed out with “Show whitespace to stage lines”. The alternative is a second, plain diff loaded just for the actions, which is more code for a rare case.</li>
+    <li><b>C105: the 64 MB cap on reading scenes for partial LFS.</b> My pick: drop it. Memory is already bounded by the chunked read, and the cap only saves seconds on huge scenes while silently missing their references.</li>
+    <li><b>C126: videos.</b> My pick: answer range requests on <code>/file</code> and let the player stream (M). The stopgap is an “Open in default app” card above 256 MB (S).</li>
+  </ol></div></section>
+</div>
+<script>
+const FINDINGS = [
+  // ---- Bugs
+  { part: "bugs", id: "C96", sev: "high", how: "Read in code", size: "S", q: true, t: "With “Ignore whitespace” on, staging or discarding picked lines can act on other lines",
+    where: "src/lib/components/WorkingFileDiff.svelte:42–63, crates/gitgud-core/src/worktree.rs:286, diff.rs:376",
+    what: ["The diff you see is computed ignoring whitespace, but staging recomputes the hunks without ignoring it and matches them by their `@@` header. Your line picks are positions in the hunk you saw.",
+      "Near the start or end of a file the two hunks get the same header but hold different lines. Traced: old `a ··b c d e`, new `a ····b c X e`. Picking the visible `−d` and `+X` stages a context line and `−d`: the index loses `d` and never gets `X`. Discard reverts the wrong line the same way. Elsewhere the headers differ and every hunk action fails as “stale”."],
+    fix: ["Offer no hunk or line actions while the setting is on (`perHunk && !prefs.ignoreWhitespace`), with the reason in the menu. See question 2."] },
+  { part: "bugs", id: "C97", sev: "high", how: "Read in code", size: "S", t: "Switching branch with Unity open can rewrite assets under the editor without warning",
+    where: "src/lib/repo/actions.svelte.ts:140–146, extras.svelte.ts:115, session/settings.rs:192",
+    what: ["Before a checkout, merge or rebase, the UI only asks Rust about open Unity assets if its cached `unityState.editorOpen` is true. That flag is re-read only when refs move. Starting Unity writes only ignored folders, so no refresh happens.",
+      "Open the repo, then start Unity, then switch branch: the flag is still false, the check is skipped, and Assets change under the running editor. Rust's own check reads the lockfile live, so the UI's gate only makes it worse."],
+    code: "if (!opened || !extras.unityState?.isUnity || !extras.unityState.editorOpen) {\n  run();\n  return;\n}",
+    fix: ["Smallest: drop the gate and always ask; Rust answers fast when Unity isn't there.", "Better: checkout, merge and rebase refuse themselves with a `Failure` kind `openAssets` and take a `force` flag, so there is no gap between the check and the act."] },
+  { part: "bugs", id: "C98", sev: "medium", how: "Read in code", size: "S", t: "Renaming the tip inline rewrites whatever HEAD is when you press Enter, even a newer commit",
+    where: "src/lib/plan/edits.svelte.ts:168–200, crates/gitgud-core/src/history.rs:440",
+    what: ["Press R on the tip. While the field is open, an agent or a terminal commits. The field stays on the old commit on purpose, across refreshes. Enter reads the old commit's body, builds the message, and runs `reword_head`, which is `commit --amend --only` on the current HEAD with no expected-commit check.",
+      "The new commit gets the old commit's subject and body. Ctrl+Z takes it back, but nothing says it happened."],
+    fix: ["One command, `reword_tip(id, commit, subject)`: Rust refuses unless HEAD is `commit`, keeps the body itself and amends. `edits.rename` becomes one `s.write`."] },
+  { part: "bugs", id: "C99", sev: "medium", how: "Proven", size: "S", t: "Approving some of a proposal's files also commits others whose names match as a pattern",
+    where: "crates/gitgud-core/src/proposals.rs:1423–1447 (diff_bytes_for_proposal)",
+    what: ["The diff of the picked paths runs without `--literal-pathspecs`, so `a[1].txt` is read as a pattern that also matches `a1.txt`. Unity file names with brackets are common. The other file gets staged and committed, and since only the picked paths are synced, it then shows as changed against the new HEAD.",
+      "Every path is also on the command line, so a big proposal can pass Windows' 32k limit."],
+    ran: "Scratch repo, `a[1].txt` and `a1.txt` both changed: `git diff --name-only HEAD~1 HEAD -- 'a[1].txt'` lists both; with `--literal-pathspecs` only the first.",
+    fix: ["Add `--literal-pathspecs` to both branches, and pass paths with `--pathspec-from-file=-` on stdin as the other writes do."] },
+  { part: "bugs", id: "C100", sev: "medium", how: "Read in code", size: "M", t: "A commit made in a terminal while gitgud fetches leaves its files listed as staged",
+    where: "crates/gitgud-core/src/watch.rs:155–161, :331–350, session/network.rs:744, :772, session/status.rs:304–341",
+    what: ["While refs are paused (a fetch, the 2-minute background fetch, Prune LFS cache, Write commit-graph), `.git` events are dropped, not just held. The background fetch answers with a refs-only refresh, so the graph shows the new commit, but the status is never re-read. A commit touches no work-tree file, so nothing else wakes it.",
+      "Related race: the background `update-index --refresh` also pauses refs for seconds on big repos. A terminal `git add` in that window is dropped, and the thread then stamps the cached status with the new index stamp, so the stale list counts as fresh."],
+    fix: ["Note the status key (HEAD, branch, index stamp) when a pause starts. When it ends, if HEAD or the index moved and no full refresh ran, report a change.", "For the stat refresh: keep the new stamp only if the index entries are unchanged; otherwise drop the cache."] },
+  { part: "bugs", id: "C101", sev: "medium", how: "Read in code", size: "S", q: true, t: "Files saved during a fetch or push don't show until it ends",
+    where: "src/lib/repo/session.svelte.ts:407–410",
+    what: ["`outsideChange` defers on any network run except an LFS download. A push with an LFS upload can take minutes. Rust keeps reporting work-tree edits meanwhile (`pause_refs` only mutes `.git`), but the UI holds them back. It's the same harm as round one's C71: a file edited meanwhile is easy to leave out of the next commit.",
+      "CLAUDE.md records this deferral as deliberate, so it's a question, not a plain fix. Only a pull moves files."],
+    fix: ["`if (this.busy)` (a write or a pull) instead of any network run. See question 1."] },
+  { part: "bugs", id: "C102", sev: "medium", how: "Proven", size: "S", t: "“Fetch visible” fetches open repos another way: double refreshes, inline gc, leftover packs",
+    where: "crates/gitgud-core/src/session/library.rs:125–152 vs session/network.rs:142–170, task.rs:646–673",
+    what: ["It runs `git fetch --all --prune` itself. For open repos that skips `pause_refs` and the refs-only refresh, so each ref event triggers a full one. It also skips `maintenance.auto=false` / `gc.auto=0`, so auto-gc can run inline in four repos at once, and a cancel leaves `tmp_pack_*` files behind. The closure is nested eight levels deep."],
+    ran: "Open watched repo with a new commit on origin: `Session::fetch` caused 0 outside-change refreshes, `fetch_paths` caused 2 full ones.",
+    fix: ["Open repo: call `self.fetch(id, true, …)`. Closed repo: `Repo::fetch(…)`. Both bring the flags and the cleanup, and the closure shrinks."] },
+  { part: "bugs", id: "C103", sev: "medium", how: "Read in code", size: "S", t: "An AI draft or a slow LFS lock call disables Push, Pull and every menu until it ends",
+    where: "src/lib/repo/actions.svelte.ts:257–279, :505–519, :537–544, :589–616, session.svelte.ts:227–276",
+    what: ["`session.task` goes through the write queue, so `writing` is true. AI drafting (often 20 s), LFS lock / unlock, Write commit-graph, op-log pruning and proposal requests all use it. None touches the index or the work tree, yet the whole tab reads “another action is running” and stage clicks queue behind them."],
+    fix: ["A `session.call(label, run)` with `task`'s error and notice handling, not queued (through `activity`). Keep `enqueue` for index and work-tree writes."] },
+  { part: "bugs", id: "C104", sev: "medium", how: "Read in code", size: "S", t: "8k textures fail to preview as TGA / PSD / DDS / EXR / TIFF, and as PNG / JPG they skip the texture-size setting",
+    where: "crates/gitgud-core/src/image.rs:684, :256–289, :386–397, gpu_texture.rs:12",
+    what: ["`MAX_PIXELS` is 8192 × 4096. An 8192² texture is over it, so the decoders refuse it (“invalid TGA”), and for PNG / JPG both shrinking and GPU compression return nothing. `preview_texture_owned` then serves the original: a 256 MB bitmap, about 341 MB on the GPU with mips. Those are exactly the textures `textureMax` exists for."],
+    fix: ["Raise the preview cap to 8192², Unity's usual import maximum. When shrinking is refused for size, return an error, never `Original`."] },
+  { part: "bugs", id: "C105", sev: "medium", how: "Read in code", size: "S", q: true, t: "Partial LFS stops reading a scene after 64 MB, so what it references past that point is never downloaded",
+    where: "crates/gitgud-core/src/partial_lfs.rs:884, :1274–1283",
+    what: ["`if total >= MAX_WALK_FILE_BYTES { break; }`, with no log and no flag. In a 90 MB scene, the last third's prefab instances and materials stay pointers, and Unity shows missing assets. Memory is already bounded by the 64 KiB chunks; the cap only saves time."],
+    fix: ["Drop the cap (question 3). At least, mark the file “not fully read” in the plan."] },
+  { part: "bugs", id: "C106", sev: "low", how: "Read in code", size: "S", t: "A “git not found” at startup stays on the strip after git is fixed in Settings",
+    where: "src/routes/+page.svelte:65, StatusStrip.svelte:88, LibraryView.svelte:500, GitSettings.svelte:93, commands/git.rs:170",
+    what: ["`const git = gitInfo()` runs once and is never replaced after `git_set_choice` succeeds. Startup also looks for git twice: `git_info` and `Session::git()` each run `git::locate()`."],
+    fix: ["Keep `git` as page state that Settings replaces with the new choice's info; `git_info` answers from `session.git()`."] },
+  { part: "bugs", id: "C107", sev: "low", how: "Read in code", size: "M", t: "The merge commit's “Conflicts resolved” list forgets how each file was resolved when the tab closes",
+    where: "src/lib/merge/conflicts.svelte.ts:30–90, merge/resolve.ts (mergeMessage)",
+    what: ["Resolve five files, close and reopen the tab: every file reads “resolved”. The wording also differs from the op log's (“take theirs” in the UI, “keep theirs” in Rust)."],
+    fix: ["Rust records `how` per file in `merge.json` on each resolve (it already receives it) and returns the prefilled message. `Conflicts.how` and `mergeMessage` go."] },
+  { part: "bugs", id: "C108", sev: "low", how: "Read in code", size: "S", t: "Warming a compared scene cancels the first side's textures as soon as the second side's arrive",
+    where: "src/lib/model/warm.ts:12–25, session/previews.rs:100, session/slot.rs:67–71",
+    what: ["`warmTextures` is called once per side, and `Newest::start` cancels the older run. Textures only the first side uses are never warmed."],
+    fix: ["One `warm_textures` call with both sides' versions and paths."] },
+  { part: "bugs", id: "C109", sev: "low", how: "Read in code", size: "S", t: "Three errors vanish without a word",
+    where: "src/lib/repo/extras.svelte.ts:183, actions.svelte.ts:613, routes/+page.svelte:364",
+    what: ["`loadStaleOrigin`'s `.catch(() => clear)` makes the faded “still on origin” rows disappear; `worktreesList(...).catch(() => old)` and `libraryLoad().catch(() => library)` after a clone keep old data silently."],
+    fix: ["Report them as the neighbouring code does (`session.reportError` / `showError`)."] },
+
+  // ---- Speed and resources
+  { part: "speed", id: "C110", sev: "high", how: "Read in code", size: "M", t: "Above 10,000 commits, searching file paths in history re-diffs the whole history on every query, and old searches keep running",
+    where: "crates/gitgud-core/src/changed_paths.rs:11–55, graph/mod.rs:348–357, src/lib/components/FindBar.svelte:117–150",
+    what: ["`find_in_files` asks for every row's paths. The LRU holds 10,000; a 200k history inserts ~192k, then evicts down to 7,500, keeping the last inserted: the oldest rows. The next query misses nearly everything again.",
+      "A new query only marks the old one stale; the invoke keeps running. Each scan caches only at its end, so typing “pla”, a pause, then “player” runs two whole-history diff sweeps at once on the shared rayon pool, slowing prefab builds meanwhile."],
+    fix: ["Keep the paths per `Graph` in a `OnceLock`, like `search_rows`: one lowercase buffer plus offsets, filled once. Drop the LRU.", "Cancel the older query, as `plan_preview` does."] },
+  { part: "speed", id: "C111", sev: "medium", how: "Measured", size: "S", t: "Any write that changes no file drops the cached status: branches, tags, upstream, config, LFS prune, commit-graph",
+    where: "crates/gitgud-core/src/session/write.rs:291–331, session/status.rs:109–139",
+    what: ["`InvalidateOnDrop` always clears the cache, and it's restored only when the write names touched files. `exclusive`, `exclusive_background` and `write` pass none, so the next read is a full scan: about 240 ms per branch or tag action on hyperdash. The keeper's “Follow LFS scenes” does it too."],
+    ran: "20k files: cached read 0.16 ms; after `set_overlap_main_check` 26.5 ms, after `write_commit_graph` 25.0 ms. With 9,000 untracked files, `create_tag` plus refresh took 47.7 ms, nearly all rescan.",
+    fix: ["When `touched` is empty and the status key is unchanged: take the edits the watcher noted since entry; if there are none, put the cache back with the new epoch, else patch those paths as today. Never call `status_entries_of_checked(&[])`: an empty pathspec scans everything."] },
+  { part: "speed", id: "C112", sev: "medium", how: "Read in code", size: "S", t: "Every file save re-reads seven ref-based panels though no ref moved",
+    where: "src/lib/repo/session.svelte.ts:166, :427, extras.svelte.ts:114–123, Sidebar.svelte:241, :254",
+    what: ["`outsideChange` presents with `statusOnly` false, so `refsRevision` bumps on every watcher event. 250 ms later that starts `unity_info` (a `git config` process and a Hub folder scan), `lfs_info`, `tags`, `branch_stacks`, `worktrees_list`, `branches` (ahead / behind per branch) and `stashes`: ten invokes per save while Unity writes into Assets. `stacks.rs:41` already notes the refs “seldom move”."],
+    fix: ["Rust's refresh answer says what moved (`refsMoved`: graph version or config stamp changed), and only that bumps `refsRevision`. Fixes C113 with the same field."] },
+  { part: "speed", id: "C113", sev: "medium", how: "Proven", size: "S", t: "Change stats, the proposals inbox and .meta checks are fetched twice on open and again on every fetch",
+    where: "src/lib/repo/extras.svelte.ts:237–243",
+    what: ["The status-extras effect reads `extras.unityState?.isUnity`, an object replaced on every refs read, so the effect re-runs although the status didn't change. Each new `stats` map also rebuilds both panes' lists."],
+    ran: "Scratch test with `attachRepoEffects`: open → `change_stats` ×2, `proposals_list` ×2; one refs-only bump → ×3 each.",
+    fix: ["`isUnity = $derived(!!this.unityState?.isUnity)` in `RepoExtras`, read that in the effect."] },
+  { part: "speed", id: "C114", sev: "medium", how: "Read in code", size: "S", t: "The open working-copy diff is fetched and recomputed after every status read, even when that file didn't change",
+    where: "src/lib/components/FileDiffPane.svelte:157–213, WorkingFileDiff.svelte:127",
+    what: ["The load effect depends on `versionBust`, bumped by every status read. Unity writing anywhere re-runs `worktree_file_diff` (up to 50k lines of JSON, then deep-compared), or the whole Structure diff of a scene. The pane already has the right gate for its viewers: `fileStamp` moves only when this file does."],
+    fix: ["Run the stamp effect whenever `bust` is set, and key the text and Unity loads on `viewerBust`."] },
+  { part: "speed", id: "C115", sev: "medium", how: "Read in code", size: "M", t: "The merge-by-property table re-parses the conflicted scene, and rebuilds an open 3D result, on every status read",
+    where: "src/lib/components/UnityMergeTable.svelte:146–201, :240, session/merge.rs:280",
+    what: ["The load key is `${repoId}:${path}:${revision}`. Unity re-importing during a merge, or resolving another file, re-parses all three stages (uncached), drops the 3D result and rebuilds it, then re-runs the check."],
+    fix: ["Key the load on the conflict itself: path, `theirs`, and whether it's resolved. Or cache `conflict_merge` in Rust by the three stage ids."] },
+  { part: "speed", id: "C116", sev: "medium", how: "Read in code", size: "M", t: "In a partial-LFS repo, each save costs one to three extra full status scans for the follow check",
+    where: "crates/gitgud-core/src/session/lfs.rs:246–280, partial_lfs.rs:842, :1029, :1652, session/keeper.rs:205, :298",
+    what: ["250 ms after each change, `follow_key` → `edited_paths` → `repo.status()`: scan 1. The key stamps edited files' times, so saving one changes it, and `plan` scans again: 2. The “Follow LFS scenes” exclusive re-runs `follow_key`: 3, and drops the session cache (C111): the UI's next read is 4. That's 80–240 ms each on the real repos. `Session::overlap` already passes the cached status."],
+    fix: ["`follow_key`, `plan` and `edited_paths` take the entries; callers pass `read_status_cached`. C111 keeps the cache alive across the exclusive."] },
+  { part: "speed", id: "C117", sev: "medium", how: "Read in code", size: "S", q: true, t: "Hidden tabs fully refresh and re-render on every outside change, only to update their count",
+    where: "src/lib/components/RepoView.svelte:250, :275, session.svelte.ts:403–436, routes/+page.svelte:599–601",
+    what: ["Every tab stays mounted, and `repo-changed` reaches `outsideChange` whether the tab is shown or not. A Unity import in a background tab triggers a full `refresh_repo`, the whole status as JSON, both panes rebuilt (8.6 ms at 9,000 files) and maybe a graph remount, up to once a second. The only thing shown is the count on the tab. A Date | Ancestor toggle refreshes all tabs at once."],
+    fix: ["A hidden tab notes the change and refreshes once when shown. To keep the count live, `repo-changed` carries it (the watched status is cached). Question 1."] },
+  { part: "speed", id: "C118", sev: "medium", how: "Read in code", size: "S", t: "A compare against the working copy scans the status three times and reads every untracked file whole",
+    where: "crates/gitgud-core/src/compare.rs:94, :135, :163, :384–430",
+    what: ["`compare()` and `stats()` each call `worktree_changes` (a live `repo.status()`, not the session's cached one), and `stats()` scans once more. Inside, each untracked file does `files.retain(|f| f.path != e.path)` (9,000 × 80k compares), and `worktree_as_git` runs before the match, so every untracked file is read whole through a new filter pipeline, even when unused."],
+    fix: ["Pass the cached status in. Collect untracked paths in a set and `retain` once. Read `wt` only when there's an old side, with one pipeline."] },
+  { part: "speed", id: "C119", sev: "medium", how: "Read in code", size: "M", t: "The overlap radar re-runs a git merge per overlapping file whenever any one of them is saved",
+    where: "crates/gitgud-core/src/overlap.rs:126–130, :170–178, :394–431",
+    what: ["The kept answer is all-or-nothing: saving one overlapping file, or any new dirty file, recomputes everything: the log, the diff, `check-attr`, and for each text file three temp writes, a new filter pipeline and a `git merge-file`. With 100 overlapping files that's about 3 s of git, 1.5 s after each save on the shown tab."],
+    fix: ["Keep each file's risk keyed by (base, tip, path, disk stamp); re-run only the moved ones. One pipeline per run."] },
+  { part: "speed", id: "C120", sev: "medium", how: "Read in code", size: "S", t: "Approving a proposal runs one or two git processes per file, holding the write lock",
+    where: "crates/gitgud-core/src/proposals.rs:355–407, :1258–1261, :1300–1310",
+    what: ["Per path: `git ls-files --stage` and a new filter pipeline; after the commit, one `git checkout-index` each. 500 files is about 1,000 processes, 10–25 s on Windows, while nothing else can write."],
+    fix: ["Read the index once (`entry_by_path`), build one pipeline (`worktree_as_git_with`), and batch with `checkout-index -f -z --stdin`."] },
+  { part: "speed", id: "C121", sev: "medium", how: "Measured", size: "S", t: "Space on a big selection, or Ctrl-clicking a selected big folder, freezes the window for 250–370 ms",
+    where: "src/lib/working.ts:35 (fileAfter), :166 (applyFolderClick)",
+    what: ["`!leaving.includes(f.path)` inside a `find`, and `keys.filter(k => !keys.includes(k))`: both O(n²)."],
+    ran: "9,000 files, Ctrl-click `Assets/`, Space: 372 ms in `fileAfter`. Ctrl-click again to clear: 249 ms.",
+    fix: ["`new Set(leaving)` / `new Set(keys)` and `.has`."] },
+  { part: "speed", id: "C122", sev: "medium", how: "Measured", size: "S", t: "The partial-LFS walk dedupes GUIDs with a linear scan: 0.7 s per large scene, on every replan",
+    where: "crates/gitgud-core/src/partial_lfs.rs:1263–1270",
+    code: "for g in guids(&buf) {\n    if !found.iter().any(|existing| existing == g) {\n        found.push(g.to_owned());\n    }\n}",
+    ran: "300k references to 3,000 GUIDs: 722 ms with the Vec, 3.9 ms with a HashSet. Plans re-run on each HEAD move, edit, or scene opened in Unity.",
+    fix: ["A `HashSet` for the dedupe."] },
+  { part: "speed", id: "C123", sev: "medium", how: "Measured", size: "S", t: "Each 3D texture miss on TGA / PSD / DDS / EXR / TIFF encodes a full PNG and decodes it again before shrinking",
+    where: "crates/gitgud-core/src/image.rs:375–379, :622–641, session/previews.rs:163–166, gpu_texture.rs:13",
+    what: ["The decode closure is `decode_image`, which ends in `encode_rgba_png`; `bc_dds` / `shrink_uncached` then `load_from_memory` that PNG. `bc_dds` also `.to_rgba8()`s a buffer that is already RGBA8. A scene with 200 TGAs pays it 200 times."],
+    ran: "4096² RGBA, same `image` 0.25.10: encode 95 ms (51 MB), decode 115 ms.",
+    fix: ["Yield an `RgbaImage` (`decode_image_rgba` exists) and have `bc_dds` / `shrink_uncached` take it; `into_rgba8()` instead of `to_rgba8()`."] },
+  { part: "speed", id: "C124", sev: "medium", how: "Read in code", size: "S", t: "Image and model requests hold a decode slot while downloading LFS objects, so cached textures wait behind the network",
+    where: "src-tauri/src/images.rs:191, :217, session/previews.rs:253, session/lfs.rs:372, image.rs:104",
+    what: ["Every `/model`, `/ref` and `/image` request takes one of 4–8 permits before reading anything. A `/model` for an FBX still in the cloud then runs `git lfs fetch` of up to 25 MiB while holding it. fbxPool sends six at once, so on a 4–6 core machine texture cache hits, inline meshes and the other compare side all queue behind downloads."],
+    fix: ["Take the permit only around CPU work, after the bytes are resolved. Raw `/model` and `/ref` bytes need none."] },
+  { part: "speed", id: "C125", sev: "medium", how: "Read in code", size: "M", t: "A scene whose LFS textures and models aren't downloaded fetches them one git-lfs process at a time",
+    where: "crates/gitgud-core/src/session/lfs.rs:357–373, lfs.rs:144–153",
+    what: ["Each protocol miss runs `lfs_fetch_object`: one process, one batch API call and one credential-helper run per object. After a partial clone, opening a scene from another branch means hundreds of them."],
+    fix: ["When a scene's `model_info` / `warm_textures` runs, fetch its missing objects up to 25 MiB in one go with `partial_lfs::fetch_objects` (already chunked)."] },
+  { part: "speed", id: "C126", sev: "medium", how: "Read in code", size: "M", q: true, t: "A video is loaded whole three times per side: a 600 MB cutscene costs about 1.8 GB, twice",
+    where: "src-tauri/src/images.rs:184, src-tauri/src/lib.rs:73–86, image.rs:467, session/previews.rs:265–277, src/lib/viewers/sides.svelte.ts:76–83, VideoViewer.svelte:76–80",
+    what: ["`/file` reads the whole file or LFS object into a `Vec`, wry copies it into a memory stream, and the viewer makes a blob of it. The headers (and so `Range`) are dropped. `video_info` already reads a file on disk by its boxes, never whole; playback doesn't. Audio does the same, with smaller files."],
+    fix: ["Answer `Range` on `/file` from `repo.local_file` with 206, and give `<video>` the protocol URL. Stopgap: the “Open in default app” card above 256 MB. Question 4."] },
+  { part: "speed", id: "C127", sev: "medium", how: "Read in code", size: "S", t: "Terrain baking decodes every layer at full size and holds them all, though each is shrunk to 1024 px next",
+    where: "crates/gitgud-core/src/model/terrain.rs:93–106, terrain_glb.rs:175–185",
+    what: ["All layers are decoded into a `Vec<Option<RgbaImage>>` first, then resized or cloned. Eight 4096² layers peak at 512 MB plus clones."],
+    fix: ["Resize inside the per-layer map, right after decoding; move instead of cloning."] },
+  { part: "speed", id: "C128", sev: "low", how: "Read in code", size: "S", t: "Typing a reword or squash message in the plan re-predicts the whole rewrite and greys out Start",
+    where: "src/lib/components/PlanEditor.svelte:79–104, session/history.rs:52",
+    what: ["The prediction key holds the messages, so each pause in typing runs `predict_plan`, the ghost splice and `previewRows`. A message can't change a tree."],
+    fix: ["Key on `onto` and (id, action) only; send messages at Start. Ghost subjects can come from the rows in the UI."] },
+  { part: "speed", id: "C129", sev: "low", how: "Read in code", size: "S", t: "Line counts for a commit run a second git diff whenever it touched an LFS file, and re-read the commit's files",
+    where: "crates/gitgud-core/src/change_stats.rs:219–227, :251–257, :291–325",
+    what: ["LFS paths are left out of the first numstat, so they look “missing” and trigger the plain second run, which leaves them out again. Most Unity commits touch an LFS file. `commit_stats` also calls `commit_detail` again for files the UI just loaded."],
+    fix: ["Leave LFS paths out of `modified`. Take the parent and file list from one `diff_tree_to_tree`."] },
+  { part: "speed", id: "C130", sev: "low", how: "Read in code", size: "S", t: "Every status read in any tab makes the title bar re-measure its layout",
+    where: "src/routes/+page.svelte:241–244, TabBar.svelte:153–158",
+    what: ["`updateTabDirty` always maps `openTabs` to a new array, and TabBar's effect then forces synchronous `offsetWidth` / `scrollWidth` reads right after the lists' DOM update, on each stage, unstage or outside change."],
+    fix: ["Return early when the tab's count is unchanged."] },
+  { part: "speed", id: "C131", sev: "low", how: "Read in code", size: "S", t: "Every tab switch starts a sleeping thread and sends back the whole Library, which the UI drops",
+    where: "src-tauri/src/commands/library.rs:194–210, routes/+page.svelte:182",
+    what: ["One `thread::spawn` + `sleep` per call: holding Ctrl+Tab spawns one per switch, and the save lands 500 ms after the first switch, not the last. It returns a `LibrarySnapshot` that `persistTabs` ignores."],
+    fix: ["One “flush scheduled” flag so only one sleeper exists; return nothing."] },
+  { part: "speed", id: "C132", sev: "low", how: "Read in code", size: "S", t: "While the Library is shown, its cache stat re-opens every repo once a minute, even open ones",
+    where: "src/lib/components/AppStatsBar.svelte:78–89, session/previews.rs:46–52, session/mod.rs:229–236",
+    what: ["`lookup_open_or_fresh` always runs `repo::open` before looking for the open one, then walks the cache folders. 150 repos: 150 opens and folder walks per minute. Repo tabs poll every 10 s but only for themselves, and only when shown."],
+    fix: ["Look up an open repo by its folder key before opening. Walk the folders only when the popover opens, or after cache writes."] },
+  { part: "speed", id: "C133", sev: "low", how: "Read in code", size: "S", t: "Each open repo keeps two parsed copies of .git/index",
+    where: "crates/gitgud-core/src/repo.rs:138–162 vs worktree.rs:174, :306, merge.rs:592, proposals.rs:1216, ignored_dirs.rs:74",
+    what: ["`Repo::cached_index` keeps its own; gix's `index_or_empty()` keeps another in the shared repository snapshot. Both get filled in normal use: two large copies per tab on a 16 MB index, which can briefly disagree."],
+    fix: ["Keep one: switch the five `index_or_empty` callers to `cached_index`."] },
+  { part: "speed", id: "C134", sev: "low", how: "Read in code", size: "S", t: "Every file read from a commit or the index is copied once more in memory",
+    where: "crates/gitgud-core/src/image.rs:446, :560, diff.rs:340, unity_merge/inputs.rs:90, partial_lfs.rs:1836",
+    what: ["`find_blob(...)?.data.clone()`: a 200 MB scene briefly costs 400 MB plus a copy, on every `file_at`."],
+    fix: ["`blob.take_data()`."] },
+  { part: "speed", id: "C135", sev: "low", how: "Read in code", size: "S", t: "A scene's model info deep-copies all its model files' infos, which are cached separately too",
+    where: "crates/gitgud-core/src/model/mod.rs:126, :683–686, model/cache.rs:7",
+    what: ["`models: BTreeMap<String, ModelInfo>` is filled with clones while the same `Arc` stays in the cache, and the cache counts 2,048 entries, not bytes; scene infos are megabytes."],
+    fix: ["`BTreeMap<String, Arc<ModelInfo>>` (serde's `rc` feature is already on)."] },
+  { part: "speed", id: "C136", sev: "low", how: "Measured", size: "S", t: "Every op-log entry stores the whole stash reflog twice, even when no stash moved",
+    where: "crates/gitgud-core/src/oplog.rs:336, :647",
+    what: ["`capture()` always reads `logs/refs/stash`; only branches are pruned when unchanged. hyperdash, two stashes: 11.5 KB across 12 entries, none where the stash moved. It grows with stashes × up to 2,000 entries, and `log.json` is rewritten whole on each write."],
+    fix: ["After `prune_unchanged_branches`, drop both stash fields when neither side moved."] },
+  { part: "speed", id: "C137", sev: "low", how: "Read in code", size: "S", t: "Closing a history plan without running it keeps a second copy of the graph until the tab closes",
+    where: "crates/gitgud-core/src/session/history.rs:85–90, :125, graph/mod.rs:227–236",
+    what: ["`plan_preview` keeps its ghost graph (a new topology and layout) in `slot.preview`, cleared only by `run_plan` or closing the tab."],
+    fix: ["Drop it when a refresh installs a new graph, or on a `plan_preview_end` from the editor's close."] },
+  { part: "speed", id: "C138", sev: "low", how: "Read in code", size: "S", t: "“Restore these files” decompresses every entry's file list to find one",
+    where: "crates/gitgud-core/src/session/history.rs:219–224, oplog.rs:388–396",
+    what: ["`log.entries()?.into_iter().find(...)`: `entries()` reads one zstd file per destructive entry, up to 2,000."],
+    fix: ["`OpLog::entry(id)`: load, find, then `paths_of` that one."] },
+  { part: "speed", id: "C139", sev: "low", how: "Read in code", size: "S", t: "Settings › Updates checks the two channels one after the other, and the installer download fires an event per chunk",
+    where: "src-tauri/src/updater.rs:215–216, :244",
+    what: ["Two serial HTTPS round trips before the cards show. `UPDATE_PROGRESS` goes out for every network chunk, while the dialog shows whole percents."],
+    fix: ["Join the two checks; emit only when the whole percent changes."] },
+
+  // ---- Architecture
+  { part: "arch", id: "C140", sev: "low", how: "Read in code", size: "M", t: "Branches and stashes are loaded by the Sidebar, so Pull, Push and the branch picker depend on a view rendering",
+    where: "src/lib/components/Sidebar.svelte:235–268, RepoView.svelte:375–376, CompareView.svelte:110–125",
+    what: ["`bind:data={extras.branchData}` pushes them up from the component. If the Sidebar's guard shows a crash card, they never load and Pull stays disabled with no reason. CompareView loads branches, tags and stashes a second time."],
+    fix: ["Load both in `RepoExtras.loadRefsExtras` beside tags; Sidebar and CompareView read `extras`."] },
+  { part: "arch", id: "C141", sev: "low", how: "Read in code", size: "S", t: "Five commands bypass the typed errors, so an offline update check can't say “offline”",
+    where: "src-tauri/src/updater.rs:167, :207, :224, commands/tools.rs:74, commands/git.rs:170, gitgud-core/src/git.rs:129",
+    what: ["`update_check`, `update_channels`, `update_install` and `notify` return `Result<_, String>`; `git_info`'s error serializes as text. All arrive as kind `other`."],
+    fix: ["Return the core `Error`: network errors as `Unreachable`, git not found as its own kind."] },
+  { part: "arch", id: "C142", sev: "low", how: "Read in code", size: "S", t: "Five backend rules are mirrored in TypeScript or matched by text, and one copy has drifted",
+    where: "src/lib/library/filter.ts:28, refs/leftStash.ts:4, RepoView.svelte:203, jobs/center.svelte.ts:12, ConflictView.svelte:123",
+    list: ["`pathKey` says it matches the core's, but Rust's also strips `//?/`. Tabs, open state and summaries all key on it.",
+      "`leftStash` parses the text “before switching to ”, so a stash of yours named that way is taken for gitgud's.",
+      "The failed job is found by comparing its error text with the banner's.",
+      "`keep` mirrors `job_history::keep`.",
+      "ConflictView re-classifies with `isUnityYaml(path)`, though each conflict carries its `kind`."],
+    fix: ["Rust sends a `key` with each repo and tab, `StashEntry.leftFor`, `Failure.job`, and the ids of dropped jobs; ConflictView uses `c.kind`."] },
+  { part: "arch", id: "C143", sev: "low", how: "Read in code", size: "S", t: "Nine commands repeat one progress adapter, and every progress line is sent twice",
+    where: "src-tauri/src/commands/git.rs:32–128, commands/lfs.rs:7–71, session/network.rs:154–157, jobs.rs:17",
+    what: ["Each is `blocking(app, |app| session.X(…, |p| emit_task_progress(app, id, op, p)))`. Core sends `job` (throttled to 40 ms) and `task-progress` (every git meter line). `clone-progress` and `update-progress` duplicate their jobs the same way."],
+    fix: ["One `with_progress(app, id, op, f)` (about 100 lines less). Later the strip reads progress from `job` events and the other three events go."] },
+  { part: "arch", id: "C144", sev: "low", how: "Read in code", size: "M", t: "The “time it, write it, record the timing, refresh” tail is copied 14 times, over five exclusive layers",
+    where: "session/write.rs:148, :164, :191, :213, :219–268, changes.rs:88, :263, history.rs:139, :180, :231, merge.rs:214, :349, branches.rs:64, proposals.rs:82, status.rs:374",
+    fix: ["One `write_with(id, title, f)` doing the timing and the refresh; `write`, `write_paths` and `write_destructive*` become one-liners over it."] },
+  { part: "arch", id: "C145", sev: "low", how: "Read in code", size: "L", t: "Unity YAML is split and walked by three parsers, plus a fourth document splitter",
+    where: "unity_yaml.rs:1071–1400, unity_merge/tree.rs:162–395, model/yaml.rs:36–58 (yaml-rust2), model/mesh_asset.rs:12–28",
+    what: ["The Structure diff and merge-by-property both read block YAML by indentation with the same continuation rule (`unity_yaml` already calls `tree::still_open`). The header parser is shared; the walks aren't."],
+    fix: ["When either is next touched: build the diff's flat properties by walking `tree::parse_exact`'s map, and keep one document splitter."] },
+  { part: "arch", id: "C146", sev: "low", how: "Read in code", size: "S", t: "Sidebar and WorkingCopy take about 40 callback props only tests pass, each falling back to a silent no-op",
+    where: "src/lib/components/Sidebar.svelte:36–148, :176–199, WorkingCopy.svelte:42–88, repo/menus.ts:112–138",
+    what: ["`oncheckout = actions?.guardedCheckout ?? (() => {})`, and so on. Production passes none of them. The no-op fallbacks go against fail-loud, and Sidebar's `refs()` repeats `RepoMenus.refs()` field for field."],
+    fix: ["Use `getRepoTab()` only (tests set fakes with `setRepoTab`) and `menus.refs()`."] },
+];
+
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+for (const f of FINDINGS) {
+  const el = document.createElement("details");
+  el.className = "f c";
+  el.id = f.id;
+  el.dataset.sev = f.sev;
+  el.innerHTML = `<summary><span class="id">${f.id}</span><span class="ct">${rich(f.t)}</span><span class="tag s-${f.sev}">${cap(f.sev)}</span><span class="tag ${f.how === "Read in code" ? "t-read" : "t-ran"}">${f.how}</span><span class="tag t-size" title="Size of the fix">${f.size}</span>${f.q ? `<span class="tag t-q">Question</span>` : ""}</summary>
+    <div class="cb"><p class="where">${esc(f.where)}</p>
+    ${(f.what ?? []).map((p) => `<p>${rich(p)}</p>`).join("")}
+    ${f.list ? `<ul class="l">${f.list.map((p) => `<li>${rich(p)}</li>`).join("")}</ul>` : ""}
+    ${f.code ? `<pre><code>${esc(f.code)}</code></pre>` : ""}
+    ${f.ran ? `<p><b class="ran">${f.how}:</b> ${rich(f.ran)}</p>` : ""}
+    ${f.fix.map((p, i) => `<p>${i ? "" : "<b>Fix:</b> "}${rich(p)}</p>`).join("")}
+    <span class="vote" role="group" aria-label="Your call on ${f.id}" data-id="${f.id}"><button data-v="fix">Fix</button><button data-v="skip">Skip</button></span></div>`;
+  const part = $(`#${f.part}`);
+  const after = part.querySelector(".f:not(details)");
+  if (after && f.part !== "speed" && f.part !== "ui") part.insertBefore(el, after); else part.append(el);
+}
+
+const KEY = "gitgud-code-review-2";
+let calls = {};
+try { calls = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const paint = () => {
+  for (const v of $$(".vote")) for (const b of v.children) b.setAttribute("aria-pressed", calls[v.dataset.id] === b.dataset.v);
+  const n = Object.keys(calls).length;
+  $("#copy").textContent = n ? `Copy my calls (${n})` : "Copy my calls";
+};
+const openTarget = () => {
+  const el = document.getElementById(location.hash.slice(1));
+  if (el?.matches("details")) { el.hidden = false; el.open = true; el.scrollIntoView(); }
+};
+addEventListener("hashchange", openTarget);
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".vote button");
+  if (!b) return;
+  const id = b.parentElement.dataset.id;
+  if (calls[id] === b.dataset.v) delete calls[id]; else calls[id] = b.dataset.v;
+  try { localStorage.setItem(KEY, JSON.stringify(calls)); } catch {}
+  paint();
+});
+$("#hi").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const f of $$("details.c")) f.hidden = on && f.dataset.sev !== "high";
+});
+$("#all").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const d of $$("details.c")) d.open = on;
+});
+$("#copy").addEventListener("click", async () => {
+  const text = $$(".vote").map((v) => v.dataset.id).filter((id) => calls[id]).map((id) => `${id} ${calls[id]}`).join(", ");
+  if (!text) { $("#copy").textContent = "Nothing picked yet"; setTimeout(paint, 1500); return; }
+  try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied"; } catch { prompt("Copy this:", text); }
+  setTimeout(paint, 1500);
+});
+paint();
+openTarget();
+</script>
+</html>

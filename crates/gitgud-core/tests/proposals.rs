@@ -364,6 +364,42 @@ fn approve_that_cannot_replay_leaves_the_index_as_it_was() {
 }
 
 #[test]
+fn approving_one_file_takes_its_name_literally() {
+    let repo = TestRepo::init();
+    repo.write("a[1].txt", "one\n")
+        .write("a1.txt", "one\n")
+        .commit_all("base");
+    repo.write("a[1].txt", "agent\n").write("a1.txt", "agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = create_proposal(
+        &opened,
+        &git,
+        &CreateProposalInput {
+            message: "agent: both".into(),
+            why: None,
+            agent: None,
+            paths: vec!["a[1].txt".into(), "a1.txt".into()],
+            hunk_ids: vec![],
+        },
+    )
+    .unwrap()
+    .id;
+    repo.git(&["checkout", "--", "."]);
+
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    session
+        .proposal_approve(sid, &id, None, &["a[1].txt".into()])
+        .unwrap();
+
+    assert_eq!(
+        repo.git(&["show", "--name-only", "--format=", "HEAD"]),
+        "a[1].txt\n"
+    );
+}
+
+#[test]
 fn approve_keeps_non_utf8_bytes() {
     let repo = TestRepo::init();
     repo.write("latin1.txt", "caf\n").commit_all("base");

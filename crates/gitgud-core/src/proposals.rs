@@ -1426,9 +1426,11 @@ fn diff_bytes_for_proposal(
     prop: &ProposalSummary,
     paths: &[String],
 ) -> Result<Vec<u8>, Error> {
-    let mut args = vec!["diff", "--binary"];
+    // Literal, so `a[1].txt` never also picks `a1.txt`.
+    let mut args = vec!["--literal-pathspecs", "diff", "--binary"];
     if prop.base_id == "unborn" {
         args = vec![
+            "--literal-pathspecs",
             "diff-tree",
             "-p",
             "--binary",

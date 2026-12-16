@@ -1169,9 +1169,10 @@ fn history_plan_preview_and_run_through_ipc() {
         "Add c\nAdd b right\n"
     );
 
+    let tip = repo.git(&["rev-parse", "HEAD"]);
     ipc.call(
-        "reword_head",
-        json!({ "id": id, "message": "Add c, smoothed" }),
+        "reword_tip",
+        json!({ "id": id, "commit": tip.trim(), "subject": "Add c, smoothed" }),
     )
     .unwrap();
     let tip = repo.git(&["rev-parse", "HEAD"]);

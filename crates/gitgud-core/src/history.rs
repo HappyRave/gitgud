@@ -432,13 +432,25 @@ impl Repo {
         )
     }
 
-    /// Rewords the HEAD commit: `commit --amend --only`, so the index stays out
-    /// of it. Hooks run.
+    /// Gives the tip `commit` the subject `subject`, keeping its body: `commit --amend
+    /// --only`, so the index stays out of it. Hooks run.
     ///
     /// # Errors
-    /// [`Error::Refused`] during a merge or rebase; git's error (empty message, a hook).
-    pub fn reword_head(&self, git: &GitCli, message: &str) -> Result<(), Error> {
+    /// [`Error::Refused`] during a merge or rebase, or when HEAD is no longer `commit`;
+    /// git's error (an empty subject, a hook).
+    pub fn reword_tip(&self, git: &GitCli, commit: &str, subject: &str) -> Result<(), Error> {
         self.ensure_can_edit()?;
+        if self.commit_id(git, "HEAD")? != self.commit_id(git, commit)? {
+            return Err(Error::Refused(
+                "the branch moved on since you started renaming its last commit".into(),
+            ));
+        }
+        let body = self.commit_detail(commit)?.body;
+        let message = if body.is_empty() {
+            subject.to_owned()
+        } else {
+            format!("{subject}\n\n{body}")
+        };
         git.run(
             self.root(),
             &[

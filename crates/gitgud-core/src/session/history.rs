@@ -140,14 +140,15 @@ impl Session {
         self.refresh(id)
     }
 
-    /// Rewords the HEAD commit; undoable.
+    /// Renames the tip `commit`, keeping its body; undoable.
     ///
     /// # Errors
-    /// See [`Repo::reword_head`].
-    pub fn reword_head(&self, id: u32, message: &str) -> Result<Opened, Error> {
-        let subject = message.lines().next().unwrap_or_default();
+    /// See [`Repo::reword_tip`].
+    pub fn reword_tip(&self, id: u32, commit: &str, subject: &str) -> Result<Opened, Error> {
         let action = format!("Reword \"{subject}\"");
-        self.write(id, &action, |repo, git| repo.reword_head(git, message))
+        self.write(id, &action, |repo, git| {
+            repo.reword_tip(git, commit, subject)
+        })
     }
 
     /// Folds `commit` into its parent or drops it, at once; undoable.

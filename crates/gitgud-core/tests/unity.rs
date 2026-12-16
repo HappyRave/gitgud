@@ -115,6 +115,32 @@ fn unity_detection_lockfile_meta_guard_and_smart_merge_setup() {
 }
 
 #[test]
+fn open_assets_check_reads_the_editor_lockfile_live() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.12f1\n",
+    )
+    .write("Assets/A.prefab", "a")
+    .write("Temp/UnityLockfile", "")
+    .commit_all("init");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("Assets/A.prefab", "b")
+        .commit_all("change asset");
+    repo.git(&["checkout", "-q", "-"]);
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    assert!(!session.unity_check_open_assets(id, "HEAD..other").unwrap());
+
+    // Unity started after the repo opened: no refresh happened, the check still sees it.
+    let _lock = fs::File::open(repo.path().join("Temp/UnityLockfile")).unwrap();
+    #[cfg(not(windows))]
+    let _ = _lock.try_lock();
+    assert!(session.unity_check_open_assets(id, "HEAD..other").unwrap());
+    assert!(!session.unity_check_open_assets(id, "HEAD..HEAD").unwrap());
+}
+
+#[test]
 fn guid_collisions_in_a_nested_project_name_repo_paths() {
     let repo = TestRepo::init();
     repo.write(

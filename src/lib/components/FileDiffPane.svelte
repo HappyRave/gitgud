@@ -8,7 +8,7 @@
   import { sameData } from "$lib/same";
   import { isUnityYaml } from "$lib/unity";
   import { viewerFor } from "$lib/viewers/route";
-  import DiffView, { type LineAction } from "./DiffView.svelte";
+  import DiffView, { type HunkAction, type LineAction } from "./DiffView.svelte";
   import FilePreview from "./FilePreview.svelte";
   import LoadingBar from "./LoadingBar.svelte";
   import UnityDiffView from "./UnityDiffView.svelte";
@@ -45,7 +45,7 @@
     after?: ModelSide | null;
     /** The working copy's revision, bumped on every status read: reloads, keeping the old diff up meanwhile. */
     bust?: number | null;
-    hunkActions?: { label: string; key?: string; run: (hunk: Hunk) => void }[];
+    hunkActions?: HunkAction[];
     lineActions?: LineAction[];
     focused?: number | null;
     busy?: boolean;

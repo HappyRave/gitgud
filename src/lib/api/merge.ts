@@ -248,7 +248,7 @@ export interface MergeCommands {
   preview_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   predicted_file: { args: { id: number; tree: string; path: string }; result: string };
   run_plan: { args: { id: number; onto: string; base: string; steps: PlanStep[]; updateRefs: boolean }; result: Opened };
-  reword_head: { args: { id: number; message: string }; result: Opened };
+  reword_tip: { args: { id: number; commit: string; subject: string }; result: Opened };
   quick_edit: { args: { id: number; commit: string; action: "fixup" | "drop" }; result: Opened };
 }
 
@@ -304,6 +304,7 @@ export const predictedFile = (id: number, tree: string, path: string) => call("p
 /** Runs the plan as one undoable rebase; stops on a conflict or an Edit step. */
 export const runPlan = (id: number, onto: string, base: string, steps: PlanStep[], updateRefs: boolean) =>
   call("run_plan", { id, onto, base, steps, updateRefs });
-export const rewordHead = (id: number, message: string) => call("reword_head", { id, message });
+/** Renames the tip `commit`, keeping its body; refused once HEAD moved on. */
+export const rewordTip = (id: number, commit: string, subject: string) => call("reword_tip", { id, commit, subject });
 /** Folds a commit into its parent or drops it, at once; undoable. */
 export const quickEdit = (id: number, commit: string, action: "fixup" | "drop") => call("quick_edit", { id, commit, action });

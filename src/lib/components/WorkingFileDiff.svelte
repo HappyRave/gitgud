@@ -1,7 +1,8 @@
 <script lang="ts">
   import { worktreeFileDiff, worktreeUnityDiff, type Hunk, type LineSelect, type Side } from "$lib/api";
   import DiffBar from "./DiffBar.svelte";
-  import { type LineAction } from "./DiffView.svelte";
+  import { prefs } from "$lib/prefs.svelte";
+  import { type HunkAction, type LineAction } from "./DiffView.svelte";
   import FileDiffPane from "./FileDiffPane.svelte";
   import { provideViewerSlot } from "$lib/viewers/slot.svelte";
 
@@ -39,21 +40,24 @@
     onexpand?: () => void;
   } = $props();
 
-  const actions = $derived(
+  // The hunks shown ignore whitespace, but staging applies git's exact hunks: they would not match.
+  const off = $derived(prefs.ignoreWhitespace ? "Show whitespace changes to stage hunks or lines" : undefined);
+
+  const actions = $derived<HunkAction[]>(
     !perHunk
       ? []
       : side === "staged"
-        ? [{ label: "Unstage hunk", key: "U", run: (h: Hunk) => onhunk("unstage", h) }]
+        ? [{ label: "Unstage hunk", key: "U", off, run: (h: Hunk) => onhunk("unstage", h) }]
         : [
-            { label: "Discard hunk", key: "⌫", run: (h: Hunk) => onhunk("discard", h) },
-            { label: "Stage hunk", key: "S", run: (h: Hunk) => onhunk("stage", h) },
+            { label: "Discard hunk", key: "⌫", off, run: (h: Hunk) => onhunk("discard", h) },
+            { label: "Stage hunk", key: "S", off, run: (h: Hunk) => onhunk("stage", h) },
           ],
   );
 
   const pluralLines = (verb: string) => (n: number) => `${verb} ${n} ${n === 1 ? "line" : "lines"}`;
 
   const lineActions = $derived<LineAction[]>(
-    !perHunk || !onlines
+    !perHunk || !onlines || off
       ? []
       : side === "staged"
         ? [{ label: pluralLines("Unstage"), run: (s: LineSelect) => onlines("unstage", s) }]
@@ -98,7 +102,7 @@
       return true;
     }
     const allowed = side === "staged" ? action === "unstage" : action !== "unstage";
-    if (!allowed || busy) {
+    if (!allowed || busy || off) {
       return false;
     }
     onhunk(action, hunks[focused]);

@@ -474,11 +474,22 @@ fn rewording_the_tip_keeps_the_index_and_undoes() {
     repo.write("staged.txt", "s\n");
     repo.git(&["add", "staged.txt"]);
     let (session, id) = open(&repo);
+    repo.git(&[
+        "commit",
+        "-q",
+        "--amend",
+        "--only",
+        "-m",
+        "Engine\n\nWhy: speed",
+    ]);
     let before = rev(&repo, "HEAD");
 
-    session.reword_head(id, "Smooth the engine").unwrap();
+    session
+        .reword_tip(id, &before, "Smooth the engine")
+        .unwrap();
 
     assert_eq!(subjects(&repo, "-1"), ["Smooth the engine"]);
+    assert_eq!(repo.git(&["log", "-1", "--format=%b"]).trim(), "Why: speed");
     assert_eq!(
         repo.git(&["diff", "--cached", "--name-only"]),
         "staged.txt\n"
@@ -492,6 +503,20 @@ fn rewording_the_tip_keeps_the_index_and_undoes() {
         "Reword \"Smooth the engine\""
     );
     assert_eq!(rev(&repo, "HEAD"), before);
+}
+
+#[test]
+fn renaming_a_tip_that_moved_on_is_refused() {
+    let repo = stack();
+    let (session, id) = open(&repo);
+    let renaming = rev(&repo, "HEAD");
+    repo.write("late.txt", "x\n")
+        .commit_all("Committed meanwhile");
+
+    let err = session.reword_tip(id, &renaming, "Renamed").unwrap_err();
+
+    assert!(matches!(err, gitgud_core::repo::Error::Refused(_)), "{err}");
+    assert_eq!(subjects(&repo, "-1"), ["Committed meanwhile"]);
 }
 
 #[test]

@@ -44,5 +44,5 @@ session_cmd!(predicted_file(id: u32, tree: String, path: String) -> String => |s
 session_cmd!(run_plan(id: u32, onto: String, base: String, steps: Vec<Step>, update_refs: bool) -> Opened => |s| {
     s.run_plan(id, &onto, &base, &steps, update_refs)
 });
-session_cmd!(reword_head(id: u32, message: String) -> Opened => |s| s.reword_head(id, &message));
+session_cmd!(reword_tip(id: u32, commit: String, subject: String) -> Opened => |s| s.reword_tip(id, &commit, &subject));
 session_cmd!(quick_edit(id: u32, commit: String, action: Action) -> Opened => |s| s.quick_edit(id, &commit, action));

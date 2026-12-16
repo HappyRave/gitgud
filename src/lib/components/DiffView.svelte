@@ -14,6 +14,14 @@
     run: (select: LineSelect) => void;
   }
 
+  export interface HunkAction {
+    label: string;
+    key?: string;
+    run: (hunk: Hunk) => void;
+    /** Why it can't run here; shown greyed out with this as its title. */
+    off?: string;
+  }
+
   let {
     diff,
     hunkActions = [],
@@ -30,7 +38,7 @@
     images?: { before: ImageSide; after: ImageSide } | null;
     diff: FileDiff;
     /** Buttons on each hunk's header row, e.g. "Stage hunk", "Discard hunk". */
-    hunkActions?: { label: string; key?: string; run: (hunk: Hunk) => void }[];
+    hunkActions?: HunkAction[];
     /** Actions rendered when changed lines inside a hunk are clicked/selected. */
     lineActions?: LineAction[];
     busy?: boolean;
@@ -234,7 +242,7 @@
                           {/each}
                         {:else}
                           {#each hunkActions as action (action.label)}
-                            <button class="xs" disabled={busy} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
+                            <button class="xs" disabled={busy || !!action.off} title={action.off} aria-label="{action.label} {header(hunk)}" onclick={() => action.run(hunk)}
                               ><span class="run">{action.label}{#if action.key && focused === h}<span class="k" aria-hidden="true"><GlyphText text={action.key} /></span>{/if}</span></button
                             >
                           {/each}

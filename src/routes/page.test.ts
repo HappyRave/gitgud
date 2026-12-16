@@ -2037,7 +2037,7 @@ describe("start page: history edits", () => {
         files: [],
       }),
       run_plan: () => OPENED,
-      reword_head: () => OPENED,
+      reword_tip: () => OPENED,
       quick_edit: () => OPENED,
       ...extra,
     });
@@ -2100,7 +2100,7 @@ describe("start page: history edits", () => {
     expect(await within(commits()).findByText("Add c rgiht")).toBeInTheDocument();
   });
 
-  it("R on the tip renames inline and keeps the body", async () => {
+  it("R on the tip renames that commit inline", async () => {
     const calls = history();
     render(Page);
     await selectRow("Add c rgiht");
@@ -2110,7 +2110,7 @@ describe("start page: history edits", () => {
     await fireEvent.input(input, { target: { value: "Add c right" } });
     await fireEvent.keyDown(input, { key: "Enter" });
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "reword_head")?.args).toEqual({ id: 1, message: "Add c right\n\nWhy: typo" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "reword_tip")?.args).toEqual({ id: 1, commit: TIP.id, subject: "Add c right" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Reworded · Ctrl+Z undoes it");
   });
 

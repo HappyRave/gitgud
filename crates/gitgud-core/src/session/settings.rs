@@ -191,12 +191,12 @@ impl Session {
     /// [`Error::UnknownRepo`] or [`Error::Command`].
     pub fn unity_check_open_assets(&self, id: u32, range: &str) -> Result<bool, Error> {
         let open = self.get(id)?;
-        let git = &self.git()?;
-        let info = unity::detect_unity(git, &open.repo)?;
-        if !info.editor_open {
+        let open_editor = unity::find_unity_root(open.repo.root())
+            .is_some_and(|project| unity::is_editor_open(&project));
+        if !open_editor {
             return Ok(false);
         }
-        unity::range_touches_assets(git, open.repo.root(), range)
+        unity::range_touches_assets(&*self.git()?, open.repo.root(), range)
     }
 
     /// Inspects `.gitignore`, `.gitattributes`, and Unity EditorSettings `Force Text` status.

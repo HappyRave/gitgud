@@ -138,9 +138,10 @@ export class RepoActions {
   };
 
   private async guardAssets(label: string, range: string, run: () => void) {
-    const { session, extras } = this.deps;
+    const { session } = this.deps;
     const opened = session.opened;
-    if (!opened || !extras.unityState?.isUnity || !extras.unityState.editorOpen) {
+    // Always asked: Unity may have started since the Unity state was last read.
+    if (!opened) {
       run();
       return;
     }

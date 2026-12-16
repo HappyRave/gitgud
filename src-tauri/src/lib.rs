@@ -172,7 +172,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::merge::preview_rows,
             commands::merge::predicted_file,
             commands::merge::run_plan,
-            commands::merge::reword_head,
+            commands::merge::reword_tip,
             commands::merge::quick_edit,
             commands::library::library_load,
             commands::library::library_reveal,

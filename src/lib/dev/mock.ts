@@ -426,7 +426,7 @@ export function installMock(scenario: string) {
     preview_rows: ({ start, count }) => previewRows().slice(start, start + count),
     predicted_file: () => "public float thrust;\n<<<<<<< master\n    var thrust = torque.Lookup(rpm);\n=======\n    var thrust = power.Evaluate(rpm) * horsePower;\n>>>>>>> 4592a21 (WIP engine thrust tweak)\n}\n",
     run_plan: () => opened(),
-    reword_head: () => opened(),
+    reword_tip: () => opened(),
     quick_edit: () => opened(),
     op_log: () => log,
     graph_rows: ({ start, count }) => ROWS.slice(start, start + count),

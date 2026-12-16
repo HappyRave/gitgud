@@ -114,10 +114,10 @@ describe("HistoryEdits", () => {
     expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
   });
 
-  it("keeps the body when renaming the tip, and refuses an empty subject", async () => {
+  it("renames the tip by its commit, so Rust can refuse a moved HEAD, and refuses an empty subject", async () => {
     const { edits, calls, session } = await setup({
       commit_detail: () => ({ subject: "old", body: "why" }) as never,
-      reword_head: () => opened,
+      reword_tip: () => opened,
     });
     edits.renaming = "t".repeat(40);
     await edits.rename("  ");
@@ -125,7 +125,7 @@ describe("HistoryEdits", () => {
 
     edits.renaming = "t".repeat(40);
     await edits.rename("new");
-    expect(calls.find((c) => c.cmd === "reword_head")?.args).toEqual({ id: 1, message: "new\n\nwhy" });
+    expect(calls.find((c) => c.cmd === "reword_tip")?.args).toEqual({ id: 1, commit: "t".repeat(40), subject: "new" });
     expect(edits.done).toBeNull();
   });
 });
