@@ -11,7 +11,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest run",
-    "e2e": "tauri build --debug --no-bundle && node --test --test-concurrency=1 \"e2e/*.test.ts\"",
+    "e2e": "node e2e/updater-build.ts && tauri build --debug --no-bundle && node --test --test-concurrency=1 \"e2e/*.test.ts\"",
     "package": "node scripts/release/build.ts",
     "release": "node scripts/release/release.ts",
     "dev-build": "node scripts/release/devBuild.ts",

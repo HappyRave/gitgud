@@ -224,11 +224,15 @@ the Library, op log and partial-LFS state), Settings › Updates (C1 + S3), the 
 What's new tab (W1), `docs/changelog/`, and the site's Changelog with Release | Dev. The PowerShell
 release scripts are gone; `package-portable.ps1` takes `-Version`.
 
-Not done, needs Max:
+Since then: `dev`, the rulesets and the first dev builds (0.9.2-dev.354 on, local and remote), and the
+updater's e2e (2026-12-16, `e2e/updater.test.ts`): a dev build updating, choosing Release, going back,
+a wrongly signed installer refused, a release build choosing Dev. The installer there is a stand-in that
+only records its arguments.
 
-- GitHub: push, create `dev`, the rulesets (`pnpm github:setup`, `--dry-run` first), the first dev build.
-- Spikes still open: NSIS taking a `-dev.N` version and a passive downgrade; the updater e2e against
-  a local server (`GITGUD_UPDATE_ENDPOINT` is in place, the test isn't written).
+Not done:
+
+- Spike, needs Max: the real installer replacing a newer dev build with the release (a passive
+  downgrade), tried on an installed copy from Settings › Updates.
 - Older dev builds' job history: `jobs.json` from a newer format is dropped, then rewritten (minor).
 
 Still to decide: the `dev-build` / `--local` / `--remote` names (Claude's pick, unchanged).

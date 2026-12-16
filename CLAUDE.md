@@ -800,6 +800,9 @@ Every feature is tested at each layer it touches:
 - **Real app** (`e2e/`): `launchApp(env)` starts `target/debug/gitgud.exe` with a throwaway WebView2
   profile, and Playwright drives it. `e2e/repo.ts` mirrors `TestRepo`; `generate(n)` makes large
   histories with `git fast-import`. Pass `GITGUD_OPEN` to open a repo, since native dialogs can't
-  be driven. Performance targets from spec §6 are asserted here (10k commits: open + first rows
-  ≤ 300 ms; an outside edit visible ≤ 300 ms). Files run one at a time (one CDP port).
+  be driven. `e2e/updater-build.ts` (run first by `pnpm e2e`) makes the dev build `updater.test.ts`
+  runs, in `target/e2e-updater/`: its own version and signing key, and a stand-in installer that only
+  records its arguments, so nothing installed is touched. Performance targets from spec §6 are
+  asserted here (10k commits: open + first rows ≤ 300 ms; an outside edit visible ≤ 300 ms). Files
+  run one at a time (one CDP port).
   Screenshots go to `e2e/out/` (ignored). Windows only.

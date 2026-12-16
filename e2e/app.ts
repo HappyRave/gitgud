@@ -10,6 +10,8 @@ const CONNECT_TIMEOUT_MS = 30_000;
 
 export interface App {
   page: Page;
+  /** Its exit code, once it has ended by itself. */
+  exited: Promise<number | null>;
   close(): Promise<void>;
 }
 
@@ -17,12 +19,12 @@ export interface App {
  * Starts the debug build (`pnpm tauri build --debug --no-bundle`) with WebView2's
  * DevTools port open and a throwaway profile, and attaches Playwright to its window.
  */
-export async function launchApp(env: Record<string, string> = {}): Promise<App> {
+export async function launchApp(env: Record<string, string> = {}, exe = EXE): Promise<App> {
   if (process.platform !== "win32") {
     throw new Error("e2e attaches over WebView2 CDP, which only exists on Windows");
   }
   const profile = mkdtempSync(join(tmpdir(), "gitgud-e2e-"));
-  const child = spawn(EXE, [], {
+  const child = spawn(exe, [], {
     env: {
       ...process.env,
       GITGUD_LIBRARY: join(profile, "library.json"),
@@ -32,12 +34,14 @@ export async function launchApp(env: Record<string, string> = {}): Promise<App> 
     },
     stdio: "inherit",
   });
+  const exited = new Promise<number | null>((done) => child.once("exit", done));
   let browser: Browser | undefined;
   try {
     browser = await connect(child);
     const page = await firstPage(browser);
     return {
       page,
+      exited,
       async close() {
         await browser?.close();
         killTree(child);
