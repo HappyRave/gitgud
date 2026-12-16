@@ -54,8 +54,13 @@ fn lists_linked_worktree_proposes_from_it_and_approves_onto_main() {
     main.git(&["worktree", "remove", "--force", wt_dir.to_str().unwrap()]);
 }
 
+/// The temp folder can be a short path (`RUNNER~1`), which git spells out.
+fn resolved(path: &str) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.into())
+}
+
 /// `(path, branch, head)` of each block of `git worktree list --porcelain`.
-fn cli_worktrees(repo: &TestRepo) -> Vec<(String, Option<String>, String)> {
+fn cli_worktrees(repo: &TestRepo) -> Vec<(PathBuf, Option<String>, String)> {
     let out = repo.git(&["worktree", "list", "--porcelain"]);
     out.trim()
         .split("\n\n")
@@ -67,7 +72,7 @@ fn cli_worktrees(repo: &TestRepo) -> Vec<(String, Option<String>, String)> {
                     .map(str::to_owned)
             };
             (
-                field("worktree ").unwrap(),
+                resolved(&field("worktree ").unwrap()),
                 field("branch refs/heads/"),
                 field("HEAD ").unwrap(),
             )
@@ -102,7 +107,7 @@ fn lists_worktrees_as_git_does_without_running_it() {
         assert!(log.is_empty(), "{log:?}");
         let mut got: Vec<_> = listed
             .iter()
-            .map(|w| (w.path.clone(), w.branch.clone(), w.head.clone()))
+            .map(|w| (resolved(&w.path), w.branch.clone(), w.head.clone()))
             .collect();
         let mut want = cli_worktrees(&main);
         assert_eq!(got[0], want[0], "the main one first");

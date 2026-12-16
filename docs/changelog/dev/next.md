@@ -1,8 +1,3 @@
----
-date: 2026-12-16
-built: actions
----
-
 - The undo history takes far less disk space, at most 500 MB per repository
 - Undo tells you which file another program is using instead of stopping halfway
 - A file you save while gitgud is staging no longer goes missing from the list
