@@ -11,7 +11,7 @@ use serde::Deserialize;
 use crate::cli::GitCli;
 use crate::diff::blob_at;
 use crate::lfs::{lfs_fetch_object, lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, parents_of, read_err};
 
 /// Which version of a file to read, as the image diff names it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -546,10 +546,11 @@ impl Repo {
                     .map_err(|_| Error::Read(format!("{id:?} is not a commit id")))?;
                 let mut commit = repo.find_commit(oid).map_err(read_err)?;
                 if matches!(version, Version::Parent(_)) {
-                    let Some(parent) = commit.parent_ids().next() else {
+                    let parents = parents_of(&repo, &commit)?;
+                    let Some(parent) = parents.first() else {
                         return Err(missing());
                     };
-                    commit = parent.object().map_err(read_err)?.into_commit();
+                    commit = repo.find_commit(*parent).map_err(read_err)?;
                 }
                 blob_at(&repo, &commit, path)?.ok_or_else(missing)
             }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
 use crate::merge::{Conflict, mark_resolved};
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, parents_of, read_err};
 
 /// Which single-commit sequencer operation is stopped on conflicts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,7 +272,7 @@ impl Repo {
                 .map_err(read_err)?,
         };
         let c = repo.find_commit(oid).map_err(read_err)?;
-        let parents: Vec<ObjectId> = c.parent_ids().map(gix::Id::detach).collect();
+        let parents = parents_of(&repo, &c)?;
         if parents.len() > 1 {
             return Err(Error::Refused(
                 "cherry-pick and revert on merge commits aren't supported yet".into(),

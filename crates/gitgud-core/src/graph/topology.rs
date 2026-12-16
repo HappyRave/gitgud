@@ -2,11 +2,11 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gix::ObjectId;
-use gix::traverse::commit::topo;
+use gix::revision::walk::Sorting;
 use serde::Serialize;
 
 use super::{GraphOrder, Stroke};
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, read_err, shallow_commits};
 
 const MAX_INCREMENTAL_COMMITS: usize = 2000;
 
@@ -86,7 +86,7 @@ struct History {
     ids: Vec<ObjectId>,
     index_of: HashMap<ObjectId, u32>,
     parent_start: Vec<u32>,
-    /// Parent indices, first parent first; parents cut off by a shallow clone left out.
+    /// Parent indices, first parent first; none for a commit a shallow clone was cut at.
     parents: Vec<u32>,
     /// Committer time, seconds.
     times: Vec<i64>,
@@ -98,6 +98,8 @@ struct History {
     extras: Vec<(ObjectId, Option<u32>, ExtraRow)>,
     /// The commit the working-copy row sits on.
     wip_parent: Option<u32>,
+    /// Where a shallow clone was cut: deepening it moves these and no ref.
+    shallow: Vec<ObjectId>,
 }
 
 #[derive(Clone)]
@@ -207,8 +209,8 @@ fn snapshot(labels_by_id: &HashMap<ObjectId, Vec<RefLabel>>) -> RefSnapshot {
 
 impl Topology {
     /// Whether walking `repo` with `wip` now would give this same topology: no
-    /// ref, tag, stash or HEAD has moved, the WIP row is still wanted (or not)
-    /// and the order is the same.
+    /// ref, tag, stash or HEAD has moved, a shallow clone wasn't deepened, the WIP
+    /// row is still wanted (or not) and the order is the same.
     ///
     /// # Errors
     /// [`Error::Read`] when refs can't be read.
@@ -224,7 +226,11 @@ impl Topology {
         if proposal_refs != self.proposal_refs {
             return Ok(false);
         }
-        let (_, labels_by_id) = tips(&repo.gix())?;
+        let gix_repo = repo.gix();
+        if shallow_commits(&gix_repo)? != self.history.shallow {
+            return Ok(false);
+        }
+        let (_, labels_by_id) = tips(&gix_repo)?;
         Ok(snapshot(&labels_by_id) == self.refs)
     }
 
@@ -246,19 +252,20 @@ impl Topology {
         let proposal_refs: Vec<ObjectId> =
             active_proposals.iter().map(|(_, oid, _)| *oid).collect();
 
+        let shallow = shallow_commits(&gix_repo)?;
+        let same_cut = shallow == self.history.shallow;
+
         if wip == self.asked_wip
             && order == self.order
             && new_refs == self.refs
             && stash_refs == self.stash_refs
             && proposal_refs == self.proposal_refs
+            && same_cut
         {
             return Ok(TopologyUpdate::Unchanged);
         }
 
-        if self.history.ids.is_empty()
-            || new_tips.is_empty()
-            || gix_repo.is_shallow().unwrap_or(true)
-        {
+        if self.history.ids.is_empty() || new_tips.is_empty() || !shallow.is_empty() || !same_cut {
             return Ok(TopologyUpdate::Full(Self::walk(repo, wip, order)?));
         }
 
@@ -408,13 +415,13 @@ impl Topology {
         let head = repo.head_id().ok().map(gix::Id::detach);
         let refs = snapshot(&labels_by_id);
 
+        let shallow = shallow_commits(&repo)?;
         // Any order serves: `History::sorted` puts the commits in `order` afterwards.
-        let walk =
-            topo::Builder::from_iters(&repo.objects, tips.iter().copied(), None::<Vec<ObjectId>>)
-                .sorting(topo::Sorting::TopoOrder)
-                .with_commit_graph(repo.commit_graph_if_enabled().map_err(read_err)?)
-                .build()
-                .map_err(read_err)?;
+        let walk = repo
+            .rev_walk(tips.iter().copied())
+            .sorting(Sorting::TopoOrder)
+            .all()
+            .map_err(read_err)?;
         let mut walked = Vec::new();
         for info in walk {
             let info = info.map_err(read_err)?;
@@ -432,11 +439,11 @@ impl Topology {
             parent_start: Vec::with_capacity(walked.len() + 1),
             parents: Vec::with_capacity(walked.len() + walked.len() / 8),
             times: Vec::with_capacity(walked.len()),
+            shallow,
             ..History::default()
         };
         for (id, parent_ids, time) in walked {
             history.parent_start.push(to_u32(history.parents.len()));
-            // A parent missing from the walk is cut off by a shallow clone.
             history.parents.extend(
                 parent_ids
                     .iter()
@@ -1000,6 +1007,7 @@ mod tests {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
+    use gix::traverse::commit::topo;
     use proptest::prelude::*;
     use proptest::sample::Index;
 

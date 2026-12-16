@@ -8,7 +8,7 @@ use super::cache::Origin;
 use crate::cli::GitCli;
 use crate::image::Version;
 use crate::lfs::{AUTO_FETCH_MAX_BYTES, parse_lfs_pointer};
-use crate::repo::{Error, Repo, TreeGuids, read_err};
+use crate::repo::{Error, Repo, TreeGuids, parents_of, read_err};
 
 /// The tracked files of one version, for looking up files the asset refers to.
 pub(crate) struct Files<'a> {
@@ -296,8 +296,8 @@ fn at<'r>(gix_repo: &'r gix::Repository, version: &Version) -> Result<At<'r>, Er
                 .map_err(|_| Error::Read(format!("{id:?} is not a commit id")))?;
             let c = gix_repo.find_commit(oid).map_err(read_err)?;
             if matches!(version, Version::Parent(_)) {
-                match c.parent_ids().next() {
-                    Some(p) => At::Commit(p.object().map_err(read_err)?.into_commit()),
+                match parents_of(gix_repo, &c)?.first() {
+                    Some(p) => At::Commit(gix_repo.find_commit(*p).map_err(read_err)?),
                     None => At::Nothing,
                 }
             } else {

@@ -6,7 +6,7 @@ use gix::ObjectId;
 
 use crate::cli::{GitCli, command_error};
 use crate::git::GitVersion;
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, parents_of, read_err};
 
 const MERGE_TREE: [&str; 6] = [
     "merge-tree",
@@ -66,9 +66,9 @@ impl<'a> MergeChain<'a> {
             let commit = gix.find_commit(id).map_err(read_err)?;
             Ok(commit.tree_id().map_err(read_err)?.detach())
         };
-        let parent = gix.find_commit(id).map_err(read_err)?.parent_ids().next();
-        let (base, base_tree) = match parent {
-            Some(parent) => (parent.detach(), tree_of(parent.detach())?),
+        let parents = parents_of(&gix, &gix.find_commit(id).map_err(read_err)?)?;
+        let (base, base_tree) = match parents.first() {
+            Some(&parent) => (parent, tree_of(parent)?),
             None => (
                 gix.empty_tree().id().detach(),
                 gix.empty_tree().id().detach(),

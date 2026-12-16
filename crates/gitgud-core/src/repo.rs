@@ -661,6 +661,24 @@ pub enum Error {
     Command { command: String, message: String },
 }
 
+/// The commits a shallow clone was cut at, sorted; none in a full clone. Git reads them as
+/// root commits.
+pub(crate) fn shallow_commits(repo: &gix::Repository) -> Result<Vec<gix::ObjectId>, Error> {
+    let commits = repo.shallow_commits().map_err(read_err)?;
+    Ok(commits.map_or_else(Vec::new, |c| c.iter().copied().collect()))
+}
+
+/// `commit`'s parents as git sees them: none where a shallow clone was cut.
+pub(crate) fn parents_of(
+    repo: &gix::Repository,
+    commit: &gix::Commit,
+) -> Result<Vec<gix::ObjectId>, Error> {
+    if shallow_commits(repo)?.contains(&commit.id) {
+        return Ok(Vec::new());
+    }
+    Ok(commit.parent_ids().map(gix::Id::detach).collect())
+}
+
 pub(crate) fn rev_walk_excluding<'a>(
     repo: &'a gix::Repository,
     tip: gix::ObjectId,

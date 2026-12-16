@@ -40,5 +40,6 @@ A preview's controls are in its bar instead of floating over the picture, and wh
 - LFS files are recognised with git's own rules, and found in a custom LFS folder.
 - Big repositories open faster, line counts update faster after a change, and long history plans are predicted faster.
 - A Unity project in a subfolder no longer keeps gitgud refreshing.
+- Shallow clones (made with `git clone --depth`) now open, and show more history once you fetch it.
 - An agent's proposal that can't be read is listed with the reason, and can be removed.
 - If one part of the window breaks, the rest keeps working and you can reload just that part.

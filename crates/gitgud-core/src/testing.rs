@@ -29,6 +29,36 @@ impl TestRepo {
             clock: Cell::new(EPOCH),
         };
         repo.git(&["init", "-q", "-b", "main"]);
+        repo.pin_config();
+        repo
+    }
+
+    /// `git clone --depth <depth>` of this repository, with all its branches.
+    ///
+    /// # Panics
+    /// When the temp dir or `git clone` fails.
+    pub fn shallow_clone(&self, depth: u32) -> Self {
+        let clone = Self {
+            dir: tempfile::tempdir().expect("create temp dir"),
+            clock: Cell::new(self.clock.get()),
+        };
+        let path = self.path().to_str().expect("temp path is UTF-8");
+        clone.git(&[
+            "clone",
+            "-q",
+            "--no-single-branch",
+            "--depth",
+            &depth.to_string(),
+            "-c",
+            "core.autocrlf=false",
+            &format!("file:///{}", path.replace('\\', "/")),
+            ".",
+        ]);
+        clone.pin_config();
+        clone
+    }
+
+    fn pin_config(&self) {
         for (key, value) in [
             ("user.name", "gitgud tests"),
             ("user.email", "tests@gitgud.invalid"),
@@ -36,9 +66,8 @@ impl TestRepo {
             ("commit.gpgsign", "false"),
             ("tag.gpgsign", "false"),
         ] {
-            repo.git(&["config", key, value]);
+            self.git(&["config", key, value]);
         }
-        repo
     }
 
     pub fn path(&self) -> &Path {

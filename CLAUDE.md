@@ -283,7 +283,7 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   the strip until the re-sorted graph is shown (`RepoSession.awaitRebuild`);
   the frontend keeps it in `prefs.graphOrder` (`GraphOrderToggle.svelte` in the History header) and
   sends a non-default choice at startup before tabs open. The CLI / MCP `log` stays in ancestor order.
-- **Refresh** incrementally updates commit labels or walks only new frontier commits when reachable tips grow (`Graph::refresh`, falling back to `Topology::walk` on rewrites, unmerged deletes, or shallow repos; sharing `Layout` on label-only changes and avoiding a walk unless refs, WIP state, or order changed), and bumps `graphVersion`; the frontend remounts the graph on a new version
+- **Refresh** incrementally updates commit labels or walks only new frontier commits when reachable tips grow (`Graph::refresh`, falling back to `Topology::walk` on rewrites, unmerged deletes, or shallow repos; sharing `Layout` on label-only changes and avoiding a walk unless refs, WIP state, order, or where a shallow clone was cut changed), and bumps `graphVersion`; the frontend remounts the graph on a new version
   and keeps the open commit open (found again with `graph_find`, closed only when it is gone).
   Tabs open through `openQueue` (`$lib/repo/openQueue.ts`): the shown tab at once, hidden ones (restored
   at launch) one at a time once no shown tab is opening, a hidden tab jumping the queue when selected.

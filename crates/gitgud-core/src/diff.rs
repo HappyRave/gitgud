@@ -4,7 +4,7 @@ use gix::object::tree::diff::ChangeDetached;
 use serde::{Deserialize, Serialize};
 
 use crate::lfs::{lfs_is_hydrated, parse_lfs_pointer};
-use crate::repo::{Change, Error, Repo, read_err};
+use crate::repo::{Change, Error, Repo, parents_of, read_err};
 
 /// Lines of context around each change, as `git diff` defaults to.
 pub const CONTEXT: u32 = 3;
@@ -113,7 +113,7 @@ impl Repo {
         let message = commit.message().map_err(read_err)?;
         let author = commit.author().map_err(read_err)?;
         let committer = commit.committer().map_err(read_err)?;
-        let parents: Vec<ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
+        let parents = parents_of(&repo, &commit)?;
 
         let new_tree = commit.tree().map_err(read_err)?;
         let old_tree = match parents.first() {
@@ -165,8 +165,8 @@ impl Repo {
         let repo = self.gix();
         let commit = find_commit(&repo, id)?;
         let new = blob_at(&repo, &commit, path)?;
-        let old = match commit.parent_ids().next() {
-            Some(p) => blob_at(&repo, &p.object().map_err(read_err)?.into_commit(), path)?,
+        let old = match parents_of(&repo, &commit)?.first() {
+            Some(p) => blob_at(&repo, &repo.find_commit(*p).map_err(read_err)?, path)?,
             None => None,
         };
         if old.is_none() && new.is_none() {
