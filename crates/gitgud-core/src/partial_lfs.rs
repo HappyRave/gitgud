@@ -1435,6 +1435,52 @@ fn want(git: &GitCli, repo: &Repo, plan: &LfsPlan, wanted: &BTreeSet<String>) ->
     set_fetchinclude(git, repo, Some(value))
 }
 
+/// Runs a step that writes the repo, alone: with its write lock held where there is one.
+/// Downloads run outside of it, so staging and committing go on meanwhile.
+pub type Alone<'a> = &'a dyn Fn(&mut dyn FnMut() -> Result<(), Error>) -> Result<(), Error>;
+
+/// Downloads the LFS files git-lfs wants, then, `alone`, puts them in the work tree and runs
+/// `finish`. Starts over when HEAD moved meanwhile. `wanted` limits what counts as arrived
+/// when the download fails.
+fn download(
+    git: &GitCli,
+    repo: &Repo,
+    wanted: Option<&BTreeSet<String>>,
+    alone: Alone,
+    finish: &dyn Fn() -> Result<(), Error>,
+    on_progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<(), Error> {
+    let head = || repo.gix().head_id().ok().map(gix::Id::detach);
+    loop {
+        let fetched = head();
+        if let Err(err) = git.run_with_progress(repo.root(), &["lfs", "fetch"], on_progress, cancel)
+        {
+            let arrived = |f: &LfsFile| {
+                !f.checkout
+                    && wanted.is_none_or(|w| w.contains(&f.name))
+                    && lfs_is_hydrated(repo, &f.oid)
+            };
+            // A file the server lost: the pull puts the others in place and names it.
+            if matches!(err, Error::Cancelled) || !lfs_files(git, repo)?.iter().any(arrived) {
+                return Err(err);
+            }
+        }
+        let mut moved = false;
+        alone(&mut || {
+            moved = head() != fetched;
+            if moved {
+                return Ok(());
+            }
+            git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
+            finish()
+        })?;
+        if !moved {
+            return Ok(());
+        }
+    }
+}
+
 /// Saves `state`, points git-lfs at what it downloads, downloads it, and turns files it no
 /// longer needs back into pointers where that loses nothing (unmodified, object kept in
 /// `.git/lfs`). `None` makes the repo whole again: every LFS file downloaded.
@@ -1446,13 +1492,16 @@ pub fn apply(
     git: &GitCli,
     repo: &Repo,
     state: Option<&PartialState>,
+    alone: Alone,
     on_progress: &mut dyn FnMut(Progress),
     cancel: &Cancel,
 ) -> Result<LfsPlan, Error> {
     let Some(raw_state) = state else {
-        set_fetchinclude(git, repo, None)?;
-        save_state(repo, None)?;
-        git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
+        alone(&mut || {
+            set_fetchinclude(git, repo, None)?;
+            save_state(repo, None)
+        })?;
+        download(git, repo, None, alone, &|| Ok(()), on_progress, cancel)?;
         return Ok(plan(git, repo, &PartialState::build(), cancel)?.0);
     };
     let clean_state = sanitize_state(raw_state)?;
@@ -1466,25 +1515,34 @@ pub fn apply(
         .iter()
         .filter(|f| f.on_disk && f.part == Part::Cloud)
         .collect();
-    if !dehydrate.is_empty() && unity_open(repo) {
-        return Err(Error::Refused(format!(
-            "close Unity first: {} downloaded files would turn back into pointers under it",
-            dehydrate.len()
-        )));
-    }
+    let ensure_unity_closed = || {
+        if !dehydrate.is_empty() && unity_open(repo) {
+            return Err(Error::Refused(format!(
+                "close Unity first: {} downloaded files would turn back into pointers under it",
+                dehydrate.len()
+            )));
+        }
+        Ok(())
+    };
+    ensure_unity_closed()?;
     let prev_state = load_state(repo)?;
     let prev_include = std::fs::read_to_string(include_config_path(repo)).ok();
-    save_state(repo, Some(&clean_state))?;
-    want(git, repo, &planned, &wanted)?;
-    let pull_res = git
-        .run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)
-        .and_then(|_| to_pointers(git, repo, &dehydrate));
-    if let Err(err) = pull_res {
-        let _ = save_state(repo, prev_state.as_ref());
-        let _ = match prev_include {
-            Some(ref body) => restore_include_config(git, repo, body),
-            None => set_fetchinclude(git, repo, None),
-        };
+    alone(&mut || {
+        save_state(repo, Some(&clean_state))?;
+        want(git, repo, &planned, &wanted)
+    })?;
+    let free = || {
+        ensure_unity_closed()?;
+        to_pointers(git, repo, &dehydrate)
+    };
+    if let Err(err) = download(git, repo, Some(&wanted), alone, &free, on_progress, cancel) {
+        let _ = alone(&mut || {
+            save_state(repo, prev_state.as_ref())?;
+            match &prev_include {
+                Some(body) => restore_include_config(git, repo, body),
+                None => set_fetchinclude(git, repo, None),
+            }
+        });
         return Err(err);
     }
     Ok(plan(git, repo, &clean_state, cancel)?.0)
@@ -1523,6 +1581,7 @@ pub fn update(
     repo: &Repo,
     state: Option<&PartialState>,
     limit: Option<u64>,
+    alone: Alone,
     on_progress: &mut dyn FnMut(Progress),
     cancel: &Cancel,
 ) -> Result<Followed, Error> {
@@ -1542,7 +1601,15 @@ pub fn update(
     on_progress(Progress::step("Checking what your scenes use"));
     let (mut planned, wanted) = plan(git, repo, &state, cancel)?;
     if (chosen | adopt(&mut state, &planned)) && !planned.files.is_empty() {
-        save_state(repo, Some(&state))?;
+        alone(&mut || {
+            // Packs marked seen during the plan stay so.
+            for pack in load_state(repo)?.into_iter().flat_map(|s| s.seen) {
+                if !state.seen.contains(&pack) {
+                    state.seen.push(pack);
+                }
+            }
+            save_state(repo, Some(&state))
+        })?;
         planned.state = state;
         planned.partial = true;
     }
@@ -1569,10 +1636,18 @@ pub fn update(
             ..none
         });
     }
-    want(git, repo, &planned, &wanted)?;
+    alone(&mut || want(git, repo, &planned, &wanted))?;
     let mut downloaded = Share::default();
     if waiting.files > 0 {
-        git.run_with_progress(repo.root(), &["lfs", "pull"], on_progress, cancel)?;
+        download(
+            git,
+            repo,
+            Some(&wanted),
+            alone,
+            &|| Ok(()),
+            on_progress,
+            cancel,
+        )?;
         let oid_map: HashMap<String, String> = repo
             .lfs_listing
             .lock()
@@ -1729,31 +1804,43 @@ fn set_fetchinclude(git: &GitCli, repo: &Repo, value: Option<&str>) -> Result<()
     let root = repo.root();
     let file = include_config_path(repo);
     let (spec, scope, worktree) = include_config_spec(repo, &file);
+    let pattern = format!("^{}$", escape_regex(&spec));
+    let body = value.map(|v| {
+        let escaped = v
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\t', "\\t")
+            .replace('\r', "\\r")
+            .replace('\n', "\\n");
+        format!("[lfs]\n\tfetchinclude = \"{escaped}\"\n")
+    });
+    // Writing the config wakes the watcher, so a download retried as it was must not.
+    if let Some(body) = &body
+        && std::fs::read(&file).is_ok_and(|now| now == body.as_bytes())
+        && git
+            .run_status(
+                root,
+                &["config", scope, "--get", "include.path", &pattern],
+                None,
+            )?
+            .0
+            == 0
+    {
+        return Ok(());
+    }
     if worktree {
         enable_worktree_config(git, root)?;
     }
     // A value an older gitgud wrote straight into .git/config would win over the include.
     config_unset(git, root, scope, &["--unset-all", "lfs.fetchinclude"])?;
-    let pattern = format!("^{}$", escape_regex(&spec));
-    let Some(value) = value else {
+    let Some(body) = body else {
         match std::fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),
             _ => {}
         }
         return config_unset(git, root, scope, &["--unset-all", "include.path", &pattern]);
     };
-    let escaped = value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\t', "\\t")
-        .replace('\r', "\\r")
-        .replace('\n', "\\n");
-    crate::atomic_file::write_atomic(
-        &file,
-        format!("[lfs]\n\tfetchinclude = \"{escaped}\"\n").as_bytes(),
-        true,
-    )
-    .map_err(read_err)?;
+    crate::atomic_file::write_atomic(&file, body.as_bytes(), true).map_err(read_err)?;
     git.run(
         root,
         &[

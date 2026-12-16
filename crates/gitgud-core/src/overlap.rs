@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use gix::ObjectId;
 use serde::Serialize;
 
+use crate::change_stats::{Rules, Stamp, stamp};
 use crate::cli::GitCli;
 use crate::diff::is_binary;
 use crate::repo::{Error, Repo, read_err};
@@ -59,6 +62,34 @@ struct Theirs {
     newest_commit: String,
 }
 
+/// A remote branch to compare with.
+#[derive(Debug, PartialEq, Eq)]
+struct Target {
+    name: String,
+    tip: ObjectId,
+    /// The main branch, not your upstream.
+    trunk: bool,
+}
+
+/// The last answer, given again while nothing it was read from moved.
+#[derive(Debug)]
+pub(crate) struct Kept {
+    from: ReadFrom,
+    /// The overlapping files as they were on disk.
+    files: Vec<(String, Stamp)>,
+    overlap: Overlap,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ReadFrom {
+    head: ObjectId,
+    targets: Vec<Target>,
+    dirty: BTreeSet<String>,
+    rules: Rules,
+    /// Days since 1970, as the main branch's week moves on.
+    day: u64,
+}
+
 /// Files changed both in your work (working copy and commits since the merge base) and on
 /// your upstream, or on the main branch's last week when that's another branch. `None`
 /// when there's nothing to compare with (no upstream, no `origin/HEAD` / main / master).
@@ -74,19 +105,48 @@ pub(crate) fn overlap_with(
     repo: &Repo,
     read_status: impl FnOnce() -> Result<crate::repo::Status, Error>,
 ) -> Result<Option<Overlap>, Error> {
-    let targets = targets(git, repo)?;
-    if targets.is_empty() {
+    let gix = repo.gix();
+    let targets = targets(&gix)?;
+    let head = gix.head().map_err(read_err)?.id().map(gix::Id::detach);
+    let (false, Some(head)) = (targets.is_empty(), head) else {
         return Ok(None);
-    }
+    };
     let status = read_status()?;
-    let dirty: BTreeSet<String> = status.entries.into_iter().map(|e| e.path).collect();
+    let rules = Rules::read(repo, &status)?;
+    let from = ReadFrom {
+        head,
+        targets,
+        dirty: status.entries.into_iter().map(|e| e.path).collect(),
+        rules,
+        day: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() / 86_400),
+    };
+    let on_disk = |path: &str| stamp(&repo.root().join(path));
+    let kept = || {
+        repo.overlap
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some(last) = kept().as_ref()
+        && last.from == from
+        && last.files.iter().all(|(p, s)| on_disk(p) == *s)
+    {
+        return Ok(Some(last.overlap.clone()));
+    }
+    let dirty = &from.dirty;
+    let mut compared = Vec::new();
     let mut seen = BTreeSet::new();
     let mut files = Vec::new();
-    for (target, trunk) in &targets {
-        let Some(base) = repo.merge_base(git, "HEAD", target)? else {
+    for Target { name, tip, trunk } in &from.targets {
+        let Some(base) = gix.merge_base(head, *tip).map_err(read_err)? else {
             continue;
         };
-        let theirs = their_changes(git, repo, &base, target, *trunk)?;
+        let base = base.detach();
+        if base == *tip {
+            continue;
+        }
+        let theirs = their_changes(git, repo, base, *tip, *trunk)?;
         if theirs.is_empty() {
             continue;
         }
@@ -97,8 +157,8 @@ pub(crate) fn overlap_with(
                 "--no-renames",
                 "--name-only",
                 "-z",
-                &base,
-                "HEAD",
+                &base.to_string(),
+                &head.to_string(),
                 "--",
             ],
             None,
@@ -108,6 +168,7 @@ pub(crate) fn overlap_with(
         if both.is_empty() {
             continue;
         }
+        compared.extend(both.iter().map(|p| ((*p).clone(), on_disk(p))));
         let attrs = merge_attrs(git, repo, &both)?;
         let mut grouped: BTreeMap<String, OverlapFile> = BTreeMap::new();
         for path in both {
@@ -118,14 +179,14 @@ pub(crate) fn overlap_with(
             let risk = if attrs.contains(path) {
                 Risk::WontMerge
             } else {
-                text_risk(git, repo, &base, target, path)?
+                text_risk(git, repo, base, *tip, path)?
             };
             let t = &theirs[path];
             let is_dirty = dirty.contains(path);
             let entry = grouped.entry(asset.clone()).or_insert_with(|| OverlapFile {
                 path: asset,
                 risk,
-                on: target.clone(),
+                on: name.clone(),
                 trunk: *trunk,
                 authors: Vec::new(),
                 commits: 0,
@@ -150,10 +211,16 @@ pub(crate) fn overlap_with(
         files.extend(grouped.into_values());
     }
     files.sort_by(|a, b| a.risk.cmp(&b.risk).then(b.newest.cmp(&a.newest)));
-    Ok(Some(Overlap {
-        against: targets.into_iter().map(|(t, _)| t).collect(),
+    let overlap = Overlap {
+        against: from.targets.iter().map(|t| t.name.clone()).collect(),
         files,
-    }))
+    };
+    *kept() = Some(Kept {
+        from,
+        files: compared,
+        overlap: overlap.clone(),
+    });
+    Ok(Some(overlap))
 }
 
 /// The repo-local config key that turns the main-branch check off (default on).
@@ -162,20 +229,14 @@ const MAIN_CHECK_KEY: &str = "gitgud.overlapMain";
 /// Whether the radar also checks the main branch's last week in this repo.
 ///
 /// # Errors
-/// Git failures, or a value git can't read as a bool.
-pub fn main_check(git: &GitCli, repo: &Repo) -> Result<bool, Error> {
-    let out = git.run(
-        repo.root(),
-        &[
-            "config",
-            "--type=bool",
-            "--default=true",
-            "--get",
-            MAIN_CHECK_KEY,
-        ],
-        None,
-    )?;
-    Ok(out.trim() != "false")
+/// A value that isn't a bool.
+pub fn main_check(repo: &Repo) -> Result<bool, Error> {
+    checks_main(&repo.gix())
+}
+
+fn checks_main(gix: &gix::Repository) -> Result<bool, Error> {
+    let set = gix.config_snapshot().try_boolean(MAIN_CHECK_KEY);
+    Ok(set.map_err(read_err)?.unwrap_or(true))
 }
 
 /// Turns the main-branch check on (removes the key) or off, in the repo's local config.
@@ -194,8 +255,7 @@ pub fn set_main_check(git: &GitCli, repo: &Repo, on: bool) -> Result<(), Error> 
     crate::config::unset_config_key(git, repo.root(), Some("--local"), MAIN_CHECK_KEY)
 }
 
-fn primary_remote(repo: &Repo, upstream: Option<&str>) -> Option<String> {
-    let gix = repo.gix();
+fn primary_remote(gix: &gix::Repository, upstream: Option<&str>) -> Option<String> {
     let remote_names: Vec<String> = gix.remote_names().iter().map(|n| n.to_string()).collect();
     if let Some(up) = upstream
         && let Some(matched) = remote_names
@@ -218,64 +278,60 @@ fn primary_remote(repo: &Repo, upstream: Option<&str>) -> Option<String> {
     }
 }
 
-/// The upstream, then the main branch (flagged `true`) when it's another branch and the
-/// repo hasn't turned that check off.
-fn targets(git: &GitCli, repo: &Repo) -> Result<Vec<(String, bool)>, Error> {
-    let run = |args: &[&str]| {
-        git.run(repo.root(), args, None)
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
+/// The upstream, then the main branch when it's another branch and the repo hasn't turned
+/// that check off.
+fn targets(gix: &gix::Repository) -> Result<Vec<Target>, Error> {
+    let target = |full: &str, trunk: bool| -> Result<Option<Target>, Error> {
+        let Some(mut r) = gix.try_find_reference(full).map_err(read_err)? else {
+            return Ok(None);
+        };
+        Ok(Some(Target {
+            name: r.name().shorten().to_string(),
+            tip: r.peel_to_id().map_err(read_err)?.detach(),
+            trunk,
+        }))
     };
     let mut out = Vec::new();
-    let upstream = run(&[
-        "rev-parse",
-        "--abbrev-ref",
-        "--symbolic-full-name",
-        "@{upstream}",
-    ]);
-    if let Some(up) = upstream.clone() {
-        out.push((up, false));
+    if let Some(head) = gix.head_name().map_err(read_err)?
+        && let Some(up) =
+            gix.branch_remote_tracking_ref_name(head.as_ref(), gix::remote::Direction::Fetch)
+    {
+        out.extend(target(&up.map_err(read_err)?.as_bstr().to_string(), false)?);
     }
-    if !main_check(git, repo)? {
+    if !checks_main(gix)? {
         return Ok(out);
     }
-    let Some(remote) = primary_remote(repo, upstream.as_deref()) else {
+    let Some(remote) = primary_remote(gix, out.first().map(|t| t.name.as_str())) else {
         return Ok(out);
     };
-    let remote_head_ref = format!("refs/remotes/{remote}/HEAD");
-    let head_prefix = format!("refs/remotes/{remote}/");
-    let remote_main = format!("{remote}/main");
-    let remote_master = format!("{remote}/master");
-    let trunk = run(&["symbolic-ref", "-q", "--short", &remote_head_ref])
-        .or_else(|| {
-            run(&["symbolic-ref", "-q", &remote_head_ref]).and_then(|full| {
-                full.strip_prefix(&head_prefix)
-                    .map(|short| format!("{remote}/{short}"))
-            })
-        })
-        .or_else(|| {
-            [remote_main, remote_master]
-                .into_iter()
-                .find(|b| run(&["rev-parse", "--verify", "-q", b]).is_some())
-        });
-    if let Some(trunk) = trunk
-        && !out.iter().any(|(t, _)| *t == trunk)
-    {
-        out.push((trunk, true));
+    let remote = format!("refs/remotes/{remote}");
+    let remote_head = gix
+        .try_find_reference(&format!("{remote}/HEAD"))
+        .map_err(read_err)?
+        .and_then(|r| Some(r.target().try_name()?.as_bstr().to_string()));
+    let candidates = remote_head
+        .into_iter()
+        .chain([format!("{remote}/main"), format!("{remote}/master")]);
+    for full in candidates {
+        if let Some(trunk) = target(&full, true)? {
+            if !out.iter().any(|t| t.name == trunk.name) {
+                out.push(trunk);
+            }
+            break;
+        }
     }
     Ok(out)
 }
 
-/// Paths changed on `target` since `base`, with who and when.
+/// Paths changed on `tip` since `base`, with who and when.
 fn their_changes(
     git: &GitCli,
     repo: &Repo,
-    base: &str,
-    target: &str,
+    base: ObjectId,
+    tip: ObjectId,
     trunk: bool,
 ) -> Result<HashMap<String, Theirs>, Error> {
-    let range = format!("{base}..{target}");
+    let range = format!("{base}..{tip}");
     let mut args = vec![
         "log",
         "-m",
@@ -338,26 +394,21 @@ fn merge_attrs(git: &GitCli, repo: &Repo, paths: &[&String]) -> Result<BTreeSet<
         .collect())
 }
 
-/// Merges base, `target`'s version and the work tree's (all in git form) with `merge-file`,
+/// Merges base, `tip`'s version and the work tree's (all in git form) with `merge-file`,
 /// writing nothing to the work tree.
 fn text_risk(
     git: &GitCli,
     repo: &Repo,
-    base: &str,
-    target: &str,
+    base: ObjectId,
+    tip: ObjectId,
     path: &str,
 ) -> Result<Risk, Error> {
     let gix = repo.gix();
-    let blob = |rev: &str| -> Result<Option<Vec<u8>>, Error> {
-        let id = gix.rev_parse_single(rev).map_err(read_err)?;
-        let commit = id
-            .object()
-            .map_err(read_err)?
-            .peel_to_commit()
-            .map_err(read_err)?;
+    let blob = |id: ObjectId| -> Result<Option<Vec<u8>>, Error> {
+        let commit = gix.find_commit(id).map_err(read_err)?;
         crate::diff::blob_at(&gix, &commit, path)
     };
-    let (theirs, mine) = match (blob(target)?, repo.worktree_as_git(&gix, path)?) {
+    let (theirs, mine) = match (blob(tip)?, repo.worktree_as_git(&gix, path)?) {
         (Some(t), Some(m)) => (t, m),
         (None, None) => return Ok(Risk::Merges),
         _ => return Ok(Risk::WontMerge),

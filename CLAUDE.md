@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 gitgud is a desktop Git GUI. The repo was wiped on 2026-11-21 for a fresh start; the earlier
 prototype is still in git history (`5f1257d` and before). Built so far: locating the system git;
-multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), an empty Library listing the repos already on this PC, ticked to add (`find_repos.rs`: the usual folders and Sourcetree's list; under `GITGUD_LIBRARY` only beside that file; `EmptyLibrary.svelte`), a Library file that can't be read left as it is and said so (`LibraryStore::open`, `library_reveal`), `git clone --progress` with `core.longpaths`, LFS files skipped by the checkout then fetched with the pull's meter (`fetch_lfs`) and `git lfs checkout` (`clone.rs`, `CloneDialog`; the clone lives in `cloneTask` (`$lib/clone.svelte.ts`), so closing the dialog hides it and the Library strip shows it; a pasted `git clone <url>` becomes its URL, and the dialog lists your GitHub / Bitbucket Cloud repos, searched from the URL field), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, which is also the window's title bar: `decorations: false`, empty space drags, `WindowControls` on the right; tabs never shrink: `fitTabs` (`$lib/tabFit.ts`) turns the Repos / Commands hint buttons into icon + key, then folds the last tabs whole into "+N", keeping the selected one, and on a resize unfolds only with `UNFOLD_SLACK` (24 px) to spare; past that (R16) it sheds New tab, the selected tab's ×, the chip's chevron (`shed` 1–3), then cuts the selected tab's name (`nameMax`, ≥ `MIN_NAME`), each `.shed` clip closing around content that keeps its width; a folding tab's `.fold` clip closes to 0 under the sliding chip (R5 M2, `interpolate-size`), the count rolls, the hints cross-fade; `?mock&tabs=9` opens nine tabs in the browser mock; `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
+multi-repo workspace with always-first Library tab (`library.rs`), nested folders, drag-and-drop organization, smart filters (`Uncommitted` / `Not pushed` / `Locks I hold` / `Unity projects` / `Missing on disk`), local-only visible-row status refresh (`Session::library_summaries`: a repo open in a tab gives the status it has, the others are opened and scanned) + `Fetch visible`, folder scanner (`ScanFolderDialog`) and folder Rescan… (right-click a Library folder: `LibraryStore::rescan_folder` scans the deepest disk folder its repos share, lists the ones gone from disk, `apply_scan` adds / removes in one undo step; emptied folders stay), an empty Library listing the repos already on this PC, ticked to add (`find_repos.rs`: the usual folders and Sourcetree's list; under `GITGUD_LIBRARY` only beside that file; `EmptyLibrary.svelte`), a Library file that can't be read left as it is and said so (`LibraryStore::open`, `library_reveal`), its backup written by a run's first save only and the open tabs saved 500 ms after they change or at exit (`LibraryStore::flush`), `git clone --progress` with `core.longpaths`, LFS files skipped by the checkout then fetched with the pull's meter (`fetch_lfs`) and `git lfs checkout` (`clone.rs`, `CloneDialog`; the clone lives in `cloneTask` (`$lib/clone.svelte.ts`), so closing the dialog hides it and the Library strip shows it; a pasted `git clone <url>` becomes its URL, and the dialog lists your GitHub / Bitbucket Cloud repos, searched from the URL field), Library undo/redo (`Ctrl+Z`/`Ctrl+Y`), open repo tabs (`TabBar`, which is also the window's title bar: `decorations: false`, empty space drags, `WindowControls` on the right; tabs never shrink: `fitTabs` (`$lib/tabFit.ts`) turns the Repos / Commands hint buttons into icon + key, then folds the last tabs whole into "+N", keeping the selected one, and on a resize unfolds only with `UNFOLD_SLACK` (24 px) to spare; past that (R16) it sheds New tab, the selected tab's ×, the chip's chevron (`shed` 1–3), then cuts the selected tab's name (`nameMax`, ≥ `MIN_NAME`), each `.shed` clip closing around content that keeps its width; a folding tab's `.fold` clip closes to 0 under the sliding chip (R5 M2, `interpolate-size`), the count rolls, the hints cross-fade; `?mock&tabs=9` opens nine tabs in the browser mock; `Ctrl+P` `QuickSwitch`, `Ctrl+Tab`/`Ctrl+Shift+Tab`, `Ctrl+W`, session tab restore) or `GITGUD_OPEN=<path>` at launch; the commit graph in the centre
 (date order by default, ancestor (topo) order from the History header's Date | Ancestor toggle, one
 global choice; lanes laid out in Rust, canvas lane column, rows fetched on scroll, WIP row on top);
 a side pane with the working copy (file and hunk stage / unstage, working-copy diffs, commit box with `⋯` options for amend / `--signoff` / `--no-verify`, its summary and details two fields over one text (`$lib/commitText.ts`), counted past 72, its height from its own splitter (`prefs.panes.commitHeight`); with nothing to commit, `CleanPanel` in the lists' place (Push / Pull / Publish / Amend last commit); a file opened wide (double-click, or ⤢ in its bar) puts its diff over the lists, Esc goes back; its typed message is kept per repo while another detail shows, and Up / Down on the first / last line walk messages committed in gitgud like a terminal, from every repo or this repo's per Settings › Commit messages (`$lib/commitMessages.ts`, `prefs.commitHistory`))
@@ -31,7 +31,7 @@ dependent branches", per-step prediction with "Show the conflict" / "Keep the ol
 anyway", dashed after rows over faded commits in the graph, Done panel; an Edit stop keeps the
 normal layout under the R1 banner) and the single-commit quick edits (R on the tip renames inline,
 R on an older commit opens the plan, F / D apply at once, all undoable); Ctrl+F find in the history (whole message, author, hash prefix, ref name at once, then changed file paths
-against the first parent: `Graph::find_in_files`, paths cached per commit in `Repo::changed_paths`; a rebuilt
+against the first parent: `Graph::find_in_files`, paths cached per commit in `Repo::changed_paths`; the message index outlives a refresh that only moved labels; a rebuilt
 graph re-searches without revealing; marks per `docs/lab/findhits.html` B, ticks on the scrollbar; `graph_row_of`
 finds a commit's row; the field grows into the header with the count inside and the header sheds pieces while find
 is open, `findFolds` in `HistoryHeader.svelte`, per `docs/lab/findbar.html` V1; an open commit selects its first file matching
@@ -84,8 +84,9 @@ package.json
 Logic belongs in `gitgud-core`; `src-tauri` only adapts it to commands, and the Svelte side only
 calls commands and renders. Core stays testable without compiling the webview.
 
-Open repos live in `session::Session` (Tauri managed state), by id: `open_repo` walks the history
-once, and later commands (`repo_status`, `graph_rows`, ...) take the id. The graph keeps topology
+Open repos live in `session::Session` (Tauri managed state), by id: `open_repo` (`Session::open_watched`)
+starts the watcher, then walks the history and scans the status side by side, once (the scan is kept for
+the first state read), and later commands (`repo_status`, `graph_rows`, ...) take the id. The graph keeps topology
 plus lane checkpoints every 256 rows (`graph::Layout`), so any window of rows is laid out by
 replaying at most 255 rows (spike 4.3).
 
@@ -100,8 +101,14 @@ replaying at most 255 rows (spike 4.3).
   moves every ref in one `update-ref --stdin` transaction, so a refusal moves nothing. A write that
   fails after changing something is recorded as "<action> (failed)", so Ctrl+Z takes it back; one
   that changed nothing isn't, and leaves redo as it was. The spec says "under a private ref"; entries are
-  files instead so recording stays ≤ 10 ms on big indexes (`store_index` deduplicates identical index
-  files as `idx-<hash>-<len>.index` with reference-counted cleanup on prune). Entries also keep git's
+  files instead, so recording runs no git (`oplog_files.rs`: identical index copies share one
+  `idx-<hash>-<len>.index.zst`, and a destructive entry's paths are in `paths-<id>-<time>.json.zst`, not
+  in `log.json`; read them with `paths_of` / `entries()`). Kept: 30 days or 2,000 entries, whichever is
+  more, within 500 MB (`KEEP_BYTES`), always the newest 50. `load_packed` converts a 0.9 log (raw
+  `.index` copies, paths inline) on the first write; 0.9 opens the new one but can't read its copies, so
+  it refuses to undo those entries before anything moves. An undo also refuses, naming the file, when
+  another program holds one it would replace (`ensure_replaceable`); files that fail to come back later
+  roll everything back, or the log records where it ended. Entries also keep git's
   merge files (`MERGE_HEAD`, `MERGE_MSG`, `MERGE_MODE`, `gitgud/merge.json`), so undo moves a
   merge into or out of progress exactly.
 - **Merge** (`merge.rs`): `git merge --no-edit` (a clean merge commits at once, hooks run);
@@ -114,15 +121,16 @@ replaying at most 255 rows (spike 4.3).
   picks and abort are destructive writes over the files the
   merge can touch. The frontend keeps per-hunk picks locally until "Save and mark resolved".
 - **Rebase** (`rebase.rs`): prediction replays the commits `rebase` would pick (`rev-list
-  --cherry-pick --right-only --no-merges`) with `merge-tree --merge-base=<parent>` over trees, so
-  it names the first conflicting step without writing anything. `git rebase` runs with
+  --cherry-pick --right-only --no-merges`) over trees, so it names the first conflicting step without
+  writing anything. `MergeChain` (`merge_chain.rs`) does it with one `merge-tree --stdin` for all steps
+  (one each before git 2.49, which doesn't flush its answers) and none while a commit sits on its own parent. `git rebase` runs with
   `GIT_EDITOR=true`; the conflicts of the step it stopped on are kept in `.git/gitgud/rebase.json`.
   The op log keeps the files of `.git/rebase-merge` and the rebased branch's tip, so undo / redo
   move through a stopped rebase exactly (HEAD is detached meanwhile).
 - **History edits** (`history.rs`): `history_plan(from)` lists `from^..HEAD` newest first with
   `fixup!` / `squash!` moved under their target (git's autosquash rules). Prediction replays the
-  steps onto `onto` with `merge-tree --merge-base=<commit>^`, keeping the conflicted tree so "Show
-  the conflict" reads the file with markers. A run is `git rebase -i --onto` with the todo written
+  steps onto `onto` with the same `MergeChain`, keeping the conflicted tree so "Show the conflict"
+  reads the file with markers; a newer `plan_preview` cancels the one under way. A run is `git rebase -i --onto` with the todo written
   through `GIT_SEQUENCE_EDITOR` (our own `update-ref` lines with `--update-refs`); every rebase's
   `GIT_EDITOR` is a plain-`sh` script that hands git `gitgud/messages/<id>` for the step it asks
   about (a reword, or the last step of a squash chain), else keeps git's message, so commit-msg
@@ -149,7 +157,7 @@ replaying at most 255 rows (spike 4.3).
   browser mock.
 - **Many changed files** (R20; `change_stats.rs`, `$lib/changes/*`, `ChangesBar.svelte`):
   the working copy shows List | Tree | Ticks (`prefs.changesView`, one global choice). Rows come from
-  `paneLists` (`$lib/changes/rows.ts`): a `.meta` folds into its asset's row (and a folder's `.meta`
+  `paneLists` (`$lib/changes/rows.ts`), built once in `WorkingCopy` and handed to each `StatusList`: a `.meta` folds into its asset's row (and a folder's `.meta`
   into the folder), Tree compacts single-child folders and sums +/− per folder, Ticks is one tree
   where the box stages / unstages (no Staged pane). Stage / unstage stay live while a write runs (each
   click queues); `RepoActions.pending` holds where each file is going until its write lands, drawn as
@@ -157,10 +165,13 @@ replaying at most 255 rows (spike 4.3).
   the mark. The filter (`$lib/changes/filter.ts`: words and
   `*` / `?` patterns over the path, `ext:` / `is:` / `dir:`, type chips) lives per repo root in
   `changesFilterFor` until cleared; header Stage / Discard act on what it shows, and Ctrl+F inside the
-  working copy focuses it. `change_stats` is two `git diff --numstat` runs per side (LFS excluded):
-  `--ignore-cr-at-eol` first, then a plain one over the modified files missing from it, which marks
+  working copy focuses it. `is:lfs` reads each `Entry.lfs`, set in Rust from git's own attributes (`Repo::mark_lfs`).
+  `change_stats` is two `git diff --numstat` runs per side (LFS excluded; `diff.autoRefreshIndex=false`, since a
+  plain `git diff` saves the index outside the write lock): `--ignore-cr-at-eol` first, then a plain one over the modified files missing from it, which marks
   them `eolOnly` (a "line endings" tag; folders of nothing else start folded); untracked text files are
-  counted from disk (≤ 4 MiB). `?mock&agent` loads the lab's agent session (`$lib/dev/mockAgent.ts`;
+  counted from disk (≤ 4 MiB). Counts are kept per file (`Repo::counted`) until its index entry, size or
+  time moves, or HEAD or the attributes do; only the moved files are asked about, by path up to 100 (git
+  matches each path against the whole index), else all at once. `?mock&agent` loads the lab's agent session (`$lib/dev/mockAgent.ts`;
   every mock commit then holds those files). Commit and stash details get the same bar with List | Tree
   only (the working copy's choice; Ticks draws the tree), their own filter and folds per repo kept across
   revisions (`revisionFilterFor`), rows from `revisionList` (`paneLists` over the files as one side) in
@@ -277,7 +288,11 @@ replaying at most 255 rows (spike 4.3).
   worktrees, branches, overlap radar) follow `extrasRevision`: the visible tab's only, 250 ms after
   status reads settle; a hidden tab catches up when shown. LFS locks (a server round-trip) are read
   once per repo and after lock / unlock / push / the background fetch.
-- **Live refresh**: `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
+- **Live refresh**: a paused watcher (`exclusive*` writes) still notes work-tree edits as dirty: the write
+  patches them into the cached status with its own paths, and the pause's end reports them unless a full
+  refresh began (`catch_up`). A write that fails after moving HEAD, the index or a file reports a change; one
+  that moved nothing must not (a download failing offline is retried at each status read).
+  `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs (`pause_refs` suppresses `.git` ref/config events during
   network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), records bounded
   dirty paths in `WatchDirty` (`MAX_PATCH_PATHS = 64`, marking full rescan for renames, `.git` refs,
@@ -285,13 +300,15 @@ replaying at most 255 rows (spike 4.3).
   writes (`stage`/`unstage`/`discard`/line- & hunk-ops) patch cached entries via `status_of` and
   share one cached `Status` across `refresh`, `repo_state`, `unity_meta_issues`, and `overlap`
   (triggering background `git update-index -q --refresh` when `gix` reports stale stats) while unwatched
-  sessions always read live from disk, and the app emits `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`). `scene_watch::UnityScenesWatcher` watches a Unity
+  sessions always read live from disk, and the app emits `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`, not for an LFS download).
+  Ignored folders deeper down (`Game/Library/`) are watched but not reported: `IgnoredDirs` (`ignored_dirs.rs`) asks
+  git's rules once per folder, forgets them when a `.gitignore` or the index changes, and never hides a folder holding a tracked file. `scene_watch::UnityScenesWatcher` watches a Unity
   project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
   emits `unity-scenes`, so the visible tab runs the partial-LFS follow check at once.
 - **Images** (`image.rs`, `src-tauri/src/images.rs`): the webview loads image versions from the
   custom protocol `gitgud` (`http://gitgud.localhost/image?repo=&path=&at=` on WebView2; `at` is
   head / index / worktree / yours / theirs / commit / parent), not over IPC. LFS pointers are read
-  from `.git/lfs/objects` (and `.tga` / flat `.psd` decode purely in Rust to PNG); a version that
+  from the LFS store (`Repo::lfs_objects`: `.git/lfs/objects`, or where `lfs.storage` points) (and `.tga` / flat `.psd` decode purely in Rust to PNG); a version that
   isn't there answers 404 with the reason as text.
 - **3D models** (`model/`, `$lib/model/*` incl. `$lib/model/events.ts`, `ModelViewer.svelte`): the protocol's `/model` serves a model
   file at a version (LFS resolved; a Unity `Mesh` `.asset` converted to GLB in `mesh_asset.rs`) and
@@ -523,6 +540,8 @@ replaying at most 255 rows (spike 4.3).
   refused while Unity is open), so Sourcetree and the terminal follow the same choice. Downloads are
   added to `kept`, since git-lfs would turn a downloaded file outside the include list back into a
   pointer when it next changes. Not in the op log: every file it touches can be downloaded again.
+  Objects are fetched without the write lock (`partial_lfs::download`); only the step that writes them into the
+  work tree takes it, through the `Alone` callback its callers pass, so staging and commits go on meanwhile.
   R17 / R18: every file of the plan (`PlanFile`) has a `Part`, first that applies: Scenes (what
   the followed scenes reach), Always, Kept, Shapes (every model file — fbx / obj / blend / dae / …
   — outside a Lean pack, so props keep their shape in Unity), Cloud. Packs are the first folder under
@@ -559,8 +578,10 @@ replaying at most 255 rows (spike 4.3).
   repo); `.meta` folds into its asset. Main-branch files carry `trunk`: the banner, strip and heads-up
   name them by their own branch and offer "Merge origin/main…" (the merge dialog), never a pull. Risk: won't merge (`check-attr` filter=lfs or merge
   unset / binary, binary bytes, deleted on one side), else `git merge-file` over base / theirs / the work
-  tree's file in git form, written to `.git/gitgud/overlap/`. Plain git over the remote-tracking refs, so
-  it is only as fresh as the last fetch: `RepoView` reads it 1.5 s after each status read, and the active
+  tree's file in git form, written to `.git/gitgud/overlap/`. Refs, the setting and the merge base are read
+  with gix, and git runs only when there is something to compare; the answer is kept (`Repo::overlap`) until
+  HEAD, a target's tip, your changed paths, an overlapping file, the attributes or the day change. It looks at the
+  remote-tracking refs, so it is only as fresh as the last fetch: `RepoView` reads it 1.5 s after each status read, and the active
   tab's background fetch runs every 2 min. Each won't-merge `path@newest commit` gets one heads-up (a
   toast over the history; `notify` → `tauri-plugin-notification` when the window isn't focused, off with
   `prefs.overlapNotify`). A dirty file offers "Commit, then pull" (git won't pull over it, and the conflict
@@ -661,13 +682,13 @@ replaying at most 255 rows (spike 4.3).
 - **Stacks, LFS Cache, AI Drafting & Agent Setup** (`stacks.rs`, `lfs.rs`, `ai.rs`, `remote_url.rs`):
   detects stacked branch chains rooted on trunk (`depth >= 2`), builds per-level GitHub/Bitbucket
   compare PR URLs, and restacks chains undoably via `git rebase --update-refs`;
-  inspects `.git/lfs/objects` size and runs `git lfs prune`; detects installed coding CLIs
+  inspects the LFS store's size and runs `git lfs prune`; detects installed coding CLIs
   (`claude`, `codex`, `gemini`) to draft commit messages from `--cached` diffs without reading API
   key values; writes agent setup instructions (`SKILL.md` / `gitgud.mdc` / `GITGUD_AGENT.md`) from
   both CLI and Settings; refreshes index stats (`update-index --refresh`), highlights commits
   still on origin (`stale_origin_commits`) as faded graph rows after rewrites, prompts to build
   `commit-graph` on repos >= 500 rows, records capped local latency samples (`recent_timings`), and
-  imports dirty linked worktrees (`worktrees_list` / `propose_from_worktree`) into proposals.
+  imports dirty linked worktrees (`worktrees_list`, read with gix, / `propose_from_worktree`) into proposals.
 - **Tags, File History & Blame, Reflog & Commit-Graph** (`tags.rs`, `blame.rs`, `oplog.rs`,
   `ops.rs`): lightweight/annotated tags with create/delete/push (`TagDialog.svelte`, `Sidebar.svelte`),
   `--follow` file commit history and porcelain blame annotations (`FileHistoryBlame.svelte`), op log
@@ -684,6 +705,8 @@ replaying at most 255 rows (spike 4.3).
   ghost rows (`Graph.svelte` / `topology.rs`), 3-way replay onto moved `HEAD`, and `approve` (undoable;
   refused while other changes are staged) / `request_changes` / `reject` in `ProposalView.svelte`.
   Only pending proposals can be withdrawn or rejected; ids are checked before they become file names.
+  `proposals_list` returns an `Inbox`: the proposals, and the ones that don't read (damaged, or from a newer gitgud)
+  with their reason, which the sidebar lists with Remove (`proposal_remove`: file and ref, not undoable).
   The MCP server opens the repo once and runs each tool call on its own thread, so a long
   `proposal_wait` doesn't hold up `ping` or other calls.
 

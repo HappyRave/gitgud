@@ -368,6 +368,10 @@ export class RepoSession {
     return this.opened?.id === id;
   }
 
+  get downloadingLfs(): boolean {
+    return this.#networks.some((e) => e.op === "lfs");
+  }
+
   /** A progress line for the run of kind `op` (the first run when `null`). */
   progress(id: number, op: TaskOp | null, progress: Progress) {
     if (this.opened?.id !== id) {
@@ -384,7 +388,7 @@ export class RepoSession {
     if (this.#destroyed || this.opened?.id !== id) {
       return;
     }
-    if (this.busy || this.fetching) {
+    if (this.busy || this.#networks.some((e) => e.op !== "lfs")) {
       this.#refreshAfterBusy = true;
       return;
     }

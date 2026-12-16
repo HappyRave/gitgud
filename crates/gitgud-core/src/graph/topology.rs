@@ -389,15 +389,23 @@ impl Topology {
     /// # Errors
     /// [`Error::Read`] when refs or commits can't be read.
     pub fn walk(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
+        Self::walk_when(repo, order, || Ok(wip))
+    }
+
+    /// As [`Topology::walk`], asking `wip` only once the history is walked.
+    ///
+    /// # Errors
+    /// As [`Topology::walk`], and `wip`'s.
+    pub fn walk_when(
+        repo: &Repo,
+        order: GraphOrder,
+        wip: impl FnOnce() -> Result<bool, Error>,
+    ) -> Result<Self, Error> {
         let stash_list = repo.stashes()?;
         let active_proposals = crate::proposals::active_proposal_refs(repo)?;
         let repo = repo.gix();
         let (tips, labels_by_id) = tips(&repo)?;
-        let wip_parent = if wip {
-            repo.head_id().ok().map(gix::Id::detach)
-        } else {
-            None
-        };
+        let head = repo.head_id().ok().map(gix::Id::detach);
         let refs = snapshot(&labels_by_id);
 
         // Any order serves: `History::sorted` puts the commits in `order` afterwards.
@@ -446,7 +454,10 @@ impl Topology {
             .collect();
         history.maximal_tips = compute_maximal_tips(&history);
         let commit_labels = build_commit_labels(labels_by_id, &history.index_of);
-        history.wip_parent = wip_parent.and_then(|h| history.index_of.get(&h).copied());
+        let wip = wip()?;
+        history.wip_parent = head
+            .filter(|_| wip)
+            .and_then(|h| history.index_of.get(&h).copied());
 
         let mut stash_refs = Vec::with_capacity(stash_list.len());
         let mut proposal_refs = Vec::with_capacity(active_proposals.len());

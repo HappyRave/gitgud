@@ -66,7 +66,6 @@ export interface PaneOptions {
   view: ChangesView;
   query: FilterQuery;
   exts: ReadonlySet<string>;
-  isLfs: (path: string) => boolean;
   stats: ChangeStatsBySide;
   /** Folders the user folded or opened, by row key; the rest use their default. */
   folds: ReadonlyMap<string, boolean>;
@@ -157,7 +156,7 @@ function passes(item: Item, pane: PaneKind, o: PaneOptions): boolean {
       isNew: change === "added",
       isDeleted: change === "deleted",
       isModified: change === "modified" || change === "typeChange",
-      isLfs: o.isLfs(path),
+      isLfs: !!item.entry.lfs,
       eolOnly: statOf(o.stats, item.entry, pane)?.eolOnly ?? false,
     };
   });
@@ -315,7 +314,6 @@ export function revisionList(entries: Entry[], o: RevisionOptions): PaneList {
   return paneLists({ entries }, "staged", {
     ...o,
     view: o.view === "list" ? "list" : "tree",
-    isLfs: () => false,
     stats: { staged: o.stats, unstaged: new Map() },
     foldMeta: true,
   })[0];

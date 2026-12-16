@@ -170,7 +170,7 @@ function app(extra: Handlers & StateParts = {}) {
     lfs_info: () => ({
       installed: false,
       version: null,
-      trackedPatterns: [],
+      tracked: false,
       supportsLocks: false,
       locksUnsupportedReason: null,
     }),
@@ -222,7 +222,7 @@ function app(extra: Handlers & StateParts = {}) {
       forceTextOk: false,
       serializationMode: null,
     }),
-    proposals_list: () => [],
+    proposals_list: () => ({ proposals: [], unreadable: [] }),
     proposal_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     proposal_approve: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     proposal_request_changes: ({ proposalId, comment, path }) => ({
@@ -2931,7 +2931,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       repo_status: () => ({
         root: "C:/work/unity",
         head: { kind: "branch", name: "main" },
-        entries: [{ path: "Assets/Art/Hero.psd", kind: "tracked", index: null, worktree: "modified" }],
+        entries: [{ path: "Assets/Art/Hero.psd", kind: "tracked", index: null, worktree: "modified", lfs: true }],
       }),
       branches: () => ({
         local: [
@@ -2957,7 +2957,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       lfs_info: () => ({
         installed: true,
         version: "git-lfs/3.6.0",
-        trackedPatterns: ["*.psd"],
+        tracked: true,
         supportsLocks: false,
         locksUnsupportedReason: "Bitbucket Cloud does not support Git LFS file locking",
       }),
@@ -3055,7 +3055,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       lfs_info: () => ({
         installed: true,
         version: "git-lfs/3.6.0",
-        trackedPatterns: ["*.psd"],
+        tracked: true,
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
@@ -3109,7 +3109,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       lfs_info: () => ({
         installed: true,
         version: "git-lfs/3.6.0",
-        trackedPatterns: ["*.psd"],
+        tracked: true,
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
@@ -3157,7 +3157,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       lfs_info: () => ({
         installed: true,
         version: "git-lfs/3.6.0",
-        trackedPatterns: ["*.psd"],
+        tracked: true,
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
@@ -3341,7 +3341,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       lfs_info: () => ({
         installed: true,
         version: "git-lfs/3.6.0",
-        trackedPatterns: ["*.psd"],
+        tracked: true,
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
@@ -3362,6 +3362,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           },
           {
             path: "Assets/Art/Hull.psd",
+            lfs: true,
             index: null,
             worktree: "modified",
             kind: "tracked",
@@ -3525,7 +3526,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     };
     const calls = app({
       launch_path: () => "C:/work/repo",
-      proposals_list: () => [proposal],
+      proposals_list: () => ({ proposals: [proposal], unreadable: [] }),
       proposal_file_diff: ({ path }) => ({
         path,
         binary: false,
@@ -3737,7 +3738,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           isMain: false,
         },
       ],
-      proposals_list: () => created,
+      proposals_list: () => ({ proposals: created, unreadable: [] }),
       propose_from_worktree: ({ worktreePath, message, why, agent }) => {
         const p: ProposalSummary = {
           id: "p-wt-1",

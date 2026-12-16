@@ -297,7 +297,7 @@ impl Repo {
         ours: &str,
         theirs: &str,
     ) -> Result<Vec<String>, Error> {
-        Ok(self.merge_tree(git, Some(base), ours, theirs)?.conflicts)
+        self.merge_conflicts(git, Some(base), ours, theirs)
     }
 
     fn commit_summary(&self, hex: &str) -> Result<(String, String), Error> {

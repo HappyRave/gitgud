@@ -13,6 +13,19 @@ fn cached(repo: &TestRepo) -> String {
         .to_owned()
 }
 
+/// The names of the op log's copies of the index, sorted.
+fn index_copies(oplog: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(oplog)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".index"))
+        .collect();
+    names.sort();
+    names
+}
+
 fn head(repo: &TestRepo) -> String {
     repo.git(&["rev-parse", "HEAD"]).trim().to_owned()
 }
@@ -207,13 +220,7 @@ fn a_failed_action_is_not_recorded() {
             .contains("nothing to undo")
     );
     let oplog = repo.path().join(".git/gitgud/oplog");
-    let leftovers: Vec<_> = std::fs::read_dir(&oplog)
-        .map(|d| {
-            d.filter_map(Result::ok)
-                .filter(|e| e.path().extension().is_some_and(|x| x == "index"))
-                .collect()
-        })
-        .unwrap_or_default();
+    let leftovers = index_copies(&oplog);
     assert!(
         leftovers.is_empty(),
         "no index copies left behind: {leftovers:?}"
@@ -760,15 +767,10 @@ fn deduplicates_identical_oplog_index_files_and_refcounts_on_prune() {
     let log = gitgud_core::oplog::OpLog::for_repo(&r);
     let oplog_dir = repo.path().join(".git/gitgud/oplog");
 
-    // Two no-op index ops share one `idx-*.index` file instead of four duplicate copies.
+    // Two no-op index ops share one copy instead of four duplicates.
     log.record(&r, &git, "First noop", || Ok(())).unwrap();
     log.record(&r, &git, "Second noop", || Ok(())).unwrap();
-    let shared_idx: Vec<_> = std::fs::read_dir(&oplog_dir)
-        .unwrap()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "index"))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
+    let shared_idx = index_copies(&oplog_dir);
     assert_eq!(shared_idx.len(), 1, "{shared_idx:?}");
     assert!(shared_idx[0].starts_with("idx-"), "{shared_idx:?}");
 
@@ -778,12 +780,7 @@ fn deduplicates_identical_oplog_index_files_and_refcounts_on_prune() {
         r.stage(&git, &paths(&["b.txt"]))
     })
     .unwrap();
-    let all_idx: Vec<_> = std::fs::read_dir(&oplog_dir)
-        .unwrap()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "index"))
-        .collect();
-    assert_eq!(all_idx.len(), 2);
+    assert_eq!(index_copies(&oplog_dir).len(), 2);
 
     // Expire the first entry only: shared index stays because entry 2 & 3 still reference it.
     let log_path = oplog_dir.join("log.json");
@@ -804,10 +801,221 @@ fn deduplicates_identical_oplog_index_files_and_refcounts_on_prune() {
     }
     std::fs::write(&log_path, serde_json::to_vec(&raw2).unwrap()).unwrap();
     log.prune_now(&r, &git, 0, 30 * 24 * 60 * 60).unwrap();
-    let remaining: Vec<_> = std::fs::read_dir(&oplog_dir)
-        .unwrap()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "index"))
-        .collect();
+    let remaining = index_copies(&oplog_dir);
     assert!(remaining.is_empty(), "{remaining:?}");
+}
+
+/// On branch `other`, whose `a.txt` and `b.txt` differ from `main`'s.
+fn switched() -> (TestRepo, Session, u32) {
+    let (repo, session, id) = setup();
+    repo.write("b.txt", "main").commit_all("b");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("a.txt", "other")
+        .write("b.txt", "other")
+        .commit_all("other");
+    repo.git(&["checkout", "-q", "main"]);
+    session.refresh(id).unwrap();
+    session.checkout(id, "other").unwrap();
+    (repo, session, id)
+}
+
+fn read(repo: &TestRepo, path: &str) -> String {
+    std::fs::read_to_string(repo.path().join(path)).unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn an_undo_over_a_file_another_program_holds_moves_nothing_and_names_it() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_READ_WRITE: u32 = 3;
+
+    let (repo, session, id) = switched();
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ_WRITE)
+        .open(repo.path().join("b.txt"))
+        .unwrap();
+
+    let err = session.undo(id).unwrap_err().to_string();
+
+    assert!(err.contains("b.txt"), "{err}");
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "other");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert_eq!(read(&repo, "a.txt"), "other");
+
+    drop(held);
+    session.undo(id).unwrap();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert_eq!(read(&repo, "b.txt"), "main");
+}
+
+#[test]
+fn an_undo_whose_files_fail_to_come_back_can_be_retried() {
+    let (repo, session, id) = setup();
+    repo.git(&["config", "filter.x.clean", "cat"]);
+    repo.git(&["config", "filter.x.smudge", "cat"]);
+    repo.git(&["config", "filter.x.required", "true"]);
+    repo.write(".gitattributes", "*.dat filter=x\n")
+        .write("a.txt", "main")
+        .write("c.dat", "main")
+        .commit_all("filtered");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("a.txt", "other").commit_all("other");
+    repo.git(&["rm", "-q", "c.dat"]);
+    repo.commit_all("no c.dat");
+    repo.git(&["checkout", "-q", "main"]);
+    session.refresh(id).unwrap();
+    session.checkout(id, "other").unwrap();
+
+    repo.git(&["config", "filter.x.smudge", "false"]);
+    session.undo(id).unwrap_err();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "other");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert_eq!(read(&repo, "a.txt"), "other");
+
+    repo.git(&["config", "filter.x.smudge", "cat"]);
+    session.undo(id).unwrap();
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert_eq!(read(&repo, "c.dat"), "main");
+}
+
+#[test]
+fn an_undo_that_can_go_neither_way_is_not_stuck() {
+    let (repo, session, id) = setup();
+    repo.git(&["config", "filter.x.clean", "cat"]);
+    repo.git(&["config", "filter.x.smudge", "cat"]);
+    repo.git(&["config", "filter.x.required", "true"]);
+    repo.write(".gitattributes", "*.dat filter=x\n")
+        .write("c.dat", "main")
+        .commit_all("filtered");
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    repo.write("c.dat", "other").commit_all("other");
+    repo.git(&["checkout", "-q", "main"]);
+    session.refresh(id).unwrap();
+    session.checkout(id, "other").unwrap();
+
+    repo.git(&["config", "filter.x.smudge", "false"]);
+    let err = session.undo(id).unwrap_err().to_string();
+    assert!(err.contains("couldn't be put back"), "{err}");
+
+    // Whichever side it ended on, the op log agrees with the repo.
+    repo.git(&["config", "filter.x.smudge", "cat"]);
+    repo.git(&["checkout", "-q", "--", "."]);
+    let undone = session.op_log(id).unwrap()[0].undone;
+    let branch = repo.git(&["branch", "--show-current"]);
+    assert_eq!(branch.trim(), if undone { "main" } else { "other" });
+    if undone {
+        session.redo(id).unwrap();
+    } else {
+        session.undo(id).unwrap();
+    }
+}
+
+fn read_log(repo: &TestRepo) -> serde_json::Value {
+    let log = repo.path().join(".git/gitgud/oplog/log.json");
+    serde_json::from_slice(&std::fs::read(log).unwrap()).unwrap()
+}
+
+/// Rewrites the op log as 0.9 kept it: raw index copies, paths inside `log.json`.
+fn as_written_by_0_9(repo: &TestRepo) {
+    let dir = repo.path().join(".git/gitgud/oplog");
+    let unpack = |name: &str| zstd::decode_all(&*std::fs::read(dir.join(name)).unwrap()).unwrap();
+    let mut log = read_log(repo);
+    for entry in log.as_array_mut().unwrap() {
+        let paths = format!("paths-{}-{}.json.zst", entry["id"], entry["time"]);
+        if dir.join(&paths).exists() {
+            entry["paths"] = serde_json::from_slice(&unpack(&paths)).unwrap();
+            std::fs::remove_file(dir.join(&paths)).unwrap();
+        }
+        for side in ["before", "after"] {
+            let packed = entry[side]["index"].as_str().unwrap().to_owned();
+            let raw = packed.strip_suffix(".zst").unwrap();
+            std::fs::write(dir.join(raw), unpack(&packed)).unwrap();
+            entry[side]["index"] = raw.into();
+        }
+    }
+    for name in index_copies(&dir) {
+        if name.ends_with(".zst") {
+            std::fs::remove_file(dir.join(name)).unwrap();
+        }
+    }
+    std::fs::write(dir.join("log.json"), log.to_string()).unwrap();
+}
+
+#[test]
+fn a_log_written_by_0_9_opens_undoes_and_shrinks_on_the_first_write() {
+    let (repo, session, id) = switched();
+    session.discard(id, &paths(&["a.txt"])).unwrap();
+    as_written_by_0_9(&repo);
+    let oplog = repo.path().join(".git/gitgud/oplog");
+    assert!(index_copies(&oplog).iter().all(|n| n.ends_with(".index")));
+
+    let listed = session.op_log(id).unwrap();
+    assert_eq!(listed[0].paths, ["a.txt"]);
+    assert_eq!(listed[1].paths, ["a.txt", "b.txt"]);
+
+    session.undo(id).unwrap();
+    session.undo(id).unwrap();
+
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(read(&repo, "b.txt"), "main");
+    assert!(index_copies(&oplog).iter().all(|n| n.ends_with(".zst")));
+    assert_eq!(session.op_log(id).unwrap()[1].paths, ["a.txt", "b.txt"]);
+    session.redo(id).unwrap();
+    assert_eq!(read(&repo, "b.txt"), "other");
+}
+
+#[test]
+fn an_action_on_many_files_adds_little_to_the_log_itself() {
+    let (repo, session, id) = setup();
+    let files: Vec<String> = (0..500)
+        .map(|i| format!("Assets/Deep/Folder/file-{i}.txt"))
+        .collect();
+    for file in &files {
+        repo.write(file, "base");
+    }
+    repo.commit_all("files");
+    for file in &files {
+        repo.write(file, "edited");
+    }
+
+    session.discard(id, &files).unwrap();
+
+    assert!(read_log(&repo).to_string().len() < 3_000);
+    assert_eq!(session.op_log(id).unwrap()[0].paths, files);
+    session.undo(id).unwrap();
+    assert_eq!(read(&repo, &files[499]), "edited");
+}
+
+// 0.9 reads the index copy before it moves anything. If it could, it would undo an
+// action whose file list it can't see, and leave the files behind.
+#[test]
+fn version_0_9_can_not_undo_an_entry_whose_files_it_can_not_see() {
+    let (repo, _session, _id) = switched();
+    let oplog = repo.path().join(".git/gitgud/oplog");
+    for entry in read_log(&repo).as_array().unwrap() {
+        assert!(entry["paths"].as_array().unwrap().is_empty());
+        for side in ["before", "after"] {
+            let copy = oplog.join(entry[side]["index"].as_str().unwrap());
+            let read =
+                gix::index::File::at(&copy, gix::hash::Kind::Sha1, false, Default::default());
+            assert!(read.is_err(), "{}", copy.display());
+        }
+    }
+}
+
+#[test]
+fn a_missing_file_list_refuses_the_undo_and_moves_nothing() {
+    let (repo, session, id) = switched();
+    let entry = &read_log(&repo)[0];
+    let list = format!("paths-{}-{}.json.zst", entry["id"], entry["time"]);
+    std::fs::remove_file(repo.path().join(".git/gitgud/oplog").join(&list)).unwrap();
+
+    let err = session.undo(id).unwrap_err().to_string();
+
+    assert!(err.contains(&list), "{err}");
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "other");
+    assert_eq!(session.op_log(id).unwrap().len(), 1);
 }

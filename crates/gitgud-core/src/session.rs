@@ -88,6 +88,8 @@ pub struct Session {
     lfs_follow: Mutex<HashMap<u32, (String, FollowCheck)>>,
     /// The graph of each repo with its history plan drawn in.
     previews: Mutex<HashMap<u32, Arc<Graph>>>,
+    /// The last history plan's prediction of each repo; a newer one cancels it.
+    predictions: Mutex<HashMap<u32, Cancel>>,
     /// Last silent background refresh timestamp per repo id.
     last_bg_refresh: Mutex<HashMap<u32, Instant>>,
     /// Per-(repo_id, oid) locks so concurrent image requests never race on the same LFS fetch.
@@ -280,6 +282,7 @@ fn index_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
+#[derive(PartialEq)]
 struct StatusKey {
     head: Option<gix::ObjectId>,
     head_name: Option<String>,
@@ -298,6 +301,30 @@ fn status_key(repo: &Repo) -> StatusKey {
         head,
         head_name,
         index_stamp: index_stamp(repo),
+    }
+}
+
+/// A full status, with what tells whether it still holds.
+struct StatusScan {
+    epoch: u64,
+    before: StatusKey,
+    after: StatusKey,
+    status: crate::repo::Status,
+    stale_stats: bool,
+}
+
+impl StatusScan {
+    fn read(repo: &Repo, dirty: &Mutex<WatchDirty>) -> Result<Self, Error> {
+        let epoch = lock(dirty).epoch();
+        let before = status_key(repo);
+        let (status, stale_stats) = repo.status_with_stale_check()?;
+        Ok(Self {
+            epoch,
+            before,
+            after: status_key(repo),
+            status,
+            stale_stats,
+        })
     }
 }
 
@@ -382,6 +409,24 @@ impl Drop for StatRefreshSlotGuard {
     }
 }
 
+/// Adds the files edited since `epoch` to `paths` and returns the epoch that covers
+/// them; `None` when only a full scan can tell.
+fn add_edits_since(paths: &mut Vec<String>, dirty: &Mutex<WatchDirty>, epoch: u64) -> Option<u64> {
+    let dirty = lock(dirty);
+    match dirty.changes_since(epoch) {
+        WatchDelta::Unchanged => {}
+        WatchDelta::Paths(edited) => {
+            for path in edited {
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+        }
+        WatchDelta::FullRescan => return None,
+    }
+    Some(dirty.epoch())
+}
+
 /// The outcome of an undo or redo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -420,25 +465,65 @@ impl Session {
     /// # Errors
     /// See [`repo::open`], [`Repo::status`] and [`Graph::build`].
     pub fn open(&self, path: impl AsRef<Path>) -> Result<Opened, Error> {
+        self.open_with(path.as_ref(), None)
+    }
+
+    /// As [`Session::open`], then calls `on_change` with the repo's id after outside changes to
+    /// the work tree or refs, debounced. Changes made through [`Session::write`] are not reported.
+    ///
+    /// # Errors
+    /// As [`Session::open`], and [`Error::Read`] when the watch can't be set up.
+    pub fn open_watched(
+        &self,
+        path: impl AsRef<Path>,
+        on_change: impl Fn(u32) + Send + 'static,
+    ) -> Result<Opened, Error> {
+        self.open_with(path.as_ref(), Some(Box::new(on_change)))
+    }
+
+    fn open_with(
+        &self,
+        path: &Path,
+        on_change: Option<Box<dyn Fn(u32) + Send>>,
+    ) -> Result<Opened, Error> {
         let started = Instant::now();
         let repo = self.reuse_or_open(path)?;
-        let dirty = repo.is_dirty()?;
-        let graph = Graph::build(&repo, dirty, self.graph_order())?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let root_key = path_key(repo.root());
-        let (locks, live_repo) = {
-            let open = self.lock();
-            let existing = open.values().find(|o| o.root_key == root_key);
-            let locks = existing.map(|o| o.locks.clone()).unwrap_or_default();
-            let live_repo = existing.map_or_else(
-                || Arc::new(Mutex::new(Arc::downgrade(&repo))),
-                |o| {
-                    *lock(&o.live_repo) = Arc::downgrade(&repo);
-                    o.live_repo.clone()
-                },
-            );
-            (locks, live_repo)
+        let (locks, live_repo) = self
+            .lock()
+            .values()
+            .find(|o| o.root_key == root_key)
+            .map(|o| (o.locks.clone(), o.live_repo.clone()))
+            .unwrap_or_default();
+        let live = live_repo.clone();
+        // The files and the history are read side by side; watching starts first, so an edit
+        // made meanwhile isn't missed.
+        let scan = || -> Result<_, Error> {
+            let Some(on_change) = on_change else {
+                return Ok((repo.is_dirty()?, None));
+            };
+            let watcher = RepoWatcher::start(repo.clone(), move || {
+                if let Some(current) = lock(&live).upgrade() {
+                    unity_yaml::forget_guid_index(&current);
+                }
+                on_change(id);
+            })?;
+            let scan = StatusScan::read(&repo, &watcher.dirty())?;
+            Ok((!scan.status.entries.is_empty(), Some((watcher, scan))))
         };
+        let mut watched = None;
+        let graph = std::thread::scope(|s| {
+            let scan = s.spawn(scan);
+            Graph::build_when(&repo, self.graph_order(), || {
+                let (dirty, found) = scan
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                watched = found;
+                Ok(dirty)
+            })
+        })?;
+        *lock(&live_repo) = Arc::downgrade(&repo);
         let open = OpenRepo {
             config_stamp: config_stamp(&repo),
             config_hash: config::config_meaningful_hash(&repo),
@@ -454,7 +539,15 @@ impl Session {
         warm_guid_index(&self.jobs, &open.repo);
         prune_disk_cache(&self.jobs, &open.repo);
         self.keep_commit_graph(&open);
-        self.lock().insert(id, open);
+        self.lock().insert(id, open.clone());
+        if let Some((watcher, scan)) = watched {
+            let dirty = watcher.dirty();
+            if lock(&dirty).epoch() != scan.epoch {
+                watcher.report();
+            }
+            self.watchers().insert(id, watcher);
+            self.keep_status(id, &open, dirty, scan);
+        }
         self.record_timing("open", started);
         Ok(opened)
     }
@@ -564,31 +657,44 @@ impl Session {
                 WatchDelta::FullRescan => {}
             }
         }
-        let (status, has_stale_stats) = repo.status_with_stale_check()?;
-        if lock(&dirty_arc).epoch() == epoch_before {
-            let key_after = status_key(repo);
-            if key_after.head == key.head && key_after.head_name == key.head_name {
-                *lock(&open.status_cache) = Some(CachedStatus {
-                    epoch: epoch_before,
-                    head: key.head,
-                    head_name: key.head_name.clone(),
-                    index_stamp: key_after.index_stamp,
-                    status: status.clone(),
-                });
-                lock(&dirty_arc).prune_through(epoch_before);
-                if has_stale_stats {
-                    self.maybe_refresh_index_stats(
-                        id,
-                        open,
-                        dirty_arc,
-                        epoch_before,
-                        key.head,
-                        key.head_name,
-                    );
-                }
-            }
-        }
+        let scan = StatusScan::read(repo, &dirty_arc)?;
+        let status = scan.status.clone();
+        self.keep_status(id, open, dirty_arc, scan);
         Ok(status)
+    }
+
+    /// Caches `scan` unless something moved since it began.
+    fn keep_status(
+        &self,
+        id: u32,
+        open: &OpenRepo,
+        dirty: Arc<Mutex<WatchDirty>>,
+        scan: StatusScan,
+    ) {
+        let StatusScan {
+            epoch,
+            before,
+            after,
+            status,
+            stale_stats,
+        } = scan;
+        if lock(&dirty).epoch() != epoch
+            || after.head != before.head
+            || after.head_name != before.head_name
+        {
+            return;
+        }
+        *lock(&open.status_cache) = Some(CachedStatus {
+            epoch,
+            head: after.head,
+            head_name: after.head_name.clone(),
+            index_stamp: after.index_stamp,
+            status,
+        });
+        lock(&dirty).prune_through(epoch);
+        if stale_stats {
+            self.maybe_refresh_index_stats(id, open, dirty, epoch, after.head, after.head_name);
+        }
     }
 
     fn maybe_refresh_index_stats(
@@ -745,6 +851,11 @@ impl Session {
         force_reload: bool,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
+        if kind == RefreshKind::Full
+            && let Some(watcher) = self.watchers().get(&id)
+        {
+            watcher.catch_up();
+        }
         let locks = self.get(id)?.locks;
         let _one_refresh = lock(&locks.refreshing);
         // Read after the lock: a refresh that just finished may have swapped it.
@@ -955,6 +1066,9 @@ impl Session {
     pub fn close(&self, id: u32) -> Result<(), Error> {
         self.watchers().remove(&id);
         lock(&self.scene_watchers).remove(&id);
+        if let Some(prediction) = lock(&self.predictions).remove(&id) {
+            prediction.cancel();
+        }
         lock(&self.previews).remove(&id);
         lock(&self.last_bg_refresh).remove(&id);
         if let Some(plan) = lock(&self.lfs_plans).remove(&id) {
@@ -983,24 +1097,6 @@ impl Session {
             entry
         };
         removed.map(drop).ok_or(Error::UnknownRepo(id))
-    }
-
-    /// Calls `on_change` after outside changes to the work tree or refs, debounced.
-    /// Changes made through [`Session::write`] are not reported.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`], or [`Error::Read`] when the watch can't be set up.
-    pub fn watch(&self, id: u32, on_change: impl Fn() + Send + 'static) -> Result<(), Error> {
-        let open = self.get(id)?;
-        let live = open.live_repo;
-        let watcher = RepoWatcher::start(open.repo, move || {
-            if let Some(current) = lock(&live).upgrade() {
-                unity_yaml::forget_guid_index(&current);
-            }
-            on_change();
-        })?;
-        self.watchers().insert(id, watcher);
-        Ok(())
     }
 
     /// Calls `on_scenes` when Unity opens a scene in the repo's project. Does
@@ -1253,7 +1349,8 @@ impl Session {
     }
 
     /// Predicts `steps` replayed onto `onto` and lays out the graph with the
-    /// result drawn in, for [`Session::preview_rows`]. Touches nothing.
+    /// result drawn in, for [`Session::preview_rows`]. Touches nothing. A newer
+    /// preview of the same repo stops this one.
     ///
     /// # Errors
     /// See [`Repo::predict_plan`].
@@ -1266,7 +1363,11 @@ impl Session {
     ) -> Result<PlanPreview, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
-        let prediction = open.repo.predict_plan(git, onto, base, steps)?;
+        let cancel = Cancel::default();
+        if let Some(older) = lock(&self.predictions).insert(id, cancel.clone()) {
+            older.cancel();
+        }
+        let prediction = open.repo.predict_plan(git, onto, base, steps, &cancel)?;
         let ghosts = open.repo.plan_ghosts(steps, &prediction)?;
         // In-process: the plan editor asks again on every edit, one rev per step.
         let gix = open.repo.gix();
@@ -1288,7 +1389,12 @@ impl Session {
             .graph
             .preview(oid("HEAD")?, oid(onto)?, ghosts, &replaced)?;
         let rows = graph.len();
-        lock(&self.previews).insert(id, Arc::new(graph));
+        let mut previews = lock(&self.previews);
+        // A newer plan's preview isn't replaced by an older one finishing late.
+        if cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        previews.insert(id, Arc::new(graph));
         Ok(PlanPreview { prediction, rows })
     }
 
@@ -1769,11 +1875,22 @@ impl Session {
         message: Option<&str>,
         paths: &[String],
     ) -> Result<Opened, Error> {
-        let status = self.get(id)?.repo.status_of(&with_meta_partners(paths))?;
-        let (paths, _) = unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Any);
-        self.write_destructive(id, &label_paths("Stash", &paths), &paths, |repo, git| {
-            repo.stash_files(git, message, &paths)
-        })
+        let started = Instant::now();
+        let action = self.exclusive_paths(id, "Stash", |open, git| {
+            let status = open.repo.status_of(&with_meta_partners(paths))?;
+            let (paths, _) = unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Any);
+            let action = label_paths("Stash", &paths);
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                &action,
+                &paths,
+                || open.repo.stash_files(git, message, &paths),
+            )?;
+            Ok((action, paths))
+        })?;
+        self.record_timing(&action, started);
+        self.refresh(id)
     }
 
     /// Adds the pattern covering `path` at `scope` to `.gitignore`; undoable with Ctrl+Z.
@@ -1979,16 +2096,15 @@ impl Session {
                 ) {
                     return Ok((outcome, None));
                 }
-                let mut followed = self.exclusive(id, "Follow LFS scenes", |open, git| {
-                    partial_lfs::update(
-                        git,
-                        &open.repo,
-                        None,
-                        Some(partial_lfs::ask_above()),
-                        on_progress,
-                        cancel,
-                    )
-                })?;
+                let mut followed = partial_lfs::update(
+                    &*self.git()?,
+                    &self.get(id)?.repo,
+                    None,
+                    Some(partial_lfs::ask_above()),
+                    &|step| self.exclusive(id, "Follow LFS scenes", |_, _| step()),
+                    on_progress,
+                    cancel,
+                )?;
                 lock(&self.lfs_follow).remove(&id);
                 Ok((outcome, followed.plan.take().map(|_| followed)))
             });
@@ -2014,6 +2130,7 @@ impl Session {
             }
             Err(e) => {
                 let _ = self.refresh(id);
+                self.report_change(id);
                 Err(e)
             }
         }
@@ -2663,7 +2780,39 @@ impl Session {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        library.refresh_summaries(paths)
+        self.library_summaries(library, paths)
+    }
+
+    /// As [`LibraryStore::refresh_summaries`](crate::library::LibraryStore::refresh_summaries),
+    /// with the status a repo open in a tab already has.
+    ///
+    /// # Errors
+    /// [`Error::Read`] if writing the updated cache fails.
+    pub fn library_summaries(
+        &self,
+        library: &crate::library::LibraryStore,
+        paths: &[String],
+    ) -> Result<Vec<crate::library::RepoSummary>, Error> {
+        library.refresh_summaries_with(paths, |path| self.watched_status(path))
+    }
+
+    /// The watched open repo at `path` and its status. `None` when there is none, or its folder is gone.
+    fn watched_status(&self, path: &Path) -> Option<(Arc<Repo>, crate::repo::Status)> {
+        let key = path_key(path);
+        let open: Vec<(u32, OpenRepo)> = self
+            .lock()
+            .iter()
+            .filter(|(_, o)| o.root_key == key)
+            .map(|(id, o)| (*id, o.clone()))
+            .collect();
+        let (id, open) = open
+            .into_iter()
+            .find(|(id, _)| self.watchers().contains_key(id))?;
+        if !path.join(".git").exists() {
+            return None;
+        }
+        let status = self.read_status_cached(id, &open, &open.repo, false).ok()?;
+        Some((open.repo, status))
     }
 
     fn try_claim_fetch(&self, root: PathBuf) -> Option<FetchRootGuard<'_>> {
@@ -3214,10 +3363,9 @@ impl Session {
     /// Whether the overlap radar also checks the main branch in repo `id` (default on).
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or git failures.
+    /// [`Error::UnknownRepo`], or a value that isn't a bool.
     pub fn overlap_main_check(&self, id: u32) -> Result<bool, Error> {
-        let open = self.get(id)?;
-        overlap::main_check(&*self.git()?, &open.repo)
+        overlap::main_check(&self.get(id)?.repo)
     }
 
     /// Turns the overlap radar's main-branch check on or off for repo `id`, in its local config.
@@ -3227,7 +3375,9 @@ impl Session {
     pub fn set_overlap_main_check(&self, id: u32, on: bool) -> Result<(), Error> {
         self.exclusive(id, "Overlap radar setting", |open, git| {
             overlap::set_main_check(git, &open.repo, on)
-        })
+        })?;
+        self.refresh_inner(id, RefreshKind::RefsOnly, true)
+            .map(drop)
     }
 
     /// Lists tags in repo `id`, newest first.
@@ -3773,9 +3923,20 @@ impl Session {
     ///
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
-    pub fn proposals_list(&self, id: u32) -> Result<Vec<ProposalSummary>, Error> {
+    pub fn proposals_list(&self, id: u32) -> Result<proposals::Inbox, Error> {
         let open = self.get(id)?;
-        proposals::list_proposals(&open.repo)
+        proposals::inbox(&open.repo)
+    }
+
+    /// Deletes a proposal that can't be read. Not in the op log.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`]; as [`proposals::remove_unreadable`].
+    pub fn proposal_remove(&self, id: u32, proposal_id: &str) -> Result<Opened, Error> {
+        self.exclusive(id, "Remove an unreadable proposal", |open, git| {
+            proposals::remove_unreadable(&open.repo, git, proposal_id)
+        })?;
+        self.refresh(id)
     }
 
     /// Reads the diff for one file inside an agent proposal commit.
@@ -3867,7 +4028,9 @@ impl Session {
             })
         });
         let opened = self.refresh(id)?;
-        rejected.map(|()| opened)
+        rejected
+            .map(|()| opened)
+            .inspect_err(|_| self.report_change(id))
     }
 
     /// Detects stacked branch chains (depth >= 2) rooted on trunk in repo `id`.
@@ -3990,9 +4153,14 @@ impl Session {
                 job.progress(&p);
                 on_progress(p);
             };
-            self.exclusive(id, title, |open, git| {
-                partial_lfs::apply(git, &open.repo, state.as_ref(), &mut on_progress, cancel)
-            })
+            partial_lfs::apply(
+                &*self.git()?,
+                &self.get(id)?.repo,
+                state.as_ref(),
+                &|step| self.exclusive(id, title, |_, _| step()),
+                &mut on_progress,
+                cancel,
+            )
         })?;
         lock(&self.lfs_follow).remove(&id);
         self.refresh(id)?;
@@ -4012,22 +4180,21 @@ impl Session {
         limit: Option<u64>,
         mut on_progress: impl FnMut(Progress),
     ) -> Result<Followed, Error> {
-        let spec = JobSpec::new(JobKind::Lfs, "Download LFS files for your scenes");
-        let followed = self.run_task(id, spec, |job, cancel| {
+        let title = "Download LFS files for your scenes";
+        let followed = self.run_task(id, JobSpec::new(JobKind::Lfs, title), |job, cancel| {
             let mut on_progress = |p: Progress| {
                 job.progress(&p);
                 on_progress(p);
             };
-            self.exclusive(id, "Download LFS files for your scenes", |open, git| {
-                partial_lfs::update(
-                    git,
-                    &open.repo,
-                    state.as_ref(),
-                    limit,
-                    &mut on_progress,
-                    cancel,
-                )
-            })
+            partial_lfs::update(
+                &*self.git()?,
+                &self.get(id)?.repo,
+                state.as_ref(),
+                limit,
+                &|step| self.exclusive(id, title, |_, _| step()),
+                &mut on_progress,
+                cancel,
+            )
         })?;
         lock(&self.lfs_follow).remove(&id);
         self.refresh(id)?;
@@ -4627,10 +4794,11 @@ impl Session {
     /// Lists linked git worktrees attached to repo `id` (with dirty file counts).
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn worktrees_list(&self, id: u32) -> Result<Vec<WorktreeInfo>, Error> {
         let open = self.get(id)?;
-        proposals::list_worktrees(&*self.git()?, &open.repo)
+        let status = self.read_status_cached(id, &open, &open.repo, false)?;
+        proposals::list_worktrees(&open.repo, status.entries.len())
     }
 
     /// Captures uncommitted edits in linked `worktree_path` into a proposal on repo `id` and refreshes the graph.
@@ -4755,9 +4923,16 @@ impl Session {
         };
         let (mut invalidate, enter_epoch) =
             InvalidateOnDrop::new(&open.status_cache, dirty.clone());
-        let (value, touched) = f(&open, &git)?;
+        let (value, mut touched) = f(&open, &git).inspect_err(|_| {
+            // git moved something before failing: the view has to look. Changed files
+            // are reported by the watcher itself.
+            if status_key(&open.repo) != key_before {
+                self.report_change(id);
+            }
+        })?;
         if let (Some(mut cached), Some(dirty_arc)) = (prev_cache, dirty)
             && !touched.is_empty()
+            && let Some(seen_epoch) = add_edits_since(&mut touched, &dirty_arc, enter_epoch)
             && touched.len() <= watch::MAX_PATCH_PATHS
             && touched.iter().all(|p| watch::is_incremental_path(p))
         {
@@ -4765,12 +4940,11 @@ impl Session {
             let key_after = status_key(&open.repo);
             if key_after.head == cached.head
                 && key_after.head_name == cached.head_name
-                && lock(&dirty_arc).epoch() == enter_epoch
                 && let Ok((fresh, has_stale_stats)) = open.repo.status_entries_of_checked(&touched)
             {
                 patch_status_entries(&mut cached.status.entries, &touched, fresh);
                 let mut d = lock(&dirty_arc);
-                if d.epoch() == enter_epoch {
+                if d.epoch() == seen_epoch {
                     let exit_epoch = d.mark_full();
                     drop(d);
                     cached.epoch = exit_epoch;
@@ -4839,6 +5013,13 @@ impl Session {
 
     fn watchers(&self) -> MutexGuard<'_, HashMap<u32, RepoWatcher>> {
         lock(&self.watchers)
+    }
+
+    /// Tells the view of repo `id` to read it again, as after an outside change.
+    fn report_change(&self, id: u32) {
+        if let Some(watcher) = self.watchers().get(&id) {
+            watcher.report();
+        }
     }
 
     fn pause_refs(&self, id: u32) -> Option<PausedRefs> {
@@ -5238,6 +5419,7 @@ mod tests {
             kind: EntryKind::Tracked,
             index: None,
             worktree: Some(wt),
+            lfs: false,
         };
         let mut entries = vec![
             entry("a.txt", Change::Modified),
@@ -5262,6 +5444,83 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_plan_preview_stops_the_one_before() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("one");
+        repo.write("a.txt", "2\n").commit_all("two");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        let plan = session.history_plan(id, "HEAD").unwrap();
+        let steps = [Step {
+            id: plan.commits[0].id.clone(),
+            action: Action::Reword,
+            message: None,
+        }];
+        let older = Cancel::default();
+        lock(&session.predictions).insert(id, older.clone());
+        session
+            .plan_preview(id, &plan.base, &plan.base, &steps)
+            .unwrap();
+        assert!(older.is_cancelled());
+    }
+
+    #[test]
+    fn a_watched_open_keeps_its_status_for_the_first_read() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        let session = Session::default();
+        let clean = session.open_watched(repo.path(), |_| {}).unwrap();
+        assert_eq!(clean.rows, 1);
+        session.close(clean.id).unwrap();
+
+        repo.write("a.txt", "2\n").write("new.txt", "n\n");
+        let dirty = session.open_watched(repo.path(), |_| {}).unwrap();
+        assert_eq!(dirty.rows, 2, "with the working-copy row");
+        let open = session.get(dirty.id).unwrap();
+        let kept = lock(&open.status_cache).clone().unwrap().status;
+        assert_eq!(kept, open.repo.status().unwrap());
+        assert_eq!(kept, session.repo_status(dirty.id).unwrap());
+    }
+
+    #[test]
+    fn the_library_takes_an_open_tabs_status_instead_of_scanning() {
+        let repos = [(); 2].map(|()| crate::testing::TestRepo::init());
+        for repo in &repos {
+            repo.write("a.txt", "1\n").commit_all("init");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let library = crate::library::LibraryStore::load(dir.path().join("l.json")).unwrap();
+        let session = Session::default();
+        let watched = session.open_watched(repos[0].path(), |_| {}).unwrap().id;
+        session.open(repos[1].path()).unwrap();
+        let paths = repos
+            .each_ref()
+            .map(|r| r.path().to_string_lossy().into_owned());
+        let dirty = || {
+            let summaries = session.library_summaries(&library, &paths).unwrap();
+            summaries.iter().map(|s| s.dirty_count).collect::<Vec<_>>()
+        };
+        assert_eq!(dirty(), [0, 0]);
+
+        // Only the tab's kept status knows of this one.
+        let open = session.get(watched).unwrap();
+        lock(&open.status_cache)
+            .as_mut()
+            .unwrap()
+            .status
+            .entries
+            .push(crate::repo::Entry {
+                path: "kept.txt".into(),
+                kind: crate::repo::EntryKind::Untracked,
+                index: None,
+                worktree: None,
+                lfs: false,
+            });
+        repos[1].write("b.txt", "2\n");
+        assert_eq!(dirty(), [1, 1]);
+    }
+
+    #[test]
     fn watched_read_status_and_exclusive_paths_patch_incrementally() {
         let session = Session::default();
         let repo = crate::testing::TestRepo::init();
@@ -5269,40 +5528,43 @@ mod tests {
         repo.write("sub/b.txt", "2\n");
         repo.commit_all("init");
 
-        let opened = session.open(repo.path()).unwrap();
-        session.watch(opened.id, || {}).unwrap();
+        let opened = session.open_watched(repo.path(), |_| {}).unwrap();
         let dirty = session.watchers().get(&opened.id).unwrap().dirty();
 
-        {
-            let _paused = session.watchers().get(&opened.id).unwrap().pause();
+        // Writes a file, then waits for its watch events to arrive and settle.
+        let edit = |path: &str, text: &str| {
+            let before = lock(&dirty).epoch();
+            repo.write(path, text);
+            let mut seen = before;
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                let now = lock(&dirty).epoch();
+                if now != before && now == seen {
+                    return now;
+                }
+                seen = now;
+            }
+        };
 
-            // Seed cache on clean tree.
-            assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
+        // Seed cache on clean tree.
+        assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
 
-            // Simulate incremental watcher path edit without hitting OS debounce timing.
-            repo.write("sub/b.txt", "changed\n");
-            let e1 = lock(&dirty).mark_path("sub/b.txt".into());
-            let s1 = session.repo_status(opened.id).unwrap();
-            assert_eq!(s1.entries.len(), 1);
-            assert_eq!(s1.entries[0].path, "sub/b.txt");
-            assert_eq!(lock(&dirty).epoch(), e1);
-            let cached_epoch = lock(&session.get(opened.id).unwrap().status_cache)
-                .as_ref()
-                .unwrap()
-                .epoch;
-            assert_eq!(cached_epoch, e1);
+        let edited = edit("sub/b.txt", "changed\n");
+        let s1 = session.repo_status(opened.id).unwrap();
+        assert_eq!(s1.entries.len(), 1);
+        assert_eq!(s1.entries[0].path, "sub/b.txt");
+        let cached_epoch = lock(&session.get(opened.id).unwrap().status_cache)
+            .as_ref()
+            .unwrap()
+            .epoch;
+        assert_eq!(cached_epoch, edited);
 
-            // Revert on disk + mark_path removes the entry from cached status.
-            repo.write("sub/b.txt", "2\n");
-            lock(&dirty).mark_path("sub/b.txt".into());
-            assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
+        edit("sub/b.txt", "2\n");
+        assert!(session.repo_status(opened.id).unwrap().entries.is_empty());
 
-            // Edit via disk and test scoped stage/unstage/discard patching.
-            repo.write("a.txt", "edited\n");
-            lock(&dirty).mark_path("a.txt".into());
-            let s2 = session.repo_status(opened.id).unwrap();
-            assert_eq!(s2.entries.len(), 1);
-        }
+        edit("a.txt", "edited\n");
+        let s2 = session.repo_status(opened.id).unwrap();
+        assert_eq!(s2.entries.len(), 1);
 
         session.stage(opened.id, &["a.txt".into()]).unwrap();
         let after_stage = session.repo_status(opened.id).unwrap();

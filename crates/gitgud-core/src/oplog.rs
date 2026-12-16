@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
+use crate::oplog_files::{OpLogFiles, is_packed, paths_name};
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 use crate::worktree::{quote, remove_worktree_path, symlink_git_bytes};
@@ -17,6 +19,10 @@ use crate::worktree::{quote, remove_worktree_path, symlink_git_bytes};
 const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// ...or at least this many, whichever keeps more (spec §3.3).
 const KEEP_ENTRIES: usize = 2000;
+/// Past this size the oldest entries go, whatever their age...
+const KEEP_BYTES: u64 = 500 * 1024 * 1024;
+/// ...but never the newest ones.
+const KEEP_NEWEST: usize = 50;
 
 /// Tiny cached summary of [`OpLog`]'s current undo/redo labels, invalidated by `log.json` length/mtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +37,7 @@ struct HeadSummary {
 /// before and after each action it keeps HEAD, the branch tip and a copy of the
 /// `.git/index` file. No git process runs to record an entry.
 pub struct OpLog {
-    dir: PathBuf,
+    files: OpLogFiles,
     git_dir: PathBuf,
 }
 
@@ -46,6 +52,7 @@ pub struct Entry {
     /// Undone entries can be redone until a new action is recorded.
     pub undone: bool,
     /// Work-tree paths a destructive action changed; undo restores exactly these.
+    /// `log.json` leaves them out of packed entries: see [`OpLog::paths_of`].
     #[serde(default)]
     pub paths: Vec<String>,
     before: State,
@@ -167,6 +174,28 @@ struct State {
     stash_log: Option<String>,
 }
 
+impl Entry {
+    /// Whether its index copies are compressed and its paths in a file of their own.
+    /// An older gitgud can't read such a copy, so it refuses to undo the entry
+    /// before anything moves.
+    fn is_packed(&self) -> bool {
+        [&self.before.index, &self.after.index]
+            .into_iter()
+            .all(|name| name.as_deref().is_some_and(is_packed))
+    }
+
+    /// The names of its files in the op-log folder.
+    fn files(&self) -> impl Iterator<Item = String> {
+        let paths = self.before.worktree.is_some() && self.is_packed();
+        self.before
+            .index
+            .iter()
+            .chain(&self.after.index)
+            .cloned()
+            .chain(paths.then(|| paths_name(self.id, self.time)))
+    }
+}
+
 /// Branches an entry moved, created or deleted.
 fn moved_branches(entry: &Entry) -> Vec<String> {
     let mut names: Vec<String> = entry
@@ -222,7 +251,7 @@ impl OpLog {
     pub fn for_repo(repo: &Repo) -> Self {
         let git_dir = repo.gix().git_dir().to_owned();
         Self {
-            dir: git_dir.join("gitgud").join("oplog"),
+            files: OpLogFiles::new(git_dir.join("gitgud").join("oplog")),
             git_dir,
         }
     }
@@ -271,7 +300,7 @@ impl OpLog {
         // Undone entries are dropped by a new action, but only once the log that
         // forgets them is saved: an action that fails leaves redo as it was.
         let (undone, mut entries): (Vec<Entry>, Vec<Entry>) =
-            self.load()?.into_iter().partition(|e| e.undone);
+            self.load_packed()?.into_iter().partition(|e| e.undone);
         let id = entries
             .iter()
             .chain(&undone)
@@ -279,16 +308,15 @@ impl OpLog {
             .max()
             .map_or(1, |n| n + 1);
         let snapshot = destructive.map(|paths| (git, paths));
-        let before = self.capture(repo, snapshot, id, "before")?;
+        let before = self.capture(repo, snapshot)?;
         let (value, label) = match op() {
             Ok(v) => (Ok(v), action.to_owned()),
             Err(e) => (Err(e), format!("{action} (failed)")),
         };
-        let after = match self.capture(repo, snapshot, id, "after") {
+        let after = match self.capture(repo, snapshot) {
             Ok(after) => after,
             Err(capture) => {
-                let kept = referenced_index_files(entries.iter().chain(&undone));
-                self.remove_files_unreferenced(&before, &kept);
+                self.remove_unnamed(before.index, entries.iter().chain(&undone));
                 return value.and(Err(capture));
             }
         };
@@ -296,15 +324,14 @@ impl OpLog {
         // A failed action that changed nothing isn't worth an entry; one that
         // stopped halfway is, so Ctrl+Z can take back what it did.
         if value.is_err() && self.same_state(&before, &after, hash_kind)? {
-            let kept = referenced_index_files(entries.iter().chain(&undone));
-            self.remove_files_unreferenced(&before, &kept);
-            self.remove_files_unreferenced(&after, &kept);
+            let copies = before.index.into_iter().chain(after.index);
+            self.remove_unnamed(copies, entries.iter().chain(&undone));
             return value;
         }
         let mut before = before;
         let mut after = after;
         prune_unchanged_branches(&mut before.branches, &mut after.branches);
-        entries.push(Entry {
+        let mut entry = Entry {
             id,
             time: now(),
             action: label,
@@ -312,24 +339,24 @@ impl OpLog {
             paths: destructive.map(<[String]>::to_vec).unwrap_or_default(),
             before,
             after,
+        };
+        let saved = self.split_paths(&mut entry).and_then(|()| {
+            entries.push(entry);
+            let pruned = self.prune_collect(&mut entries);
+            self.save(&entries).map(|()| pruned)
         });
-        let (pruned, pruned_snapshot) = self.prune_collect(&mut entries);
-        if let Err(err) = self.save(&entries) {
-            if let Some(last) = entries.pop() {
-                let kept = referenced_index_files(entries.iter().chain(&undone));
-                self.remove_files_unreferenced(&last.before, &kept);
-                self.remove_files_unreferenced(&last.after, &kept);
+        let pruned = match saved {
+            Ok(pruned) => pruned,
+            Err(err) => {
+                if let Some(last) = entries.pop_if(|e| e.id == id) {
+                    self.remove_unnamed(last.files(), entries.iter().chain(&undone));
+                }
+                return Err(err);
             }
-            return Err(err);
-        }
-        let mut dropped_snapshot = false;
-        let kept = referenced_index_files(entries.iter());
-        for e in pruned.iter().chain(&undone) {
-            self.remove_files_unreferenced(&e.before, &kept);
-            self.remove_files_unreferenced(&e.after, &kept);
-            dropped_snapshot |= e.before.worktree.is_some() || e.after.worktree.is_some();
-        }
-        if dropped_snapshot || pruned_snapshot {
+        };
+        let gone: Vec<Entry> = pruned.into_iter().chain(undone).collect();
+        self.remove_unnamed(gone.iter().flat_map(Entry::files), &entries);
+        if !kept_snapshot_trees(&gone).is_empty() {
             Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
         }
         value
@@ -338,7 +365,7 @@ impl OpLog {
     /// Whether nothing the op log tracks differs between `a` and `b`.
     fn same_state(&self, a: &State, b: &State, hash_kind: gix::hash::Kind) -> Result<bool, Error> {
         let index = |s: &State| match &s.index {
-            Some(name) => index_entries(&self.dir.join(name), hash_kind),
+            Some(name) => index_entries(&self.files.read_index(name)?, hash_kind),
             None => Ok(Vec::new()),
         };
         Ok(a.head == b.head
@@ -356,7 +383,13 @@ impl OpLog {
     /// # Errors
     /// [`Error::Read`] when the log can't be read.
     pub fn entries(&self) -> Result<Vec<Entry>, Error> {
-        self.load()
+        let mut entries = self.load()?;
+        entries.par_iter_mut().for_each(|e| match self.paths_of(e) {
+            Ok(paths) => e.paths = paths,
+            // One lost list mustn't hide the rest of the log; restoring that entry says so.
+            Err(err) => eprintln!("gitgud: {err}"),
+        });
+        Ok(entries)
     }
 
     /// Puts back the files a destructive entry changed, as they were just before
@@ -375,8 +408,9 @@ impl OpLog {
             .iter()
             .find(|e| e.id == entry_id)
             .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
-        match (&entry.before.worktree, entry.paths.is_empty()) {
-            (Some(tree), false) => restore_files(repo, git, tree, &entry.paths),
+        let paths = self.paths_of(entry)?;
+        match (&entry.before.worktree, paths.is_empty()) {
+            (Some(tree), false) => restore_files(repo, git, tree, &paths),
             _ => Err(Error::Refused(format!(
                 "\"{}\" changed no files to restore",
                 entry.action
@@ -400,11 +434,11 @@ impl OpLog {
     /// # Errors
     /// [`Error::Read`] when metadata or log files fail to read.
     pub fn undo_redo_labels(&self) -> Result<(Option<String>, Option<String>), Error> {
-        let log_path = self.dir.join("log.json");
+        let log_path = self.files.path("log.json");
         let Some((log_len, log_mtime_ns)) = log_stamp(&log_path)? else {
             return Ok((None, None));
         };
-        let head_path = self.dir.join("head.json");
+        let head_path = self.files.path("head.json");
         if let Ok(bytes) = fs::read(&head_path)
             && let Ok(head) = serde_json::from_slice::<HeadSummary>(&bytes)
             && head.log_len == log_len
@@ -439,7 +473,7 @@ impl OpLog {
     /// # Errors
     /// [`Error::Refused`] if `entry_id` is missing, already undone, or a step refuses.
     pub fn undo_to(&self, repo: &Repo, git: &GitCli, entry_id: u64) -> Result<String, Error> {
-        let mut entries = self.load()?;
+        let mut entries = self.load_packed()?;
         let target_idx = entries
             .iter()
             .position(|e| e.id == entry_id)
@@ -457,7 +491,7 @@ impl OpLog {
                 break;
             }
             if let Err(err) = self.step_entry(repo, git, &mut entries, pos, true) {
-                if undone_any {
+                if undone_any || entries[pos].undone {
                     let _ = self.save(&entries);
                 }
                 return Err(err);
@@ -474,7 +508,7 @@ impl OpLog {
     /// anything moves: the index lock is taken first and held until the index is
     /// written, and the refs move in one transaction, so a refusal changes nothing.
     fn step(&self, repo: &Repo, git: &GitCli, undo: bool) -> Result<String, Error> {
-        let mut entries = self.load()?;
+        let mut entries = self.load_packed()?;
         let found = if undo {
             entries.iter().rposition(|e| !e.undone)
         } else {
@@ -482,9 +516,11 @@ impl OpLog {
         };
         let verb = if undo { "undo" } else { "redo" };
         let pos = found.ok_or_else(|| Error::Refused(format!("nothing to {verb}")))?;
-        let action = self.step_entry(repo, git, &mut entries, pos, undo)?;
-        self.save(&entries)?;
-        Ok(action)
+        let stepped = self.step_entry(repo, git, &mut entries, pos, undo);
+        if entries[pos].undone == undo {
+            self.save(&entries)?;
+        }
+        stepped
     }
 
     fn step_entry(
@@ -508,64 +544,76 @@ impl OpLog {
         };
         let moved = moved_branches(entry);
         let stash_moved = stash_changed(entry);
+        let all_paths = self.paths_of(entry)?;
         let lock = IndexLock::take(&self.git_dir)?;
-        self.ensure_at(repo, git, entry, from, &moved, stash_moved, verb)?;
+        self.ensure_at(
+            repo,
+            git,
+            (&entry.action, &all_paths),
+            from,
+            &moved,
+            stash_moved,
+            verb,
+        )?;
         let index = to
             .index
             .as_ref()
-            .map(|name| fs::read(self.dir.join(name)).map_err(read_err))
+            .map(|name| self.files.read_index(name))
             .transpose()?;
+        let files = match (&from.worktree, &to.worktree) {
+            (Some(now), Some(target)) => {
+                Some((now, target, changed(repo, &all_paths, now, target)?))
+            }
+            _ => None,
+        };
+        if let Some((.., paths)) = &files {
+            ensure_replaceable(repo, paths, verb, &entry.action)?;
+        }
+        let index_now = read_bytes(&self.git_dir.join("index"))?;
         let message = format!("gitgud: {verb} {}", entry.action);
+        let roll_back = || {
+            let _ = place_refs(repo, git, from, &moved, stash_moved, &message);
+            if stash_moved {
+                let _ = restore_stash_log(repo, from);
+            }
+            let _ = self.restore_merge_files(from);
+        };
         move_refs(repo, git, from, to, &moved, stash_moved, &message)?;
         let restore_state = || -> Result<(), Error> {
             if stash_moved {
                 restore_stash_log(repo, to)?;
             }
-            self.restore_merge_files(to)?;
-            Ok(())
+            self.restore_merge_files(to)
         };
-        if let Err(err) = restore_state() {
-            let _ = move_refs_best_effort(repo, git, from, &moved, stash_moved, &message);
-            if stash_moved {
-                let _ = restore_stash_log(repo, from);
-            }
-            let _ = self.restore_merge_files(from);
-            return Err(err);
-        }
-        if let Err(err) = lock.commit(index.as_deref()) {
-            let _ = move_refs_best_effort(repo, git, from, &moved, stash_moved, &message);
-            if stash_moved {
-                let _ = restore_stash_log(repo, from);
-            }
-            let _ = self.restore_merge_files(from);
-            return Err(err);
-        }
+        restore_state()
+            .and_then(|()| lock.commit(index.as_deref()))
+            .inspect_err(|_| roll_back())?;
 
         let action = entry.action.clone();
-        let paths = entry.paths.clone();
-        let tree = to.worktree.clone();
-        entries[pos].undone = undo;
-        if let (Some(tree), false) = (tree, paths.is_empty()) {
-            restore_files(repo, git, &tree, &paths).map_err(|e| {
-                Error::Refused(format!(
-                    "\"{action}\" was {done}, but its files couldn't be put back: {e}"
-                ))
-            })?;
+        if let Some((now, target, paths)) = files
+            && let Err(e) = restore_files(repo, git, target, &paths)
+        {
+            let back = put_back(repo, git, now, &paths)
+                .and_then(|()| IndexLock::take(&self.git_dir)?.commit(index_now.as_deref()));
+            if back.is_ok() {
+                roll_back();
+                return Err(Error::Refused(format!(
+                    "can't {verb} \"{action}\": its files couldn't be put back: {e}"
+                )));
+            }
+            entries[pos].undone = undo;
+            return Err(Error::Refused(format!(
+                "\"{action}\" was {done}, but its files couldn't be put back: {e}"
+            )));
         }
+        entries[pos].undone = undo;
         Ok(action)
     }
 
-    fn capture(
-        &self,
-        repo: &Repo,
-        snapshot: Option<(&GitCli, &[String])>,
-        id: u64,
-        when: &str,
-    ) -> Result<State, Error> {
-        fs::create_dir_all(&self.dir).map_err(read_err)?;
+    fn capture(&self, repo: &Repo, snapshot: Option<(&GitCli, &[String])>) -> Result<State, Error> {
         let index = self.git_dir.join("index");
         let copy = if index.exists() {
-            Some(self.store_index(&index, id, when)?)
+            Some(self.files.store_index(&index)?)
         } else {
             None
         };
@@ -683,13 +731,12 @@ impl OpLog {
         &self,
         repo: &Repo,
         git: &GitCli,
-        entry: &Entry,
+        (action, paths): (&str, &[String]),
         expected: &State,
         moved: &[String],
         stash_moved: bool,
         verb: &str,
     ) -> Result<(), Error> {
-        let (paths, action) = (&entry.paths, &entry.action);
         let refused = || {
             Error::Refused(format!(
                 "can't {verb} \"{action}\": the repository changed outside gitgud since"
@@ -697,19 +744,13 @@ impl OpLog {
         };
         let hash_kind = repo.gix().object_hash();
         let here = head_state(repo)?;
-        let same_index = index_entries(&self.git_dir.join("index"), hash_kind)?
-            == match &expected.index {
-                Some(name) => {
-                    let copy = self.dir.join(name);
-                    if !copy.exists() {
-                        return Err(Error::Read(format!(
-                            "the op log's copy of the index ({name}) is missing"
-                        )));
-                    }
-                    index_entries(&copy, hash_kind)?
-                }
-                None => Vec::new(),
-            };
+        let index_now = read_bytes(&self.git_dir.join("index"))?.unwrap_or_default();
+        let index_then = match &expected.index {
+            Some(name) => self.files.read_index(name)?,
+            None => Vec::new(),
+        };
+        let same_index = index_now == index_then
+            || index_entries(&index_now, hash_kind)? == index_entries(&index_then, hash_kind)?;
         let files = self.merge_files()?;
         let marker = |files: &[(String, MergeContent)]| -> Vec<(String, MergeContent)> {
             files
@@ -788,7 +829,8 @@ impl OpLog {
         Ok(self.compute_stats(repo, &entries, keep_min, max_age_secs))
     }
 
-    /// Prunes entries exceeding both `keep_min` and `max_age_secs` (defaults: 2000, 30 days),
+    /// Prunes entries exceeding both `keep_min` and `max_age_secs` (defaults: 2000, 30 days)
+    /// and the oldest ones past the op log's size limit,
     /// unlinks dropped snapshot trees from [`crate::snapshot::SNAPSHOT_REF`], runs auto-gc,
     /// and returns updated storage stats.
     ///
@@ -801,21 +843,19 @@ impl OpLog {
         keep_min: usize,
         max_age_secs: i64,
     ) -> Result<OpLogStats, Error> {
-        let mut entries = self.load()?;
-        let cutoff = now() - max_age_secs;
-        let mut pruned = Vec::new();
-        while entries.len() > keep_min && entries[0].time < cutoff {
-            pruned.push(entries.remove(0));
-        }
-        let changed = !pruned.is_empty();
+        let mut entries = self.load_packed()?;
+        let end = prune_end(
+            &entries,
+            &self.files.sizes(),
+            keep_min,
+            now() - max_age_secs,
+            KEEP_BYTES,
+        );
+        let changed = end > 0;
         if changed {
-            fs::create_dir_all(&self.dir).map_err(read_err)?;
+            let pruned: Vec<Entry> = entries.drain(..end).collect();
             self.save(&entries)?;
-            let kept = referenced_index_files(entries.iter());
-            for old in &pruned {
-                self.remove_files_unreferenced(&old.before, &kept);
-                self.remove_files_unreferenced(&old.after, &kept);
-            }
+            self.remove_unnamed(pruned.iter().flat_map(Entry::files), &entries);
         }
         let synced = Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
         if changed || synced {
@@ -831,36 +871,17 @@ impl OpLog {
         keep_min: usize,
         max_age_secs: i64,
     ) -> OpLogStats {
-        let mut total_bytes = 0u64;
-        if let Ok(read) = fs::read_dir(&self.dir) {
-            for e in read.flatten() {
-                if let Ok(m) = e.metadata()
-                    && m.is_file()
-                {
-                    total_bytes += m.len();
-                }
-            }
-        }
-        let cutoff = now() - max_age_secs;
-        let mut prune_end = 0usize;
-        for (idx, e) in entries.iter().enumerate() {
-            if entries.len() - idx > keep_min && e.time < cutoff {
-                prune_end = idx + 1;
-            } else {
-                break;
-            }
-        }
-        let kept = referenced_index_files(entries[prune_end..].iter());
-        let mut counted_reclaim = HashSet::new();
-        let mut reclaimable_bytes = 0u64;
-        for e in &entries[..prune_end] {
-            for name in e.before.index.iter().chain(&e.after.index) {
-                let key = name.as_str();
-                if !kept.contains(key) && counted_reclaim.insert(key) {
-                    reclaimable_bytes += fs::metadata(self.dir.join(name)).map_or(0, |m| m.len());
-                }
-            }
-        }
+        let sizes = self.files.sizes();
+        let total_bytes: u64 = sizes.values().sum();
+        let prune_end = prune_end(entries, &sizes, keep_min, now() - max_age_secs, KEEP_BYTES);
+        let kept: HashSet<String> = entries[prune_end..].iter().flat_map(Entry::files).collect();
+        let reclaimable_bytes: u64 = entries[..prune_end]
+            .iter()
+            .flat_map(Entry::files)
+            .collect::<HashSet<_>>()
+            .difference(&kept)
+            .filter_map(|name| sizes.get(name))
+            .sum();
         let (lfs_total, lfs_reclaimable) = oplog_only_lfs_bytes(repo, entries, prune_end);
         OpLogStats {
             entry_count: entries.len(),
@@ -870,57 +891,83 @@ impl OpLog {
         }
     }
 
-    fn prune_collect(&self, entries: &mut Vec<Entry>) -> (Vec<Entry>, bool) {
-        let cutoff = now() - KEEP_SECONDS;
-        let mut pruned = Vec::new();
-        let mut dropped_snapshot = false;
-        while entries.len() > KEEP_ENTRIES && entries[0].time < cutoff {
-            let old = entries.remove(0);
-            dropped_snapshot |= old.before.worktree.is_some() || old.after.worktree.is_some();
-            pruned.push(old);
-        }
-        (pruned, dropped_snapshot)
+    /// Takes the entries past the op log's limits out of `entries`.
+    fn prune_collect(&self, entries: &mut Vec<Entry>) -> Vec<Entry> {
+        let end = outgrown(entries, &self.files.sizes(), now() - KEEP_SECONDS);
+        entries.drain(..end).collect()
     }
 
-    #[cfg(test)]
-    fn prune(&self, entries: &mut Vec<Entry>) -> bool {
-        let (pruned, dropped_snapshot) = self.prune_collect(entries);
-        let kept = referenced_index_files(entries.iter());
-        for old in &pruned {
-            self.remove_files_unreferenced(&old.before, &kept);
-            self.remove_files_unreferenced(&old.after, &kept);
-        }
-        dropped_snapshot
-    }
-
-    fn remove_files_unreferenced(&self, state: &State, kept: &HashSet<&str>) {
-        if let Some(name) = &state.index
-            && !kept.contains(name.as_str())
-        {
-            let _ = fs::remove_file(self.dir.join(name));
-        }
-    }
-
-    fn store_index(&self, index_path: &Path, id: u64, when: &str) -> Result<String, Error> {
-        let bytes = fs::read(index_path).map_err(read_err)?;
-        let hash = xxhash_rust::xxh64::xxh64(&bytes, 0);
-        let dedup_name = format!("idx-{hash:016x}-{}.index", bytes.len());
-        let dedup_path = self.dir.join(&dedup_name);
-        if let Ok(existing) = fs::read(&dedup_path) {
-            if existing == bytes {
-                return Ok(dedup_name);
+    /// Deletes those of `names` that no entry in `kept` names.
+    fn remove_unnamed<'a>(
+        &self,
+        names: impl IntoIterator<Item = String>,
+        kept: impl IntoIterator<Item = &'a Entry>,
+    ) {
+        let kept: HashSet<String> = kept.into_iter().flat_map(Entry::files).collect();
+        for name in names {
+            if !kept.contains(&name) {
+                self.files.remove(&name);
             }
-            let fallback = format!("{id}-{when}.index");
-            crate::atomic_file::write_atomic(&self.dir.join(&fallback), &bytes, false)
-                .map_err(read_err)?;
-            return Ok(fallback);
         }
-        crate::atomic_file::write_atomic(&dedup_path, &bytes, false).map_err(read_err)?;
-        Ok(dedup_name)
+    }
+
+    /// The work-tree paths `entry` changed.
+    fn paths_of(&self, entry: &Entry) -> Result<Vec<String>, Error> {
+        if entry.before.worktree.is_some() && entry.is_packed() {
+            self.files.read_paths(&paths_name(entry.id, entry.time))
+        } else {
+            Ok(entry.paths.clone())
+        }
+    }
+
+    /// Moves a packed entry's paths, most of the log's size, to their own file.
+    fn split_paths(&self, entry: &mut Entry) -> Result<(), Error> {
+        if entry.before.worktree.is_some() && entry.is_packed() {
+            let paths = std::mem::take(&mut entry.paths);
+            self.files
+                .write_paths(&paths_name(entry.id, entry.time), &paths)?;
+        }
+        Ok(())
+    }
+
+    /// As [`OpLog::load`], first packing the entries an older gitgud wrote.
+    fn load_packed(&self) -> Result<Vec<Entry>, Error> {
+        let mut entries = self.load()?;
+        let raw: Vec<String> = entries
+            .iter()
+            .flat_map(|e| e.before.index.iter().chain(&e.after.index))
+            .filter(|name| !is_packed(name) && self.files.path(name).exists())
+            .cloned()
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        if raw.is_empty() {
+            return Ok(entries);
+        }
+        let packed: HashMap<&str, String> = raw
+            .par_iter()
+            .map(|name| Ok((name.as_str(), self.files.pack_index(name)?)))
+            .collect::<Result<_, Error>>()?;
+        for entry in &mut entries {
+            let names = [&mut entry.before.index, &mut entry.after.index];
+            let mut renamed = false;
+            for name in names.into_iter().flatten() {
+                if let Some(new) = packed.get(name.as_str()) {
+                    name.clone_from(new);
+                    renamed = true;
+                }
+            }
+            if renamed {
+                self.split_paths(entry)?;
+            }
+        }
+        self.save(&entries)?;
+        self.remove_unnamed(raw, &entries);
+        Ok(entries)
     }
 
     fn load(&self) -> Result<Vec<Entry>, Error> {
-        match fs::read(self.dir.join("log.json")) {
+        match fs::read(self.files.path("log.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(read_err),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(e) => Err(read_err(e)),
@@ -928,7 +975,7 @@ impl OpLog {
     }
 
     fn save(&self, entries: &[Entry]) -> Result<(), Error> {
-        let log_path = self.dir.join("log.json");
+        let log_path = self.files.path("log.json");
         let json = serde_json::to_vec(entries).map_err(read_err)?;
         crate::atomic_file::write_atomic(&log_path, &json, true).map_err(read_err)?;
         if let Ok(Some((log_len, log_mtime_ns))) = log_stamp(&log_path) {
@@ -941,7 +988,7 @@ impl OpLog {
             };
             if let Ok(head_json) = serde_json::to_vec(&head) {
                 let _ = crate::atomic_file::write_atomic(
-                    &self.dir.join("head.json"),
+                    &self.files.path("head.json"),
                     &head_json,
                     false,
                 );
@@ -1094,13 +1141,18 @@ fn worktree_blobs(
 
 /// The blob `path` has in snapshot `tree`, `None` when the file wasn't there.
 fn blob_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<String>, Error> {
+    Ok(entry_in(repo, tree, path)?.map(|(id, _)| id))
+}
+
+/// The blob id and file mode of `path` in `tree`.
+fn entry_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<(String, u16)>, Error> {
     let gix = repo.gix();
     let id = gix::ObjectId::from_hex(tree.as_bytes()).map_err(read_err)?;
     let tree = gix.find_tree(id).map_err(read_err)?;
     Ok(tree
         .lookup_entry_by_path(path)
         .map_err(read_err)?
-        .map(|e| e.object_id().to_string()))
+        .map(|e| (e.object_id().to_string(), e.mode().value())))
 }
 
 /// git's own `.git/index.lock`, held while an undo or redo moves anything, so a
@@ -1188,13 +1240,26 @@ impl Drop for IndexLock {
     }
 }
 
-/// Moves HEAD's branch, the rebased branch, every branch the entry moved and
-/// the stash to where `to` has them, in one `update-ref` transaction: either
-/// all of them move or none does.
+/// Moves the refs to where `to` has them, or leaves them where `from` does.
 fn move_refs(
     repo: &Repo,
     git: &GitCli,
     from: &State,
+    to: &State,
+    moved: &[String],
+    stash_moved: bool,
+    message: &str,
+) -> Result<(), Error> {
+    place_refs(repo, git, to, moved, stash_moved, message).inspect_err(|_| {
+        let _ = place_refs(repo, git, from, moved, stash_moved, message);
+    })
+}
+
+/// Moves HEAD's branch, the rebased branch, every branch the entry moved and the
+/// stash to where `to` has them, in one `update-ref` transaction, then HEAD itself.
+fn place_refs(
+    repo: &Repo,
+    git: &GitCli,
     to: &State,
     moved: &[String],
     stash_moved: bool,
@@ -1218,81 +1283,6 @@ fn move_refs(
         HeadState::Detached { id } => match &here {
             HeadState::Detached { id: now } => tx.set("HEAD", Some(id), Some(now), true),
             // git refuses to detach HEAD in the transaction that moves its branch.
-            HeadState::Branch { .. } => detach_at = Some(id),
-        },
-    }
-    if let Some((name, Some(tip))) = &to.rebasing {
-        let now = branch_tip(repo, name)?;
-        tx.set(name, Some(tip), now.as_deref(), false);
-    }
-    for name in moved {
-        let now = branch_tip(repo, name)?;
-        tx.set(name, tip_in(to, name), now.as_deref(), false);
-    }
-    if stash_moved {
-        let now = branch_tip(repo, "refs/stash")?;
-        tx.set("refs/stash", to.stash_ref.as_deref(), now.as_deref(), true);
-    }
-    let stdin = tx.into_stdin();
-    let mut ran_tx = false;
-    if !stdin.is_empty() {
-        git.run(
-            repo.root(),
-            &["update-ref", "-m", message, "--stdin"],
-            Some(stdin.as_bytes()),
-        )?;
-        ran_tx = true;
-    }
-    if let Some(name) = switch_to
-        && let Err(err) = git.run(
-            repo.root(),
-            &["symbolic-ref", "-m", message, "HEAD", name],
-            None,
-        )
-    {
-        if ran_tx {
-            let _ = move_refs_best_effort(repo, git, from, moved, stash_moved, message);
-        }
-        return Err(err);
-    }
-    if let Some(id) = detach_at
-        && let Err(err) = git.run(
-            repo.root(),
-            &["update-ref", "--no-deref", "-m", message, "HEAD", id],
-            None,
-        )
-    {
-        let _ = move_refs_best_effort(repo, git, from, moved, stash_moved, message);
-        return Err(err);
-    }
-    Ok(())
-}
-
-fn move_refs_best_effort(
-    repo: &Repo,
-    git: &GitCli,
-    to: &State,
-    moved: &[String],
-    stash_moved: bool,
-    message: &str,
-) -> Result<(), Error> {
-    let mut tx = RefTransaction::default();
-    let here = head_state(repo)?;
-    let mut switch_to = None;
-    let mut detach_at = None;
-    match &to.head {
-        HeadState::Branch { name, tip } => {
-            let now = match &here {
-                HeadState::Branch { name: n, tip } if n == name => tip.clone(),
-                _ => branch_tip(repo, name)?,
-            };
-            tx.set(name, tip.as_deref(), now.as_deref(), false);
-            if !matches!(&here, HeadState::Branch { name: n, .. } if n == name) {
-                switch_to = Some(name);
-            }
-        }
-        HeadState::Detached { id } => match &here {
-            HeadState::Detached { id: now } => tx.set("HEAD", Some(id), Some(now), true),
             HeadState::Branch { .. } => detach_at = Some(id),
         },
     }
@@ -1384,6 +1374,70 @@ fn restore_stash_log(repo: &Repo, to: &State) -> Result<(), Error> {
     }
 }
 
+/// Those of `paths` that differ between the snapshots `now` and `target`.
+fn changed(repo: &Repo, paths: &[String], now: &str, target: &str) -> Result<Vec<String>, Error> {
+    let mut differ = Vec::new();
+    for path in paths {
+        if entry_in(repo, now, path)? != entry_in(repo, target, path)? {
+            differ.push(path.clone());
+        }
+    }
+    Ok(differ)
+}
+
+/// Refuses when another program holds one of `paths` open in a way that keeps
+/// git from replacing it.
+#[cfg(windows)]
+fn ensure_replaceable(
+    repo: &Repo,
+    paths: &[String],
+    verb: &str,
+    action: &str,
+) -> Result<(), Error> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    const SHARING_VIOLATION: i32 = 32;
+
+    for path in paths {
+        let full = repo.root().join(path);
+        let in_use = || {
+            fs::OpenOptions::new()
+                .access_mode(DELETE)
+                .open(&full)
+                .is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
+        };
+        // A virus scanner or an indexer lets go of a file within moments.
+        let held = [20, 80, 200].into_iter().all(|delay| {
+            in_use() && {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                true
+            }
+        });
+        if held && in_use() {
+            return Err(Error::Refused(format!(
+                "can't {verb} \"{action}\": another program is using {path}. Close it there, then try again"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn ensure_replaceable(_: &Repo, _: &[String], _: &str, _: &str) -> Result<(), Error> {
+    Ok(())
+}
+
+/// As [`restore_files`], leaving alone the files that already match `tree`.
+fn put_back(repo: &Repo, git: &GitCli, tree: &str, paths: &[String]) -> Result<(), Error> {
+    let mut differ = Vec::new();
+    for (path, now) in paths.iter().zip(worktree_blobs(repo, git, paths)?) {
+        if now != blob_in(repo, tree, path)? {
+            differ.push(path.clone());
+        }
+    }
+    restore_files(repo, git, tree, &differ)
+}
+
 /// Puts `paths` in the work tree back as snapshot `tree` had them: rewritten
 /// through git (so eol and filters apply), or deleted where the tree has none.
 fn restore_files(repo: &Repo, git: &GitCli, tree: &str, paths: &[String]) -> Result<(), Error> {
@@ -1456,14 +1510,19 @@ fn branch_tips(repo: &Repo) -> Result<Vec<(String, String)>, Error> {
 
 /// What an index stages, ignoring the stat data `git status` rewrites.
 fn index_entries(
-    path: &Path,
+    bytes: &[u8],
     hash_kind: gix::hash::Kind,
 ) -> Result<Vec<(String, String, u32, u32)>, Error> {
-    if !path.exists() {
+    if bytes.is_empty() {
         return Ok(Vec::new());
     }
-    let file =
-        gix::index::File::at(path, hash_kind, false, Default::default()).map_err(read_err)?;
+    let (file, _) = gix::index::State::from_bytes(
+        bytes,
+        filetime::FileTime::zero(),
+        hash_kind,
+        Default::default(),
+    )
+    .map_err(read_err)?;
     Ok(file
         .entries()
         .iter()
@@ -1528,8 +1587,7 @@ const MAX_LFS_POINTER_BYTES: u64 = 512;
 
 fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u64, u64) {
     let gix = &repo.gix();
-    let lfs_objects_dir = gix.common_dir().join("lfs").join("objects");
-    if !lfs_objects_dir.is_dir() {
+    if !repo.lfs_objects().is_dir() {
         return (0, 0);
     }
 
@@ -1577,8 +1635,7 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
         if snapshot_sizes.contains_key(oid) || oid.len() < 4 {
             continue;
         }
-        let obj_path = lfs_objects_dir.join(&oid[..2]).join(&oid[2..4]).join(oid);
-        if let Ok(meta) = fs::metadata(obj_path)
+        if let Ok(meta) = fs::metadata(crate::lfs::lfs_object_path(repo, oid))
             && meta.is_file()
         {
             snapshot_sizes.insert(oid.clone(), meta.len());
@@ -1873,11 +1930,47 @@ fn blob_lfs_oid(
     parsed
 }
 
-fn referenced_index_files<'a>(entries: impl Iterator<Item = &'a Entry>) -> HashSet<&'a str> {
-    entries
-        .flat_map(|e| e.before.index.iter().chain(&e.after.index))
-        .map(String::as_str)
-        .collect()
+/// How many of the oldest entries a new action pushes out. A log past its size
+/// limit is cut to nine tenths of it, so the next actions have nothing to prune.
+fn outgrown(entries: &[Entry], sizes: &HashMap<String, u64>, cutoff: i64) -> usize {
+    let end = |budget| prune_end(entries, sizes, KEEP_ENTRIES, cutoff, budget);
+    match end(KEEP_BYTES) {
+        0 => 0,
+        _ => end(KEEP_BYTES / 10 * 9),
+    }
+}
+
+/// How many of the oldest entries go: those past both `keep_min` and `cutoff`, and
+/// those whose files no longer fit in `budget` (but never the newest [`KEEP_NEWEST`]).
+fn prune_end(
+    entries: &[Entry],
+    sizes: &HashMap<String, u64>,
+    keep_min: usize,
+    cutoff: i64,
+    budget: u64,
+) -> usize {
+    let aged = entries
+        .iter()
+        .take(entries.len().saturating_sub(keep_min))
+        .take_while(|e| e.time < cutoff)
+        .count();
+    let mut counted = HashSet::new();
+    let mut total = 0;
+    let fitting = entries
+        .iter()
+        .rev()
+        .enumerate()
+        .take_while(|(newer, entry)| {
+            for name in entry.files() {
+                let size = sizes.get(&name).copied().unwrap_or(0);
+                if counted.insert(name) {
+                    total += size;
+                }
+            }
+            total <= budget || *newer < KEEP_NEWEST
+        })
+        .count();
+    aged.max(entries.len() - fitting)
 }
 
 fn stash_changed(entry: &Entry) -> bool {
@@ -1888,6 +1981,14 @@ fn stash_changed(entry: &Entry) -> bool {
 fn read_optional(path: &Path) -> Result<Option<String>, Error> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(read_err(e)),
+    }
+}
+
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(read_err(e)),
     }
@@ -1938,24 +2039,22 @@ mod tests {
         }
     }
 
-    fn oplog() -> (tempfile::TempDir, OpLog) {
-        let tmp = tempfile::tempdir().unwrap();
-        let log = OpLog {
-            dir: tmp.path().to_owned(),
-            git_dir: tmp.path().to_owned(),
-        };
-        (tmp, log)
-    }
+    const MB: u64 = 1024 * 1024;
 
     #[test]
     fn prunes_only_entries_that_are_both_old_and_beyond_the_count() {
-        let (tmp, log) = oplog();
+        let tmp = tempfile::tempdir().unwrap();
+        let log = OpLog {
+            files: OpLogFiles::new(tmp.path().to_owned()),
+            git_dir: tmp.path().to_owned(),
+        };
         let old = now() - KEEP_SECONDS - 60;
         let mut entries: Vec<Entry> = (0..KEEP_ENTRIES as u64 + 5)
             .map(|i| entry(i, old, tmp.path()))
             .collect();
 
-        log.prune(&mut entries);
+        let pruned = log.prune_collect(&mut entries);
+        log.remove_unnamed(pruned.iter().flat_map(Entry::files), &entries);
 
         assert_eq!(entries.len(), KEEP_ENTRIES);
         assert_eq!(entries[0].id, 5);
@@ -1964,6 +2063,50 @@ mod tests {
             "pruned index copies are deleted"
         );
         assert!(tmp.path().join("5-before.index").exists());
+    }
+
+    /// `count` recent entries, each with one index copy of `size` bytes.
+    fn sized(count: u64, size: u64) -> (Vec<Entry>, HashMap<String, u64>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let entries: Vec<Entry> = (0..count).map(|i| entry(i, now(), tmp.path())).collect();
+        let sizes = entries
+            .iter()
+            .flat_map(Entry::files)
+            .map(|name| (name, size))
+            .collect();
+        (entries, sizes)
+    }
+
+    #[test]
+    fn the_oldest_entries_go_once_the_log_outgrows_its_size_limit() {
+        let (entries, sizes) = sized(140, 4 * MB);
+        let end = prune_end(&entries, &sizes, KEEP_ENTRIES, 0, KEEP_BYTES);
+        assert_eq!(entries.len() - end, 125);
+    }
+
+    #[test]
+    fn a_full_log_is_cut_with_room_to_spare() {
+        let (entries, sizes) = sized(126, 4 * MB);
+        assert_eq!(entries.len() - outgrown(&entries, &sizes, 0), 112);
+        let (entries, sizes) = sized(125, 4 * MB);
+        assert_eq!(outgrown(&entries, &sizes, 0), 0);
+    }
+
+    #[test]
+    fn the_newest_entries_stay_whatever_their_size() {
+        let (entries, sizes) = sized(60, 100 * MB);
+        let end = prune_end(&entries, &sizes, KEEP_ENTRIES, 0, KEEP_BYTES);
+        assert_eq!(entries.len() - end, KEEP_NEWEST);
+    }
+
+    #[test]
+    fn a_copy_shared_by_entries_counts_once() {
+        let (mut entries, _) = sized(200, 0);
+        for e in &mut entries {
+            e.before.index = Some("shared.index".into());
+        }
+        let sizes = HashMap::from([("shared.index".to_owned(), 400 * MB)]);
+        assert_eq!(prune_end(&entries, &sizes, KEEP_ENTRIES, 0, KEEP_BYTES), 0);
     }
 
     #[test]
@@ -1988,14 +2131,12 @@ mod tests {
 
     #[test]
     fn keeps_recent_entries_past_the_count() {
-        let (tmp, log) = oplog();
-        let mut entries: Vec<Entry> = (0..KEEP_ENTRIES as u64 + 5)
-            .map(|i| entry(i, now(), tmp.path()))
-            .collect();
-
-        log.prune(&mut entries);
-
-        assert_eq!(entries.len(), KEEP_ENTRIES + 5);
+        let (entries, sizes) = sized(KEEP_ENTRIES as u64 + 5, 1);
+        let cutoff = now() - KEEP_SECONDS;
+        assert_eq!(
+            prune_end(&entries, &sizes, KEEP_ENTRIES, cutoff, KEEP_BYTES),
+            0
+        );
     }
 
     #[test]

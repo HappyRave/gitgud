@@ -33,4 +33,12 @@ A preview's controls are in its bar instead of floating over the picture, and wh
 - A file's history shows what each version changed.
 - Click **+N** on a commit to see all its branches and tags.
 - Merging by property only boxes the values you still have to pick.
+- The undo history takes far less disk space, at most 500 MB per repository.
+- Undo tells you which file another program is using instead of stopping halfway.
+- A file you save while gitgud is staging no longer goes missing from the list.
+- You can stage and commit while LFS files download for your scenes.
+- LFS files are recognised with git's own rules, and found in a custom LFS folder.
+- Big repositories open faster, line counts update faster after a change, and long history plans are predicted faster.
+- A Unity project in a subfolder no longer keeps gitgud refreshing.
+- An agent's proposal that can't be read is listed with the reason, and can be removed.
 - If one part of the window breaks, the rest keeps working and you can reload just that part.

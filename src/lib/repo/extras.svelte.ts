@@ -8,6 +8,7 @@ import {
   outsideReflog,
   prefetchUpstreamLfs,
   proposalsList,
+  type Inbox,
   refreshRefs,
   staleOriginCommits,
   tags,
@@ -21,6 +22,7 @@ import {
   type MetaIssue,
   type OpLogStats,
   type ProposalSummary,
+  type UnreadableProposal,
   type ReflogEntry,
   type StashEntry,
   type TagInfo,
@@ -43,6 +45,7 @@ export class RepoExtras {
   tagList = $state.raw<TagInfo[]>([]);
   stackList = $state.raw<BranchStack[]>([]);
   proposalList = $state.raw<ProposalSummary[]>([]);
+  unreadableProposals = $state.raw<UnreadableProposal[]>([]);
   worktreeList = $state.raw<WorktreeInfo[]>([]);
   linkedWorktrees = $derived(this.worktreeList.filter((w) => !w.isMain));
   activeProposals = $derived(
@@ -109,6 +112,11 @@ export class RepoExtras {
     };
   }
 
+  showInbox(inbox: Inbox) {
+    this.proposalList = inbox.proposals;
+    this.unreadableProposals = inbox.unreadable;
+  }
+
   loadStatusExtras(id: number, isUnity: boolean): () => void {
     let stale = false;
     changeStats(id).then(
@@ -123,9 +131,9 @@ export class RepoExtras {
       (err) => console.error("change stats:", err),
     );
     proposalsList(id).then(
-      (list) => {
+      (inbox) => {
         if (!stale) {
-          this.proposalList = list;
+          this.showInbox(inbox);
         }
       },
       (err) => console.error("proposals:", err),

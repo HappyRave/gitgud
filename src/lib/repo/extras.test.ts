@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Inbox } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import { RepoExtras } from "./extras.svelte";
 import { RepoSession } from "./session.svelte";
@@ -18,7 +19,7 @@ describe("RepoExtras", () => {
       lfs_info: () => ({
         installed: true,
         version: "3.6.0",
-        trackedPatterns: ["*.png"],
+        tracked: true,
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
@@ -38,7 +39,7 @@ describe("RepoExtras", () => {
   });
 
   it("drops stale proposals responses after cleanup and refreshes locks safely", async () => {
-    let resolveProposals!: (v: []) => void;
+    let resolveProposals!: (v: Inbox) => void;
     mockCommands({
       proposals_list: () => new Promise((r) => (resolveProposals = r)),
       lfs_locks: () => [{ id: "1", path: "a.png", owner: "Ada", lockedAt: "now", ours: true }],
@@ -47,9 +48,9 @@ describe("RepoExtras", () => {
     const extras = new RepoExtras();
     const stop = extras.loadStatusExtras(1, false);
     stop();
-    resolveProposals([]);
+    resolveProposals({ proposals: [], unreadable: [{ id: "p-9", reason: "EOF" }] });
     await Promise.resolve();
-    expect(extras.proposalList).toEqual([]);
+    expect(extras.unreadableProposals).toEqual([]);
 
     const session = new RepoSession({ before: () => {}, after: () => {} });
     vi.spyOn(session, "current").mockReturnValue(true);

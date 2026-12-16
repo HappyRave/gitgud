@@ -12,7 +12,6 @@ const opts = (o: Partial<PaneOptions> = {}): PaneOptions => ({
   view: "tree",
   query: parseFilter(""),
   exts: new Set(),
-  isLfs: () => false,
   stats: NO_STATS,
   folds: new Map(),
   foldMeta: true,

@@ -14,6 +14,8 @@ use gitgud_core::session::Session;
 use gitgud_core::task::{Cancel, Progress};
 use tauri::{AppHandle, Manager, Runtime, State};
 
+const TABS_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
+
 #[derive(Default)]
 pub struct ActiveClone(pub(crate) Mutex<Option<Cancel>>);
 
@@ -186,7 +188,17 @@ pub async fn library_find_repos<R: Runtime>(app: AppHandle<R>) -> Result<FoundRe
     })
     .await
 }
-library_cmd!(library_summaries(paths: Vec<String>) -> Vec<RepoSummary> => |l| l.refresh_summaries(&paths));
+#[tauri::command]
+pub async fn library_summaries<R: Runtime>(
+    app: AppHandle<R>,
+    paths: Vec<String>,
+) -> Result<Vec<RepoSummary>, Error> {
+    crate::blocking(app, move |app| {
+        app.state::<Session>()
+            .library_summaries(&app.state::<LibraryStore>(), &paths)
+    })
+    .await
+}
 library_cmd!(library_add_repos(entries: Vec<AddRepoEntry>) -> LibrarySnapshot => |l| l.add_repos(&entries));
 library_cmd!(library_remove_repo(id: String) -> LibrarySnapshot => |l| l.remove_repo(&id));
 library_cmd!(library_locate_repo(id: String, new_path: String) -> LibrarySnapshot => |l| l.locate_repo(&id, &new_path));
@@ -202,7 +214,29 @@ library_cmd!(library_delete_folder(id: String) -> LibrarySnapshot => |l| l.delet
 library_cmd!(library_move_folder(id: String, parent_id: Option<String>, order: usize) -> LibrarySnapshot => |l| {
     l.move_folder(&id, parent_id, order)
 });
-library_cmd!(library_save_tabs(tabs: OpenTabState) -> LibrarySnapshot => |l| l.save_tabs(tabs));
+/// Keeps the tabs at once and writes them [`TABS_PAUSE`] later, so a run of switches is one save.
+#[tauri::command]
+pub async fn library_save_tabs<R: Runtime>(
+    app: AppHandle<R>,
+    tabs: OpenTabState,
+) -> Result<LibrarySnapshot, Error> {
+    crate::blocking(app, move |app| {
+        let kept = app.state::<LibraryStore>().save_tabs(tabs)?;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(TABS_PAUSE);
+            flush_library(&app);
+        });
+        Ok(kept)
+    })
+    .await
+}
+
+pub(crate) fn flush_library<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(e) = app.state::<LibraryStore>().flush() {
+        eprintln!("gitgud: cannot save the open tabs: {e}");
+    }
+}
 library_cmd!(library_undo() -> LibrarySnapshot => |l| l.undo());
 library_cmd!(library_redo() -> LibrarySnapshot => |l| l.redo());
 library_cmd!(scan_folder(root: String) -> ScanResult => |l| {

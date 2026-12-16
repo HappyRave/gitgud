@@ -28,6 +28,7 @@ fn staged(path: &str, change: Change) -> Entry {
         kind: EntryKind::Tracked,
         index: Some(change),
         worktree: None,
+        lfs: false,
     }
 }
 
@@ -37,6 +38,7 @@ fn unstaged(path: &str, change: Change) -> Entry {
         kind: EntryKind::Tracked,
         index: None,
         worktree: Some(change),
+        lfs: false,
     }
 }
 
@@ -46,6 +48,7 @@ fn untracked(path: &str) -> Entry {
         kind: EntryKind::Untracked,
         index: None,
         worktree: None,
+        lfs: false,
     }
 }
 

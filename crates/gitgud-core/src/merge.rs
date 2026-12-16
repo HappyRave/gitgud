@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -132,12 +132,6 @@ struct Started {
     unity_verify: Vec<UnityMergeFile>,
 }
 
-/// See [`Repo::merge_tree`].
-pub(crate) struct MergeTree {
-    pub(crate) tree: String,
-    pub(crate) conflicts: Vec<String>,
-}
-
 impl Repo {
     /// Files that merging `branch` into HEAD would leave conflicted, without
     /// touching anything (`git merge-tree`).
@@ -146,22 +140,21 @@ impl Repo {
     /// [`Error::Command`] when git can't compute the merge.
     pub fn predict_merge(&self, git: &GitCli, branch: &str) -> Result<Vec<String>, Error> {
         let branch = reject_option_like(branch, "branch")?;
-        Ok(self.merge_tree(git, None, "HEAD", branch)?.conflicts)
+        self.merge_conflicts(git, None, "HEAD", branch)
     }
 
-    /// What `git merge-tree --write-tree` makes of merging `theirs` into `ours`
-    /// over `base` (else their merge base): the merged tree (conflicted files with
-    /// markers) and the conflicted paths, none when clean. Writes only objects.
+    /// The paths `git merge-tree --write-tree` finds conflicted when merging `theirs`
+    /// into `ours` over `base` (else their merge base). Writes only objects.
     ///
     /// # Errors
     /// [`Error::Command`] when git can't compute the merge.
-    pub(crate) fn merge_tree(
+    pub(crate) fn merge_conflicts(
         &self,
         git: &GitCli,
         base: Option<&str>,
         ours: &str,
         theirs: &str,
-    ) -> Result<MergeTree, Error> {
+    ) -> Result<Vec<String>, Error> {
         let ours = reject_option_like(ours, "revision")?;
         let theirs = reject_option_like(theirs, "revision")?;
         let base_arg = match base {
@@ -181,18 +174,15 @@ impl Repo {
         args.extend(base_arg.as_deref());
         args.extend(["--end-of-options", ours, theirs]);
         let (code, out, err) = git.run_status(self.root(), &args, None)?;
-        // First record is the tree id; then the conflicted paths.
-        let mut records = out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned);
-        let tree = records.next().unwrap_or_default();
         match code {
-            0 => Ok(MergeTree {
-                tree,
-                conflicts: Vec::new(),
-            }),
-            1 => Ok(MergeTree {
-                tree,
-                conflicts: records.collect(),
-            }),
+            0 => Ok(Vec::new()),
+            // First record is the tree id; then the conflicted paths.
+            1 => Ok(out
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .skip(1)
+                .map(str::to_owned)
+                .collect()),
             _ => Err(command_error(&args, failure_message(&out, &err))),
         }
     }
@@ -615,9 +605,10 @@ impl Repo {
     pub(crate) fn stage_oids(&self, path: &str) -> Result<[Option<gix::ObjectId>; 3], Error> {
         let index = self.cached_index()?;
         let mut out = [None, None, None];
-        for e in index.entries() {
+        let entries = index.entry_range(path.into()).unwrap_or_default();
+        for e in &index.entries()[entries] {
             let stage = e.stage_raw();
-            if (1..=3).contains(&stage) && e.path(&index) == path {
+            if (1..=3).contains(&stage) {
                 out[stage as usize - 1] = Some(e.id);
             }
         }
@@ -726,22 +717,6 @@ impl Repo {
         Ok(())
     }
 
-    pub(crate) fn parent_or_empty_tree(&self, commit: &str) -> Result<String, Error> {
-        let repo = self.gix();
-        let oid = gix::ObjectId::from_hex(commit.trim().as_bytes())
-            .map_err(read_err)
-            .or_else(|_| {
-                repo.rev_parse_single(commit)
-                    .map_err(read_err)
-                    .map(gix::Id::detach)
-            })?;
-        let c = repo.find_commit(oid).map_err(read_err)?;
-        match c.parent_ids().next() {
-            Some(parent) => Ok(parent.detach().to_string()),
-            None => Ok(repo.empty_tree().id().to_string()),
-        }
-    }
-
     pub(crate) fn merge_base(
         &self,
         git: &GitCli,
@@ -764,6 +739,7 @@ impl Repo {
 }
 
 pub(crate) fn mark_resolved(conflicts: &mut [Conflict], now: &[String]) {
+    let now: HashSet<&String> = now.iter().collect();
     for c in conflicts {
         c.resolved = !now.contains(&c.path);
     }

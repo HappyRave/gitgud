@@ -4,7 +4,7 @@
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { capFit, capFitRows } from "$lib/capFit";
   import { getRepoActions, type RepoActions } from "$lib/repo/actions.svelte";
-  import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, worktreeMenu } from "$lib/repo/rowMenus";
+  import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/sets";
   import { plural } from "$lib/text";
   import {
@@ -16,6 +16,7 @@
     type LfsInfo,
     type LfsLock,
     type ProposalSummary,
+    type UnreadableProposal,
     type StashEntry,
     type TagInfo,
     type WorktreeInfo,
@@ -73,9 +74,11 @@
     ondeleteremotetag = actions?.deleteRemoteTag,
     onselecttag = actions?.selectTagFromDrawer,
     proposals = [],
+    unreadable = [],
     selectedProposal = null,
     onselectproposal = actions?.selectProposalFromDrawer,
     onrejectproposals = actions?.rejectProposals,
+    onremoveunreadable = actions?.removeUnreadableProposal,
     stacks = [],
     onrestack = actions?.runRestack,
     onopenstackpr = actions?.openStackPr,
@@ -130,9 +133,11 @@
     ondeleteremotetag?: (remote: string, name: string) => void;
     onselecttag?: (target: string) => void;
     proposals?: ProposalSummary[];
+    unreadable?: UnreadableProposal[];
     selectedProposal?: string | null;
     onselectproposal?: (id: string) => void;
     onrejectproposals?: (ids: string[]) => void;
+    onremoveunreadable?: (id: string) => void;
     stacks?: BranchStack[];
     onrestack?: (topBranch: string, onto: string) => void;
     onopenstackpr?: (url: string) => void;
@@ -279,8 +284,8 @@
     });
   });
   const pickedIds = $derived(proposals.filter((p) => picked.has(p.id)).map((p) => p.id));
-  /** Which reject button waits for its second click. */
-  const armed = new ArmedConfirm<"picked" | "all">();
+  /** Which reject or remove button waits for its second click; an unreadable proposal's by its id. */
+  const armed = new ArmedConfirm<string>();
   onDestroy(() => armed.clear());
 
   function pickProposal(event: MouseEvent, id: string) {
@@ -354,11 +359,11 @@
     </ul>
   </section>
 
-  {#if proposals.length > 0}
+  {#if proposals.length + unreadable.length > 0}
     <section aria-label="Inbox">
       <h3>
-        Inbox <span class="ct">{proposals.length}</span>
-        {#if onrejectproposals}
+        Inbox <span class="ct">{proposals.length + unreadable.length}</span>
+        {#if onrejectproposals && proposals.length > 0}
           {#if pickedIds.length > 0}
             <button
               type="button"
@@ -410,6 +415,25 @@
                 <span class="r">{proposal.agent}</span>
               {/if}
             </button>
+          </li>
+        {/each}
+        {#each unreadable as u (u.id)}
+          <li oncontextmenu={actions && ((e) => openMenu(e, unreadableMenu(actions, u)))}>
+            <div class="it" title="Damaged, or written by a newer gitgud: {u.reason}">
+              <span class="ic warn-ct"><Icon name="warning" /></span>
+              <span class="nm">Unreadable proposal</span>
+              {#if onremoveunreadable}
+                <button
+                  type="button"
+                  class="sact"
+                  {@attach capFit(SACT)}
+                  class:armed={armed.isArmed(u.id)}
+                  disabled={busy}
+                  title={armed.isArmed(u.id) ? "Click again to delete it for good" : "Delete this proposal"}
+                  onclick={() => armed.confirm(u.id) && onremoveunreadable(u.id)}>{armed.isArmed(u.id) ? "Remove?" : "Remove"}</button
+                >
+              {/if}
+            </div>
           </li>
         {/each}
       </ul>
@@ -646,7 +670,7 @@
     </section>
   {/if}
 
-  {#if lfsInfo?.supportsLocks && (locks.length > 0 || lfsInfo.trackedPatterns.length > 0)}
+  {#if lfsInfo?.supportsLocks && (locks.length > 0 || lfsInfo.tracked)}
     <section aria-label="Locks">
       <h3>
         Locks
@@ -817,7 +841,7 @@
     text-transform: none;
     letter-spacing: 0;
   }
-  .hact.armed {
+  .sact.armed {
     border-color: var(--warn-ink);
     color: var(--warn-ink);
   }

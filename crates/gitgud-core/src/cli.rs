@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 
-use crate::git::{GitInfo, GitSource};
+use crate::git::{GitInfo, GitSource, GitVersion};
 use crate::repo::Error;
 
 /// Runs the `git` CLI for writes, so hooks, credential helpers and user config
@@ -11,6 +11,7 @@ use crate::repo::Error;
 #[derive(Debug, Clone)]
 pub struct GitCli {
     path: PathBuf,
+    version: GitVersion,
     extra_path: Option<PathBuf>,
     lfs_version: Arc<OnceLock<Option<String>>>,
 }
@@ -22,6 +23,7 @@ impl GitCli {
             .flatten();
         Self {
             path: info.path.clone(),
+            version: info.version,
             extra_path,
             lfs_version: Arc::new(OnceLock::new()),
         }
@@ -48,6 +50,11 @@ impl GitCli {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    #[must_use]
+    pub fn version(&self) -> GitVersion {
+        self.version
     }
 
     /// Runs `git <args>` in `cwd`, feeding `stdin`, and returns stdout.

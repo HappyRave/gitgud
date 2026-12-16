@@ -4,12 +4,11 @@
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
-  import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneOptions } from "$lib/changes/rows";
+  import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneKind, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
   import { laneLine } from "$lib/overlap/radar";
   import { leftStash } from "$lib/refs/leftStash";
   import { getRepoActions, type Pending } from "$lib/repo/actions.svelte";
-  import { lfsMatcher } from "$lib/unity";
   import { windowSize } from "$lib/windowSize.svelte";
   import {
     applyFileClick,
@@ -48,7 +47,6 @@
     lastAction = null,
     metaIssues = [],
     locks = [],
-    lfsPatterns = [],
     locksSupported = false,
     overlap = null,
     pullAfterCommit = false,
@@ -98,7 +96,6 @@
     lastAction?: string | null;
     metaIssues?: MetaIssue[];
     locks?: LfsLock[];
-    lfsPatterns?: string[];
     locksSupported?: boolean;
     /** Files also changed on the upstream (R11 overlap radar). */
     overlap?: Overlap | null;
@@ -135,7 +132,6 @@
     fileActions?: FileActions;
   } = $props();
 
-  const isLfsPath = $derived(lfsMatcher(lfsPatterns));
   const filter = $derived(changesFilterFor(status.root));
   const view = $derived(prefs.changesView);
   const ticks = $derived(view === "ticks");
@@ -143,15 +139,19 @@
     view,
     query: filter.query,
     exts: filter.exts,
-    isLfs: isLfsPath,
     stats,
     folds: filter.folds,
     foldMeta: true,
   });
-  /** The files the arrow keys walk, as drawn: filtered, folded folders skipped. */
-  const lists = $derived(
-    ticks ? paneLists(status, "all", paneOptions) : [...paneLists(status, "staged", paneOptions), ...paneLists(status, "changes", paneOptions)],
-  );
+  /** Each pane's lists, as drawn. */
+  const panes = $derived.by(() => {
+    const listsOf = (pane: PaneKind) => paneLists(status, pane, paneOptions);
+    return ticks
+      ? { all: listsOf("all"), staged: [], changes: [] }
+      : { all: [], staged: listsOf("staged"), changes: listsOf("changes") };
+  });
+  const lists = $derived([...panes.all, ...panes.staged, ...panes.changes]);
+  /** The files the arrow keys walk: filtered, folded folders skipped. */
   const order = $derived(visibleFiles(lists));
   const chips = $derived(chipCounts(status, true));
   let bar = $state<ReturnType<typeof ChangesBar> | null>(null);
@@ -313,7 +313,7 @@
       locksSupported &&
       selected.side === "unstaged" &&
       !!onlock &&
-      isLfsPath(selected.path) &&
+      status.entries.some((e) => e.lfs && e.path === selected?.path) &&
       !locks.some((l) => l.path === selected?.path),
   );
 
@@ -475,14 +475,13 @@
     Working copy <span class="ct">· <span data-testid="head" class:detached={status.head.kind === "detached"}>{headText(status.head)}</span></span>
     <span class="r">Ctrl+1</span>
   </div>
-  {#snippet list(which: "changes" | "staged" | "all")}
+  {#snippet list(which: PaneKind)}
     <StatusList
       {status}
       pane={which}
-      {view}
+      lists={panes[which]}
       query={filter.query}
       exts={filter.exts}
-      folds={filter.folds}
       {stats}
       onfold={(key, open) => filter.setFold(key, open)}
       onclearfilter={() => filter.clear()}
@@ -490,9 +489,7 @@
       {selected}
       {selectedKeys}
       {locks}
-      {lfsPatterns}
       {order}
-      isLfs={isLfsPath}
       {locksSupported}
       {overlap}
       {onlaunchfail}

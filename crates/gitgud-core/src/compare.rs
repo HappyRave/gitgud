@@ -138,11 +138,11 @@ pub fn stats(git: &GitCli, repo: &Repo, from: &Point, to: &Point) -> Result<Vec<
     let (worktree_side, reversed) = match (from, to) {
         (Point::Worktree, Point::Worktree) => return Ok(Vec::new()),
         (_, Point::Worktree) => (
-            side_stats(git, root, &["diff"], &[&from_id], &modified)?,
+            side_stats(git, root, &["diff"], &[&from_id], &modified, None)?,
             false,
         ),
         (Point::Worktree, _) => (
-            side_stats(git, root, &["diff", "-R"], &[&to_id], &modified)?,
+            side_stats(git, root, &["diff", "-R"], &[&to_id], &modified, None)?,
             true,
         ),
         _ => {
@@ -152,6 +152,7 @@ pub fn stats(git: &GitCli, repo: &Repo, from: &Point, to: &Point) -> Result<Vec<
                 &["diff-tree", "-r", "--no-commit-id"],
                 &[&from_id, &to_id],
                 &modified,
+                None,
             );
         }
     };

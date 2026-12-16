@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitgud code review: backend and UI link</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f4f5f8; --panel: #fff; --line: #dde1e8; --fg: #18202c; --muted: #5a6577; --accent: #c2410c; --link: #0067a3;
+  --pick: #efe6ff; --pick-ink: #5b2fa6; --open: #fff1d6; --open-ink: #7d5200;
+  --hi: #fde4df; --hi-ink: #a32f17; --add: #e3f5ea; --add-ink: #1d6b3f;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10141b; --panel: #171d26; --line: #2b3440; --fg: #e4e8ef; --muted: #9aa4b4; --accent: #ff8a5c; --link: #6cc0f0;
+  --pick: #2c2141; --pick-ink: #cdb4ff; --open: #3a2d12; --open-ink: #f5c86a; --hi: #3d1f18; --hi-ink: #ff9d80; --add: #173326; --add-ink: #7fd9a6; color-scheme: dark; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 64px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px max(20px, 2vw) 110px; }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; }
+h2 { font-size: 28px; }
+h3 { font-size: 18px; }
+p { margin: 0; max-width: 78ch; }
+a { color: var(--link); }
+code { font: .9em var(--mono); overflow-wrap: anywhere; }
+.top { display: grid; gap: 12px; }
+.top p, .lead { color: var(--muted); }
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; margin-top: 18px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a, .bar button { font: 500 13px var(--body); color: var(--fg); text-decoration: none; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.bar a:hover, .bar button:hover { border-color: var(--fg); }
+.bar button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.bar .sp { flex: 1; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-top: 48px; }
+.f { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.box { display: grid; gap: 10px; padding: 18px 20px; }
+.id { font: 700 14px var(--mono); color: var(--accent); min-width: 34px; }
+.tag { font: 600 11px var(--mono); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.s-high { background: var(--hi); color: var(--hi-ink); }
+.s-medium { background: var(--open); color: var(--open-ink); }
+.s-low, .t-read, .t-size { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.t-ran { background: var(--add); color: var(--add-ink); }
+.t-pick { background: var(--pick); color: var(--pick-ink); }
+.where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; max-width: none; }
+summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 11px 16px; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; font: 600 15px var(--mono); color: var(--muted); }
+details[open] summary::after { content: "−"; }
+.ct { flex: 1; min-width: min(240px, 100%); font-weight: 600; }
+.cb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 16px 16px; }
+.ran { color: var(--add-ink); }
+.vote { display: inline-flex; gap: 4px; justify-self: start; }
+.vote button { font: 600 12.5px var(--body); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.vote button:hover { border-color: var(--fg); }
+.vote button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--panel); }
+pre { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--add-ink); overflow-x: auto; font: 12.5px/1.55 var(--mono); }
+pre.bad { border-color: var(--hi-ink); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12.5px; color: var(--muted); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.flow { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.flow li { padding: 7px 11px; border-radius: 6px; background: var(--bg); border-left: 3px solid var(--line); font-size: 14px; }
+.flow li.ui { border-color: var(--link); }
+.flow li.rs { border-color: var(--accent); }
+.key { font-size: 13px; color: var(--muted); }
+.key b { font-weight: 600; }
+.key .ui { color: var(--link); } .key .rs { color: var(--accent); }
+.tag.t-done { background: var(--add); color: var(--add-ink); }
+ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 80ch; }
+.pickline { background: var(--pick); color: var(--pick-ink); border-radius: 8px; padding: 9px 13px; max-width: none; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+[hidden] { display: none !important; }
+@media (max-width: 760px) { .two { grid-template-columns: minmax(0, 1fr); } .bar { position: static; } }
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>gitgud code review: backend and UI link</h1>
+    <p>Current <code>dev</code> (0fe0988), reviewed 15 December 2026. Max, the same day: “ok with your picks! fix them”, then “Yes, C76 to C82”, “Yes, C84 to C86” and “Yes, C87 to C90”. <b>Fixed so far: C71 to C90</b>, marked below; one harmless log line of C82 stays. Numbers carry on from the <a href="ui-review-2.html">second UI review</a>; nothing here repeats it.</p>
+    <p>Each finding says how sure it is: <span class="tag t-ran">Proven</span> a throwaway program outside the repo showed it happen, <span class="tag t-ran">Measured</span> timed or counted, <span class="tag t-read">Read in code</span> not run, so start with the failing test.
+      Size of the fix: <b>S</b> one place, <b>M</b> a few files, <b>L</b> its own round of work.</p>
+  </header>
+  <nav class="bar" aria-label="Sections and filters">
+    <a href="#verdict">Verdict</a><a href="#bugs">Bugs</a><a href="#speed">Speed</a><a href="#ui">UI is just a UI?</a><a href="#arch">Architecture</a><a href="#dup">Duplicates</a><a href="#order">Order of work</a><a href="#open">Questions</a>
+    <span class="sp"></span>
+    <button id="hi" aria-pressed="false">High only</button>
+    <button id="all" aria-pressed="false">Open all</button>
+    <button id="copy">Copy my calls</button>
+  </nav>
+
+  <section class="part" id="verdict"><h2>Verdict</h2>
+    <div class="f box">
+      <ul class="l">
+        <li><b>The foundations are good and the app is fast.</b> With a repo open, its state reads in 0.6 ms, and no slow work I found runs on the window's thread. Clippy and svelte-check are clean, and the 1,451 frontend tests pass.</li>
+        <li><b>The weak spot is what happens when something goes wrong or overlaps.</b> An edit saved during a write, a command that fails halfway, a file Unity keeps open: each leaves gitgud showing or keeping a wrong state. Fix those first.</li>
+        <li><b>The undo log has no size limit that bites.</b> One week of use took 387 MB in one repo.</li>
+        <li><b>The UI is nearly just a UI.</b> What it computes is cheap. What doesn't belong there is the <em>deciding</em>: a 2-minute background loop, multi-step operations, and git rules re-implemented (one of them wrongly).</li>
+        <li><b>Two files hold too much:</b> <code>session.rs</code> (5,319 lines) and <code>actions.svelte.ts</code> (1,569).</li>
+      </ul>
+    </div>
+    <p class="key">Not covered: I read the core's git, undo, network, LFS and Library code closely, but only skimmed the Unity YAML parsers, the 3D and image readers, SSH and the viewers. I timed the core and the UI's pure functions, not the running window.</p>
+  </section>
+
+  <section class="part" id="bugs"><h2>Bugs</h2><p class="lead">Ranked. The first three were reproduced on a test repo.</p></section>
+  <section class="part" id="speed"><h2>Speed and resources</h2>
+    <p class="lead">Release build, this PC. “Big test repo”: 40,000 files, 20,000 commits. “Biggest real repo”: a 99,000-file Unity project, read only.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>What</th><th>Time</th><th></th></tr>
+      <tr><td>Repo state, refresh, refs refresh (nothing changed)</td><td class="n">0.6 / 0.5 / 0.3 ms</td><td>Nothing to gain</td></tr>
+      <tr><td>Open the big test repo, commit-graph there</td><td class="n">111 ms</td><td>2.7 s the first time, without it</td></tr>
+      <tr><td>One status scan, biggest real repo</td><td class="n">215–240 ms</td><td>Done twice at open: <a href="#C85">C85</a></td></tr>
+      <tr><td>Stage / unstage one file</td><td class="n">57–88 ms</td><td>Mostly git processes and the undo log: <a href="#C83">C83</a></td></tr>
+      <tr><td>Line counts after a status, real repos</td><td class="n">178–237 ms</td><td>49 ms for one path: <a href="#C84">C84</a></td></tr>
+      <tr><td>Worktree list, after each refs change</td><td class="n">67–85 ms</td><td><a href="#C87">C87</a></td></tr>
+      <tr><td>Overlap radar, no upstream at all</td><td class="n">33–45 ms</td><td><a href="#C87">C87</a></td></tr>
+      <tr><td>Predict a 30-commit plan</td><td class="n">311 ms</td><td>34 ms in one process: <a href="#C86">C86</a></td></tr>
+      <tr><td>Find in 20,000 commits</td><td class="n">8 ms, then 0.5</td><td><a href="#C90">C90</a></td></tr>
+      <tr><td>Branches and stacks, real repos</td><td class="n">under 4 ms / 36 ms first</td><td>Nothing to gain</td></tr>
+    </table></div></div>
+  </section>
+  <section class="part" id="ui"><h2>Is the UI just a UI?</h2>
+    <p class="lead">Nearly. I timed the biggest computations it does on the window's thread.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>What runs in TypeScript</th><th>Cost</th><th>Verdict</th></tr>
+      <tr><td>Changed-files list: filter, folders, sums (<code>changes/rows.ts</code>)</td><td class="n">1.8 ms at 1,000 files<br>8.6 ms at 9,000<br>32 ms at 40,000</td><td><b>Keep.</b> Only stop doing it twice: <a href="#C88">C88</a></td></tr>
+      <tr><td>Typing in the filter</td><td class="n">3.4 ms at 9,000 files</td><td><b>Keep</b></td></tr>
+      <tr><td>Syntax colours and changed words</td><td class="n">0.5 ms per 200 lines</td><td><b>Keep.</b> Only done for lines near the view</td></tr>
+      <tr><td>FBX parsing, image heatmap</td><td>In workers</td><td><b>Keep.</b> Never on the window's thread</td></tr>
+      <tr><td>Library filters and folders, graph drawing, layout</td><td>Not timed; grows with what's listed or on screen</td><td><b>Keep.</b> It's presentation</td></tr>
+      <tr><td>Which files go through LFS (<code>unity.ts</code>)</td><td>Cheap</td><td><b>Move.</b> Git's rules re-implemented, wrongly: <a href="#C77">C77</a></td></tr>
+      <tr><td>2-minute loop: fetch, locks, LFS, overlap (<code>extras.svelte.ts</code>)</td><td>4 or more round trips</td><td><b>Move.</b> <a href="#C91">C91</a></td></tr>
+      <tr><td>Push then unlock, commit then pull, follow a scene</td><td>A chain of calls</td><td><b>Move.</b> <a href="#C92">C92</a></td></tr>
+      <tr><td>LFS plan rules: pack levels, scenes (<code>lfs/partial.ts</code>)</td><td>Scans every file of the plan per pack and per key typed</td><td><b>Move the rules,</b> send totals per pack instead of every file</td></tr>
+      <tr><td>What an error means (<code>errors.ts</code>)</td><td>Cheap</td><td><b>Move the kind,</b> keep the words: <a href="#C93">C93</a></td></tr>
+    </table></div>
+    <p class="pickline"><b>Where I disagree with “every computation in the backend”:</b> filtering and folding a list should stay in the UI. It takes 3 ms per key at 9,000 files; asking Rust would add a round trip to each key and make typing slower. The line I'd draw: Rust decides and knows git, the UI arranges what it was given.</p></div>
+  </section>
+  <section class="part" id="arch"><h2>Architecture</h2>
+    <div class="two">
+      <div class="f box"><h3>Now: after a write</h3>
+        <ol class="flow">
+          <li class="ui">UI queues the write in its own queue</li>
+          <li class="rs">Rust queues it again, runs it, returns the repo</li>
+          <li class="ui">UI asks for the state</li>
+          <li class="ui">UI waits 250 ms, then asks for Unity, LFS, tags, stacks, worktrees, line counts, proposals, <code>.meta</code> checks, overlap</li>
+          <li class="ui">Every 2 min: UI asks for a fetch, then a refresh, then the state, then locks, then an LFS download</li>
+        </ol></div>
+      <div class="f box"><h3>Proposal</h3>
+        <ol class="flow">
+          <li class="ui">UI sends the write</li>
+          <li class="rs">Rust runs it and answers with the state that follows, whether it worked or not</li>
+          <li class="rs">Rust works out the rest for the shown tab and sends only what changed</li>
+          <li class="rs">Rust's own loop does the 2-minute work for the shown tab</li>
+          <li class="ui">UI tells Rust which tab is shown, and draws</li>
+        </ol></div>
+    </div>
+    <p class="key"><b class="ui">Blue</b>: UI. <b class="rs">Orange</b>: Rust.</p>
+  </section>
+  <section class="part" id="dup"><h2>Duplicated and dead code</h2>
+    <p class="lead">All read in code. The first group matters most: the copies can drift apart and disagree.</p>
+    <div class="f box"><div class="scroll"><table>
+      <tr><th>What</th><th>Where</th><th>Fix</th></tr>
+      <tr><td><b>“Is this path safe?”</b>, four versions</td><td><code>watch.rs:90</code>, <code>snapshot.rs:266</code>, <code>worktree.rs:452</code>, <code>partial_lfs.rs:424</code></td><td>One <code>RepoPath</code> check</td></tr>
+      <tr><td><b>“Are these the same folder?”</b>, four versions, plus one in TS</td><td><code>session.rs:247</code>, <code>library.rs:1705</code>, <code>snapshot.rs:275</code>, <code>scene_watch.rs:93</code>, <code>library/filter.ts</code></td><td>One in core; send the key with each repo</td></tr>
+      <tr><td><b>Ahead / behind</b>, three versions</td><td><code>branches.rs</code>, <code>remote.rs:178</code>, <code>library.rs:1210</code></td><td>Keep <code>upstream_counts</code></td></tr>
+      <tr><td><b>Moving refs</b>, strict and best effort</td><td><code>oplog.rs:1194</code>, <code>:1271</code></td><td>Build the moves once, run them two ways</td></tr>
+      <tr><td><b>“Did the refs move?”</b> key, twice</td><td><code>repo.rs:194</code>, <code>partial_lfs.rs:861</code></td><td>Keep <code>refs_key</code></td></tr>
+      <tr><td>Listing local branches, four times</td><td><code>branches()</code>, <code>checkout_options()</code>, <code>branch_times()</code>, <code>find_stacks()</code></td><td>One iterator</td></tr>
+      <tr><td>Spawning git: same pipes and threads, three times; same LFS meter loop, twice</td><td><code>cli.rs:114</code>, <code>:147</code>, <code>:257</code>, <code>task.rs:397</code>, <code>:518</code></td><td>One runner with options</td></tr>
+      <tr><td>LFS fetch, with the same ending twice</td><td><code>task.rs:696</code>, <code>:740</code></td><td>Share the ending</td></tr>
+      <tr><td>Single LFS object, with and without progress</td><td><code>session.rs:4108</code>, <code>:4139</code></td><td>Keep the one with progress</td></tr>
+      <tr><td>Stage, unstage, discard: same steps</td><td><code>session.rs:2774</code>, <code>:2801</code>, <code>:2829</code></td><td>One helper, three calls</td></tr>
+      <tr><td><code>PoisonError::into_inner</code>, 81 times in 21 files</td><td>A private <code>lock()</code> already exists in <code>session.rs:267</code></td><td>Share it</td></tr>
+      <tr><td>Saving a file safely, by hand</td><td><code>job_history.rs:124</code></td><td>Use <code>atomic_file::write_atomic</code></td></tr>
+      <tr><td>Same name check, twice; “now in seconds”, three times</td><td><code>branches.rs:60</code>, <code>:75</code>; <code>oplog.rs:1896</code>, <code>library.rs:1726</code>, <code>proposals.rs:1576</code></td><td>Keep one of each</td></tr>
+      <tr><td>File name from a path, about 30 times</td><td><code>lastIndexOf("/")</code> across the UI</td><td>One <code>fileName()</code> in <code>text.ts</code></td></tr>
+      <tr><td><b>Dead:</b> two wrappers nobody calls</td><td><code>cancelFetchMany</code> (<code>api/library.ts:153</code>), <code>toolDiagnostics</code> (<code>api/settings.ts:318</code>)</td><td>Delete, with their commands. Or add the missing Cancel on “Fetch visible”</td></tr>
+    </table></div></div>
+  </section>
+  <section class="part" id="order"><h2>Order of work</h2>
+    <div class="f box">
+      <p><span class="tag t-pick">Claude's pick</span></p>
+      <ol class="q">
+        <li><b>Trust.</b> C71, C72, C73, C75. Each starts from a failing test; the first three are already reproduced.</li>
+        <li><b>Undo log.</b> C74 and C83 together: they touch the same files. Old logs must still open, and going back to Release must not break them.</li>
+        <li><b>Smaller bugs.</b> C76 to C82.</li>
+        <li><b>Speed.</b> C84, C85, C86, then C87 to C90.</li>
+        <li><b>Structure.</b> Split <code>session.rs</code> first (C94), since the background loop needs a home there. Then C91, C92, C93, and <code>actions.svelte.ts</code> last (C95): much of it will have left by then.</li>
+      </ol>
+      <p>Take each duplicate when a step touches its file, not as one big clean-up.</p>
+    </div>
+  </section>
+  <section class="part" id="good"><h2>Worth keeping as it is</h2>
+    <div class="f box"><ul class="l">
+      <li>Reads in-process, writes through git: hooks, signing and logins behave as in a terminal.</li>
+      <li>One call for the whole repo state, with an older answer never replacing a newer one.</li>
+      <li>The history updates without a full re-read when only labels or new commits arrive.</li>
+      <li>Work-tree snapshots cover only the files an action touches.</li>
+      <li>Cancelling kills git and everything it started.</li>
+      <li>Every command is typed on both sides: 231 in Rust, no mismatch found.</li>
+      <li>Passwords in URLs are removed from git's messages before they're shown or logged.</li>
+    </ul></div>
+  </section>
+  <section class="part" id="open"><h2>Questions for Max: answered, “ok with your picks!”</h2><div class="f box"><ol class="q">
+    <li><b>C74, the undo log's limit.</b> My pick: compress the copies, keep at most 500 MB per repo, and always keep the newest 50 actions. For the biggest repo that's about 140 actions. Is that enough history for you?</li>
+    <li><b>C73, undo with a file Unity holds.</b> My pick: refuse before anything moves and name the file. The alternative is to undo what can be undone and offer “Put the rest back”.</li>
+    <li><b>The line between UI and backend.</b> Lists, filters and colours stay in the UI, decisions and git rules go to Rust. OK?</li>
+  </ol></div></section>
+</div>
+<script>
+const FINDINGS = [
+  { part: "bugs", id: "C71", done: "edits made while gitgud writes are noted and patched into the list with the write's own files. If no refresh follows, one is announced when the write ends.", sev: "high", how: "Proven", size: "M", t: "A file edited while gitgud is writing never shows up",
+    where: "crates/gitgud-core/src/watch.rs:355, session.rs:4728",
+    what: ["Save a file in your editor while gitgud stages, unstages or discards, and the change stays missing from the list, so it's left out of your next commit. Staging big files makes that window seconds long.",
+      "The watcher drops what it sees while gitgud writes. The list is then updated only for the files gitgud touched itself, so nothing knows about yours. Commits and pulls re-read everything, so they're safe."],
+    ran: "A stage that took 0.9 s, another file edited 0.4 s in. Four seconds later, and after a refresh, gitgud still listed only the staged file; `git status` listed both. The same edit after the stage showed at once.",
+    fix: ["While paused, keep noting which files changed and only hold back the notification. When the write ends, notify once if anything outside its own files was noted."],
+    code: "if !ignored.contains(top.as_os_str()) {\n    self.mark_path(git_path);          // always, so the cached list knows\n    if !paused {\n        let _ = tx.send(Msg::Changed);\n    }\n}" },
+  { part: "bugs", id: "C72", done: "a failed command that moved HEAD, the index or a file makes the view read the repo again. One that moved nothing doesn't: a download that keeps failing offline would loop.", sev: "high", how: "Proven", size: "S", t: "When a command fails halfway, the old state stays on screen",
+    where: "crates/gitgud-core/src/session.rs:1028, src/lib/repo/session.svelte.ts:257",
+    what: ["A switch whose hook fails has still switched. A pre-commit hook that reformats files and then refuses has still changed them. gitgud shows the error but keeps showing the old branch and files, so the next click acts on something that's no longer true.",
+      "The refresh only runs when the command worked, and the watcher was paused."],
+    ran: "`git switch` with a failing post-checkout hook: HEAD was on `other`, gitgud kept `main`, and no change was announced. Same with a pre-commit hook that edits a file and fails.",
+    fix: ["Refresh whatever the result, in the one place every write goes through, and announce the change when it failed."],
+    code: "let result = self.exclusive(id, action, …);\nlet opened = self.refresh(id);\nif result.is_err() {\n    self.announce(id);                 // the UI re-reads, as for an outside change\n}\nresult.and(opened)" },
+  { part: "bugs", id: "C73", done: "Undo refuses and names the file before anything moves. If a file fails later anyway, it all goes back, or the log records where it ended.", sev: "high", how: "Proven", size: "M", t: "Undo gets stuck when Unity holds one of the files",
+    where: "crates/gitgud-core/src/oplog.rs:490",
+    what: ["On Windows a file open in Unity can't be replaced. Undo moves the branch back, fails on the file, and stops before saving that it was undone. From then on Undo refuses because “the repository changed outside gitgud”, and Redo has nothing to redo."],
+    ran: "Undo of a checkout with `a.txt` held open: the branch moved, `a.txt` kept the other branch's text, Undo still offered the same action and refused it, Redo said there was nothing to redo.",
+    fix: ["Check that every file can be written before moving anything, and refuse by naming the one that can't. Also save the undo position as soon as the branch has moved, so a late failure can be tried again."] },
+  { part: "bugs", id: "C74", done: "copies are compressed and kept to 500 MB per repo, never fewer than the newest 50 actions. Biggest real repo: 372 MB became 128 MB, with 12 more actions in it. An old log is converted by the first action, in about 0.1 s.", sev: "high", how: "Measured", size: "M", t: "The undo log grows without a real limit",
+    where: "crates/gitgud-core/src/oplog.rs:17, :873, :904",
+    what: ["Each action keeps a full copy of git's index: 16 MB in the biggest repo. Old ones go only when there are more than 2,000 actions and they're over 30 days old. At that rate 2,000 actions are over 30 GB in one repo."],
+    ran: "Three real repos: 387 MB for 24 copies (all from one week), 337 MB for 24, 99 MB for 17. Compressed with zstd, the 16.2 MB copy is 3.6 MB and takes 31 ms.",
+    fix: ["Compress the copies and add a size budget per repo. Numbers are yours: see Questions."] },
+  { part: "bugs", id: "C75", done: "the line is gone, and a test keeps it out.", sev: "high", how: "Read in code", size: "S", t: "In the release build, one broken file can close the whole app",
+    where: "Cargo.toml:15, src-tauri/src/images.rs:87, src-tauri/src/lib.rs:14, crates/gitgud-core/src/font.rs:154",
+    what: ["The readers for images, fonts and models are wrapped so that a crash on a damaged file becomes an error message. But the release profile says `panic = \"abort\"`, which ends the process before the wrapper can act. Tests don't see it: they run the debug build, where the wrapper works."],
+    fix: ["Remove the line. The program gets a bit bigger, and the protection that's already written starts working."],
+    code: "[profile.release]\npanic = \"unwind\"" },
+  { part: "bugs", id: "C76", done: "the objects download without the write lock, which is only taken to write them into the work tree. A test stages and commits while a download is held open.", sev: "medium", how: "Read in code", size: "M", t: "Nothing can be staged while LFS files download for your scenes",
+    where: "crates/gitgud-core/src/session.rs:3977, :4008",
+    what: ["The whole `git lfs pull`, possibly gigabytes, runs while holding the repo's write lock. Every stage or commit clicked meanwhile waits for it. The watcher is paused all that time too, so nothing you edit shows until the download ends."],
+    fix: ["Download the objects first, without the lock. Take it only for the short step that writes them into the work tree."] },
+  { part: "bugs", id: "C77", done: "Rust marks each changed file with git's own rules, checked against `git check-attr`. The UI's pattern list is gone.", sev: "medium", how: "Proven", size: "S", t: "gitgud misreads LFS rules like BundleData/** or *.[fF][bB][xX]",
+    where: "src/lib/unity.ts:15, crates/gitgud-core/src/lfs.rs:484",
+    what: ["The UI has its own small reading of `.gitattributes`. It gets folders, character classes, exceptions and nested files wrong, so the `is:lfs` filter and the “isn't locked yet” reminder miss files. At least two of your Unity repos use `BundleData/**`, and three have nested attribute files."],
+    ran: "Eight paths against `git check-attr`: one right, seven wrong. Only plain `*.ext` rules work.",
+    fix: ["Let git's own rules decide in Rust (gix reads attributes) and send `lfs: true` with each changed file. `lfsMatcher` and the pattern list go away."] },
+  { part: "bugs", id: "C78", done: "`lfs.storage` is read when the repo opens and one place builds the path, checked against `git lfs env`.", sev: "medium", how: "Read in code", size: "S", t: "A custom LFS folder makes every object look missing",
+    where: "crates/gitgud-core/src/lfs.rs:101, oplog.rs:1531",
+    what: ["git-lfs lets you move its store with `lfs.storage`. gitgud always looks in `.git/lfs/objects`, so previews would keep offering to fetch files that are already there."],
+    fix: ["Read the setting once when the repo opens and use it in `lfs_object_path`, the only place that should build that path."] },
+  { part: "bugs", id: "C79", done: "the flag is on the counting commands, and a test compares the index before and after. Compare's file list keeps the refresh: without it, files that were only touched show as changed.", sev: "medium", how: "Proven", size: "S", t: "Counting lines rewrites the index behind git's back",
+    where: "crates/gitgud-core/src/change_stats.rs:151",
+    what: ["`git diff` quietly saves a refreshed index. gitgud runs it outside its write lock, so it can collide with a stage (“index.lock exists”), and the save wakes the watcher for nothing."],
+    ran: "The index changed after a plain count. `GIT_OPTIONAL_LOCKS=0` didn't stop it; the setting below did.",
+    fix: ["One flag on that command."], code: "git -c diff.autoRefreshIndex=false diff --numstat …" },
+  { part: "bugs", id: "C80", done: "the Inbox lists it as “Unreadable proposal”, with the reason in its tooltip and right-click menu, and a Remove button that asks for a second click.", sev: "medium", how: "Read in code", size: "S", t: "A proposal that can't be read disappears without a word",
+    where: "crates/gitgud-core/src/proposals.rs:1285, :1291",
+    what: ["An agent's work with a damaged file, or one written by a newer gitgud, is skipped. Your rule is to fail loud."],
+    fix: ["List it as unreadable, with its reason and a Remove button."] },
+  { part: "bugs", id: "C81", done: "git's rules are asked once per folder, again after a `.gitignore` or the index changes. A file git follows inside an ignored folder still counts.", sev: "medium", how: "Read in code", size: "S", t: "A Unity project in a subfolder keeps gitgud refreshing",
+    where: "crates/gitgud-core/src/watch.rs:355",
+    what: ["Only ignored folders at the top of the repo are skipped. With Unity in `Game/`, each write to `Game/Library/` counts as a change: up to one refresh a second, a full one once more than 64 files moved."],
+    fix: ["Ask git's ignore rules about the path's folder, and remember the answer per folder."] },
+  { part: "bugs", id: "C82", done: "the first three. The fourth stays: gix starts git-lfs with its error output passed straight through, and offers no setting for it. The released app has no console, so nobody sees it there.", sev: "low", how: "Read in code", size: "S", t: "Four small ones",
+    where: "crates/gitgud-core/src/session.rs:1766, merge.rs:602, :615, :766, watch.rs:309",
+    list: ["“Stash only this file” reads the status before taking the write lock, so it can act on an old list.",
+      "With many conflicts, marking what's resolved compares every file with every other, and reads the whole index once per file.",
+      "The watcher copies its list of ignored folders for every event.",
+      "Running a status on a repo with touched LFS files can print “The pipe is being closed” from git-lfs. Harmless, but it's noise in the log."],
+    fix: ["Each is a few lines."] },
+
+  { part: "speed", id: "C83", done: "each action's file list has its own small compressed file. With 320 real-sized actions, recording one takes 51 ms instead of 112.", sev: "medium", how: "Measured", size: "M", t: "Each action rewrites the whole undo history",
+    where: "crates/gitgud-core/src/oplog.rs:922, :930",
+    what: ["`log.json` is read and written in full every time. Most of it is lists of paths: one real entry is 118 KB. Each entry also holds the stash list twice."],
+    ran: "Staging one file: 65 ms with 1 entry, 91 ms with 2,000 small ones, 175 ms with 8,000.",
+    fix: ["One small file per entry, plus the short index that already exists as `head.json`. Do it with C74."] },
+  { part: "speed", id: "C84", done: "each count is kept until its file moves. In a 99,000-file repo, counting again after a save takes about 22 ms instead of 148, and 0.2 ms when nothing moved. git checks every path it gets against the whole index, so past 100 files to count it looks at everything, once.", sev: "medium", how: "Measured", size: "S", t: "Line counts scan the whole repo after every change",
+    where: "crates/gitgud-core/src/change_stats.rs:46, :151",
+    what: ["The status already knows which files changed, yet `git diff --numstat` is asked about everything, so git checks all 99,000 files again."],
+    ran: "178–237 ms on big repos, 49 ms when given the path.",
+    fix: ["Pass the changed paths, and only recount the files whose stamp moved since last time."] },
+  { part: "speed", id: "C85", done: "one scan, next to the history walk, kept for the first read. Biggest real repo: 208 ms instead of 415. The watcher now starts before the scan, so an edit made while a repo opens isn't missed any more.", sev: "medium", how: "Measured", size: "S", t: "Opening a repo scans its files twice",
+    where: "crates/gitgud-core/src/session.rs:425, :663",
+    what: ["Opening asks “is anything changed?”, then the first state read scans again for the list. On a clean repo both walk everything."],
+    ran: "About 215 ms each on the biggest real repo, so roughly 0.2 s saved on every open.",
+    fix: ["Do the full status once, in parallel with the history walk, and keep it for the first state read."] },
+  { part: "speed", id: "C86", done: "one process for the whole prediction, and none for the commits before the first one you change: they stay as they are. 30 commits of this repo with the two oldest swapped: 135 ms instead of 650. A newer plan stops the one before. With a system git older than 2.49 it stays one process per commit, since those hold their answers back.", sev: "medium", how: "Measured", size: "M", t: "Predicting a rebase starts one git per commit",
+    where: "crates/gitgud-core/src/rebase.rs:83, history.rs:239",
+    what: ["Every change to a history plan predicts all its steps again, each in its own process. An outdated prediction keeps running to its end."],
+    ran: "30 commits of this repo: 311 ms with a process each, 34 ms through one `git merge-tree --stdin`, same resulting tree.",
+    fix: ["One process for the whole prediction, stopped when a newer plan arrives. Steps before the one you moved can reuse their result."] },
+  { part: "speed", id: "C87", done: "with nothing to compare, the radar starts no git at all: about 1 ms on a clone of this repo. When there is something, its answer is kept until HEAD, the remote branches or your files move. The worktree list takes 0.4 ms without git, so it is read each time instead of kept: `.git/worktrees` stays still when a worktree switches branch.", sev: "medium", how: "Measured", size: "M", t: "Git is started for questions gitgud can answer itself",
+    where: "crates/gitgud-core/src/overlap.rs:68, worktrees.rs:56",
+    what: ["After each status, the overlap radar starts several git processes for a branch name, a setting and a merge base. The worktree list runs after every refs change, though worktrees rarely move."],
+    ran: "33–45 ms for the radar with nothing to compare, 67–85 ms for the worktree list, every time.",
+    fix: ["Read refs, config and merge base with gix. Skip the radar when neither your files nor the refs moved. Reuse the worktree list until `.git/worktrees` changes."] },
+  { part: "speed", id: "C88", done: "each pane's list is built once, in the working copy, for the arrow keys and the rows alike.", sev: "low", how: "Measured", size: "S", t: "The changed-files list is built twice",
+    where: "src/lib/components/WorkingCopy.svelte:153, StatusList.svelte:141",
+    what: ["The working copy builds the lists for the arrow keys, then each pane builds them again to draw. It happens on each status, filter key and fold."],
+    ran: "8.6 ms per build at 9,000 files, 32 ms at 40,000. Halving it keeps 40,000 files close to one frame or two.",
+    fix: ["Build in `WorkingCopy`, pass the lists down."] },
+  { part: "speed", id: "C89", done: "a repo open in a tab gives the status it already has: 1.4 ms instead of 12 on a clone of this repo. Tabs are saved half a second after the last switch, or on exit, and the backup by the first save of a run. The copies in memory stay: a save that fails needs one to go back to.", sev: "low", how: "Read in code", size: "S", t: "The Library does its work again for nothing",
+    where: "crates/gitgud-core/src/library.rs:772, :938",
+    what: ["It opens and scans repos that are already open in a tab with a fresh status. And each change, down to switching tabs, copies the whole Library twice and saves both the file and its backup."],
+    fix: ["Use the open tab's status. Save tabs after a short pause, and the backup once per run."] },
+  { part: "speed", id: "C90", done: "the index is kept when only branches or tags moved. A new commit still builds it again at the next search.", sev: "low", how: "Measured", size: "S", t: "Find rebuilds its index after each refresh",
+    where: "crates/gitgud-core/src/graph/mod.rs:140",
+    what: ["Commit messages don't change when a label moves, but the search index is dropped anyway."],
+    ran: "8 ms on 20,000 commits. Only worth it for much bigger histories.",
+    fix: ["Keep it when the commits are the same, as the layout already does."] },
+
+  { part: "arch", id: "C91", sev: "medium", how: "Read in code", size: "L", t: "The background loop lives in the UI",
+    where: "src/lib/repo/extras.svelte.ts:272, lfs/follow.svelte.ts, overlap/watch.svelte.ts",
+    what: ["A timer in the webview decides when to fetch, refresh, read locks, download LFS files, check scenes and warn about overlaps. Each step goes back and forth, and each needs its own “is this still the same repo?” check."],
+    fix: ["One loop per repo in Rust. The UI only says which tab is shown. What was already announced and when to notify go with it."] },
+  { part: "arch", id: "C92", sev: "medium", how: "Read in code", size: "M", t: "Operations made of several calls from the UI",
+    where: "src/lib/repo/actions.svelte.ts: startPush, commit, followScene",
+    what: ["Push then unlock the files; commit then pull; plan, change and download a scene. If the window reloads or the tab closes in between, the rest never happens and files stay locked. A write also takes two calls: the write, then the state."],
+    fix: ["One command each, and let every write answer with the new state."] },
+  { part: "arch", id: "C93", sev: "medium", how: "Read in code", size: "M", t: "Errors cross as plain text and the UI guesses what they were",
+    where: "crates/gitgud-core/src/repo.rs:602, src/lib/errors.ts, actions.svelte.ts:1231, session.svelte.ts:314",
+    what: ["Rust knows whether something was refused, cancelled or failed in git, then turns it into a sentence. The UI finds out again by searching for words: “not fully merged” decides whether to offer a forced delete, “cancelled” whether to stay quiet. A reworded message breaks the button."],
+    fix: ["Send the kind along. The plain-English explanations stay in the UI, keyed by kind."],
+    code: "{ kind: \"notFullyMerged\", message: \"error: the branch 'x' is not fully merged\" }" },
+  { part: "arch", id: "C94", sev: "medium", how: "Read in code", size: "L", t: "session.rs does everything",
+    where: "crates/gitgud-core/src/session.rs (5,319 lines, about 260 functions)",
+    what: ["Sixteen fields each behind their own lock, several of them maps keyed by repo that `close` must remember to empty one by one. Any new feature adds a field there."],
+    fix: ["One struct per open repo holding its locks, graph, status, watchers and timers, so closing drops them all. Then split the file by subject. Rust lets `impl Session` spread over files, so that part is moving code, not rewriting it."],
+    code: "session/\n  mod.rs       open, close, find\n  slot.rs      one open repo: locks, graph, status, watchers\n  write.rs     exclusive, write, refresh\n  network.rs   fetch, pull, push, the queue\n  keeper.rs    the background loop (C91)\n  files.rs  history.rs  lfs.rs  merge.rs  proposals.rs" },
+  { part: "arch", id: "C95", sev: "medium", how: "Read in code", size: "L", t: "actions.svelte.ts is the same problem on the UI side",
+    where: "src/lib/repo/actions.svelte.ts (1,569 lines)",
+    what: ["One class holds menus, dialogs, keys, focus, selection and every git action, and gets 22 things handed in to do it. The “busy” rule is written in three places."],
+    fix: ["After C91 and C92, split what's left: git actions, menus, navigation. One `busy` in `RepoSession`."] },
+];
+
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+for (const f of FINDINGS) {
+  const el = document.createElement("details");
+  el.className = "f c";
+  el.id = f.id;
+  el.dataset.sev = f.sev;
+  el.innerHTML = `<summary><span class="id">${f.id}</span><span class="ct">${rich(f.t)}</span><span class="tag s-${f.sev}">${cap(f.sev)}</span><span class="tag ${f.how === "Read in code" ? "t-read" : "t-ran"}">${f.how}</span><span class="tag t-size" title="Size of the fix">${f.size}</span>${f.done ? `<span class="tag t-done">Fixed</span>` : ""}</summary>
+    <div class="cb"><p class="where">${esc(f.where)}</p>
+    ${f.done ? `<p><b>Fixed:</b> ${rich(f.done)}</p>` : ""}
+    ${(f.what ?? []).map((p) => `<p>${rich(p)}</p>`).join("")}
+    ${f.list ? `<ul class="l">${f.list.map((p) => `<li>${rich(p)}</li>`).join("")}</ul>` : ""}
+    ${f.ran ? `<p><b class="ran">${f.how}:</b> ${rich(f.ran)}</p>` : ""}
+    ${f.fix.map((p, i) => `<p>${i ? "" : "<b>Fix:</b> "}${rich(p)}</p>`).join("")}
+    ${f.code ? `<pre><code>${esc(f.code)}</code></pre>` : ""}
+    <span class="vote" role="group" aria-label="Your call on ${f.id}" data-id="${f.id}"><button data-v="fix">Fix</button><button data-v="skip">Skip</button></span></div>`;
+  $(`#${f.part}`).append(el);
+}
+
+const KEY = "gitgud-code-review";
+let calls = {};
+try { calls = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const paint = () => {
+  for (const v of $$(".vote")) for (const b of v.children) b.setAttribute("aria-pressed", calls[v.dataset.id] === b.dataset.v);
+  const n = Object.keys(calls).length;
+  $("#copy").textContent = n ? `Copy my calls (${n})` : "Copy my calls";
+};
+const openTarget = () => {
+  const el = document.getElementById(location.hash.slice(1));
+  if (el?.matches("details")) { el.hidden = false; el.open = true; el.scrollIntoView(); }
+};
+addEventListener("hashchange", openTarget);
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".vote button");
+  if (!b) return;
+  const id = b.parentElement.dataset.id;
+  if (calls[id] === b.dataset.v) delete calls[id]; else calls[id] = b.dataset.v;
+  try { localStorage.setItem(KEY, JSON.stringify(calls)); } catch {}
+  paint();
+});
+$("#hi").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const f of $$("details.c")) f.hidden = on && f.dataset.sev !== "high";
+});
+$("#all").addEventListener("click", (ev) => {
+  const on = ev.target.getAttribute("aria-pressed") !== "true";
+  ev.target.setAttribute("aria-pressed", on);
+  for (const d of $$("details.c")) d.open = on;
+});
+$("#copy").addEventListener("click", async () => {
+  const text = $$(".vote").map((v) => v.dataset.id).filter((id) => calls[id]).map((id) => `${id} ${calls[id]}`).join(", ");
+  if (!text) { $("#copy").textContent = "Nothing picked yet"; setTimeout(paint, 1500); return; }
+  try { await navigator.clipboard.writeText(text); $("#copy").textContent = "Copied"; } catch { prompt("Copy this:", text); }
+  setTimeout(paint, 1500);
+});
+paint();
+openTarget();
+</script>
+</html>

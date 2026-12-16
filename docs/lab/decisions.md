@@ -25,6 +25,35 @@ TypeScript ("if there are advantages and no big drawbacks to typescript, why sta
   it); S3's portable and failed-check notices; the confirm dialog listing the dev notes since the
   release you'd go back to.
 
+## Code review, backend and UI link (2026-12-15)
+
+Round: `docs/lab/code-review.html` (C71–C95). Brief (Max): "in deep and thorough architectural and code
+review of gitgud's backend and ui link". Verdict (Max: "ok with your picks! fix them").
+
+- **Decided (Claude's pick, C74):** the undo log's index copies are compressed (zstd) and kept to 500 MB
+  per repo, the newest 50 actions always staying. On top of the 30 days / 2,000 actions rule.
+- **Decided (Claude's pick, C73):** an undo that would replace a file another program holds refuses
+  before anything moves, and names the file.
+- **Decided (Claude's pick):** lists, filters and colours stay in the UI; decisions and git rules go to
+  Rust.
+- **Decided (Claude's pick):** the order of work: what loses or hides changes, the undo log, the smaller
+  bugs, speed, then structure. Duplicates go when a step touches their file.
+- **Built:** C71, C72, C73, C74, C75, C83. A failed write announces a change only if it moved something
+  (C72), since a download that fails offline is retried at each read.
+- **Built (Max: "Yes, C76 to C82"):** C76–C82, except C82's "The pipe is being closed" line: gix passes
+  git-lfs's error output straight through, and the released app has no console to show it in. An
+  unreadable proposal shows in the Inbox with its reason and Remove, which deletes it for good.
+- **Built (2026-12-16, Max: "Yes, C84 to C86"):** C84, C85, C86. Two limits found while measuring: past
+  100 files to count, git is asked about everything (it checks each path against the whole index), and
+  a system git older than 2.49 still gets one process per predicted commit (it answers only at the end
+  of its input).
+- **Built (2026-12-16, Max: "Yes, C87 to C90"):** C87, C88, C89, C90. One change from the plan: the
+  worktree list is read again each time, without git, instead of kept until `.git/worktrees` changes,
+  since that folder stays still when a worktree switches branch or its files change.
+- **Known:** 0.9 opens a log written since, but refuses to undo the newer actions and doesn't list
+  their files. They work again in a newer build.
+- **Not applied yet:** C91–C95.
+
 ## UI review, second pass (2026-12-15)
 
 Round: `docs/lab/ui-review-2.html`. Brief (Max): "a deep review of the UI ... Focus also on clarity of

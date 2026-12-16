@@ -7,8 +7,10 @@ use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::graph::Ghost;
 use crate::merge::short_oid;
+use crate::merge_chain::MergeChain;
 use crate::rebase::RebaseOutcome;
 use crate::repo::{Error, Repo, read_err};
+use crate::task::Cancel;
 
 /// What a history plan does with one commit (spec §3.4, the todo-list verbs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,22 +237,20 @@ impl Repo {
     ///
     /// # Errors
     /// [`Error::Refused`] for a plan that doesn't match `base..HEAD` or can't
-    /// run (a squash with nothing to fold into); git's error for a bad `onto`.
+    /// run (a squash with nothing to fold into); git's error for a bad `onto`;
+    /// [`Error::Cancelled`].
     pub fn predict_plan(
         &self,
         git: &GitCli,
         onto: &str,
         base: &str,
         steps: &[Step],
+        cancel: &Cancel,
     ) -> Result<PlanPrediction, Error> {
         let onto = reject_option_like(onto, "onto")?;
         let base = reject_option_like(base, "base")?;
         self.check_steps(git, base, steps)?;
-        let root = self.root();
-        let mut tree = git
-            .run(root, &["rev-parse", &format!("{onto}^{{tree}}")], None)?
-            .trim()
-            .to_owned();
+        let mut chain = MergeChain::new(self, git, onto)?;
         let mut predicted = Vec::with_capacity(steps.len());
         let mut number = 0;
         let mut conflicted: Option<usize> = None;
@@ -263,21 +263,22 @@ impl Repo {
                 });
                 continue;
             }
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
             number += 1;
-            let parent = self.parent_or_empty_tree(&step.id)?;
-            let merged = self.merge_tree(git, Some(&parent), &tree, &step.id)?;
-            let outcome = match (merged.conflicts.is_empty(), conflicted) {
+            let paths = chain.replay(&step.id)?;
+            let outcome = match (paths.is_empty(), conflicted) {
                 (true, None) => Outcome::Clean,
                 (true, Some(step)) => Outcome::AfterConflict { step },
                 (false, _) => {
                     conflicted.get_or_insert(number);
                     Outcome::Conflict {
-                        paths: merged.conflicts,
-                        tree: merged.tree.clone(),
+                        paths,
+                        tree: chain.tree(),
                     }
                 }
             };
-            tree = merged.tree;
             predicted.push(StepPrediction {
                 id: step.id.clone(),
                 step: Some(number),
@@ -289,8 +290,15 @@ impl Repo {
             Some(_) => None,
             None => Some(
                 git.run(
-                    root,
-                    &["diff-tree", "-r", "--name-only", "-z", "HEAD", &tree],
+                    self.root(),
+                    &[
+                        "diff-tree",
+                        "-r",
+                        "--name-only",
+                        "-z",
+                        "HEAD",
+                        &chain.tree(),
+                    ],
                     None,
                 )?
                 .split('\0')

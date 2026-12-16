@@ -3,7 +3,7 @@ import type { Branch, LfsLock, ProposalSummary, RemoteInfo, StackLevel, Status, 
 import type { MenuContent } from "$lib/components/ContextMenu.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import type { RepoActions } from "./actions.svelte";
-import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, workingMenu, worktreeMenu } from "./rowMenus";
+import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, workingMenu, worktreeMenu } from "./rowMenus";
 
 function fakeActions(over: Record<string, unknown> = {}) {
   return {
@@ -45,6 +45,15 @@ describe("row menus", () => {
     expect(actions.revealInGraph).toHaveBeenCalledWith("abc");
     pick(menu, "Reject");
     expect(actions.rejectProposals).toHaveBeenCalledWith(["p1"]);
+  });
+
+  it("an unreadable proposal: why, its id, and Remove", () => {
+    const removeUnreadableProposal = vi.fn();
+    const menu = unreadableMenu(fakeActions({ removeUnreadableProposal }), { id: "p-9", reason: "EOF while parsing" });
+    expect([menu.title, menu.detail]).toEqual(["Unreadable proposal", "EOF while parsing"]);
+    expect(labels(menu)).toEqual(["Copy the proposal's id", "Remove"]);
+    pick(menu, "Remove");
+    expect(removeUnreadableProposal).toHaveBeenCalledWith("p-9");
   });
 
   it("one of several selected proposals: only what applies to them all", () => {

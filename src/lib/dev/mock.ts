@@ -16,6 +16,7 @@ import type {
   PlanCommit,
   PropertyMerge,
   ProposalSummary,
+  UnreadableProposal,
   RebaseState,
   RepoCache,
   Row,
@@ -92,6 +93,7 @@ export function installMock(scenario: string) {
       time: now - 3600 * 24,
     },
   ];
+  let mockUnreadable: UnreadableProposal[] = [];
   let mockProposals: ProposalSummary[] = [
     {
       id: "p-1",
@@ -195,7 +197,7 @@ export function installMock(scenario: string) {
     head: { kind: "branch", name: "master" },
     entries: [
       { path: "Assets/Scripts/Boat/Engine.cs", kind: "tracked", index: "modified", worktree: "modified" },
-      { path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png", kind: "tracked", index: null, worktree: "modified" },
+      { path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png", kind: "tracked", index: null, worktree: "modified", lfs: true },
       { path: "Assets/Scripts/Boat/Buoyancy.cs", kind: "tracked", index: null, worktree: "deleted" },
       { path: "notes.txt", kind: "untracked", index: null, worktree: null },
     ],
@@ -715,7 +717,7 @@ export function installMock(scenario: string) {
     lfs_info: () => ({
       installed: true,
       version: "git-lfs/3.6.0",
-      trackedPatterns: ["*.png", "*.psd", "*.tga", "*.fbx"],
+      tracked: true,
       supportsLocks: true,
       locksUnsupportedReason: null,
     }),
@@ -919,7 +921,11 @@ export function installMock(scenario: string) {
       forceTextOk: true,
       serializationMode: 2,
     }),
-    proposals_list: () => mockProposals.map((p) => ({ ...p, comments: [...p.comments] })),
+    proposals_list: () => ({ proposals: mockProposals.map((p) => ({ ...p, comments: [...p.comments] })), unreadable: mockUnreadable }),
+    proposal_remove: ({ proposalId }) => {
+      mockUnreadable = mockUnreadable.filter((u) => u.id !== proposalId);
+      return opened();
+    },
     proposal_file_diff: ({ path }) => ({
       path,
       binary: false,

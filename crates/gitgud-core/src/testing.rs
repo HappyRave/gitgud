@@ -172,6 +172,20 @@ impl TestRepo {
             .map(parse_porcelain_v2)
             .collect();
         entries.sort_by(|a, b| a.path.cmp(&b.path));
+        for chunk in entries.chunks_mut(200) {
+            let mut args = vec!["check-attr", "-z", "filter", "--"];
+            args.extend(chunk.iter().map(|e| e.path.as_str()));
+            let out = self.git(&args);
+            let values: Vec<bool> = out
+                .split('\0')
+                .skip(2)
+                .step_by(3)
+                .map(|v| v == "lfs")
+                .collect();
+            for (e, lfs) in chunk.iter_mut().zip(values) {
+                e.lfs = lfs;
+            }
+        }
         entries
     }
 }
@@ -185,6 +199,7 @@ fn parse_porcelain_v2(record: &str) -> Entry {
             kind: EntryKind::Untracked,
             index: None,
             worktree: None,
+            lfs: false,
         },
         "1" => {
             let fields: Vec<&str> = rest.splitn(8, ' ').collect();
@@ -194,6 +209,7 @@ fn parse_porcelain_v2(record: &str) -> Entry {
                 kind: EntryKind::Tracked,
                 index: change(xy[0]),
                 worktree: change(xy[1]),
+                lfs: false,
             }
         }
         "u" => {
@@ -203,6 +219,7 @@ fn parse_porcelain_v2(record: &str) -> Entry {
                 kind: EntryKind::Conflicted,
                 index: None,
                 worktree: None,
+                lfs: false,
             }
         }
         _ => panic!("unexpected porcelain v2 record: {record:?}"),

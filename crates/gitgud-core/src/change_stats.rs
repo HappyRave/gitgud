@@ -1,18 +1,24 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::Serialize;
 
 use crate::cli::GitCli;
 use crate::diff::is_binary;
-use crate::repo::{Change, EntryKind, Error, Repo, Status};
+use crate::repo::{Change, EntryKind, Error, Repo, Status, read_err};
 
 /// Untracked text files larger than this aren't counted: an agent's dumps or logs
 /// would cost a full read for one number.
 const COUNT_MAX: u64 = 4 << 20;
-/// Paths per `git diff` call when checking candidates, well under Windows' command-line limit.
+/// Characters of paths per `git diff` call, well under Windows' command-line limit.
 const ARGS_CHARS: usize = 20_000;
+/// git matches each path it is given against every index entry: past this many, diffing
+/// everything is as fast (99,000 files: 1 path 22 ms, 250 paths 140 ms, everything 148 ms).
+const MAX_PATHS: usize = 100;
+/// `git diff` over the work tree saves a refreshed index otherwise, with no write lock held.
+const NO_INDEX_REFRESH: [&str; 2] = ["-c", "diff.autoRefreshIndex=false"];
 /// LFS files are left to their tag: diffing them runs git-lfs's clean filter over the whole file.
 const NOT_LFS: &str = ":(exclude,attr:filter=lfs)";
 
@@ -39,43 +45,174 @@ pub struct ChangeStats {
     pub unstaged: Vec<FileStat>,
 }
 
+/// The last [`change_stats`] of a repo, so a file that didn't move isn't counted again.
+#[derive(Debug, Default)]
+pub(crate) struct Counted {
+    rules: Rules,
+    staged: Counts,
+    unstaged: Counts,
+}
+
+/// Each file's count with what it was counted from; `None` when git has nothing to show for it.
+type Counts = BTreeMap<String, (Key, Option<FileStat>)>;
+
+/// A file's blob and mode in the index, and its size and time on disk.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Key {
+    index: Option<(gix::ObjectId, gix::index::entry::Mode)>,
+    file: Stamp,
+}
+
+/// A file's size and time, `None` when it isn't there.
+pub(crate) type Stamp = Option<(u64, Option<SystemTime>)>;
+
+/// What every count depends on: HEAD's tree, and the attributes not committed in it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Rules {
+    head: Option<gix::ObjectId>,
+    attributes: Vec<(PathBuf, Stamp)>,
+}
+
+impl Rules {
+    pub(crate) fn read(repo: &Repo, status: &Status) -> Result<Self, Error> {
+        let gix = repo.gix();
+        let attributes = status
+            .entries
+            .iter()
+            .filter(|e| e.path.rsplit('/').next() == Some(".gitattributes"))
+            .map(|e| repo.root().join(&e.path))
+            .chain([gix.common_dir().join("info/attributes")])
+            .map(|p| {
+                let stamp = stamp(&p);
+                (p, stamp)
+            })
+            .collect();
+        Ok(Self {
+            head: Some(gix.head_tree_id_or_empty().map_err(read_err)?.detach()),
+            attributes,
+        })
+    }
+}
+
+pub(crate) fn stamp(path: &Path) -> Stamp {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
 /// Line counts for every changed file in `status`.
 ///
 /// # Errors
 /// Git failures.
 pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<ChangeStats, Error> {
-    let modified = |side: fn(&crate::repo::Entry) -> Option<Change>| -> HashSet<&str> {
+    let saved = || {
+        repo.counted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let rules = Rules::read(repo, status)?;
+    let index = repo.cached_index()?;
+    let mut last = std::mem::take(&mut *saved());
+    if last.rules != rules {
+        last = Counted::default();
+    }
+    let blob = |path: &str| {
+        index
+            .entry_by_path(path.into())
+            .map(|entry| (entry.id, entry.mode))
+    };
+    let text = || {
         status
             .entries
             .iter()
-            .filter(|e| e.kind == EntryKind::Tracked && side(e) == Some(Change::Modified))
-            .map(|e| e.path.as_str())
-            .collect()
+            .filter(|e| e.kind == EntryKind::Tracked && !e.lfs)
     };
-    let mut staged = Vec::new();
-    if status.entries.iter().any(|e| e.index.is_some()) {
-        staged = side_stats(
-            git,
-            repo.root(),
-            &["diff", "--cached"],
-            &[],
-            &modified(|e| e.index),
-        )?;
-    }
-    let mut unstaged = Vec::new();
-    if status.entries.iter().any(|e| e.worktree.is_some()) {
-        unstaged = side_stats(git, repo.root(), &["diff"], &[], &modified(|e| e.worktree))?;
-    }
-    for e in status
-        .entries
-        .iter()
-        .filter(|e| e.kind == EntryKind::Untracked)
-    {
-        if let Some(stat) = untracked_stat(repo.root(), &e.path) {
-            unstaged.push(stat);
+    let staged = text().filter_map(|e| {
+        let key = Key {
+            index: blob(&e.path),
+            file: None,
+        };
+        Some((e.path.as_str(), e.index?, key))
+    });
+    let staged = count(git, repo.root(), &["diff", "--cached"], staged, last.staged)?;
+    let edited = text().filter_map(|e| {
+        let key = Key {
+            index: blob(&e.path),
+            file: stamp(&repo.root().join(&e.path)),
+        };
+        Some((e.path.as_str(), e.worktree?, key))
+    });
+    let mut new = BTreeMap::new();
+    for e in &status.entries {
+        if e.kind == EntryKind::Untracked {
+            let key = Key {
+                index: None,
+                file: stamp(&repo.root().join(&e.path)),
+            };
+            let stat = match last.unstaged.remove(&e.path) {
+                Some((k, stat)) if k == key => stat,
+                _ => untracked_stat(repo.root(), &e.path),
+            };
+            new.insert(e.path.clone(), (key, stat));
         }
     }
-    Ok(ChangeStats { staged, unstaged })
+    let mut unstaged = count(git, repo.root(), &["diff"], edited, last.unstaged)?;
+    unstaged.append(&mut new);
+    let list = |counts: &Counts| {
+        counts
+            .values()
+            .filter_map(|(_, stat)| stat.clone())
+            .collect()
+    };
+    let stats = ChangeStats {
+        staged: list(&staged),
+        unstaged: list(&unstaged),
+    };
+    *saved() = Counted {
+        rules,
+        staged,
+        unstaged,
+    };
+    Ok(stats)
+}
+
+/// Counts `files` of one side, taking those that didn't move from `last`.
+fn count<'a>(
+    git: &GitCli,
+    root: &Path,
+    cmd: &[&str],
+    files: impl Iterator<Item = (&'a str, Change, Key)>,
+    mut last: Counts,
+) -> Result<Counts, Error> {
+    let mut counts = Counts::new();
+    let mut moved = Vec::new();
+    for (path, change, key) in files {
+        match last.remove(path) {
+            Some((k, stat)) if k == key => {
+                counts.insert(path.to_owned(), (k, stat));
+            }
+            _ => moved.push((path, change, key)),
+        }
+    }
+    if moved.is_empty() {
+        return Ok(counts);
+    }
+    let paths: Vec<&str> = moved.iter().map(|(p, ..)| *p).collect();
+    let modified = moved
+        .iter()
+        .filter(|(_, change, _)| *change == Change::Modified)
+        .map(|(p, ..)| *p)
+        .collect();
+    let mut found: HashMap<String, FileStat> =
+        side_stats(git, root, cmd, &[], &modified, Some(&paths))?
+            .into_iter()
+            .map(|s| (s.path.clone(), s))
+            .collect();
+    counts.extend(
+        moved
+            .into_iter()
+            .map(|(path, _, key)| (path.to_owned(), (key, found.remove(path)))),
+    );
+    Ok(counts)
 }
 
 /// [`FileStat`]s of commit `id` against its first parent. LFS files are left out.
@@ -142,20 +279,24 @@ fn tree_stats(
         &["diff-tree", "-r", "--no-commit-id"],
         &revs,
         modified,
+        None,
     )
 }
 
 /// One side's numstat ignoring CR at line ends. A modified text file missing from it changed
 /// only line endings, or nothing git would show (a mode change): the plain numstat of just those
-/// files tells which. `cmd` is the diff command, `revs` what it compares.
+/// files tells which. `cmd` is the diff command, `revs` what it compares, `only` the files
+/// asked about: the answer may hold others.
 pub(crate) fn side_stats(
     git: &GitCli,
     root: &Path,
     cmd: &[&str],
     revs: &[&str],
     modified: &HashSet<&str>,
+    only: Option<&[&str]>,
 ) -> Result<Vec<FileStat>, Error> {
-    let mut args = cmd.to_vec();
+    let cmd = [&NO_INDEX_REFRESH, cmd].concat();
+    let mut args = cmd.clone();
     args.extend([
         "--numstat",
         "-z",
@@ -164,7 +305,9 @@ pub(crate) fn side_stats(
         "--ignore-cr-at-eol",
     ]);
     args.extend(revs);
-    args.extend(["--", ".", NOT_LFS]);
+    args.extend(["--", NOT_LFS]);
+    let asked = only.map_or_else(|| vec![".".to_owned()], specs);
+    args.extend(asked.iter().map(String::as_str));
     let mut stats = parse_numstat(&git.run_bytes(root, &args, None)?);
     let seen: HashSet<&str> = stats.iter().map(|s| s.path.as_str()).collect();
     let mut missing: Vec<&str> = modified
@@ -172,20 +315,21 @@ pub(crate) fn side_stats(
         .copied()
         .filter(|p| !seen.contains(p))
         .collect();
-    missing.sort_unstable();
-    let mut eol = Vec::new();
-    for chunk in chunks(&missing) {
-        let specs: Vec<String> = chunk.iter().map(|p| format!(":(literal){p}")).collect();
-        let mut args = cmd.to_vec();
-        args.extend(["--numstat", "-z", "--no-renames", "--no-ext-diff"]);
-        args.extend(revs);
-        args.extend(["--", NOT_LFS]);
-        args.extend(specs.iter().map(String::as_str));
-        eol.extend(parse_numstat(&git.run_bytes(root, &args, None)?));
+    if missing.is_empty() {
+        return Ok(stats);
     }
+    missing.sort_unstable();
+    let mut args = cmd;
+    args.extend(["--numstat", "-z", "--no-renames", "--no-ext-diff"]);
+    args.extend(revs);
+    args.extend(["--", NOT_LFS]);
+    let asked = specs(&missing);
+    args.extend(asked.iter().map(String::as_str));
+    let missing: HashSet<&str> = missing.into_iter().collect();
+    let eol = parse_numstat(&git.run_bytes(root, &args, None)?);
     stats.extend(
         eol.into_iter()
-            .filter(|s| !s.binary && s.added + s.removed > 0)
+            .filter(|s| !s.binary && s.added + s.removed > 0 && missing.contains(s.path.as_str()))
             .map(|s| FileStat {
                 eol_only: true,
                 ..s
@@ -194,20 +338,14 @@ pub(crate) fn side_stats(
     Ok(stats)
 }
 
-fn chunks<'a>(paths: &[&'a str]) -> Vec<Vec<&'a str>> {
-    let mut out: Vec<Vec<&str>> = Vec::new();
-    let mut len = ARGS_CHARS;
-    for p in paths {
-        // Quotes, a space and the ":(literal)" prefix around each path.
-        let cost = p.len() + 13;
-        if len + cost > ARGS_CHARS {
-            out.push(Vec::new());
-            len = 0;
-        }
-        len += cost;
-        out.last_mut().expect("pushed above").push(p);
+/// Pathspecs for `paths`, or for everything when they are too many.
+fn specs(paths: &[&str]) -> Vec<String> {
+    // Quotes, a space and the ":(literal)" prefix around each path.
+    let chars: usize = paths.iter().map(|p| p.len() + 13).sum();
+    if paths.len() > MAX_PATHS || chars > ARGS_CHARS {
+        return vec![".".to_owned()];
     }
-    out
+    paths.iter().map(|p| format!(":(literal){p}")).collect()
 }
 
 /// `added \t removed \t path \0` records (`-` counts for binary files), as `--numstat -z --no-renames` prints them.
@@ -309,6 +447,31 @@ mod tests {
         assert_eq!((new.added, new.binary), (3, false));
     }
 
+    /// Counting runs while another git may write: saving the index would collide with it.
+    #[test]
+    fn counting_never_writes_the_index() {
+        let t = TestRepo::init();
+        t.write("touched.txt", "same\n").write("code.cs", "a\n");
+        t.commit_all("init");
+        t.write("code.cs", "a\nb\n");
+        filetime::set_file_mtime(
+            t.path().join("touched.txt"),
+            filetime::FileTime::from_unix_time(1_700_000_000, 0),
+        )
+        .unwrap();
+        let index = t.path().join(".git/index");
+        let before = std::fs::read(&index).unwrap();
+
+        let s = stats(&t);
+
+        assert!(
+            std::fs::read(&index).unwrap() == before,
+            "the index was rewritten"
+        );
+        let paths: Vec<&str> = s.unstaged.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["code.cs"]);
+    }
+
     #[test]
     fn binary_files_have_no_counts_and_lfs_files_are_left_out() {
         let t = TestRepo::init();
@@ -389,6 +552,98 @@ mod tests {
         assert_eq!(stats(&t), ChangeStats::default());
     }
 
+    /// The counts now, and the git commands it took to get them.
+    fn counted(git: &GitCli, repo: &Repo) -> (ChangeStats, Vec<String>) {
+        use crate::jobs::{JobKind, JobSpec, Jobs, LogKind, enter};
+        let status = repo.status().unwrap();
+        let jobs = Jobs::default();
+        let job = jobs.start(JobSpec::new(JobKind::Write, "count"));
+        let stats = {
+            let _current = enter(job.handle());
+            change_stats(git, repo, &status).unwrap()
+        };
+        let log = jobs.detail(job.id()).unwrap().log;
+        let commands = log
+            .into_iter()
+            .filter(|l| l.kind == LogKind::Command)
+            .map(|l| l.text)
+            .collect();
+        (stats, commands)
+    }
+
+    #[test]
+    fn only_files_that_changed_since_the_last_count_are_counted() {
+        let t = TestRepo::init();
+        t.write("a.txt", "1\n").write("b.txt", "1\n");
+        t.commit_all("init");
+        t.write("a.txt", "1\n2\n").write("b.txt", "1\n2\n");
+        let (git, repo) = git_repo(&t);
+
+        let (_, first) = counted(&git, &repo);
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert!(first[0].ends_with(":(literal)a.txt :(literal)b.txt"));
+
+        let (same, none) = counted(&git, &repo);
+        assert!(none.is_empty(), "{none:?}");
+        assert_eq!(get(&same.unstaged, "a.txt").added, 1);
+
+        t.write("b.txt", "1\n2\n3\n");
+        let (edited, one) = counted(&git, &repo);
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!(!one[0].contains("a.txt"), "{one:?}");
+        assert_eq!(get(&edited.unstaged, "a.txt").added, 1);
+        assert_eq!(get(&edited.unstaged, "b.txt").added, 2);
+    }
+
+    #[test]
+    fn staging_a_moved_head_and_new_attributes_count_again() {
+        let t = TestRepo::init();
+        t.write("a.txt", "1\n").commit_all("one");
+        t.write("a.txt", "1\n2\n").commit_all("two");
+        t.write("a.txt", "1\n2\n3\n");
+        let (git, repo) = git_repo(&t);
+        counted(&git, &repo);
+
+        t.git(&["add", "a.txt"]);
+        t.write("a.txt", "1\n2\n3\n4\n5\n");
+        let (both, _) = counted(&git, &repo);
+        assert_eq!(get(&both.staged, "a.txt").added, 1);
+        assert_eq!(get(&both.unstaged, "a.txt").added, 2);
+
+        t.git(&["reset", "-q", "--soft", "HEAD^"]);
+        let (moved, _) = counted(&git, &repo);
+        assert_eq!(get(&moved.staged, "a.txt").added, 2);
+
+        t.write(".gitattributes", "a.txt -diff\n");
+        let (binary, _) = counted(&git, &repo);
+        assert!(get(&binary.unstaged, "a.txt").binary);
+        assert!(get(&binary.staged, "a.txt").binary);
+    }
+
+    /// git matches every path it is given against the whole index, so a long list is slower
+    /// than no list.
+    #[test]
+    fn a_long_list_of_files_is_counted_in_one_run() {
+        let t = TestRepo::init();
+        let names: Vec<String> = (0..=MAX_PATHS).map(|i| format!("f{i}.txt")).collect();
+        for n in &names {
+            t.write(n, "1\n");
+        }
+        t.write("eol.txt", "x\ny\n").commit_all("init");
+        for n in &names {
+            t.write(n, "1\n2\n");
+        }
+        t.write("eol.txt", "x\r\ny\r\n");
+        let (git, repo) = git_repo(&t);
+
+        let (s, commands) = counted(&git, &repo);
+        assert_eq!(s.unstaged.len(), names.len() + 1);
+        assert!(s.unstaged.iter().all(|f| f.added >= 1));
+        assert!(get(&s.unstaged, "eol.txt").eol_only);
+        assert_eq!(commands.len(), 2, "{}", commands.len());
+        assert!(!commands[0].contains("f1.txt"));
+    }
+
     #[test]
     fn numstat_records_parse_with_spaces_and_binary_dashes() {
         let parsed = parse_numstat(b"3\t1\tsome dir/a b.cs\0-\t-\tart.png\0");
@@ -401,10 +656,10 @@ mod tests {
     }
 
     #[test]
-    fn candidate_paths_split_under_the_command_line_limit() {
+    fn paths_past_the_command_line_limit_ask_about_everything() {
         let long = "x".repeat(9_000);
-        let paths = [long.as_str(), long.as_str(), long.as_str()];
-        let c = chunks(&paths);
-        assert_eq!(c.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(specs(&["a b.cs"]), [":(literal)a b.cs"]);
+        assert_eq!(specs(&[long.as_str(); 2]).len(), 2);
+        assert_eq!(specs(&[long.as_str(); 3]), ["."]);
     }
 }

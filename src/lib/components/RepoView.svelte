@@ -380,6 +380,7 @@
             stopped={conflicted ? session.stopped : null}
             selectedStash={actions.detail?.kind === "stash" ? actions.detail.index : null}
             proposals={extras.activeProposals}
+            unreadable={extras.unreadableProposals}
             worktrees={extras.linkedWorktrees}
             stacks={extras.stackList}
             selectedProposal={actions.detail?.kind === "proposal" ? actions.detail.id : null}

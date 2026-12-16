@@ -23,10 +23,7 @@ fn lfs_parses_attributes_and_disables_locks_on_bitbucket_cloud() {
     let opened = gitgud_core::repo::open(repo.path()).unwrap();
 
     let info = lfs_info(&git, &opened).unwrap();
-    assert_eq!(
-        info.tracked_patterns,
-        vec!["*.png".to_owned(), "*.psd".to_owned()]
-    );
+    assert!(info.tracked);
     assert!(!info.supports_locks);
     assert!(
         info.locks_unsupported_reason

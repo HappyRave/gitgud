@@ -21,10 +21,8 @@
   import {
     itemPaths,
     NO_STATS,
-    paneLists,
     sideIn,
     statOf,
-    type ChangesView,
     type ChangeStatsBySide,
     type Item,
     type ListTitle,
@@ -33,7 +31,6 @@
     type Row,
   } from "$lib/changes/rows";
   import { launchItems } from "$lib/launch";
-  import { lfsMatcher } from "$lib/unity";
   import { overlapLookup } from "$lib/overlap/radar";
   import { plural } from "$lib/text";
   import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "./ContextMenu.svelte";
@@ -53,18 +50,15 @@
   let {
     status,
     pane = "changes",
-    view = "list",
+    lists,
     query = EMPTY_QUERY,
     exts = new Set(),
-    folds = new Map(),
     stats = NO_STATS,
     busy = false,
     selected = null,
     selectedKeys = null,
     locks = [],
-    lfsPatterns = [],
     order: givenOrder,
-    isLfs: givenIsLfs,
     locksSupported = false,
     overlap = null,
     onlaunchfail,
@@ -87,12 +81,11 @@
     status: Status;
     /** Changes (with untracked files and conflicts), Staged, or the Ticks view's one pane. */
     pane?: PaneKind;
-    view?: ChangesView;
+    /** The pane's lists, from `paneLists`. */
+    lists: PaneList[];
     /** The filter field, read; `exts` are the picked type chips. */
     query?: FilterQuery;
     exts?: ReadonlySet<string>;
-    /** Folders folded or opened by hand, by row key. */
-    folds?: ReadonlyMap<string, boolean>;
     stats?: ChangeStatsBySide;
     busy?: boolean;
     /** The file whose diff is shown, and on which side. */
@@ -100,9 +93,7 @@
     /** All selected rows (`${side}:${path}`) when multi-selecting. */
     selectedKeys?: ReadonlySet<string> | null;
     locks?: LfsLock[];
-    lfsPatterns?: string[];
     order?: { path: string; side: Side }[];
-    isLfs?: (path: string) => boolean;
     locksSupported?: boolean;
     /** Files also changed on the upstream (R11 overlap radar), marked on their rows. */
     overlap?: Overlap | null;
@@ -135,11 +126,7 @@
   } = $props();
 
   const lockByPath = $derived(new Map(locks.map((l) => [l.path, l])));
-  const ownIsLfs = $derived(givenIsLfs ?? lfsMatcher(lfsPatterns));
 
-  const lists: PaneList[] = $derived(
-    paneLists(status, pane, { view, query, exts, isLfs: ownIsLfs, stats, folds, foldMeta: true }),
-  );
   const main = $derived(lists[0]);
   const filtered = $derived(lists.some((l) => l.paths.length !== l.total) || exts.size > 0);
 
@@ -277,7 +264,7 @@
     const lock = lockByPath.get(path);
     if (locksSupported && lock && onunlock) {
       guard.push({ label: lock.ours ? "Unlock file" : "Force unlock…", danger: !lock.ours, why: waiting, run: () => onunlock(path, !lock.ours) });
-    } else if (locksSupported && !lock && onlock && ownIsLfs(path)) {
+    } else if (locksSupported && !lock && onlock && entry.lfs) {
       guard.push({ label: "Lock file", why: waiting, run: () => onlock(path) });
     }
     if (untracked && ignore) {
@@ -513,7 +500,7 @@
   {@const path = entry.path}
   {@const side = row.side}
   {@const lock = lockByPath.get(path)}
-  {@const lfs = ownIsLfs(path)}
+  {@const lfs = entry.lfs}
   {@const rowSelected = isRowSelected(path, side)}
   {@const theirs = overlapOf(path)}
   {@const s = statOf(stats, entry, pane)}

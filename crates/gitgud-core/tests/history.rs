@@ -1,7 +1,9 @@
 use gitgud_core::graph::Stroke;
 use gitgud_core::history::{Action, Outcome, Step};
 use gitgud_core::rebase::RebaseStep;
+use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
+use gitgud_core::task::Cancel;
 use gitgud_core::testing::TestRepo;
 
 fn rev(repo: &TestRepo, what: &str) -> String {
@@ -100,6 +102,65 @@ fn the_plan_refuses_what_it_cant_edit_yet() {
     assert!(refused("HEAD~1").contains("check out a branch"));
 }
 
+/// How many `git merge-tree` a prediction of `steps` starts.
+fn merges_started(session: &Session, id: u32, base: &str, steps: &[Step]) -> usize {
+    use gitgud_core::jobs::{JobKind, JobSpec, Jobs, enter};
+    let jobs = Jobs::default();
+    let job = jobs.start(JobSpec::new(JobKind::Write, "predict"));
+    {
+        let _current = enter(job.handle());
+        let open = session.get(id).unwrap();
+        open.repo
+            .predict_plan(
+                &session.git().unwrap(),
+                base,
+                base,
+                steps,
+                &Cancel::default(),
+            )
+            .unwrap();
+    }
+    let log = jobs.detail(job.id()).unwrap().log;
+    log.iter().filter(|l| l.text.contains("merge-tree")).count()
+}
+
+#[test]
+fn a_prediction_takes_one_git_and_none_for_steps_that_stay_in_place() {
+    let repo = TestRepo::init();
+    repo.write("base.txt", "base\n").commit_all("base");
+    repo.git(&["checkout", "-q", "-b", "feature"]);
+    for n in 0..5 {
+        repo.write(&format!("{n}.txt"), "x\n")
+            .commit_all(&n.to_string());
+    }
+    let (session, id) = open(&repo);
+    let base = rev(&repo, "main");
+    let mut steps: Vec<Step> = (0..5)
+        .map(|n| step(&rev(&repo, &format!("HEAD~{n}")), Action::Pick))
+        .collect();
+
+    assert_eq!(merges_started(&session, id, &base, &steps), 0);
+    steps[1].action = Action::Reword;
+    assert_eq!(merges_started(&session, id, &base, &steps), 0);
+    steps.swap(3, 4);
+    assert_eq!(merges_started(&session, id, &base, &steps), 1);
+}
+
+#[test]
+fn a_prediction_stops_once_cancelled() {
+    let repo = stack();
+    let (session, id) = open(&repo);
+    let base = rev(&repo, "main");
+    let steps = ["HEAD", "HEAD~1", "HEAD~2"].map(|r| step(&rev(&repo, r), Action::Pick));
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let open = session.get(id).unwrap();
+    let stopped = open
+        .repo
+        .predict_plan(&session.git().unwrap(), &base, &base, &steps, &cancel);
+    assert!(matches!(stopped, Err(Error::Cancelled)), "{stopped:?}");
+}
+
 #[test]
 fn prediction_replays_each_step_and_names_conflicts_without_touching_anything() {
     let repo = TestRepo::init();
@@ -117,35 +178,24 @@ fn prediction_replays_each_step_and_names_conflicts_without_touching_anything() 
         rev(&repo, "HEAD"),
     );
     let base = rev(&repo, "main");
+    let predict = |steps: &[Step]| r.predict_plan(git, &base, &base, steps, &Cancel::default());
 
-    let same = r
-        .predict_plan(
-            git,
-            &base,
-            &base,
-            &[
-                step(&three, Action::Pick),
-                step(&two, Action::Fixup),
-                step(&one, Action::Reword),
-            ],
-        )
-        .unwrap();
+    let same = predict(&[
+        step(&three, Action::Pick),
+        step(&two, Action::Fixup),
+        step(&one, Action::Reword),
+    ])
+    .unwrap();
     assert!(same.steps.iter().all(|s| s.outcome == Outcome::Clean));
     assert_eq!((same.before, same.after, same.changed), (3, 2, Some(0)));
 
     // "two" before "one": two's change applies onto base, where line 2 is still "2".
-    let swapped = r
-        .predict_plan(
-            git,
-            &base,
-            &base,
-            &[
-                step(&three, Action::Pick),
-                step(&one, Action::Pick),
-                step(&two, Action::Pick),
-            ],
-        )
-        .unwrap();
+    let swapped = predict(&[
+        step(&three, Action::Pick),
+        step(&one, Action::Pick),
+        step(&two, Action::Pick),
+    ])
+    .unwrap();
     let outcomes: Vec<_> = swapped
         .steps
         .iter()
@@ -164,18 +214,12 @@ fn prediction_replays_each_step_and_names_conflicts_without_touching_anything() 
     let text = r.predicted_file(git, tree, "a.txt").unwrap();
     assert!(text.contains("<<<<<<<") && text.contains("B"), "{text}");
 
-    let dropped = r
-        .predict_plan(
-            git,
-            &base,
-            &base,
-            &[
-                step(&three, Action::Drop),
-                step(&two, Action::Pick),
-                step(&one, Action::Pick),
-            ],
-        )
-        .unwrap();
+    let dropped = predict(&[
+        step(&three, Action::Drop),
+        step(&two, Action::Pick),
+        step(&one, Action::Pick),
+    ])
+    .unwrap();
     assert_eq!(dropped.steps[0].outcome, Outcome::Dropped);
     assert_eq!(dropped.steps[0].step, None);
     assert_eq!((dropped.after, dropped.changed), (2, Some(1)));
@@ -183,22 +227,17 @@ fn prediction_replays_each_step_and_names_conflicts_without_touching_anything() 
     assert_eq!(rev(&repo, "HEAD"), three);
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
     assert!(
-        r.predict_plan(git, &base, &base, &[step(&three, Action::Pick)])
+        predict(&[step(&three, Action::Pick)])
             .unwrap_err()
             .to_string()
             .contains("no longer matches")
     );
     assert!(
-        r.predict_plan(
-            git,
-            &base,
-            &base,
-            &[
-                step(&three, Action::Pick),
-                step(&two, Action::Pick),
-                step(&one, Action::Squash),
-            ]
-        )
+        predict(&[
+            step(&three, Action::Pick),
+            step(&two, Action::Pick),
+            step(&one, Action::Squash),
+        ])
         .unwrap_err()
         .to_string()
         .contains("nothing to squash")

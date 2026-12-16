@@ -1,11 +1,17 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import type { ComponentProps } from "svelte";
+import { tick, type ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Branch, FileDiff, Overlap, Status } from "$lib/api";
+import { paneLists } from "$lib/changes/rows";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import WorkingCopy from "./WorkingCopy.svelte";
+
+vi.mock("$lib/changes/rows", async (original) => {
+  const rows = await original<typeof import("$lib/changes/rows")>();
+  return { ...rows, paneLists: vi.fn(rows.paneLists) };
+});
 
 const STATUS: Status = {
   root: "C:/r",
@@ -57,6 +63,28 @@ function setup() {
 }
 
 const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
+
+it("builds each pane's list once, for the arrow keys and the rows alike", () => {
+  vi.mocked(paneLists).mockClear();
+  setup();
+  expect(vi.mocked(paneLists).mock.calls.map(([, pane]) => pane)).toEqual(["staged", "changes"]);
+});
+
+it("switches views with the panes on screen", async () => {
+  setup();
+  const drawn = () => screen.getAllByRole("list").map((l) => l.getAttribute("aria-label"));
+  expect(drawn()).toEqual(["Staged", "Changes", "Untracked"]);
+  for (const [view, lists] of [
+    ["ticks", ["Changes"]],
+    ["tree", ["Staged", "Changes"]],
+    ["ticks", ["Changes"]],
+    ["list", ["Staged", "Changes", "Untracked"]],
+  ] as const) {
+    setChangesView(view);
+    await tick();
+    expect(drawn(), view).toEqual(lists);
+  }
+});
 
 describe("WorkingCopy in a short window (foldDiff)", () => {
   function setupFolded() {
@@ -446,8 +474,8 @@ describe("WorkingCopy layout", () => {
   it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {
     const onlock = vi.fn();
     show(
-      { onlock, locksSupported: true, lfsPatterns: ["*.psd"] },
-      { ...STATUS, entries: [{ path: "Hero.psd", kind: "tracked", index: null, worktree: "modified" }] },
+      { onlock, locksSupported: true },
+      { ...STATUS, entries: [{ path: "Hero.psd", kind: "tracked", index: null, worktree: "modified", lfs: true }] },
     );
     expect(screen.queryByText(/isn't locked yet/)).not.toBeInTheDocument();
 

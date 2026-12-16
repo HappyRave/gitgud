@@ -12,6 +12,8 @@ export interface Entry {
   kind: "tracked" | "untracked" | "conflicted";
   index: Change | null;
   worktree: Change | null;
+  /** Stored through LFS; left out when not. */
+  lfs?: true;
 }
 
 export interface Status {
@@ -245,7 +247,8 @@ export interface UnityRepoSetupStatus {
 export interface LfsInfo {
   installed: boolean;
   version: string | null;
-  trackedPatterns: string[];
+  /** Some attributes file sends files through LFS. */
+  tracked: boolean;
   supportsLocks: boolean;
   locksUnsupportedReason: string | null;
 }
@@ -407,6 +410,17 @@ export interface ProposalSummary {
   riskFlags: RiskFlag[];
   comments: ProposalComment[];
   headMoved: boolean;
+}
+
+/** A stored proposal that doesn't read: damaged, or written by a newer gitgud. */
+export interface UnreadableProposal {
+  id: string;
+  reason: string;
+}
+
+export interface Inbox {
+  proposals: ProposalSummary[];
+  unreadable: UnreadableProposal[];
 }
 
 export interface StackLevel {
@@ -720,7 +734,8 @@ export interface RepoCommands {
   op_log_stats: { args: { id: number }; result: OpLogStats };
   op_log_prune: { args: { id: number }; result: OpLogStats };
   outside_reflog: { args: { id: number; limit?: number }; result: ReflogEntry[] };
-  proposals_list: { args: { id: number }; result: ProposalSummary[] };
+  proposals_list: { args: { id: number }; result: Inbox };
+  proposal_remove: { args: { id: number; proposalId: string }; result: Opened };
   proposal_file_diff: { args: { id: number; proposalId: string; path: string }; result: FileDiff };
   proposal_approve: {
     args: { id: number; proposalId: string; message?: string | null; selectedPaths: string[] };
@@ -892,6 +907,8 @@ export const proposalRequestChanges = (
 ) => call("proposal_request_changes", { id, proposalId, comment, path });
 export const proposalReject = (id: number, proposalIds: string[], reason: string | null = null) =>
   call("proposal_reject", { id, proposalIds, reason });
+/** Deletes a proposal that can't be read. */
+export const proposalRemove = (id: number, proposalId: string) => call("proposal_remove", { id, proposalId });
 export const branchStacks = (id: number) => call("branch_stacks", { id });
 export const restack = (id: number, topBranch: string, onto: string) => call("restack", { id, topBranch, onto });
 /** What `state` (null: the saved one, else the build's scenes) would download. */

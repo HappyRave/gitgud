@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 
+use crate::atomic_file::write_atomic;
 use crate::branches::count_only_in;
 use crate::remote_url::HostKind;
-use crate::repo::{self, Error, read_err};
+use crate::repo::{self, Error, Repo, Status, read_err};
 
 /// Maximum depth visited by [`scan_folder`].
 pub const DEFAULT_SCAN_DEPTH: usize = 5;
@@ -174,6 +175,8 @@ struct StoreInner {
     undo_stack: Vec<UndoSnapshot>,
     redo_stack: Vec<UndoSnapshot>,
     next_id: u64,
+    /// The tabs changed since the last save; see [`LibraryStore::flush`].
+    tabs_unsaved: bool,
 }
 
 enum HistoryRollback {
@@ -197,6 +200,7 @@ pub struct LibraryStore {
     broken: Option<String>,
     inner: Mutex<StoreInner>,
     write_lock: Mutex<()>,
+    backed_up: AtomicBool,
 }
 
 impl LibraryStore {
@@ -232,8 +236,10 @@ impl LibraryStore {
                 undo_stack: Vec::new(),
                 redo_stack: Vec::new(),
                 next_id,
+                tabs_unsaved: false,
             }),
             write_lock: Mutex::new(()),
+            backed_up: AtomicBool::new(false),
         }
     }
 
@@ -703,15 +709,35 @@ impl LibraryStore {
         })
     }
 
-    /// Saves the open tab list and active tab for restoring on next launch.
+    /// Keeps the open tab list and active tab for restoring on next launch. They reach the disk
+    /// with the next save, or [`LibraryStore::flush`].
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the Library couldn't be read.
+    pub fn save_tabs(&self, tabs: OpenTabState) -> Result<LibrarySnapshot, Error> {
+        let _writer = self.lock_write()?;
+        let mut guard = self.lock()?;
+        if guard.state.tabs != tabs {
+            guard.state.tabs = tabs;
+            guard.tabs_unsaved = true;
+        }
+        Ok(make_snapshot(&guard))
+    }
+
+    /// Writes tabs that changed since the last save.
     ///
     /// # Errors
     /// [`Error::Read`] when writing fails.
-    pub fn save_tabs(&self, tabs: OpenTabState) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            guard.state.tabs = tabs;
-            Ok((true, HistoryRollback::None))
-        })
+    pub fn flush(&self) -> Result<(), Error> {
+        let _writer = self.lock_write()?;
+        let state = {
+            let guard = self.lock()?;
+            if !guard.tabs_unsaved {
+                return Ok(());
+            }
+            guard.state.clone()
+        };
+        self.save(&state)
     }
 
     /// Undoes the last Library mutation (folder or repo change).
@@ -770,6 +796,19 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Read`] if writing the updated cache fails.
     pub fn refresh_summaries(&self, paths: &[String]) -> Result<Vec<RepoSummary>, Error> {
+        self.refresh_summaries_with(paths, |_| None)
+    }
+
+    /// As [`LibraryStore::refresh_summaries`], taking the repo and status `open_at` already has
+    /// for a path instead of scanning it.
+    ///
+    /// # Errors
+    /// As [`LibraryStore::refresh_summaries`].
+    pub(crate) fn refresh_summaries_with(
+        &self,
+        paths: &[String],
+        open_at: impl Fn(&Path) -> Option<(Arc<Repo>, Status)> + Sync,
+    ) -> Result<Vec<RepoSummary>, Error> {
         type RefreshTarget = (String, Option<(usize, Option<i64>)>);
         let targets: Vec<RefreshTarget> = {
             let guard = self.lock()?;
@@ -813,7 +852,11 @@ impl LibraryStore {
                             break;
                         }
                         let (ref raw_path, prev) = targets[idx];
-                        let summary = inspect_repo_summary(Path::new(raw_path), prev);
+                        let path = Path::new(raw_path);
+                        let summary = match open_at(path) {
+                            Some((repo, status)) => summary_of(path, &repo, Some(&status), prev),
+                            None => inspect_repo_summary(path, prev),
+                        };
                         if let Ok(mut out) = results.lock() {
                             out[idx] = Some(summary);
                         }
@@ -960,7 +1003,7 @@ impl LibraryStore {
             return Ok(val);
         }
         if let Some(state) = to_save
-            && let Err(err) = save_atomic(&self.file, &state)
+            && let Err(err) = self.save(&state)
         {
             if let Ok(mut guard) = self.lock() {
                 guard.state = saved_state;
@@ -970,6 +1013,25 @@ impl LibraryStore {
             return Err(err);
         }
         Ok(val)
+    }
+
+    /// Writes `state`. The first save over an existing file copies it to its backup before.
+    fn save(&self, state: &LibraryState) -> Result<(), Error> {
+        let data = serde_json::to_vec_pretty(state)
+            .map_err(|e| Error::Read(format!("serialize library: {e}")))?;
+        if !self.backed_up.load(Ordering::Relaxed) {
+            match std::fs::read(&self.file) {
+                Ok(existing) => {
+                    write_atomic(&backup_file(&self.file), &existing, true).map_err(read_err)?;
+                    self.backed_up.store(true, Ordering::Relaxed);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(read_err(e)),
+            }
+        }
+        write_atomic(&self.file, &data, true).map_err(read_err)?;
+        self.lock()?.tabs_unsaved = false;
+        Ok(())
     }
 
     fn mutate_snapshot(
@@ -993,13 +1055,10 @@ pub fn is_unity_project(root: &Path) -> bool {
 /// Computes a repository summary using only local files and `gix` (never network).
 #[must_use]
 pub fn inspect_repo_summary(path: &Path, prev_locks: Option<(usize, Option<i64>)>) -> RepoSummary {
-    let display = display_path(path);
-    let checked_at = now_secs();
-    let (locks_held, locks_checked_at) = prev_locks.unwrap_or((0, None));
-
     let Ok(repo) = repo::open(path) else {
+        let (locks_held, locks_checked_at) = prev_locks.unwrap_or((0, None));
         return RepoSummary {
-            path: display,
+            path: display_path(path),
             missing: true,
             branch: None,
             detached: false,
@@ -1013,19 +1072,27 @@ pub fn inspect_repo_summary(path: &Path, prev_locks: Option<(usize, Option<i64>)
             last_activity: None,
             host: HostKind::None,
             is_unity: is_unity_project(path),
-            checked_at,
+            checked_at: now_secs(),
         };
     };
+    summary_of(path, &repo, repo.status().ok().as_ref(), prev_locks)
+}
 
-    let status = repo.status().ok();
-    let (branch, detached) = match status.as_ref().map(|s| &s.head) {
+fn summary_of(
+    path: &Path,
+    repo: &Repo,
+    status: Option<&Status>,
+    prev_locks: Option<(usize, Option<i64>)>,
+) -> RepoSummary {
+    let (locks_held, locks_checked_at) = prev_locks.unwrap_or((0, None));
+    let (branch, detached) = match status.map(|s| &s.head) {
         Some(repo::Head::Branch { name } | repo::Head::Unborn { name }) => {
             (Some(name.clone()), false)
         }
         Some(repo::Head::Detached { id }) => (Some(id.clone()), true),
         None => (None, false),
     };
-    let entries = status.as_ref().map_or(&[][..], |s| &s.entries[..]);
+    let entries = status.map_or(&[][..], |s| &s.entries[..]);
     let dirty_count = entries.len();
     let untracked_count = entries
         .iter()
@@ -1046,7 +1113,7 @@ pub fn inspect_repo_summary(path: &Path, prev_locks: Option<(usize, Option<i64>)
     let is_unity = is_unity_project(repo.root());
 
     RepoSummary {
-        path: display,
+        path: display_path(path),
         missing: false,
         branch,
         detached,
@@ -1060,7 +1127,7 @@ pub fn inspect_repo_summary(path: &Path, prev_locks: Option<(usize, Option<i64>)
         last_activity,
         host,
         is_unity,
-        checked_at,
+        checked_at: now_secs(),
     }
 }
 
@@ -1591,25 +1658,9 @@ fn make_snapshot(guard: &StoreInner) -> LibrarySnapshot {
     }
 }
 
-/// The previous good library file, kept so a crash mid-save can't lose the Library.
+/// An earlier good library file, kept so a crash mid-save can't lose the Library.
 fn backup_file(file: &Path) -> PathBuf {
     file.with_extension("json.bak")
-}
-
-/// Writes `state` through a synced temporary file, after copying the current file
-/// atomically to its backup.
-fn save_atomic(file: &Path, state: &LibraryState) -> Result<(), Error> {
-    let data = serde_json::to_vec_pretty(state)
-        .map_err(|e| Error::Read(format!("serialize library: {e}")))?;
-    match std::fs::read(file) {
-        Ok(existing) => {
-            crate::atomic_file::write_atomic(&backup_file(file), &existing, true)
-                .map_err(read_err)?;
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(read_err(e)),
-    }
-    crate::atomic_file::write_atomic(file, &data, true).map_err(read_err)
 }
 
 /// The Library in `file`, or in its backup when `file` was left broken (a crash

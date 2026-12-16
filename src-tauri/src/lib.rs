@@ -285,6 +285,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::proposal_approve,
             commands::repo::proposal_request_changes,
             commands::repo::proposal_reject,
+            commands::repo::proposal_remove,
             commands::git::branch_stacks,
             commands::git::restack,
             commands::git::pr_url_with_base,
@@ -379,8 +380,9 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_, event| {
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                commands::library::flush_library(app);
                 gitgud_core::preview::clean_open_copies();
             }
         });

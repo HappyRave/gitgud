@@ -145,7 +145,7 @@ picks unless marked. Effort flags come from the research; section 7 proposes spl
 | Op log per repo under a private ref, behind Ctrl+Z | must | decided, Q9 |
 | Before every action: save refs + a copy of the `.git/index` file (~1 ms, no git process) | must | decided 2026-11-21, after spike S1 (Max: "Split it") |
 | Before actions that can lose working-tree content (discard, checkout over changes, hard reset, stash, rebase / merge start): also snapshot the dirty tracked and untracked (not ignored) files through a persistent snapshot index; LFS files only when dirty and about to be overwritten | must | decided 2026-11-21, after spike S1 (Max: "Split it") |
-| Retention: last 30 days or 2,000 entries, whichever is larger; size shown in the op log, counting LFS objects only the op log uses; prune with preview | must | pick |
+| Retention: last 30 days or 2,000 entries, whichever is larger, within 500 MB per repo (the newest 50 always stay; decided 2026-12-15, Max: "ok with your picks!"); size shown in the op log, counting LFS objects only the op log uses; prune with preview | must | pick |
 | Redo: Ctrl+Y and Ctrl+Shift+Z | must | pick, ux-principles 3 |
 | Op log panel (sidebar entry, Ctrl+3) with Restore on any entry | must | decided (came with R1-A) |
 | Operations done outside gitgud (CLI, IDE, agents) show as "outside gitgud" entries from the reflog, restorable as far as the reflog allows | should | pick, ux-principles 3 |

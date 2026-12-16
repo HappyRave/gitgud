@@ -50,6 +50,7 @@ pub fn clone_into_library(
             git,
             &repo,
             Some(&PartialState::build()),
+            &|step| step(),
             &mut |p: Progress| {
                 on_progress(Progress {
                     phase: format!("LFS: {}", p.phase),

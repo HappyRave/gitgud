@@ -687,6 +687,100 @@ fn a_cancelled_plan_stops_and_the_next_one_still_plans() {
     assert_eq!(plan.parts.scenes.files, 4);
 }
 
+/// Makes `clone`'s LFS transfers wait: each writes `started` in the returned folder, then
+/// goes on once `go` is there.
+fn held_transfers(clone: &TestRepo) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path().to_str().unwrap().replace('\\', "/");
+    let script = format!(
+        "touch '{at}/started'\ni=0\nwhile [ ! -e '{at}/go' ] && [ $i -lt 40 ]; do sleep 0.1; i=$((i+1)); done\nexec git-lfs standalone-file\n"
+    );
+    std::fs::write(dir.path().join("held.sh"), script).unwrap();
+    clone.git(&["config", "lfs.standalonetransferagent", "held"]);
+    clone.git(&["config", "lfs.customtransfer.held.path", "sh"]);
+    clone.git(&[
+        "config",
+        "lfs.customtransfer.held.args",
+        &format!("{at}/held.sh"),
+    ]);
+    dir
+}
+
+fn wait_for(path: &Path) {
+    let since = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            since.elapsed().as_secs() < 20,
+            "{} never came",
+            path.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn files_stage_and_commit_while_lfs_files_download() {
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    session.lfs_partial_plan(id, None).unwrap();
+    let held = held_transfers(&clone);
+    clone.write("notes.txt", "written meanwhile");
+
+    std::thread::scope(|s| {
+        let download =
+            s.spawn(|| session.lfs_partial_apply(id, Some(PartialState::build()), |_| {}));
+        wait_for(&held.path().join("started"));
+        session.stage(id, &["notes.txt".into()]).unwrap();
+        session
+            .commit_with(id, "notes", gitgud_core::ops::CommitOptions::default())
+            .unwrap();
+        assert!(
+            !download.is_finished(),
+            "the commit waited for the download"
+        );
+        std::fs::write(held.path().join("go"), "").unwrap();
+        download.join().unwrap().unwrap();
+    });
+
+    assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
+    assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
+    assert_eq!(clone.git(&["status", "--porcelain"]).trim(), "");
+}
+
+#[test]
+fn an_object_the_server_lost_doesnt_keep_the_others_away() {
+    let (_origin, bare, clone, session, id) = partial_clone();
+    let hull = clone.git(&["show", "HEAD:Assets/Hull.png"]);
+    let oid = hull.split("sha256:").nth(1).unwrap()[..64].to_owned();
+    let stored = bare
+        .path()
+        .join("origin.git/lfs/objects")
+        .join(&oid[..2])
+        .join(&oid[2..4])
+        .join(&oid);
+    std::fs::remove_file(stored).unwrap();
+
+    let failed = session.lfs_partial_update(id, Some(PartialState::build()), None, |_| {});
+
+    assert!(failed.is_err());
+    assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
+    assert!(is_pointer(&clone, "Assets/Hull.png"));
+}
+
+/// Writing it again would wake the watcher, and a download that fails offline is
+/// retried at each status read.
+#[test]
+fn a_retried_download_leaves_the_config_alone() {
+    let (_origin, _bare, clone, session, id) = made_partial();
+    let config = clone.path().join(".git/config");
+    let old = filetime::FileTime::from_unix_time(1_700_000_000, 0);
+    filetime::set_file_mtime(&config, old).unwrap();
+
+    session.lfs_partial_update(id, None, None, |_| {}).unwrap();
+
+    let now = std::fs::metadata(&config).unwrap();
+    assert_eq!(filetime::FileTime::from_last_modification_time(&now), old);
+}
+
 #[test]
 fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
     let (_origin, _bare, clone, session, id) = partial_clone();

@@ -39,7 +39,7 @@ fn lists_linked_worktree_proposes_from_it_and_approves_onto_main() {
         .unwrap();
     assert_eq!(prop.files, vec!["app.txt"]);
 
-    let listed = session.proposals_list(opened.id).unwrap();
+    let listed = session.proposals_list(opened.id).unwrap().proposals;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, prop.id);
 
@@ -52,6 +52,68 @@ fn lists_linked_worktree_proposes_from_it_and_approves_onto_main() {
     );
 
     main.git(&["worktree", "remove", "--force", wt_dir.to_str().unwrap()]);
+}
+
+/// `(path, branch, head)` of each block of `git worktree list --porcelain`.
+fn cli_worktrees(repo: &TestRepo) -> Vec<(String, Option<String>, String)> {
+    let out = repo.git(&["worktree", "list", "--porcelain"]);
+    out.trim()
+        .split("\n\n")
+        .map(|block| {
+            let field = |name: &str| {
+                block
+                    .lines()
+                    .find_map(|l| l.strip_prefix(name))
+                    .map(str::to_owned)
+            };
+            (
+                field("worktree ").unwrap(),
+                field("branch refs/heads/"),
+                field("HEAD ").unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn lists_worktrees_as_git_does_without_running_it() {
+    use gitgud_core::jobs::{JobKind, JobSpec, Jobs, enter};
+    let main = TestRepo::init();
+    main.write("app.txt", "v1\n").commit_all("initial");
+    let parent = tempfile::tempdir().unwrap();
+    let at = |name: &str| parent.path().join(name).to_str().unwrap().to_owned();
+    main.git(&["worktree", "add", "-q", "-b", "agent/b", &at("b")]);
+    main.git(&["worktree", "add", "-q", "--detach", &at("a")]);
+    main.git(&["worktree", "add", "-q", "-b", "gone", &at("gone")]);
+    fs::remove_dir_all(at("gone")).unwrap();
+    main.write("app.txt", "v2\n").commit_all("second");
+    main.write("app.txt", "v3\n").write("new.txt", "new\n");
+
+    let session = Session::default();
+    for (open_at, dirty) in [(main.path().to_path_buf(), 2), (at("b").into(), 0)] {
+        let id = session.open(&open_at).unwrap().id;
+        let jobs = Jobs::default();
+        let job = jobs.start(JobSpec::new(JobKind::Write, "worktrees"));
+        let listed = {
+            let _current = enter(job.handle());
+            session.worktrees_list(id).unwrap()
+        };
+        let log = jobs.detail(job.id()).unwrap().log;
+        assert!(log.is_empty(), "{log:?}");
+        let mut got: Vec<_> = listed
+            .iter()
+            .map(|w| (w.path.clone(), w.branch.clone(), w.head.clone()))
+            .collect();
+        let mut want = cli_worktrees(&main);
+        assert_eq!(got[0], want[0], "the main one first");
+        got.sort();
+        want.sort();
+        assert_eq!(got, want);
+        let here: Vec<_> = listed.iter().filter(|w| w.is_main).collect();
+        assert_eq!(here.len(), 1);
+        assert_eq!(here[0].dirty_count, dirty);
+        assert_eq!(listed[0].dirty_count, 2);
+    }
 }
 
 #[test]

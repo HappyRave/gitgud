@@ -32,7 +32,7 @@ struct SearchRow {
 pub struct Graph {
     topology: Topology,
     layout: Arc<Layout>,
-    search_rows: OnceLock<Vec<Option<SearchRow>>>,
+    search_rows: Arc<OnceLock<Vec<Option<SearchRow>>>>,
     places: OnceLock<Vec<Place>>,
 }
 
@@ -132,12 +132,24 @@ impl Graph {
     /// # Errors
     /// [`Error::Read`] when the history can't be read.
     pub fn build(repo: &Repo, wip: bool, order: GraphOrder) -> Result<Self, Error> {
-        let topology = Topology::walk(repo, wip, order)?;
+        Self::build_when(repo, order, || Ok(wip))
+    }
+
+    /// As [`Graph::build`], asking `wip` only once the history is walked.
+    ///
+    /// # Errors
+    /// As [`Graph::build`], and `wip`'s.
+    pub fn build_when(
+        repo: &Repo,
+        order: GraphOrder,
+        wip: impl FnOnce() -> Result<bool, Error>,
+    ) -> Result<Self, Error> {
+        let topology = Topology::walk_when(repo, order, wip)?;
         let layout = Arc::new(Layout::build(&topology));
         Ok(Self {
             topology,
             layout,
-            search_rows: OnceLock::new(),
+            search_rows: Arc::default(),
             places: OnceLock::new(),
         })
     }
@@ -153,7 +165,7 @@ impl Graph {
             TopologyUpdate::LabelsOnly(topology) => Ok(Some(Self {
                 topology,
                 layout: self.layout.clone(),
-                search_rows: OnceLock::new(),
+                search_rows: self.search_rows.clone(),
                 places: OnceLock::new(),
             })),
             TopologyUpdate::Incremental(topology) | TopologyUpdate::Full(topology) => {
@@ -161,7 +173,7 @@ impl Graph {
                 Ok(Some(Self {
                     topology,
                     layout,
-                    search_rows: OnceLock::new(),
+                    search_rows: Arc::default(),
                     places: OnceLock::new(),
                 }))
             }
@@ -187,7 +199,7 @@ impl Graph {
         Self {
             topology,
             layout,
-            search_rows: OnceLock::new(),
+            search_rows: Arc::default(),
             places: OnceLock::new(),
         }
     }
@@ -219,7 +231,7 @@ impl Graph {
         Ok(Self {
             topology,
             layout,
-            search_rows: OnceLock::new(),
+            search_rows: Arc::default(),
             places: OnceLock::new(),
         })
     }
@@ -483,5 +495,35 @@ impl Repo {
             });
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_keeps_its_index_while_the_commits_are_the_same() {
+        let test = crate::testing::TestRepo::init();
+        test.write("a.txt", "1\n").commit_all("first");
+        let repo = crate::repo::open(test.path()).unwrap();
+        let next = |graph: &Graph| {
+            graph
+                .refresh(&repo, false, GraphOrder::Date)
+                .unwrap()
+                .unwrap()
+        };
+        let graph = Graph::build(&repo, false, GraphOrder::Date).unwrap();
+        assert_eq!(graph.find(&repo, "first").unwrap(), [0]);
+
+        test.git(&["tag", "shipped"]);
+        let tagged = next(&graph);
+        assert!(tagged.search_rows.get().is_some(), "not read again");
+        assert_eq!(tagged.find(&repo, "shipped").unwrap(), [0]);
+
+        test.write("a.txt", "2\n").commit_all("second");
+        let grown = next(&tagged);
+        assert_eq!(grown.find(&repo, "second").unwrap(), [0]);
+        assert_eq!(grown.find(&repo, "first").unwrap(), [1]);
     }
 }

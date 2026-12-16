@@ -372,6 +372,29 @@ describe("Sidebar", () => {
       return { region, row, onselectproposal, onrejectproposals };
     }
 
+    it("names a proposal that can't be read and removes it on a second click", async () => {
+      mockCommands({ branches: () => DATA, stashes: () => [] });
+      const onremoveunreadable = vi.fn();
+      render(Sidebar, {
+        repoId: 4,
+        revision: 0,
+        oncheckout: vi.fn(),
+        onmerge: vi.fn(),
+        onrebase: vi.fn(),
+        onoplog: vi.fn(),
+        unreadable: [{ id: "p-9", reason: "unknown variant `onHold`" }],
+        onremoveunreadable,
+      });
+      const region = screen.getByRole("region", { name: "Inbox" });
+      expect(within(region).getByTitle(/newer gitgud: unknown variant `onHold`/)).toHaveTextContent("Unreadable proposal");
+      expect(within(region).queryByRole("button", { name: "Clear" })).toBeNull();
+
+      await fireEvent.click(within(region).getByRole("button", { name: "Remove" }));
+      expect(onremoveunreadable).not.toHaveBeenCalled();
+      await fireEvent.click(within(region).getByRole("button", { name: "Remove?" }));
+      expect(onremoveunreadable).toHaveBeenCalledWith("p-9");
+    });
+
     it("Ctrl and Shift-click select several; Reject N needs a second click", async () => {
       const { region, row, onselectproposal, onrejectproposals } = inbox();
 

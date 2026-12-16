@@ -12,7 +12,7 @@ use tauri::webview::{InvokeRequest, WebviewWindow};
 
 /// Invokes `cmd` through the real IPC path, with JSON args as the webview sends them.
 struct Ipc {
-    _library_dir: tempfile::TempDir,
+    library_dir: tempfile::TempDir,
     app: tauri::App<MockRuntime>,
     webview: WebviewWindow<MockRuntime>,
 }
@@ -29,7 +29,7 @@ impl Ipc {
             .unwrap();
         crate::commands::jobs::forward(app.handle());
         Self {
-            _library_dir: dir,
+            library_dir: dir,
             app,
             webview,
         }
@@ -1243,6 +1243,40 @@ fn outside_changes_emit_repo_changed_with_the_id() {
 }
 
 #[test]
+fn a_write_that_fails_after_moving_something_emits_repo_changed() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tauri::Listener;
+
+    let ipc = Ipc::new();
+    let repo = history();
+    repo.git(&["branch", "other"]);
+    repo.write(".git/hooks/post-checkout", "#!/bin/sh\nexit 1\n");
+    let id = open(&ipc, &repo)["id"].clone();
+    std::thread::sleep(Duration::from_millis(300));
+    let (tx, rx) = mpsc::channel();
+    ipc.app.listen_any(REPO_CHANGED, move |event| {
+        let _ = tx.send(event.payload().to_owned());
+    });
+
+    ipc.call("checkout", json!({ "id": id, "branch": "other" }))
+        .unwrap_err();
+
+    assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "other");
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        id.to_string()
+    );
+}
+
+// `guarded`, `blocking` and the font reader turn a reader's panic into an error.
+#[test]
+fn release_builds_unwind_so_a_caught_panic_does_not_end_the_app() {
+    let manifest = include_str!("../../Cargo.toml");
+    assert!(!manifest.contains("panic ="), "{manifest}");
+}
+
+#[test]
 fn open_repo_rejects_a_plain_folder_with_a_message() {
     let dir = tempfile::tempdir().unwrap();
     let err = Ipc::new()
@@ -1578,6 +1612,26 @@ fn library_rescan_and_apply_through_ipc() {
         .collect();
     assert_eq!(names, ["kept", "fresh"]);
     assert_eq!(applied["undoAction"], "Rescan: add 1, remove 1");
+}
+
+#[test]
+fn library_save_tabs_answers_at_once_and_saves_after_a_pause() {
+    let ipc = Ipc::new();
+    let file = ipc.library_dir.path().join("library.json");
+    let tabs = json!({ "openPaths": ["C:/one", "C:/two"], "activePath": "C:/two" });
+    let kept = ipc
+        .call("library_save_tabs", json!({ "tabs": tabs }))
+        .unwrap();
+    assert_eq!(kept["tabs"], tabs);
+    assert!(!file.exists(), "not while tabs are being switched");
+
+    let start = std::time::Instant::now();
+    while !file.exists() {
+        assert!(start.elapsed().as_secs() < 10, "never saved");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["tabs"], tabs);
 }
 
 #[test]
@@ -2491,7 +2545,7 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
 
     let id = open(&ipc, &repo)["id"].clone();
 
-    let listed = ipc.call("proposals_list", json!({ "id": id })).unwrap();
+    let listed = ipc.call("proposals_list", json!({ "id": id })).unwrap()["proposals"].take();
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["id"], p1.id);
 
@@ -2557,7 +2611,7 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
         json!({ "id": id, "proposalIds": [p2.id, p3.id], "reason": "not needed" }),
     )
     .unwrap();
-    let after = ipc.call("proposals_list", json!({ "id": id })).unwrap();
+    let after = ipc.call("proposals_list", json!({ "id": id })).unwrap()["proposals"].take();
     for p in [&p2.id, &p3.id] {
         assert!(
             after
@@ -2567,6 +2621,16 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
                 .any(|x| &x["id"] == p && x["status"] == "rejected")
         );
     }
+
+    let damaged = repo
+        .path()
+        .join(format!(".git/gitgud/proposals/{}.json", p3.id));
+    std::fs::write(&damaged, "{").unwrap();
+    let inbox = ipc.call("proposals_list", json!({ "id": id })).unwrap();
+    assert_eq!(inbox["unreadable"][0]["id"], p3.id);
+    ipc.call("proposal_remove", json!({ "id": id, "proposalId": p3.id }))
+        .unwrap();
+    assert!(!damaged.exists());
 }
 
 #[test]

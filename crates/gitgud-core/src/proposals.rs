@@ -20,9 +20,7 @@ pub use crate::agent_setup::{
     agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
     write_agent_setup, write_claude_stop_hook,
 };
-pub use crate::worktrees::{
-    WorktreeInfo, list_worktrees, parse_worktree_porcelain, propose_from_worktree,
-};
+pub use crate::worktrees::{WorktreeInfo, list_worktrees, propose_from_worktree};
 
 const PROPOSAL_REF_PREFIX: &str = "refs/gitgud/proposals/";
 static PROPOSAL_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -77,6 +75,22 @@ pub struct ProposalSummary {
     pub comments: Vec<ProposalComment>,
     #[serde(default)]
     pub head_moved: bool,
+}
+
+/// A stored proposal that doesn't read: damaged, or written by a newer gitgud.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadableProposal {
+    pub id: String,
+    pub reason: String,
+}
+
+/// Every stored proposal, newest first, with the ones that don't read apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inbox {
+    pub proposals: Vec<ProposalSummary>,
+    pub unreadable: Vec<UnreadableProposal>,
 }
 
 /// Stable addressable hunk returned by `agent_status`.
@@ -792,14 +806,22 @@ pub(crate) fn create_proposal_with_status(
     Ok(summary)
 }
 
-/// Lists all recorded proposals in `.git/gitgud/proposals/`, newest first.
+/// The readable proposals in `.git/gitgud/proposals/`, newest first.
 ///
 /// # Errors
-/// [`Error::Read`] if stored proposal metadata cannot be read.
+/// [`Error::Read`] if the folder can't be listed.
 pub fn list_proposals(repo: &Repo) -> Result<Vec<ProposalSummary>, Error> {
+    Ok(inbox(repo)?.proposals)
+}
+
+/// Every proposal in `.git/gitgud/proposals/`.
+///
+/// # Errors
+/// [`Error::Read`] if the folder can't be listed.
+pub fn inbox(repo: &Repo) -> Result<Inbox, Error> {
     let dir = proposals_dir(repo);
     if !dir.is_dir() {
-        return Ok(Vec::new());
+        return Ok(Inbox::default());
     }
     let cur_head = repo
         .gix()
@@ -808,18 +830,32 @@ pub fn list_proposals(repo: &Repo) -> Result<Vec<ProposalSummary>, Error> {
         .map(|id| id.to_string())
         .unwrap_or_else(|| "unborn".into());
     let mut out = Vec::new();
+    let mut unreadable = Vec::new();
     for entry in fs::read_dir(&dir).map_err(read_err)? {
         let entry = entry.map_err(read_err)?;
         let p = entry.path();
         if p.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        let body = fs::read_to_string(&p).map_err(read_err)?;
-        if body.trim().is_empty() {
+        let Some(id) = p.file_stem().and_then(|s| s.to_str()).filter(|s| is_id(s)) else {
             continue;
-        }
-        let Ok(mut item) = serde_json::from_str::<ProposalSummary>(&body) else {
-            continue;
+        };
+        let read = match fs::read_to_string(&p) {
+            // Empty: its id is reserved, an agent is still writing it.
+            Ok(body) if body.trim().is_empty() => continue,
+            Ok(body) => serde_json::from_str::<ProposalSummary>(&body).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => Err(e.to_string()),
+        };
+        let mut item = match read {
+            Ok(item) => item,
+            Err(reason) => {
+                unreadable.push(UnreadableProposal {
+                    id: id.to_owned(),
+                    reason,
+                });
+                continue;
+            }
         };
         item.head_moved = matches!(
             item.status,
@@ -832,7 +868,40 @@ pub fn list_proposals(repo: &Repo) -> Result<Vec<ProposalSummary>, Error> {
             .cmp(&a.created_at)
             .then_with(|| b.id.cmp(&a.id))
     });
-    Ok(out)
+    unreadable.sort_by(|a, b| b.id.cmp(&a.id));
+    Ok(Inbox {
+        proposals: out,
+        unreadable,
+    })
+}
+
+/// Deletes a proposal that doesn't read, with its hidden commit's ref.
+///
+/// # Errors
+/// [`Error::Refused`] for one that reads (reject it) or an unknown id; git's error.
+pub fn remove_unreadable(repo: &Repo, git: &GitCli, proposal_id: &str) -> Result<(), Error> {
+    ensure_id(proposal_id)?;
+    let _lock = ProposalLock::acquire(repo, proposal_id)?;
+    if !inbox(repo)?.unreadable.iter().any(|u| u.id == proposal_id) {
+        return Err(Error::Refused(format!(
+            "Proposal '{proposal_id}' isn't unreadable: reject it instead"
+        )));
+    }
+    let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
+    git.run(repo.root(), &["update-ref", "-d", &ref_name], None)?;
+    fs::remove_file(summary_path(repo, proposal_id)).map_err(read_err)
+}
+
+/// Ids come from agents and become file names: only what `reserve_proposal_id` makes.
+fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn ensure_id(id: &str) -> Result<(), Error> {
+    if is_id(id) {
+        return Ok(());
+    }
+    Err(Error::Refused(format!("'{id}' is not a proposal id")))
 }
 
 /// Result returned by [`wait_for_proposal`].
@@ -905,16 +974,7 @@ pub fn wait_for_proposal_cancel(
 /// # Errors
 /// [`Error::Refused`] if not found.
 pub fn get_proposal(repo: &Repo, proposal_id: &str) -> Result<ProposalSummary, Error> {
-    // Ids come from agents and become file names: only what `reserve_proposal_id` makes.
-    if proposal_id.is_empty()
-        || !proposal_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
-        return Err(Error::Refused(format!(
-            "'{proposal_id}' is not a proposal id"
-        )));
-    }
+    ensure_id(proposal_id)?;
     let path = summary_path(repo, proposal_id);
     if !path.is_file() {
         return Err(Error::Refused(format!(
@@ -1278,7 +1338,7 @@ pub(crate) fn active_proposal_refs(
         let Some(id) = full.strip_prefix(PROPOSAL_REF_PREFIX) else {
             continue;
         };
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        if !is_id(id) {
             continue;
         }
         let path = summary_path(repo, id);

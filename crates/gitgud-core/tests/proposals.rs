@@ -433,6 +433,52 @@ fn session_rejects_several_and_stops_at_a_finalized_one() {
 }
 
 #[test]
+fn a_proposal_that_cant_be_read_is_listed_with_its_reason_and_can_be_removed() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n")
+        .write("b.txt", "b\n")
+        .commit_all("base");
+    repo.write("a.txt", "a agent\n").write("b.txt", "b agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let fine = propose(&opened, &git, "a.txt");
+    let newer = propose(&opened, &git, "b.txt");
+    let file = repo
+        .path()
+        .join(format!(".git/gitgud/proposals/{newer}.json"));
+    let body = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, body.replace("\"pending\"", "\"onHold\"")).unwrap();
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+
+    let inbox = session.proposals_list(sid).unwrap();
+    let ids: Vec<&str> = inbox.proposals.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, [fine.as_str()]);
+    assert_eq!(inbox.unreadable.len(), 1);
+    assert_eq!(inbox.unreadable[0].id, newer);
+    assert!(
+        inbox.unreadable[0].reason.contains("onHold"),
+        "{:?}",
+        inbox.unreadable
+    );
+
+    let err = session.proposal_remove(sid, &fine).unwrap_err();
+    assert!(
+        matches!(&err, gitgud_core::repo::Error::Refused(m) if m.contains("reject it")),
+        "{err:?}"
+    );
+    session.proposal_remove(sid, &newer).unwrap();
+    let inbox = session.proposals_list(sid).unwrap();
+    assert_eq!((inbox.proposals.len(), inbox.unreadable.len()), (1, 0));
+    let ref_name = format!("refs/gitgud/proposals/{newer}");
+    assert!(!repo.git_ok(&["rev-parse", "--verify", "--quiet", &ref_name]));
+    // One whose commit is gone too.
+    std::fs::write(&file, "{").unwrap();
+    session.proposal_remove(sid, &newer).unwrap();
+    assert!(!file.exists());
+}
+
+#[test]
 fn finalized_proposals_stay_final_and_ids_must_be_ours() {
     let repo = TestRepo::init();
     repo.write("a.txt", "a\n")

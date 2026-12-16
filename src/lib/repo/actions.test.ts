@@ -95,6 +95,22 @@ describe("RepoActions", () => {
     expect(palette?.actions.branches).toHaveLength(1);
   });
 
+  it("doesn't ask what the scenes miss while a download brings it", async () => {
+    const check = vi.fn(() => ({ partial: false, toDownload: { files: 0, bytes: 0 }, offers: [], newPacks: [], askAbove: 1 }));
+    mockCommands({ lfs_follow_check: check });
+    const { actions, session } = makeActions();
+    let done = () => {};
+    const net = session.network("lfs", () => new Promise((ok) => (done = () => ok(null))));
+
+    expect(actions.checkLfsFollow(7)).toBeUndefined();
+    expect(check).not.toHaveBeenCalled();
+
+    done();
+    await net;
+    actions.checkLfsFollow(7);
+    await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+  });
+
   it("builds commitActions, mergeItems, and graph menuItems consistently", () => {
     const { actions } = makeActions();
     const row = sampleRow();

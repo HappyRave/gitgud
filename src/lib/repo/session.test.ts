@@ -336,4 +336,25 @@ describe("RepoSession", () => {
     await vi.waitFor(() => expect(session.opened?.graphVersion).toBe(2));
     expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1);
   });
+
+  it("shows outside changes while LFS files download", async () => {
+    mockCommands({
+      open_repo: () => opened(0),
+      refresh_repo: () => opened(2),
+      repo_state: () => state("main"),
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    const gate = deferred<void>();
+    const net = session.network("lfs", async () => {
+      await gate.promise;
+      return "Downloaded";
+    });
+
+    await session.outsideChange(1);
+    expect(session.opened?.graphVersion).toBe(2);
+
+    gate.resolve();
+    await net;
+  });
 });

@@ -966,7 +966,7 @@ impl Repo {
     pub(crate) fn uses_lfs_at(&self, rev: &str) -> Result<bool, Error> {
         let repo = self.gix();
         if let Ok(info_attrs) = std::fs::read(repo.common_dir().join("info/attributes"))
-            && has_lfs_filter(&info_attrs)
+            && crate::lfs::has_lfs_filter(&info_attrs)
         {
             return Ok(true);
         }
@@ -982,7 +982,7 @@ impl Repo {
             && root_attrs.mode().is_blob()
         {
             let blob = repo.find_blob(root_attrs.object_id()).map_err(read_err)?;
-            if has_lfs_filter(&blob.data) {
+            if crate::lfs::has_lfs_filter(&blob.data) {
                 return Ok(true);
             }
         }
@@ -996,7 +996,7 @@ impl Repo {
                     stack.push(entry.object_id());
                 } else if mode.is_blob() && entry.filename() == ".gitattributes" {
                     let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
-                    if has_lfs_filter(&blob.data) {
+                    if crate::lfs::has_lfs_filter(&blob.data) {
                         return Ok(true);
                     }
                 }
@@ -1022,13 +1022,6 @@ impl Repo {
             }
         }
     }
-}
-
-fn has_lfs_filter(bytes: &[u8]) -> bool {
-    String::from_utf8_lossy(bytes).lines().any(|line| {
-        let line = line.trim();
-        !line.starts_with('#') && line.split_whitespace().skip(1).any(|t| t == "filter=lfs")
-    })
 }
 
 struct LfsFetchSpec<'a> {

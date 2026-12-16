@@ -132,7 +132,6 @@
       lastAction={session.lastAction}
       metaIssues={extras.metaIssues}
       locks={extras.locks}
-      lfsPatterns={extras.lfs?.trackedPatterns ?? []}
       locksSupported={extras.locksSupported}
       overlap={session.merging || session.rebasing || session.sequencer ? null : watch.radar}
       stashes={extras.stashList}

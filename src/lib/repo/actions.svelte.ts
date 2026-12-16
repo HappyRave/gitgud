@@ -1,4 +1,4 @@
-import { getContext, setContext, tick } from "svelte";
+import { getContext, setContext, tick, untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   aiDraftCommitMessage,
@@ -32,6 +32,7 @@ import {
   prUrl,
   proposalApprove,
   proposalReject,
+  proposalRemove,
   proposalRequestChanges,
   proposalsList,
   proposeFromWorktree,
@@ -1149,9 +1150,9 @@ export class RepoActions {
     if (!ok && id !== null && session.current(id)) {
       // The ones before a failure are rejected already.
       try {
-        const list = await proposalsList(id);
+        const inbox = await proposalsList(id);
         if (session.current(id)) {
-          extras.proposalList = list;
+          extras.showInbox(inbox);
         }
       } catch (err) {
         console.error("proposals refresh:", err);
@@ -1160,6 +1161,9 @@ export class RepoActions {
       this.detail = null;
     }
   };
+
+  removeUnreadableProposal = (proposalId: string) =>
+    this.write((id) => proposalRemove(id, proposalId), "Unreadable proposal removed", "Removing proposal…");
 
   rejectSingleProposal = (proposalId: string) => {
     void this.rejectProposals([proposalId]);
@@ -1335,6 +1339,10 @@ export class RepoActions {
 
   checkLfsFollow = (id: number) => {
     const { session, follow } = this.deps;
+    // Untracked: a failed download ending must not start it again.
+    if (untrack(() => session.downloadingLfs)) {
+      return;
+    }
     return follow.check(
       id,
       () => session.opened?.root ?? null,

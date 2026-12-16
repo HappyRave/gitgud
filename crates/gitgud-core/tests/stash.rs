@@ -1,5 +1,6 @@
 use gitgud_core::branches::CheckoutOption;
 use gitgud_core::graph::RefLabel;
+use gitgud_core::ops::CommitOptions;
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
 
@@ -148,6 +149,46 @@ fn stash_and_checkout_is_one_undo_and_puts_the_edits_back_when_the_switch_fails(
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
     assert_eq!(repo.git(&["status", "--porcelain=v2"]), before);
     assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
+}
+
+/// Unity can write the `.meta` while the stash waits for another write to end.
+#[test]
+fn a_stash_that_waits_for_a_write_takes_the_meta_changed_meanwhile() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.1f1\n",
+    )
+    .write("Assets/a.txt", "base\n")
+    .write("Assets/a.txt.meta", "base\n")
+    .write("other.txt", "base\n")
+    .commit_all("init");
+    repo.write("Assets/a.txt", "edited\n")
+        .write("other.txt", "edited\n");
+    repo.git(&["add", "other.txt"]);
+    repo.write(
+        ".git/hooks/pre-commit",
+        "#!/bin/sh\ntouch .git/hook-started\nsleep 1\necho edited > Assets/a.txt.meta\n",
+    );
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            session
+                .commit_with(id, "other", CommitOptions::default())
+                .unwrap();
+        });
+        while !repo.path().join(".git/hook-started").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        session
+            .stash_files(id, None, &["Assets/a.txt".into()])
+            .unwrap();
+    });
+
+    assert_eq!(read(&repo, "Assets/a.txt").unwrap(), "base\n");
+    assert_eq!(read(&repo, "Assets/a.txt.meta").unwrap(), "base\n");
 }
 
 #[test]

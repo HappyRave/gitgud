@@ -59,6 +59,61 @@ fn a_change_that_cant_be_saved_is_not_kept() {
 }
 
 #[test]
+fn the_backup_is_the_library_as_the_run_found_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("library.json");
+    let repos = [TestRepo::init(), TestRepo::init(), TestRepo::init()];
+    add(
+        &LibraryStore::load(file.clone()).unwrap(),
+        repos[0].path(),
+        "Work",
+    );
+    let found = std::fs::read_to_string(&file).unwrap();
+
+    let store = LibraryStore::load(file.clone()).unwrap();
+    add(&store, repos[1].path(), "Work");
+    add(&store, repos[2].path(), "Work");
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("library.json.bak")).unwrap(),
+        found
+    );
+}
+
+#[test]
+fn tabs_wait_for_a_flush_or_the_next_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("library.json");
+    let repo = TestRepo::init();
+    let tabs = |n: usize| OpenTabState {
+        open_paths: (0..n).map(|i| format!("C:/r{i}")).collect(),
+        active_path: None,
+    };
+    let saved = || {
+        let store = LibraryStore::load(file.clone()).unwrap();
+        store.snapshot().unwrap().state.tabs
+    };
+    let store = LibraryStore::load(file.clone()).unwrap();
+
+    let answer = store.save_tabs(tabs(1)).unwrap();
+    assert_eq!(answer.state.tabs, tabs(1));
+    assert!(!file.exists(), "not yet on disk");
+    store.flush().unwrap();
+    assert_eq!(saved(), tabs(1));
+
+    store.save_tabs(tabs(2)).unwrap();
+    add(&store, repo.path(), "Work");
+    assert_eq!(saved(), tabs(2), "saved along with the repo");
+
+    std::fs::remove_file(&file).unwrap();
+    store.flush().unwrap();
+    assert!(!file.exists(), "nothing left to write");
+    store.save_tabs(tabs(2)).unwrap();
+    store.flush().unwrap();
+    assert!(!file.exists(), "the same tabs");
+}
+
+#[test]
 fn a_library_file_left_broken_by_a_crash_loads_its_backup() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("library.json");

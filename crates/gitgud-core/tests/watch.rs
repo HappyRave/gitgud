@@ -34,6 +34,30 @@ fn watch(repo: &TestRepo) -> (RepoWatcher, Receiver<()>) {
     (w, rx)
 }
 
+/// A session watching a Unity-like repo where `files` are committed.
+fn watched_session(files: &[&str]) -> (TestRepo, Session, u32, Receiver<()>) {
+    let repo = unity_like();
+    for file in files {
+        repo.write(file, "base");
+    }
+    repo.commit_all("files");
+    let session = Session::default();
+    let (id, rx) = open_watched(&session, &repo);
+    (repo, session, id, rx)
+}
+
+fn open_watched(session: &Session, repo: &TestRepo) -> (u32, Receiver<()>) {
+    let (tx, rx) = mpsc::channel();
+    let id = session
+        .open_watched(repo.path(), move |_| {
+            let _ = tx.send(());
+        })
+        .unwrap()
+        .id;
+    std::thread::sleep(Duration::from_millis(100));
+    (id, rx)
+}
+
 fn fires(rx: &Receiver<()>) -> bool {
     rx.recv_timeout(FIRES_WITHIN).is_ok()
 }
@@ -156,6 +180,31 @@ fn ignored_top_level_folders_are_not_watched() {
 }
 
 #[test]
+fn ignored_folders_deeper_in_the_tree_dont_fire() {
+    let repo = TestRepo::init();
+    repo.write(".gitignore", "Library/\n")
+        .write("Game/Assets/Main.unity", "scene")
+        .write("Game/Library/Kept/tracked.txt", "kept")
+        .write("Game/Library/Artifacts/a1/cache.bin", "x");
+    repo.git(&["add", "-f", "Game/Library/Kept/tracked.txt"]);
+    repo.commit_all("init");
+    let (_w, rx) = watch(&repo);
+
+    repo.write("Game/Library/Artifacts/a1/cache.bin", "y")
+        .write("Game/Library/Artifacts/b2/new.bin", "z");
+    assert!(stays_quiet(&rx), "Game/Library/Artifacts is ignored");
+
+    repo.write("Game/Library/Kept/tracked.txt", "edited");
+    assert!(fires(&rx), "git follows this one all the same");
+    assert!(stays_quiet(&rx));
+
+    repo.write(".gitignore", "# nothing\n");
+    assert!(fires(&rx));
+    repo.write("Game/Library/Artifacts/a1/cache.bin", "w");
+    assert!(fires(&rx), "not ignored any more");
+}
+
+#[test]
 fn a_commit_from_outside_fires() {
     let repo = unity_like();
     let (_w, rx) = watch(&repo);
@@ -192,15 +241,110 @@ fn a_new_top_level_folder_is_watched_from_then_on() {
 }
 
 #[test]
-fn paused_changes_are_not_reported() {
+fn changes_made_while_paused_are_reported_once_the_pause_ends() {
     let repo = unity_like();
     let (w, rx) = watch(&repo);
 
     {
         let _paused = w.pause();
         repo.write("Assets/a.txt", "x");
-        std::thread::sleep(DEBOUNCE * 5);
+        assert!(stays_quiet(&rx), "nothing while paused");
     }
+
+    assert!(fires(&rx));
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
+fn a_file_edited_during_a_write_shows_in_the_status_after_it() {
+    let (repo, session, id, _rx) = watched_session(&["Assets/a.txt", "Assets/b.txt"]);
+    assert!(session.repo_status(id).unwrap().entries.is_empty());
+    repo.write("Assets/a.txt", "mine");
+    std::thread::sleep(DEBOUNCE * 3);
+    assert_eq!(session.repo_status(id).unwrap().entries.len(), 1);
+
+    let a = ["Assets/a.txt".to_owned()];
+    session
+        .write_destructive(id, "Stage Assets/a.txt", &a, |r, git| {
+            r.stage(git, &a)?;
+            repo.write("Assets/b.txt", "saved in an editor meanwhile");
+            std::thread::sleep(DEBOUNCE * 3);
+            Ok(())
+        })
+        .unwrap();
+
+    let paths: Vec<String> = session
+        .repo_status(id)
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|e| e.path)
+        .collect();
+    assert_eq!(paths, ["Assets/a.txt", "Assets/b.txt"]);
+}
+
+#[test]
+fn a_write_that_fails_halfway_is_reported_as_a_change() {
+    let (repo, session, id, rx) = watched_session(&["Assets/a.txt"]);
+
+    let failed = session.write(id, "Check out other", |_, _| {
+        repo.git(&["checkout", "-q", "-b", "other"]);
+        Err(repo::Error::Refused("a hook said no".into()))
+    });
+
+    assert!(failed.is_err());
+    assert!(fires(&rx), "the view must hear that HEAD moved");
+    session.refresh(id).unwrap();
+    let state = session.repo_state(id).unwrap();
+    assert_eq!(
+        state.status.head,
+        repo::Head::Branch {
+            name: "other".into()
+        }
+    );
+}
+
+// A background download that fails offline is retried at each status read.
+#[test]
+fn a_write_that_fails_without_changing_anything_is_not_reported() {
+    let (_repo, session, id, rx) = watched_session(&["Assets/a.txt"]);
+
+    session
+        .write(id, "Download", |_, _| {
+            Err(repo::Error::Refused("offline".into()))
+        })
+        .unwrap_err();
+
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
+fn files_changed_by_a_write_that_fails_are_reported() {
+    let (repo, session, id, rx) = watched_session(&["Assets/a.txt"]);
+
+    session
+        .write(id, "Commit", |_, _| {
+            repo.write("Assets/a.txt", "formatted by a hook");
+            std::thread::sleep(DEBOUNCE * 3);
+            Err(repo::Error::Refused("a hook said no".into()))
+        })
+        .unwrap_err();
+
+    assert!(fires(&rx));
+}
+
+#[test]
+fn a_write_whose_result_was_read_is_not_reported_again() {
+    let (repo, session, id, rx) = watched_session(&["Assets/a.txt"]);
+
+    session
+        .write(id, "Edit", |_, _| {
+            repo.write("Assets/a.txt", "changed by the write");
+            std::thread::sleep(DEBOUNCE * 3);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(session.repo_state(id).unwrap().status.entries.len(), 1);
 
     assert!(stays_quiet(&rx));
 }
@@ -221,14 +365,7 @@ fn session_writes_do_not_echo_through_the_watcher() {
     let repo = unity_like();
     repo.write("Assets/a.txt", "x");
     let session = Session::default();
-    let id = session.open(repo.path()).unwrap().id;
-    let (tx, rx) = mpsc::channel();
-    session
-        .watch(id, move || {
-            let _ = tx.send(());
-        })
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    let (id, rx) = open_watched(&session, &repo);
 
     let opened = session
         .write(id, "Stage Assets/a.txt", |r, git| {
@@ -271,14 +408,7 @@ fn watched_session_caches_status_across_readers_until_disk_edit_or_write_and_unw
     let direct = session.repo_status(unwatched_id).unwrap();
     assert_eq!(direct.entries.len(), 1);
 
-    let watched_id = session.open(repo.path()).unwrap().id;
-    let (tx, rx) = mpsc::channel();
-    session
-        .watch(watched_id, move || {
-            let _ = tx.send(());
-        })
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    let (watched_id, rx) = open_watched(&session, &repo);
 
     let s1 = session.repo_status(watched_id).unwrap();
     let s2 = session.repo_status(watched_id).unwrap();
@@ -312,14 +442,7 @@ fn watcher_patches_file_edits_reverts_subdir_deletes_and_gitignore_rescan() {
     repo.commit_all("track sub");
 
     let session = Session::default();
-    let id = session.open(repo.path()).unwrap().id;
-    let (tx, rx) = mpsc::channel();
-    session
-        .watch(id, move || {
-            let _ = tx.send(());
-        })
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    let (id, rx) = open_watched(&session, &repo);
 
     // Seed clean watched cache.
     assert!(session.repo_status(id).unwrap().entries.is_empty());

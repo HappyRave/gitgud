@@ -3,12 +3,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
+use gix::attrs::StateRef;
 use gix::bstr::BStr;
 use gix::diff::index::ChangeRef;
 use gix::status::index_worktree::Item as WorktreeItem;
 use gix::status::index_worktree::iter::Summary;
 use gix::status::tree_index::TrackRenames;
 use gix::status::{Item, UntrackedFiles};
+use gix::worktree::stack::state::attributes::Source;
 use serde::{Serialize, Serializer};
 
 use crate::model::cache::InfoCache;
@@ -18,6 +20,7 @@ use crate::unity_yaml::GuidIndex;
 pub struct Repo {
     inner: gix::ThreadSafeRepository,
     root: PathBuf,
+    lfs_objects: PathBuf,
     /// Unity asset GUIDs -> paths, built on first use; see `unity_yaml::repo_guid_index`.
     pub(crate) guid_index: Mutex<Option<Arc<GuidIndex>>>,
     /// Set when files may have changed; the index is then refreshed on next use.
@@ -51,6 +54,10 @@ pub struct Repo {
     pub(crate) unpushed_paths: Mutex<Option<(u64, Arc<std::collections::BTreeSet<String>>)>>,
     /// Parsed 3-way conflict stages for active property merges (LRU).
     pub(crate) merge_stages: Mutex<Vec<crate::unity_merge::CachedMergeStages>>,
+    /// The last line counts of the working copy; see `change_stats`.
+    pub(crate) counted: Mutex<crate::change_stats::Counted>,
+    /// The overlap radar's last answer; see `overlap`.
+    pub(crate) overlap: Mutex<Option<crate::overlap::Kept>>,
     /// Parsed `.git/index` keyed by `(file_len, modified)`.
     index_cache: Mutex<Option<(IndexStamp, Arc<gix::index::File>)>>,
 }
@@ -75,6 +82,7 @@ pub fn open(path: impl AsRef<Path>) -> Result<Repo, Error> {
         return Err(Error::Bare(path.to_owned()));
     };
     Ok(Repo {
+        lfs_objects: lfs_objects_dir(&repo),
         inner: repo.into_sync(),
         root,
         guid_index: Mutex::new(None),
@@ -92,14 +100,33 @@ pub fn open(path: impl AsRef<Path>) -> Result<Repo, Error> {
         lfs_listing: Mutex::new(None),
         unpushed_paths: Mutex::new(None),
         merge_stages: Mutex::new(Vec::new()),
+        counted: Mutex::new(crate::change_stats::Counted::default()),
+        overlap: Mutex::new(None),
         index_cache: Mutex::new(None),
     })
+}
+
+fn lfs_objects_dir(repo: &gix::Repository) -> PathBuf {
+    let storage = repo
+        .config_snapshot()
+        .string("lfs.storage")
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty());
+    // As git-lfs does: a relative folder starts at `.git`.
+    repo.common_dir()
+        .join(storage.as_deref().unwrap_or("lfs"))
+        .join("objects")
 }
 
 impl Repo {
     /// The work tree root.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The folder git-lfs keeps its objects in: `.git/lfs/objects` unless `lfs.storage` moved it.
+    pub(crate) fn lfs_objects(&self) -> &Path {
+        &self.lfs_objects
     }
 
     pub(crate) fn gix(&self) -> gix::Repository {
@@ -448,7 +475,7 @@ impl Repo {
         }
         let has_stale_stats = iter.into_outcome().is_some_and(|o| o.has_changes());
 
-        let entries = by_path
+        let mut entries: Vec<Entry> = by_path
             .into_values()
             .map(|mut e| {
                 if e.kind == EntryKind::Conflicted {
@@ -458,7 +485,30 @@ impl Repo {
                 e
             })
             .collect();
+        self.mark_lfs(&mut entries)?;
         Ok((entries, has_stale_stats))
+    }
+
+    fn mark_lfs(&self, entries: &mut [Entry]) -> Result<(), Error> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let repo = self.gix();
+        let index = repo.index_or_empty().map_err(read_err)?;
+        let mut stack = repo
+            .attributes_only(&index, Source::WorktreeThenIdMapping)
+            .map_err(read_err)?;
+        let mut found = stack.selected_attribute_matches(["filter"]);
+        for e in entries {
+            stack
+                .at_entry(e.path.as_str(), None)
+                .map_err(read_err)?
+                .matching_attributes(&mut found);
+            e.lfs = found
+                .iter_selected()
+                .any(|m| matches!(m.assignment.state, StateRef::Value(v) if v.as_bstr() == "lfs"));
+        }
+        Ok(())
     }
 }
 
@@ -473,6 +523,7 @@ fn entry<'a>(by_path: &'a mut BTreeMap<String, Entry>, path: &BStr) -> &'a mut E
         kind: EntryKind::Tracked,
         index: None,
         worktree: None,
+        lfs: false,
     })
 }
 
@@ -556,6 +607,9 @@ pub struct Entry {
     pub index: Option<Change>,
     /// Index to work tree. Always `None` for untracked and conflicted entries.
     pub worktree: Option<Change>,
+    /// Stored through LFS (`filter=lfs`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lfs: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use gitgud_core::overlap::Risk;
+use gitgud_core::cli::GitCli;
+use gitgud_core::overlap::{Overlap, Risk, overlap};
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
 
@@ -230,10 +231,100 @@ fn runs_on_a_real_repo() {
 #[test]
 fn nothing_to_compare_with_without_a_remote() {
     let repo = TestRepo::init();
-    repo.write("a.txt", "a\n").commit_all("a");
     let session = Session::default();
     let id = session.open(repo.path()).unwrap().id;
+    assert_eq!(session.overlap(id).unwrap(), None, "no commit yet");
+    repo.write("a.txt", "a\n").commit_all("a");
     assert_eq!(session.overlap(id).unwrap(), None);
+}
+
+/// The radar's answer, and the git commands it ran.
+fn asked(session: &Session, id: u32) -> (Overlap, Vec<String>) {
+    use gitgud_core::jobs::{JobKind, JobSpec, Jobs, LogKind, enter};
+    let jobs = Jobs::default();
+    let job = jobs.start(JobSpec::new(JobKind::Write, "overlap"));
+    let got = {
+        let _current = enter(job.handle());
+        session.overlap(id).unwrap().unwrap()
+    };
+    let log = jobs.detail(job.id()).unwrap().log;
+    let ran = log
+        .into_iter()
+        .filter(|l| l.kind == LogKind::Command)
+        .map(|l| l.text)
+        .collect();
+    (got, ran)
+}
+
+#[test]
+fn git_runs_only_when_something_moved() {
+    let (_dir, jg, max) = team();
+    max.write("Assets/Code.cs", &CODE.replace("two", "two by Max"));
+    let session = Session::default();
+    let id = session.open(max.path()).unwrap().id;
+    let (got, ran) = asked(&session, id);
+    assert!(got.files.is_empty());
+    assert!(ran.is_empty(), "up to date with its upstream: {ran:?}");
+
+    jg.write("Assets/Code.cs", &CODE.replace("two", "TWO by JG"))
+        .commit_all("JG - code");
+    jg.git(&["push", "-q", "origin", "main"]);
+    max.git(&["fetch", "-q", "origin"]);
+    let (got, ran) = asked(&session, id);
+    assert_eq!(got.files[0].risk, Risk::MayConflict);
+    assert!(!ran.is_empty());
+    let (again, ran) = asked(&session, id);
+    assert_eq!(again, got);
+    assert!(ran.is_empty(), "nothing moved: {ran:?}");
+
+    max.write("Assets/Code.cs", &CODE.replace("ten", "ten by Max"));
+    let (got, _) = asked(&session, id);
+    assert_eq!(got.files[0].risk, Risk::Merges, "the file changed again");
+
+    max.write(".gitattributes", "*.cs merge=binary\n");
+    let (got, _) = asked(&session, id);
+    assert_eq!(got.files[0].risk, Risk::WontMerge, "new attributes");
+    max.write(".gitattributes", ATTRIBUTES);
+    let (got, _) = asked(&session, id);
+    assert_eq!(got.files[0].risk, Risk::Merges, "attributes put back");
+
+    max.commit_all("MD - code");
+    let (got, _) = asked(&session, id);
+    assert!(!got.files[0].dirty, "committed");
+    max.git(&["merge", "-q", "--no-edit", "origin/main"]);
+    let (got, ran) = asked(&session, id);
+    assert!(got.files.is_empty());
+    assert!(ran.is_empty(), "merged: {ran:?}");
+}
+
+#[test]
+fn a_shallow_clone_finds_what_both_sides_changed() {
+    let (dir, jg, _max) = team();
+    jg.write("Assets/Mine.cs", "v2\n").commit_all("JG - second");
+    jg.git(&["push", "-q", "origin", "main"]);
+    let url = format!(
+        "file:///{}",
+        dir.path()
+            .join("origin.git")
+            .to_str()
+            .unwrap()
+            .replace('\\', "/")
+    );
+    let shallow = TestRepo::init();
+    shallow.git(&["remote", "add", "origin", &url]);
+    shallow.git(&["fetch", "-q", "--depth", "1", "origin"]);
+    shallow.git(&["checkout", "-q", "-B", "main", "--track", "origin/main"]);
+    jg.write("Assets/Code.cs", &CODE.replace("one", "ONE"))
+        .commit_all("JG - code");
+    jg.git(&["push", "-q", "origin", "main"]);
+    shallow.git(&["fetch", "-q", "origin"]);
+    shallow.write("Assets/Code.cs", &CODE.replace("ten", "TEN"));
+
+    let repo = gitgud_core::repo::open(shallow.path()).unwrap();
+    let git = GitCli::new(&gitgud_core::git::locate().unwrap());
+    let got = overlap(&git, &repo).unwrap().unwrap();
+    let paths: Vec<&str> = got.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["Assets/Code.cs"]);
 }
 
 #[test]

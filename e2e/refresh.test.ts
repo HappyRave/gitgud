@@ -50,3 +50,22 @@ test("a commit made in a terminal appears in the graph", async (t) => {
   await first.getByText("v1", { exact: true }).waitFor({ timeout: 5_000 });
   assert.deepEqual(await first.locator(".label").allInnerTexts(), ["main", "v1"]);
 });
+
+test("a commit its hook refuses still shows the files the hook changed", async (t) => {
+  const repo = new TestRepo();
+  t.after(() => repo.remove());
+  repo.write("a.txt", "a\n").write("b.txt", "b\n").commitAll("first");
+  repo.write(".git/hooks/pre-commit", "#!/bin/sh\necho formatted > b.txt\necho not formatted >&2\nexit 1\n");
+  repo.write("a.txt", "changed\n");
+
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+
+  await page.getByRole("button", { name: "Stage all (Changes)" }).click({ timeout: 10_000 });
+  await page.getByRole("textbox", { name: "Commit message" }).fill("refused");
+  await page.getByRole("button", { name: "Commit 1 file" }).click();
+
+  await page.getByRole("list", { name: "Changes" }).getByTitle("b.txt", { exact: true }).waitFor({ timeout: 5_000 });
+  await page.getByText("not formatted").first().waitFor({ timeout: 5_000 });
+});

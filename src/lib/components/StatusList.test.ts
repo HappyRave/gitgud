@@ -3,6 +3,7 @@ import type { ComponentProps } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { Entry, Status } from "$lib/api";
 import { parseFilter } from "$lib/changes/filter";
+import { NO_STATS, paneLists, type PaneOptions } from "$lib/changes/rows";
 import { mockCommands } from "$lib/test/ipc";
 import StatusList from "./StatusList.svelte";
 
@@ -12,10 +13,19 @@ const status = (entries: Entry[], head: Status["head"] = { kind: "branch", name:
   entries,
 });
 
+type Props = Omit<ComponentProps<typeof StatusList>, "lists"> & Partial<Pick<PaneOptions, "view" | "folds">>;
+
+const withLists = ({ view = "list", folds = new Map(), ...props }: Props): ComponentProps<typeof StatusList> => {
+  const { status, pane = "changes", query = parseFilter(""), exts = new Set(), stats = NO_STATS } = props;
+  return { ...props, lists: paneLists(status, pane, { view, query, exts, stats, folds, foldMeta: true }) };
+};
+
+const renderList = (props: Props) => renderComponent(StatusList, withLists(props));
+
 /** Both panes, as the working copy draws them. */
-function both(props: Omit<ComponentProps<typeof StatusList>, "pane">) {
-  renderComponent(StatusList, { ...props, pane: "changes" });
-  renderComponent(StatusList, { ...props, pane: "staged" });
+function both(props: Omit<Props, "pane">) {
+  renderList({ ...props, pane: "changes" });
+  renderList({ ...props, pane: "staged" });
 }
 
 function render(props: { status: Status; busy?: boolean }) {
@@ -240,7 +250,7 @@ describe("StatusList actions", () => {
       worktree: null,
     }));
     const onstage = vi.fn();
-    const view = renderComponent(StatusList, { status: status(many), onstage, onunstage: vi.fn() });
+    const view = renderList({ status: status(many), onstage, onunstage: vi.fn() });
     const list = () => screen.getByRole("list", { name: "Untracked" });
     expect(within(list()).getAllByRole("listitem")).toHaveLength(301);
     expect(screen.getByRole("heading", { name: /Untracked 1000/ })).toBeInTheDocument();
@@ -248,7 +258,7 @@ describe("StatusList actions", () => {
     await fireEvent.click(within(list()).getByRole("button", { name: "700 more…" }));
     expect(within(list()).getAllByRole("listitem")).toHaveLength(601);
 
-    await view.rerender({ status: status(many), onstage, onunstage: vi.fn(), selected: { path: "f0950.cs", side: "unstaged" } });
+    await view.rerender(withLists({ status: status(many), onstage, onunstage: vi.fn(), selected: { path: "f0950.cs", side: "unstaged" } }));
     expect(within(list()).getByText("f0950.cs")).toBeInTheDocument();
     expect(within(list()).queryByRole("button", { name: /more…/ })).toBeNull();
 
@@ -268,7 +278,7 @@ describe("StatusList actions", () => {
       { path: "a.cs", kind: "tracked", index: null, worktree: "modified" },
       { path: "b.shader", kind: "tracked", index: null, worktree: "modified" },
     ];
-    renderComponent(StatusList, { status: status(entries), stats, onstage: vi.fn(), onunstage: vi.fn() });
+    renderList({ status: status(entries), stats, onstage: vi.fn(), onunstage: vi.fn() });
 
     const row = (path: string) => screen.getByText(path, { exact: false }).closest("li")!;
     expect(row("a.cs").querySelector(".stat")).toHaveTextContent("+12 −3");
@@ -282,7 +292,7 @@ describe("StatusList actions", () => {
       { path: "Assets/Buoy.fbx", kind: "untracked", index: null, worktree: null },
       { path: "Assets/Buoy.fbx.meta", kind: "untracked", index: null, worktree: null },
     ];
-    renderComponent(StatusList, { status: status(entries), onstage, onunstage: vi.fn() });
+    renderList({ status: status(entries), onstage, onunstage: vi.fn() });
 
     expect(rows("Untracked")).toEqual(["?Assets/Buoy.fbx"]);
     expect(screen.getByText("+meta")).toBeInTheDocument();
@@ -299,7 +309,7 @@ describe("StatusList actions", () => {
       { path: "Assets/Tests/B.cs", kind: "untracked", index: null, worktree: null },
       { path: "README.md", kind: "tracked", index: null, worktree: "modified" },
     ];
-    renderComponent(StatusList, { status: status(entries), view: "tree", onstage, onunstage: vi.fn(), onfold });
+    renderList({ status: status(entries), view: "tree", onstage, onunstage: vi.fn(), onfold });
 
     const folder = screen.getByRole("button", { name: "Assets/Tests" });
     expect(folder).toHaveAttribute("aria-expanded", "true");
@@ -313,7 +323,7 @@ describe("StatusList actions", () => {
 
   it("filtered, counts what's shown of what's there and stages only that", async () => {
     const onstage = vi.fn();
-    renderComponent(StatusList, {
+    renderList({
       status: status(ENTRIES),
       query: parseFilter("gone"),
       onstage,
@@ -330,7 +340,7 @@ describe("StatusList actions", () => {
 
   it("says when the filter left nothing, with a way out", async () => {
     const onclearfilter = vi.fn();
-    renderComponent(StatusList, { status: status(ENTRIES), query: parseFilter("nothing-like-this"), onstage: vi.fn(), onunstage: vi.fn(), onclearfilter });
+    renderList({ status: status(ENTRIES), query: parseFilter("nothing-like-this"), onstage: vi.fn(), onunstage: vi.fn(), onclearfilter });
 
     await fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
     expect(onclearfilter).toHaveBeenCalledTimes(1);
@@ -339,7 +349,7 @@ describe("StatusList actions", () => {
   it("in the Ticks pane, a box stages or unstages, half ticked when part is staged", async () => {
     const onstage = vi.fn();
     const onunstage = vi.fn();
-    renderComponent(StatusList, { status: status(ENTRIES), pane: "all", onstage, onunstage });
+    renderList({ status: status(ENTRIES), pane: "all", onstage, onunstage });
 
     const box = (name: string) => screen.getByRole("checkbox", { name });
     expect(box("Commit both.txt")).toHaveAttribute("aria-checked", "mixed");
@@ -361,7 +371,7 @@ describe("StatusList actions", () => {
       ["stray.txt", { staged: true }],
       ["new.txt", { staged: false }],
     ]);
-    renderComponent(StatusList, { status: status(ENTRIES), pane: "all", busy: true, pending, onstage, onunstage });
+    renderList({ status: status(ENTRIES), pane: "all", busy: true, pending, onstage, onunstage });
 
     const box = (name: string) => screen.getByRole("checkbox", { name });
     expect(box("Commit stray.txt")).toHaveAttribute("aria-checked", "true");
@@ -380,7 +390,7 @@ describe("StatusList actions", () => {
       return screen.getAllByRole("menuitem").map((i) => i.textContent?.replace(i.querySelector(".k")?.textContent ?? "", "").trim());
     };
     const LAUNCH = ["Open in VS Code", "Show in Explorer", "Open Windows Terminal here", "Copy path"];
-    const withActions = (props: Partial<ComponentProps<typeof StatusList>> = {}) => {
+    const withActions = (props: Partial<Props> = {}) => {
       const fileActions = { history: vi.fn(), blame: vi.fn(), compareHead: vi.fn(), stash: vi.fn(), ignore: vi.fn() };
       const calls = { onstage: vi.fn(), onunstage: vi.fn(), ondiscard: vi.fn(), onselectfile: vi.fn() };
       both({ status: status(ENTRIES), ...calls, fileActions, ...props });
@@ -462,7 +472,7 @@ describe("StatusList actions", () => {
     it("a ticked folder's menu unstages it in the Ticks pane", async () => {
       const onunstage = vi.fn();
       const staged = IN_FOLDER.map((e) => ({ ...e, index: "modified" as const, worktree: null }));
-      renderComponent(StatusList, { status: status(staged), pane: "all", onstage: vi.fn(), onunstage });
+      renderList({ status: status(staged), pane: "all", onstage: vi.fn(), onunstage });
       expect(await menuOf("Changes", "art")).toEqual(["Unstage 2 files", "Fold", ...LAUNCH]);
       await fireEvent.click(screen.getByRole("menuitem", { name: /^Unstage/ }));
       expect(onunstage).toHaveBeenCalledWith(["art/a.txt", "art/b.txt"]);
@@ -470,7 +480,7 @@ describe("StatusList actions", () => {
 
     it("offers the lock where locks work", async () => {
       const onlock = vi.fn();
-      withActions({ locksSupported: true, lfsPatterns: ["*.txt"], onlock });
+      withActions({ locksSupported: true, status: status(ENTRIES.map((e) => ({ ...e, lfs: true }))), onlock });
       expect(await menuOf("Changes", "both.txt")).toContain("Lock file");
       await fireEvent.click(screen.getByRole("menuitem", { name: "Lock file" }));
       expect(onlock).toHaveBeenCalledWith("both.txt");

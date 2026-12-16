@@ -1,4 +1,4 @@
-import { openExternalUrl, remoteList, type LfsLock, type ProposalSummary, type StackLevel, type Status, type WorktreeInfo } from "$lib/api";
+import { openExternalUrl, remoteList, type LfsLock, type ProposalSummary, type StackLevel, type Status, type UnreadableProposal, type WorktreeInfo } from "$lib/api";
 import { rev, WORKING_COPY } from "$lib/compare/points";
 import { grouped, type MenuContent, type MenuItem } from "$lib/components/ContextMenu.svelte";
 import { launchItems } from "$lib/launch";
@@ -13,6 +13,17 @@ function copy(actions: RepoActions, label: string, text: string): MenuItem {
     run: () => {
       navigator.clipboard.writeText(text).catch((err) => actions.reportError(`Couldn't copy: ${err}`));
     },
+  };
+}
+
+export function unreadableMenu(actions: RepoActions, proposal: UnreadableProposal): MenuContent {
+  return {
+    title: "Unreadable proposal",
+    detail: proposal.reason,
+    items: grouped(
+      [copy(actions, "Copy the proposal's id", proposal.id)],
+      [{ label: "Remove", danger: true, why: actions.waiting, run: () => void actions.removeUnreadableProposal(proposal.id) }],
+    ),
   };
 }
 

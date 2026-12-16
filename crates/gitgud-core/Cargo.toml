@@ -31,6 +31,8 @@ yaml-rust2 = "0.13.2"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 ureq = { version = "3.5", features = ["platform-verifier"] }
 base64 = "0.23"
+zstd = { version = "0.14.5", default-features = false }
+filetime = "0.2.30"
 
 [dev-dependencies]
 gitgud-core = { path = ".", features = ["test-util"] }

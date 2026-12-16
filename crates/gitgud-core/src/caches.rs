@@ -110,11 +110,7 @@ impl Repo {
                 .len(),
             commit_graph_path: graph_path.to_string_lossy().into_owned(),
             commit_graph_bytes: graph_bytes,
-            lfs_objects_path: common
-                .join("lfs")
-                .join("objects")
-                .to_string_lossy()
-                .into_owned(),
+            lfs_objects_path: self.lfs_objects().to_string_lossy().into_owned(),
         }
     }
 

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
 use crate::merge::{Conflict, mark_resolved, short_oid};
+use crate::merge_chain::MergeChain;
 use crate::repo::{Error, Repo, read_err};
 
 /// What rebasing the current branch onto another would do, worked out with
@@ -107,15 +108,10 @@ impl Repo {
             .trim()
             .parse()
             .map_err(read_err)?;
-        let mut tree = git
-            .run(root, &["rev-parse", &format!("{onto}^{{tree}}")], None)?
-            .trim()
-            .to_owned();
+        let mut chain = MergeChain::new(self, git, onto)?;
         for (i, commit) in commits.iter().enumerate() {
-            let parent = self.parent_or_empty_tree(commit)?;
-            let step = self.merge_tree(git, Some(&parent), &tree, commit)?;
-            if step.conflicts.is_empty() {
-                tree = step.tree;
+            let paths = chain.replay(commit)?;
+            if paths.is_empty() {
                 continue;
             }
             let subject = git.run(root, &["log", "-1", "--format=%s", commit, "--"], None)?;
@@ -126,7 +122,7 @@ impl Repo {
                     step: i + 1,
                     short_id: short_oid(commit),
                     subject: subject.trim().to_owned(),
-                    paths: step.conflicts,
+                    paths,
                 }),
             });
         }

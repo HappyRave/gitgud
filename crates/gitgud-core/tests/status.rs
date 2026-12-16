@@ -18,6 +18,7 @@ fn tracked(path: &str, index: Option<Change>, worktree: Option<Change>) -> Entry
         kind: EntryKind::Tracked,
         index,
         worktree,
+        lfs: false,
     }
 }
 
@@ -27,6 +28,7 @@ fn other(path: &str, kind: EntryKind) -> Entry {
         kind,
         index: None,
         worktree: None,
+        lfs: false,
     }
 }
 
@@ -67,6 +69,49 @@ fn status_of_some_paths_and_the_dirty_check_agree_with_the_full_status() {
     repo.git(&["checkout", "--", "dir/b.txt"]);
     std::fs::remove_file(repo.path().join("new [1].txt")).unwrap();
     assert!(r.is_dirty().unwrap(), "a staged change alone is dirty");
+}
+
+/// Checked against `git check-attr` by `status`.
+#[test]
+fn says_which_files_git_stores_through_lfs() {
+    let repo = committed();
+    repo.write(
+        ".gitattributes",
+        "BundleData/** filter=lfs\n*.[fF][bB][xX] filter=lfs\nArt/*.psd filter=lfs\n*.png filter=lfs\nUI/*.png -filter\n",
+    )
+    .write("Sounds/.gitattributes", "*.wav filter=lfs\n")
+    .commit_all("attributes");
+    for path in [
+        "BundleData/ios/a.bytes",
+        "Models/Boat.FBX",
+        "Art/hero.psd",
+        "Art/old/hero.psd",
+        "icon.png",
+        "UI/icon.png",
+        "Sounds/hit.wav",
+        "hit.wav",
+        "a.txt",
+    ] {
+        repo.write(path, "content");
+    }
+    repo.git(&["add", "Models", "icon.png"]);
+
+    let lfs: Vec<String> = status(&repo)
+        .entries
+        .into_iter()
+        .filter(|e| e.lfs)
+        .map(|e| e.path)
+        .collect();
+    assert_eq!(
+        lfs,
+        [
+            "Art/hero.psd",
+            "BundleData/ios/a.bytes",
+            "Models/Boat.FBX",
+            "Sounds/hit.wav",
+            "icon.png"
+        ]
+    );
 }
 
 #[test]

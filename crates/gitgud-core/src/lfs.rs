@@ -23,13 +23,14 @@ pub(crate) fn has_lfs_header(bytes: &[u8]) -> bool {
 /// Maximum LFS object size (25 MiB) auto-fetched on demand when previewed.
 pub const AUTO_FETCH_MAX_BYTES: u64 = 25 * 1024 * 1024;
 
-/// Git LFS status, tracked patterns, and host lock support for a repo.
+/// Git LFS status and host lock support for a repo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsInfo {
     pub installed: bool,
     pub version: Option<String>,
-    pub tracked_patterns: Vec<String>,
+    /// Whether any attributes file sends files through LFS.
+    pub tracked: bool,
     pub supports_locks: bool,
     pub locks_unsupported_reason: Option<String>,
 }
@@ -96,16 +97,14 @@ pub fn parse_lfs_pointer(bytes: &[u8]) -> Option<(String, u64)> {
     Some((oid?, size?))
 }
 
-/// Path inside `.git/lfs/objects` where `oid` lives when hydrated locally.
+/// Path in the LFS store where `oid` lives when hydrated locally.
 #[must_use]
 pub fn lfs_object_path(repo: &Repo, oid: &str) -> PathBuf {
     if !is_sha256_hex(oid) {
-        return repo.gix().common_dir().join("lfs/objects/invalid");
+        return repo.lfs_objects().join("invalid");
     }
     let lower = oid.to_ascii_lowercase();
-    repo.gix()
-        .common_dir()
-        .join("lfs/objects")
+    repo.lfs_objects()
         .join(&lower[..2])
         .join(&lower[2..4])
         .join(&lower)
@@ -192,18 +191,13 @@ pub fn lfs_fetch_object(
     lfs_fetch_object_with_progress(git, repo, oid, size, path, &mut |_| {}, &Cancel::default())
 }
 
-/// Collects LFS installation, tracked filter patterns (non-smudging), and remote lock support.
+/// Collects LFS installation, use, and remote lock support.
+///
+/// # Errors
+/// [`Error::Read`] when the index or an attributes blob can't be read.
 pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
     let version = git.lfs_version().map(str::to_owned);
     let installed = version.is_some();
-
-    let mut tracked_patterns = BTreeSet::new();
-    for file in [
-        repo.root().join(".gitattributes"),
-        repo.gix().common_dir().join("info/attributes"),
-    ] {
-        collect_lfs_patterns(&file, &mut tracked_patterns);
-    }
 
     let (supports_locks, locks_unsupported_reason) =
         match locks_unsupported_reason(repo.primary_host()) {
@@ -218,7 +212,7 @@ pub fn lfs_info(git: &GitCli, repo: &Repo) -> Result<LfsInfo, Error> {
     Ok(LfsInfo {
         installed,
         version,
-        tracked_patterns: tracked_patterns.into_iter().collect(),
+        tracked: tracks_lfs(repo)?,
         supports_locks,
         locks_unsupported_reason,
     })
@@ -391,13 +385,13 @@ pub fn locks_in_push(
         .collect())
 }
 
-/// Measures `.git/lfs/objects` size and previews prunable objects via `git lfs prune --dry-run --verbose`.
+/// Measures the LFS store's size and previews prunable objects via `git lfs prune --dry-run --verbose`.
 ///
 /// # Errors
 /// [`Error::Read`] or [`Error::Command`] if inspecting the LFS cache fails.
 pub fn lfs_cache_stats(git: &GitCli, repo: &Repo) -> Result<LfsCacheStats, Error> {
     let mut oid_sizes = HashMap::new();
-    collect_lfs_objects(&repo.gix().common_dir().join("lfs/objects"), &mut oid_sizes);
+    collect_lfs_objects(repo.lfs_objects(), &mut oid_sizes);
     let object_count = oid_sizes.len() as u64;
     let total_bytes: u64 = oid_sizes.values().copied().sum();
     if object_count == 0 {
@@ -481,23 +475,33 @@ pub fn parse_lfs_prune_dry_run(stdout: &str, oid_sizes: &HashMap<String, u64>) -
     (matched_oids.len() as u64, bytes)
 }
 
-fn collect_lfs_patterns(attr_file: &Path, out: &mut BTreeSet<String>) {
-    let Ok(content) = fs::read_to_string(attr_file) else {
-        return;
-    };
-    for raw in content.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let mut parts = line.split_whitespace();
-        let Some(pattern) = parts.next() else {
-            continue;
-        };
-        if parts.any(|tok| tok == "filter=lfs") {
-            out.insert(pattern.to_owned());
+fn tracks_lfs(repo: &Repo) -> Result<bool, Error> {
+    let gix = repo.gix();
+    let files = [
+        repo.root().join(".gitattributes"),
+        gix.common_dir().join("info/attributes"),
+    ];
+    if files
+        .iter()
+        .any(|f| fs::read(f).is_ok_and(|b| has_lfs_filter(&b)))
+    {
+        return Ok(true);
+    }
+    let index = repo.cached_index()?;
+    for e in index.entries() {
+        if e.path(&index).ends_with(b"/.gitattributes") && has_lfs_filter(&repo.blob(e.id)?) {
+            return Ok(true);
         }
     }
+    Ok(false)
+}
+
+/// Whether the attributes file `bytes` sends any path through LFS.
+pub(crate) fn has_lfs_filter(bytes: &[u8]) -> bool {
+    String::from_utf8_lossy(bytes).lines().any(|line| {
+        let line = line.trim();
+        !line.starts_with('#') && line.split_whitespace().skip(1).any(|t| t == "filter=lfs")
+    })
 }
 
 fn read_user_name(git: &GitCli, root: &Path) -> Option<String> {
@@ -512,6 +516,34 @@ fn read_user_name(git: &GitCli, root: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where git-lfs itself says the store is, for each way `lfs.storage` can name it.
+    #[test]
+    fn finds_the_store_where_git_lfs_keeps_it() {
+        let test = crate::testing::TestRepo::init();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let absolute = elsewhere.path().to_str().unwrap().replace('\\', "/");
+        for storage in [None, Some("../store"), Some("shared/lfs"), Some(&absolute)] {
+            if let Some(dir) = storage {
+                test.git(&["config", "lfs.storage", dir]);
+            }
+            let repo = crate::repo::open(test.path()).unwrap();
+            let store = repo.lfs_objects();
+            fs::create_dir_all(store).unwrap();
+            let env = test.git(&["lfs", "env"]);
+            let theirs = env
+                .lines()
+                .find_map(|l| l.strip_prefix("LocalMediaDir="))
+                .unwrap();
+            assert_eq!(
+                store.canonicalize().unwrap(),
+                Path::new(theirs).canonicalize().unwrap(),
+                "{storage:?}"
+            );
+            assert!(lfs_object_path(&repo, &"ab".repeat(32)).starts_with(store));
+            assert_eq!(repo.cache_stats().lfs_objects_path, store.to_string_lossy());
+        }
+    }
 
     #[test]
     fn parses_lfs_locks_json_and_identifies_owner() {
