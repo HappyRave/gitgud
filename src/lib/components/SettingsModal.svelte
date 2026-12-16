@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { unityRepoSetupStatus, type GitInventory, type UnityRepoSetupStatus } from "$lib/api";
   import { isFindKey } from "$lib/keys";
+  import { samePath } from "$lib/library/filter";
   import { markWords } from "$lib/markWords";
   import { reducedMotion } from "$lib/motion";
   import GitSettings from "./GitSettings.svelte";
@@ -45,7 +46,6 @@
   let activeSection = $state("sec-identity");
   let error = $state<string | null>(null);
   let gitInv = $state<GitInventory | null>(null);
-  const samePath = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
   const activeGitInstall = $derived(
     gitInv?.active
       ? ([gitInv.system, gitInv.embedded, gitInv.custom].find((i) => i != null && samePath(i.path, gitInv!.active!.path)) ?? null)

@@ -5,7 +5,7 @@
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { warmScene } from "$lib/model/warm";
-  import { formatBytes, plural } from "$lib/text";
+  import { fileName, formatBytes, plural } from "$lib/text";
   import { prefs, setViewMode } from "$lib/prefs.svelte";
   import { metaTarget, type ViewerKind, viewerFor } from "$lib/viewers/route";
   import AudioViewer from "./AudioViewer.svelte";
@@ -131,7 +131,7 @@
 <div class="preview">
   {#if metaTarget(path)}
     <p class="note" role="note">
-      <b>Import settings changed</b> in <code>{path.slice(path.lastIndexOf("/") + 1)}</code>; the asset is shown at both
+      <b>Import settings changed</b> in <code>{fileName(path)}</code>; the asset is shown at both
       versions with each version's settings.
     </p>
   {/if}

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gitgud_core::branches::{Branches, CheckoutOption};
-use gitgud_core::config::{self, IdentityConfig, ToolDiagnostics};
+use gitgud_core::config::{self, IdentityConfig};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::git::{self, GitInfo};
 use gitgud_core::git_tools::{self, GitInventory};
@@ -287,7 +287,3 @@ session_cmd!(git_set_choice(choice: git::GitChoice) -> GitInventory => |s| {
     Ok(git_tools::inventory(&choice))
 });
 session_cmd!(git_check_remote(id: u32) -> git_tools::RemoteCheck => |s| s.check_remote(id));
-session_cmd!(tool_diagnostics() -> ToolDiagnostics => |s| {
-    let info = git::locate()?;
-    Ok(config::tool_diagnostics(&*s.git()?, &info))
-});

@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use gitgud_core::jobs::{JobKind, JobSpec};
 use gitgud_core::session::Session;
+use gitgud_core::sync::lock;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State, Url};
@@ -77,13 +78,6 @@ pub fn wanted(current: &Version, remote: &Version, want: Want) -> bool {
 /// The update found by the last check, kept for `update_install`.
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<Update>>);
-
-fn lock_pending(pending: &PendingUpdate) -> std::sync::MutexGuard<'_, Option<Update>> {
-    pending
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -184,7 +178,7 @@ pub async fn update_check<R: Runtime>(
     let update = check(&app, channel, want).await?;
     let portable = is_portable(&exe_dir()?);
     let found = update.as_ref().map(|u| info(u, portable, channel, older));
-    *lock_pending(&pending) = update;
+    *lock(&pending.0) = update;
     Ok(found)
 }
 
@@ -231,7 +225,7 @@ pub async fn update_install<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
 ) -> Result<(), String> {
-    let update = lock_pending(&pending)
+    let update = lock(&pending.0)
         .take()
         .ok_or("no update to install; check again")?;
     let job = app.state::<Session>().jobs().start(
@@ -253,7 +247,7 @@ pub async fn update_install<R: Runtime>(
         )
         .await
     {
-        let mut slot = lock_pending(&pending);
+        let mut slot = lock(&pending.0);
         if slot.is_none() {
             *slot = Some(update);
         }

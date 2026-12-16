@@ -4,6 +4,7 @@
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { toggledSet } from "$lib/sets";
+  import { fileName } from "$lib/text";
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { byObject, CURVE_MODES, type CurveMode, curveCaption, curvePath, initialSelection, range, trackId } from "$lib/viewers/curves";
@@ -148,7 +149,7 @@
   </div>
   {#if effectiveMode === "3d" && users && users.length > 1}
     <select aria-label="Prefab that plays this clip" bind:value={user}>
-      {#each users as u (u)}<option value={u}>{u.slice(u.lastIndexOf("/") + 1)}</option>{/each}
+      {#each users as u (u)}<option value={u}>{fileName(u)}</option>{/each}
     </select>
   {/if}
 {/snippet}

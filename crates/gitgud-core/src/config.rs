@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use xxhash_rust::xxh64::Xxh64;
 
 use crate::cli::GitCli;
-use crate::git::{GitInfo, GitSource, GitVersion, MIN_GIT_LFS};
 use crate::remote_url::{HostKind, detect_host};
 use crate::repo::{Error, Repo, read_err};
 
@@ -16,17 +15,6 @@ use crate::repo::{Error, Repo, read_err};
 pub struct IdentityConfig {
     pub user_name: Option<String>,
     pub user_email: Option<String>,
-}
-
-/// Installed tool versions shown in Settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolDiagnostics {
-    pub git_path: String,
-    pub git_version: String,
-    pub lfs_version: Option<String>,
-    pub git_source: GitSource,
-    pub lfs_ok: bool,
 }
 
 /// Reads `user.name` and `user.email` from global config or from `repo`'s local config.
@@ -110,23 +98,6 @@ pub fn write_identity(
     write_config_key(git, cwd, scope_flag, "user.name", name)?;
     write_config_key(git, cwd, scope_flag, "user.email", email)?;
     Ok(())
-}
-
-/// Collects installed git and git-lfs version information.
-#[must_use]
-pub fn tool_diagnostics(git: &GitCli, info: &GitInfo) -> ToolDiagnostics {
-    let lfs_version = git.lfs_version().map(str::to_owned);
-    let lfs_ok = lfs_version
-        .as_deref()
-        .and_then(|v| GitVersion::parse_lfs(v).ok())
-        .is_some_and(|v| v >= MIN_GIT_LFS);
-    ToolDiagnostics {
-        git_path: info.path.to_string_lossy().into_owned(),
-        git_version: info.version.to_string(),
-        lfs_version,
-        git_source: info.source,
-        lfs_ok,
-    }
 }
 
 /// Summary of a repository's local `.git/config` and performance settings.
@@ -499,9 +470,6 @@ mod tests {
                 user_email: None,
             }
         );
-
-        let diag = tool_diagnostics(&cli, &info);
-        assert!(!diag.git_version.is_empty());
     }
 
     #[test]

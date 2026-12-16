@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use serde::Serialize;
 
@@ -29,8 +29,10 @@ use crate::git;
 use crate::graph::{Graph, GraphOrder, Row};
 use crate::jobs::Jobs;
 use crate::oplog::OpLog;
+use crate::paths::folder_key;
 use crate::repo::{self, Error, Repo};
 use crate::repo_state::RepoState;
+use crate::sync::lock;
 use crate::unity_yaml;
 use crate::watch::RepoWatcher;
 
@@ -87,28 +89,6 @@ pub struct Session {
     last_auto_maintain: Mutex<HashMap<PathBuf, Instant>>,
     /// Repo roots with a background `git update-index -q --refresh` in flight.
     index_stat_refreshes: Arc<Mutex<HashSet<PathBuf>>>,
-}
-
-fn path_key(path: &Path) -> PathBuf {
-    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    #[cfg(windows)]
-    {
-        let s = resolved.to_string_lossy();
-        let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
-        PathBuf::from(trimmed.to_ascii_lowercase())
-    }
-    #[cfg(not(windows))]
-    {
-        resolved
-    }
-}
-
-/// `mutex`, also after a panic elsewhere poisoned it: what it guards is only
-/// "one at a time", which a panic doesn't break.
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn config_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
@@ -172,7 +152,7 @@ impl Session {
         let started = Instant::now();
         let repo = self.reuse_or_open(path)?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let root_key = path_key(repo.root());
+        let root_key = folder_key(repo.root());
         let folder = self
             .lock()
             .values()
@@ -252,7 +232,7 @@ impl Session {
         match_config: bool,
     ) -> Result<(Arc<Repo>, bool), Error> {
         let fresh = repo::open(path)?;
-        let root_key = path_key(fresh.root());
+        let root_key = folder_key(fresh.root());
         let stamp = match_config.then(|| config_stamp(&fresh));
         let same = self
             .lock()
@@ -381,13 +361,6 @@ impl Session {
 
     fn record_timing(&self, op: &str, started: Instant) {
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let at = i64::try_from(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0),
-        )
-        .unwrap_or(0);
         let mut timings = lock(&self.timings);
         if timings.len() >= MAX_TIMING_SAMPLES {
             timings.pop_front();
@@ -395,7 +368,7 @@ impl Session {
         timings.push_back(TimingSample {
             op: op.to_owned(),
             elapsed_ms,
-            at,
+            at: crate::clock::now_secs(),
         });
     }
 

@@ -32,7 +32,7 @@
   } from "$lib/changes/rows";
   import { launchItems } from "$lib/launch";
   import { overlapLookup } from "$lib/overlap/radar";
-  import { plural } from "$lib/text";
+  import { fileName, plural } from "$lib/text";
   import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "./ContextMenu.svelte";
   import { canCompare } from "$lib/viewers/route";
   import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable } from "$lib/working";
@@ -204,7 +204,7 @@
     const n = plural(paths.length, "file");
     menu = {
       ...menuPosition(event),
-      title: `${row.path.slice(row.path.lastIndexOf("/") + 1)}/`,
+      title: `${fileName(row.path)}/`,
       detail: n,
       items: grouped(
         [
@@ -276,7 +276,7 @@
 
     menu = {
       ...menuPosition(event),
-      title: picked ? plural(picked.length, "file") : path.slice(path.lastIndexOf("/") + 1),
+      title: picked ? plural(picked.length, "file") : fileName(path),
       items: grouped(work, look, guard, launchItems(status.root, path, onlaunchfail ?? console.error, { onDisk }), away),
     };
   }

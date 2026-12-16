@@ -56,7 +56,10 @@ review of gitgud's backend and ui link". Verdict (Max: "ok with your picks! fix 
   changes from the plan: the notifications' wording and the window-focus check stay in the UI (C91), and
   "Commit, then pull" stays two commands (C92), since as one the commit would only show once the pull
   ended. "Commit, then pull" and "See their change" now also bring their pane to the front in a small window.
-- **Still open:** most of the page's duplicates table, which has no numbers of its own.
+- **Built (2026-12-16, Max: "do the duplicate code work, and test the rust background work"):** the
+  page's whole duplicates table, and `e2e/background.test.ts`, which runs C91's background work in the
+  real app against a local git server. Run once at the real pace too: fetches came 120 s apart.
+  Not covered: a real LFS lock server, the Unity editor itself, and the Windows notifications.
 
 ## UI review, second pass (2026-12-15)
 

@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::cli::GitCli;
 use crate::diff::is_binary;
 use crate::repo::{Change, EntryKind, Error, Repo, Status, read_err};
+use crate::sync::lock;
 
 /// Untracked text files larger than this aren't counted: an agent's dumps or logs
 /// would cost a full read for one number.
@@ -104,11 +105,7 @@ pub(crate) fn stamp(path: &Path) -> Stamp {
 /// # Errors
 /// Git failures.
 pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<ChangeStats, Error> {
-    let saved = || {
-        repo.counted
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    };
+    let saved = || lock(&repo.counted);
     let rules = Rules::read(repo, status)?;
     let index = repo.cached_index()?;
     let mut last = std::mem::take(&mut *saved());

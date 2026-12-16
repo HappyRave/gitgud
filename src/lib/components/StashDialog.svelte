@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { plural } from "$lib/text";
+  import { fileName, plural } from "$lib/text";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import PathList from "./PathList.svelte";
@@ -33,7 +33,7 @@
     requestAnimationFrame(() => input?.focus());
   });
 
-  const only = $derived(paths && (paths.length === 1 ? paths[0].slice(paths[0].lastIndexOf("/") + 1) : plural(paths.length, "file")));
+  const only = $derived(paths && (paths.length === 1 ? fileName(paths[0]) : plural(paths.length, "file")));
 
   function submit() {
     if (!busy) {

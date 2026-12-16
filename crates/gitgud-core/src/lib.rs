@@ -10,6 +10,7 @@ pub mod caches;
 pub mod change_stats;
 mod changed_paths;
 pub mod cli;
+mod clock;
 pub mod clone;
 pub mod compare;
 pub mod config;
@@ -42,6 +43,7 @@ mod oplog_files;
 pub mod ops;
 pub mod overlap;
 pub mod partial_lfs;
+pub mod paths;
 pub mod preview;
 mod prewarm;
 pub mod proposals;
@@ -59,6 +61,7 @@ pub mod ssh;
 pub mod stacks;
 pub mod stash;
 mod state_file;
+pub mod sync;
 pub mod table;
 mod tag_order;
 pub mod tags;
@@ -78,3 +81,11 @@ pub const APP_VERSION: &str = match option_env!("GITGUD_VERSION") {
     Some(v) => v,
     None => env!("CARGO_PKG_VERSION"),
 };
+
+/// A number from the environment, in debug builds only, so e2e tests can reach a limit sooner.
+fn debug_env(name: &str) -> Option<u64> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var(name).ok()?.parse().ok()
+}

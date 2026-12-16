@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -79,7 +79,38 @@ export class TestRepo {
     return this;
   }
 
+  /** On `main` as the remote at `url` has it, with every LFS file left a pointer. */
+  cloneFrom(url: string): this {
+    this.git("lfs", "install", "--local");
+    this.git("remote", "add", "origin", url);
+    this.git("fetch", "-q", "origin");
+    this.git(
+      "-c",
+      "filter.lfs.process=git-lfs filter-process --skip",
+      "-c",
+      "filter.lfs.smudge=git-lfs smudge --skip -- %f",
+      "checkout",
+      "-q",
+      "-B",
+      "main",
+      "origin/main",
+    );
+    this.git("branch", "-q", "--set-upstream-to", "origin/main");
+    return this;
+  }
+
+  /** Whether the LFS file at `rel` is still a pointer. */
+  isPointer(rel: string): boolean {
+    return readFileSync(join(this.path, rel), "utf8").startsWith("version https://git-lfs.github.com/spec/v1");
+  }
+
   remove() {
     rmSync(this.path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
+
+/** Unity files for tests: GUIDs from small numbers, and a scene that uses those assets. */
+export const guid = (n: number) => n.toString(16).padStart(32, "0");
+export const meta = (n: number) => `fileFormatVersion: 2\nguid: ${guid(n)}\n`;
+export const scene = (ids: number[]) =>
+  "%YAML 1.1\n--- !u!1 &1\nGameObject:\n" + ids.map((n) => `  m_Ref: {fileID: 2800000, guid: ${guid(n)}, type: 3}\n`).join("");

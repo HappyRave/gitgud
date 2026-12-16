@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::disk_cache::DiskCache;
 use crate::repo::{Error, Repo};
+use crate::sync::lock;
 use crate::unity_yaml::{clear_guid_index, guid_index_file};
 
 /// What gitgud keeps for a repo to go faster, for Settings › Caches.
@@ -87,27 +88,12 @@ impl Repo {
             preview_bytes: preview_stats.bytes,
             guid_index_bytes: file_bytes(&index_file).unwrap_or(0),
             guid_index_file: index_file.to_string_lossy().into_owned(),
-            meta_files: self
-                .guid_index
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+            meta_files: lock(&self.guid_index)
                 .as_ref()
                 .map_or(0, |i| i.meta_count()),
-            commit_scans: self
-                .tree_guids
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len(),
-            meta_blobs: self
-                .meta_blob_guids
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len(),
-            model_infos: self
-                .model_infos
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len(),
+            commit_scans: lock(&self.tree_guids).len(),
+            meta_blobs: lock(&self.meta_blob_guids).len(),
+            model_infos: lock(&self.model_infos).len(),
             commit_graph_path: graph_path.to_string_lossy().into_owned(),
             commit_graph_bytes: graph_bytes,
             lfs_objects_path: self.lfs_objects().to_string_lossy().into_owned(),
@@ -120,22 +106,10 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when the saved GUID index can't be deleted.
     pub fn clear_unity_caches(&self) -> Result<(), Error> {
-        self.tree_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        self.meta_blob_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        self.model_infos
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        self.merge_stages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        lock(&self.tree_guids).clear();
+        lock(&self.meta_blob_guids).clear();
+        lock(&self.model_infos).clear();
+        lock(&self.merge_stages).clear();
         clear_guid_index(self)
     }
 
@@ -161,10 +135,7 @@ impl Repo {
     /// As [`Repo::clear_preview_cache`] and [`Repo::clear_unity_caches`].
     pub fn clear_caches(&self) -> Result<(), Error> {
         self.invalidate_index_cache();
-        self.changed_paths
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        lock(&self.changed_paths).clear();
         self.clear_preview_cache()?;
         self.clear_unity_caches()
     }

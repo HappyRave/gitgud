@@ -3,10 +3,11 @@ use std::collections::{HashMap, HashSet};
 use gix::ObjectId;
 use serde::Serialize;
 
-use crate::branches::{count_only_in, reject_option_like};
+use crate::branches::{LocalBranch, count_only_in, local_branches, reject_option_like};
 use crate::cli::GitCli;
 use crate::rebase::RebaseOutcome;
 use crate::repo::{Error, Repo, read_err};
+use crate::sync::lock;
 
 const TRUNK_CANDIDATES: &[&str] = &["main", "master", "develop", "trunk"];
 const MAX_REFLOG_ENTRIES: usize = 32;
@@ -31,12 +32,6 @@ pub struct BranchStack {
     pub levels: Vec<StackLevel>,
 }
 
-struct BranchTip {
-    name: String,
-    tip: ObjectId,
-    current: bool,
-}
-
 impl Repo {
     /// Detects stacked local branch chains (depth >= 2) rooted on the trunk branch.
     ///
@@ -46,49 +41,27 @@ impl Repo {
         // Many history walks per pair of branches; asked after every refresh, while
         // the refs seldom move.
         let key = self.refs_key();
+        if let Some((k, stacks)) = lock(&self.stacks).as_ref()
+            && *k == key
         {
-            let kept = self
-                .stacks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some((k, stacks)) = kept.as_ref()
-                && *k == key
-            {
-                return Ok(stacks.clone());
-            }
+            return Ok(stacks.clone());
         }
         let stacks = self.find_stacks()?;
-        *self
-            .stacks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, stacks.clone()));
+        *lock(&self.stacks) = Some((key, stacks.clone()));
         Ok(stacks)
     }
 
     fn find_stacks(&self) -> Result<Vec<BranchStack>, Error> {
         let gix_repo = self.gix();
         let current = gix_repo.head_name().map_err(read_err)?;
-        let refs = gix_repo.references().map_err(read_err)?;
-
-        let mut branches = Vec::new();
-        for r in refs.local_branches().map_err(read_err)? {
-            let r = r.map_err(|e| Error::Read(e.to_string()))?;
-            let Some(tip) = r.target().try_id().map(ToOwned::to_owned) else {
-                continue;
-            };
-            branches.push(BranchTip {
-                name: r.name().shorten().to_string(),
-                tip,
-                current: current.as_ref().is_some_and(|c| c.as_ref() == r.name()),
-            });
-        }
+        let branches = local_branches(&gix_repo)?;
 
         let Some(trunk_idx) = find_trunk_index(&gix_repo, &branches) else {
             return Ok(Vec::new());
         };
         let trunk = &branches[trunk_idx];
 
-        let mut active: Vec<&BranchTip> = Vec::new();
+        let mut active: Vec<&LocalBranch> = Vec::new();
         let mut has_latest_trunk: HashMap<&str, bool> = HashMap::new();
         for (idx, b) in branches.iter().enumerate() {
             if idx == trunk_idx || b.tip == trunk.tip {
@@ -104,7 +77,7 @@ impl Repo {
         }
 
         active.sort_by(|a, b| a.name.cmp(&b.name));
-        let by_name: HashMap<&str, &BranchTip> =
+        let by_name: HashMap<&str, &LocalBranch> =
             active.iter().map(|b| (b.name.as_str(), *b)).collect();
         let mut above_trunk: HashMap<&str, HashSet<ObjectId>> =
             HashMap::with_capacity(active.len());
@@ -225,7 +198,7 @@ impl Repo {
                     branch: branch_name,
                     base: base_name,
                     commits,
-                    current: b_tip.current,
+                    current: current.as_ref() == Some(&b_tip.full),
                     needs_restack,
                     pr_url,
                 });
@@ -286,7 +259,7 @@ impl Repo {
     }
 }
 
-fn find_trunk_index(repo: &gix::Repository, branches: &[BranchTip]) -> Option<usize> {
+fn find_trunk_index(repo: &gix::Repository, branches: &[LocalBranch]) -> Option<usize> {
     if let Ok(Some(origin_head)) = repo.try_find_reference("refs/remotes/origin/HEAD")
         && let gix::refs::TargetRef::Symbolic(target) = origin_head.target()
         && let Some(short) = target

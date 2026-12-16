@@ -10,11 +10,13 @@ use gix::bstr::BStr;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
+use crate::clock::now_secs;
 use crate::diff::{FileDiff, Hunk, LineKind, is_binary};
 use crate::lfs;
+use crate::paths::work_tree_path;
 use crate::repo::{EntryKind, Error, Head, Repo, Scratch, Status, read_err};
 use crate::unity::{MetaIssueKind, check_meta_issues, expand_meta_pairs, find_unity_root};
-use crate::worktree::{HunkHeader, Side, remove_worktree_path, validate_worktree_rel_path};
+use crate::worktree::{HunkHeader, Side, remove_worktree_path};
 
 pub use crate::agent_setup::{
     agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
@@ -653,7 +655,7 @@ pub(crate) fn build_proposal_tree(
             status.entries.iter().map(|e| e.path.clone()).collect()
         } else {
             for p in &input.paths {
-                validate_worktree_rel_path(root, p)?;
+                work_tree_path(root, p)?;
             }
             input.paths.clone()
         };
@@ -1189,7 +1191,7 @@ pub fn approve_proposal(
 
     let root = repo.root();
     for p in &paths {
-        validate_worktree_rel_path(root, p)?;
+        work_tree_path(root, p)?;
     }
 
     let gix_repo = repo.gix();
@@ -1631,14 +1633,4 @@ pub(crate) fn reserve_proposal_id(
             Err(e) => return Err(read_err(e)),
         }
     }
-}
-
-pub(crate) fn now_secs() -> i64 {
-    i64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-    )
-    .unwrap_or(0)
 }

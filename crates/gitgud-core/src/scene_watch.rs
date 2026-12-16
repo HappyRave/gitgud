@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex, Weak};
 use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::paths::folder_key;
 use crate::repo::{Error, read_err};
+use crate::sync::lock;
 use crate::unity::find_unity_root;
 use crate::watch::DEBOUNCE;
 
@@ -67,9 +69,7 @@ impl UnityScenesWatcher {
             notify::recommended_watcher(handler).map_err(read_err)?,
         ));
         {
-            let mut w = watcher
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut w = lock(&watcher);
             w.watch(&project, RecursiveMode::NonRecursive)
                 .map_err(read_err)?;
             if library.is_dir() {
@@ -87,21 +87,7 @@ impl UnityScenesWatcher {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    normalize_path(a) == normalize_path(b)
-}
-
-fn normalize_path(path: &Path) -> String {
-    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let s = resolved.to_string_lossy();
-    #[cfg(windows)]
-    {
-        let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
-        stripped.replace('\\', "/").to_ascii_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        s.into_owned()
-    }
+    folder_key(a) == folder_key(b)
 }
 
 fn is_open_scenes_name(name: &std::ffi::OsStr) -> bool {
@@ -127,10 +113,7 @@ fn debounce(
         Msg::Scenes => true,
         Msg::LibraryCreated => {
             if let Some(w) = watcher.upgrade() {
-                let watched = w
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .watch(library, RecursiveMode::NonRecursive);
+                let watched = lock(&w).watch(library, RecursiveMode::NonRecursive);
                 // A folder that vanished again before we got here has nothing to watch.
                 if let Err(e) = watched
                     && library.exists()

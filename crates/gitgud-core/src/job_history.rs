@@ -119,10 +119,5 @@ pub fn save(path: &Path, jobs: Vec<JobDetail>) -> std::io::Result<()> {
         version: VERSION,
         jobs,
     })?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    crate::atomic_file::write_atomic(path, &bytes, false)
 }

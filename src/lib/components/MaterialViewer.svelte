@@ -7,7 +7,7 @@
   import { toVersion } from "$lib/model/source";
   import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { previewTexture, setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
-  import { plural } from "$lib/text";
+  import { fileName, plural } from "$lib/text";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
   import LfsBinaryCard from "./LfsBinaryCard.svelte";
   import LoadingBar from "./LoadingBar.svelte";
@@ -138,7 +138,7 @@
   {/if}
   {#if shown === "mesh" && users.length > 1}
     <select class="users" aria-label="Mesh that uses this material" bind:value={user}>
-      {#each users as u (u)}<option value={u}>{u.slice(u.lastIndexOf("/") + 1)}</option>{/each}
+      {#each users as u (u)}<option value={u}>{fileName(u)}</option>{/each}
     </select>
   {/if}
 {/snippet}

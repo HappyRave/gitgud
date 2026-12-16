@@ -1,3 +1,5 @@
+import { fileName } from "$lib/text";
+
 /** What a file is, for the `is:` words. */
 export interface FileFacts {
   isNew: boolean;
@@ -51,7 +53,7 @@ export function isEmptyQuery(q: FilterQuery): boolean {
 
 /** The file type a path counts as: the text after its name's last dot, lower case ("" without one). */
 export function extOf(path: string): string {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = fileName(path);
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
 }
@@ -72,7 +74,7 @@ export function matchesFilter(path: string, q: FilterQuery, exts: ReadonlySet<st
     }
   }
   if (q.globs.length) {
-    const name = lower.slice(lower.lastIndexOf("/") + 1);
+    const name = fileName(lower);
     if (!q.globs.every((re) => re.test(lower) || re.test(name))) {
       return false;
     }

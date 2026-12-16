@@ -10,6 +10,7 @@ use crate::diff::{
     FileDiff, Hunk, LineKind, file_diff_in_repo, hunks_keeping_eol, is_binary_or_lfs,
 };
 use crate::lfs::parse_lfs_pointer;
+use crate::paths::work_tree_path;
 use crate::repo::{Error, Repo, read_err};
 
 /// Which half of a working-copy change: HEAD → index, or index → work tree.
@@ -406,7 +407,7 @@ impl Repo {
         index: &gix::index::State,
         path: &str,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let full = validate_worktree_rel_path(self.root(), path)?;
+        let full = work_tree_path(self.root(), path)?;
         let meta = match std::fs::symlink_metadata(&full) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -449,61 +450,8 @@ impl Repo {
     }
 }
 
-pub(crate) fn validate_worktree_rel_path(
-    root: &Path,
-    path: &str,
-) -> Result<std::path::PathBuf, Error> {
-    use std::path::Component;
-    if path.is_empty() || path.contains('\0') {
-        return Err(Error::Refused("path cannot be empty".into()));
-    }
-    let rel = Path::new(path);
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(seg) => {
-                let s = seg.to_string_lossy();
-                let is_git = if cfg!(windows) {
-                    let trimmed = s.trim_end_matches(['.', ' ']);
-                    trimmed.eq_ignore_ascii_case(".git")
-                        || trimmed.to_ascii_uppercase().starts_with("GIT~")
-                } else {
-                    s == ".git"
-                };
-                if is_git {
-                    return Err(Error::Refused(format!("{path} isn't inside the work tree")));
-                }
-            }
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(Error::Refused(format!(
-                    "{path} isn't inside the repository"
-                )));
-            }
-        }
-    }
-    let joined = root.join(rel);
-    if let Ok(canon_root) = std::fs::canonicalize(root) {
-        let mut probe = joined.parent().unwrap_or(root);
-        while !probe.exists() {
-            let Some(parent) = probe.parent() else {
-                break;
-            };
-            probe = parent;
-        }
-        if probe.exists() {
-            let canon_probe = std::fs::canonicalize(probe).map_err(read_err)?;
-            if !canon_probe.starts_with(&canon_root) {
-                return Err(Error::Refused(format!(
-                    "{path} resolves outside the repository"
-                )));
-            }
-        }
-    }
-    Ok(joined)
-}
-
 pub(crate) fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {
-    let Ok(full) = validate_worktree_rel_path(root, path) else {
+    let Ok(full) = work_tree_path(root, path) else {
         return false;
     };
     let Ok(meta) = std::fs::symlink_metadata(&full) else {

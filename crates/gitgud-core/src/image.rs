@@ -11,7 +11,9 @@ use serde::Deserialize;
 use crate::cli::GitCli;
 use crate::diff::blob_at;
 use crate::lfs::{lfs_fetch_object, lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
+use crate::paths::is_git_dir;
 use crate::repo::{Error, Repo, parents_of, read_err};
+use crate::sync::lock;
 
 /// Which version of a file to read, as the image diff names it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -101,9 +103,7 @@ pub fn preview_permit() -> DecodePermit {
     let max = *MAX_DECODES
         .get_or_init(|| std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8)));
     let (count, freed) = &DECODE_GATE;
-    let mut running = count
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut running = lock(count);
     while *running >= max {
         running = freed
             .wait(running)
@@ -116,9 +116,7 @@ pub fn preview_permit() -> DecodePermit {
 impl Drop for DecodePermit {
     fn drop(&mut self) {
         let (count, freed) = &DECODE_GATE;
-        let mut running = count
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut running = lock(count);
         *running = running.saturating_sub(1);
         freed.notify_one();
     }
@@ -455,12 +453,6 @@ impl Repo {
     /// [`Error::Refused`] when `path` escapes the repo or is inside `.git`,
     /// [`Error::NotInVersion`], or [`Error::Read`].
     pub fn file_at(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
-        // Windows opens `.git.`, `.git ` and the short name `GIT~1` as `.git`.
-        let is_git_dir = |name: &std::ffi::OsStr| {
-            let name = name.to_string_lossy();
-            let trimmed = name.trim_end_matches(['.', ' ']);
-            trimmed.eq_ignore_ascii_case(".git") || trimmed.to_ascii_uppercase().starts_with("GIT~")
-        };
         let inside = Path::new(path).components().all(|c| match c {
             std::path::Component::Normal(name) => !is_git_dir(name),
             _ => false,
@@ -1166,8 +1158,7 @@ mod tests {
     /// clear in one would make another prepare a texture twice.
     fn shared_cache() -> std::sync::MutexGuard<'static, ()> {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        ONE.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        lock(&ONE)
     }
 
     #[test]

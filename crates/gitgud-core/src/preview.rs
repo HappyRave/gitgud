@@ -130,7 +130,7 @@ impl Repo {
         use std::fmt::Write;
 
         let file = asset_of(path);
-        crate::worktree::validate_worktree_rel_path(self.root(), file)?;
+        crate::paths::work_tree_path(self.root(), file)?;
         let gix = self.gix();
         let head = gix.head_commit().ok();
         let tree = match &head {
@@ -180,7 +180,7 @@ impl Repo {
         path: &str,
         version: &Version,
     ) -> Result<Option<PathBuf>, Error> {
-        let full = crate::worktree::validate_worktree_rel_path(self.root(), path)?;
+        let full = crate::paths::work_tree_path(self.root(), path)?;
         if matches!(version, Version::Worktree)
             && crate::worktree::worktree_has_non_pointer(self.root(), path)
         {

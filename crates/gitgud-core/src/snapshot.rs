@@ -1,10 +1,10 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use gix::object::tree::EntryKind;
 
 use crate::cli::GitCli;
+use crate::paths::{folder_key, is_repo_path};
 use crate::repo::{Error, Repo, read_err};
 use crate::worktree::symlink_git_bytes;
 
@@ -63,7 +63,7 @@ impl Snapshots {
         git: &GitCli,
         paths: &[String],
     ) -> Result<String, Error> {
-        if paths.is_empty() || !paths.iter().all(|p| is_safe_repo_path(p)) {
+        if paths.is_empty() || !paths.iter().all(|p| is_repo_path(p)) {
             return self.take(repo, git);
         }
         let gix_repo = repo.gix();
@@ -171,10 +171,10 @@ impl Snapshots {
     /// [`Error::Command`] or [`Error::Read`] when updating git objects/refs fails.
     pub fn sync_kept(repo: &Repo, git: &GitCli, kept_trees: &[String]) -> Result<bool, Error> {
         let gix_repo = repo.gix();
-        let current_git_dir = worktree_key(gix_repo.git_dir());
+        let current_git_dir = folder_key(gix_repo.git_dir());
         let mut all_kept = kept_trees.to_vec();
         let common_dir = gix_repo.common_dir();
-        if worktree_key(common_dir) != current_git_dir {
+        if folder_key(common_dir) != current_git_dir {
             all_kept.extend(crate::oplog::snapshot_trees_in_log(
                 &common_dir.join("gitgud").join("oplog").join("log.json"),
             )?);
@@ -184,7 +184,7 @@ impl Snapshots {
             for entry in std::fs::read_dir(&worktrees_dir).map_err(read_err)? {
                 let entry = entry.map_err(read_err)?;
                 let dir = entry.path();
-                if dir.is_dir() && worktree_key(&dir) != current_git_dir {
+                if dir.is_dir() && folder_key(&dir) != current_git_dir {
                     all_kept.extend(crate::oplog::snapshot_trees_in_log(
                         &dir.join("gitgud").join("oplog").join("log.json"),
                     )?);
@@ -263,29 +263,6 @@ impl Snapshots {
     }
 }
 
-fn is_safe_repo_path(path: &str) -> bool {
-    if path.is_empty() || path.contains('\\') || path.starts_with('/') {
-        return false;
-    }
-    std::path::Path::new(path)
-        .components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-}
-
-fn worktree_key(path: &std::path::Path) -> PathBuf {
-    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    #[cfg(windows)]
-    {
-        let s = resolved.to_string_lossy();
-        let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
-        PathBuf::from(trimmed.to_lowercase())
-    }
-    #[cfg(not(windows))]
-    {
-        resolved
-    }
-}
-
 fn file_entry_kind(meta: &std::fs::Metadata, head_tree: &gix::Tree<'_>, path: &str) -> EntryKind {
     #[cfg(unix)]
     {
@@ -328,10 +305,7 @@ fn pin_tree(repo: &Repo, tree: gix::ObjectId) -> Result<String, Error> {
         {
             return Ok(tree_hex);
         }
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let time = format!("{secs} +0000");
+        let time = format!("{} +0000", crate::clock::now_secs());
         let sig = gix::actor::SignatureRef {
             name: "gitgud".into(),
             email: "snapshots@gitgud.invalid".into(),

@@ -10,6 +10,7 @@
   import { leftStash } from "$lib/refs/leftStash";
   import type { Pending } from "$lib/repo/actions.svelte";
   import { getRepoTab } from "$lib/repo/context";
+  import { fileName } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
   import {
     applyFileClick,
@@ -328,7 +329,7 @@
       out.push({
         id: "pull",
         strong: "Pulls after this commit",
-        text: `to merge ${pulled.length === 1 ? pulled[0].path.slice(pulled[0].path.lastIndexOf("/") + 1) : `${pulled.length} files`} with ${pulled[0].on}.`,
+        text: `to merge ${pulled.length === 1 ? fileName(pulled[0].path) : `${pulled.length} files`} with ${pulled[0].on}.`,
       });
     }
     if (suggestLock && selected && onlock) {

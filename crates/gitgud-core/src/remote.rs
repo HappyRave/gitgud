@@ -2,7 +2,7 @@ use gix::ObjectId;
 use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 
-use crate::branches::{count_only_in, reject_option_like};
+use crate::branches::{ahead_behind, count_only_in, reject_option_like};
 use crate::cli::GitCli;
 use crate::remote_url::pr_url_for;
 use crate::repo::{Error, Repo, read_err};
@@ -191,10 +191,7 @@ impl Repo {
             Ok((0, 1))
         } else {
             let tip = repo.head_id().map_err(read_err)?.detach();
-            Ok((
-                count_only_in(&repo, tip, up_id)?,
-                count_only_in(&repo, up_id, tip)?,
-            ))
+            ahead_behind(&repo, tip, up_id)
         }
     }
 

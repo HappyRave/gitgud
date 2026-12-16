@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
-import { TestRepo } from "./repo.ts";
+import { guid, meta, scene, TestRepo } from "./repo.ts";
 
-const guid = (n: number) => n.toString(16).padStart(32, "0");
-const meta = (n: number) => `fileFormatVersion: 2\nguid: ${guid(n)}\n`;
-const scene = (ids: number[]) =>
-  "%YAML 1.1\n--- !u!1 &1\nGameObject:\n" + ids.map((n) => `  m_Ref: {fileID: 2800000, guid: ${guid(n)}, type: 3}\n`).join("");
 /** Small enough to come down at once, under the test limit below. */
 const ASK_ABOVE = 1000;
-
-function isPointer(repo: TestRepo, path: string): boolean {
-  return readFileSync(join(repo.path, path), "utf8").startsWith("version https://git-lfs.github.com/spec/v1");
-}
 
 test("a partial repo follows its scenes on pull, and asks before a download over the limit", async (t) => {
   const origin = new TestRepo();
@@ -43,23 +35,8 @@ test("a partial repo follows its scenes on pull, and asks before a download over
   origin.git("push", "-q", "-u", "origin", "main");
 
   // A clone with every LFS file left a pointer.
-  const clone = new TestRepo();
+  const clone = new TestRepo().cloneFrom(bare);
   t.after(() => clone.remove());
-  clone.git("lfs", "install", "--local");
-  clone.git("remote", "add", "origin", bare);
-  clone.git("fetch", "-q", "origin");
-  clone.git(
-    "-c",
-    "filter.lfs.process=git-lfs filter-process --skip",
-    "-c",
-    "filter.lfs.smudge=git-lfs smudge --skip -- %f",
-    "checkout",
-    "-q",
-    "-B",
-    "main",
-    "origin/main",
-  );
-  clone.git("branch", "-q", "--set-upstream-to", "origin/main");
 
   const app = await launchApp({ GITGUD_OPEN: clone.path, GITGUD_LFS_ASK_ABOVE: String(ASK_ABOVE) });
   t.after(() => app.close());
@@ -74,8 +51,8 @@ test("a partial repo follows its scenes on pull, and asks before a download over
   await page.getByRole("button", { name: /Keep only what I use/ }).waitFor({ state: "detached", timeout: 30_000 });
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
-  assert.equal(isPointer(clone, "Assets/Hull.png"), false, "the scene's texture came down");
-  assert.equal(isPointer(clone, "Assets/Unused.png"), true, "an unused one stays in the cloud");
+  assert.equal(clone.isPointer("Assets/Hull.png"), false, "the scene's texture came down");
+  assert.equal(clone.isPointer("Assets/Unused.png"), true, "an unused one stays in the cloud");
 
   // A small texture the scene now uses: the pull downloads it at once.
   origin
@@ -86,7 +63,7 @@ test("a partial repo follows its scenes on pull, and asks before a download over
   origin.git("push", "-q", "origin", "main");
   await page.keyboard.press("Control+Shift+L");
   await page.getByRole("status").filter({ hasText: "Downloaded" }).waitFor({ timeout: 30_000 });
-  assert.equal(isPointer(clone, "Assets/New.png"), false);
+  assert.equal(clone.isPointer("Assets/New.png"), false);
 
   // One over the limit: the pull leaves it in the cloud and the heads-up asks.
   origin
@@ -97,5 +74,5 @@ test("a partial repo follows its scenes on pull, and asks before a download over
   origin.git("push", "-q", "origin", "main");
   await page.keyboard.press("Control+Shift+L");
   await page.getByRole("alert", { name: "LFS heads-up" }).waitFor({ timeout: 30_000 });
-  assert.equal(isPointer(clone, "Assets/Big.png"), true, "nothing over the limit without an OK");
+  assert.equal(clone.isPointer("Assets/Big.png"), true, "nothing over the limit without an OK");
 });

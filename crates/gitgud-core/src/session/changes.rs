@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use super::{Opened, Session};
+use super::{OpenRepo, Opened, Session};
+use crate::cli::GitCli;
 use crate::ignore::{GITIGNORE, IgnoreScope};
 use crate::oplog::{OpLog, label_paths};
 use crate::repo::Error;
@@ -226,22 +227,37 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or git's error.
     pub fn stage(&self, id: u32, paths: &[String]) -> Result<Opened, Error> {
+        let mode = unity::MetaPairMode::Stage;
+        self.write_files(id, "Stage", mode, paths, |open, git, action, files| {
+            OpLog::for_repo(&open.repo)
+                .record(&open.repo, git, action, || open.repo.stage(git, files))
+        })
+    }
+
+    /// Runs `write` on `paths` and the matching `.meta` <-> asset changes present in status;
+    /// it is given the op log's name for it and the files.
+    fn write_files(
+        &self,
+        id: u32,
+        verb: &str,
+        mode: unity::MetaPairMode,
+        paths: &[String],
+        write: impl FnOnce(&OpenRepo, &GitCli, &str, &[String]) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
         if paths.is_empty() {
             return self.refresh(id);
         }
         let started = Instant::now();
-        let action = self.exclusive_paths(id, "Stage", |open, git| {
+        let action = self.exclusive_paths(id, verb, |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
-                let (expanded, paired) =
-                    unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Stage);
-                let action = label_paths_meta("Stage", paths, &expanded, &paired);
+                let (expanded, paired) = unity::expand_meta_pairs_for(&status, paths, mode);
+                let action = label_paths_meta(verb, paths, &expanded, &paired);
                 (expanded, action)
             } else {
-                (paths.to_vec(), label_paths("Stage", paths))
+                (paths.to_vec(), label_paths(verb, paths))
             };
-            OpLog::for_repo(&open.repo)
-                .record(&open.repo, git, &action, || open.repo.stage(git, &expanded))?;
+            write(open, git, &action, &expanded)?;
             Ok((action, expanded))
         })?;
         self.record_timing(&action, started);
@@ -253,27 +269,11 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or git's error.
     pub fn unstage(&self, id: u32, paths: &[String]) -> Result<Opened, Error> {
-        if paths.is_empty() {
-            return self.refresh(id);
-        }
-        let started = Instant::now();
-        let action = self.exclusive_paths(id, "Unstage", |open, git| {
-            let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
-                let status = open.repo.status_of(&with_meta_partners(paths))?;
-                let (expanded, paired) =
-                    unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Unstage);
-                let action = label_paths_meta("Unstage", paths, &expanded, &paired);
-                (expanded, action)
-            } else {
-                (paths.to_vec(), label_paths("Unstage", paths))
-            };
-            OpLog::for_repo(&open.repo).record(&open.repo, git, &action, || {
-                open.repo.unstage(git, &expanded)
-            })?;
-            Ok((action, expanded))
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        let mode = unity::MetaPairMode::Unstage;
+        self.write_files(id, "Unstage", mode, paths, |open, git, action, files| {
+            OpLog::for_repo(&open.repo)
+                .record(&open.repo, git, action, || open.repo.unstage(git, files))
+        })
     }
 
     /// Discards `paths`, auto-pairing matching `.meta` <-> asset changes present in status; undoable.
@@ -281,31 +281,12 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or git's error.
     pub fn discard(&self, id: u32, paths: &[String]) -> Result<Opened, Error> {
-        if paths.is_empty() {
-            return self.refresh(id);
-        }
-        let started = Instant::now();
-        let action = self.exclusive_paths(id, "Discard", |open, git| {
-            let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
-                let status = open.repo.status_of(&with_meta_partners(paths))?;
-                let (expanded, paired) =
-                    unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Discard);
-                let action = label_paths_meta("Discard", paths, &expanded, &paired);
-                (expanded, action)
-            } else {
-                (paths.to_vec(), label_paths("Discard", paths))
-            };
-            OpLog::for_repo(&open.repo).record_destructive(
-                &open.repo,
-                git,
-                &action,
-                &expanded,
-                || open.repo.discard(git, &expanded),
-            )?;
-            Ok((action, expanded))
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        let mode = unity::MetaPairMode::Discard;
+        self.write_files(id, "Discard", mode, paths, |open, git, action, files| {
+            OpLog::for_repo(&open.repo).record_destructive(&open.repo, git, action, files, || {
+                open.repo.discard(git, files)
+            })
+        })
     }
 
     /// Structural property diff of a working-copy Unity YAML file (staged or unstaged).

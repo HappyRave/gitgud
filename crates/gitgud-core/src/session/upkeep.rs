@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{OpenRepo, Session, lock, path_key};
+use super::{OpenRepo, Session, lock};
 use crate::jobs::{self, JobKind, JobSpec, Jobs};
+use crate::paths::folder_key;
 use crate::repo::{self, Error};
 use crate::unity_yaml;
 
@@ -121,7 +122,7 @@ impl Session {
                 return;
             }
         };
-        let key = path_key(repo.gix().common_dir());
+        let key = folder_key(repo.gix().common_dir());
         {
             let mut writes = lock(&self.commit_graph_writes);
             if let Some(again) = writes.get_mut(&key) {

@@ -9,6 +9,7 @@ use super::{
 use crate::diff::is_binary;
 use crate::lfs::{lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
 use crate::repo::{Error, Repo, read_err};
+use crate::sync::lock;
 use crate::unity_yaml::{is_unity_yaml_path, repo_guid_index};
 
 const MERGED_CACHE_CAP: usize = 4;
@@ -60,10 +61,7 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
     }
     let stage_oids = repo.stage_oids(path)?;
     {
-        let mut cache = repo
-            .merge_stages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut cache = lock(&repo.merge_stages);
         if let Some(pos) = cache
             .iter()
             .position(|c| c.path == path && c.stage_oids == stage_oids)
@@ -170,10 +168,7 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         ours: cached.ours.clone(),
         theirs: cached.theirs.clone(),
     });
-    let mut cache = repo
-        .merge_stages
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = lock(&repo.merge_stages);
     cache.retain(|c| !(c.path == path && c.stage_oids == stage_oids));
     if cache.len() >= MERGED_CACHE_CAP {
         cache.remove(0);

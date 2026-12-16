@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Conflict } from "$lib/api";
   import { groupByKind } from "$lib/merge/resolve";
+  import { fileName } from "$lib/text";
   import Icon from "./Icon.svelte";
 
   let {
@@ -53,7 +54,7 @@
             onclick={() => onselect(c.path)}
           >
             <span class="st" class:ok={c.resolved}>{#if c.resolved}<Icon name="check" />{:else}U{/if}</span>
-            <span class="n">{c.path.slice(c.path.lastIndexOf("/") + 1)}</span>
+            <span class="n">{fileName(c.path)}</span>
             <span class="in">{c.path.split("/").at(-2)}</span>
             {#if c.resolved}
               <span class="r ok">{how.get(c.path) ?? "resolved"}</span>

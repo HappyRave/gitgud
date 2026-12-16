@@ -30,6 +30,7 @@ pub use sprites::{Sprite, SpriteChange, SpriteSheet};
 use crate::cli::GitCli;
 use crate::image::Version;
 use crate::repo::{Error, Repo};
+use crate::sync::lock;
 use crate::table::{Table, TableDiff};
 use guids::Guids;
 use meta::Meta;
@@ -267,10 +268,7 @@ impl Repo {
             Ok(bytes) => bytes,
             Err(e) => {
                 drop(source);
-                let mut kept = self
-                    .inline_sources
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut kept = lock(&self.inline_sources);
                 kept.retain(|(_, s)| {
                     !(Arc::ptr_eq(s, &slot) && s.try_lock().is_ok_and(|g| g.is_none()))
                 });
@@ -281,10 +279,7 @@ impl Repo {
         *source = Some(s.clone());
         drop(source);
         {
-            let mut kept = self
-                .inline_sources
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut kept = lock(&self.inline_sources);
             let mut total = 0;
             for at in (0..kept.len()).rev() {
                 total += kept[at]

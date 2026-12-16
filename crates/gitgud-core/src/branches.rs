@@ -56,7 +56,8 @@ pub enum CheckoutOption {
     Detach { commit: String },
 }
 
-/// A non-empty value that must not look like a CLI option (`-...`).
+/// `val` trimmed, refused when empty, or when it starts with `-` and would reach git as an
+/// option (`-D main` deletes main).
 pub(crate) fn reject_option_like<'a>(val: &'a str, what: &str) -> Result<&'a str, Error> {
     let val = val.trim();
     if val.is_empty() {
@@ -68,21 +69,6 @@ pub(crate) fn reject_option_like<'a>(val: &'a str, what: &str) -> Result<&'a str
         )));
     }
     Ok(val)
-}
-
-/// A name typed for a new branch or tag, trimmed. One starting with `-` would
-/// reach git as an option (`-D main` deletes main), so it is refused.
-pub(crate) fn new_ref_name<'a>(name: &'a str, what: &str) -> Result<&'a str, Error> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(Error::Refused(format!("{what} name can't be empty")));
-    }
-    if name.starts_with('-') {
-        return Err(Error::Refused(format!(
-            "a {what} name can't start with '-'"
-        )));
-    }
-    Ok(name)
 }
 
 pub(crate) fn strip_remote_prefix<'a>(branch: &'a str, remote: &str) -> Option<&'a str> {
@@ -103,39 +89,29 @@ impl Repo {
         let refs = repo.references().map_err(read_err)?;
 
         let mut local = Vec::new();
-        for r in refs.local_branches().map_err(read_err)? {
-            let r = r.map_err(|e| Error::Read(e.to_string()))?;
-            let Some(tip) = r.target().try_id().map(ToOwned::to_owned) else {
-                continue;
-            };
+        for b in local_branches(&repo)? {
             let upstream = repo
-                .branch_remote_tracking_ref_name(r.name(), Direction::Fetch)
+                .branch_remote_tracking_ref_name(b.full.as_ref(), Direction::Fetch)
                 .transpose()
                 .map_err(read_err)?;
-            let (upstream_name, ahead, behind) = match upstream {
+            // One configured but never fetched is shown, with nothing to compare.
+            let (ahead, behind) = match &upstream {
                 Some(full) => match repo.try_find_reference(full.as_ref()).map_err(read_err)? {
                     Some(mut u) => {
-                        let up = u.peel_to_id().map_err(read_err)?.detach();
-                        (
-                            Some(full.shorten().to_string()),
-                            count_only_in(&repo, tip, up)?,
-                            count_only_in(&repo, up, tip)?,
-                        )
+                        ahead_behind(&repo, b.tip, u.peel_to_id().map_err(read_err)?.detach())?
                     }
-                    // Configured but never fetched: show it, with nothing to compare.
-                    None => (Some(full.shorten().to_string()), 0, 0),
+                    None => (0, 0),
                 },
-                None => (None, 0, 0),
+                None => (0, 0),
             };
             local.push(Branch {
-                name: r.name().shorten().to_string(),
-                current: current.as_ref().is_some_and(|c| c.as_ref() == r.name()),
-                upstream: upstream_name,
+                current: current.as_ref() == Some(&b.full),
+                name: b.name,
+                upstream: upstream.map(|full| full.shorten().to_string()),
                 ahead,
                 behind,
             });
         }
-        local.sort_by(|a, b| a.name.cmp(&b.name));
 
         let mut remotes: Vec<Remote> = repo
             .remote_names()
@@ -165,8 +141,7 @@ impl Repo {
         let fetched = std::fs::metadata(repo.git_dir().join("FETCH_HEAD"))
             .and_then(|m| m.modified())
             .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .and_then(|d| i64::try_from(d.as_secs()).ok());
+            .and_then(crate::clock::unix_secs);
         Ok(Branches {
             local,
             remotes,
@@ -290,7 +265,7 @@ impl Repo {
         at: Option<&str>,
         checkout: bool,
     ) -> Result<(), Error> {
-        let name = new_ref_name(name, "branch")?;
+        let name = reject_option_like(name, "branch")?;
         let target = at
             .map(str::trim)
             .filter(|t| !t.is_empty())
@@ -317,7 +292,7 @@ impl Repo {
     /// [`Error::Refused`] for an empty name, or [`Error::Command`] with git's message.
     pub fn rename_branch(&self, git: &GitCli, old: &str, new: &str) -> Result<(), Error> {
         let old = reject_option_like(old, "branch")?;
-        let new = new_ref_name(new, "branch")?;
+        let new = reject_option_like(new, "branch")?;
         git.run(
             self.root(),
             &["branch", "-m", "--end-of-options", old, new],
@@ -392,7 +367,7 @@ impl Repo {
         remote_branch: &str,
         local_name: &str,
     ) -> Result<(), Error> {
-        let local_name = new_ref_name(local_name, "branch")?;
+        let local_name = reject_option_like(local_name, "branch")?;
         let remote_branch = reject_option_like(remote_branch, "remote branch")?;
         git.run(
             self.root(),
@@ -424,17 +399,13 @@ impl Repo {
         }
         let refs = repo.references().map_err(read_err)?;
         let mut locals = Vec::new();
-        for r in refs.local_branches().map_err(read_err)? {
-            let r = r.map_err(|e| Error::Read(e.to_string()))?;
-            let Some(tip) = r.target().try_id().map(ToOwned::to_owned) else {
-                continue;
-            };
+        for b in local_branches(&repo)? {
             let upstream = repo
-                .branch_remote_tracking_ref_name(r.name(), Direction::Fetch)
+                .branch_remote_tracking_ref_name(b.full.as_ref(), Direction::Fetch)
                 .transpose()
                 .map_err(read_err)?
                 .map(|full| full.shorten().to_string());
-            locals.push((r.name().shorten().to_string(), tip, upstream));
+            locals.push((b.name, b.tip, upstream));
         }
         let here: Vec<_> = locals
             .iter()
@@ -527,6 +498,42 @@ impl Repo {
             }
         }
     }
+}
+
+pub(crate) struct LocalBranch {
+    pub full: gix::refs::FullName,
+    pub name: String,
+    pub tip: ObjectId,
+}
+
+/// The local branches, by name; one that only names another ref is left out.
+pub(crate) fn local_branches(repo: &gix::Repository) -> Result<Vec<LocalBranch>, Error> {
+    let refs = repo.references().map_err(read_err)?;
+    let mut out = Vec::new();
+    for r in refs.local_branches().map_err(read_err)? {
+        let r = r.map_err(|e| Error::Read(e.to_string()))?;
+        if let Some(tip) = r.target().try_id() {
+            out.push(LocalBranch {
+                full: r.name().to_owned(),
+                name: r.name().shorten().to_string(),
+                tip: tip.to_owned(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// How many commits only `tip` has, and how many only `other` has.
+pub(crate) fn ahead_behind(
+    repo: &gix::Repository,
+    tip: ObjectId,
+    other: ObjectId,
+) -> Result<(u32, u32), Error> {
+    Ok((
+        count_only_in(repo, tip, other)?,
+        count_only_in(repo, other, tip)?,
+    ))
 }
 
 /// Commits reachable from `tip` but not from `other`.

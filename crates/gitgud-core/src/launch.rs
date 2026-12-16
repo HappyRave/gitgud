@@ -1,8 +1,9 @@
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::paths::inside;
 use crate::repo::Error;
 
 /// The terminal "Open terminal here" starts (Settings › Tools).
@@ -86,45 +87,6 @@ impl Finder {
             visual_studio: self.visual_studio.is_some(),
         }
     }
-}
-
-/// `root` joined with repo-relative `path`, refused when it would leave `root`.
-///
-/// # Errors
-/// [`Error::Refused`] for an absolute path or one climbing out with `..`.
-pub fn inside(root: &Path, path: Option<&str>) -> Result<PathBuf, Error> {
-    let Some(path) = path.filter(|p| !p.is_empty()) else {
-        return Ok(root.to_path_buf());
-    };
-    let rel = Path::new(path);
-    if rel
-        .components()
-        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
-    {
-        return Err(Error::Refused(format!(
-            "{path} isn't inside the repository"
-        )));
-    }
-    let joined = root.join(rel);
-    if let Ok(canon_root) = std::fs::canonicalize(root) {
-        let mut probe = joined.as_path();
-        while !probe.exists() {
-            let Some(parent) = probe.parent() else {
-                break;
-            };
-            probe = parent;
-        }
-        if probe.exists() {
-            let canon_probe =
-                std::fs::canonicalize(probe).map_err(|e| Error::Refused(format!("{path}: {e}")))?;
-            if !canon_probe.starts_with(&canon_root) {
-                return Err(Error::Refused(format!(
-                    "{path} isn't inside the repository"
-                )));
-            }
-        }
-    }
-    Ok(joined)
 }
 
 /// The nearest folder that exists at or above `target` (a deleted file shows its folder).
@@ -618,19 +580,6 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("Assets/Scenes")).unwrap();
         std::fs::write(dir.path().join("Assets/Scenes/Lobby.unity"), "x").unwrap();
         dir
-    }
-
-    #[test]
-    fn paths_stay_inside_the_repository() {
-        let root = Path::new("C:/work/repo");
-        assert_eq!(inside(root, None).unwrap(), root);
-        assert_eq!(inside(root, Some("a/b.cs")).unwrap(), root.join("a/b.cs"));
-        for bad in ["../x", "a/../../x", "C:/Windows", "/etc"] {
-            assert!(
-                matches!(inside(root, Some(bad)), Err(Error::Refused(_))),
-                "{bad}"
-            );
-        }
     }
 
     #[test]

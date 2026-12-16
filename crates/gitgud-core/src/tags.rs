@@ -97,7 +97,7 @@ impl Repo {
         target: Option<&str>,
         message: Option<&str>,
     ) -> Result<(), Error> {
-        let name = crate::branches::new_ref_name(name, "tag")?;
+        let name = crate::branches::reject_option_like(name, "tag")?;
         let target = target
             .map(str::trim)
             .filter(|r| !r.is_empty())
@@ -121,7 +121,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] on failure.
     pub fn delete_tag(&self, git: &GitCli, name: &str) -> Result<(), Error> {
-        let name = crate::branches::new_ref_name(name, "tag")?;
+        let name = crate::branches::reject_option_like(name, "tag")?;
         git.run(self.root(), &["tag", "-d", "--end-of-options", name], None)
             .map(drop)
     }
@@ -153,7 +153,7 @@ impl Repo {
         cancel: &crate::task::Cancel,
     ) -> Result<(), Error> {
         let remote = crate::branches::reject_option_like(remote, "remote")?;
-        let name = crate::branches::new_ref_name(name, "tag")?;
+        let name = crate::branches::reject_option_like(name, "tag")?;
         let refspec = format!("refs/tags/{name}");
         git.run_with_progress(
             self.root(),
@@ -191,7 +191,7 @@ impl Repo {
         cancel: &crate::task::Cancel,
     ) -> Result<(), Error> {
         let remote = crate::branches::reject_option_like(remote, "remote")?;
-        let name = crate::branches::new_ref_name(name, "tag")?;
+        let name = crate::branches::reject_option_like(name, "tag")?;
         let refspec = format!(":refs/tags/{name}");
         git.run_with_progress(
             self.root(),

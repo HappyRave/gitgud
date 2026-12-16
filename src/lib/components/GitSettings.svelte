@@ -15,6 +15,7 @@
     type RemoteCheck,
   } from "$lib/api";
   import { checkLatestGit, gitRelease } from "$lib/gitLatest.svelte";
+  import { samePath } from "$lib/library/filter";
   import Icon from "./Icon.svelte";
   import LoadingBar from "./LoadingBar.svelte";
 
@@ -157,7 +158,6 @@
 
   const inUse = (install: GitInstall | null) =>
     install != null && inv?.active != null && samePath(install.path, inv.active.path);
-  const samePath = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
   const credentials = (i: GitInstall) =>
     i.credentialManager ? `GCM ${i.credentialManager}` : (i.credentialHelpers.at(-1) ?? "none");
 

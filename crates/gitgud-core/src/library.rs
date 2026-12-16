@@ -2,15 +2,18 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 
 use crate::atomic_file::write_atomic;
-use crate::branches::count_only_in;
+use crate::branches::ahead_behind;
+use crate::clock::{now_secs, unix_secs};
+use crate::paths::path_key;
 use crate::remote_url::HostKind;
 use crate::repo::{self, Error, Repo, Status, read_err};
+use crate::sync::lock;
 
 /// Maximum depth visited by [`scan_folder`].
 pub const DEFAULT_SCAN_DEPTH: usize = 5;
@@ -957,10 +960,11 @@ impl LibraryStore {
     /// [`Error::Read`] when writing fails.
     pub fn record_locks(&self, root: &Path, locks: &[crate::lfs::LfsLock]) -> Result<(), Error> {
         let ours_count = locks.iter().filter(|l| l.ours).count();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-        self.update_cached_locks(root.to_string_lossy().as_ref(), ours_count, Some(now))
+        self.update_cached_locks(
+            root.to_string_lossy().as_ref(),
+            ours_count,
+            Some(now_secs()),
+        )
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, StoreInner>, Error> {
@@ -1100,11 +1104,11 @@ fn summary_of(
         .count();
 
     let gix_repo = repo.gix();
-    let (ahead, behind) = local_head_ahead_behind(&gix_repo);
+    let (ahead, behind) = head_ahead_behind(&gix_repo).unwrap_or_default();
     let fetched_at = std::fs::metadata(gix_repo.common_dir().join("FETCH_HEAD"))
         .and_then(|m| m.modified())
         .ok()
-        .and_then(system_time_secs);
+        .and_then(unix_secs);
     let last_activity = gix_repo
         .head_commit()
         .ok()
@@ -1169,9 +1173,7 @@ pub fn scan_folder(
             s.spawn(move || {
                 loop {
                     let (dir, depth) = {
-                        let mut q = q_lock
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let mut q = lock(q_lock);
                         loop {
                             if let Some(item) = q.0.pop() {
                                 q.1 += 1;
@@ -1193,17 +1195,14 @@ pub fn scan_folder(
                         let parent = dir
                             .parent()
                             .map_or_else(|| root_display.clone(), display_path);
-                        found_repos
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push((
-                                parent,
-                                ScannedRepo {
-                                    name,
-                                    path: repo_path,
-                                    already_in_library: already,
-                                },
-                            ));
+                        lock(found_repos).push((
+                            parent,
+                            ScannedRepo {
+                                name,
+                                path: repo_path,
+                                already_in_library: already,
+                            },
+                        ));
                     } else if depth < max_depth
                         && visited_dirs.fetch_add(1, Ordering::Relaxed) < MAX_SCAN_DIRS
                         && let Ok(entries) = std::fs::read_dir(&dir)
@@ -1223,17 +1222,13 @@ pub fn scan_folder(
                             children.push((entry.path(), depth + 1));
                         }
                         if !children.is_empty() {
-                            let mut q = q_lock
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            let mut q = lock(q_lock);
                             q.0.extend(children);
                             cv.notify_all();
                         }
                     }
 
-                    let mut q = q_lock
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut q = lock(q_lock);
                     q.1 -= 1;
                     if q.0.is_empty() && q.1 == 0 {
                         cv.notify_all();
@@ -1274,27 +1269,15 @@ pub fn scan_folder(
     })
 }
 
-fn local_head_ahead_behind(repo: &gix::Repository) -> (u32, u32) {
-    let Ok(Some(mut head_ref)) = repo.head_ref() else {
-        return (0, 0);
-    };
-    let Ok(tip) = head_ref.peel_to_id().map(|id| id.detach()) else {
-        return (0, 0);
-    };
-    let Some(Ok(upstream_ref)) =
-        repo.branch_remote_tracking_ref_name(head_ref.name(), Direction::Fetch)
-    else {
-        return (0, 0);
-    };
-    let Ok(Some(mut u)) = repo.try_find_reference(upstream_ref.as_ref()) else {
-        return (0, 0);
-    };
-    let Ok(up) = u.peel_to_id().map(|id| id.detach()) else {
-        return (0, 0);
-    };
-    let ahead = count_only_in(repo, tip, up).unwrap_or(0);
-    let behind = count_only_in(repo, up, tip).unwrap_or(0);
-    (ahead, behind)
+/// Ahead / behind of the branch HEAD is on; `None` without one, or without an upstream here.
+fn head_ahead_behind(repo: &gix::Repository) -> Option<(u32, u32)> {
+    let mut head = repo.head_ref().ok()??;
+    let upstream = repo
+        .branch_remote_tracking_ref_name(head.name(), Direction::Fetch)?
+        .ok()?;
+    let mut up = repo.try_find_reference(upstream.as_ref()).ok()??;
+    let tip = head.peel_to_id().ok()?.detach();
+    ahead_behind(repo, tip, up.peel_to_id().ok()?.detach()).ok()
 }
 
 fn should_skip_scan_dir(name: &str) -> bool {
@@ -1751,22 +1734,6 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 
-/// Case-folded, slash-normalized comparison key for repository paths.
-#[must_use]
-pub fn path_key(path: &str) -> String {
-    let s = path.trim().replace('\\', "/");
-    let stripped = s.strip_prefix("//?/").unwrap_or(&s);
-    let trimmed = stripped.trim_end_matches('/');
-    #[cfg(windows)]
-    {
-        trimmed.to_ascii_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        trimmed.to_owned()
-    }
-}
-
 fn repo_display_name(path: &str) -> String {
     path.split(['/', '\\'])
         .rfind(|s| !s.is_empty())
@@ -1774,29 +1741,9 @@ fn repo_display_name(path: &str) -> String {
         .to_owned()
 }
 
-fn now_secs() -> i64 {
-    system_time_secs(SystemTime::now()).unwrap_or(0)
-}
-
-fn system_time_secs(t: SystemTime) -> Option<i64> {
-    t.duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_secs()).ok())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn path_key_deduplicates_slashes_and_case() {
-        let a = path_key(r"\\?\C:\Work\MyRepo\");
-        let b = path_key("c:/work/myrepo");
-        #[cfg(windows)]
-        assert_eq!(a, b);
-        #[cfg(not(windows))]
-        assert_ne!(a, b);
-    }
 
     #[test]
     fn common_parent_is_the_deepest_shared_folder_and_never_a_bare_drive() {

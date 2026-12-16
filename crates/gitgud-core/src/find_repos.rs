@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::library::{DEFAULT_SCAN_DEPTH, display_path, path_key, scan_folder};
+use crate::library::{DEFAULT_SCAN_DEPTH, display_path, scan_folder};
+use crate::paths::path_key;
 
 /// Folders people keep repositories in, under their home or their Documents. `GitHub` is where
 /// GitHub Desktop clones to, `source/repos` where Visual Studio does.

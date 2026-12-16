@@ -1,4 +1,5 @@
 import type { Level, LfsPlan, Pack, Part, PartialState, PlanFile, SceneShare } from "$lib/api";
+import { fileName } from "$lib/text";
 import { byName } from "$lib/tree";
 
 /** R18's five colours, in the order they stack in a gauge. */
@@ -23,7 +24,7 @@ export const LEVEL_LABEL: Record<Level, string> = { lean: "Lean", auto: "Auto", 
 const MESH = /\.(fbx|obj|blend|dae|3ds|dxf|max|ma|mb)$/i;
 
 /** A path's last part without its extension: a scene's or prefab's name. */
-export const stem = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+export const stem = (path: string) => fileName(path).replace(/\.[^.]+$/, "");
 
 /** A scene's name in a sentence: what follows its last " - " ("Mission Z II 0 - Network" → "Network"). */
 export function shortScene(path: string): string {

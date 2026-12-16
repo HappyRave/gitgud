@@ -429,9 +429,7 @@ fn bitbucket(api: &str, user: &str, token: &str) -> Result<Option<Vec<RemoteRepo
                         break;
                     }
                     let res = fetch_bitbucket_workspace(agent_ref, api, auth_ref, &slugs_ref[idx]);
-                    results_ref
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)[idx] = Some(res);
+                    crate::sync::lock(results_ref)[idx] = Some(res);
                 }
             });
         }

@@ -90,7 +90,9 @@ the first state read), and later commands (`repo_status`, `graph_rows`, ...) tak
 plus lane checkpoints every 256 rows (`graph::Layout`), so any window of rows is laid out by
 replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, one file per domain
 (`write`, `status`, `network`, `history`, `branches`, `merge`, `changes`, `lfs`, `previews`, ...), over
-`slot.rs` (an open repo's locks, caches and wakes).
+`slot.rs` (an open repo's locks, caches and wakes). Shared helpers, so they aren't written twice:
+`paths.rs` (same folder, inside the repo, safe to write), `sync::lock` (a poisoned mutex still opens),
+`clock.rs`, `branches::{local_branches, ahead_behind}`, and `fileName` / `repoName` in `$lib/text.ts`.
 
 - **Writes** go through `Session::write(id, action, op)`: one writer per repo, watcher paused, the
   op recorded in the op log as `action`, then `Session::refresh`. Ops use `cli::GitCli` (paths via
@@ -107,7 +109,9 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   250 ms after, or at once when Unity opens a scene. Each kind of work has its own lane, so a slow one
   holds up nothing else. What it finds goes out as `repo-news`, shown by `showNews` (`$lib/repo/news.ts`).
   What was already told is remembered in Rust (`fresh`, `ask`); the notification texts and the
-  window-focus check stay in the UI.
+  window-focus check stay in the UI. `e2e/background.test.ts` runs all of it against `e2e/git-server.ts`
+  (git over HTTP, LFS downloads and locks, every request timed), fetching every 4 s through
+  `GITGUD_FETCH_EVERY` (seconds, debug builds only; set it to 120 for the real pace).
 - **Op log** (`oplog.rs`, spec §3.3): before and after each write it keeps HEAD, the branch tip and
   a file copy of `.git/index` in `.git/gitgud/oplog/` (no git process). Undo / redo refuse when
   HEAD or the staged entries changed outside gitgud (stat-only index rewrites from `git status`
@@ -627,7 +631,7 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   (program, args, folder) by pure functions over a `Finder` (what's installed: `wt.exe` on PATH, Git
   Bash beside git, VS Code's `Code.exe` (never `code.cmd` through `cmd /C`: it mangles quoted paths),
   Rider under JetBrains / Toolbox, Visual Studio via `vswhere`), then `spawn`ed. Paths come from the
-  webview as root + repo-relative path and are refused if they climb out (`launch::inside`); a deleted
+  webview as root + repo-relative path and are refused if they climb out (`paths::inside`); a deleted
   file reveals or opens a terminal in its nearest existing folder. Windows Terminal falls back to
   PowerShell when `wt` is missing; the choices are `prefs.terminal` / `prefs.editor` /
   `prefs.editorProgram`. `launchItems(root, path, onerror)` builds the menu entries every surface

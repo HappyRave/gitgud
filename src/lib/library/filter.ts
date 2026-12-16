@@ -28,6 +28,8 @@ export function pathKey(path: string): string {
   return path.trim().replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
 }
 
+export const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
+
 export function folderPathLabel(folders: LibraryFolder[], folderId: string | null): string {
   return folderLabels(folders)(folderId);
 }

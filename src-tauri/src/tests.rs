@@ -1870,10 +1870,6 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
         .unwrap();
     assert_eq!(ident["userName"], "Alice Test");
     assert_eq!(ident["userEmail"], "alice@example.com");
-
-    let diag = ipc.call("tool_diagnostics", json!({})).unwrap();
-    assert!(diag["gitPath"].as_str().unwrap().contains("git"));
-    assert_eq!(diag["gitVersion"].as_str().unwrap().split('.').count(), 3);
 }
 
 #[test]
@@ -2788,7 +2784,7 @@ fn app_stats_runs_off_worker_and_recovers_from_poisoned_monitor() {
 }
 
 #[test]
-fn lfs_partial_save_seen_and_cancel_fetch_many_answer_over_ipc() {
+fn lfs_partial_save_seen_answers_over_ipc() {
     let ipc = Ipc::new();
     let repo = TestRepo::init();
     repo.write("a.txt", "a\n").commit_all("init");
@@ -2799,10 +2795,6 @@ fn lfs_partial_save_seen_and_cancel_fetch_many_answer_over_ipc() {
         json!({ "id": id, "seen": ["Assets/EXTERNAL_PACKS/PackA"] }),
     )
     .unwrap();
-    assert_eq!(
-        ipc.call("cancel_fetch_many", json!({})).unwrap(),
-        json!(false)
-    );
 }
 
 #[test]

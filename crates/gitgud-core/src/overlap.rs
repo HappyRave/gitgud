@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use gix::ObjectId;
 use serde::Serialize;
 
 use crate::change_stats::{Rules, Stamp, stamp};
 use crate::cli::GitCli;
+use crate::clock::now_secs;
 use crate::diff::is_binary;
 use crate::repo::{Error, Repo, read_err};
+use crate::sync::lock;
 
 /// Commits on the main branch older than this aren't news: a feature branch cut long ago
 /// would otherwise flag everything trunk changed since.
@@ -87,7 +88,7 @@ struct ReadFrom {
     dirty: BTreeSet<String>,
     rules: Rules,
     /// Days since 1970, as the main branch's week moves on.
-    day: u64,
+    day: i64,
 }
 
 /// Files changed both in your work (working copy and commits since the merge base) and on
@@ -118,16 +119,10 @@ pub(crate) fn overlap_with(
         targets,
         dirty: status.entries.into_iter().map(|e| e.path).collect(),
         rules,
-        day: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() / 86_400),
+        day: now_secs() / 86_400,
     };
     let on_disk = |path: &str| stamp(&repo.root().join(path));
-    let kept = || {
-        repo.overlap
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    };
+    let kept = || lock(&repo.overlap);
     if let Some(last) = kept().as_ref()
         && last.from == from
         && last.files.iter().all(|(p, s)| on_disk(p) == *s)

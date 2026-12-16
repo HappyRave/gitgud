@@ -6,6 +6,7 @@ use rayon::prelude::*;
 
 use crate::diff::file_change;
 use crate::repo::{Error, Repo, read_err, shallow_commits};
+use crate::sync::lock;
 
 const MAX_CHANGED_PATHS: usize = 10_000;
 const EVICT_TO_CHANGED_PATHS: usize = MAX_CHANGED_PATHS * 3 / 4;
@@ -71,10 +72,7 @@ impl Repo {
         let mut missing_pos: Vec<(usize, ObjectId)> = Vec::new();
         let shallow = shallow_commits(&self.gix())?;
         {
-            let mut cache = self
-                .changed_paths
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut cache = lock(&self.changed_paths);
             cache.cut_at(&shallow);
             let mut seen_missing = std::collections::HashSet::new();
             for (idx, &id) in ids.iter().enumerate() {
@@ -95,13 +93,7 @@ impl Repo {
                 )
                 .collect::<Result<Vec<_>, Error>>()?;
             let lookup: HashMap<ObjectId, Arc<str>> = computed.iter().cloned().collect();
-            {
-                let mut cache = self
-                    .changed_paths
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                cache.insert_batch(computed);
-            }
+            lock(&self.changed_paths).insert_batch(computed);
             for (idx, &id) in ids.iter().enumerate() {
                 if out[idx].is_none()
                     && let Some(paths) = lookup.get(&id)

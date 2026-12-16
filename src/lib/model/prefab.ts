@@ -31,6 +31,7 @@ import { inlineBatcher } from "./inlineBatch";
 import { type LoadedModel, loadModel, remapMaterials, TrackedFiles } from "./load";
 import { Approximations } from "./approximations";
 import { prefs } from "$lib/prefs.svelte";
+import { fileName } from "$lib/text";
 import { PARSER_VERSION } from "./geometryCache";
 import type { Step } from "./progress";
 import { type LoadTexture, MISSING_COLOR, materialFrom } from "./materials";
@@ -254,7 +255,7 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
       }
       const kind = meshFileKind(path);
       const report = ctx.progress?.(path);
-      report?.({ phase: "request", name: path.slice(path.lastIndexOf("/") + 1) });
+      report?.({ phase: "request", name: fileName(path) });
       p = kind
         ? ctx.info(path).then((info) => {
             infos.set(path, info);
@@ -265,7 +266,7 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
               imageUrl: ctx.imageUrl,
               info,
               loadTexture,
-              name: path.slice(path.lastIndexOf("/") + 1),
+              name: fileName(path),
               onProgress: report,
               geometryOnly: true,
               geometryCache:
@@ -317,7 +318,7 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
         refUrl: (r) => r,
         imageUrl: ctx.imageUrl,
         info: null,
-        name: ref.path.slice(ref.path.lastIndexOf("/") + 1),
+        name: fileName(ref.path),
         onProgress: report,
       });
     return ref.key ? modelCache.model(`terrain:${ref.key}|${prefs.textureMax}`, load) : load();

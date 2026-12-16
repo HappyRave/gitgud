@@ -9,6 +9,7 @@ use crate::cli::GitCli;
 use crate::image::Version;
 use crate::lfs::{AUTO_FETCH_MAX_BYTES, parse_lfs_pointer};
 use crate::repo::{Error, Repo, TreeGuids, parents_of, read_err};
+use crate::sync::lock;
 
 /// The tracked files of one version, for looking up files the asset refers to.
 pub(crate) struct Files<'a> {
@@ -335,10 +336,7 @@ pub(crate) fn origin(repo: &Repo, version: &Version) -> Result<Origin, Error> {
 fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
     let key = origin(repo, version)?;
     {
-        let mut kept = repo
-            .listings
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut kept = lock(&repo.listings);
         if let Some(pos) = kept.iter().position(|(k, _)| *k == key) {
             let entry = kept.remove(pos);
             let hit = entry.1.clone();
@@ -361,10 +359,7 @@ fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
         tree,
         live_guids: OnceLock::new(),
     });
-    let mut kept = repo
-        .listings
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut kept = lock(&repo.listings);
     kept.retain(|(k, _)| *k != key);
     if kept.len() >= KEPT_LISTINGS {
         kept.remove(0);

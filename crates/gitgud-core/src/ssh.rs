@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::cli::{GitCli, no_console_window};
 use crate::remote_url::SshTarget;
 use crate::repo::Error;
+use crate::sync::lock;
 
 /// The OpenSSH tools git runs for SSH remotes, and the `.ssh` folder they read.
 #[derive(Debug, Clone)]
@@ -225,10 +226,7 @@ impl Ssh {
                                 .any(|h| h.eq_ignore_ascii_case(&target.host));
                             let res =
                                 self.host(target.clone(), remotes.clone(), configured, keys_ref);
-                            slots_ref
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)[idx] =
-                                Some(res);
+                            lock(slots_ref)[idx] = Some(res);
                         }
                     });
                 }
@@ -354,9 +352,7 @@ impl Ssh {
                             break;
                         }
                         let res = self.key(&names_ref[idx]);
-                        slots_ref
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)[idx] = Some(res);
+                        lock(slots_ref)[idx] = Some(res);
                     }
                 });
             }

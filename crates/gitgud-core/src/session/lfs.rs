@@ -303,28 +303,8 @@ impl Session {
         })
     }
 
-    /// Downloads one unhydrated LFS object (`oid`) into repo `id`'s local cache, serializing
-    /// concurrent requests for the same `(id, oid)` without blocking unrelated operations.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`], [`Error::Refused`], or [`Error::Command`].
-    pub fn lfs_fetch_object(
-        &self,
-        id: u32,
-        oid: &str,
-        size: u64,
-        path: Option<&str>,
-    ) -> Result<bool, Error> {
-        let open = self.get(id)?;
-        let git = &self.git()?;
-        let normalized = oid.trim().to_ascii_lowercase();
-        let gate = open.slot.fetch_gate(&normalized);
-        let _one_at_a_time = gate.wait();
-        lfs::lfs_fetch_object(git, &open.repo, &normalized, size, path)
-    }
-
     /// Downloads one unhydrated LFS object (`oid`) under the repo's cancellable task slot,
-    /// streaming byte progress to `on_progress`.
+    /// streaming byte progress to `on_progress`. Requests for the same object take turns.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
@@ -339,9 +319,6 @@ impl Session {
         let open = self.get(id)?;
         let trimmed = oid.trim();
         let normalized = trimmed.to_ascii_lowercase();
-        if lfs::lfs_is_hydrated(&open.repo, &normalized) {
-            return Ok(false);
-        }
         let git = &self.git()?;
         let gate = open.slot.fetch_gate(&normalized);
         let _one_at_a_time = gate.wait();
@@ -376,7 +353,7 @@ impl Session {
     /// is a pointer to an object up to the auto-fetch limit that isn't here yet.
     ///
     /// # Errors
-    /// As [`Session::lfs_fetch_object`].
+    /// [`Error::UnknownRepo`], or [`Error::Command`] with git-lfs's message.
     pub(super) fn fetch_pointed(
         &self,
         id: u32,
@@ -389,7 +366,10 @@ impl Session {
             && !lfs::lfs_is_hydrated(repo, &oid)
             && repo.primary_remote_url().is_some()
         {
-            self.lfs_fetch_object(id, &oid, size, Some(path))?;
+            let open = self.get(id)?;
+            let gate = open.slot.fetch_gate(&oid.to_ascii_lowercase());
+            let _one_at_a_time = gate.wait();
+            lfs::lfs_fetch_object(&*self.git()?, repo, &oid, size, Some(path))?;
         }
         Ok(())
     }
@@ -398,7 +378,7 @@ impl Session {
     /// first when it is up to the auto-fetch limit.
     ///
     /// # Errors
-    /// As [`Session::lfs_fetch_object`]; [`Error::Refused`] when the object is bigger and
+    /// As [`Session::fetch_pointed`]; [`Error::Refused`] when the object is bigger and
     /// not downloaded.
     pub(super) fn resolve_stored(
         &self,

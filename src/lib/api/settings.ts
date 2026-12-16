@@ -158,14 +158,6 @@ export interface IdentityConfig {
   userEmail: string | null;
 }
 
-export interface ToolDiagnostics {
-  gitPath: string;
-  gitVersion: string;
-  lfsVersion: string | null;
-  gitSource?: GitSource;
-  lfsOk?: boolean;
-}
-
 export interface RepoConfigHealth {
   configBytes: number;
   staleLfsVerifyEntries: number;
@@ -263,7 +255,6 @@ export interface UpdateProgress {
 export interface SettingsCommands {
   config_get_identity: { args: { id?: number | null }; result: IdentityConfig };
   config_set_identity: { args: { id?: number | null; name: string; email: string }; result: null };
-  tool_diagnostics: { args: Record<string, never>; result: ToolDiagnostics };
   git_inventory: { args: Record<string, never>; result: GitInventory };
   git_set_choice: { args: { choice: GitChoice }; result: GitInventory };
   git_latest: { args: Record<string, never>; result: LatestGit };
@@ -315,7 +306,6 @@ export interface SettingsCommands {
 export const configGetIdentity = (id: number | null = null) => call("config_get_identity", { id });
 export const configSetIdentity = (id: number | null, name: string, email: string) =>
   call("config_set_identity", { id, name, email });
-export const toolDiagnostics = () => call("tool_diagnostics");
 export const gitInventory = () => call("git_inventory");
 export const gitSetChoice = (choice: GitChoice) => call("git_set_choice", { choice });
 export const gitLatest = () => call("git_latest");

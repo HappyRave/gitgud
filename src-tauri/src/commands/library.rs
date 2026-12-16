@@ -11,6 +11,7 @@ use gitgud_core::library::{
 };
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
+use gitgud_core::sync::lock;
 use gitgud_core::task::{Cancel, Progress};
 use tauri::{AppHandle, Manager, Runtime, State};
 
@@ -26,11 +27,7 @@ struct ClearCancel<'a>(&'a Mutex<Option<Cancel>>);
 
 impl Drop for ClearCancel<'_> {
     fn drop(&mut self) {
-        let mut g = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *g = None;
+        *lock(self.0) = None;
     }
 }
 
@@ -44,9 +41,7 @@ struct FetchManyProgress {
 }
 
 fn claim_cancel(slot: &Mutex<Option<Cancel>>, busy_msg: &str) -> Result<Cancel, Error> {
-    let mut g = slot
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut g = lock(slot);
     if g.is_some() {
         return Err(Error::Refused(busy_msg.into()));
     }
@@ -104,11 +99,7 @@ pub async fn clone_repo<R: Runtime>(
 
 #[tauri::command]
 pub async fn cancel_clone(active: State<'_, ActiveClone>) -> Result<bool, Error> {
-    let guard = active
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(cancel) = guard.as_ref() {
+    if let Some(cancel) = lock(&active.0).as_ref() {
         cancel.cancel();
         Ok(true)
     } else {
@@ -143,20 +134,6 @@ pub async fn fetch_many<R: Runtime>(
         })
     })
     .await
-}
-
-#[tauri::command]
-pub async fn cancel_fetch_many(active: State<'_, ActiveFetchMany>) -> Result<bool, Error> {
-    let guard = active
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(cancel) = guard.as_ref() {
-        cancel.cancel();
-        Ok(true)
-    } else {
-        Ok(false)
-    }
 }
 
 library_cmd!(library_load() -> LibrarySnapshot => |l| l.snapshot());

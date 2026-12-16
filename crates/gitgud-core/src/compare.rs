@@ -7,7 +7,7 @@ use crate::cli::GitCli;
 use crate::diff::{FileChange, FileDiff, blob_at, file_change, file_diff_in_repo, find_commit};
 use crate::repo::{Change, EntryKind, Error, Repo, read_err};
 use crate::unity_yaml::{UnityYamlDiff, unity_diff_of};
-use crate::worktree::{Versions, validate_worktree_rel_path};
+use crate::worktree::Versions;
 
 /// Commits listed per side; the count says how many there are in all.
 pub const LISTED_COMMITS: usize = 500;
@@ -220,7 +220,7 @@ pub fn unity_diff(
 /// # Errors
 /// Git's error.
 pub fn take_version(git: &GitCli, repo: &Repo, rev: &str, path: &str) -> Result<(), Error> {
-    validate_worktree_rel_path(repo.root(), path)?;
+    crate::paths::work_tree_path(repo.root(), path)?;
     let id = commit_of(
         git,
         repo,

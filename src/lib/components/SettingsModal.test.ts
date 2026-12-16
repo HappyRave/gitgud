@@ -342,7 +342,6 @@ describe("SettingsModal", () => {
   it("shows the 3D preview cache on disk and clears it", async () => {
     const calls = mockCommands({
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
-      tool_diagnostics: () => ({ gitPath: "C:/Git/git.exe", gitVersion: "2.56.1", lfsVersion: null }),
       has_commit_graph: () => true,
       overlap_main_check: () => true,
       cache_stats: () => stats({ previewModels: 2, previewTextures: 112, previewBytes: 48 * 1024 * 1024 }),

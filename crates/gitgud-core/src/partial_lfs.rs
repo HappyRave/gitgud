@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::lfs::{lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
+use crate::paths::is_repo_path;
 use crate::repo::{Error, Repo, read_err};
+use crate::sync::lock;
 use crate::task::{Cancel, Progress};
 use crate::unity::find_unity_root;
 use crate::unity_yaml::repo_guid_index;
@@ -309,14 +311,7 @@ pub const ASK_ABOVE: u64 = 500 << 20;
 /// reach the limit with small files.
 #[must_use]
 pub fn ask_above() -> u64 {
-    #[cfg(debug_assertions)]
-    if let Some(bytes) = std::env::var("GITGUD_LFS_ASK_ABOVE")
-        .ok()
-        .and_then(|v| v.parse().ok())
-    {
-        return bytes;
-    }
-    ASK_ABOVE
+    crate::debug_env("GITGUD_LFS_ASK_ABOVE").unwrap_or(ASK_ABOVE)
 }
 /// Unity YAML and JSON assets whose GUID references are followed.
 const REFERENCING: &[&str] = &[
@@ -435,23 +430,8 @@ fn sanitize_path_entry(raw: &str) -> Result<String, Error> {
         .trim_start_matches("./")
         .trim_end_matches('/')
         .to_owned();
-    if stripped.is_empty() || stripped.starts_with('-') || stripped.contains('\0') {
+    if stripped.starts_with('-') || !is_repo_path(&stripped) {
         return Err(Error::Refused(format!("invalid partial-LFS path: {raw:?}")));
-    }
-    let p = Path::new(&stripped);
-    if p.is_absolute()
-        || p.components().any(|c| {
-            matches!(
-                c,
-                std::path::Component::ParentDir
-                    | std::path::Component::RootDir
-                    | std::path::Component::Prefix(_)
-            )
-        })
-    {
-        return Err(Error::Refused(format!(
-            "partial-LFS path escapes repository: {raw:?}"
-        )));
     }
     Ok(stripped)
 }
@@ -488,12 +468,7 @@ fn sanitize_state(state: &PartialState) -> Result<PartialState, Error> {
 /// each file's content is here is read from the work tree every time.
 fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
     let key = listing_key(repo)?;
-    let kept = match repo
-        .lfs_listing
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-    {
+    let kept = match lock(&repo.lfs_listing).as_ref() {
         Some((k, list)) if *k == key => Some(list.clone()),
         _ => None,
     };
@@ -506,10 +481,7 @@ fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
                     .map(|f| (f.name, f.oid, f.size))
                     .collect(),
             );
-            *repo
-                .lfs_listing
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, list.clone()));
+            *lock(&repo.lfs_listing) = Some((key, list.clone()));
             list
         }
     };
@@ -866,41 +838,14 @@ fn pattern(path: &str) -> String {
         .collect()
 }
 
-fn branch_refs_key(gix: &gix::Repository) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    let Ok(refs) = gix.references() else {
-        return 0;
-    };
-    for prefix in ["refs/heads/", "refs/remotes/"] {
-        if let Ok(iter) = refs.prefixed(prefix) {
-            let mut items: Vec<(String, Option<gix::ObjectId>)> = iter
-                .flatten()
-                .map(|r| {
-                    (
-                        r.name().as_bstr().to_string(),
-                        r.target().try_id().map(gix::hash::oid::to_owned),
-                    )
-                })
-                .collect();
-            items.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-            items.hash(&mut h);
-        }
-    }
-    h.finish()
-}
-
 /// Paths changed in the working copy or in local commits no remote has.
 fn edited_paths(git: &GitCli, repo: &Repo) -> Result<BTreeSet<String>, Error> {
     let mut out: BTreeSet<String> = repo.status()?.entries.into_iter().map(|e| e.path).collect();
     // Without a remote, every commit would count as not pushed.
     let gix = repo.gix();
     if repo.primary_remote_url().is_some() && gix.head_commit().is_ok() {
-        let key = branch_refs_key(&gix);
-        let cached = repo
-            .unpushed_paths
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let key = repo.refs_key();
+        let cached = lock(&repo.unpushed_paths)
             .as_ref()
             .and_then(|(k, paths)| (*k == key).then(|| paths.clone()));
         let unpushed = match cached {
@@ -927,10 +872,7 @@ fn edited_paths(git: &GitCli, repo: &Repo) -> Result<BTreeSet<String>, Error> {
                         .map(str::to_owned)
                         .collect::<BTreeSet<_>>(),
                 );
-                *repo
-                    .unpushed_paths
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, set.clone()));
+                *lock(&repo.unpushed_paths) = Some((key, set.clone()));
                 set
             }
         };
@@ -1656,10 +1598,7 @@ pub fn update(
             on_progress,
             cancel,
         )?;
-        let oid_map: HashMap<String, String> = repo
-            .lfs_listing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let oid_map: HashMap<String, String> = lock(&repo.lfs_listing)
             .as_ref()
             .map(|(_, list)| {
                 list.iter()

@@ -75,7 +75,8 @@ pub struct Pace {
     pub settle: Duration,
     /// As `settle`, for the overlap radar: a save storm costs one read.
     pub radar: Duration,
-    /// Between background fetches of the shown repo (R11 Q3, Max: "2 minutes").
+    /// Between background fetches of the shown repo (R11 Q3, Max: "2 minutes"); debug builds
+    /// take `GITGUD_FETCH_EVERY` (seconds) for e2e.
     pub fetch: Duration,
 }
 
@@ -84,7 +85,7 @@ impl Default for Pace {
         Self {
             settle: Duration::from_millis(250),
             radar: Duration::from_millis(1500),
-            fetch: Duration::from_secs(120),
+            fetch: Duration::from_secs(crate::debug_env("GITGUD_FETCH_EVERY").unwrap_or(120)),
         }
     }
 }

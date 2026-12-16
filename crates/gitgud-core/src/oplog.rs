@@ -3,16 +3,19 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use base64::Engine as _;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::branches::local_branches;
 use crate::cli::GitCli;
+use crate::clock::now_secs;
 use crate::oplog_files::{OpLogFiles, is_packed, paths_name};
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
+use crate::sync::lock;
 use crate::worktree::{quote, remove_worktree_path, symlink_git_bytes};
 
 /// Entries are kept for at least this long...
@@ -333,7 +336,7 @@ impl OpLog {
         prune_unchanged_branches(&mut before.branches, &mut after.branches);
         let mut entry = Entry {
             id,
-            time: now(),
+            time: now_secs(),
             action: label,
             undone: false,
             paths: destructive.map(<[String]>::to_vec).unwrap_or_default(),
@@ -848,7 +851,7 @@ impl OpLog {
             &entries,
             &self.files.sizes(),
             keep_min,
-            now() - max_age_secs,
+            now_secs() - max_age_secs,
             KEEP_BYTES,
         );
         let changed = end > 0;
@@ -873,7 +876,8 @@ impl OpLog {
     ) -> OpLogStats {
         let sizes = self.files.sizes();
         let total_bytes: u64 = sizes.values().sum();
-        let prune_end = prune_end(entries, &sizes, keep_min, now() - max_age_secs, KEEP_BYTES);
+        let oldest = now_secs() - max_age_secs;
+        let prune_end = prune_end(entries, &sizes, keep_min, oldest, KEEP_BYTES);
         let kept: HashSet<String> = entries[prune_end..].iter().flat_map(Entry::files).collect();
         let reclaimable_bytes: u64 = entries[..prune_end]
             .iter()
@@ -893,7 +897,7 @@ impl OpLog {
 
     /// Takes the entries past the op log's limits out of `entries`.
     fn prune_collect(&self, entries: &mut Vec<Entry>) -> Vec<Entry> {
-        let end = outgrown(entries, &self.files.sizes(), now() - KEEP_SECONDS);
+        let end = outgrown(entries, &self.files.sizes(), now_secs() - KEEP_SECONDS);
         entries.drain(..end).collect()
     }
 
@@ -1495,17 +1499,10 @@ fn branch_tip(repo: &Repo, name: &str) -> Result<Option<String>, Error> {
 }
 
 fn branch_tips(repo: &Repo) -> Result<Vec<(String, String)>, Error> {
-    let gix = repo.gix();
-    let platform = gix.references().map_err(read_err)?;
-    let mut tips = Vec::new();
-    for r in platform.local_branches().map_err(read_err)? {
-        let r = r.map_err(|e| Error::Read(e.to_string()))?;
-        if let Some(id) = r.target().try_id() {
-            tips.push((r.name().as_bstr().to_string(), id.to_hex().to_string()));
-        }
-    }
-    tips.sort();
-    Ok(tips)
+    Ok(local_branches(&repo.gix())?
+        .into_iter()
+        .map(|b| (b.full.as_bstr().to_string(), b.tip.to_hex().to_string()))
+        .collect())
 }
 
 /// What an index stages, ignoring the stat data `git status` rewrites.
@@ -1662,10 +1659,7 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
     // (never invalidated on unrelated `.git/index` or `.git/config` mtime changes).
     let key = ref_tips_key(gix);
     let mut cached_map = {
-        let kept = repo
-            .oplog_only_lfs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let kept = lock(&repo.oplog_only_lfs);
         match kept.as_ref() {
             Some((k, map)) if *k == key => map.clone(),
             _ => HashMap::new(),
@@ -1678,10 +1672,7 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
         .collect();
     if !uncached.is_empty() {
         let still_unreachable = unreachable_lfs_refs(gix, uncached.clone(), &mut blob_cache);
-        let mut kept = repo
-            .oplog_only_lfs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut kept = lock(&repo.oplog_only_lfs);
         if !matches!(kept.as_ref(), Some((k, _)) if *k == key) {
             *kept = Some((key, HashMap::new()));
         }
@@ -1994,12 +1985,6 @@ fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2048,7 +2033,7 @@ mod tests {
             files: OpLogFiles::new(tmp.path().to_owned()),
             git_dir: tmp.path().to_owned(),
         };
-        let old = now() - KEEP_SECONDS - 60;
+        let old = now_secs() - KEEP_SECONDS - 60;
         let mut entries: Vec<Entry> = (0..KEEP_ENTRIES as u64 + 5)
             .map(|i| entry(i, old, tmp.path()))
             .collect();
@@ -2068,7 +2053,9 @@ mod tests {
     /// `count` recent entries, each with one index copy of `size` bytes.
     fn sized(count: u64, size: u64) -> (Vec<Entry>, HashMap<String, u64>) {
         let tmp = tempfile::tempdir().unwrap();
-        let entries: Vec<Entry> = (0..count).map(|i| entry(i, now(), tmp.path())).collect();
+        let entries: Vec<Entry> = (0..count)
+            .map(|i| entry(i, now_secs(), tmp.path()))
+            .collect();
         let sizes = entries
             .iter()
             .flat_map(Entry::files)
@@ -2132,7 +2119,7 @@ mod tests {
     #[test]
     fn keeps_recent_entries_past_the_count() {
         let (entries, sizes) = sized(KEEP_ENTRIES as u64 + 5, 1);
-        let cutoff = now() - KEEP_SECONDS;
+        let cutoff = now_secs() - KEEP_SECONDS;
         assert_eq!(
             prune_end(&entries, &sizes, KEEP_ENTRIES, cutoff, KEEP_BYTES),
             0

@@ -1,6 +1,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, Command, Output, Stdio};
 use std::sync::{Arc, OnceLock};
 
 use crate::git::{GitInfo, GitSource, GitVersion};
@@ -105,17 +105,10 @@ impl GitCli {
     ) -> Result<Vec<u8>, Error> {
         let env_os: Vec<(&str, &std::ffi::OsStr)> =
             env.iter().map(|(k, v)| (*k, v.as_os_str())).collect();
-        let output = self.run_piped_stdin(cwd, args, stdin, &env_os, false)?;
-        if output.status.success() {
-            return Ok(output.stdout);
-        }
-        Err(command_error(
+        stdout_of(
             args,
-            failure_message(
-                &String::from_utf8_lossy(&output.stdout),
-                &String::from_utf8_lossy(&output.stderr),
-            ),
-        ))
+            self.run_piped_stdin(cwd, args, stdin, &env_os, false)?,
+        )
     }
 
     fn run_piped_stdin(
@@ -125,76 +118,31 @@ impl GitCli {
         stdin: Option<&[u8]>,
         env: &[(&str, &std::ffi::OsStr)],
         discard_stdout: bool,
-    ) -> Result<std::process::Output, Error> {
-        let fail = |message: String| command_error(args, message);
+    ) -> Result<Output, Error> {
         let mut cmd = self.command(cwd, args);
-        cmd.envs(env.iter().copied()).stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
+        cmd.envs(env.iter().copied());
         if discard_stdout {
             cmd.stdout(Stdio::null());
         }
-        let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
-        let output = std::thread::scope(|s| {
-            if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
-                // A separate thread, so a git that writes before it has read all
-                // of stdin can't deadlock against us.
-                s.spawn(move || pipe.write_all(bytes));
-            }
-            child.wait_with_output()
-        })
-        .map_err(|e| fail(e.to_string()))?;
-        log_output(&output.status, &output.stderr);
-        Ok(output)
+        // A git that exits without reading all of stdin isn't an error.
+        let writer = stdin.map(|bytes| -> StdinWriter<'_> {
+            Box::new(move |pipe| {
+                let _ = pipe.write_all(bytes);
+                Ok(())
+            })
+        });
+        run_to_end(cmd, args, writer)
     }
 
     /// Runs `git <args>` in `cwd` while streaming stdin from `writer` on a concurrent thread.
-    pub(crate) fn run_stream_stdin<F>(
+    pub(crate) fn run_stream_stdin(
         &self,
         cwd: &Path,
         args: &[&str],
-        writer: F,
-    ) -> Result<String, Error>
-    where
-        F: FnOnce(&mut std::process::ChildStdin) -> Result<(), Error> + Send,
-    {
-        let fail = |message: String| command_error(args, message);
-        let mut cmd = self.command(cwd, args);
-        cmd.stdin(Stdio::piped());
-        let mut child = cmd.spawn().map_err(|e| fail(e.to_string()))?;
-
-        let (write_res, wait_res) = std::thread::scope(|s| {
-            let write_handle = child.stdin.take().map(|mut pipe| {
-                s.spawn(move || {
-                    let res = writer(&mut pipe);
-                    let _ = pipe.flush();
-                    drop(pipe);
-                    res
-                })
-            });
-            let wait_res = child.wait_with_output();
-            let write_res = match write_handle {
-                Some(h) => match h.join() {
-                    Ok(res) => res,
-                    Err(_) => Err(fail("stdin writer panicked".into())),
-                },
-                None => Ok(()),
-            };
-            (write_res, wait_res)
-        });
-        write_res?;
-        let output = wait_res.map_err(|e| fail(e.to_string()))?;
-        log_output(&output.status, &output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        if output.status.success() {
-            return Ok(stdout);
-        }
-        Err(fail(failure_message(
-            &stdout,
-            &String::from_utf8_lossy(&output.stderr),
-        )))
+        writer: impl FnOnce(&mut ChildStdin) -> Result<(), Error> + Send,
+    ) -> Result<String, Error> {
+        let output = run_to_end(self.command(cwd, args), args, Some(Box::new(writer)))?;
+        stdout_of(args, output).map(|out| String::from_utf8_lossy(&out).into_owned())
     }
 
     /// Runs `git <args>` with stdout discarded (suitable for large streaming filters like `git lfs smudge`),
@@ -209,14 +157,7 @@ impl GitCli {
         stdin: Option<&[u8]>,
         env: &[(&str, &std::ffi::OsStr)],
     ) -> Result<(), Error> {
-        let output = self.run_piped_stdin(cwd, args, stdin, env, true)?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(command_error(
-            args,
-            failure_message("", &String::from_utf8_lossy(&output.stderr)),
-        ))
+        stdout_of(args, self.run_piped_stdin(cwd, args, stdin, env, true)?).map(drop)
     }
 
     /// Runs `git <args>` and returns its exit code with stdout and stderr, for
@@ -264,17 +205,8 @@ impl GitCli {
     pub fn run_background(&self, cwd: &Path, args: &[&str]) -> Result<String, Error> {
         let mut cmd = self.command(cwd, args);
         non_interactive(&mut cmd, cwd);
-        let fail = |message: String| command_error(args, message);
-        let output = cmd.output().map_err(|e| fail(e.to_string()))?;
-        log_output(&output.status, &output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        if output.status.success() {
-            return Ok(stdout);
-        }
-        Err(fail(failure_message(
-            &stdout,
-            &String::from_utf8_lossy(&output.stderr),
-        )))
+        stdout_of(args, run_to_end(cmd, args, None)?)
+            .map(|out| String::from_utf8_lossy(&out).into_owned())
     }
 
     /// `git <args>` in `cwd` with piped output, no console window and no prompts.
@@ -297,6 +229,52 @@ impl GitCli {
         no_console_window(&mut cmd);
         cmd
     }
+}
+
+type StdinWriter<'a> = Box<dyn FnOnce(&mut ChildStdin) -> Result<(), Error> + Send + 'a>;
+
+/// Runs `cmd` to its end, `writer` filling its stdin. That happens on another thread, so a
+/// git that writes before it has read all of stdin can't deadlock against us.
+fn run_to_end(
+    mut cmd: Command,
+    args: &[&str],
+    writer: Option<StdinWriter<'_>>,
+) -> Result<Output, Error> {
+    let fail = |e: std::io::Error| command_error(args, e.to_string());
+    if writer.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut child = cmd.spawn().map_err(fail)?;
+    let pipe = child.stdin.take();
+    let (written, output) = std::thread::scope(|s| {
+        let writing = writer
+            .zip(pipe)
+            .map(|(write, mut pipe)| s.spawn(move || write(&mut pipe)));
+        let output = child.wait_with_output();
+        let written = writing.map_or(Ok(()), |w| {
+            w.join()
+                .unwrap_or_else(|_| Err(command_error(args, "stdin writer panicked".into())))
+        });
+        (written, output)
+    });
+    written?;
+    let output = output.map_err(fail)?;
+    log_output(&output.status, &output.stderr);
+    Ok(output)
+}
+
+/// A finished git's stdout, or its message when it failed.
+fn stdout_of(args: &[&str], output: Output) -> Result<Vec<u8>, Error> {
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    Err(command_error(
+        args,
+        failure_message(
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+        ),
+    ))
 }
 
 /// Hands a finished git's stderr (hook output, warnings) and a failing exit code

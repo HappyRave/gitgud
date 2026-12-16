@@ -629,11 +629,6 @@ export function installMock(scenario: string) {
       userEmail: "max@example.invalid",
     }),
     config_set_identity: () => null,
-    tool_diagnostics: () => ({
-      gitPath: "C:/Program Files/Git/cmd/git.exe",
-      gitVersion: "2.56.1",
-      lfsVersion: "git-lfs/3.6.0",
-    }),
     git_inventory: () => gitInv(),
     git_set_choice: ({ choice }) => {
       gitChoice = choice;
@@ -1413,7 +1408,6 @@ export function installMock(scenario: string) {
       return { host, access: "listed", account: host === "github" ? "max" : "max-j2", repos };
     },
     fetch_many: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
-    cancel_fetch_many: () => true,
     "plugin:window|set_title": () => null,
     "plugin:window|is_maximized": () => false,
     "plugin:window|minimize": () => null,

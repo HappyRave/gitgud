@@ -27,6 +27,7 @@
   } from "$lib/plan/plan";
   import type { IconName } from "$lib/icons";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { fileName } from "$lib/text";
   import DiffView from "./DiffView.svelte";
   import Icon from "./Icon.svelte";
 
@@ -278,7 +279,7 @@
       case "afterConflict":
         return { text: `after step ${p.outcome.step}`, cls: "ok", icon: "check" };
       case "conflict":
-        return { text: p.outcome.paths.map((f) => f.split("/").pop()).join(", "), cls: "bad", icon: "warning" };
+        return { text: p.outcome.paths.map(fileName).join(", "), cls: "bad", icon: "warning" };
       case "dropped":
         return { text: "dropped", cls: "" };
     }

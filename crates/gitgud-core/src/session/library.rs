@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use super::network::Slot;
-use super::{Session, lock, path_key};
+use super::{Session, lock};
 use crate::jobs::{self, JobKind, JobRun, JobSpec};
+use crate::paths::folder_key;
 use crate::repo::{self, Error, Repo};
 use crate::task::{Cancel, Progress};
 
@@ -109,7 +110,7 @@ impl Session {
                         let path = &paths[idx];
                         let err = match repo::open(path) {
                             Ok(r) => {
-                                let canonical = path_key(r.root());
+                                let canonical = folder_key(r.root());
                                 let _root_guard = match self.try_claim_fetch(canonical.clone()) {
                                     Some(g) => g,
                                     None => {
@@ -185,7 +186,7 @@ impl Session {
 
     /// The watched open repo at `path` and its status. `None` when there is none, or its folder is gone.
     fn watched_status(&self, path: &Path) -> Option<(Arc<Repo>, crate::repo::Status)> {
-        let key = path_key(path);
+        let key = folder_key(path);
         let open = self
             .lock()
             .values()

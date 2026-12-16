@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -389,8 +389,8 @@ impl GitCli {
         run_progress(cmd, args, &mut |_| {}, cancel)
     }
 
-    /// Runs `git <args>` with `stdin` fed on a worker thread, stdout discarded,
-    /// and `GIT_LFS_PROGRESS` reported via `on_progress`, cancellable via `cancel`.
+    /// Runs `git <args>`, a smudge of LFS `pointer` to an object of `size` bytes, its
+    /// output discarded.
     ///
     /// # Errors
     /// [`Error::Cancelled`] after a cancel, [`Error::Command`] when git fails.
@@ -398,78 +398,62 @@ impl GitCli {
         &self,
         cwd: &Path,
         args: &[&str],
-        stdin: &[u8],
+        pointer: &str,
         size: u64,
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
-        if cancel.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
-        let mut download = LfsDownload::new(1, size);
-        on_progress(download.progress(Instant::now()));
-
-        let file = crate::clone::TempProgressFile::create()?;
+        // A pointer fits in the pipe's buffer, so it is written before git starts.
+        let (stdin, mut pointer_in) = std::io::pipe().map_err(read_err)?;
+        pointer_in.write_all(pointer.as_bytes()).map_err(read_err)?;
+        drop(pointer_in);
         let mut cmd = self.command(cwd, args);
         cmd.env("GIT_LFS_SKIP_SMUDGE", "0")
-            .env("GIT_LFS_FORCE_PROGRESS", "1")
-            .env("GIT_LFS_PROGRESS", &file.path)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped());
-
-        let mut tree =
-            ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
-        let mut stdin_pipe = tree.child.stdin.take().expect("stdin is piped");
-        let stderr = tree.child.stderr.take().expect("stderr is piped");
-        let input = stdin.to_vec();
-        let writer = std::thread::spawn(move || {
-            let _ = std::io::Write::write_all(&mut stdin_pipe, &input);
-        });
-        let err_reader = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let mut stderr = stderr;
-            let _ = stderr.read_to_end(&mut buf);
-            buf
-        });
-
-        let mut tail = crate::clone::LfsTail::open(&file.path);
-        loop {
-            if cancel.is_cancelled() {
-                tree.kill();
-                let _ = tree.child.wait();
-                let _ = writer.join();
-                let _ = err_reader.join();
-                return Err(Error::Cancelled);
-            }
-            for line in &tail.poll_all() {
-                download.file(line);
-            }
-            let now = Instant::now();
-            if download.due(now) {
-                on_progress(download.progress(now));
-            }
-            match tree
-                .child
-                .try_wait()
-                .map_err(|e| command_error(args, e.to_string()))?
-            {
-                Some(status) => {
-                    let _ = writer.join();
-                    let stderr_bytes = err_reader.join().unwrap_or_default();
-                    if status.success() {
-                        on_progress(download.finished(Instant::now()));
-                        return Ok(());
-                    }
-                    return Err(command_error(
-                        args,
-                        failure_message("", &String::from_utf8_lossy(&stderr_bytes)),
-                    ));
-                }
-                None => std::thread::sleep(POLL),
-            }
-        }
+            .stdin(stdin)
+            .stdout(std::process::Stdio::null());
+        let download = LfsDownload::new(1, size);
+        run_lfs_download(cmd, Meter::Stderr, args, download, on_progress, cancel)
     }
+}
+
+/// Runs git-lfs command `cmd`, reporting `download` from its meter and the bytes it
+/// writes to `GIT_LFS_PROGRESS`.
+fn run_lfs_download(
+    mut cmd: std::process::Command,
+    meter: Meter,
+    args: &[&str],
+    download: LfsDownload,
+    on_progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+) -> Result<(), Error> {
+    let download = RefCell::new(download);
+    on_progress(download.borrow_mut().progress(Instant::now()));
+    let file = crate::clone::TempProgressFile::create()?;
+    // git-lfs draws its meter only on a terminal otherwise.
+    cmd.env("GIT_LFS_FORCE_PROGRESS", "1")
+        .env("GIT_LFS_PROGRESS", &file.path);
+    let mut tail = crate::clone::LfsTail::open(&file.path);
+    let report = RefCell::new(on_progress);
+    let mut on_meter = |p: Progress| {
+        let mut d = download.borrow_mut();
+        d.meter(p.done, p.total);
+        (report.borrow_mut())(d.progress(Instant::now()));
+    };
+    let mut tick = || {
+        let lines = tail.poll_all();
+        let mut d = download.borrow_mut();
+        for line in &lines {
+            d.file(line);
+        }
+        let now = Instant::now();
+        if !lines.is_empty() && d.due(now) {
+            (report.borrow_mut())(d.progress(now));
+        }
+    };
+    run_meter(cmd, meter, args, &mut on_meter, &mut tick, cancel)?;
+    let done = download.borrow_mut().finished(Instant::now());
+    (report.borrow_mut())(done);
+    Ok(())
 }
 
 /// Where a command draws its progress meter: git uses stderr, a forced
@@ -527,13 +511,16 @@ fn run_meter(
         return Err(Error::Cancelled);
     }
     let mut tree = ProcessTree::spawn(&mut cmd).map_err(|e| command_error(args, e.to_string()))?;
-    let stdout = tree.child.stdout.take().expect("stdout is piped");
-    let stderr = tree.child.stderr.take().expect("stderr is piped");
+    let stdout: Box<dyn Read + Send> = match tree.child.stdout.take() {
+        Some(pipe) => Box::new(pipe),
+        None => Box::new(std::io::empty()),
+    };
+    let stderr = Box::new(tree.child.stderr.take().expect("stderr is piped"));
 
     let (tx, rx) = mpsc::channel::<String>();
     let (lines, mut rest): (Box<dyn Read + Send>, Box<dyn Read + Send>) = match meter {
-        Meter::Stderr => (Box::new(stderr), Box::new(stdout)),
-        Meter::Stdout => (Box::new(stdout), Box::new(stderr)),
+        Meter::Stderr => (stderr, stdout),
+        Meter::Stdout => (stdout, stderr),
     };
     let err_reader = std::thread::spawn(move || send_lines(lines, &tx));
     let out_reader = std::thread::spawn(move || {
@@ -710,9 +697,19 @@ impl Repo {
         if !self.uses_lfs_at(rev)? {
             return Ok(());
         }
-        if cancel.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
+        self.plan_and_fetch_lfs(git, remote, rev, quiet, on_progress, cancel)
+    }
+
+    /// Asks git-lfs what it would download, then downloads it.
+    fn plan_and_fetch_lfs(
+        &self,
+        git: &GitCli,
+        remote: &str,
+        rev: &str,
+        quiet: bool,
+        on_progress: &mut dyn FnMut(Progress),
+        cancel: &Cancel,
+    ) -> Result<(), Error> {
         on_progress(Progress::step("Checking LFS files"));
         let planned = self.lfs_to_fetch(git, remote, rev, quiet, cancel)?;
         if planned.is_some_and(|(files, _)| files == 0) {
@@ -755,26 +752,8 @@ impl Repo {
         if files == 0 {
             return Ok(());
         }
-        if cancel.is_cancelled() {
-            return Err(Error::Cancelled);
-        }
         if self.has_lfs_fetch_filters() {
-            on_progress(Progress::step("Checking LFS files"));
-            let planned = self.lfs_to_fetch(git, remote, rev, quiet, cancel)?;
-            if planned.is_some_and(|(f, _)| f == 0) {
-                return Ok(());
-            }
-            return self.run_lfs_fetch(
-                git,
-                LfsFetchSpec {
-                    remote,
-                    rev,
-                    quiet,
-                    planned,
-                },
-                on_progress,
-                cancel,
-            );
+            return self.plan_and_fetch_lfs(git, remote, rev, quiet, on_progress, cancel);
         }
         self.run_lfs_fetch(
             git,
@@ -886,40 +865,13 @@ impl Repo {
             planned,
         } = spec;
         let (files, bytes) = planned.unwrap_or((0, 0));
-        let download = RefCell::new(LfsDownload::new(files, bytes));
-        on_progress(download.borrow_mut().progress(Instant::now()));
-
-        let file = crate::clone::TempProgressFile::create()?;
         let args = ["lfs", "fetch", remote, rev];
         let mut cmd = git.command(self.root(), &args);
-        // git-lfs draws its meter only on a terminal otherwise, and then on stdout.
-        cmd.env("GIT_LFS_FORCE_PROGRESS", "1");
-        cmd.env("GIT_LFS_PROGRESS", &file.path);
         if quiet {
             crate::cli::non_interactive(&mut cmd, self.root());
         }
-        let mut tail = crate::clone::LfsTail::open(&file.path);
-        let report = RefCell::new(on_progress);
-        let mut on_meter = |p: Progress| {
-            let mut d = download.borrow_mut();
-            d.meter(p.done, p.total);
-            (report.borrow_mut())(d.progress(Instant::now()));
-        };
-        let mut tick = || {
-            let lines = tail.poll_all();
-            let mut d = download.borrow_mut();
-            for line in &lines {
-                d.file(line);
-            }
-            let now = Instant::now();
-            if !lines.is_empty() && d.due(now) {
-                (report.borrow_mut())(d.progress(now));
-            }
-        };
-        run_meter(cmd, Meter::Stdout, &args, &mut on_meter, &mut tick, cancel)?;
-        let done = download.borrow_mut().finished(Instant::now());
-        (report.borrow_mut())(done);
-        Ok(())
+        let download = LfsDownload::new(files, bytes);
+        run_lfs_download(cmd, Meter::Stdout, &args, download, on_progress, cancel)
     }
 
     /// How many LFS files `git lfs fetch <remote> <rev>` would download, and their

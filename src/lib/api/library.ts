@@ -118,7 +118,6 @@ export interface LibraryCommands {
   };
   cancel_clone: { args: Record<string, never>; result: boolean };
   fetch_many: { args: { paths: string[] }; result: RepoSummary[] };
-  cancel_fetch_many: { args: Record<string, never>; result: boolean };
 }
 
 export const libraryLoad = () => call("library_load", {});
@@ -150,4 +149,3 @@ export const cloneRepo = (url: string, dest: string, folderPath: string | null, 
   call("clone_repo", { url, dest, folderPath, longPaths, lfsPartial });
 export const cancelClone = () => call("cancel_clone", {});
 export const fetchMany = (paths: string[]) => call("fetch_many", { paths });
-export const cancelFetchMany = () => call("cancel_fetch_many", {});

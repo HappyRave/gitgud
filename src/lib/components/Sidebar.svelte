@@ -7,7 +7,7 @@
   import type { RepoMenus } from "$lib/repo/menus";
   import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/sets";
-  import { plural } from "$lib/text";
+  import { fileName, plural, repoName } from "$lib/text";
   import {
     branches as loadBranches,
     stashes as loadStashes,
@@ -446,7 +446,7 @@
       <h3>Agent Worktrees <span class="ct">{worktrees.length}</span></h3>
       <ul>
         {#each worktrees as wt (wt.path)}
-          {@const label = wt.branch ?? wt.path.split(/[\\/]/).pop() ?? wt.path}
+          {@const label = wt.branch ?? repoName(wt.path)}
           <li oncontextmenu={menus &&((e) => openMenu(e, worktreeMenu(menus,wt)))}>
             <div class="it" title={wt.path}>
               <span class="ic"><Icon name="worktree" /></span>
@@ -687,11 +687,10 @@
       {:else}
         <ul>
           {#each locks as lock (lock.id + lock.path)}
-            {@const base = lock.path.split("/").pop() ?? lock.path}
             <li oncontextmenu={menus &&((e) => openMenu(e, lockMenu(menus,lock)))}>
               <div class="it" title="{lock.path} · {lock.owner}">
                 <span class="ic"><LockIcon size={10} /></span>
-                <span class="nm">{base}</span>
+                <span class="nm">{fileName(lock.path)}</span>
                 <span class="r">{lock.ours ? "you" : lock.owner}</span>
                 {#if onunlock}
                   <button

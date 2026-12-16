@@ -1,4 +1,5 @@
 import type { Change, Entry, FileChange, FileStat, Side, Status } from "$lib/api";
+import { fileName } from "$lib/text";
 import { byName } from "$lib/tree";
 import type { FileRef } from "$lib/working";
 import { extCounts, matchesFilter, type FilterQuery } from "./filter";
@@ -234,7 +235,7 @@ function treeRows(items: Item[], pane: PaneKind, o: PaneOptions): Row[] {
     }
     for (const item of [...node.items].sort((a, b) => byName(a.entry.path, b.entry.path))) {
       const path = item.entry.path;
-      rows.push({ kind: "file", item, side: sideIn(item.entry, pane), depth, dir: "", name: path.slice(path.lastIndexOf("/") + 1) });
+      rows.push({ kind: "file", item, side: sideIn(item.entry, pane), depth, dir: "", name: fileName(path) });
     }
   };
   walk(root, 0);

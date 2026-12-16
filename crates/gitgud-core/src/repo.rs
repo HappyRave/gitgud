@@ -14,6 +14,7 @@ use gix::worktree::stack::state::attributes::Source;
 use serde::Serialize;
 
 use crate::model::cache::InfoCache;
+use crate::sync::lock;
 use crate::unity_yaml::GuidIndex;
 
 /// An open repository with a work tree. Cheap to share across threads.
@@ -50,7 +51,8 @@ pub struct Repo {
     /// `git lfs ls-files`' paths, oids, and sizes with the key of HEAD and staged LFS changes;
     /// see `partial_lfs::lfs_files`.
     pub(crate) lfs_listing: Mutex<Option<(u64, LfsListing)>>,
-    /// Cached unpushed commit paths keyed by branch/remote ref tips; see `partial_lfs::edited_paths`.
+    /// Paths of commits not pushed yet, with the [`Repo::refs_key`] they were found for; see
+    /// `partial_lfs::edited_paths`.
     pub(crate) unpushed_paths: Mutex<Option<(u64, Arc<std::collections::BTreeSet<String>>)>>,
     /// Parsed 3-way conflict stages for active property merges (LRU).
     pub(crate) merge_stages: Mutex<Vec<crate::unity_merge::CachedMergeStages>>,
@@ -139,10 +141,7 @@ impl Repo {
         let meta = match std::fs::metadata(&index_path) {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                *self
-                    .index_cache
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                *lock(&self.index_cache) = None;
                 return Ok(Arc::new(gix::index::File::from_state(
                     gix::index::State::new(gix.object_hash()),
                     index_path,
@@ -151,11 +150,7 @@ impl Repo {
             Err(e) => return Err(read_err(e)),
         };
         let stamp = (meta.len(), meta.modified().ok());
-        if let Some((cached_stamp, cached)) = self
-            .index_cache
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
+        if let Some((cached_stamp, cached)) = lock(&self.index_cache).as_ref()
             && *cached_stamp == stamp
         {
             return Ok(cached.clone());
@@ -163,61 +158,27 @@ impl Repo {
         let file = gix::index::File::at(&index_path, gix.object_hash(), false, Default::default())
             .map_err(read_err)?;
         let arc = Arc::new(file);
-        *self
-            .index_cache
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((stamp, arc.clone()));
+        *lock(&self.index_cache) = Some((stamp, arc.clone()));
         Ok(arc)
     }
 
     pub(crate) fn invalidate_index_cache(&self) {
-        *self
-            .index_cache
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *lock(&self.index_cache) = None;
     }
 
     pub(crate) fn carry_over_from(&self, old: &Repo) {
-        let drafts = old
-            .drafts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        *self
-            .drafts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = drafts;
-        let meta_blob_guids = old
-            .meta_blob_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        *self
-            .meta_blob_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = meta_blob_guids;
-        let tree_guids = old
-            .tree_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        *self
-            .tree_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = tree_guids;
-        let changed_paths = old
-            .changed_paths
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        *self
-            .changed_paths
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = changed_paths;
+        fn copy<T: Clone>(from: &Mutex<T>, to: &Mutex<T>) {
+            let kept = lock(from).clone();
+            *lock(to) = kept;
+        }
+        copy(&old.drafts, &self.drafts);
+        copy(&old.meta_blob_guids, &self.meta_blob_guids);
+        copy(&old.tree_guids, &self.tree_guids);
+        copy(&old.changed_paths, &self.changed_paths);
     }
 
-    /// A hash of every ref and where it points, HEAD, and the config file's size and
-    /// time: what results built from the refs (stacks, reachability) depend on.
+    /// A hash of every ref but gitgud's own and where it points, HEAD, and the config file's
+    /// size and time: what results built from the refs (stacks, unpushed paths) depend on.
     pub(crate) fn refs_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let gix = self.gix();
@@ -227,7 +188,10 @@ impl Repo {
             && let Ok(iter) = refs.all()
         {
             for r in iter.flatten() {
-                tips.push((r.name().as_bstr().to_string(), format!("{:?}", r.target())));
+                let name = r.name().as_bstr().to_string();
+                if !name.starts_with("refs/gitgud/") {
+                    tips.push((name, format!("{:?}", r.target())));
+                }
             }
         }
         tips.sort();

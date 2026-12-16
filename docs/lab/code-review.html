@@ -161,7 +161,7 @@ ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 
     <p class="key"><b class="ui">Blue</b>: UI. <b class="rs">Orange</b>: Rust.</p>
   </section>
   <section class="part" id="dup"><h2>Duplicated and dead code</h2>
-    <p class="lead">All read in code. The first group matters most: the copies can drift apart and disagree. <b>Not part of C71 to C95, and most are still there</b> (checked 16 December); line numbers are from the review.</p>
+    <p class="lead">All read in code. The first group matters most: the copies can drift apart and disagree. <span class="tag t-done">All done</span> on 16 December; line numbers are from the review. Left as they were: the ssh folder check, which also reads Git Bash paths, and names shown with their folder.</p>
     <div class="f box"><div class="scroll"><table>
       <tr><th>What</th><th>Where</th><th>Fix</th></tr>
       <tr><td><b>“Is this path safe?”</b>, four versions</td><td><code>watch.rs:90</code>, <code>snapshot.rs:266</code>, <code>worktree.rs:452</code>, <code>partial_lfs.rs:424</code></td><td>One <code>RepoPath</code> check</td></tr>
@@ -178,7 +178,7 @@ ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 
       <tr><td>Saving a file safely, by hand</td><td><code>job_history.rs:124</code></td><td>Use <code>atomic_file::write_atomic</code></td></tr>
       <tr><td>Same name check, twice; “now in seconds”, three times</td><td><code>branches.rs:60</code>, <code>:75</code>; <code>oplog.rs:1896</code>, <code>library.rs:1726</code>, <code>proposals.rs:1576</code></td><td>Keep one of each</td></tr>
       <tr><td>File name from a path, about 30 times</td><td><code>lastIndexOf("/")</code> across the UI</td><td>One <code>fileName()</code> in <code>text.ts</code></td></tr>
-      <tr><td><b>Dead:</b> two wrappers nobody calls</td><td><code>cancelFetchMany</code> (<code>api/library.ts:153</code>), <code>toolDiagnostics</code> (<code>api/settings.ts:318</code>)</td><td>Delete, with their commands. Or add the missing Cancel on “Fetch visible”</td></tr>
+      <tr><td><b>Dead:</b> two wrappers nobody calls</td><td><code>cancelFetchMany</code> (<code>api/library.ts:153</code>), <code>toolDiagnostics</code> (<code>api/settings.ts:318</code>)</td><td>Deleted, with their commands: “Fetch visible” is a job, so Jobs (Ctrl+J) can cancel it</td></tr>
     </table></div></div>
   </section>
   <section class="part" id="order"><h2>Order of work</h2>

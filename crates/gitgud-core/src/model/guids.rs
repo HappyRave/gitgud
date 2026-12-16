@@ -9,6 +9,7 @@ use super::meta::Meta;
 use super::tree::{Files, base_name};
 use super::yaml::scalar;
 use crate::repo::{Error, Repo, TreeGuids, read_err};
+use crate::sync::lock;
 use crate::unity::find_unity_root;
 use crate::unity_yaml::{GuidIndex, repo_guid_index};
 
@@ -123,9 +124,7 @@ impl<'a> Guids<'a> {
         };
         let cache = &self.files.repo.tree_guids;
         {
-            let mut kept = cache
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut kept = lock(cache);
             if let Some(pos) = kept.iter().position(|(id, _)| *id == tree) {
                 let entry = kept.remove(pos);
                 let found = entry.1.clone();
@@ -134,9 +133,7 @@ impl<'a> Guids<'a> {
             }
         }
         let built = Arc::new(self.scan()?);
-        let mut kept = cache
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut kept = lock(cache);
         if !kept.iter().any(|(id, _)| *id == tree) {
             if kept.len() == KEPT_TREES {
                 kept.remove(0);
@@ -160,10 +157,7 @@ impl<'a> Guids<'a> {
         let mut out = HashMap::new();
         let repo = self.files.repo;
         let unread: Vec<gix::ObjectId> = {
-            let known = repo
-                .meta_blob_guids
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let known = lock(&repo.meta_blob_guids);
             let mut seen = std::collections::HashSet::new();
             self.metas()
                 .filter_map(|(i, _)| self.files.blob(i))
@@ -172,16 +166,9 @@ impl<'a> Guids<'a> {
         };
         if !unread.is_empty() {
             let newly_read = read_guids(repo, &unread)?;
-            let mut known = repo
-                .meta_blob_guids
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            known.extend(newly_read);
+            lock(&repo.meta_blob_guids).extend(newly_read);
         }
-        let known = repo
-            .meta_blob_guids
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let known = lock(&repo.meta_blob_guids);
         for (i, p) in self.metas() {
             let guid = self
                 .files

@@ -8,6 +8,7 @@ use gitgud_core::config::RepoConfigHealth;
 use gitgud_core::launch::{self, Editor, Finder, LaunchTools, Terminal};
 use gitgud_core::repo::Error;
 use gitgud_core::session::{Session, TimingSample};
+use gitgud_core::sync::lock;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 #[derive(Default)]
@@ -19,21 +20,14 @@ pub struct ToolsCache(Mutex<Option<Arc<Finder>>>);
 
 impl ToolsCache {
     fn get(&self) -> Arc<Finder> {
-        let mut slot = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        slot.get_or_insert_with(|| Arc::new(Finder::system()))
+        lock(&self.0)
+            .get_or_insert_with(|| Arc::new(Finder::system()))
             .clone()
     }
 
     fn refresh(&self) -> Arc<Finder> {
         let fresh = Arc::new(Finder::system());
-        let mut slot = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *slot = Some(fresh.clone());
+        *lock(&self.0) = Some(fresh.clone());
         fresh
     }
 }
@@ -100,10 +94,7 @@ pub async fn recent_timings(session: State<'_, Session>) -> Result<Vec<TimingSam
 pub async fn app_stats<R: Runtime>(app: AppHandle<R>) -> Result<AppStats, Error> {
     crate::blocking(app, |app| {
         let monitor = app.state::<Monitor>();
-        let mut slot = monitor
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slot = lock(&monitor.0);
         if slot.is_none() {
             *slot = Some(ProcessMonitor::new(std::process::id()).map_err(Error::Read)?);
         }

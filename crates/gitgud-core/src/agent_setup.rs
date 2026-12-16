@@ -5,9 +5,10 @@ use gix::ObjectId;
 
 use crate::atomic_file::write_atomic;
 use crate::cli::GitCli;
+use crate::clock::now_secs;
 use crate::proposals::{
     CreateProposalInput, ProposalStatus, ProposalSummary, TempIndexGuard, build_proposal_tree,
-    commit_prepared_proposal, list_proposals, now_secs, proposals_dir, reserve_proposal_id,
+    commit_prepared_proposal, list_proposals, proposals_dir, reserve_proposal_id,
 };
 use crate::repo::{Error, Repo, read_err};
 

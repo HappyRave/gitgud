@@ -1,5 +1,5 @@
 import { notify, type Followed, type NewsOf, type SceneShare, type Share } from "$lib/api";
-import { formatBytes, repoName } from "$lib/text";
+import { fileName, formatBytes, repoName } from "$lib/text";
 import { stem } from "./partial";
 
 /** The strip's line after following: what came down, what waits, which packs are new. */
@@ -13,7 +13,7 @@ export function followedNotice(f: Followed): string | null {
   }
   if (f.newPacks.length) {
     const n = f.newPacks.length;
-    out.push(n === 1 ? `new pack ${f.newPacks[0].split("/").pop()}` : `${n} new packs`);
+    out.push(n === 1 ? `new pack ${fileName(f.newPacks[0])}` : `${n} new packs`);
   }
   return out.length ? out.join(" · ") : null;
 }

@@ -2,7 +2,7 @@ import { openExternalUrl, remoteList, type LfsLock, type ProposalSummary, type S
 import { grouped, type MenuContent, type MenuItem } from "$lib/components/ContextMenu.svelte";
 import { launchItems } from "$lib/launch";
 import { branchMenu } from "$lib/refs/menus";
-import { fileName, plural } from "$lib/text";
+import { fileName, plural, repoName } from "$lib/text";
 import type { RepoMenus } from "./menus";
 
 /** A "Copy …" entry; a failed copy shows in the repo's banner. */
@@ -58,7 +58,7 @@ export function worktreeMenu(menus: RepoMenus, worktree: WorktreeInfo): MenuCont
   const { session, actions } = menus.deps;
   const { path, dirtyCount } = worktree;
   return {
-    title: worktree.branch ?? path.split(/[\\/]/).pop() ?? path,
+    title: worktree.branch ?? repoName(path),
     detail: dirtyCount ? plural(dirtyCount, "change") : undefined,
     items: grouped(
       [

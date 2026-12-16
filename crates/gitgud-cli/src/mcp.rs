@@ -1,19 +1,20 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
-use std::path::{Component, Path};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gitgud_core::cli::GitCli;
 use gitgud_core::git;
-use gitgud_core::launch;
 use gitgud_core::lfs;
+use gitgud_core::paths;
 use gitgud_core::proposals::{
     CreateProposalInput, agent_status, create_proposal, get_proposal, list_proposals,
     wait_for_proposal_cancel, withdraw_proposal,
 };
 use gitgud_core::repo::{self, Repo};
+use gitgud_core::sync::lock;
 use gitgud_core::worktree::Side;
 use serde_json::{Value, json};
 
@@ -52,11 +53,7 @@ impl Drop for WorkerGuard {
     fn drop(&mut self) {
         self.active.fetch_sub(1, Ordering::AcqRel);
         if let Some(key) = self.key.take() {
-            let mut map = self
-                .in_flight
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            map.remove(&key);
+            lock(&self.in_flight).remove(&key);
         }
     }
 }
@@ -81,9 +78,7 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
     let ctx = Arc::new(Ctx::open(repo_root)?);
     let out = Arc::new(Mutex::new(io::BufWriter::new(io::stdout())));
     let send = |out: &Mutex<io::BufWriter<io::Stdout>>, msg: &Value| -> Result<(), String> {
-        let mut out = out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out = lock(out);
         writeln!(out, "{msg}").map_err(|e| e.to_string())?;
         out.flush().map_err(|e| e.to_string())
     };
@@ -116,10 +111,7 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
             if req.method == "notifications/cancelled" {
                 if let Some(rid) = req.params.get("requestId") {
                     let key = id_key(rid);
-                    let map = in_flight
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if let Some(flag) = map.get(&key) {
+                    if let Some(flag) = lock(&in_flight).get(&key) {
                         flag.store(true, Ordering::Release);
                     }
                 }
@@ -140,10 +132,7 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
                 let cancel = Arc::new(AtomicBool::new(false));
                 let key = req.id.as_ref().map(|id| {
                     let k = id_key(id);
-                    let mut map = in_flight
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    map.insert(k.clone(), cancel.clone());
+                    lock(&in_flight).insert(k.clone(), cancel.clone());
                     k
                 });
                 let guard = WorkerGuard {
@@ -166,10 +155,7 @@ pub fn serve_stdio(repo_root: &Path) -> Result<(), String> {
             }
         }
         shutdown.store(true, Ordering::Release);
-        let map = in_flight
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for flag in map.values() {
+        for flag in lock(&in_flight).values() {
             flag.store(true, Ordering::Release);
         }
         Ok(())
@@ -265,37 +251,10 @@ fn validate_repo_file_arg(root: &Path, path: &str) -> Result<(), String> {
     if path.trim().is_empty() {
         return Err("missing required argument: path".to_owned());
     }
-    let joined = launch::inside(root, Some(path)).map_err(|e| e.to_string())?;
-    let has_git_comp = Path::new(path).components().any(|c| match c {
-        Component::Normal(seg) => {
-            let s = seg.to_string_lossy();
-            if cfg!(windows) {
-                s.eq_ignore_ascii_case(".git")
-            } else {
-                s == ".git"
-            }
-        }
-        _ => false,
-    });
-    if has_git_comp {
-        return Err(format!("{path} isn't inside the work tree"));
-    }
-    if let Ok(canon_root) = std::fs::canonicalize(root)
-        && let Some(parent) = joined.parent()
-    {
-        let mut probe = parent;
-        while !probe.exists() {
-            let Some(p) = probe.parent() else { break };
-            probe = p;
-        }
-        if probe.exists()
-            && let Ok(canon_probe) = std::fs::canonicalize(probe)
-            && !canon_probe.starts_with(&canon_root)
-        {
-            return Err(format!("{path} resolves outside the repository"));
-        }
-    }
-    Ok(())
+    paths::inside(root, Some(path))
+        .and_then(|_| paths::work_tree_path(root, path))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Runs tool `name` with `args` (its MCP arguments); the CLI's commands come here too.

@@ -10,7 +10,9 @@ use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::ignored_dirs::IgnoredDirs;
+use crate::paths::{is_git_dir, is_repo_path};
 use crate::repo::{Error, Repo, read_err};
+use crate::sync::lock;
 
 /// Quiet time before a burst of changes is reported (spike 4.4).
 pub const DEBOUNCE: Duration = Duration::from_millis(100);
@@ -89,22 +91,8 @@ impl WatchDirty {
 /// (normalized repo-relative path that cannot alter ignore/attribute/submodule rules).
 #[must_use]
 pub fn is_incremental_path(path: &str) -> bool {
-    if path.is_empty() || path.contains('\\') || path.starts_with('/') {
-        return false;
-    }
     let p = Path::new(path);
-    let has_invalid = p.components().any(|c| match c {
-        Component::Normal(seg) => {
-            let s = seg.to_string_lossy();
-            if cfg!(windows) {
-                s.eq_ignore_ascii_case(".git")
-            } else {
-                s == ".git"
-            }
-        }
-        _ => true,
-    });
-    if has_invalid {
+    if !is_repo_path(path) || p.iter().any(is_git_dir) {
         return false;
     }
     let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
@@ -223,9 +211,7 @@ impl RepoWatcher {
 
         let mut watched_top = HashSet::new();
         {
-            let mut w = watcher
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut w = lock(&watcher);
             w.watch(&root, RecursiveMode::NonRecursive)
                 .map_err(read_err)?;
             w.watch(&git_dir, RecursiveMode::NonRecursive)
@@ -326,17 +312,11 @@ impl Filter {
     }
 
     fn mark_full(&self) {
-        self.dirty
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .mark_full();
+        lock(&self.dirty).mark_full();
     }
 
     fn mark_path(&self, path: String) {
-        self.dirty
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .mark_path(path);
+        lock(&self.dirty).mark_path(path);
     }
 
     fn route(&mut self, event: &Event, tx: &Sender<Msg>, paused: bool, refs_paused: bool) {
@@ -475,10 +455,7 @@ fn debounce_with(
                     && let Some(w) = watcher.upgrade()
                     && matches!(is_ignored_dir_at(root, &dir), Ok(false))
                 {
-                    let watched = w
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .watch(&dir, RecursiveMode::Recursive);
+                    let watched = lock(&w).watch(&dir, RecursiveMode::Recursive);
                     match watched {
                         Ok(()) => {
                             watched_top.insert(dir);
@@ -497,7 +474,7 @@ fn debounce_with(
                     && let Ok(new_ignored) = ignored_top_level(&repo, &dirs)
                     && let Some(w) = watcher.upgrade()
                 {
-                    let mut guard = w.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut guard = lock(&w);
                     let drop_dirs: Vec<PathBuf> = watched_top
                         .iter()
                         .filter(|d| d.file_name().is_some_and(|n| new_ignored.contains(n)))

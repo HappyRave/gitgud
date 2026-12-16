@@ -154,14 +154,7 @@ pub fn lfs_fetch_object_with_progress(
     if let Some(p) = path.filter(|s| !s.is_empty()) {
         args.push(p);
     }
-    git.run_lfs_smudge_with_progress(
-        repo.root(),
-        &args,
-        pointer.as_bytes(),
-        size,
-        on_progress,
-        cancel,
-    )?;
+    git.run_lfs_smudge_with_progress(repo.root(), &args, &pointer, size, on_progress, cancel)?;
 
     if !lfs_is_hydrated(repo, &lower) {
         return Err(Error::Command {
@@ -175,12 +168,10 @@ pub fn lfs_fetch_object_with_progress(
     Ok(true)
 }
 
-/// Downloads a single LFS object into `.git/lfs/objects` via `git lfs smudge` without
-/// buffering the payload into memory or rewriting working-tree files. Returns `true` if
-/// newly downloaded or `false` if already present locally.
+/// As [`lfs_fetch_object_with_progress`], silent and uncancellable.
 ///
 /// # Errors
-/// [`Error::Refused`] for an invalid OID, or [`Error::Command`] when `git lfs smudge` fails.
+/// As [`lfs_fetch_object_with_progress`].
 pub fn lfs_fetch_object(
     git: &GitCli,
     repo: &Repo,
