@@ -66,6 +66,16 @@ fn stays_quiet(rx: &Receiver<()>) -> bool {
     rx.recv_timeout(QUIET).is_err()
 }
 
+/// Waits for the callback that brings `paths`: a late one from an earlier change may come first.
+fn fires_with(session: &Session, id: u32, rx: &Receiver<()>, paths: &[&str]) {
+    let mut shown = Vec::new();
+    while shown != paths {
+        assert!(fires(rx), "shows {shown:?} instead of {paths:?}");
+        let status = session.repo_status(id).unwrap();
+        shown = status.entries.into_iter().map(|e| e.path).collect();
+    }
+}
+
 #[test]
 fn a_file_edit_deep_in_the_tree_fires_once() {
     let repo = unity_like();
@@ -449,29 +459,20 @@ fn watcher_patches_file_edits_reverts_subdir_deletes_and_gitignore_rescan() {
 
     // Modify tracked file: watcher patches incrementally.
     repo.write("Assets/Sub/tracked.txt", "dirty\n");
-    assert!(fires(&rx));
-    let s1 = session.repo_status(id).unwrap();
-    assert_eq!(s1.entries.len(), 1, "{:?}", s1.entries);
-    assert_eq!(s1.entries[0].path, "Assets/Sub/tracked.txt");
+    fires_with(&session, id, &rx, &["Assets/Sub/tracked.txt"]);
 
     // Add untracked file: watcher adds it to cached status without losing tracked edit.
     repo.write("Assets/untracked.tmp", "temp\n");
-    assert!(fires(&rx));
-    let s2 = session.repo_status(id).unwrap();
-    assert_eq!(s2.entries.len(), 2, "{:?}", s2.entries);
+    let both = ["Assets/Sub/tracked.txt", "Assets/untracked.tmp"];
+    fires_with(&session, id, &rx, &both);
 
     // Revert tracked edit on disk: watcher removes it cleanly.
     repo.write("Assets/Sub/tracked.txt", "base\n");
-    assert!(fires(&rx));
-    let s3 = session.repo_status(id).unwrap();
-    assert_eq!(s3.entries.len(), 1);
-    assert_eq!(s3.entries[0].path, "Assets/untracked.tmp");
+    fires_with(&session, id, &rx, &["Assets/untracked.tmp"]);
 
     // Delete tracked file on disk: reports deleted.
     std::fs::remove_file(repo.path().join("Assets/Sub/tracked.txt")).unwrap();
-    assert!(fires(&rx));
-    let s4 = session.repo_status(id).unwrap();
-    assert_eq!(s4.entries.len(), 2);
+    fires_with(&session, id, &rx, &both);
 
     // Stage, unstage, and discard via Session preserve incremental status accuracy.
     session
@@ -498,8 +499,5 @@ fn watcher_patches_file_edits_reverts_subdir_deletes_and_gitignore_rescan() {
 
     // Ignore rule added in .gitignore forces a full rescan so untracked.tmp disappears.
     repo.write(".gitignore", "Library/\nTemp/\n*.log\n*.tmp\n");
-    assert!(fires(&rx));
-    let after_ignore = session.repo_status(id).unwrap();
-    assert_eq!(after_ignore.entries.len(), 1);
-    assert_eq!(after_ignore.entries[0].path, ".gitignore");
+    fires_with(&session, id, &rx, &[".gitignore"]);
 }

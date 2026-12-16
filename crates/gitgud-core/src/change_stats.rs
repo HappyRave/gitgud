@@ -454,11 +454,12 @@ mod tests {
         t.write("touched.txt", "same\n").write("code.cs", "a\n");
         t.commit_all("init");
         t.write("code.cs", "a\nb\n");
-        filetime::set_file_mtime(
-            t.path().join("touched.txt"),
-            filetime::FileTime::from_unix_time(1_700_000_000, 0),
-        )
-        .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(t.path().join("touched.txt"))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+            .unwrap();
         let index = t.path().join(".git/index");
         let before = std::fs::read(&index).unwrap();
 

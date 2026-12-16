@@ -812,13 +812,18 @@ fn an_object_the_server_lost_doesnt_keep_the_others_away() {
 fn a_retried_download_leaves_the_config_alone() {
     let (_origin, _bare, clone, session, id) = made_partial();
     let config = clone.path().join(".git/config");
-    let old = filetime::FileTime::from_unix_time(1_700_000_000, 0);
-    filetime::set_file_mtime(&config, old).unwrap();
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(&config)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
 
     session.lfs_partial_update(id, None, None, |_| {}).unwrap();
 
     let now = std::fs::metadata(&config).unwrap();
-    assert_eq!(filetime::FileTime::from_last_modification_time(&now), old);
+    assert_eq!(now.modified().unwrap(), old);
 }
 
 #[test]
