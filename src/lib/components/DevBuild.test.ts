@@ -51,7 +51,18 @@ describe("a dev build", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "What's new" }));
     expect(onwhatsnew).toHaveBeenCalled();
     await fireEvent(screen.getByRole("tab", { name: "What's new" }), new MouseEvent("auxclick", { button: 1, bubbles: true }));
-    expect(onclosewhatsnew).toHaveBeenCalled();
+    expect(onclosewhatsnew).toHaveBeenCalledTimes(1);
+    await fireEvent.click(screen.getByRole("button", { name: "Close What's new" }));
+    expect(onclosewhatsnew).toHaveBeenCalledTimes(2);
+  });
+
+  it("is the only tab selected when opened from a repo", async () => {
+    const tabs = [{ path: "C:/work/boat", name: "boat", dirtyCount: 0, locksHeld: 0 }];
+    const props = { tabs, activePath: "C:/work/boat", onselect: () => {}, onclose: () => {}, onadd: () => {}, onquickswitch: () => {} };
+    const { rerender } = render(TabBar, { ...props, whatsNew: "shown" });
+    expect(screen.getAllByRole("tab", { selected: true })).toEqual([screen.getByRole("tab", { name: "What's new" })]);
+    await rerender({ ...props, whatsNew: "open" });
+    expect(screen.getAllByRole("tab", { selected: true })).toEqual([screen.getByRole("tab", { name: "boat" })]);
   });
 
   it("lists its dev builds since the release, and reads a release's notes", async () => {

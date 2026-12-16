@@ -120,11 +120,11 @@
         room: area.clientWidth + hints.offsetWidth - TAB_GAP,
         hintsWide: wide,
         hintsCompact: compact,
-        library: width(".tab.lib") + (whatsNew === "closed" ? 0 : width(".tab.wn") + TAB_GAP),
+        library: width(".tab.lib") + (whatsNew === "closed" ? 0 : width(".tabwrap.wn") + TAB_GAP),
         add: width(".add"),
         chip: width(".chip") + giveBack(".chip .shed"),
         gap: TAB_GAP,
-        tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap")].map((el) => {
+        tabs: [...area.querySelectorAll<HTMLElement>(".tabwrap[data-key]")].map((el) => {
           const selected = el.classList.contains("on");
           return {
             key: el.dataset.key!,
@@ -200,7 +200,8 @@
     }
   });
 
-  const isSelected = (path: string) => activePath !== null && pathKey(activePath) === pathKey(path);
+  const isSelected = (path: string) =>
+    whatsNew !== "shown" && activePath !== null && pathKey(activePath) === pathKey(path);
 
   // R14: a narrow window keeps the logo, the tabs and the window buttons; Ctrl+P, Ctrl+K, ? and
   // Ctrl+, still reach what folds away. R15: with hysteresis, each piece closing up as it goes.
@@ -293,21 +294,35 @@
         {#if !narrow}<span class="lt" transition:foldX>Library</span>{/if}
       </button>
       {#if whatsNew !== "closed"}
-        <button
-          type="button"
-          role="tab"
-          class="tab lib wn"
-          title="What's new (Ctrl+W closes it)"
-          class:on={whatsNew === "shown"}
-          aria-selected={whatsNew === "shown"}
-          onclick={() => {
-            overflowOpen = false;
-            onwhatsnew?.();
-          }}
-          onauxclick={(e) => e.button === 1 && onclosewhatsnew?.()}
-        >
-          What's new
-        </button>
+        <div class="tabwrap wn" class:on={whatsNew === "shown"}>
+          <button
+            type="button"
+            role="tab"
+            class="tab"
+            class:on={whatsNew === "shown"}
+            aria-selected={whatsNew === "shown"}
+            data-ripple-on=".tabwrap"
+            onclick={() => {
+              overflowOpen = false;
+              onwhatsnew?.();
+            }}
+            onauxclick={(e) => e.button === 1 && onclosewhatsnew?.()}
+          >
+            What's new
+          </button>
+          <button
+            type="button"
+            class="bare cls"
+            aria-label="Close What's new"
+            title="Close tab (Ctrl+W)"
+            onclick={() => {
+              overflowOpen = false;
+              onclosewhatsnew?.();
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
       {/if}
 
       {#each tabs as tab (pathKey(tab.path))}
@@ -497,7 +512,7 @@
     background: var(--l4);
     box-shadow: 0 0 0 2px var(--bg);
   }
-  .tab.wn {
+  .tabwrap.wn {
     margin-left: 3px;
   }
   /* Tab row: Library, tabs, the "+N" chip and "+"; the empty rest drags the window. */
@@ -582,7 +597,8 @@
     height: 1px;
     background: var(--panel);
   }
-  .tabwrap:hover:not(.on) {
+  .tabwrap:hover:not(.on),
+  .tab.lib:hover:not(.on) {
     background: var(--hover);
   }
   .tab {
@@ -720,8 +736,8 @@
     min-width: 0;
   }
   .list.shedding > .fold:has(> .tabwrap.on),
-  .list.shedding .tabwrap.on,
-  .list.shedding .tabwrap.on .tab {
+  .list.shedding > .fold > .tabwrap.on,
+  .list.shedding > .fold > .tabwrap.on .tab {
     flex-shrink: 1;
     min-width: 0;
   }
