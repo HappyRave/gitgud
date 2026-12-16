@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use super::{OpenRepo, Opened, Session, lock};
 use crate::jobs::{self, JobKind, JobSpec};
+use crate::oplog::index_entries;
 use crate::repo::{Error, Repo};
 use crate::watch::{RepoWatcher, WatchDelta, WatchDirty};
 
@@ -42,6 +43,21 @@ pub(super) fn status_key(repo: &Repo) -> StatusKey {
         head_name,
         index_stamp: index_stamp(repo),
     }
+}
+
+/// When git's config, `info/attributes` and `info/exclude` were last written: a write that
+/// moves none of them, nor the [`StatusKey`], leaves the status as it was.
+pub(super) fn status_rules_stamp(repo: &Repo) -> [Option<(std::time::SystemTime, u64)>; 3] {
+    let stamp = |path: PathBuf| {
+        let meta = std::fs::metadata(path).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    };
+    let common = repo.gix().common_dir().to_owned();
+    [
+        stamp(common.join("config")),
+        stamp(common.join("info/attributes")),
+        stamp(common.join("info/exclude")),
+    ]
 }
 
 /// A full status, with what tells whether it still holds.
@@ -147,6 +163,30 @@ impl Drop for StatRefreshSlotGuard {
     fn drop(&mut self) {
         lock(&self.active).remove(&self.key);
     }
+}
+
+type StagedEntries = Vec<(String, String, u32, u32)>;
+
+/// What the index on disk stages, without its stat data.
+fn staged_entries(repo: &Repo) -> Option<StagedEntries> {
+    let gix = repo.gix();
+    let bytes = std::fs::read(gix.index_path()).ok()?;
+    index_entries(&bytes, gix.object_hash()).ok()
+}
+
+/// Whether HEAD, its branch or what's staged moved since `staged_before` was read:
+/// a stat refresh that only rewrote stat data moved nothing.
+fn moved_meanwhile(
+    repo: &Repo,
+    staged_before: Option<&StagedEntries>,
+    head: &Option<gix::ObjectId>,
+    head_name: &Option<String>,
+) -> bool {
+    let key = status_key(repo);
+    staged_before.is_none()
+        || staged_entries(repo).as_ref() != staged_before
+        || key.head != *head
+        || key.head_name != *head_name
 }
 
 /// Adds the files edited since `epoch` to `paths` and returns the epoch that covers
@@ -301,7 +341,8 @@ impl Session {
             active: self.index_stat_refreshes.clone(),
             key: open.slot.root_key.clone(),
         };
-        let refs_paused = open.slot.pause_refs();
+        // Quiet: the refresh rewrites the index itself, so it checks what's staged instead.
+        let refs_paused = open.slot.watch(RepoWatcher::pause_refs_quiet);
         let slot = open.slot.clone();
         let repo = open.repo.clone();
         let jobs = self.jobs.clone();
@@ -318,6 +359,7 @@ impl Session {
             if key_now.head != expected_head || key_now.head_name != expected_head_name {
                 return;
             }
+            let staged_before = staged_entries(&repo);
             let job = jobs.start(
                 JobSpec::new(JobKind::Maintenance, "Refresh index stats")
                     .root(repo.root())
@@ -329,6 +371,17 @@ impl Session {
                 git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None)
             };
             job.finish(&res);
+            if moved_meanwhile(
+                &repo,
+                staged_before.as_ref(),
+                &expected_head,
+                &expected_head_name,
+            ) {
+                // Something else staged or committed meanwhile (its events were quiet): read again.
+                *lock(&slot.status) = None;
+                slot.report_change();
+                return;
+            }
             if lock(&dirty).epoch() == expected_epoch {
                 let mut cache = lock(&slot.status);
                 if let Some(cached) = cache.as_mut()
@@ -431,6 +484,59 @@ mod tests {
         let kept = lock(&open.slot.status).clone().unwrap().status;
         assert_eq!(kept, open.repo.status().unwrap());
         assert_eq!(kept, session.repo_status(dirty.id).unwrap());
+    }
+
+    #[test]
+    fn a_stat_refresh_tells_its_own_index_write_from_staging_or_commits_elsewhere() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let key = status_key(&opened);
+        let staged = staged_entries(&opened);
+        let moved = || moved_meanwhile(&opened, staged.as_ref(), &key.head, &key.head_name);
+
+        repo.write("a.txt", "1\n");
+        repo.git(&["update-index", "-q", "--refresh"]);
+        assert!(!moved(), "stat data only");
+
+        repo.write("b.txt", "b\n");
+        repo.git(&["add", "b.txt"]);
+        assert!(moved(), "staged elsewhere");
+        repo.git(&["commit", "-q", "-m", "b"]);
+        assert!(moved(), "committed elsewhere");
+    }
+
+    #[test]
+    fn a_write_that_touches_no_file_keeps_the_status_unless_its_rules_moved() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        repo.write("new.txt", "n\n");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let slot = session.get(id).unwrap().slot;
+        assert_eq!(session.repo_status(id).unwrap().entries.len(), 1);
+
+        session
+            .exclusive(id, "Create branch side", |open, git| {
+                git.run(open.repo.root(), &["branch", "side"], None)
+                    .map(drop)
+            })
+            .unwrap();
+        assert!(lock(&slot.status).is_some(), "a branch moves no file");
+
+        session
+            .exclusive(id, "Ignore new files", |open, _| {
+                let exclude = open.repo.gix().common_dir().join("info/exclude");
+                std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+                std::fs::write(exclude, "new.txt\n").unwrap();
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            lock(&slot.status).is_none(),
+            "info/exclude changes what status shows"
+        );
+        assert!(session.repo_status(id).unwrap().entries.is_empty());
     }
 
     #[test]

@@ -1506,7 +1506,7 @@ fn branch_tips(repo: &Repo) -> Result<Vec<(String, String)>, Error> {
 }
 
 /// What an index stages, ignoring the stat data `git status` rewrites.
-fn index_entries(
+pub(crate) fn index_entries(
     bytes: &[u8],
     hash_kind: gix::hash::Kind,
 ) -> Result<Vec<(String, String, u32, u32)>, Error> {

@@ -266,6 +266,50 @@ fn changes_made_while_paused_are_reported_once_the_pause_ends() {
 }
 
 #[test]
+fn a_commit_from_outside_during_a_fetch_is_reported_once_it_ends() {
+    let repo = unity_like();
+    let (w, rx) = watch(&repo);
+
+    {
+        let _fetching = w.pause_refs();
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "outside"]);
+        assert!(stays_quiet(&rx), "held while the refs are paused");
+    }
+
+    assert!(fires(&rx), "reported when the fetch ends");
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
+fn refs_a_fetch_moves_are_not_reported_after_it() {
+    let repo = unity_like();
+    let (w, rx) = watch(&repo);
+
+    {
+        let _fetching = w.pause_refs();
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        std::thread::sleep(QUIET);
+    }
+
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
+fn a_quiet_refs_pause_leaves_index_moves_to_its_owner() {
+    let repo = unity_like();
+    let (w, rx) = watch(&repo);
+
+    {
+        let _refreshing = w.pause_refs_quiet();
+        repo.git(&["update-index", "-q", "--refresh"]);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "outside"]);
+        std::thread::sleep(QUIET);
+    }
+
+    assert!(stays_quiet(&rx));
+}
+
+#[test]
 fn a_file_edited_during_a_write_shows_in_the_status_after_it() {
     let (repo, session, id, _rx) = watched_session(&["Assets/a.txt", "Assets/b.txt"]);
     assert!(session.repo_status(id).unwrap().entries.is_empty());

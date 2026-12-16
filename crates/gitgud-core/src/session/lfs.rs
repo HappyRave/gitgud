@@ -125,13 +125,26 @@ impl Session {
     /// [`Error::UnknownRepo`], [`Error::Cancelled`] when a newer plan took over, or
     /// git-lfs's error.
     pub fn lfs_partial_plan(&self, id: u32, state: Option<PartialState>) -> Result<LfsPlan, Error> {
-        self.lfs_plan_job(id, state, false)
+        let open = self.get(id)?;
+        let worktree = self.worktree_paths(&open)?;
+        self.lfs_plan_job(id, state, worktree, false)
+    }
+
+    /// The working copy's changed paths, from the cached status when it is current.
+    fn worktree_paths(&self, open: &OpenRepo) -> Result<Vec<String>, Error> {
+        Ok(self
+            .read_status_cached(open, &open.repo)?
+            .entries
+            .into_iter()
+            .map(|e| e.path)
+            .collect())
     }
 
     fn lfs_plan_job(
         &self,
         id: u32,
         state: Option<PartialState>,
+        worktree: Vec<String>,
         background: bool,
     ) -> Result<LfsPlan, Error> {
         let OpenRepo { repo, slot, .. } = self.get(id)?;
@@ -146,7 +159,7 @@ impl Session {
             job.start();
             let cancel = job.cancel_token();
             slot.lfs_plan.start(cancel);
-            Ok(partial_lfs::plan(&git, &repo, &state, cancel)?.0)
+            Ok(partial_lfs::plan_with(&git, &repo, &state, worktree, cancel)?.0)
         })
     }
 
@@ -244,21 +257,23 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`]; as [`Session::lfs_partial_plan`].
     pub fn lfs_follow_check(&self, id: u32) -> Result<FollowCheck, Error> {
-        let OpenRepo { repo, slot, .. } = self.get(id)?;
-        let Some(state) = partial_lfs::load_state(&repo)? else {
+        let open = self.get(id)?;
+        let OpenRepo { repo, slot, .. } = &open;
+        let Some(state) = partial_lfs::load_state(repo)? else {
             return Ok(FollowCheck {
                 ask_above: partial_lfs::ask_above(),
                 ..FollowCheck::default()
             });
         };
         let git = self.git()?;
-        let key = partial_lfs::follow_key(&git, &repo)?;
+        let worktree = self.worktree_paths(&open)?;
+        let key = partial_lfs::follow_key(&git, repo, worktree.clone())?;
         if let Some((k, check)) = &*lock(&slot.lfs_follow)
             && *k == key
         {
             return Ok(check.clone());
         }
-        let plan = self.lfs_plan_job(id, Some(state), true)?;
+        let plan = self.lfs_plan_job(id, Some(state), worktree.clone(), true)?;
         let check = FollowCheck::of(&plan);
         let key = self.exclusive_background(id, "Follow LFS scenes", |open, git| {
             let changed = if let Some(mut disk_state) = partial_lfs::load_state(&open.repo)?
@@ -270,7 +285,7 @@ impl Session {
                 false
             };
             if changed {
-                partial_lfs::follow_key(git, &open.repo)
+                partial_lfs::follow_key(git, &open.repo, worktree.clone())
             } else {
                 Ok(key.clone())
             }

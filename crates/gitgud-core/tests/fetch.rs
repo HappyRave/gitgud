@@ -34,6 +34,46 @@ fn with_origin(commits: usize) -> (TestRepo, tempfile::TempDir, TestRepo) {
     (local, origin, other)
 }
 
+#[test]
+fn fetch_visible_fetches_an_open_tab_like_its_own_fetch_and_tells_it_once() {
+    let (local, _origin, other) = with_origin(1);
+    other.write("new.txt", "n\n").commit_all("from elsewhere");
+    other.git(&["push", "-q", "origin", "main"]);
+    let session = Session::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let id = session
+        .open_watched(local.path(), move |_| {
+            let _ = tx.send(());
+        })
+        .unwrap()
+        .id;
+    std::thread::sleep(Duration::from_millis(100));
+    let library_dir = tempfile::tempdir().unwrap();
+    let library =
+        gitgud_core::library::LibraryStore::load(library_dir.path().join("library.json")).unwrap();
+
+    let path = local.path().to_string_lossy().into_owned();
+    session
+        .fetch_paths(&library, &[path], &Cancel::default(), |u| {
+            assert_eq!(u.error, None)
+        })
+        .unwrap();
+
+    assert_eq!(
+        local.git(&["rev-parse", "origin/main"]),
+        other.git(&["rev-parse", "HEAD"])
+    );
+    assert!(
+        rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+        "the tab reads again"
+    );
+    assert!(
+        rx.recv_timeout(Duration::from_millis(800)).is_err(),
+        "once, not per ref the fetch moved"
+    );
+    assert!(session.get(id).unwrap().graph_version > 0);
+}
+
 /// Runs `stop` when dropped, so a failed assert inside `thread::scope` cancels the
 /// hanging fetch instead of the scope waiting on it forever.
 struct OnUnwind<F: Fn()>(F);

@@ -838,9 +838,19 @@ fn pattern(path: &str) -> String {
         .collect()
 }
 
-/// Paths changed in the working copy or in local commits no remote has.
-fn edited_paths(git: &GitCli, repo: &Repo) -> Result<BTreeSet<String>, Error> {
-    let mut out: BTreeSet<String> = repo.status()?.entries.into_iter().map(|e| e.path).collect();
+/// The working copy's changed paths read from disk, for callers without a status at hand.
+fn worktree_paths(repo: &Repo) -> Result<Vec<String>, Error> {
+    Ok(repo.status()?.entries.into_iter().map(|e| e.path).collect())
+}
+
+/// `worktree` (the working copy's changed paths) and the paths in local commits no
+/// remote has.
+fn edited_paths(
+    git: &GitCli,
+    repo: &Repo,
+    worktree: Vec<String>,
+) -> Result<BTreeSet<String>, Error> {
+    let mut out: BTreeSet<String> = worktree.into_iter().collect();
     // Without a remote, every commit would count as not pushed.
     let gix = repo.gix();
     if repo.primary_remote_url().is_some() && gix.head_commit().is_ok() {
@@ -1019,6 +1029,20 @@ pub fn plan(
     state: &PartialState,
     cancel: &Cancel,
 ) -> Result<(LfsPlan, BTreeSet<String>), Error> {
+    plan_with(git, repo, state, worktree_paths(repo)?, cancel)
+}
+
+/// As [`plan`], with the working copy's changed paths already read.
+///
+/// # Errors
+/// As [`plan`].
+pub fn plan_with(
+    git: &GitCli,
+    repo: &Repo,
+    state: &PartialState,
+    worktree: Vec<String>,
+    cancel: &Cancel,
+) -> Result<(LfsPlan, BTreeSet<String>), Error> {
     let files = lfs_files(git, repo)?;
     let lfs: HashMap<&str, u64> = files.iter().map(|f| (f.name.as_str(), f.size)).collect();
     let prefix = project_prefix(repo).unwrap_or_default();
@@ -1026,7 +1050,7 @@ pub fn plan(
     let index = repo_guid_index(repo);
     let resolve = |g: &str| index.resolve_guid(g).map(|p| format!("{prefix}{p}"));
     let exists = |p: &str| repo.root().join(p).exists();
-    let edited = edited_paths(git, repo)?;
+    let edited = edited_paths(git, repo, worktree)?;
     let open = open_scenes(repo, &prefix);
 
     let mut missing = Vec::new();
@@ -1627,11 +1651,11 @@ pub fn update(
 
 /// What decides [`update`]'s plan besides the saved state: HEAD, your edits, and the
 /// scenes open in Unity. Cheap next to a plan, so a caller can skip planning when it is
-/// unchanged.
+/// unchanged. `worktree` is the working copy's changed paths.
 ///
 /// # Errors
-/// Git's error reading the status or the log.
-pub fn follow_key(git: &GitCli, repo: &Repo) -> Result<String, Error> {
+/// Git's error reading the log.
+pub fn follow_key(git: &GitCli, repo: &Repo, worktree: Vec<String>) -> Result<String, Error> {
     let stamp = |p: &Path| {
         std::fs::metadata(p)
             .and_then(|m| m.modified())
@@ -1649,7 +1673,7 @@ pub fn follow_key(git: &GitCli, repo: &Repo) -> Result<String, Error> {
         key.push('|');
         key.push_str(&stamp(&project.join(OPEN_SCENES)));
     }
-    for path in edited_paths(git, repo)? {
+    for path in edited_paths(git, repo, worktree)? {
         key.push('|');
         key.push_str(&path);
         key.push('@');

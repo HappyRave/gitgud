@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use super::network::Slot;
+use super::write::RefreshKind;
 use super::{Session, lock};
+use crate::cli::GitCli;
 use crate::jobs::{self, JobKind, JobRun, JobSpec};
 use crate::paths::folder_key;
 use crate::repo::{self, Error, Repo};
@@ -63,6 +65,20 @@ impl Session {
             job.start();
             self.fetch_paths_in(job, library, paths, cancel, on_progress)
         })
+    }
+
+    /// Fetches open repo `id` within the job under way, as [`Session::fetch`] does: refs
+    /// paused, a refs-only refresh after, then the tab is told to read again.
+    fn fetch_open(&self, id: u32, git: &GitCli, cancel: &Cancel) -> Result<(), Error> {
+        let open = self.get(id)?;
+        let _refs_paused = open.slot.pause_refs();
+        let (_slot, task_cancel) = self.start_task_with(id, Slot::Now, cancel.child())?;
+        open.repo.fetch(git, true, &mut |_| {}, &task_cancel)?;
+        let opened = self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
+        if opened.graph_version != open.graph_version {
+            open.slot.report_change();
+        }
+        Ok(())
     }
 
     fn fetch_paths_in(
@@ -129,26 +145,9 @@ impl Session {
                                     .iter()
                                     .find(|(_, o)| o.slot.root_key == canonical)
                                     .map(|(&id, _)| id);
-                                let res = if let Some(id) = open_id {
-                                    match self.start_task_with(id, Slot::Now, cancel.child()) {
-                                        Ok((_slot, task_cancel)) => git
-                                            .run_with_progress(
-                                                r.root(),
-                                                &["fetch", "--all", "--prune"],
-                                                &mut |_| {},
-                                                &task_cancel,
-                                            )
-                                            .map(drop),
-                                        Err(e) => Err(e),
-                                    }
-                                } else {
-                                    git.run_with_progress(
-                                        r.root(),
-                                        &["fetch", "--all", "--prune"],
-                                        &mut |_| {},
-                                        cancel,
-                                    )
-                                    .map(drop)
+                                let res = match open_id {
+                                    Some(id) => self.fetch_open(id, git, cancel),
+                                    None => r.fetch(git, true, &mut |_| {}, cancel),
                                 };
                                 res.err().map(|e| e.to_string())
                             }

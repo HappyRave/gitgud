@@ -130,6 +130,8 @@ pub struct RepoWatcher {
     _watcher: Arc<Mutex<RecommendedWatcher>>,
     paused: Arc<AtomicUsize>,
     refs_paused: Arc<AtomicUsize>,
+    /// Refs pauses that hold HEAD, index and local branch moves for later.
+    checking_refs: Arc<AtomicUsize>,
     dirty: Arc<Mutex<WatchDirty>>,
     held: Arc<AtomicBool>,
     tx: Sender<Msg>,
@@ -151,12 +153,22 @@ impl Drop for Paused {
 
 /// While alive, `.git` ref/config changes are not reported while work-tree
 /// edits continue to arrive: used by network operations that move refs without
-/// touching the working tree.
-pub struct PausedRefs(Arc<AtomicUsize>);
+/// touching the working tree. HEAD, the index or a local branch moving meanwhile
+/// (a commit in a terminal) is held and reported when the pause ends, unless the
+/// pause is quiet: then its owner checks for itself.
+pub struct PausedRefs {
+    count: Arc<AtomicUsize>,
+    checking: Option<Arc<AtomicUsize>>,
+    tx: Sender<Msg>,
+}
 
 impl Drop for PausedRefs {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.count.fetch_sub(1, Ordering::SeqCst);
+        if let Some(checking) = &self.checking {
+            checking.fetch_sub(1, Ordering::SeqCst);
+            let _ = self.tx.send(Msg::PauseEnded);
+        }
     }
 }
 
@@ -180,6 +192,7 @@ impl RepoWatcher {
         let ignored = ignored_top_level(&repo, &dirs)?;
         let paused = Arc::new(AtomicUsize::new(0));
         let refs_paused = Arc::new(AtomicUsize::new(0));
+        let checking_refs = Arc::new(AtomicUsize::new(0));
         let dirty = Arc::new(Mutex::new(WatchDirty::default()));
         let held = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
@@ -191,6 +204,7 @@ impl RepoWatcher {
             ignored: IgnoredDirs::new(gix),
             dirty: dirty.clone(),
             held: held.clone(),
+            checking_refs: checking_refs.clone(),
         };
         let handler_tx = tx.clone();
         let handler_paused = paused.clone();
@@ -257,6 +271,7 @@ impl RepoWatcher {
             _watcher: watcher,
             paused,
             refs_paused,
+            checking_refs,
             dirty,
             held,
             tx,
@@ -283,8 +298,21 @@ impl RepoWatcher {
     }
 
     pub fn pause_refs(&self) -> PausedRefs {
+        self.checking_refs.fetch_add(1, Ordering::SeqCst);
+        let mut paused = self.pause_refs_quiet();
+        paused.checking = Some(self.checking_refs.clone());
+        paused
+    }
+
+    /// As [`RepoWatcher::pause_refs`], for work that rewrites the index itself and
+    /// checks it afterwards.
+    pub fn pause_refs_quiet(&self) -> PausedRefs {
         self.refs_paused.fetch_add(1, Ordering::SeqCst);
-        PausedRefs(self.refs_paused.clone())
+        PausedRefs {
+            count: self.refs_paused.clone(),
+            checking: None,
+            tx: self.tx.clone(),
+        }
     }
 
     #[must_use]
@@ -300,9 +328,24 @@ struct Filter {
     ignored: IgnoredDirs,
     dirty: Arc<Mutex<WatchDirty>>,
     held: Arc<AtomicBool>,
+    checking_refs: Arc<AtomicUsize>,
 }
 
 impl Filter {
+    /// A `.git` change: reported at once, or held while paused when it moves what the
+    /// working copy is compared against (gitgud's own writes catch up after them).
+    fn git_change(&self, rel: &Path, tx: &Sender<Msg>, paused: bool, refs_paused: bool) {
+        if !is_ref_change(rel) {
+            return;
+        }
+        if !paused && !refs_paused {
+            self.mark_full();
+            let _ = tx.send(Msg::Changed);
+        } else if moves_checkout(rel) && (paused || self.checking_refs.load(Ordering::SeqCst) > 0) {
+            self.held.store(true, Ordering::SeqCst);
+        }
+    }
+
     fn report(&self, tx: &Sender<Msg>, paused: bool) {
         if paused {
             self.held.store(true, Ordering::SeqCst);
@@ -333,19 +376,13 @@ impl Filter {
                 if rel == Path::new("index") {
                     self.ignored.forget();
                 }
-                if !paused && !refs_paused && is_ref_change(rel) {
-                    self.mark_full();
-                    let _ = tx.send(Msg::Changed);
-                }
+                self.git_change(rel, tx, paused, refs_paused);
                 continue;
             }
             if let Some(common) = &self.common_dir
                 && let Ok(rel) = path.strip_prefix(common)
             {
-                if !paused && !refs_paused && is_ref_change(rel) {
-                    self.mark_full();
-                    let _ = tx.send(Msg::Changed);
-                }
+                self.git_change(rel, tx, paused, refs_paused);
                 continue;
             }
             let Ok(rel) = path.strip_prefix(&self.root) else {
@@ -416,6 +453,12 @@ fn is_ref_change(rel: &Path) -> bool {
                 | "refs"
         )
     )
+}
+
+/// HEAD, the index or a local branch: what a fetch or push never moves, but a
+/// commit, checkout or `git add` elsewhere does.
+fn moves_checkout(rel: &Path) -> bool {
+    rel == Path::new("HEAD") || rel == Path::new("index") || rel.starts_with("refs/heads")
 }
 
 fn debounce(
@@ -673,6 +716,7 @@ mod tests {
             ignored: IgnoredDirs::new(crate::repo::open(&root).unwrap().gix()),
             dirty: dirty.clone(),
             held: Arc::default(),
+            checking_refs: Arc::default(),
         };
         let (tx, rx) = mpsc::channel();
         let ref_event = |path: PathBuf| Event {
@@ -794,6 +838,7 @@ mod tests {
             ignored: IgnoredDirs::new(crate::repo::open(&root).unwrap().gix()),
             dirty: dirty.clone(),
             held: Arc::default(),
+            checking_refs: Arc::default(),
         };
         let (tx, rx) = mpsc::channel();
 

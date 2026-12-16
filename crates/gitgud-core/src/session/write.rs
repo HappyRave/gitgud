@@ -3,7 +3,9 @@ use std::time::Instant;
 
 use super::keeper::Wake;
 use super::slot::RepoSlot;
-use super::status::{InvalidateOnDrop, add_edits_since, patch_status_entries, status_key};
+use super::status::{
+    InvalidateOnDrop, add_edits_since, patch_status_entries, status_key, status_rules_stamp,
+};
 use super::{OpenRepo, Opened, Session, config_stamp, lock, opened};
 use crate::cli::GitCli;
 use crate::config;
@@ -278,6 +280,7 @@ impl Session {
         let open = self.get(id)?;
         let (dirty, _paused) = slot.watch(|w| (w.dirty(), w.pause())).unzip();
         let key_before = status_key(&open.repo);
+        let rules_before = status_rules_stamp(&open.repo);
         let prev_cache = if let Some(d) = &dirty {
             lock(&slot.status).clone().filter(|c| {
                 c.head == key_before.head
@@ -296,19 +299,34 @@ impl Session {
                 slot.report_change();
             }
         })?;
+        // A write that names no files (a branch, a tag, config) keeps the list when it
+        // moved nothing status depends on; edits made meanwhile are patched in.
+        let touched_nothing = touched.is_empty();
         if let (Some(mut cached), Some(dirty_arc)) = (prev_cache, dirty)
-            && !touched.is_empty()
+            && (!touched_nothing
+                || (status_key(&open.repo) == key_before
+                    && status_rules_stamp(&open.repo) == rules_before))
             && let Some(seen_epoch) = add_edits_since(&mut touched, &dirty_arc, enter_epoch)
             && touched.len() <= watch::MAX_PATCH_PATHS
             && touched.iter().all(|p| watch::is_incremental_path(p))
         {
             open.repo.invalidate_index_cache();
             let key_after = status_key(&open.repo);
+            // An empty pathspec would scan everything: nothing to patch then.
+            let patched = if touched.is_empty() {
+                Some(false)
+            } else {
+                open.repo.status_entries_of_checked(&touched).ok().map(
+                    |(fresh, has_stale_stats)| {
+                        patch_status_entries(&mut cached.status.entries, &touched, fresh);
+                        has_stale_stats
+                    },
+                )
+            };
             if key_after.head == cached.head
                 && key_after.head_name == cached.head_name
-                && let Ok((fresh, has_stale_stats)) = open.repo.status_entries_of_checked(&touched)
+                && let Some(has_stale_stats) = patched
             {
-                patch_status_entries(&mut cached.status.entries, &touched, fresh);
                 let mut d = lock(&dirty_arc);
                 if d.epoch() == seen_epoch {
                     let exit_epoch = d.mark_full();
