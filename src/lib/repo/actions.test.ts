@@ -15,7 +15,7 @@ import { RepoSession } from "./session.svelte";
 
 function makeTab() {
   const session = new RepoSession({ before: () => {}, after: () => {} });
-  session.opened = { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1 };
+  session.opened = { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1, graphOrder: "date", state: null, refsMoved: false };
   session.status = {
     root: "C:/work/game",
     head: { kind: "branch", name: "main" },
@@ -74,6 +74,8 @@ const sampleRow = (overrides: Partial<Row> = {}): Row => ({
   parentPlace: "elsewhere",
   layout: { node: 0, segments: [], overflow: false },
   ...overrides,
+  after: overrides.after ?? null,
+  faded: overrides.faded ?? false,
 });
 
 describe("a repo tab", () => {
@@ -104,7 +106,7 @@ describe("a repo tab", () => {
     let land!: () => void;
     const outcome = { kind: "upToDate" as const };
     const calls = mockCommands({
-      pull: () => new Promise((resolve) => (land = () => resolve({ opened: { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1 }, outcome, lfs: null }))),
+      pull: () => new Promise((resolve) => (land = () => resolve({ opened: { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1, graphOrder: "date", state: null, refsMoved: false }, outcome, lfs: null }))),
     });
     const { commands, menus, session } = makeTab();
 
@@ -214,7 +216,7 @@ describe("a repo tab", () => {
     vi.useFakeTimers();
     try {
       const writes: (() => void)[] = [];
-      const opened = { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1 };
+      const opened = { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1, graphOrder: "date" as const, state: null, refsMoved: false };
       const held = () => new Promise<typeof opened>((resolve) => writes.push(() => resolve(opened)));
       mockCommands({
         worktree_mutate: held,
@@ -268,7 +270,7 @@ describe("a repo tab", () => {
 
   it("startFetch uses presentRefs (no repo_state)", async () => {
     const calls = mockCommands({
-      fetch: () => ({ id: 7, root: "C:/work/game", rows: 11, graphVersion: 2 }),
+      fetch: () => ({ id: 7, root: "C:/work/game", rows: 11, graphVersion: 2, graphOrder: "date", state: null, refsMoved: false }),
     });
     const { actions, session } = makeTab();
     const ok = await actions.startFetch();
@@ -279,7 +281,7 @@ describe("a repo tab", () => {
   });
 
   it("a push of the rewritten branch takes the Done panel's force-push offer away", async () => {
-    mockCommands({ push: () => ({ opened: { id: 7, root: "C:/work/game", rows: 10, graphVersion: 2 }, stillLocked: [] }) });
+    mockCommands({ push: () => ({ opened: { id: 7, root: "C:/work/game", rows: 10, graphVersion: 2, graphOrder: "date", state: null, refsMoved: false }, stillLocked: [] }) });
     const { actions, edits } = makeTab();
     const done = { branch: "main", before: 2, after: 1, changed: 0, dependents: [], pushed: "origin/main" };
     const push = (branch: string) =>
@@ -323,7 +325,7 @@ describe("a repo tab", () => {
 
   it("a push hands its files to unlock along, and names the ones still locked", async () => {
     const calls = mockCommands({
-      push: () => ({ opened: { id: 7, root: "C:/work/game", rows: 10, graphVersion: 2 }, stillLocked: ["Assets/b.png"] }),
+      push: () => ({ opened: { id: 7, root: "C:/work/game", rows: 10, graphVersion: 2, graphOrder: "date", state: null, refsMoved: false }, stillLocked: ["Assets/b.png"] }),
     });
     const { actions, session } = makeTab();
     const ok = await actions.startPush({

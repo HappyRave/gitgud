@@ -36,7 +36,7 @@ export type AiProviderStatus = {
 /**  gitgud's CPU and memory, its whole process tree counted. */
 export type AppStats = {
 	/**  Share of the whole machine, 0–100 (100 = every core busy). */
-	cpu: number | null,
+	cpu: number,
 	/**  Private working set of gitgud's own process (working set where unavailable). */
 	appBytes: number,
 	/**  Private working set of the WebView2 processes drawing the window (working set where unavailable). */
@@ -60,13 +60,13 @@ export type AudioInfo_Deserialize = {
 	channels: number,
 	bitsPerSample?: number | null,
 	frames: number,
-	duration: number | null,
+	duration: number,
 	/**  Highest sample in dBFS; `None` for silence. */
 	peakDbfs?: number | null,
 	/**  Integrated loudness (EBU R128) in LUFS; `None` when too short or silent. */
 	loudnessLufs?: number | null,
 	/**  Per channel, [`WAVE_BUCKETS`] (or fewer) `[min, max]` pairs. */
-	peaks: (([(number | null), (number | null)])[])[],
+	peaks: (([number, number])[])[],
 };
 
 /**  What the audio viewer shows about one version of a sound file. */
@@ -79,13 +79,13 @@ export type AudioInfo_Serialize = {
 	channels: number,
 	bitsPerSample: number | null,
 	frames: number,
-	duration: number | null,
+	duration: number,
 	/**  Highest sample in dBFS; `None` for silence. */
 	peakDbfs: number | null,
 	/**  Integrated loudness (EBU R128) in LUFS; `None` when too short or silent. */
 	loudnessLufs: number | null,
 	/**  Per channel, [`WAVE_BUCKETS`] (or fewer) `[min, max]` pairs. */
-	peaks: (([(number | null), (number | null)])[])[],
+	peaks: (([number, number])[])[],
 };
 
 /**  A property modified on only one side and cleanly kept by Smart Merge. */
@@ -376,9 +376,9 @@ export type ClipCurves = ClipCurves_Serialize | ClipCurves_Deserialize;
 /**  A `.anim` clip's curves compared across two versions. */
 export type ClipCurves_Deserialize = {
 	name: string,
-	duration: number | null,
+	duration: number,
 	looping: boolean,
-	sampleRate: number | null,
+	sampleRate: number,
 	tracks: CurveTrack_Deserialize[],
 	flipbooks: FlipbookTrack_Deserialize[],
 	keysBefore?: number | null,
@@ -390,9 +390,9 @@ export type ClipCurves_Deserialize = {
 /**  A `.anim` clip's curves compared across two versions. */
 export type ClipCurves_Serialize = {
 	name: string,
-	duration: number | null,
+	duration: number,
 	looping: boolean,
-	sampleRate: number | null,
+	sampleRate: number,
 	tracks: CurveTrack_Serialize[],
 	flipbooks: FlipbookTrack_Serialize[],
 	keysBefore: number | null,
@@ -404,7 +404,7 @@ export type ClipCurves_Serialize = {
 /**  Where a clip's keys come from. */
 export type ClipSource = 
 /**  Keys read from a `.anim` file, in right-handed space. */
-{ type: "curves"; duration: number | null; looping: boolean; tracks: Track[] } | 
+{ type: "curves"; duration: number; looping: boolean; tracks: Track[] } | 
 /**  A take inside a model file, played by the viewer's model loader. */
 { type: "model"; path: string; take: string };
 
@@ -429,6 +429,23 @@ export type CommitList = {
 	count: number,
 	/**  The newest [`LISTED_COMMITS`] of them. */
 	commits: CompareCommit[],
+};
+
+/**  Options for creating or amending a commit (spec §3.2). */
+export type CommitOptions = CommitOptions_Serialize | CommitOptions_Deserialize;
+
+/**  Options for creating or amending a commit (spec §3.2). */
+export type CommitOptions_Deserialize = {
+	amend?: boolean,
+	signoff?: boolean,
+	noVerify?: boolean,
+};
+
+/**  Options for creating or amending a commit (spec §3.2). */
+export type CommitOptions_Serialize = {
+	amend: boolean,
+	signoff: boolean,
+	noVerify: boolean,
 };
 
 export type CompareCommit = {
@@ -552,8 +569,8 @@ export type CurveKey = CurveKey_Serialize | CurveKey_Deserialize;
 
 /**  One key of a curve as Unity's Curve Editor shows it. */
 export type CurveKey_Deserialize = {
-	time: number | null,
-	value: number | null,
+	time: number,
+	value: number,
 	/**  `None` for an infinite slope: the curve holds, then steps. */
 	inSlope?: number | null,
 	outSlope?: number | null,
@@ -561,8 +578,8 @@ export type CurveKey_Deserialize = {
 
 /**  One key of a curve as Unity's Curve Editor shows it. */
 export type CurveKey_Serialize = {
-	time: number | null,
-	value: number | null,
+	time: number,
+	value: number,
 	/**  `None` for an infinite slope: the curve holds, then steps. */
 	inSlope: number | null,
 	outSlope: number | null,
@@ -749,8 +766,8 @@ export type FlipbookTrack = FlipbookTrack_Serialize | FlipbookTrack_Deserialize;
 export type FlipbookTrack_Deserialize = {
 	path: string,
 	label: string,
-	before?: ([number | null, string])[] | null,
-	after?: ([number | null, string])[] | null,
+	before?: ([number, string])[] | null,
+	after?: ([number, string])[] | null,
 	state: string,
 };
 
@@ -758,8 +775,8 @@ export type FlipbookTrack_Deserialize = {
 export type FlipbookTrack_Serialize = {
 	path: string,
 	label: string,
-	before: ([number | null, string])[] | null,
-	after: ([number | null, string])[] | null,
+	before: ([number, string])[] | null,
+	after: ([number, string])[] | null,
 	state: string,
 };
 
@@ -793,17 +810,17 @@ export type FontAxis = FontAxis_Serialize | FontAxis_Deserialize;
 export type FontAxis_Deserialize = {
 	tag: string,
 	name?: string | null,
-	min: number | null,
-	default: number | null,
-	max: number | null,
+	min: number,
+	default: number,
+	max: number,
 };
 
 export type FontAxis_Serialize = {
 	tag: string,
 	name: string | null,
-	min: number | null,
-	default: number | null,
-	max: number | null,
+	min: number,
+	default: number,
+	max: number,
 };
 
 /**  What the font viewer compares between two versions of a font file. */
@@ -1506,7 +1523,7 @@ export type MaterialProperty_Deserialize = {
 	label: string,
 	value: string,
 	/**  The colour of a colour property, for a swatch. */
-	color?: [(number | null), (number | null), (number | null), (number | null)] | null,
+	color?: [number, number, number, number] | null,
 	/**  Left over from an earlier shader: the current shader doesn't declare it. */
 	stale: boolean,
 };
@@ -1518,7 +1535,7 @@ export type MaterialProperty_Serialize = {
 	label: string,
 	value: string,
 	/**  The colour of a colour property, for a swatch. */
-	color: [(number | null), (number | null), (number | null), (number | null)] | null,
+	color: [number, number, number, number] | null,
 	/**  Left over from an earlier shader: the current shader doesn't declare it. */
 	stale: boolean,
 };
@@ -1557,16 +1574,16 @@ export type Material_Deserialize = {
 	unlit: boolean,
 	/**  Drawn in Unity's transparent queue (above 2500); only then does the colour's alpha show. */
 	transparent?: boolean,
-	color: [(number | null), (number | null), (number | null), (number | null)],
+	color: [number, number, number, number],
 	baseMap?: string | null,
 	normalMap?: string | null,
 	/**  Names for the maps' contents at this version (see `Files::key`), for reusing loaded textures. */
 	baseMapKey?: string | null,
 	normalMapKey?: string | null,
-	tiling: [(number | null), (number | null)],
-	offset: [(number | null), (number | null)],
-	metallic: number | null,
-	smoothness: number | null,
+	tiling: [number, number],
+	offset: [number, number],
+	metallic: number,
+	smoothness: number,
 	/**  The referenced `.mat` or its shader couldn't be found. */
 	missing: boolean,
 	/**
@@ -1594,16 +1611,16 @@ export type Material_Serialize = {
 	unlit: boolean,
 	/**  Drawn in Unity's transparent queue (above 2500); only then does the colour's alpha show. */
 	transparent: boolean,
-	color: [(number | null), (number | null), (number | null), (number | null)],
+	color: [number, number, number, number],
 	baseMap: string | null,
 	normalMap: string | null,
 	/**  Names for the maps' contents at this version (see `Files::key`), for reusing loaded textures. */
 	baseMapKey: string | null,
 	normalMapKey: string | null,
-	tiling: [(number | null), (number | null)],
-	offset: [(number | null), (number | null)],
-	metallic: number | null,
-	smoothness: number | null,
+	tiling: [number, number],
+	offset: [number, number],
+	metallic: number,
+	smoothness: number,
 	/**  The referenced `.mat` or its shader couldn't be found. */
 	missing: boolean,
 	/**
@@ -1732,7 +1749,7 @@ export type MeshRef_Deserialize =
  */
 { type: "asset"; path: string; name?: string | null; id?: string | null; 
 /**  The model importer's scale on top of the file's own units. */
-scale: number | null } | 
+scale: number } | 
 /**  One of Unity's built-in primitives: Cube, Sphere, Capsule, Cylinder, Plane, Quad. */
 { type: "builtin"; name: string } | 
 /**
@@ -1757,7 +1774,7 @@ export type MeshRef_Serialize =
  */
 { type: "asset"; path: string; name: string | null; id: string | null; 
 /**  The model importer's scale on top of the file's own units. */
-scale: number | null } | 
+scale: number } | 
 /**  One of Unity's built-in primitives: Cube, Sphere, Capsule, Cylinder, Plane, Quad. */
 { type: "builtin"; name: string } | 
 /**
@@ -1816,7 +1833,7 @@ export type ModelInfo_Deserialize = {
 	 */
 	remaps: { [key in string]: number },
 	/**  The importer's scale on top of the file's own units. */
-	scale: number | null,
+	scale: number,
 	/**  A prefab's GameObjects, nested prefabs and variants applied. */
 	scene?: ModelScene_Deserialize | null,
 	/**  Gitignored files used from disk (asset packs kept out of git): the same in every version. */
@@ -1843,7 +1860,7 @@ export type ModelInfo_Serialize = {
 	 */
 	remaps: { [key in string]: number },
 	/**  The importer's scale on top of the file's own units. */
-	scale: number | null,
+	scale: number,
 	/**  A prefab's GameObjects, nested prefabs and variants applied. */
 	scene: ModelScene_Serialize | null,
 	/**  Gitignored files used from disk (asset packs kept out of git): the same in every version. */
@@ -1867,10 +1884,10 @@ export type ModelNode = ModelNode_Serialize | ModelNode_Deserialize;
 export type ModelNode_Deserialize = {
 	name: string,
 	parent?: number | null,
-	position: [(number | null), (number | null), (number | null)],
+	position: [number, number, number],
 	/**  Quaternion `[x, y, z, w]`. */
-	rotation: [(number | null), (number | null), (number | null), (number | null)],
-	scale: [(number | null), (number | null), (number | null)],
+	rotation: [number, number, number, number],
+	scale: [number, number, number],
 	active: boolean,
 	mesh?: MeshRef_Deserialize | null,
 	/**  Indices into [`super::ModelInfo::materials`], one per sub-mesh. */
@@ -1884,10 +1901,10 @@ export type ModelNode_Deserialize = {
 export type ModelNode_Serialize = {
 	name: string,
 	parent: number | null,
-	position: [(number | null), (number | null), (number | null)],
+	position: [number, number, number],
 	/**  Quaternion `[x, y, z, w]`. */
-	rotation: [(number | null), (number | null), (number | null), (number | null)],
-	scale: [(number | null), (number | null), (number | null)],
+	rotation: [number, number, number, number],
+	scale: [number, number, number],
 	active: boolean,
 	mesh: MeshRef_Serialize | null,
 	/**  Indices into [`super::ModelInfo::materials`], one per sub-mesh. */
@@ -3084,11 +3101,11 @@ export type Source = "yours" | "theirs" | "clash";
 export type Sprite = {
 	name: string,
 	/**  `[x, y, width, height]`. */
-	rect: [(number | null), (number | null), (number | null), (number | null)],
+	rect: [number, number, number, number],
 	/**  Normalized within the rect, `[0, 0]` bottom-left. */
-	pivot: [(number | null), (number | null)],
+	pivot: [number, number],
 	/**  9-slice borders in pixels: `[left, bottom, right, top]`. */
-	border: [(number | null), (number | null), (number | null), (number | null)],
+	border: [number, number, number, number],
 };
 
 /**  How a sprite changed between two versions of the texture's import settings. */
@@ -3422,8 +3439,8 @@ export type TextureSlot_Deserialize = {
 	property: string,
 	path: string,
 	key?: string | null,
-	tiling: [(number | null), (number | null)],
-	offset: [(number | null), (number | null)],
+	tiling: [number, number],
+	offset: [number, number],
 };
 
 /**  A texture property of a material and the image it holds. */
@@ -3431,8 +3448,8 @@ export type TextureSlot_Serialize = {
 	property: string,
 	path: string,
 	key: string | null,
-	tiling: [(number | null), (number | null)],
-	offset: [(number | null), (number | null)],
+	tiling: [number, number],
+	offset: [number, number],
 };
 
 /**  Local operation timing sample for diagnostics (no external telemetry). */
@@ -3447,8 +3464,8 @@ export type Track = {
 	path: string,
 	/**  `position`, `quaternion` or `scale`. */
 	property: string,
-	times: (number | null)[],
-	values: (number | null)[],
+	times: number[],
+	values: number[],
 };
 
 /**  How a remote URL reaches its server. */
@@ -3726,7 +3743,7 @@ export type VideoInfo_Deserialize = {
 	codec: string,
 	width: number,
 	height: number,
-	duration: number | null,
+	duration: number,
 	fps?: number | null,
 	frames?: number | null,
 	/**  Whole-file bits per second. */
@@ -3742,7 +3759,7 @@ export type VideoInfo_Serialize = {
 	codec: string,
 	width: number,
 	height: number,
-	duration: number | null,
+	duration: number,
 	fps: number | null,
 	frames: number | null,
 	/**  Whole-file bits per second. */

@@ -4,7 +4,7 @@ import type { LibrarySnapshot } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import LibraryView from "./LibraryView.svelte";
 
-const GIT = Promise.resolve({ path: "C:/git/git.exe", version: "2.56.1" });
+const GIT = Promise.resolve({ path: "C:/git/git.exe", version: "2.56.1", source: "system" as const });
 
 const SNAP: LibrarySnapshot = {
   version: 1,
@@ -77,7 +77,7 @@ function setup(snap = SNAP) {
       if (op.kind === "createFolder") {
         return {
           ...snap,
-          folders: [...snap.folders, { id: "f-new", name: op.name, parentId: op.parentId, order: 1 }],
+          folders: [...snap.folders, { id: "f-new", name: op.name, parentId: op.parentId ?? null, order: 1 }],
         };
       }
       if (op.kind === "pinRepo") {

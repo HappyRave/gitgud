@@ -66,6 +66,7 @@ export function installMock(scenario: string) {
     previewBytes: Math.round(gb * 1024 ** 3),
     previewModels: Math.round(gb * 2900),
     previewTextures: Math.round(gb * 520),
+    previewGeometry: 0,
     unityBytes: gb ? 14.6e6 : 0,
     metaFiles: gb ? 31204 : 0,
   });
@@ -178,12 +179,20 @@ export function installMock(scenario: string) {
     redoAction: null,
   };
   let stashed = false;
-  const opened = (): Opened => ({ id: 1, root: "C:/Users/Max/Documents/Projects/boat", rows: ROWS.length, graphVersion });
+  const opened = (): Opened => ({
+    id: 1,
+    root: "C:/Users/Max/Documents/Projects/boat",
+    rows: ROWS.length,
+    graphVersion,
+    graphOrder: "date",
+    state: null,
+    refsMoved: false,
+  });
 
   const lane = (node: number, segments: RowLayout["segments"] = []): RowLayout => ({ node, segments, overflow: false });
   const through = (...lanes: number[]) => lanes.map((l) => ({ from: l, to: l, part: "through" as const }));
   const ROWS: Row[] = [
-    { id: "w", shortId: "", subject: "Uncommitted changes", author: "", time: now, labels: [], wip: true, place: "elsewhere", parentPlace: "elsewhere", layout: lane(0, [{ from: 0, to: 0, part: "bottom" }]) },
+    { id: "w", shortId: "", subject: "Uncommitted changes", author: "", time: now, labels: [], wip: true, place: "elsewhere", parentPlace: "elsewhere", after: null, faded: false, layout: lane(0, [{ from: 0, to: 0, part: "bottom" }]) },
     {
       id: "p100000000000000000000000000000000000000",
       shortId: "p100000",
@@ -194,6 +203,8 @@ export function installMock(scenario: string) {
       wip: false,
       place: "elsewhere",
       parentPlace: "elsewhere",
+      after: null,
+      faded: false,
       proposal: "p-1",
       layout: lane(1, [...through(0), { from: 1, to: 0, part: "bottom", stroke: "dashed" }]),
     },
@@ -210,7 +221,7 @@ export function installMock(scenario: string) {
   function row(id: string, subject: string, author: string, time: number, labels: Row["labels"], layout: RowLayout): Row {
     const place = layout.node === 1 ? "elsewhere" : id === "c000039" ? "first" : "straight";
     const parentPlace = id === "c000038" ? "first" : "straight";
-    return { id: id.padEnd(40, "0"), shortId: id, subject, author, time, labels, wip: false, place, parentPlace, layout };
+    return { id: id.padEnd(40, "0"), shortId: id, subject, author, time, labels, wip: false, place, parentPlace, after: null, faded: false, layout };
   }
 
   let status: Status = {
@@ -229,9 +240,9 @@ export function installMock(scenario: string) {
           theirs: "conflict/theirs",
           message: "Merge branch 'conflict/theirs' into conflict/ours",
           conflicts: [
-            { path: "Assets/Prefabs/ReplayCameras.prefab", kind: "unityYaml", resolved: false },
+            { path: "Assets/Prefabs/ReplayCameras.prefab", kind: "unityYaml", lfs: false, resolved: false },
             { path: "Assets/scenes/_levels/level_Island.unity", kind: "binary", lfs: true, resolved: false },
-            { path: "Assets/Scripts/Boat/Engine.cs", kind: "code", resolved: false },
+            { path: "Assets/Scripts/Boat/Engine.cs", kind: "code", lfs: false, resolved: false },
             { path: "Assets/Art/Trees/Maps/TreeBillBoards_albedo.png", kind: "binary", lfs: true, resolved: false },
           ],
         }
@@ -347,9 +358,9 @@ export function installMock(scenario: string) {
   };
 
   const handlers: {
-    [K in keyof Commands]?: (args: Commands[K]["args"]) => Commands[K]["result"] | Promise<Commands[K]["result"]>;
+    [K in keyof Commands]: (args: Commands[K]["args"]) => Commands[K]["result"] | Promise<Commands[K]["result"]>;
   } = {
-    git_info: () => ({ path: "C:/Program Files/Git/cmd/git.exe", version: "2.56.1" }),
+    git_info: () => ({ path: "C:/Program Files/Git/cmd/git.exe", version: "2.56.1", source: "system" }),
     launch_path: () => (manyTabs > 1 ? null : opened().root),
     set_text_size: () => null,
     open_repo: () => opened(),
@@ -405,7 +416,7 @@ export function installMock(scenario: string) {
           step: 1,
           total: 3,
           subject: "WIP engine thrust tweak",
-          conflicts: [{ path: "Assets/Scripts/Boat/Engine.cs", kind: "code", resolved: false }],
+          conflicts: [{ path: "Assets/Scripts/Boat/Engine.cs", kind: "code", lfs: false, resolved: false }],
           editing: false,
         };
         return opened();
@@ -701,14 +712,14 @@ export function installMock(scenario: string) {
     jobs_list: jobs.list,
     job_detail: jobs.detail,
     cancel_job: jobs.cancel,
-    jobs_dismiss: jobs.dismiss,
+    jobs_dismiss: ({ ids }) => jobs.dismiss(ids ? { ids } : {}),
     pull: () =>
       jobs.run(
         "pull",
         "Pull origin/master",
         ["Fetch", "LFS files", "Update files", "Update view"],
         ["Assets/Art/Boat/hull_albedo.png", "Assets/Art/Boat/hull_normal.png", "Assets/Art/Sky/clouds.psd", "Assets/Models/boat.fbx"],
-        () => ({ opened: opened(), outcome: { kind: "fastForwarded" as const } }),
+        () => ({ opened: opened(), outcome: { kind: "fastForwarded" as const }, lfs: null }),
       ),
     push_info: () => ({
       branch: "master",
@@ -1241,7 +1252,7 @@ export function installMock(scenario: string) {
         case "moveRepo":
           mockLib = {
             ...mockLib,
-            repos: mockLib.repos.map((r) => (r.id === op.id ? { ...r, folderId: op.folderId, order: op.order } : r)),
+            repos: mockLib.repos.map((r) => (r.id === op.id ? { ...r, folderId: op.folderId ?? null, order: op.order } : r)),
             undoAction: "Move repository",
           };
           return mockLib;
@@ -1255,7 +1266,7 @@ export function installMock(scenario: string) {
         case "createFolder":
           mockLib = {
             ...mockLib,
-            folders: [...mockLib.folders, { id: `f-${Date.now()}`, name: op.name, parentId: op.parentId, order: mockLib.folders.length }],
+            folders: [...mockLib.folders, { id: `f-${Date.now()}`, name: op.name, parentId: op.parentId ?? null, order: mockLib.folders.length }],
             undoAction: `Create folder ${op.name}`,
           };
           return mockLib;
@@ -1272,7 +1283,7 @@ export function installMock(scenario: string) {
         case "moveFolder":
           mockLib = {
             ...mockLib,
-            folders: mockLib.folders.map((f) => (f.id === op.id ? { ...f, parentId: op.parentId, order: op.order } : f)),
+            folders: mockLib.folders.map((f) => (f.id === op.id ? { ...f, parentId: op.parentId ?? null, order: op.order } : f)),
             undoAction: "Move folder",
           };
           return mockLib;
@@ -1285,7 +1296,7 @@ export function installMock(scenario: string) {
       }
     },
     library_save_tabs: ({ tabs }) => {
-      mockLib = { ...mockLib, tabs };
+      mockLib = { ...mockLib, tabs: { openPaths: tabs.openPaths, activePath: tabs.activePath ?? null } };
       return null;
     },
     library_scan: ({ target }) => {
@@ -1301,6 +1312,7 @@ export function installMock(scenario: string) {
               repos: [{ name: "sample-game", path: `${target.root}/sample-game`, alreadyInLibrary: false }],
             },
           ],
+          gone: [],
         };
       }
       const inFolder = mockLib.repos.filter((r) => r.folderId === target.folderId);
@@ -1368,19 +1380,20 @@ export function installMock(scenario: string) {
     take_version: () => opened(),
     overlap_main_check: ({ set }) => set ?? true,
     notify: () => null,
-    lfs_partial_plan: ({ state }) => mockLfsPlan(state ?? mockLfsState ?? MOCK_LFS_BUILD),
+    lfs_partial_plan: ({ state }) => mockLfsPlan(state ? normPartial(state) : mockLfsState ?? MOCK_LFS_BUILD),
     lfs_partial_apply: async ({ state }) => {
       await sleep(600);
-      mockLfsState = state;
-      const plan = mockLfsPlan(state ?? MOCK_LFS_BUILD);
-      mockLfsDisk = new Set(plan.files.filter((f) => !state || f.part !== "cloud").map((f) => f.path));
-      return mockLfsPlan(state ?? MOCK_LFS_BUILD);
+      const next = state ? normPartial(state) : null;
+      mockLfsState = next;
+      const plan = mockLfsPlan(next ?? MOCK_LFS_BUILD);
+      mockLfsDisk = new Set(plan.files.filter((f) => !next || f.part !== "cloud").map((f) => f.path));
+      return mockLfsPlan(next ?? MOCK_LFS_BUILD);
     },
     lfs_partial_update: async ({ state, limit }) => {
-      mockLfsState = state ?? mockLfsState;
+      mockLfsState = state ? normPartial(state) : mockLfsState;
       const before = mockLfsPlan(mockLfsState ?? MOCK_LFS_BUILD);
       const newPacks = before.packs.filter((p) => p.new).map((p) => p.path);
-      if (limit !== null && before.toDownload.bytes > limit) {
+      if (limit != null && before.toDownload.bytes > limit) {
         return { downloaded: share(0), waiting: before.toDownload, newPacks, plan: before };
       }
       await sleep(before.toDownload.files ? 1200 : 150);
@@ -1420,6 +1433,92 @@ export function installMock(scenario: string) {
       return { host, access: "listed", account: host === "github" ? "max" : "max-j2", repos };
     },
     fetch_many: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
+    warm_textures: () => null,
+    model_info: () => ({ kind: "fbx", key: null, materials: [], remaps: {}, scale: 1, scene: null, fromDisk: 0 }),
+    unity_asset_info: () => ({ binary: false, classId: 1, size: 0, objects: 1 }),
+    open_version: ({ path }) => path,
+    font_info: () => ({
+      format: "TrueType",
+      faces: 1,
+      family: null,
+      style: null,
+      version: null,
+      weight: 400,
+      italic: false,
+      unitsPerEm: 1000,
+      ascender: 800,
+      descender: -200,
+      lineGap: 0,
+      xHeight: null,
+      capHeight: null,
+      glyphCount: 0,
+      axes: [],
+      codepoints: [],
+      outlines: [],
+    }),
+    material_view: ({ path }) => ({
+      material: {
+        name: path,
+        path,
+        shader: "Standard",
+        approximated: false,
+        unlit: false,
+        transparent: false,
+        color: [1, 1, 1, 1],
+        baseMap: null,
+        normalMap: null,
+        baseMapKey: null,
+        normalMapKey: null,
+        tiling: [1, 1],
+        offset: [0, 0],
+        metallic: 0,
+        smoothness: 0.5,
+        missing: false,
+        textures: [],
+        baseProperty: null,
+        baseCandidates: [],
+      },
+      properties: [],
+      keywords: [],
+      renderQueue: null,
+    }),
+    audio_info: () => ({
+      format: "WAV",
+      codec: "pcm",
+      sampleRate: 44100,
+      channels: 2,
+      bitsPerSample: 16,
+      frames: 0,
+      duration: 0,
+      peakDbfs: null,
+      loudnessLufs: null,
+      peaks: [],
+    }),
+    data_tables: () => ({ kind: "CSV", compared: false, tables: [] }),
+    video_info: () => ({
+      codec: "h264",
+      width: 1280,
+      height: 720,
+      duration: 0,
+      fps: 30,
+      frames: 0,
+      bitrate: null,
+      audioCodec: null,
+    }),
+    sprite_sheet: () => ({ mode: "none", before: null, after: [], changes: [] }),
+    clip_curves: ({ path }) => ({
+      name: path,
+      duration: 0,
+      looping: false,
+      sampleRate: 60,
+      tracks: [],
+      flipbooks: [],
+      keysBefore: null,
+      keysAfter: 0,
+      beforeError: null,
+    }),
+    asset_users: () => [],
+    "plugin:dialog|open": () => null,
     "plugin:window|set_title": () => null,
     "plugin:window|is_maximized": () => false,
     "plugin:window|minimize": () => null,
@@ -1511,6 +1610,15 @@ const MOCK_LFS_FILES = MOCK_PACKS.flatMap(([pack, [used, users], always, meshes,
 });
 /** On disk now: everything until the repo is made partial. */
 let mockLfsDisk = new Set(MOCK_LFS_FILES.map((f) => f.path));
+
+const normPartial = (s: Commands["lfs_partial_plan"]["args"]["state"]): PartialState => ({
+  buildScenes: s?.buildScenes ?? true,
+  scenes: s?.scenes ?? [],
+  off: s?.off ?? [],
+  kept: s?.kept ?? [],
+  lean: s?.lean ?? [],
+  seen: s?.seen ?? [],
+});
 
 function mockLfsPlan(state: PartialState): LfsPlan {
   const partial = !!mockLfsState;

@@ -21,6 +21,8 @@ function row(i: number, extra: Partial<Row> = {}): Row {
     parentPlace: "straight",
     layout: { node: 0, segments: [{ from: 0, to: 0, part: "through" }], overflow: false },
     ...extra,
+    after: extra.after ?? null,
+    faded: extra.faded ?? false,
   };
 }
 

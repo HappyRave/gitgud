@@ -97,14 +97,24 @@ function plan(state: PartialState, partial: boolean, opts: { onDisk?: "all" | "w
   return p;
 }
 
+const norm = (s: { buildScenes?: boolean; scenes?: string[]; off?: string[]; kept?: string[]; lean?: string[]; seen?: string[] }): PartialState => ({
+  buildScenes: s.buildScenes ?? true,
+  scenes: s.scenes ?? [],
+  off: s.off ?? [],
+  kept: s.kept ?? [],
+  lean: s.lean ?? [],
+  seen: s.seen ?? [],
+});
+
 function setup(partial: boolean, opts: { onDisk?: "all" | "wanted"; unityOpen?: boolean; seen?: string[] } = {}) {
   const saved = { ...BUILD, seen: opts.seen ?? [] };
   const calls = mockCommands({
-    lfs_partial_plan: ({ state }) => plan(state ?? saved, partial, opts),
-    lfs_partial_apply: ({ state }) => plan(state ?? BUILD, !!state, { onDisk: state ? "wanted" : "all" }),
+    lfs_partial_plan: ({ state }) => plan(state ? norm(state) : saved, partial, opts),
+    lfs_partial_apply: ({ state }) => plan(state ? norm(state) : BUILD, !!state, { onDisk: state ? "wanted" : "all" }),
     lfs_partial_update: ({ state }) => {
-      const p = plan(state ?? saved, true, opts);
-      return { downloaded: p.toDownload, waiting: share(0, 0), newPacks: [], plan: plan(state ?? saved, true, { ...opts, onDisk: "wanted" }) };
+      const next = state ? norm(state) : saved;
+      const p = plan(next, true, opts);
+      return { downloaded: p.toDownload, waiting: share(0, 0), newPacks: [], plan: plan(next, true, { ...opts, onDisk: "wanted" }) };
     },
     lfs_partial_save_seen: () => null,
     cancel_task: () => true,
@@ -223,10 +233,10 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
     let saved: PartialState = BUILD;
     const updates: unknown[] = [];
     mockCommands({
-      lfs_partial_plan: ({ state }) => plan(state ?? saved, true),
+      lfs_partial_plan: ({ state }) => plan(state ? norm(state) : saved, true),
       lfs_partial_update: ({ state }) => {
         updates.push(state);
-        saved = state!;
+        saved = norm(state!);
         throw new Failure("cancelled", "cancelled");
       },
       lfs_partial_save_seen: () => null,

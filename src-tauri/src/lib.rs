@@ -84,6 +84,7 @@ fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
         .dangerously_cast_bigints_to_number()
         .typ::<gitgud_core::session::News>()
         .typ::<commands::library::FetchManyProgress>()
+        .typ::<gitgud_core::ops::CommitOptions>()
         .commands(tauri_specta::collect_commands![
             commands::git::git_info::<R>,
             commands::tools::launch_path,

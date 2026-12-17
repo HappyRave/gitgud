@@ -118,7 +118,7 @@
   const y = (v: number) => PAD + (1 - (v - bounds[0]) / (bounds[1] - bounds[0])) * (H - 2 * PAD);
   const x = (t: number) => (clip && clip.duration > 0 ? (t / clip.duration) * W : 0);
   const ticks = $derived(clip ? Array.from({ length: 5 }, (_, i) => (i / 4) * clip!.duration) : []);
-  const mark = { same: "", changed: "~", added: "+", removed: "−" } as const;
+  const mark: Record<string, string> = { same: "", changed: "~", added: "+", removed: "−" };
 
   function toggle(t: CurveTrack) {
     selected = toggledSet(selected, trackId(t));

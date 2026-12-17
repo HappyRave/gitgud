@@ -1,11 +1,117 @@
 use std::path::Path;
 
+use specta::Type;
+use specta::datatype::{DataType, Fields, NamedReferenceType, Primitive, Reference};
+
+struct FiniteFloats(specta_typescript::Typescript);
+
+impl tauri_specta::LanguageExt for FiniteFloats {
+    type Error = <specta_typescript::Typescript as tauri_specta::LanguageExt>::Error;
+
+    fn export(
+        self,
+        cfg: &tauri_specta::BuilderConfiguration,
+        path: &Path,
+    ) -> Result<(), Self::Error> {
+        let mut cfg = cfg.clone();
+        let number = <specta_typescript::Number as Type>::definition(&mut specta::Types::default());
+
+        cfg.types.for_each_named_mut(|ndt| {
+            if ndt.generics.iter().any(|g| g.default.is_some()) {
+                for g in ndt.generics.to_mut() {
+                    if let Some(default) = &mut g.default {
+                        cast_floats(default, &number);
+                    }
+                }
+            }
+            if let Some(dt) = &mut ndt.ty {
+                cast_floats(dt, &number);
+            }
+        });
+        for cmd in &mut cfg.commands {
+            for arg in &mut cmd.args {
+                cast_floats(&mut arg.ty, &number);
+            }
+            if let Some(result) = &mut cmd.result {
+                cast_floats(result, &number);
+            }
+        }
+
+        self.0.export(&cfg, path)
+    }
+}
+
+fn cast_floats(dt: &mut DataType, number: &DataType) {
+    match dt {
+        DataType::Primitive(Primitive::f16 | Primitive::f32 | Primitive::f64) => {
+            *dt = number.clone();
+        }
+        DataType::Primitive(_)
+        | DataType::Generic(_)
+        | DataType::Reference(Reference::Opaque(_)) => {}
+        DataType::List(list) => cast_floats(&mut list.ty, number),
+        DataType::Map(map) => {
+            cast_floats(map.key_ty_mut(), number);
+            cast_floats(map.value_ty_mut(), number);
+        }
+        DataType::Struct(s) => cast_floats_fields(&mut s.fields, number),
+        DataType::Enum(e) => {
+            for (_, variant) in &mut e.variants {
+                cast_floats_fields(&mut variant.fields, number);
+            }
+        }
+        DataType::Tuple(tuple) => {
+            for dt in &mut tuple.elements {
+                cast_floats(dt, number);
+            }
+        }
+        DataType::Nullable(inner) => cast_floats(inner, number),
+        DataType::Intersection(types) => {
+            for dt in types {
+                cast_floats(dt, number);
+            }
+        }
+        DataType::Reference(Reference::Named(reference)) => match &mut reference.inner {
+            NamedReferenceType::Recursive(_) => {}
+            NamedReferenceType::Inline { dt, .. } => cast_floats(dt, number),
+            NamedReferenceType::Reference { generics, .. } => {
+                for (_, dt) in generics {
+                    cast_floats(dt, number);
+                }
+            }
+        },
+    }
+}
+
+fn cast_floats_fields(fields: &mut Fields, number: &DataType) {
+    match fields {
+        Fields::Unit => {}
+        Fields::Unnamed(fields) => {
+            for field in &mut fields.fields {
+                if let Some(dt) = &mut field.ty {
+                    cast_floats(dt, number);
+                }
+            }
+        }
+        Fields::Named(fields) => {
+            for (_, field) in &mut fields.fields {
+                if let Some(dt) = &mut field.ty {
+                    cast_floats(dt, number);
+                }
+            }
+        }
+    }
+}
+
 fn export_bindings_ts() -> String {
     let dir = tempfile::tempdir().expect("temp dir");
     let raw_path = dir.path().join("bindings.ts");
     crate::specta_builder::<tauri::Wry>()
         .mocks()
-        .export(specta_typescript::Typescript::default(), &raw_path)
+        .export(
+            FiniteFloats(specta_typescript::Typescript::default()),
+            &raw_path,
+        )
         .expect("export tauri-specta bindings");
     let raw = std::fs::read_to_string(&raw_path)
         .expect("read exported bindings")

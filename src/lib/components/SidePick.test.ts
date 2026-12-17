@@ -132,7 +132,7 @@ describe("SidePick", () => {
     );
     Object.defineProperty(document, "fonts", { configurable: true, value: { add: vi.fn(), delete: vi.fn() } });
     const calls = mockCommands({
-      conflict_sides: () => ({ yours: { size: 2048, lfs: false }, theirs: null }),
+      conflict_sides: () => ({ yours: { size: 2048, lfs: false, hydrated: true }, theirs: null }),
       font_info: () => font({ A: 1 }),
     });
     render(SidePick, {

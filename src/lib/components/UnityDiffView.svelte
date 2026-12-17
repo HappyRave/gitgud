@@ -59,7 +59,7 @@
     }
   });
 
-  function kindLabel(kind: "added" | "removed" | "modified"): string {
+  function kindLabel(kind: string): string {
     if (kind === "added") {
       return "Added";
     }

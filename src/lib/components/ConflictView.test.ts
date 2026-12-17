@@ -9,13 +9,13 @@ const STATE: MergeState = {
   theirs: "other",
   message: "Merge branch 'other'",
   conflicts: [
-    { path: "Ship.prefab", kind: "unityYaml", resolved: false },
-    { path: "a.cs", kind: "code", resolved: false },
-    { path: "t.png", kind: "binary", resolved: false },
+    { path: "Ship.prefab", kind: "unityYaml", lfs: false, resolved: false },
+    { path: "a.cs", kind: "code", lfs: false, resolved: false },
+    { path: "t.png", kind: "binary", lfs: false, resolved: false },
   ],
 };
 
-function setup(merge: MergeState = STATE, sides = { yours: { size: 10, lfs: false }, theirs: null }) {
+function setup(merge: MergeState = STATE, sides = { yours: { size: 10, lfs: false, hydrated: true }, theirs: null }) {
   const calls = mockCommands({
     conflict_text: ({ path }) => {
       if (path === "Ship.prefab") {

@@ -13,6 +13,8 @@ const row = (i: number): Row => ({
   wip: false,
   place: "straight",
   parentPlace: "straight",
+  after: null,
+  faded: false,
   layout: { node: 0, segments: [], overflow: false },
 });
 

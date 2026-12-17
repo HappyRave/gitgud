@@ -1,14 +1,25 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Commands, Job, MergeRow, MergeState, OverlapFile, ProposalSummary, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
+import type { Commands, Job, MergeRow, MergeState, Opened, OverlapFile, ProposalSummary, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
 import { Failure, type WireFailure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import Page from "./+page.svelte";
 
-const GIT = { path: "C:/git/git.exe", version: "2.56.1" };
+const GIT = { path: "C:/git/git.exe", version: "2.56.1", source: "system" as const };
+
+const mkOpened = (over: Partial<Opened> = {}): Opened => ({
+  id: 1,
+  root: "C:/work/repo",
+  rows: 1,
+  graphVersion: 0,
+  graphOrder: "date",
+  state: null,
+  refsMoved: false,
+  ...over,
+});
 
 const STATUS: Status = {
   root: "C:/work/repo",
@@ -26,6 +37,8 @@ const ROW: Row = {
   wip: false,
   place: "straight",
   parentPlace: "straight",
+  after: null,
+  faded: false,
   layout: { node: 0, segments: [], overflow: false },
 };
 
@@ -117,13 +130,13 @@ function app(extra: Handlers & StateParts = {}) {
   const handlers: Handlers = {
     git_info: () => GIT,
     app_stats: () => ({ cpu: 3, appBytes: 120e6, viewBytes: 290e6, gitBytes: 0 }),
-    repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, unityBytes: 0, metaFiles: 0 })),
+    repo_caches: ({ roots }) => roots.map((root) => ({ root, previewBytes: 0, previewModels: 0, previewTextures: 0, previewGeometry: 0, unityBytes: 0, metaFiles: 0 })),
     launch_path: () => null,
     jobs_list: () => [],
     job_detail: () => null,
     update_check: () => null,
     git_latest: () => ({ version: "2.55.0.windows.2", systemBehind: false }),
-    open_repo: ({ path }: Commands["open_repo"]["args"]) => ({ id: next++, root: path, rows: 1, graphVersion: 0 }),
+    open_repo: ({ path }: Commands["open_repo"]["args"]) => mkOpened({ id: next++, root: path }),
     op_log: () => [],
     graph_rows: () => [ROW],
     close_repo: () => null,
@@ -133,25 +146,25 @@ function app(extra: Handlers & StateParts = {}) {
     library_summaries: () => [],
     library_mutate: () => EMPTY_LIB,
     library_save_tabs: () => null,
-    library_scan: ({ target }) => ({ root: target.kind === "folder" ? target.root : "C:/Games", totalFound: 0, elapsedMs: 1, groups: [] }),
+    library_scan: ({ target }) => ({ root: target.kind === "folder" ? target.root : "C:/Games", totalFound: 0, elapsedMs: 1, groups: [], gone: [] }),
     library_find_repos: () => ({ places: [], repos: [] }),
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
     remote_repos: ({ host }) => ({ host, access: "signedOut", account: null, repos: [] }),
     fetch_many: () => [],
     lfs_partial_save_seen: () => null,
-    worktree_mutate: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    worktree_mutate: () => mkOpened(),
     config_get_identity: () => ({ userName: "Ada", userEmail: "ada@example.com" }),
     config_set_identity: () => null,
     unity_meta_issues: () => [],
-    unity_confirm_verify: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    unity_confirm_verify: () => mkOpened(),
     unity_check_open_assets: () => false,
     set_repo_shown: () => null,
     refresh_locks: () => null,
     lfs_set_lock: () => null,
     lfs_locks_in_push: () => [],
     notify: () => null,
-    tag_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    tag_op: () => mkOpened(),
     remote_tag_op: () => null,
     file_history: () => [],
     blame_file: () => [],
@@ -165,7 +178,7 @@ function app(extra: Handlers & StateParts = {}) {
       throw "not valid multi-document Unity YAML";
     },
     property_merge_validate: () => ({ unresolved: 0, issues: [] }),
-    resolve_conflict: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    resolve_conflict: () => mkOpened(),
     unity_post_merge_check: () => [],
     unity_repo_setup: () => ({
       isUnity: false,
@@ -177,7 +190,7 @@ function app(extra: Handlers & StateParts = {}) {
       serializationMode: null,
     }),
     file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
-    proposal_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    proposal_op: () => mkOpened(),
     proposal_request_changes: ({ proposalId, comment, path }) => ({
       id: proposalId,
       commitId: "d".repeat(40),
@@ -194,13 +207,13 @@ function app(extra: Handlers & StateParts = {}) {
       comments: [{ id: "c-1", author: "Max", text: comment, path: path ?? null, time: 1_700_000_000 }],
       headMoved: false,
     }),
-    branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    branch_op: () => mkOpened(),
     lfs_cache: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
     ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
     ai_draft_commit_message: () => "Drafted commit",
     agent_setup: () => "GITGUD_AGENT.md",
     stale_origin_commits: () => [],
-    refresh_index: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    refresh_index: () => mkOpened(),
     repo_config_health: () => ({
       configBytes: 1024,
       staleLfsVerifyEntries: 0,
@@ -683,7 +696,7 @@ describe("start page: opening a repo", () => {
         if (opens++ > 0) {
           throw `${path} is not inside a git repository`;
         }
-        return { id: 1, root: path, rows: 1, graphVersion: 0 };
+        return mkOpened({ root: path });
       },
     });
     render(Page);
@@ -698,7 +711,7 @@ describe("start page: opening a repo", () => {
 });
 
 describe("start page: undo and redo", () => {
-  const REVERTED = { opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage a.txt" };
+  const REVERTED = { opened: mkOpened(), action: "Stage a.txt" };
 
   it("Ctrl+Z undoes, Ctrl+Y redoes, and the status line names the action", async () => {
     const calls = app({ launch_path: () => "C:/work/repo", revert_op: () => REVERTED });
@@ -796,7 +809,7 @@ describe("start page: sidebar", () => {
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: null,
       }),
-      branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      branch_op: () => mkOpened({ graphVersion: 1 }),
     });
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
@@ -810,7 +823,7 @@ describe("start page: sidebar", () => {
   });
 
   it("the toolbar's branch pill finds a branch to switch to, or names a new one", async () => {
-    const opened = () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 });
+    const opened = () => mkOpened({ graphVersion: 1 });
     const calls = app({
       launch_path: () => "C:/work/repo",
       branches: () => ({
@@ -864,10 +877,10 @@ describe("start page: sidebar", () => {
         remotes: [],
         fetched: null,
       }),
-      revert_op: () => ({ action: "Stage a.txt", opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 } }),
+      revert_op: () => ({ action: "Stage a.txt", opened: mkOpened() }),
       branch_op: () =>
         new Promise((resolve) => {
-          finish = () => resolve({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 });
+          finish = () => resolve(mkOpened({ graphVersion: 1 }));
         }),
     });
     const view = render(Page);
@@ -969,7 +982,7 @@ describe("start page: op log panel", () => {
     const WIP: Row = { ...ROW, id: "", shortId: "", subject: "Uncommitted changes", wip: true, labels: [] };
     app({
       launch_path: () => "C:/work/repo",
-      open_repo: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 0 }),
+      open_repo: () => mkOpened({ rows: 2 }),
       graph_rows: () => [WIP, ROW],
       op_log: () => [ENTRY],
     });
@@ -1086,7 +1099,7 @@ describe("start page: op log panel", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       op_log: () => [ENTRY, OLDER],
-      revert_op: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage b.txt" }),
+      revert_op: () => ({ opened: mkOpened(), action: "Stage b.txt" }),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -1102,7 +1115,7 @@ describe("start page: op log panel", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       op_log: () => [ENTRY],
-      restore_files: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      restore_files: () => mkOpened(),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -1130,7 +1143,7 @@ describe("start page: op log panel", () => {
 });
 
 describe("start page: fetch", () => {
-  const OPENED = { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 };
+  const OPENED = mkOpened({ graphVersion: 1 });
 
   it("shows live progress, then refreshes when done", async () => {
     let finish!: () => void;
@@ -1144,7 +1157,7 @@ describe("start page: fetch", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
     expect(screen.getByRole("button", { name: "Fetch" })).toBeEnabled();
 
-    const receiving = { phase: "Receiving objects", percent: 42, done: 42, total: 100, bytes: null };
+    const receiving = { phase: "Receiving objects", percent: 42, done: 42, total: 100, bytes: null, cancellable: true };
     await emit("job", job({ id: 60, title: "Fetch", progress: receiving }));
     await vi.waitFor(() =>
       expect(screen.getByRole("button", { name: /^Jobs:/ })).toHaveTextContent("42% Fetch · Receiving objects (42 / 100)"),
@@ -1289,7 +1302,7 @@ describe("start page: working-copy diffs and hunks", () => {
       file_stamp: () => (staged ? "a.txt:staged" : "a.txt"),
       worktree_mutate: () => {
         staged = true;
-        return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+        return mkOpened();
       },
     });
     render(Page);
@@ -1313,8 +1326,8 @@ describe("start page: working-copy diffs and hunks", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       file_diff: () => HUNK_DIFF,
-      worktree_mutate: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-      revert_op: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Discard a.txt" }),
+      worktree_mutate: () => mkOpened(),
+      revert_op: () => ({ opened: mkOpened(), action: "Discard a.txt" }),
     });
     render(Page);
     await fireEvent.click(await screen.findByRole("button", { name: "a.txt" }));
@@ -1385,7 +1398,7 @@ describe("start page: working-copy diffs and hunks", () => {
       file_diff: () => HUNK_DIFF,
       refresh_repo: () => {
         clean = true;
-        return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+        return mkOpened();
       },
     });
     render(Page);
@@ -1426,7 +1439,7 @@ describe("start page: commit detail", () => {
   function withHistory(extra: Handlers = {}) {
     return app({
       launch_path: () => "C:/work/repo",
-      open_repo: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 0 }),
+      open_repo: () => mkOpened({ rows: 2 }),
       graph_rows: () => [WIP, ROW],
       commit_detail: () => DETAIL,
       file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
@@ -1471,7 +1484,7 @@ describe("start page: commit detail", () => {
   });
 
   it("a rebuilt graph drops the selection", async () => {
-    withHistory({ refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 1 }) });
+    withHistory({ refresh_repo: () => mkOpened({ rows: 2, graphVersion: 1 }) });
     render(Page);
     await fireEvent.click(await screen.findByText("first commit"));
     await screen.findByRole("region", { name: "Commit" });
@@ -1489,7 +1502,7 @@ describe("start page: outside changes", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       repo_status: () => ({ ...STATUS, entries }),
-      refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: version }),
+      refresh_repo: () => mkOpened({ graphVersion: version }),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -1509,8 +1522,8 @@ describe("start page: outside changes", () => {
     const state = (read: number, entries: Status["entries"]) => ({ read, status: { ...STATUS, entries }, merge: null, rebase: null, sequencer: null, undo: null, redo: null });
     app({
       launch_path: () => "C:/work/repo",
-      refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-      revert_op: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage new.txt" }),
+      refresh_repo: () => mkOpened(),
+      revert_op: () => ({ opened: mkOpened(), action: "Stage new.txt" }),
       repo_state: () => {
         reads++;
         if (reads === 2) {
@@ -1537,7 +1550,7 @@ describe("start page: outside changes", () => {
   it("keeps the open commit open when a fetch rebuilds the graph", async () => {
     app({
       launch_path: () => "C:/work/repo",
-      fetch: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      fetch: () => mkOpened({ graphVersion: 1 }),
       graph_row_of: () => 0,
       commit_detail: () => ({
         id: ROW.id,
@@ -1563,7 +1576,7 @@ describe("start page: outside changes", () => {
   function fileHistoryApp() {
     return app({
       launch_path: () => "C:/work/repo",
-      fetch: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      fetch: () => mkOpened({ graphVersion: 1 }),
       graph_find: ({ inFiles }) => (inFiles ? [] : [0]),
       graph_row_of: () => 0,
       commit_detail: () => ({
@@ -1638,7 +1651,7 @@ describe("start page: outside changes", () => {
   it("keeps the graph when only files changed", async () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
-      refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      refresh_repo: () => mkOpened(),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -1650,7 +1663,7 @@ describe("start page: outside changes", () => {
   });
 
   it("ignores changes to a repo that is not open", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo", refresh_repo: () => ({ id: 9, root: "", rows: 0, graphVersion: 0 }) });
+    const calls = app({ launch_path: () => "C:/work/repo", refresh_repo: () => mkOpened({ id: 9, root: "", rows: 0 }) });
     render(Page);
     await screen.findByText("first commit");
 
@@ -1668,8 +1681,8 @@ describe("start page: outside changes", () => {
       refresh_repo: () => {
         refreshes++;
         return refreshes === 1
-          ? new Promise((r) => (release = () => r({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 })))
-          : { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+          ? new Promise((r) => (release = () => r(mkOpened())))
+          : mkOpened();
       },
     });
     render(Page);
@@ -1699,7 +1712,7 @@ describe("start page: staging and committing", () => {
       repo_status: () => current,
       worktree_mutate: () => {
         current = STAGED;
-        return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+        return mkOpened();
       },
     });
     render(Page);
@@ -1721,7 +1734,7 @@ describe("start page: staging and committing", () => {
       commit: ({ message }: Commands["commit"]["args"]) => {
         subjects.unshift(message);
         version++;
-        return { id: 1, root: "C:/work/repo", rows: subjects.length, graphVersion: version };
+        return mkOpened({ rows: subjects.length, graphVersion: version });
       },
     });
     render(Page);
@@ -1757,7 +1770,7 @@ describe("start page: staging and committing", () => {
 });
 
 describe("start page: merge", () => {
-  const OPENED = { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 };
+  const OPENED = mkOpened({ graphVersion: 1 });
   const BRANCHES = {
     local: [
       { name: "main", current: true, upstream: null, ahead: 0, behind: 0 },
@@ -1796,8 +1809,8 @@ describe("start page: merge", () => {
             theirs: "other",
             message: "Merge branch 'other'",
             conflicts: [
-              { path: "a.txt", kind: "code", resolved: false },
-              { path: "t.png", kind: "binary", resolved: false },
+              { path: "a.txt", kind: "code", lfs: false, resolved: false },
+              { path: "t.png", kind: "binary", lfs: false, resolved: false },
             ],
           };
         } else if (op.kind === "mergeCommit" || op.kind === "mergeAbort") {
@@ -1806,7 +1819,7 @@ describe("start page: merge", () => {
         return OPENED;
       },
       conflict_text: () => TEXT,
-      conflict_sides: () => ({ yours: { size: 2048, lfs: true }, theirs: { size: 4096, lfs: true } }),
+      conflict_sides: () => ({ yours: { size: 2048, lfs: true, hydrated: true }, theirs: { size: 4096, lfs: true, hydrated: true } }),
       resolve_conflict: ({ path, how }) => resolve(path, how.kind === "with" ? how.how : how.kind === "side" ? `keep ${how.side}` : "merged"),
       ...extra,
     });
@@ -1933,13 +1946,13 @@ describe("start page: merge", () => {
     let state: MergeState = {
       theirs: null,
       message: "Merge",
-      conflicts: [{ path: "a.txt", kind: "code", resolved: true }],
+      conflicts: [{ path: "a.txt", kind: "code", lfs: false, resolved: true }],
     };
     const calls = app({
       launch_path: () => "C:/work/repo",
       merge_state: () => state,
       revert_op: () => {
-        state = { ...state, conflicts: [{ path: "a.txt", kind: "code", resolved: false }] };
+        state = { ...state, conflicts: [{ path: "a.txt", kind: "code", lfs: false, resolved: false }] };
         return { opened: OPENED, action: "Resolve a.txt (use both)" };
       },
       conflict_text: () => TEXT,
@@ -1958,7 +1971,7 @@ describe("start page: merge", () => {
 });
 
 describe("start page: rebase", () => {
-  const OPENED = { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 };
+  const OPENED = mkOpened({ graphVersion: 1 });
   const TEXT = {
     finalNewline: true,
     chunks: [{ kind: "conflict" as const, yours: ["M"], base: ["2"], theirs: ["F"] }],
@@ -1992,7 +2005,7 @@ describe("start page: rebase", () => {
             step: 1,
             total: 2,
             subject: "f1",
-            conflicts: [{ path: "a.txt", kind: "code", resolved: false }],
+            conflicts: [{ path: "a.txt", kind: "code", lfs: false, resolved: false }],
             editing: false,
           };
         } else if (op.kind === "rebaseStep") {
@@ -2002,7 +2015,7 @@ describe("start page: rebase", () => {
       },
       conflict_text: () => TEXT,
       resolve_conflict: () => {
-        state = { ...state!, conflicts: [{ path: "a.txt", kind: "code", resolved: true }] };
+        state = { ...state!, conflicts: [{ path: "a.txt", kind: "code", lfs: false, resolved: true }] };
         return OPENED;
       },
       ...extra,
@@ -2080,7 +2093,7 @@ describe("start page: rebase", () => {
 });
 
 describe("start page: history edits", () => {
-  const OPENED = { id: 1, root: "C:/work/repo", rows: 3, graphVersion: 0 };
+  const OPENED = mkOpened({ rows: 3 });
   const TIP: Row = { ...ROW, id: "c".repeat(40), shortId: "ccccccc", subject: "Add c rgiht" };
   const OLDER: Row = { ...ROW, id: "b".repeat(40), shortId: "bbbbbbb", subject: "Add b", labels: [] };
   const BASE: Row = { ...ROW, id: "a".repeat(40), shortId: "aaaaaaa", subject: "base", labels: [] };
@@ -2274,7 +2287,7 @@ describe("start page: history edits", () => {
 });
 
 describe("start page: Milestone 1 workflows", () => {
-  const OPENED = { id: 1, root: "C:/work/repo", rows: 2, graphVersion: 0 };
+  const OPENED = mkOpened({ rows: 2 });
   const TIP: Row = { ...ROW, id: "c".repeat(40), shortId: "ccccccc", subject: "tip commit" };
   const BASE: Row = { ...ROW, id: "a".repeat(40), shortId: "aaaaaaa", subject: "base commit", labels: [] };
 
@@ -2316,6 +2329,7 @@ describe("start page: Milestone 1 workflows", () => {
           strategy === "auto"
             ? { kind: "diverged", ahead: 1, behind: 2, upstream: "origin/main" }
             : { kind: "merged" },
+        lfs: null,
       }),
     });
     render(Page);
@@ -2512,7 +2526,7 @@ describe("start page: Milestone 1 workflows", () => {
             shortId: "ccccccc",
             subject: "tip commit",
             message: 'Revert "tip commit"',
-            conflicts: [{ path: "a.txt", kind: "code", resolved: true }],
+            conflicts: [{ path: "a.txt", kind: "code", lfs: false, resolved: true }],
           };
           return { ...OPENED, graphVersion: 3 };
         }
@@ -2711,7 +2725,7 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     };
     const calls = app({
       library_load: () => LIB,
-      open_repo: ({ path }) => ({ id: path.endsWith("alpha") ? 1 : 2, root: path, rows: 1, graphVersion: 0 }),
+      open_repo: ({ path }) => mkOpened({ id: path.endsWith("alpha") ? 1 : 2, root: path }),
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
     render(Page);
@@ -2749,8 +2763,8 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
         undoAction: null,
         redoAction: null,
       }),
-      open_repo: ({ path }) => ({ id: path.endsWith("alpha") ? 1 : 2, root: path, rows: 1, graphVersion: 0 }),
-      refresh_repo: ({ id }) => ({ id, root: id === 1 ? "C:/work/alpha" : "C:/work/beta", rows: 1, graphVersion: 0 }),
+      open_repo: ({ path }) => mkOpened({ id: path.endsWith("alpha") ? 1 : 2, root: path }),
+      refresh_repo: ({ id }) => mkOpened({ id, root: id === 1 ? "C:/work/alpha" : "C:/work/beta" }),
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
     const refsExtrasFor = (id: number) => calls.filter((c) => c.cmd === "repo_refs_extras" && (c.args as { id: number }).id === id).length;
@@ -2822,6 +2836,7 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
             repos: [{ name: "gamma", path: "C:/work/scan-root/games/gamma", alreadyInLibrary: false }],
           },
         ],
+        gone: [],
       }),
       library_mutate: ({ op }) => ({
         ...LIB,
@@ -2910,7 +2925,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
         remotes: [],
         fetched: null,
       }),
-      branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      branch_op: () => mkOpened(),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -2996,8 +3011,9 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
         throw new Failure("! [rejected] main -> main (non-fast-forward)", "remoteAhead");
       },
       pull: () => ({
-        opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 },
+        opened: mkOpened(),
         outcome: { kind: "fastForwarded" },
+        lfs: null,
       }),
     });
     render(Page);
@@ -3051,7 +3067,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: false,
         locksUnsupportedReason: "Bitbucket Cloud does not support Git LFS file locking",
       }),
-      branch_op: () => ({ id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }),
+      branch_op: () => mkOpened({ root: "C:/work/unity" }),
     });
     render(Page);
 
@@ -3090,7 +3106,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       unity_setup_and_remerge: () => {
         remerged = true;
         return {
-          opened: { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 },
+          opened: mkOpened({ root: "C:/work/unity" }),
           unity: {
             isUnity: true,
             projectRoot: "C:/work/unity",
@@ -3104,19 +3120,19 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       },
       unity_confirm_verify: ({ confirmed: c }) => {
         confirmed = c;
-        return { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 };
+        return mkOpened({ root: "C:/work/unity" });
       },
       merge_state: () =>
         !remerged
           ? {
               theirs: "feature",
               message: "Merge feature",
-              conflicts: [{ path: "Assets/Ship.prefab", kind: "unityYaml", resolved: false }],
+              conflicts: [{ path: "Assets/Ship.prefab", kind: "unityYaml", lfs: false, resolved: false }],
             }
           : {
               theirs: "feature",
               message: "Merge feature",
-              conflicts: [{ path: "Assets/Ship.prefab", kind: "unityYaml", resolved: true }],
+              conflicts: [{ path: "Assets/Ship.prefab", kind: "unityYaml", lfs: false, resolved: true }],
               unityVerify: [
                 {
                   path: "Assets/Ship.prefab",
@@ -3169,7 +3185,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: ["origin"],
         prUrl: null,
       }),
-      push: () => ({ opened: { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }, stillLocked: [] }),
+      push: () => ({ opened: mkOpened({ root: "C:/work/unity" }), stillLocked: [] }),
     });
     render(Page);
 
@@ -3274,7 +3290,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: ["origin"],
         prUrl: null,
       }),
-      push: () => ({ opened: { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }, stillLocked: [] }),
+      push: () => ({ opened: mkOpened({ root: "C:/work/unity" }), stillLocked: [] }),
     });
     render(Page);
 
@@ -3318,7 +3334,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
             ...tagList,
           ];
         }
-        return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+        return mkOpened();
       },
       repo_status: () => ({
         root: "C:/work/repo",
@@ -3515,7 +3531,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       merge_state: () => ({
         theirs: "feature",
         message: "Merge feature",
-        conflicts: [{ path: "Assets/Ship.prefab", kind: "unityYaml", resolved }],
+        conflicts: [{ path: "Assets/Ship.prefab", kind: "unityYaml", lfs: false, resolved }],
       }),
       property_merge: ({ path }) => ({
         path,
@@ -3530,7 +3546,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       }),
       resolve_conflict: () => {
         resolved = true;
-        return { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 };
+        return mkOpened({ root: "C:/work/unity" });
       },
       unity_post_merge_check: () => [],
     });
@@ -3558,7 +3574,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       merge_state: () => ({
         theirs: "lighting",
         message: "Merge lighting",
-        conflicts: [{ path, kind: "binary", resolved }],
+        conflicts: [{ path, kind: "binary", lfs: false, resolved }],
       }),
       conflict_sides: () => ({
         yours: { size: 900, lfs: true, oid: "a".repeat(64), hydrated: true },
@@ -3578,7 +3594,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       }),
       resolve_conflict: () => {
         resolved = true;
-        return { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 };
+        return mkOpened({ root: "C:/work/unity" });
       },
     });
     render(Page);
@@ -3646,7 +3662,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       },
       proposal_op: () => {
         proposal = { ...proposal, status: "approved" };
-        return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 };
+        return mkOpened({ graphVersion: 1 });
       },
     });
     render(Page);
@@ -3713,7 +3729,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           ],
         },
       ],
-      branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      branch_op: () => mkOpened({ graphVersion: 1 }),
       open_external_url: () => null,
     });
     render(Page);
@@ -3767,7 +3783,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [{ name: "origin", branches: ["origin/feat/boat"] }],
         fetched: null,
       }),
-      history_edit: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      history_edit: () => mkOpened({ graphVersion: 1 }),
     });
     render(Page);
 
@@ -3797,18 +3813,20 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
       wip: false,
       place: "elsewhere",
       parentPlace: "straight",
+      after: null,
+      faded: false,
       layout: { node: 0, segments: [], overflow: false },
     };
     app({
       launch_path: () => "C:/work/repo",
-      open_repo: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 0 }),
+      open_repo: () => mkOpened({ rows: 2 }),
       graph_rows: () => [ROW, staleRow],
       branches: () => ({
         local: [{ name: "main", current: true, upstream: "origin/main", ahead: 1, behind: 0 }],
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: null,
       }),
-      history_edit: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 1 }),
+      history_edit: () => mkOpened({ rows: 2, graphVersion: 1 }),
       stale_origin_commits: () => ["f".repeat(40)],
     });
     render(Page);
@@ -3931,7 +3949,7 @@ describe("compare view (R12-B)", () => {
       }),
       file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
       predict_conflicts: () => [],
-      take_version: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      take_version: () => mkOpened(),
     });
     render(Page);
     await fireEvent.contextMenu(await screen.findByText("first commit"), { clientX: 5, clientY: 5 });
@@ -4003,9 +4021,9 @@ describe("overlap radar (R11-B)", () => {
       news: [radar()],
       commit: () => {
         version++;
-        return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+        return mkOpened();
       },
-      pull: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, outcome: { kind: "upToDate" } }),
+      pull: () => ({ opened: mkOpened(), outcome: { kind: "upToDate" }, lfs: null }),
     });
     render(Page);
     await screen.findByText("first commit");

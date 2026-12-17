@@ -87,6 +87,7 @@ describe("CloneDialog", () => {
         done: 1,
         total: 2,
         bytes: { done: 2_097_152, total: 4_194_304, perSec: 0, etaSecs: null },
+        cancellable: true,
       },
       error: null,
       queuedAt: 0,

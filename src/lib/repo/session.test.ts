@@ -4,7 +4,7 @@ import { Failure } from "$lib/failure";
 import { RepoSession } from "$lib/repo/session.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
-const opened = (graphVersion = 0): Opened => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion });
+const opened = (graphVersion = 0): Opened => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion, graphOrder: "date", state: null, refsMoved: false });
 
 const state = (branch: string, undo: string | null = null, read = 0): RepoState => ({
   read,
@@ -125,8 +125,8 @@ describe("RepoSession", () => {
     });
     const push = session.network("push", () => queued.promise);
     expect(session.fetching?.op).toBe("pull");
-    session.progress(1, "push", { phase: "Writing objects", percent: 10, done: 1, total: 10, bytes: null });
-    session.progress(1, null, { phase: "Receiving objects", percent: 40, done: 4, total: 10, bytes: null });
+    session.progress(1, "push", { phase: "Writing objects", percent: 10, done: 1, total: 10, bytes: null, cancellable: true });
+    session.progress(1, null, { phase: "Receiving objects", percent: 40, done: 4, total: 10, bytes: null, cancellable: true });
     expect(session.fetching?.progress?.percent).toBe(40);
 
     gate.resolve();

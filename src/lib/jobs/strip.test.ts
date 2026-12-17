@@ -24,7 +24,7 @@ function job(over: Partial<Job> = {}): Job {
   };
 }
 
-const progress = (percent: number) => ({ phase: "Receiving objects", percent, done: percent, total: 100, bytes: null });
+const progress = (percent: number) => ({ phase: "Receiving objects", percent, done: percent, total: 100, bytes: null, cancellable: true });
 
 describe("stripView", () => {
   it("is empty with nothing live and no pinned failure", () => {

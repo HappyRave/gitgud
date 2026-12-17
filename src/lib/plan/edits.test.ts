@@ -4,7 +4,7 @@ import { cantEdit, HistoryEdits } from "$lib/plan/edits.svelte";
 import { RepoSession } from "$lib/repo/session.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
-const opened: Opened = { id: 1, root: "C:/work/repo", rows: 3, graphVersion: 0 };
+const opened: Opened = { id: 1, root: "C:/work/repo", rows: 3, graphVersion: 0, graphOrder: "date", state: null, refsMoved: false };
 
 const state: RepoState = {
   read: 0,
@@ -36,6 +36,8 @@ const row = (id: string, tip = false): Row => ({
   wip: false,
   place: "straight",
   parentPlace: "straight",
+  after: null,
+  faded: false,
   layout: { lane: 0, color: 0, edges: [] } as unknown as Row["layout"],
 });
 

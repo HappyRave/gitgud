@@ -53,6 +53,7 @@ describe("UpdateDialog", () => {
         done: 0,
         total: 0,
         bytes: { done: 50, total: 200, perSec: 0, etaSecs: null },
+        cancellable: false,
       },
       error: null,
       queuedAt: 0,

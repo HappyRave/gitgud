@@ -71,6 +71,7 @@ describe("StatusStrip jobs", () => {
           done: 3,
           total: 10,
           bytes: { done: 360 * MB, total: 900 * MB, perSec: 20 * MB, etaSecs: 27 },
+          cancellable: true,
         },
       }),
     );

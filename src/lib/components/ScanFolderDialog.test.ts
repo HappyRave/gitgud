@@ -51,7 +51,7 @@ describe("ScanFolderDialog", () => {
   });
 
   it("a plain scan has no gone list", () => {
-    render(ScanFolderDialog, { scan: { ...RESCAN, gone: undefined }, onadd: () => {}, oncancel: () => {} });
+    render(ScanFolderDialog, { scan: { ...RESCAN, gone: [] }, onadd: () => {}, oncancel: () => {} });
     expect(screen.getByRole("dialog", { name: "Add repositories · scan C:/Work/Games" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Gone from disk" })).toBeNull();
     expect(screen.getByRole("button", { name: "Add 1 repo" })).toBeEnabled();

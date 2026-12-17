@@ -134,6 +134,8 @@ describe("RepoExtras", () => {
         root: "C:/work/unity",
         rows: 1,
         graphVersion: 0,
+        graphOrder: "date",
+        refsMoved: false,
         state: { read: 1, status: { root: "C:/work/unity", head: { kind: "branch", name: "main" }, entries: [] }, merge: null, rebase: null, sequencer: null, undo: null, redo: null },
       });
       flushSync();

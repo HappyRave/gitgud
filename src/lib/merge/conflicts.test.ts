@@ -4,12 +4,12 @@ import { Conflicts } from "$lib/merge/conflicts.svelte";
 import { RepoSession } from "$lib/repo/session.svelte";
 import { mockCommands } from "$lib/test/ipc";
 
-const opened: Opened = { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
+const opened: Opened = { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0, graphOrder: "date", state: null, refsMoved: false };
 
 const merge = (resolved: boolean[]): MergeState => ({
   theirs: "feature",
   message: "Merge branch 'feature'",
-  conflicts: resolved.map((r, i) => ({ path: `f${i}.txt`, kind: "code", resolved: r })),
+  conflicts: resolved.map((r, i) => ({ path: `f${i}.txt`, kind: "code", lfs: false, resolved: r })),
 });
 
 const state = (m: MergeState | null): RepoState => ({

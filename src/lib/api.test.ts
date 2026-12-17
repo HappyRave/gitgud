@@ -16,9 +16,9 @@ import { mockCommands } from "./test/ipc";
 
 describe("gitInfo", () => {
   it("calls git_info and returns its result", async () => {
-    const calls = mockCommands({ git_info: () => ({ path: "C:/git/git.exe", version: "2.56.1" }) });
+    const calls = mockCommands({ git_info: () => ({ path: "C:/git/git.exe", version: "2.56.1", source: "system" }) });
 
-    await expect(gitInfo()).resolves.toEqual({ path: "C:/git/git.exe", version: "2.56.1" });
+    await expect(gitInfo()).resolves.toEqual({ path: "C:/git/git.exe", version: "2.56.1", source: "system" });
     expect(calls.map((c) => c.cmd)).toEqual(["git_info"]);
   });
 
@@ -35,7 +35,7 @@ describe("gitInfo", () => {
 
 describe("repo commands", () => {
   it("send their arguments under the names Rust expects", async () => {
-    const opened = { id: 3, root: "C:/r", rows: 10, graphVersion: 0 };
+    const opened = { id: 3, root: "C:/r", rows: 10, graphVersion: 0, graphOrder: "date" as const, state: null, refsMoved: false };
     const calls = mockCommands({
       open_repo: () => opened,
       repo_state: () => ({

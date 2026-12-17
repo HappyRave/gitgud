@@ -112,8 +112,8 @@ describe("ImageDiff", () => {
       before: BEFORE,
       after: AFTER,
       path: "Art/Hero_D.dds",
-      beforeMeta: { size: 2048, lfs: false, oid: null, hydrated: true },
-      afterMeta: { size: 1024, lfs: false, oid: null, hydrated: true },
+      beforeMeta: { size: 2048, lfs: false, hydrated: true },
+      afterMeta: { size: 1024, lfs: false, hydrated: true },
     });
     expect(screen.getByText("DDS · 1.0 KB smaller")).toBeInTheDocument();
 

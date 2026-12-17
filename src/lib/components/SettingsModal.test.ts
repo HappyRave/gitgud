@@ -33,6 +33,7 @@ const stats = (over: Partial<CacheStats> = {}): CacheStats => ({
   previewTextures: 0,
   previewBytes: 0,
   ...over,
+  previewGeometry: over.previewGeometry ?? 0,
 });
 
 describe("SettingsModal", () => {
@@ -394,7 +395,7 @@ describe("SettingsModal", () => {
         const base = target === "cursor" ? ".cursor/rules/gitgud.mdc" : ".claude/skills/gitgud/SKILL.md";
         return target === "claude" && withHooks ? `${base} + .claude/settings.local.json` : base;
       },
-      refresh_index: () => ({ id: 7, root: "C:/work/boat", rows: 1, graphVersion: 0 }),
+      refresh_index: () => ({ id: 7, root: "C:/work/boat", rows: 1, graphVersion: 0, graphOrder: "date", state: null, refsMoved: false }),
       repo_config_health: () => ({
         configBytes: 1200,
         staleLfsVerifyEntries: 0,

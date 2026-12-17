@@ -11,6 +11,7 @@ const cache = (root: string, previewMb: number, unityMb = 0): RepoCache => ({
   previewBytes: previewMb * MB,
   previewModels: 12,
   previewTextures: 3,
+  previewGeometry: 0,
   unityBytes: unityMb * MB,
   metaFiles: 2048,
 });
