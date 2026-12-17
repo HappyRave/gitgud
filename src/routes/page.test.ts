@@ -1214,6 +1214,7 @@ describe("start page: working-copy diffs and hunks", () => {
           ? { ...STATUS, entries: [{ path: "a.txt", kind: "tracked", index: "modified", worktree: "modified" }] }
           : STATUS,
       worktree_file_diff: () => HUNK_DIFF,
+      file_stamp: () => (staged ? "a.txt:staged" : "a.txt"),
       stage_hunk: () => {
         staged = true;
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
@@ -1304,7 +1305,7 @@ describe("start page: working-copy diffs and hunks", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "a.txt" }));
     await screen.findByRole("region", { name: "Unstaged changes in a.txt" });
 
-    await emit("repo-changed", 1);
+    await emit("repo-changed", { id: 1, changes: null });
 
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: /changes in a\.txt/ })).not.toBeInTheDocument());
   });
@@ -1388,7 +1389,7 @@ describe("start page: commit detail", () => {
     await fireEvent.click(await screen.findByText("first commit"));
     await screen.findByRole("region", { name: "Commit" });
 
-    await emit("repo-changed", 1);
+    await emit("repo-changed", { id: 1, changes: null });
 
     await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Commit" })).not.toBeInTheDocument());
   });
@@ -1408,7 +1409,7 @@ describe("start page: outside changes", () => {
 
     entries = [...entries, { path: "outside.txt", kind: "untracked", index: null, worktree: null }];
     version = 1;
-    await emit("repo-changed", 1);
+    await emit("repo-changed", { id: 1, changes: null });
 
     expect(await screen.findByText("outside.txt")).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "refresh_repo")?.args).toEqual({ id: 1 });
@@ -1435,7 +1436,7 @@ describe("start page: outside changes", () => {
     render(Page);
     await screen.findByText("first commit");
 
-    await emit("repo-changed", 1);
+    await emit("repo-changed", { id: 1, changes: null });
     await vi.waitFor(() => expect(reads).toBe(2));
     await fireEvent.keyDown(window, { key: "y", ctrlKey: true });
     expect(await screen.findByText("new.txt")).toBeInTheDocument();
@@ -1557,7 +1558,7 @@ describe("start page: outside changes", () => {
     render(Page);
     await screen.findByText("first commit");
 
-    await emit("repo-changed", 1);
+    await emit("repo-changed", { id: 1, changes: null });
 
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state")).toHaveLength(2));
     expect(calls.filter((c) => c.cmd === "graph_rows")).toHaveLength(1);
@@ -1568,7 +1569,7 @@ describe("start page: outside changes", () => {
     render(Page);
     await screen.findByText("first commit");
 
-    await emit("repo-changed", 9);
+    await emit("repo-changed", { id: 9, changes: null });
     await new Promise((r) => setTimeout(r, 20));
 
     expect(calls.some((c) => c.cmd === "refresh_repo")).toBe(false);
@@ -1590,7 +1591,7 @@ describe("start page: outside changes", () => {
     await screen.findByText("first commit");
 
     for (let i = 0; i < 5; i++) {
-      await emit("repo-changed", 1);
+      await emit("repo-changed", { id: 1, changes: null });
     }
     release();
 
@@ -2625,7 +2626,7 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     ]);
   });
 
-  it("a hidden tab keeps its status current but reads its side panes only once shown", async () => {
+  it("a hidden tab keeps its count current but reads only once shown", async () => {
     const repo = (id: string, name: string, order: number) => ({
       id,
       name,
@@ -2658,14 +2659,17 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     // The hidden tab opens after the shown one; wait until it shows its graph.
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "graph_rows" && (c.args as { id: number }).id === 1)).toBe(true));
 
-    await emit("repo-changed", 1);
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_state" && (c.args as { id: number }).id === 1)).toHaveLength(2));
+    const refreshesOf1 = () => calls.filter((c) => c.cmd === "refresh_repo" && (c.args as { id: number }).id === 1).length;
+    await emit("repo-changed", { id: 1, changes: 7 });
+    expect(await screen.findByLabelText("7 uncommitted")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 300));
+    expect(refreshesOf1()).toBe(0);
     expect(tagsFor(1)).toBe(0);
     expect(branchesFor(1)).toBe(0);
     expect(stashesFor(1)).toBe(0);
 
     await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
+    await vi.waitFor(() => expect(refreshesOf1()).toBe(1));
     await vi.waitFor(() => expect(tagsFor(1)).toBe(1));
     await vi.waitFor(() => expect(branchesFor(1)).toBe(1));
   });

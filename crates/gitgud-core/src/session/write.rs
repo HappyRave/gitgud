@@ -101,7 +101,9 @@ impl Session {
                     config_hash: new_hash,
                     ..open
                 };
-                return self.replace(id, updated);
+                let mut opened = self.replace(id, updated)?;
+                opened.refs_moved = stamp_changed;
+                return Ok(opened);
             }
             return Ok(opened(id, &open));
         };
@@ -118,10 +120,12 @@ impl Session {
             graph_version: open.graph_version + 1,
             slot: slot.clone(),
         };
-        if !open.graph.same_refs(&fresh.graph) {
+        let refs_moved = !open.graph.same_refs(&fresh.graph);
+        if refs_moved {
             self.keep_commit_graph(&fresh);
         }
-        let opened = self.replace(id, fresh)?;
+        let mut opened = self.replace(id, fresh)?;
+        opened.refs_moved = refs_moved || stamp_changed;
         self.record_timing(
             match kind {
                 RefreshKind::Full => "refresh",
@@ -376,6 +380,22 @@ mod tests {
         let now = session.repo_state(opened.id).unwrap();
         assert!(now.read > staged.read);
         assert_eq!(now.status, staged.status);
+    }
+
+    #[test]
+    fn a_refresh_says_whether_refs_or_config_moved() {
+        let session = Session::default();
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let id = session.open(repo.path()).unwrap().id;
+
+        repo.write("a.txt", "edited\n");
+        assert!(!session.refresh(id).unwrap().refs_moved, "a file edit");
+        repo.git(&["branch", "side"]);
+        assert!(session.refresh(id).unwrap().refs_moved, "a new branch");
+        assert!(!session.refresh(id).unwrap().refs_moved, "nothing since");
+        repo.git(&["config", "branch.main.description", "notes"]);
+        assert!(session.refresh(id).unwrap().refs_moved, "the config");
     }
 
     #[test]

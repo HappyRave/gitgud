@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff } from "$lib/api";
 import { prefs, setViewMode } from "$lib/prefs.svelte";
+import { mockCommands } from "$lib/test/ipc";
 import FileDiffPane from "./FileDiffPane.svelte";
 
 const diffOf = (text: string): FileDiff => ({
@@ -23,18 +24,24 @@ describe("FileDiffPane", () => {
   });
 
   it("keeps the shown diff up while a refresh of the same file loads", async () => {
+    let stamp = 0;
+    mockCommands({ file_stamp: () => String(stamp++) });
     let answer!: (d: FileDiff) => void;
-    const load = vi.fn().mockResolvedValueOnce(diffOf("first")).mockReturnValueOnce(new Promise<FileDiff>((r) => (answer = r)));
+    const later = new Promise<FileDiff>((r) => (answer = r));
+    const load = vi.fn().mockResolvedValueOnce(diffOf("first")).mockReturnValue(later);
     const view = render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "unstaged", bust: 1, load });
     await screen.findByText("first");
 
     await view.rerender({ bust: 2 });
+    await vi.waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(1));
     expect(screen.getByText("first")).toBeInTheDocument();
     answer(diffOf("second"));
     expect(await screen.findByText("second")).toBeInTheDocument();
   });
 
-  it("a refresh that changed nothing leaves the drawn lines alone", async () => {
+  it("a refresh where the file moved but its diff didn't leaves the drawn lines alone", async () => {
+    let stamp = 0;
+    mockCommands({ file_stamp: () => String(stamp++) });
     const load = vi.fn(async () => diffOf("same"));
     const view = render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "unstaged", bust: 1, load });
     const line = await screen.findByText("same");
@@ -44,6 +51,7 @@ describe("FileDiffPane", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(line).toBeInTheDocument();
   });
+
 
   it("drops a slow answer for a file no longer shown", async () => {
     let answerOld!: (d: FileDiff) => void;

@@ -1,6 +1,7 @@
 use gitgud_core::graph::{Graph, GraphOrder, Part, Place, RefLabel, Row};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
+use gitgud_core::task::Cancel;
 use gitgud_core::testing::TestRepo;
 
 fn history() -> TestRepo {
@@ -164,23 +165,45 @@ fn find_in_files_matches_changed_paths_against_the_first_parent() {
     let subjects = |hits: Vec<usize>| -> Vec<String> {
         hits.into_iter().map(|i| all[i].subject.clone()).collect()
     };
+    let find = |query: &str| graph.find_in_files(&r, query, &Cancel::default());
 
     assert_eq!(
-        subjects(graph.find_in_files(&r, "systemsta").unwrap()),
+        subjects(find("systemsta").unwrap()),
         ["remove", "tune", "add settings"],
         "case-insensitive, deletions too, never the WIP row"
     );
     assert_eq!(
-        subjects(graph.find_in_files(&r, "assets/").unwrap()),
+        subjects(find("assets/").unwrap()),
         ["remove", "tune", "add settings"],
         "a folder in the path"
     );
     assert_eq!(
-        subjects(graph.find_in_files(&r, "B.TXT").unwrap()),
+        subjects(find("B.TXT").unwrap()),
         ["unrelated"],
         "the cached second search"
     );
-    assert!(graph.find_in_files(&r, " ").unwrap().is_empty());
+    assert!(find(" ").unwrap().is_empty());
+}
+
+#[test]
+fn a_cancelled_file_search_stops() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "1").commit_all("a");
+    let r = repo::open(repo.path()).unwrap();
+    let graph = Graph::build(&r, false, GraphOrder::Ancestor).unwrap();
+    let cancel = Cancel::default();
+    cancel.cancel();
+
+    assert!(matches!(
+        graph.find_in_files(&r, "a.txt", &cancel),
+        Err(Error::Cancelled)
+    ));
+    assert_eq!(
+        graph
+            .find_in_files(&r, "a.txt", &Cancel::default())
+            .unwrap(),
+        [0]
+    );
 }
 
 #[test]

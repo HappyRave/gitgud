@@ -23,7 +23,7 @@ async fn remote_mutate<R: Runtime>(
 ) -> Result<Vec<RemoteInfo>, Error> {
     crate::blocking(app, move |app| {
         let out = op(&app.state::<Session>())?;
-        crate::emit(app, crate::REPO_CHANGED, id);
+        crate::emit_repo_changed(app, id, None);
         Ok(out)
     })
     .await

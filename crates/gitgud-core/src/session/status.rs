@@ -16,6 +16,8 @@ pub(super) struct CachedStatus {
     pub(super) head_name: Option<String>,
     pub(super) index_stamp: Option<(std::time::SystemTime, u64)>,
     pub(super) status: crate::repo::Status,
+    /// The index's stat data was behind the work tree, and no refresh has caught it up.
+    pub(super) stale_stats: bool,
 }
 
 pub(super) fn index_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
@@ -224,10 +226,42 @@ impl Session {
         Ok(status)
     }
 
+    /// How many files of repo `id` changed, read like [`Session::repo_status`] but never
+    /// starting the index stat refresh, whose `index.lock` a git the user runs meanwhile
+    /// would trip on; the next status read does it. For each outside change, on every
+    /// open repo.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Read`].
+    pub fn change_count(&self, id: u32) -> Result<usize, Error> {
+        let open = self.get(id)?;
+        Ok(self
+            .read_status_with(&open, &open.repo, false)?
+            .entries
+            .len())
+    }
+
     pub(super) fn read_status_cached(
         &self,
         open: &OpenRepo,
         repo: &Repo,
+    ) -> Result<crate::repo::Status, Error> {
+        self.read_status_with(open, repo, true)
+    }
+
+    /// Whether an index stat refresh (and its `index.lock`) may still be under way, for
+    /// tests that run git themselves next.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn refreshing_index_stats(&self) -> bool {
+        !lock(&self.index_stat_refreshes).is_empty()
+    }
+
+    fn read_status_with(
+        &self,
+        open: &OpenRepo,
+        repo: &Repo,
+        refresh_stats: bool,
     ) -> Result<crate::repo::Status, Error> {
         let Some(dirty_arc) = open.slot.watch(RepoWatcher::dirty) else {
             // Standalone / unwatched repos never serve cached status so direct disk edits in tests stay visible.
@@ -246,10 +280,22 @@ impl Session {
         if let Some(cached) = cached_snapshot {
             let delta = lock(&dirty_arc).changes_since(cached.epoch);
             match delta {
-                WatchDelta::Unchanged => return Ok(cached.status),
+                WatchDelta::Unchanged => {
+                    if cached.stale_stats && refresh_stats {
+                        self.maybe_refresh_index_stats(
+                            open,
+                            dirty_arc,
+                            cached.epoch,
+                            cached.head,
+                            cached.head_name,
+                        );
+                    }
+                    return Ok(cached.status);
+                }
                 WatchDelta::Paths(paths) => {
                     let mut patched = cached.status;
                     let (fresh, has_stale_stats) = repo.status_entries_of_checked(&paths)?;
+                    let has_stale_stats = has_stale_stats || cached.stale_stats;
                     patch_status_entries(&mut patched.entries, &paths, fresh);
                     if lock(&dirty_arc).epoch() == epoch_before {
                         let key_after = status_key(repo);
@@ -263,9 +309,10 @@ impl Session {
                                 head_name: key.head_name.clone(),
                                 index_stamp: key_after.index_stamp,
                                 status: patched.clone(),
+                                stale_stats: has_stale_stats,
                             });
                             lock(&dirty_arc).prune_through(epoch_before);
-                            if has_stale_stats {
+                            if has_stale_stats && refresh_stats {
                                 self.maybe_refresh_index_stats(
                                     open,
                                     dirty_arc,
@@ -283,16 +330,18 @@ impl Session {
         }
         let scan = StatusScan::read(repo, &dirty_arc)?;
         let status = scan.status.clone();
-        self.keep_status(open, dirty_arc, scan);
+        self.keep_status(open, dirty_arc, scan, refresh_stats);
         Ok(status)
     }
 
-    /// Caches `scan` unless something moved since it began.
+    /// Caches `scan` unless something moved since it began; stale stat data is
+    /// refreshed when `refresh_stats`, else left marked for the next read.
     pub(super) fn keep_status(
         &self,
         open: &OpenRepo,
         dirty: Arc<Mutex<WatchDirty>>,
         scan: StatusScan,
+        refresh_stats: bool,
     ) {
         let StatusScan {
             epoch,
@@ -313,9 +362,10 @@ impl Session {
             head_name: after.head_name.clone(),
             index_stamp: after.index_stamp,
             status,
+            stale_stats,
         });
         lock(&dirty).prune_through(epoch);
-        if stale_stats {
+        if stale_stats && refresh_stats {
             self.maybe_refresh_index_stats(open, dirty, epoch, after.head, after.head_name);
         }
     }
@@ -390,6 +440,7 @@ impl Session {
                     && cached.head_name == expected_head_name
                 {
                     cached.index_stamp = index_stamp(&repo);
+                    cached.stale_stats = false;
                 }
             }
         });
@@ -504,6 +555,31 @@ mod tests {
         assert!(moved(), "staged elsewhere");
         repo.git(&["commit", "-q", "-m", "b"]);
         assert!(moved(), "committed elsewhere");
+    }
+
+    #[test]
+    fn counting_changes_leaves_the_index_to_status_reads() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1\n").commit_all("init");
+        let session = Session::default();
+        let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
+        let index = repo.path().join(".git/index");
+        let stamp = || std::fs::metadata(&index).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let before = stamp();
+        repo.write("a.txt", "1\n");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+
+        assert_eq!(session.change_count(id).unwrap(), 0);
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        assert_eq!(stamp(), before, "a count runs no update-index");
+
+        session.repo_status(id).unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while stamp() == before && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_ne!(stamp(), before, "a status read refreshes the stale stats");
     }
 
     #[test]

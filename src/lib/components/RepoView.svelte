@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import {
     gitInfo,
@@ -272,7 +272,24 @@
     }
   });
 
-  listenWhileMounted(onRepoChanged((id) => session.outsideChange(id)));
+  // A hidden tab only keeps its count current, and reads the rest once shown.
+  listenWhileMounted(
+    onRepoChanged((id, changes) => {
+      if (active) {
+        void session.outsideChange(id);
+      } else if (session.current(id)) {
+        session.changedWhileHidden(id);
+        if (changes !== null) {
+          onstatuschange?.(changes);
+        }
+      }
+    }),
+  );
+  $effect(() => {
+    if (active) {
+      untrack(() => session.shown());
+    }
+  });
   listenWhileMounted(
     onRepoNews((news) => showNews(news, { session, extras, watch, follow, download: actions.downloadForScenes })),
   );

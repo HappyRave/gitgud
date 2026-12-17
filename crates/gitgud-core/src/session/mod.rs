@@ -108,6 +108,8 @@ pub struct Opened {
     pub graph_order: GraphOrder,
     /// The working copy and any stopped operation; `None` when only refs were read again.
     pub state: Option<RepoState>,
+    /// A refresh saw refs or the repo's config move since the one before.
+    pub refs_moved: bool,
 }
 
 fn opened(id: u32, open: &OpenRepo) -> Opened {
@@ -118,6 +120,7 @@ fn opened(id: u32, open: &OpenRepo) -> Opened {
         graph_version: open.graph_version,
         graph_order: open.graph.order(),
         state: None,
+        refs_moved: false,
     }
 }
 
@@ -206,7 +209,7 @@ impl Session {
                 watcher.report();
             }
             *lock(&open.slot.watcher) = Some(watcher);
-            self.keep_status(&open, dirty, scan);
+            self.keep_status(&open, dirty, scan, true);
         }
         let state = self.repo_state(id).inspect_err(|_| {
             let _ = self.close(id);
@@ -277,6 +280,19 @@ impl Session {
         let rows = open.graph.rows(&open.repo, start, count)?;
         self.record_timing("graph_rows", started);
         Ok(rows)
+    }
+
+    /// Rows of repo `id` whose commit changed a path containing `query`; see
+    /// [`Graph::find_in_files`]. A newer search of the same repo stops this one.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Read`], or [`Error::Cancelled`] once a newer
+    /// search took over.
+    pub fn find_in_files(&self, id: u32, query: &str) -> Result<Vec<usize>, Error> {
+        let open = self.get(id)?;
+        let cancel = crate::task::Cancel::default();
+        open.slot.finding.start(&cancel);
+        open.graph.find_in_files(&open.repo, query, &cancel)
     }
 
     pub fn graph_order(&self) -> GraphOrder {

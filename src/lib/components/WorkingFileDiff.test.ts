@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FileDiff, Side } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
+import { mountLive } from "$lib/test/liveProps.svelte";
 import { row, tableDiff } from "$lib/test/table";
 import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
@@ -14,7 +15,9 @@ const diff = (text: string): FileDiff => ({
 
 function setup(props: { side?: Side; perHunk?: boolean; revision?: number } = {}) {
   let version = 0;
-  const calls = mockCommands({ worktree_file_diff: () => diff(`version ${version++}`) });
+  let stamp = 0;
+  // Every status read finds the file moved.
+  const calls = mockCommands({ worktree_file_diff: () => diff(`version ${version++}`), file_stamp: () => String(stamp++) });
   const onhunk = vi.fn();
   const view = render(WorkingFileDiff, {
     repoId: 3,
@@ -32,7 +35,7 @@ describe("WorkingFileDiff", () => {
     const { calls } = setup({ side: "staged" });
 
     expect(await screen.findByText("version 0")).toBeInTheDocument();
-    expect(calls[0]).toEqual({ cmd: "worktree_file_diff", args: { id: 3, path: "f.txt", side: "staged" } });
+    expect(calls.find((c) => c.cmd === "worktree_file_diff")).toEqual({ cmd: "worktree_file_diff", args: { id: 3, path: "f.txt", side: "staged" } });
     expect(screen.getByRole("region", { name: "Staged changes in f.txt" })).toBeInTheDocument();
   });
 
@@ -185,6 +188,25 @@ describe("WorkingFileDiff", () => {
     stamp = "two";
     await view.rerender({ ...props, revision: 6 });
     await vi.waitFor(() => expect(screen.getByAltText("HEAD")).toHaveAttribute("src", expect.stringContaining("&v=6")));
+  });
+
+  it("a status read loads the text diff again only when the file itself moved", async () => {
+    let stamp = "one";
+    const calls = mockCommands({ worktree_file_diff: () => diff("text"), file_stamp: () => stamp });
+    const view = mountLive(WorkingFileDiff, { repoId: 3, path: "f.txt", side: "unstaged", revision: 4, perHunk: true, onhunk: () => {} });
+    await screen.findByText("text");
+    const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
+    await vi.waitFor(() => expect(count("file_stamp")).toBe(1));
+
+    view.props.revision = 5;
+    await vi.waitFor(() => expect(count("file_stamp")).toBe(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(count("worktree_file_diff")).toBe(1);
+
+    stamp = "two";
+    view.props.revision = 6;
+    await vi.waitFor(() => expect(count("worktree_file_diff")).toBe(2));
+    view.destroy();
   });
 
   it("fetches an unhydrated non-image LFS binary object and refreshes its diff metadata", async () => {

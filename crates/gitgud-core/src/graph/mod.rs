@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use topology::TopologyUpdate;
 
 use crate::repo::{Error, Repo, read_err};
+use crate::task::Cancel;
 
 /// How graph rows are ordered. Both show every child above its parents.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,8 +345,13 @@ impl Graph {
     /// against its first parent, in graph order. Slow the first time on a long history.
     ///
     /// # Errors
-    /// [`Error::Read`] when a commit or tree can't be read.
-    pub fn find_in_files(&self, repo: &Repo, query: &str) -> Result<Vec<usize>, Error> {
+    /// [`Error::Read`] when a commit or tree can't be read, [`Error::Cancelled`].
+    pub fn find_in_files(
+        &self,
+        repo: &Repo,
+        query: &str,
+        cancel: &Cancel,
+    ) -> Result<Vec<usize>, Error> {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
             return Ok(Vec::new());
@@ -354,7 +360,7 @@ impl Graph {
             .filter(|&row| !self.topology.is_wip(row) && self.topology.ghost(row).is_none())
             .collect();
         let ids: Vec<gix::ObjectId> = rows.iter().map(|&row| self.topology.id(row)).collect();
-        let paths = repo.changed_paths(&ids)?;
+        let paths = repo.changed_paths(&ids, cancel)?;
         Ok(rows
             .into_iter()
             .zip(paths)

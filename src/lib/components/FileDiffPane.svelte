@@ -73,11 +73,13 @@
   const showVisual = $derived(mode === "visual" && viewerKind !== null && !!after);
   const skipTextDiff = $derived(showVisual && viewerKind !== null && TEXT_VISUAL_KINDS.has(viewerKind));
   const structural = $derived(isUnityYaml(path) && mode === "structure" && !!loadUnity);
-  const versionBust = $derived((bust ?? 0) + fetchRev);
-  /** Bumped when what the viewer shows moved, which a status read alone doesn't tell. */
+  /** Bumped when what the pane shows moved, which a status read alone doesn't tell. */
   let moved = $state(0);
   let kept = { view: "", moved: 0, rev: 0 };
-  /** The revision the viewers load: held through status reads, which must not rewind a sound or reset a camera. */
+  /**
+   * The revision the pane loads: held through status reads that didn't touch this file, which
+   * must not reload its diff, rewind a sound or reset a camera.
+   */
   const contentRev = $derived.by(() => {
     const view = `${repoId}\n${path}\n${version}`;
     if (view !== kept.view || moved !== kept.moved) {
@@ -97,7 +99,7 @@
 
   let stamped: { view: string; stamp: string } | null = null;
   $effect(() => {
-    if (bust === null || (!showVisual && !images)) {
+    if (bust === null) {
       return;
     }
     const view = `${repoId}\n${path}`;
@@ -154,12 +156,14 @@
 
   // A new file, version or setting clears the diff so loading shows; a bust alone keeps it up.
   let shownView = "";
+  // A string, so a parent's new `opened` object with the same id doesn't rerun the load.
+  const loadView = $derived(`${repoId}\n${path}\n${version}\n${prefs.ignoreWhitespace}\n${structural}`);
 
   $effect(() => {
+    const view = loadView;
     const ws = prefs.ignoreWhitespace;
     const wantUnity = structural;
-    const view = `${repoId}\n${path}\n${version}\n${ws}\n${wantUnity}`;
-    void versionBust;
+    void viewerBust;
     if (view !== shownView) {
       shownView = view;
       diff = null;
@@ -188,8 +192,9 @@
           }
         },
       );
-    if (wantUnity && loadUnity) {
-      untrack(() => loadUnity()).then(
+    const loadStructure = untrack(() => (wantUnity ? loadUnity : undefined));
+    if (loadStructure) {
+      untrack(() => loadStructure()).then(
         (u) => {
           if (stale) {
             return;

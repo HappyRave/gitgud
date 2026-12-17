@@ -91,6 +91,7 @@ export class RepoSession {
   #refreshing = false;
   #refreshAgain = false;
   #refreshAfterBusy = false;
+  #refreshWhenShown = false;
   #destroyed = false;
 
   constructor(hooks: ShowHooks = {}) {
@@ -377,7 +378,7 @@ export class RepoSession {
   }
 
   #drainDeferredRefresh() {
-    if (this.#pending === 0 && !this.fetching && this.#refreshAfterBusy && !this.#destroyed && this.opened) {
+    if (!this.busy && this.#refreshAfterBusy && !this.#destroyed && this.opened) {
       this.#refreshAfterBusy = false;
       void this.outsideChange(this.opened.id);
     }
@@ -399,12 +400,28 @@ export class RepoSession {
     }
   }
 
+  /** Something changed outside gitgud while the tab is hidden: read once it shows. */
+  changedWhileHidden(id: number) {
+    if (this.current(id)) {
+      this.#refreshWhenShown = true;
+    }
+  }
+
+  /** The tab shows: reads what changed while it was hidden. */
+  shown() {
+    if (this.#refreshWhenShown && this.opened && !this.#destroyed) {
+      this.#refreshWhenShown = false;
+      void this.outsideChange(this.opened.id);
+    }
+  }
+
   /** Something changed outside gitgud: refresh, coalescing a storm into back-to-back reads. */
   async outsideChange(id: number) {
     if (this.#destroyed || this.opened?.id !== id) {
       return;
     }
-    if (this.writing || this.#networks.some((e) => e.op !== "lfs")) {
+    // A fetch or push moves no file: edits saved meanwhile show at once. A pull waits.
+    if (this.busy) {
       this.#refreshAfterBusy = true;
       return;
     }
@@ -424,7 +441,9 @@ export class RepoSession {
         if (this.#destroyed || !this.current(id)) {
           break;
         }
-        await this.present(next);
+        // The graph's version also moves when another read (a fetch) saw the refs move first.
+        const refsMoved = next.refsMoved || next.graphVersion !== this.opened?.graphVersion;
+        await this.present(next, !refsMoved);
       } while (this.#refreshAgain && !this.#destroyed && this.current(id));
     } catch (err) {
       if (!this.#destroyed) {

@@ -27,6 +27,7 @@
   import { TINT } from "$lib/model/compare";
   import { setModelShading } from "$lib/prefs.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { sameData } from "$lib/same";
   import FileName from "./FileName.svelte";
   import Icon from "./Icon.svelte";
   import ModelViewer from "./ModelViewer.svelte";
@@ -173,6 +174,10 @@
         if (stale || key !== `${repoId}:${path}:${revision}`) {
           return;
         }
+        // A status read that left the conflict as it was keeps the picks' check and the 3D result.
+        if (sameData(m, merge)) {
+          return;
+        }
         const ids = new Set(m.rows.map((r) => r.id));
         for (const id of [...picks.keys()]) {
           if (!ids.has(id)) {
@@ -184,6 +189,8 @@
           currentId = m.rows[0]?.id ?? null;
         }
         built = null;
+        building = false;
+        buildSeq += 1;
         if (has3d && resultOpen) {
           buildResult();
         }
@@ -236,13 +243,13 @@
       return;
     }
     const snapshot = new Map(picks);
+    // A newer build, another file or a changed conflict moves `buildSeq` on.
     const seq = ++buildSeq;
-    const key = `${repoId}:${path}:${revision}`;
     building = true;
     buildError = null;
     repoProgress.activity("Drafting merged Unity file…", () => propertyMergeDraft(repoId, path, toPicks(rows, snapshot))).then(
       () => {
-        if (seq !== buildSeq || key !== `${repoId}:${path}:${revision}`) {
+        if (seq !== buildSeq) {
           return;
         }
         const at = clock(Date.now() / 1000);
@@ -250,7 +257,7 @@
         building = false;
       },
       (err) => {
-        if (seq === buildSeq && key === `${repoId}:${path}:${revision}`) {
+        if (seq === buildSeq) {
           buildError = String(err);
           building = false;
         }

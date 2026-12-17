@@ -50,6 +50,8 @@ export interface Opened {
   graphOrder?: GraphOrder;
   /** What an open, a write or a refresh leaves; none when only refs were read again. */
   state?: RepoState | null;
+  /** A refresh saw refs or the repo's config move: the ref-based panels read again. */
+  refsMoved?: boolean;
 }
 
 export type RefLabel =

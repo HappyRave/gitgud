@@ -88,8 +88,12 @@ export const onTaskProgress = (handler: (id: number, op: TaskOp, progress: Progr
   listen<{ id: number; op: TaskOp; progress: Progress }>("task-progress", (e) =>
     handler(e.payload.id, e.payload.op, e.payload.progress),
   );
-/** Calls `handler` with a repo id when its files or refs change outside gitgud. Resolves to an unsubscribe. */
-export const onRepoChanged = (handler: (id: number) => void) => listen<number>("repo-changed", (e) => handler(e.payload));
+/**
+ * Calls `handler` with a repo id when its files or refs change outside gitgud, and the working
+ * copy's changed-file count when the backend read it. Resolves to an unsubscribe.
+ */
+export const onRepoChanged = (handler: (id: number, changes: number | null) => void) =>
+  listen<{ id: number; changes: number | null }>("repo-changed", (e) => handler(e.payload.id, e.payload.changes));
 /** Calls `handler` with what the backend's work on the shown repo found. Resolves to an unsubscribe. */
 export const onRepoNews = (handler: (news: RepoNews) => void) => listen<RepoNews>("repo-news", (e) => handler(e.payload));
 export const onCloneProgress = (handler: (progress: Progress) => void) =>

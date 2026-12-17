@@ -22,7 +22,14 @@ pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Op
         let library = app.state::<LibraryStore>();
         let change_app = app.clone();
         let opened = session.open_watched(&path, move |id| {
-            crate::emit(&change_app, crate::REPO_CHANGED, id);
+            let changes = match change_app.state::<Session>().change_count(id) {
+                Ok(count) => Some(count),
+                Err(e) => {
+                    eprintln!("gitgud: cannot count the changes of repo {id}: {e}");
+                    None
+                }
+            };
+            crate::emit_repo_changed(&change_app, id, changes);
         })?;
         if let Err(e) = library.touch_repo(opened.root.to_string_lossy().as_ref()) {
             eprintln!("gitgud: cannot update library last_opened: {e}");
@@ -59,7 +66,7 @@ pub async fn set_graph_order<R: Runtime>(
 ) -> Result<(), Error> {
     crate::blocking(app, move |app| {
         for id in app.state::<Session>().set_graph_order(order) {
-            crate::emit(app, crate::REPO_CHANGED, id);
+            crate::emit_repo_changed(app, id, None);
         }
         Ok(())
     })
@@ -74,10 +81,7 @@ session_cmd!(graph_find(id: u32, query: String) -> Vec<usize> => |s| {
     let open = s.get(id)?;
     open.graph.find(&open.repo, &query)
 });
-session_cmd!(graph_find_files(id: u32, query: String) -> Vec<usize> => |s| {
-    let open = s.get(id)?;
-    open.graph.find_in_files(&open.repo, &query)
-});
+session_cmd!(graph_find_files(id: u32, query: String) -> Vec<usize> => |s| s.find_in_files(id, &query));
 session_cmd!(commit_detail(id: u32, commit: String) -> CommitDetail => |s| s.get(id)?.repo.commit_detail(&commit));
 session_cmd!(commit_file_diff(id: u32, commit: String, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
     s.get(id)?.repo.commit_file_diff_with(&commit, &path, ignore_whitespace.unwrap_or(false))

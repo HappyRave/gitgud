@@ -207,6 +207,31 @@ describe("UnityMergeTable (R9 M2)", () => {
     });
   });
 
+  it("a status read that left the conflict as it was keeps the 3D result", async () => {
+    let merge = MERGE;
+    const calls = mockCommands({
+      property_merge: () => merge,
+      property_merge_check: () => ({ unresolved: 0, issues: [] }),
+      property_merge_draft: () => ({ unresolved: 0, issues: [] }),
+    });
+    const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve: vi.fn(), onfallbacktext: vi.fn() };
+    const view = render(UnityMergeTable, props);
+    await screen.findByText("Clashes · 2 to pick");
+    await fireEvent.click(screen.getByRole("button", { name: "Result in 3D" }));
+    await screen.findByText(/Result · built/);
+    const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
+
+    await view.rerender({ ...props, revision: 1 });
+    await vi.waitFor(() => expect(count("property_merge")).toBe(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(count("property_merge_draft")).toBe(1);
+    expect(screen.getByText(/Result · built/)).toBeInTheDocument();
+
+    merge = { ...MERGE, clashes: 1, rows: MERGE.rows.filter((r) => r.id !== "obj:yours:7") };
+    await view.rerender({ ...props, revision: 2 });
+    await vi.waitFor(() => expect(count("property_merge_draft")).toBe(2));
+  });
+
   it("offers no 3D result for files without one", async () => {
     setup({ ...MERGE, path: "Assets/Ship.asset" });
     await screen.findByText("Clashes · 2 to pick");

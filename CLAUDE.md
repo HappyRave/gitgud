@@ -31,7 +31,7 @@ dependent branches", per-step prediction with "Show the conflict" / "Keep the ol
 anyway", dashed after rows over faded commits in the graph, Done panel; an Edit stop keeps the
 normal layout under the R1 banner) and the single-commit quick edits (R on the tip renames inline,
 R on an older commit opens the plan, F / D apply at once, all undoable); Ctrl+F find in the history (whole message, author, hash prefix, ref name at once, then changed file paths
-against the first parent: `Graph::find_in_files`, paths cached per commit in `Repo::changed_paths`; the message index outlives a refresh that only moved labels; a rebuilt
+against the first parent: `Session::find_in_files`, paths cached per commit in `Repo::changed_paths`, every commit a search asked about kept, a newer search cancelling the older; the message index outlives a refresh that only moved labels; a rebuilt
 graph re-searches without revealing; marks per `docs/lab/findhits.html` B, ticks on the scrollbar; `graph_row_of`
 finds a commit's row; the field grows into the header with the count inside and the header sheds pieces while find
 is open, `findFolds` in `HistoryHeader.svelte`, per `docs/lab/findbar.html` V1; an open commit selects its first file matching
@@ -317,13 +317,20 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   that moved nothing must not (a download failing offline is retried at each status read).
   `watch::RepoWatcher` (notify) watches the root, each non-ignored top-level
   folder, and `.git` HEAD / index / refs (`pause_refs` suppresses `.git` ref/config events during
-  network ops while keeping worktree edits), debounced 100 ms (max 1 s in a storm), records bounded
+  network ops while keeping worktree edits, and reports a HEAD / index / local-branch move made meanwhile
+  when it ends; `pause_refs_quiet` doesn't, for the stat refresh, which compares the staged entries
+  itself), debounced 100 ms (max 1 s in a storm), records bounded
   dirty paths in `WatchDirty` (`MAX_PATCH_PATHS = 64`, marking full rescan for renames, `.git` refs,
   or `.gitignore`/`.gitattributes`/`.gitmodules`) so watched `Session` status reads and scoped
   writes (`stage`/`unstage`/`discard`/line- & hunk-ops) patch cached entries via `status_of` and
   share one cached `Status` across `refresh`, `repo_state`, `unity_meta_issues`, and `overlap`
   (triggering background `git update-index -q --refresh` when `gix` reports stale stats) while unwatched
-  sessions always read live from disk, and the app emits `repo-changed` with the repo id (`outsideChange` defers while `busy || fetching`, not for an LFS download).
+  sessions always read live from disk, and the app emits `repo-changed` with `{ id, changes }` (the
+  cached status's count). `outsideChange` waits only while `busy` (a write or a pull: a fetch or push
+  moves no file) and bumps `refsRevision` only when the refresh says `refsMoved` (refs or config) or
+  the graph's version moved; a hidden tab only takes the count for its tab and reads once shown.
+  A write that touches no file keeps the cached status unless the status key or `config` /
+  `info/attributes` / `info/exclude` moved.
   Ignored folders deeper down (`Game/Library/`) are watched but not reported: `IgnoredDirs` (`ignored_dirs.rs`) asks
   git's rules once per folder, forgets them when a `.gitignore` or the index changes, and never hides a folder holding a tracked file. `scene_watch::UnityScenesWatcher` watches a Unity
   project's `Library/` (top level; one created later is watched from then on) for `LastSceneManagerSetup.txt` alone and
@@ -800,7 +807,9 @@ Every feature is tested at each layer it touches:
   modules with their own tests (`$lib/graph/*`, `$lib/merge/*`, `keys.ts`, `working.ts`);
   components stay thin. Global keys are tested by firing on `window`. jsdom has no canvas or
   layout: the setup installs a recording 2D context (`$lib/test/canvas.ts`), and tests stub
-  `clientHeight`. `mockCommands` mocks events too: `emit("repo-changed", id)` reaches the page.
+  `clientHeight`. `mockCommands` mocks events too: `emit("repo-changed", { id, changes })` reaches the
+  page. testing-library's `rerender` re-fires every prop; to show what one prop change reruns, mount
+  with `mountLive` (`$lib/test/liveProps.svelte.ts`) and set that prop.
 - **Real app** (`e2e/`): `launchApp(env)` starts `target/debug/gitgud.exe` with a throwaway WebView2
   profile, and Playwright drives it. `e2e/repo.ts` mirrors `TestRepo`; `generate(n)` makes large
   histories with `git fast-import`. Pass `GITGUD_OPEN` to open a repo, since native dialogs can't

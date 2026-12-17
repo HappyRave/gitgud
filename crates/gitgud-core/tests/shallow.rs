@@ -154,7 +154,7 @@ fn find_by_changed_file_follows_the_cut() {
     let found = |query: &str| -> Vec<String> {
         let open = session.get(id).unwrap();
         let rows = open.graph.rows(&open.repo, 0, open.graph.len()).unwrap();
-        let hits = open.graph.find_in_files(&open.repo, query).unwrap();
+        let hits = session.find_in_files(id, query).unwrap();
         hits.into_iter().map(|r| rows[r].subject.clone()).collect()
     };
     assert_eq!(

@@ -7,9 +7,12 @@ use rayon::prelude::*;
 use crate::diff::file_change;
 use crate::repo::{Error, Repo, read_err, shallow_commits};
 use crate::sync::lock;
+use crate::task::Cancel;
 
 const MAX_CHANGED_PATHS: usize = 10_000;
 const EVICT_TO_CHANGED_PATHS: usize = MAX_CHANGED_PATHS * 3 / 4;
+/// Commits diffed between two looks at the cancel flag.
+const DIFF_CHUNK: usize = 2048;
 
 #[derive(Clone, Default)]
 pub(crate) struct ChangedPathsCache {
@@ -35,19 +38,24 @@ impl ChangedPathsCache {
         Some(entry.1.clone())
     }
 
-    pub fn insert_batch(&mut self, items: Vec<(ObjectId, Arc<str>)>) {
+    /// Adds `items`, keeping at least the `keep` newest entries: a search over a long
+    /// history keeps every commit it asked about, or the next one would diff them all again.
+    pub fn insert_batch(&mut self, items: Vec<(ObjectId, Arc<str>)>, keep: usize) {
         for (id, paths) in items {
             self.tick += 1;
             self.map.insert(id, (self.tick, paths));
         }
-        if self.map.len() > MAX_CHANGED_PATHS {
+        if self.map.len() > MAX_CHANGED_PATHS.max(keep) {
             let mut order: Vec<(u64, ObjectId)> = self
                 .map
                 .iter()
                 .map(|(&id, &(tick, _))| (tick, id))
                 .collect();
             order.sort_unstable_by_key(|&(tick, _)| tick);
-            let remove_count = self.map.len().saturating_sub(EVICT_TO_CHANGED_PATHS);
+            let remove_count = self
+                .map
+                .len()
+                .saturating_sub(EVICT_TO_CHANGED_PATHS.max(keep));
             for (_, id) in order.into_iter().take(remove_count) {
                 self.map.remove(&id);
             }
@@ -63,11 +71,16 @@ impl ChangedPathsCache {
 impl Repo {
     /// The paths each commit in `ids` changed against its first parent (an empty tree
     /// for a root commit), lowercased and joined by `\n`. Cached per commit; the ones
-    /// not seen yet are diffed in parallel.
+    /// not seen yet are diffed in parallel, a chunk at a time, so a cancelled search keeps
+    /// what it read.
     ///
     /// # Errors
-    /// [`Error::Read`] when a commit or tree can't be read.
-    pub(crate) fn changed_paths(&self, ids: &[ObjectId]) -> Result<Vec<Arc<str>>, Error> {
+    /// [`Error::Read`] when a commit or tree can't be read, [`Error::Cancelled`].
+    pub(crate) fn changed_paths(
+        &self,
+        ids: &[ObjectId],
+        cancel: &Cancel,
+    ) -> Result<Vec<Arc<str>>, Error> {
         let mut out: Vec<Option<Arc<str>>> = vec![None; ids.len()];
         let mut missing_pos: Vec<(usize, ObjectId)> = Vec::new();
         let shallow = shallow_commits(&self.gix())?;
@@ -85,15 +98,22 @@ impl Repo {
         }
         if !missing_pos.is_empty() {
             let unique_missing: Vec<ObjectId> = missing_pos.iter().map(|(_, id)| *id).collect();
-            let computed = unique_missing
-                .par_iter()
-                .map_init(
-                    || self.gix(),
-                    |repo, id| Ok((*id, paths_of(repo, *id, &shallow)?)),
-                )
-                .collect::<Result<Vec<_>, Error>>()?;
-            let lookup: HashMap<ObjectId, Arc<str>> = computed.iter().cloned().collect();
-            lock(&self.changed_paths).insert_batch(computed);
+            let mut lookup: HashMap<ObjectId, Arc<str>> =
+                HashMap::with_capacity(unique_missing.len());
+            for chunk in unique_missing.chunks(DIFF_CHUNK) {
+                if cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                let computed = chunk
+                    .par_iter()
+                    .map_init(
+                        || self.gix(),
+                        |repo, id| Ok((*id, paths_of(repo, *id, &shallow)?)),
+                    )
+                    .collect::<Result<Vec<_>, Error>>()?;
+                lookup.extend(computed.iter().cloned());
+                lock(&self.changed_paths).insert_batch(computed, ids.len());
+            }
             for (idx, &id) in ids.iter().enumerate() {
                 if out[idx].is_none()
                     && let Some(paths) = lookup.get(&id)
@@ -133,4 +153,39 @@ fn paths_of(repo: &gix::Repository, id: ObjectId, shallow: &[ObjectId]) -> Resul
         joined.push_str(&change.path.to_lowercase());
     }
     Ok(joined.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u32) -> ObjectId {
+        let mut bytes = [0u8; 20];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        ObjectId::from_bytes_or_panic(&bytes)
+    }
+
+    #[test]
+    fn a_search_longer_than_the_cap_keeps_every_commit_it_asked_about() {
+        let mut cache = ChangedPathsCache::default();
+        cache.insert_batch(vec![(id(0), "old".into())], 1);
+        let total = MAX_CHANGED_PATHS as u32 * 2;
+        let all: Vec<_> = (1..=total).map(|n| (id(n), Arc::from("p"))).collect();
+        for chunk in all.chunks(DIFF_CHUNK) {
+            cache.insert_batch(chunk.to_vec(), total as usize);
+        }
+
+        assert!((1..=total).all(|n| cache.get(&id(n)).is_some()));
+        assert!(
+            cache.get(&id(0)).is_none(),
+            "what the search didn't ask about goes"
+        );
+
+        cache.insert_batch(vec![(id(total + 1), "q".into())], 1);
+        assert_eq!(
+            cache.map.len(),
+            EVICT_TO_CHANGED_PATHS,
+            "a short search trims it back"
+        );
+    }
 }

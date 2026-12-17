@@ -309,7 +309,29 @@ describe("RepoSession", () => {
     expect(session.revision).toBe(1);
   });
 
-  it("defers outsideChange while fetching is active and refreshes once network finishes", async () => {
+  it("shows outside changes during a fetch or push, which move no file", async () => {
+    const calls = mockCommands({
+      open_repo: () => opened(0),
+      refresh_repo: () => opened(2),
+      repo_state: () => state("main"),
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    for (const op of ["fetch", "push"] as const) {
+      const gate = deferred<void>();
+      const net = session.network(op, async () => {
+        await gate.promise;
+        return "Done";
+      });
+
+      await session.outsideChange(1);
+      gate.resolve();
+      await net;
+    }
+    expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(2);
+  });
+
+  it("defers outsideChange during a pull and refreshes once it ends", async () => {
     const calls = mockCommands({
       open_repo: () => opened(0),
       refresh_repo: () => opened(2),
@@ -319,11 +341,10 @@ describe("RepoSession", () => {
     await session.load("C:/work/repo");
 
     const gate = deferred<void>();
-    const net = session.network("fetch", async () => {
+    const net = session.network("pull", async () => {
       await gate.promise;
-      return "Fetched";
+      return "Pulled";
     });
-    expect(session.fetching?.op).toBe("fetch");
 
     await session.outsideChange(1);
     expect(calls.some((c) => c.cmd === "refresh_repo")).toBe(false);
@@ -332,6 +353,40 @@ describe("RepoSession", () => {
     await net;
     await vi.waitFor(() => expect(session.opened?.graphVersion).toBe(2));
     expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1);
+  });
+
+  it("reads the ref-based panels again only when an outside change moved refs", async () => {
+    let next: Opened = opened(0);
+    mockCommands({ open_repo: () => opened(0), refresh_repo: () => next, repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    const refs = session.refsRevision;
+
+    await session.outsideChange(1);
+    expect(session.refsRevision).toBe(refs);
+    expect(session.revision).toBe(2);
+
+    next = { ...opened(0), refsMoved: true };
+    await session.outsideChange(1);
+    expect(session.refsRevision).toBe(refs + 1);
+
+    next = opened(1);
+    await session.outsideChange(1);
+    expect(session.refsRevision).toBe(refs + 2);
+  });
+
+  it("a change while hidden is read once, when the tab shows", async () => {
+    const calls = mockCommands({ open_repo: () => opened(0), refresh_repo: () => opened(0), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    session.changedWhileHidden(1);
+    session.changedWhileHidden(1);
+    expect(calls.some((c) => c.cmd === "refresh_repo")).toBe(false);
+
+    session.shown();
+    session.shown();
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1));
   });
 
   it("shows outside changes while LFS files download", async () => {

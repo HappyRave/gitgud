@@ -67,17 +67,8 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
             .position(|c| c.path == path && c.stage_oids == stage_oids)
         {
             let entry = cache.remove(pos);
-            let cached = Arc::new(CachedMergeStages {
-                path: entry.path.clone(),
-                stage_oids: entry.stage_oids,
-                lfs: entry.lfs,
-                parsed: entry.parsed.clone(),
-                base: entry.base.clone(),
-                ours: entry.ours.clone(),
-                theirs: entry.theirs.clone(),
-            });
-            cache.push(entry);
-            return Ok(ReadStages::Ready(cached));
+            cache.push(entry.clone());
+            return Ok(ReadStages::Ready(entry));
         }
     }
     let [base_oid, ours_oid, theirs_oid] = stage_oids;
@@ -150,7 +141,7 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         Err(Error::Refused(reason)) => return Ok(ReadStages::Unavailable(reason)),
         Err(e) => return Err(e),
     };
-    let cached = CachedMergeStages {
+    let cached = Arc::new(CachedMergeStages {
         path: path.to_owned(),
         stage_oids,
         lfs,
@@ -158,23 +149,14 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         base,
         ours,
         theirs,
-    };
-    let result = Arc::new(CachedMergeStages {
-        path: cached.path.clone(),
-        stage_oids: cached.stage_oids,
-        lfs: cached.lfs,
-        parsed: cached.parsed.clone(),
-        base: cached.base.clone(),
-        ours: cached.ours.clone(),
-        theirs: cached.theirs.clone(),
     });
     let mut cache = lock(&repo.merge_stages);
     cache.retain(|c| !(c.path == path && c.stage_oids == stage_oids));
     if cache.len() >= MERGED_CACHE_CAP {
         cache.remove(0);
     }
-    cache.push(cached);
-    Ok(ReadStages::Ready(result))
+    cache.push(cached.clone());
+    Ok(ReadStages::Ready(cached))
 }
 
 fn ready(repo: &Repo, path: &str) -> Result<Arc<CachedMergeStages>, Error> {

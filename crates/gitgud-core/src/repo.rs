@@ -55,7 +55,7 @@ pub struct Repo {
     /// `partial_lfs::edited_paths`.
     pub(crate) unpushed_paths: Mutex<Option<(u64, Arc<std::collections::BTreeSet<String>>)>>,
     /// Parsed 3-way conflict stages for active property merges (LRU).
-    pub(crate) merge_stages: Mutex<Vec<crate::unity_merge::CachedMergeStages>>,
+    pub(crate) merge_stages: Mutex<Vec<Arc<crate::unity_merge::CachedMergeStages>>>,
     /// The last line counts of the working copy; see `change_stats`.
     pub(crate) counted: Mutex<crate::change_stats::Counted>,
     /// The overlap radar's last answer; see `overlap`.

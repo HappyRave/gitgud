@@ -20,8 +20,20 @@ pub(crate) async fn blocking<R: Runtime, T: Send + 'static>(
         .map_err(|e| Error::Read(format!("a background task failed: {e}")))?
 }
 
-/// Emitted with the repo id when files or refs change outside gitgud.
+/// Emitted with [`RepoChanged`] when files or refs change outside gitgud.
 pub(crate) const REPO_CHANGED: &str = "repo-changed";
+
+/// A repo changed outside gitgud; `changes` is its changed-file count when it was read,
+/// so a hidden tab keeps its count without refreshing.
+#[derive(Clone, serde::Serialize)]
+pub(crate) struct RepoChanged {
+    pub id: u32,
+    pub changes: Option<usize>,
+}
+
+pub(crate) fn emit_repo_changed<R: Runtime>(app: &AppHandle<R>, id: u32, changes: Option<usize>) {
+    emit(app, REPO_CHANGED, RepoChanged { id, changes });
+}
 /// Emitted with what the shown repo's background work found (`gitgud_core::session::News` and its `id`).
 pub(crate) const REPO_NEWS: &str = "repo-news";
 /// Emitted while fetch, pull, push, tag, or partial-LFS runs: `{ id, op, progress }`.

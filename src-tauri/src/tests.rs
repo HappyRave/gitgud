@@ -57,9 +57,22 @@ fn history() -> TestRepo {
     repo
 }
 
+/// Opens `repo`, then waits for the index stat refresh the open may start, whose
+/// `index.lock` would fail the test's next git command.
 fn open(ipc: &Ipc, repo: &TestRepo) -> Value {
-    ipc.call("open_repo", json!({ "path": repo.path() }))
-        .unwrap()
+    let opened = ipc
+        .call("open_repo", json!({ "path": repo.path() }))
+        .unwrap();
+    let session = ipc.app.state::<Session>();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while session.refreshing_index_stats() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the stat refresh never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    opened
 }
 
 #[test]
@@ -469,7 +482,7 @@ fn remotes_and_ssh_answer_over_ipc() {
     let id = open(&ipc, &repo)["id"].clone();
     let (tx, rx) = mpsc::channel();
     ipc.app.listen_any(REPO_CHANGED, move |e| {
-        let _ = tx.send(e.payload().to_owned());
+        let _ = tx.send(changed_id(e.payload()));
     });
 
     let added = ipc
@@ -579,7 +592,8 @@ fn app_stats_and_repo_caches_answer_over_ipc() {
 fn open_repo_returns_id_root_and_row_count() {
     let ipc = Ipc::new();
     let opened = open(&ipc, &history());
-    assert_eq!(opened.as_object().unwrap().len(), 6);
+    assert_eq!(opened.as_object().unwrap().len(), 7);
+    assert_eq!(opened["refsMoved"], false);
     assert_eq!(opened["state"]["status"]["entries"], json!([]));
     assert!(opened["id"].is_u64());
     assert!(opened["root"].is_string());
@@ -1229,7 +1243,7 @@ fn predicted_conflicts_carry_the_file_with_markers() {
 }
 
 #[test]
-fn outside_changes_emit_repo_changed_with_the_id() {
+fn outside_changes_emit_repo_changed_with_the_id_and_the_count() {
     use std::sync::mpsc;
     use std::time::Duration;
     use tauri::Listener;
@@ -1238,17 +1252,23 @@ fn outside_changes_emit_repo_changed_with_the_id() {
     let repo = history();
     let (tx, rx) = mpsc::channel();
     ipc.app.listen_any(REPO_CHANGED, move |event| {
-        let _ = tx.send(event.payload().to_owned());
+        let _ = tx.send(serde_json::from_str::<Value>(event.payload()).unwrap());
     });
     let id = open(&ipc, &repo)["id"].clone();
     std::thread::sleep(Duration::from_millis(100));
 
-    repo.write("a.txt", "edited outside");
+    repo.write("a.txt", "edited outside")
+        .write("new.txt", "new");
 
     let payload = rx
         .recv_timeout(Duration::from_secs(5))
         .expect("repo-changed");
-    assert_eq!(payload, id.to_string());
+    assert_eq!(payload, json!({ "id": id, "changes": 2 }));
+}
+
+/// The repo id a `repo-changed` payload names, as `Value::to_string` writes it.
+fn changed_id(payload: &str) -> String {
+    serde_json::from_str::<Value>(payload).unwrap()["id"].to_string()
 }
 
 #[test]
@@ -1265,7 +1285,7 @@ fn a_write_that_fails_after_moving_something_emits_repo_changed() {
     std::thread::sleep(Duration::from_millis(300));
     let (tx, rx) = mpsc::channel();
     ipc.app.listen_any(REPO_CHANGED, move |event| {
-        let _ = tx.send(event.payload().to_owned());
+        let _ = tx.send(changed_id(event.payload()));
     });
 
     ipc.call("checkout", json!({ "id": id, "branch": "other" }))

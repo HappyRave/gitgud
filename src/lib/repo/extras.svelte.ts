@@ -31,6 +31,8 @@ import type { RepoSession } from "./session.svelte";
 
 export class RepoExtras {
   unityState = $state.raw<UnityInfo | null>(null);
+  /** Apart from `unityState`, which is a new object on every refs read. */
+  isUnity = $derived(!!this.unityState?.isUnity);
   metaIssues = $state.raw<MetaIssue[]>([]);
   lfs = $state.raw<LfsInfo | null>(null);
   locksSupported = $derived(this.lfs?.supportsLocks ?? false);
@@ -239,7 +241,7 @@ export function attachRepoEffects(deps: RepoEffectsDeps) {
     if (id === null || extras.extrasRevision === 0) {
       return;
     }
-    return extras.loadStatusExtras(id, !!extras.unityState?.isUnity);
+    return extras.loadStatusExtras(id, extras.isUnity);
   });
 
   $effect(() => extras.loadStaleOrigin(session.id, deps.getPushed(), session, deps.getPushed));
