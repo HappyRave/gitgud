@@ -355,12 +355,13 @@ export function installMock(scenario: string) {
     open_repo: () => opened(),
     close_repo: () => null,
     refresh_repo: () => opened(),
-    show_repo: ({ id }) => {
-      clearTimeout(keeping);
-      keeping = setTimeout(() => keep(id), 1500);
+    set_repo_shown: ({ id, shown }) => {
+      if (shown) {
+        clearTimeout(keeping);
+        keeping = setTimeout(() => keep(id), 1500);
+      }
       return null;
     },
-    hide_repo: () => null,
     refresh_locks: ({ id }) => {
       tell({ id, kind: "locks", locks: MOCK_LOCKS });
       return null;
@@ -384,20 +385,35 @@ export function installMock(scenario: string) {
       behind: 1,
       conflict: { step: 1, shortId: "4592a21", subject: "WIP engine thrust tweak", paths: ["Assets/Scripts/Boat/Engine.cs"] },
     }),
-    rebase: () => {
-      rebaseState = {
-        branch: "feature/stack",
-        onto: "master",
-        step: 1,
-        total: 3,
-        subject: "WIP engine thrust tweak",
-        conflicts: [{ path: "Assets/Scripts/Boat/Engine.cs", kind: "code", resolved: false }],
-        editing: false,
-      };
-      return opened();
-    },
-    rebase_step: () => {
-      rebaseState = null;
+    repo_merge_op: ({ op }) => {
+      if (op.kind === "merge") {
+        return opened();
+      }
+      if (op.kind === "mergeCommit") {
+        merge = null;
+        graphVersion++;
+        return opened();
+      }
+      if (op.kind === "mergeAbort") {
+        merge = null;
+        return opened();
+      }
+      if (op.kind === "rebase") {
+        rebaseState = {
+          branch: "feature/stack",
+          onto: "master",
+          step: 1,
+          total: 3,
+          subject: "WIP engine thrust tweak",
+          conflicts: [{ path: "Assets/Scripts/Boat/Engine.cs", kind: "code", resolved: false }],
+          editing: false,
+        };
+        return opened();
+      }
+      if (op.kind === "rebaseStep") {
+        rebaseState = null;
+        return opened();
+      }
       return opened();
     },
     history_plan: () => PLAN,
@@ -429,14 +445,15 @@ export function installMock(scenario: string) {
     preview_rows: ({ start, count }) => previewRows().slice(start, start + count),
     plan_preview_end: () => null,
     predicted_file: () => "public float thrust;\n<<<<<<< master\n    var thrust = torque.Lookup(rpm);\n=======\n    var thrust = power.Evaluate(rpm) * horsePower;\n>>>>>>> 4592a21 (WIP engine thrust tweak)\n}\n",
-    run_plan: () => opened(),
-    reword_tip: () => opened(),
-    quick_edit: () => opened(),
+    history_edit: () => opened(),
     op_log: () => log,
     graph_rows: ({ start, count }) => ROWS.slice(start, start + count),
-    graph_find: ({ query }) =>
-      ROWS.flatMap((r, i) => (!r.wip && `${r.subject} ${r.author}`.toLowerCase().includes(query.toLowerCase()) ? [i] : [])),
-    graph_find_files: ({ query }) => (query.trim().length > 2 && "engine.cs".includes(query.trim().toLowerCase()) ? [3, 5] : []),
+    graph_find: ({ query, inFiles }) =>
+      inFiles
+        ? query.trim().length > 2 && "engine.cs".includes(query.trim().toLowerCase())
+          ? [3, 5]
+          : []
+        : ROWS.flatMap((r, i) => (!r.wip && `${r.subject} ${r.author}`.toLowerCase().includes(query.toLowerCase()) ? [i] : [])),
     graph_row_of: ({ commit }) => {
       const i = ROWS.findIndex((r) => r.id === commit);
       return i < 0 ? null : i;
@@ -624,8 +641,10 @@ export function installMock(scenario: string) {
         { path: "Assets/scenes/_levels/level_Island.unity", added: 18, removed: 0, binary: false, eolOnly: false },
       ];
     },
-    predict_merge: ({ branch }) => (branch.includes("theirs") ? ["Assets/Scripts/Boat/Engine.cs", "Assets/Prefabs/ReplayCameras.prefab"] : []),
-    merge: () => opened(),
+    predict_conflicts: ({ op }) =>
+      op.kind === "merge" && op.branch.includes("theirs")
+        ? ["Assets/Scripts/Boat/Engine.cs", "Assets/Prefabs/ReplayCameras.prefab"]
+        : [],
     conflict_text: ({ path }) => ({
       finalNewline: true,
       chunks: path.endsWith(".prefab")
@@ -646,17 +665,12 @@ export function installMock(scenario: string) {
       yours: { size: 2_034_112, lfs: true, oid: "a".repeat(64), hydrated: true },
       theirs: { size: 2_076_180, lfs: true, oid: "b".repeat(64), hydrated: true },
     }),
-    resolve_with: ({ path, how }) => resolve(path, how),
-    resolve_side: ({ path, side }) => resolve(path, `keep ${side}`),
-    merge_commit: () => {
-      merge = null;
-      graphVersion++;
-      return opened();
-    },
-    merge_abort: () => {
-      merge = null;
-      return opened();
-    },
+    resolve_conflict: ({ path, how }) =>
+      how.kind === "with"
+        ? resolve(path, how.how)
+        : how.kind === "side"
+          ? resolve(path, `keep ${how.side}`)
+          : resolve(path, "merged by property"),
     worktree_mutate: ({ action }) => {
       if (action.kind === "stage") {
         moveSide(action.paths, true);
@@ -666,11 +680,17 @@ export function installMock(scenario: string) {
       return opened();
     },
     commit: () => opened(),
-    checkout: ({ branch }) => {
-      if (branch ==="hotfix/buoyancy") {
+    branch_op: ({ op }) => {
+      if (op.kind === "checkout" && op.branch === "hotfix/buoyancy") {
         throw new Failure("error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/Scripts/Boat/Engine.cs\nAborting", "editsInTheWay", {
           files: ["Assets/Scripts/Boat/Engine.cs"],
         });
+      }
+      if (op.kind === "stashAndCheckout") {
+        stashed = true;
+      }
+      if (op.kind === "restack") {
+        graphVersion += 1;
       }
       return opened();
     },
@@ -703,28 +723,12 @@ export function installMock(scenario: string) {
       prUrl: "https://github.com/Max/boat/pull/new/master",
     }),
     push: () => jobs.run("push", "Push master", ["Push", "Update view"], [], () => ({ opened: opened(), stillLocked: [] })),
-    delete_remote_branch: () => opened(),
-    create_branch: () => opened(),
-    rename_branch: () => opened(),
-    delete_branch: () => opened(),
-    set_upstream: () => opened(),
-    checkout_remote: () => opened(),
     checkout_options: ({ commit }) => [
       { kind: "switch", branch: "main" },
       { kind: "detach", commit },
     ],
-    checkout_option: () => opened(),
     head_commit_message: () => "Raise ClearShot camera rig",
     reset: () => opened(),
-    predict_cherry_pick: () => [],
-    predict_revert: () => [],
-    cherry_pick: () => opened(),
-    revert_commit: () => opened(),
-    sequencer_step: () => opened(),
-    stash_and_checkout: () => {
-      stashed = true;
-      return opened();
-    },
     stash_detail: () => ({
       id: "0".repeat(40),
       shortId: "0000000",
@@ -735,12 +739,8 @@ export function installMock(scenario: string) {
       parents: [],
       files: [],
     }),
-    stash_save: () => opened(),
-    stash_files: () => opened(),
+    stash_op: () => opened(),
     ignore_path: () => opened(),
-    stash_apply: () => opened(),
-    stash_pop: () => opened(),
-    stash_drop: () => opened(),
     config_get_identity: ({ id }) => ({
       userName: id != null ? "Max Local" : "Max",
       userEmail: "max@example.invalid",
@@ -815,8 +815,7 @@ export function installMock(scenario: string) {
         ? { ok: true, unknownHost: false, message: "authenticated via ssh key." }
         : { ok: false, unknownHost: false, message: "git@ssh.bitbucket.org: Permission denied (publickey)." },
     ssh_scan_host: ({ host }) => [{ line: `${host} ssh-ed25519 AAAA`, kind: "ED25519", fingerprint: "SHA256:mockhost" }],
-    ssh_trust_host: () => null,
-    ssh_use_key: () => null,
+    ssh_configure: () => null,
     ssh_generate: ({ name, comment }) => ({
       name,
       path: `C:/Users/max/.ssh/${name}`,
@@ -862,29 +861,27 @@ export function installMock(scenario: string) {
     file_stamp: () => "same",
     lfs_set_lock: () => null,
     lfs_locks_in_push: () => MOCK_LOCKS,
-    create_tag: ({ name, target, message }) => {
-      const hex = (target ?? "c000000000000000000000000000000000000000").padEnd(40, "0");
-      mockTags = [
-        {
-          name,
-          target: hex,
-          shortTarget: hex.slice(0, 7),
-          annotated: Boolean(message?.trim()),
-          message: message?.trim() || null,
-          time: Math.floor(Date.now() / 1000),
-        },
-        ...mockTags.filter((t) => t.name !== name),
-      ];
+    tag_op: ({ op }) => {
+      if (op.kind === "create") {
+        const hex = (op.target ?? "c000000000000000000000000000000000000000").padEnd(40, "0");
+        mockTags = [
+          {
+            name: op.name,
+            target: hex,
+            shortTarget: hex.slice(0, 7),
+            annotated: Boolean(op.message?.trim()),
+            message: op.message?.trim() || null,
+            time: Math.floor(Date.now() / 1000),
+          },
+          ...mockTags.filter((t) => t.name !== op.name),
+        ];
+      } else {
+        mockTags = mockTags.filter((t) => t.name !== op.name);
+      }
       graphVersion += 1;
       return opened();
     },
-    delete_tag: ({ name }) => {
-      mockTags = mockTags.filter((t) => t.name !== name);
-      graphVersion += 1;
-      return opened();
-    },
-    push_tag: () => null,
-    delete_remote_tag: () => null,
+    remote_tag_op: () => null,
     file_history: ({ path }) => [
       {
         id: "c000000000000000000000000000000000000000",
@@ -934,13 +931,7 @@ export function installMock(scenario: string) {
         text: "public sealed class BoatController : MonoBehaviour {}",
       },
     ],
-    op_log_stats: () => ({
-      entryCount: log.length,
-      totalBytes: log.length * 512,
-      prunableCount: 0,
-      reclaimableBytes: 0,
-    }),
-    op_log_prune: () => ({
+    op_log_maintenance: () => ({
       entryCount: log.length,
       totalBytes: log.length * 512,
       prunableCount: 0,
@@ -1036,34 +1027,28 @@ export function installMock(scenario: string) {
       path,
       ...MOCK_PROPERTY_MERGE,
     }),
-    property_merge_check: () => ({ unresolved: 0, issues: [] }),
-    property_merge_draft: () => ({ unresolved: 0, issues: [] }),
-    resolve_property_merge: ({ path }) => resolve(path, "merged by property"),
+    property_merge_validate: () => ({ unresolved: 0, issues: [] }),
     unity_post_merge_check: () => [],
-    unity_repo_setup_status: () => ({
+    unity_repo_setup: ({ apply }) => ({
       isUnity: true,
       hasGitignore: true,
       gitignoreMissing: [],
       hasGitattributes: true,
-      gitattributesMissing: ["*.png filter=lfs diff=lfs merge=lfs -text"],
+      gitattributesMissing: apply ? [] : ["*.png filter=lfs diff=lfs merge=lfs -text"],
       forceTextOk: true,
       serializationMode: 2,
     }),
-    unity_apply_repo_setup: () => ({
-      isUnity: true,
-      hasGitignore: true,
-      gitignoreMissing: [],
-      hasGitattributes: true,
-      gitattributesMissing: [],
-      forceTextOk: true,
-      serializationMode: 2,
-    }),
-    proposal_remove: ({ proposalId }) => {
-      mockUnreadable = mockUnreadable.filter((u) => u.id !== proposalId);
-      return opened();
-    },
-    proposal_approve: ({ proposalId }) => {
-      mockProposals = mockProposals.map((p) => (p.id === proposalId ? { ...p, status: "approved", updatedAt: now } : p));
+    proposal_op: ({ op }) => {
+      if (op.kind === "remove") {
+        mockUnreadable = mockUnreadable.filter((u) => u.id !== op.proposalId);
+        return opened();
+      }
+      if (op.kind === "approve") {
+        mockProposals = mockProposals.map((p) => (p.id === op.proposalId ? { ...p, status: "approved", updatedAt: now } : p));
+        graphVersion += 1;
+        return opened();
+      }
+      mockProposals = mockProposals.map((p) => (op.proposalIds.includes(p.id) ? { ...p, status: "rejected", updatedAt: now } : p));
       graphVersion += 1;
       return opened();
     },
@@ -1089,16 +1074,7 @@ export function installMock(scenario: string) {
       }
       return updated;
     },
-    proposal_reject: ({ proposalIds }) => {
-      mockProposals = mockProposals.map((p) => (proposalIds.includes(p.id) ? { ...p, status: "rejected", updatedAt: now } : p));
-      graphVersion += 1;
-      return opened();
-    },
     pr_url: ({ branch }) => `https://github.com/Max/boat/pull/new/${branch}`,
-    restack: () => {
-      graphVersion += 1;
-      return opened();
-    },
     cache_stats: () => ({
       guidIndexFile: "D:/Work/boat/.git/gitgud/guid-index",
       guidIndexBytes: 1_400_000,
@@ -1131,8 +1107,10 @@ export function installMock(scenario: string) {
       previewGeometry: 0,
       previewBytes: 0,
     }),
-    lfs_cache_stats: () => ({ objectCount: 4, totalBytes: 12_500_000, prunableCount: 2, prunableBytes: 4_200_000 }),
-    lfs_prune: () => ({ objectCount: 2, totalBytes: 8_300_000, prunableCount: 0, prunableBytes: 0 }),
+    lfs_cache: ({ prune }) =>
+      prune
+        ? { objectCount: 2, totalBytes: 8_300_000, prunableCount: 0, prunableBytes: 0 }
+        : { objectCount: 4, totalBytes: 12_500_000, prunableCount: 2, prunableBytes: 4_200_000 },
     lfs_fetch_object: () => true,
     ai_providers: () => ({ cliAvailable: ["claude"], configuredEnvKey: false }),
     ai_draft_commit_message: () => "Tune engine torque curve for rough waves",
@@ -1310,20 +1288,22 @@ export function installMock(scenario: string) {
       mockLib = { ...mockLib, tabs };
       return null;
     },
-    scan_folder: ({ root }) => ({
-      root,
-      totalFound: 1,
-      elapsedMs: 12,
-      groups: [
-        {
-          dir: root,
-          suggestedFolder: "Projects",
-          repos: [{ name: "sample-game", path: `${root}/sample-game`, alreadyInLibrary: false }],
-        },
-      ],
-    }),
-    library_rescan_folder: ({ folderId }) => {
-      const inFolder = mockLib.repos.filter((r) => r.folderId === folderId);
+    library_scan: ({ target }) => {
+      if (target.kind === "folder") {
+        return {
+          root: target.root,
+          totalFound: 1,
+          elapsedMs: 12,
+          groups: [
+            {
+              dir: target.root,
+              suggestedFolder: "Projects",
+              repos: [{ name: "sample-game", path: `${target.root}/sample-game`, alreadyInLibrary: false }],
+            },
+          ],
+        };
+      }
+      const inFolder = mockLib.repos.filter((r) => r.folderId === target.folderId);
       return {
         root: "C:/Work",
         totalFound: 1,
@@ -1331,7 +1311,7 @@ export function installMock(scenario: string) {
         groups: [
           {
             dir: "C:/Work",
-            suggestedFolder: mockLib.folders.find((f) => f.id === folderId)?.name ?? "Work",
+            suggestedFolder: mockLib.folders.find((f) => f.id === target.folderId)?.name ?? "Work",
             repos: [{ name: "new-jam", path: "C:/Work/new-jam", alreadyInLibrary: false }],
           },
         ],
@@ -1386,8 +1366,7 @@ export function installMock(scenario: string) {
       };
     },
     take_version: () => opened(),
-    overlap_main_check: () => true,
-    set_overlap_main_check: () => null,
+    overlap_main_check: ({ set }) => set ?? true,
     notify: () => null,
     lfs_partial_plan: ({ state }) => mockLfsPlan(state ?? mockLfsState ?? MOCK_LFS_BUILD),
     lfs_partial_apply: async ({ state }) => {

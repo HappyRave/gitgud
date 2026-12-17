@@ -35,7 +35,7 @@ beforeEach(() => {
 
 describe("CurveViewer", () => {
   it("plots the changed tracks, HEAD dashed under the working copy, with keys as dots", async () => {
-    mockCommands({ clip_curves: () => clip, clip_users: () => [] });
+    mockCommands({ clip_curves: () => clip, asset_users: () => [] });
     render(CurveViewer, { repoId: 1, path: "Anims/Bob.anim", before: HEAD, after: DISK });
     expect(await screen.findByText("2.00 s · loop")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Position\.y/ })).toBeChecked();
@@ -54,13 +54,13 @@ describe("CurveViewer", () => {
 
   it("says why the earlier version can't load instead of showing the clip as new", async () => {
     const alone = { ...clip, keysBefore: null, beforeError: "Bob.anim isn't an animation clip" };
-    mockCommands({ clip_curves: () => alone, clip_users: () => [] });
+    mockCommands({ clip_curves: () => alone, asset_users: () => [] });
     render(CurveViewer, { repoId: 1, path: "Anims/Bob.anim", before: HEAD, after: DISK });
     expect(await screen.findByRole("alert")).toHaveTextContent(`${HEAD.label} can't load: Bob.anim isn't an animation clip`);
   });
 
   it("plays the clip in 3D on a prefab whose Animator uses it", async () => {
-    mockCommands({ clip_curves: () => clip, clip_users: () => ["Prefabs/Skiff.prefab", "Prefabs/Tug.prefab"] });
+    mockCommands({ clip_curves: () => clip, asset_users: () => ["Prefabs/Skiff.prefab", "Prefabs/Tug.prefab"] });
     render(CurveViewer, { repoId: 1, path: "Anims/Bob.anim", before: HEAD, after: DISK });
     await fireEvent.click(await screen.findByRole("radio", { name: "3D" }));
     expect(screen.getByTestId("stub")).toHaveAttribute("data-path", "Prefabs/Skiff.prefab");
@@ -82,7 +82,7 @@ describe("CurveViewer", () => {
       keysAfter: 0,
       beforeError: null,
     };
-    mockCommands({ clip_curves: () => removedClip, clip_users: () => [] });
+    mockCommands({ clip_curves: () => removedClip, asset_users: () => [] });
     render(CurveViewer, { repoId: 1, path: "Anims/Gone.anim", before: HEAD, after: DISK });
     const plot = await screen.findByLabelText("Curves");
     expect(plot.querySelectorAll("path.before")).toHaveLength(1);

@@ -38,21 +38,26 @@ session_cmd!(file_stamp(id: u32, path: String) -> String => |s| s.file_stamp(id,
 session_cmd!(unity_asset_info(id: u32, path: String, version: gitgud_core::image::Version) -> UnityAssetInfo => |s| {
     s.unity_asset_info(id, &path, &version)
 });
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnityRepoSetupApply {
+    pub write_gitignore: bool,
+    pub write_gitattributes: bool,
+}
+
 session_cmd!(property_merge_offer(id: u32, path: String) -> MergeOffer => |s| s.property_merge_offer(id, &path));
 session_cmd!(property_merge(id: u32, path: String) -> PropertyMerge => |s| s.property_merge(id, &path));
-session_cmd!(property_merge_check(id: u32, path: String, picks: Vec<RowPick>) -> MergeCheck => |s| {
-    s.property_merge_check(id, &path, &picks)
-});
-session_cmd!(property_merge_draft(id: u32, path: String, picks: Vec<RowPick>) -> MergeCheck => |s| {
-    s.property_merge_draft(id, &path, &picks)
-});
-session_cmd!(resolve_property_merge(id: u32, path: String, picks: Vec<RowPick>) -> Opened => |s| {
-    s.resolve_property_merge(id, &path, &picks)
+session_cmd!(property_merge_validate(id: u32, path: String, picks: Vec<RowPick>, draft: bool) -> MergeCheck => |s| {
+    if draft {
+        s.property_merge_draft(id, &path, &picks)
+    } else {
+        s.property_merge_check(id, &path, &picks)
+    }
 });
 session_cmd!(unity_post_merge_check(id: u32, paths: Vec<String>) -> Vec<UnityIntegrityIssue> => |s| {
     s.unity_post_merge_check(id, &paths)
 });
-session_cmd!(unity_repo_setup_status(id: u32) -> UnityRepoSetupStatus => |s| s.unity_repo_setup_status(id));
-session_cmd!(unity_apply_repo_setup(id: u32, write_gitignore: bool, write_gitattributes: bool) -> UnityRepoSetupStatus => |s| {
-    s.unity_apply_repo_setup(id, write_gitignore, write_gitattributes)
+session_cmd!(unity_repo_setup(id: u32, apply: Option<UnityRepoSetupApply>) -> UnityRepoSetupStatus => |s| match apply {
+    Some(a) => s.unity_apply_repo_setup(id, a.write_gitignore, a.write_gitattributes),
+    None => s.unity_repo_setup_status(id),
 });

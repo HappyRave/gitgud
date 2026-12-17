@@ -64,7 +64,7 @@ function setup(handlers: Partial<{ [K in keyof Commands]: (args: Commands[K]["ar
     compare: () => comparison(),
     diff_stats: () => [],
     file_diff: () => DIFF,
-    predict_merge: () => [],
+    predict_conflicts: () => [],
     ...handlers,
   });
   const ontake = vi.fn();
@@ -131,7 +131,7 @@ describe("CompareView", () => {
   });
 
   it("predicts a conflicting merge when A is the current branch", async () => {
-    setup({ predict_merge: () => ["src/a.txt"] });
+    setup({ predict_conflicts: () => ["src/a.txt"] });
     expect(await screen.findByText("Merging Feature would conflict in 1 file")).toBeInTheDocument();
   });
 

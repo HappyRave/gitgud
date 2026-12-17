@@ -22,11 +22,19 @@ pub async fn warm_textures(
 session_cmd!(model_info(id: u32, path: String, version: Version, fetch: Option<bool>) -> std::sync::Arc<ModelInfo> => |s| {
     s.model_info(id, &path, &version, fetch.unwrap_or(true))
 });
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AssetKind {
+    Clip,
+    Material,
+}
+
 session_cmd!(clip_curves(id: u32, path: String, before: Option<Version>, after: Version) -> ClipCurves => |s| {
     s.clip_curves(id, &path, before.as_ref(), &after)
 });
-session_cmd!(clip_users(id: u32, path: String, version: Version) -> Vec<String> => |s| {
-    s.clip_users(id, &path, &version)
+session_cmd!(asset_users(id: u32, kind: AssetKind, path: String, version: Version) -> Vec<String> => |s| match kind {
+    AssetKind::Clip => s.clip_users(id, &path, &version),
+    AssetKind::Material => s.material_users(id, &path, &version),
 });
 session_cmd!(sprite_sheet(id: u32, texture: String, before: Option<Version>, after: Version) -> SpriteSheet => |s| {
     s.sprite_sheet(id, &texture, before.as_ref(), &after)
@@ -37,7 +45,6 @@ session_cmd!(data_tables(id: u32, path: String, before: Option<Version>, after: 
 });
 session_cmd!(audio_info(id: u32, path: String, version: Version) -> AudioInfo => |s| s.audio_info(id, &path, &version));
 session_cmd!(material_view(id: u32, path: String, version: Version) -> MaterialView => |s| s.material_view(id, &path, &version));
-session_cmd!(material_users(id: u32, path: String, version: Version) -> Vec<String> => |s| s.material_users(id, &path, &version));
 session_cmd!(font_info(id: u32, path: String, version: Version, face: Option<u32>) -> FontInfo => |s| {
     s.font_info(id, &path, &version, face.unwrap_or(0))
 });

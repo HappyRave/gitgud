@@ -33,13 +33,13 @@ async function setup(handlers: Parameters<typeof mockCommands>[0], first: MergeS
 
 describe("Conflicts", () => {
   it("shows a stopped merge, counts what is left and drafts the backend's message", async () => {
-    const { conflicts, calls, set, session } = await setup({ resolve_side: () => opened }, merge([false, false]));
+    const { conflicts, calls, set, session } = await setup({ resolve_conflict: () => opened }, merge([false, false]));
     expect(conflicts.view?.theirs).toBe("feature");
     expect(conflicts.left).toBe(2);
 
     set({ ...merge([true, false]), message: "Merge branch 'feature'\n\nConflicts resolved:\n- f0.txt: keep theirs\n- f1.txt: resolved" });
     expect(await conflicts.resolvePick("f0.txt", "theirs")).toBe(true);
-    expect(calls.find((c) => c.cmd === "resolve_side")?.args).toEqual({ id: 1, path: "f0.txt", side: "theirs" });
+    expect(calls.find((c) => c.cmd === "resolve_conflict")?.args).toEqual({ id: 1, path: "f0.txt", how: { kind: "side", side: "theirs" } });
     expect(session.merging?.conflicts[0].resolved).toBe(true);
     expect(conflicts.left).toBe(1);
     expect(conflicts.draft).toContain("- f0.txt: keep theirs");
@@ -48,7 +48,7 @@ describe("Conflicts", () => {
   it("reports a resolve that fails", async () => {
     const { conflicts, session } = await setup(
       {
-        resolve_side: () => {
+        resolve_conflict: () => {
           throw "index.lock exists";
         },
       },
@@ -59,16 +59,19 @@ describe("Conflicts", () => {
   });
 
   it("commits only once everything is resolved, with the edited message", async () => {
-    const { conflicts, calls, set, session } = await setup({ merge_commit: () => opened }, merge([false]));
+    const { conflicts, calls, set, session } = await setup({ repo_merge_op: () => opened }, merge([false]));
     conflicts.commit();
-    expect(calls.some((c) => c.cmd === "merge_commit")).toBe(false);
+    expect(calls.some((c) => c.cmd === "repo_merge_op")).toBe(false);
 
     set(merge([true]));
     await session.present(opened);
     conflicts.messageEdit = "Merge feature, keeping ours";
     conflicts.commit();
     await new Promise((r) => setTimeout(r));
-    expect(calls.find((c) => c.cmd === "merge_commit")?.args).toEqual({ id: 1, message: "Merge feature, keeping ours" });
+    expect(calls.find((c) => c.cmd === "repo_merge_op")?.args).toEqual({
+      id: 1,
+      op: { kind: "mergeCommit", message: "Merge feature, keeping ours" },
+    });
   });
 
   it("keeps an edited message while the merge stays resolved, and drops it when a conflict comes back", async () => {

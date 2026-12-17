@@ -73,7 +73,7 @@ describe("HistoryEdits", () => {
     const { edits, calls, session } = await setup({});
     await edits.edit({ ...row("r".repeat(40)), place: "first" }, "drop");
 
-    expect(calls.some((c) => c.cmd === "quick_edit")).toBe(false);
+    expect(calls.some((c) => c.cmd === "history_edit")).toBe(false);
     expect(session.notice).toBe("Can't drop rrrrrrr: first commit");
   });
 
@@ -106,11 +106,14 @@ describe("HistoryEdits", () => {
 
   it("drops a commit of a pushed branch and offers the force-push", async () => {
     const { edits, calls, session } = await setup(
-      { quick_edit: () => opened },
+      { history_edit: () => opened },
       { name: "main", current: true, upstream: "origin/main", ahead: 0, behind: 0 },
     );
     await edits.edit(row("d".repeat(40)), "drop");
-    expect(calls.find((c) => c.cmd === "quick_edit")?.args).toEqual({ id: 1, commit: "d".repeat(40), action: "drop" });
+    expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
+      id: 1,
+      op: { kind: "quickEdit", commit: "d".repeat(40), action: "drop" },
+    });
     expect(edits.done).toMatchObject({ branch: "main", before: 2, after: 0, pushed: "origin/main" });
     expect(session.notice).toBe(`Dropped "subject ${"d".repeat(40)}" · Ctrl+Z undoes it`);
   });
@@ -118,7 +121,7 @@ describe("HistoryEdits", () => {
   it("renames the tip by its commit, so Rust can refuse a moved HEAD, and refuses an empty subject", async () => {
     const { edits, calls, session } = await setup({
       commit_detail: () => ({ subject: "old", body: "why" }) as never,
-      reword_tip: () => opened,
+      history_edit: () => opened,
     });
     edits.renaming = "t".repeat(40);
     await edits.rename("  ");
@@ -126,7 +129,10 @@ describe("HistoryEdits", () => {
 
     edits.renaming = "t".repeat(40);
     await edits.rename("new");
-    expect(calls.find((c) => c.cmd === "reword_tip")?.args).toEqual({ id: 1, commit: "t".repeat(40), subject: "new" });
+    expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
+      id: 1,
+      op: { kind: "rewordTip", commit: "t".repeat(40), subject: "new" },
+    });
     expect(edits.done).toBeNull();
   });
 });

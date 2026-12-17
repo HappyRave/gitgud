@@ -106,6 +106,10 @@ export type LibraryOp =
   | { kind: "redo" }
   | { kind: "applyScan"; entries: AddRepoEntry[]; removeIds: string[] };
 
+export type ScanTarget =
+  | { kind: "folder"; root: string }
+  | { kind: "rescan"; folderId: string };
+
 export interface LibraryCommands {
   library_load: { args: Record<string, never>; result: LibrarySnapshot };
   library_reveal: { args: Record<string, never>; result: null };
@@ -113,8 +117,7 @@ export interface LibraryCommands {
   library_summaries: { args: { paths: string[] }; result: RepoSummary[] };
   library_mutate: { args: { op: LibraryOp }; result: LibrarySnapshot };
   library_save_tabs: { args: { tabs: OpenTabState }; result: null };
-  scan_folder: { args: { root: string }; result: ScanResult };
-  library_rescan_folder: { args: { folderId: string }; result: ScanResult };
+  library_scan: { args: { target: ScanTarget }; result: ScanResult };
   clone_repo: {
     args: { url: string; dest: string; folderPath: string | null; longPaths: boolean; lfsPartial: boolean };
     result: string;
@@ -150,8 +153,9 @@ export const libraryMoveFolder = (id: string, parentId: string | null, order: nu
 export const librarySaveTabs = (tabs: OpenTabState) => call("library_save_tabs", { tabs });
 export const libraryUndo = () => call("library_mutate", { op: { kind: "undo" } });
 export const libraryRedo = () => call("library_mutate", { op: { kind: "redo" } });
-export const scanFolder = (root: string) => call("scan_folder", { root });
-export const libraryRescanFolder = (folderId: string) => call("library_rescan_folder", { folderId });
+export const scanFolder = (root: string) => call("library_scan", { target: { kind: "folder", root } });
+export const libraryRescanFolder = (folderId: string) =>
+  call("library_scan", { target: { kind: "rescan", folderId } });
 export const libraryApplyScan = (entries: AddRepoEntry[], removeIds: string[]) =>
   call("library_mutate", { op: { kind: "applyScan", entries, removeIds } });
 export const cloneRepo = (url: string, dest: string, folderPath: string | null, longPaths: boolean, lfsPartial = false) =>

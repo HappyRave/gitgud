@@ -43,8 +43,10 @@ describe("SshSection", () => {
         key === "bb_work" || (key === null && offered.length > 0)
           ? { ok: true, unknownHost: false, message: "authenticated via ssh key." }
           : { ok: false, unknownHost: false, message: "git@ssh.bitbucket.org: Permission denied (publickey)." },
-      ssh_use_key: ({ key }) => {
-        offered = [key];
+      ssh_configure: ({ op }) => {
+        if (op.kind === "useKey") {
+          offered = [op.key];
+        }
         return null;
       },
     });
@@ -60,7 +62,7 @@ describe("SshSection", () => {
     expect(await screen.findByText("authenticated via ssh key.")).toBeInTheDocument();
     expect(screen.getByText(/Offers bb_work/)).toBeInTheDocument();
     expect(calls.filter((c) => c.cmd === "ssh_test").map((c) => (c.args as { key: string | null }).key)).toEqual([null, "bb_work", "gh_old", null]);
-    expect(calls.find((c) => c.cmd === "ssh_use_key")?.args).toEqual({ host: "ssh.bitbucket.org", key: "bb_work" });
+    expect(calls.find((c) => c.cmd === "ssh_configure")?.args).toEqual({ op: { kind: "useKey", host: "ssh.bitbucket.org", key: "bb_work" } });
   });
 
   it("shows a new host's fingerprints before trusting it", async () => {
@@ -69,7 +71,7 @@ describe("SshSection", () => {
       config_get_identity: () => ({ userName: null, userEmail: null }),
       ssh_test: () => ({ ok: false, unknownHost: true, message: "Host key verification failed." }),
       ssh_scan_host: () => [{ line: "ssh.bitbucket.org ssh-ed25519 AAAA", kind: "ED25519", fingerprint: "SHA256:host" }],
-      ssh_trust_host: () => null,
+      ssh_configure: () => null,
     });
     render(SshSection, { activeRepoId: 1, onerror: (m: string | null) => m && expect.fail(m) });
     await fireEvent.click(await screen.findByRole("button", { name: "Test" }));
@@ -77,10 +79,8 @@ describe("SshSection", () => {
     expect(await screen.findByText("ED25519 SHA256:host")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Trust and add to known_hosts" }));
     await screen.findAllByText("Host key verification failed.");
-    expect(calls.find((c) => c.cmd === "ssh_trust_host")?.args).toEqual({
-      host: "ssh.bitbucket.org",
-      port: null,
-      lines: ["ssh.bitbucket.org ssh-ed25519 AAAA"],
+    expect(calls.find((c) => c.cmd === "ssh_configure")?.args).toEqual({
+      op: { kind: "trustHost", host: "ssh.bitbucket.org", port: null, lines: ["ssh.bitbucket.org ssh-ed25519 AAAA"] },
     });
   });
 

@@ -214,12 +214,34 @@ export interface SequencerState {
 
 export type SequencerStep = "continue" | "abort";
 
+export type PredictOp =
+  | { kind: "merge"; branch: string }
+  | { kind: "cherryPick"; commit: string }
+  | { kind: "revert"; commit: string };
+
+export type MergeOp =
+  | { kind: "merge"; branch: string }
+  | { kind: "mergeAbort" }
+  | { kind: "mergeCommit"; message: string }
+  | { kind: "rebase"; onto: string }
+  | { kind: "rebaseStep"; step: RebaseStep }
+  | { kind: "cherryPick"; commit: string }
+  | { kind: "revertCommit"; commit: string }
+  | { kind: "sequencerStep"; step: SequencerStep };
+
+export type ConflictResolution =
+  | { kind: "with"; content: string; how: string }
+  | { kind: "side"; side: MergeSide }
+  | { kind: "propertyMerge"; picks: RowPick[] };
+
+export type HistoryEditOp =
+  | { kind: "runPlan"; onto: string; base: string; steps: PlanStep[]; updateRefs: boolean }
+  | { kind: "rewordTip"; commit: string; subject: string }
+  | { kind: "quickEdit"; commit: string; action: "fixup" | "drop" };
+
 export interface MergeCommands {
-  predict_cherry_pick: { args: { id: number; commit: string }; result: string[] };
-  predict_revert: { args: { id: number; commit: string }; result: string[] };
-  cherry_pick: { args: { id: number; commit: string }; result: Opened };
-  revert_commit: { args: { id: number; commit: string }; result: Opened };
-  sequencer_step: { args: { id: number; step: SequencerStep }; result: Opened };
+  predict_conflicts: { args: { id: number; op: PredictOp }; result: string[] };
+  repo_merge_op: { args: { id: number; op: MergeOp }; result: Opened };
   unity_setup_and_remerge: { args: { id: number }; result: { opened: Opened; unity: UnityInfo } };
   unity_remerge_conflicts: { args: { id: number }; result: Opened };
   unity_confirm_verify: {
@@ -228,36 +250,30 @@ export interface MergeCommands {
   };
   property_merge_offer: { args: { id: number; path: string }; result: MergeOffer };
   property_merge: { args: { id: number; path: string }; result: PropertyMerge };
-  property_merge_check: { args: { id: number; path: string; picks: RowPick[] }; result: MergeCheck };
-  property_merge_draft: { args: { id: number; path: string; picks: RowPick[] }; result: MergeCheck };
-  resolve_property_merge: { args: { id: number; path: string; picks: RowPick[] }; result: Opened };
+  property_merge_validate: { args: { id: number; path: string; picks: RowPick[]; draft: boolean }; result: MergeCheck };
   unity_post_merge_check: { args: { id: number; paths: string[] }; result: UnityIntegrityIssue[] };
-  predict_merge: { args: { id: number; branch: string }; result: string[] };
-  merge: { args: { id: number; branch: string }; result: Opened };
   conflict_text: { args: { id: number; path: string }; result: ConflictText };
   conflict_sides: { args: { id: number; path: string }; result: ConflictSides };
-  resolve_with: { args: { id: number; path: string; content: string; how: string }; result: Opened };
-  resolve_side: { args: { id: number; path: string; side: MergeSide }; result: Opened };
-  merge_abort: { args: { id: number }; result: Opened };
-  merge_commit: { args: { id: number; message: string }; result: Opened };
+  resolve_conflict: { args: { id: number; path: string; how: ConflictResolution }; result: Opened };
   predict_rebase: { args: { id: number; onto: string }; result: RebasePlan };
-  rebase: { args: { id: number; onto: string }; result: Opened };
-  rebase_step: { args: { id: number; step: RebaseStep }; result: Opened };
   history_plan: { args: { id: number; from: string }; result: HistoryPlan };
   plan_preview: { args: { id: number; onto: string; base: string; steps: PlanStep[] }; result: PlanPreview };
   preview_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   plan_preview_end: { args: { id: number }; result: null };
   predicted_file: { args: { id: number; tree: string; path: string }; result: string };
-  run_plan: { args: { id: number; onto: string; base: string; steps: PlanStep[]; updateRefs: boolean }; result: Opened };
-  reword_tip: { args: { id: number; commit: string; subject: string }; result: Opened };
-  quick_edit: { args: { id: number; commit: string; action: "fixup" | "drop" }; result: Opened };
+  history_edit: { args: { id: number; op: HistoryEditOp }; result: Opened };
 }
 
-export const predictCherryPick = (id: number, commit: string) => call("predict_cherry_pick", { id, commit });
-export const predictRevert = (id: number, commit: string) => call("predict_revert", { id, commit });
-export const cherryPick = (id: number, commit: string) => call("cherry_pick", { id, commit });
-export const revertCommit = (id: number, commit: string) => call("revert_commit", { id, commit });
-export const sequencerStep = (id: number, step: SequencerStep) => call("sequencer_step", { id, step });
+export const predictCherryPick = (id: number, commit: string) =>
+  call("predict_conflicts", { id, op: { kind: "cherryPick", commit } });
+export const predictRevert = (id: number, commit: string) =>
+  call("predict_conflicts", { id, op: { kind: "revert", commit } });
+export const cherryPick = (id: number, commit: string) =>
+  call("repo_merge_op", { id, op: { kind: "cherryPick", commit } });
+export const revertCommit = (id: number, commit: string) =>
+  call("repo_merge_op", { id, op: { kind: "revertCommit", commit } });
+export const sequencerStep = (id: number, step: SequencerStep) =>
+  call("repo_merge_op", { id, op: { kind: "sequencerStep", step } });
 export const unitySetupAndRemerge = (id: number) => call("unity_setup_and_remerge", { id });
 export const unityRemergeConflicts = (id: number) => call("unity_remerge_conflicts", { id });
 export const unityConfirmVerify = (
@@ -270,30 +286,34 @@ export const unityConfirmVerify = (
 export const propertyMergeOffer = (id: number, path: string) => call("property_merge_offer", { id, path });
 export const propertyMerge = (id: number, path: string) => call("property_merge", { id, path });
 export const propertyMergeCheck = (id: number, path: string, picks: RowPick[]) =>
-  call("property_merge_check", { id, path, picks });
+  call("property_merge_validate", { id, path, picks, draft: false });
 /** Keeps `path` merged with `picks` as the `draft` version the 3D viewer reads (R9's result pane). */
 export const propertyMergeDraft = (id: number, path: string, picks: RowPick[]) =>
-  call("property_merge_draft", { id, path, picks });
+  call("property_merge_validate", { id, path, picks, draft: true });
 export const resolvePropertyMerge = (id: number, path: string, picks: RowPick[]) =>
-  call("resolve_property_merge", { id, path, picks });
+  call("resolve_conflict", { id, path, how: { kind: "propertyMerge", picks } });
 export const unityPostMergeCheck = (id: number, paths: string[]) => call("unity_post_merge_check", { id, paths });
 /** Files merging `branch` would leave conflicted; touches nothing. */
-export const predictMerge = (id: number, branch: string) => call("predict_merge", { id, branch });
+export const predictMerge = (id: number, branch: string) =>
+  call("predict_conflicts", { id, op: { kind: "merge", branch } });
 /** Clean merges commit at once; undoable with Ctrl+Z either way. */
-export const merge = (id: number, branch: string) => call("merge", { id, branch });
+export const merge = (id: number, branch: string) => call("repo_merge_op", { id, op: { kind: "merge", branch } });
 export const conflictText = (id: number, path: string) => call("conflict_text", { id, path });
 export const conflictSides = (id: number, path: string) => call("conflict_sides", { id, path });
 /** `how` names the pick in the op log, e.g. "use both". */
 export const resolveWith = (id: number, path: string, content: string, how: string) =>
-  call("resolve_with", { id, path, content, how });
-export const resolveSide = (id: number, path: string, side: MergeSide) => call("resolve_side", { id, path, side });
-export const mergeAbort = (id: number) => call("merge_abort", { id });
-export const mergeCommit = (id: number, message: string) => call("merge_commit", { id, message });
+  call("resolve_conflict", { id, path, how: { kind: "with", content, how } });
+export const resolveSide = (id: number, path: string, side: MergeSide) =>
+  call("resolve_conflict", { id, path, how: { kind: "side", side } });
+export const mergeAbort = (id: number) => call("repo_merge_op", { id, op: { kind: "mergeAbort" } });
+export const mergeCommit = (id: number, message: string) =>
+  call("repo_merge_op", { id, op: { kind: "mergeCommit", message } });
 /** What rebasing onto `onto` would do; touches nothing. */
 export const predictRebase = (id: number, onto: string) => call("predict_rebase", { id, onto });
 /** Stops on conflicts; undoable with Ctrl+Z at every step. */
-export const rebase = (id: number, onto: string) => call("rebase", { id, onto });
-export const rebaseStep = (id: number, step: RebaseStep) => call("rebase_step", { id, step });
+export const rebase = (id: number, onto: string) => call("repo_merge_op", { id, op: { kind: "rebase", onto } });
+export const rebaseStep = (id: number, step: RebaseStep) =>
+  call("repo_merge_op", { id, op: { kind: "rebaseStep", step } });
 /** The plan for editing the current branch from commit `from` up to HEAD. */
 export const historyPlan = (id: number, from: string) => call("history_plan", { id, from });
 /** Predicts the plan and lays out its graph preview, read with `previewRows`; touches nothing. */
@@ -306,8 +326,10 @@ export const planPreviewEnd = (id: number) => call("plan_preview_end", { id });
 export const predictedFile = (id: number, tree: string, path: string) => call("predicted_file", { id, tree, path });
 /** Runs the plan as one undoable rebase; stops on a conflict or an Edit step. */
 export const runPlan = (id: number, onto: string, base: string, steps: PlanStep[], updateRefs: boolean) =>
-  call("run_plan", { id, onto, base, steps, updateRefs });
+  call("history_edit", { id, op: { kind: "runPlan", onto, base, steps, updateRefs } });
 /** Renames the tip `commit`, keeping its body; refused once HEAD moved on. */
-export const rewordTip = (id: number, commit: string, subject: string) => call("reword_tip", { id, commit, subject });
+export const rewordTip = (id: number, commit: string, subject: string) =>
+  call("history_edit", { id, op: { kind: "rewordTip", commit, subject } });
 /** Folds a commit into its parent or drops it, at once; undoable. */
-export const quickEdit = (id: number, commit: string, action: "fixup" | "drop") => call("quick_edit", { id, commit, action });
+export const quickEdit = (id: number, commit: string, action: "fixup" | "drop") =>
+  call("history_edit", { id, op: { kind: "quickEdit", commit, action } });

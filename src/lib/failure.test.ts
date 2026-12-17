@@ -6,11 +6,11 @@ import { mockCommands } from "./test/ipc";
 describe("failure", () => {
   it("keeps a command's kind and details, and reads as its message", async () => {
     mockCommands({
-      checkout: () => {
+      branch_op: () => {
         throw { kind: "editsInTheWay", files: ["a.cs"], message: "error: your local changes…" };
       },
     });
-    const err = await call("checkout", { id: 1, branch: "x" }).catch((e: unknown) => e);
+    const err = await call("branch_op", { id: 1, op: { kind: "checkout", branch: "x" } }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Failure);
     expect(err).toMatchObject({ kind: "editsInTheWay", files: ["a.cs"] });
     expect(String(err)).toBe("error: your local changes…");

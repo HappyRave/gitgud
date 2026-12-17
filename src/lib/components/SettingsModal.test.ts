@@ -143,14 +143,13 @@ describe("SettingsModal", () => {
       config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
       has_commit_graph: () => true,
       cache_stats: () => stats(),
-      overlap_main_check: () => true,
-      set_overlap_main_check: () => null,
+      overlap_main_check: ({ set }) => set ?? true,
     });
     render(SettingsModal, { activeRepoId: 7, activeRepoName: "escape1", onclose: vi.fn() });
     const box = (await screen.findByLabelText("Also check the main branch's last week in escape1")) as HTMLInputElement;
     expect(box.checked).toBe(true);
     await fireEvent.click(box);
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "set_overlap_main_check")?.args).toEqual({ id: 7, on: false }));
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "overlap_main_check" && "set" in (c.args as object))?.args).toEqual({ id: 7, set: false }));
     expect(box.checked).toBe(false);
   });
 
@@ -176,10 +175,10 @@ describe("SettingsModal", () => {
       ssh_overview: later({ client: "ssh", version: "OpenSSH_9.9", agent: true, dir: "C:/Users/max/.ssh", hosts: [], keys: [] }),
       remote_list: later([]),
       has_commit_graph: later(true),
-      lfs_cache_stats: later({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
+      lfs_cache: later({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
       cache_stats: later(stats()),
       overlap_main_check: later(true),
-      unity_repo_setup_status: later({
+      unity_repo_setup: later({
         isUnity: false,
         hasGitignore: true,
         gitignoreMissing: [],
@@ -383,13 +382,13 @@ describe("SettingsModal", () => {
       has_commit_graph: () => true,
       overlap_main_check: () => true,
       ai_providers: () => ({ cliAvailable: ["claude", "codex"], configuredEnvKey: false }),
-      lfs_cache_stats: () =>
-        pruned
+      lfs_cache: ({ prune }) => {
+        if (prune) {
+          pruned = true;
+        }
+        return pruned
           ? { objectCount: 1, totalBytes: 2048, prunableCount: 0, prunableBytes: 0 }
-          : { objectCount: 3, totalBytes: 4096, prunableCount: 2, prunableBytes: 2048 },
-      lfs_prune: () => {
-        pruned = true;
-        return { objectCount: 1, totalBytes: 2048, prunableCount: 0, prunableBytes: 0 };
+          : { objectCount: 3, totalBytes: 4096, prunableCount: 2, prunableBytes: 2048 };
       },
       agent_setup: ({ target, withHooks }) => {
         const base = target === "cursor" ? ".cursor/rules/gitgud.mdc" : ".claude/skills/gitgud/SKILL.md";
@@ -432,7 +431,7 @@ describe("SettingsModal", () => {
     expect(screen.getByText("C:/work/boat/.git/lfs/objects")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Prune" }));
     expect(await screen.findByText(/1 object · 2\.0 KB/)).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "lfs_prune")?.args).toEqual({ id: 7 });
+    expect(calls.find((c) => c.cmd === "lfs_cache" && (c.args as { prune: boolean }).prune)?.args).toEqual({ id: 7, prune: true });
 
     await fireEvent.change(screen.getByLabelText("Agent target"), { target: { value: "cursor" } });
     expect(screen.queryByRole("checkbox", { name: /Install Claude Stop hook/ })).not.toBeInTheDocument();
@@ -470,7 +469,7 @@ describe("SettingsModal", () => {
         minGit: "2.45.2",
         settingsPath: null,
       }),
-      unity_repo_setup_status: () => ({
+      unity_repo_setup: () => ({
         isUnity: false,
         hasGitignore: false,
         gitignoreMissing: [],
@@ -529,7 +528,7 @@ describe("SettingsModal", () => {
         minGit: "2.45.2",
         settingsPath: null,
       }),
-      unity_repo_setup_status: () => ({
+      unity_repo_setup: () => ({
         isUnity: false,
         hasGitignore: false,
         gitignoreMissing: [],

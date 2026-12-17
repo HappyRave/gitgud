@@ -54,11 +54,13 @@ const MERGE: PropertyMerge = {
 function setup(merge: PropertyMerge = MERGE) {
   const calls = mockCommands({
     property_merge: () => merge,
-    property_merge_check: () => ({
-      unresolved: 0,
-      issues: [{ path: merge.path, kind: "missingRef", fileId: "4", detail: "Buoys references a missing child" }],
-    }),
-    property_merge_draft: () => ({ unresolved: 0, issues: [] }),
+    property_merge_validate: ({ draft }) =>
+      draft
+        ? { unresolved: 0, issues: [] }
+        : {
+            unresolved: 0,
+            issues: [{ path: merge.path, kind: "missingRef", fileId: "4", detail: "Buoys references a missing child" }],
+          },
   });
   const onresolve = vi.fn();
   const onback = vi.fn();
@@ -182,13 +184,13 @@ describe("UnityMergeTable (R9 M2)", () => {
   it("builds the 3D result on demand and says when picks have made it out of date", async () => {
     const { calls } = setup();
     await screen.findByText("Clashes · 2 to pick");
-    const drafts = () => calls.filter((c) => c.cmd === "property_merge_draft");
+    const drafts = () => calls.filter((c) => c.cmd === "property_merge_validate" && (c.args as { draft: boolean }).draft);
     expect(drafts()).toHaveLength(0);
 
     await fireEvent.click(screen.getByRole("button", { name: "Result in 3D" }));
     const viewer = await screen.findByTestId("stub");
     expect(viewer).toHaveAttribute("data-path", "Assets/Level.unity");
-    expect(drafts()).toEqual([{ cmd: "property_merge_draft", args: { id: 1, path: "Assets/Level.unity", picks: [] } }]);
+    expect(drafts()).toEqual([{ cmd: "property_merge_validate", args: { id: 1, path: "Assets/Level.unity", picks: [], draft: true } }]);
     expect(screen.getByText(/Result · built/)).toBeInTheDocument();
 
     // Picking doesn't rebuild; it marks the result out of date.
@@ -211,8 +213,7 @@ describe("UnityMergeTable (R9 M2)", () => {
     let merge = MERGE;
     const calls = mockCommands({
       property_merge: () => merge,
-      property_merge_check: () => ({ unresolved: 0, issues: [] }),
-      property_merge_draft: () => ({ unresolved: 0, issues: [] }),
+      property_merge_validate: () => ({ unresolved: 0, issues: [] }),
     });
     const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve: vi.fn(), onfallbacktext: vi.fn() };
     const view = render(UnityMergeTable, props);
@@ -220,16 +221,17 @@ describe("UnityMergeTable (R9 M2)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Result in 3D" }));
     await screen.findByText(/Result · built/);
     const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
+    const draftCount = () => calls.filter((c) => c.cmd === "property_merge_validate" && (c.args as { draft: boolean }).draft).length;
 
     await view.rerender({ ...props, revision: 1 });
     await vi.waitFor(() => expect(count("property_merge")).toBe(2));
     await new Promise((r) => setTimeout(r, 0));
-    expect(count("property_merge_draft")).toBe(1);
+    expect(draftCount()).toBe(1);
     expect(screen.getByText(/Result · built/)).toBeInTheDocument();
 
     merge = { ...MERGE, clashes: 1, rows: MERGE.rows.filter((r) => r.id !== "obj:yours:7") };
     await view.rerender({ ...props, revision: 2 });
-    await vi.waitFor(() => expect(count("property_merge_draft")).toBe(2));
+    await vi.waitFor(() => expect(draftCount()).toBe(2));
   });
 
   it("offers no 3D result for files without one", async () => {
@@ -240,7 +242,7 @@ describe("UnityMergeTable (R9 M2)", () => {
 
   it("keeps the picks when the file is read again, dropping those whose row is gone", async () => {
     let merge = MERGE;
-    mockCommands({ property_merge: () => merge, property_merge_check: () => ({ unresolved: 0, issues: [] }) });
+    mockCommands({ property_merge: () => merge, property_merge_validate: () => ({ unresolved: 0, issues: [] }) });
     const onresolve = vi.fn();
     const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve, onfallbacktext: vi.fn() };
     const view = render(UnityMergeTable, props);

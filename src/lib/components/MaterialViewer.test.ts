@@ -23,7 +23,7 @@ describe("MaterialViewer", () => {
         version === "head"
           ? material({ _BaseColor: "#FFFFFF", _Metallic: "0" }, [])
           : material({ _BaseColor: "#DFE8FF", _Metallic: "0" }, ["_NORMALMAP"]),
-      material_users: () => [],
+      asset_users: () => [],
     });
     render(MaterialViewer, { repoId: 1, path: "Assets/M/hull.mat", before: HEAD, after: DISK });
     expect(await screen.findByText("1 changed")).toBeInTheDocument();
@@ -39,7 +39,7 @@ describe("MaterialViewer", () => {
   it("previews on a mesh that uses it, first one preselected, and remembers the shape", async () => {
     mockCommands({
       material_view: () => material({}, []),
-      material_users: () => ["Assets/Boats/Tug.prefab", "Assets/Art/boat.fbx"],
+      asset_users: () => ["Assets/Boats/Tug.prefab", "Assets/Art/boat.fbx"],
     });
     render(MaterialViewer, { repoId: 1, path: "Assets/M/hull.mat", before: HEAD, after: DISK });
     await fireEvent.click(await screen.findByRole("radio", { name: "Your mesh" }));
@@ -57,7 +57,7 @@ describe("MaterialViewer", () => {
       Object.assign(v.material, { shader: "Mozaic", approximated: true, baseProperty: "_Mask", textures: [slot("_Mask"), slot("_Drawing")] });
       return v;
     };
-    mockCommands({ material_view: mozaic, material_users: () => [] });
+    mockCommands({ material_view: mozaic, asset_users: () => [] });
     render(MaterialViewer, { repoId: 1, path: "M/Mozaic3.mat", before: HEAD, after: DISK });
     const picker = (await screen.findByLabelText("Base map")) as HTMLSelectElement;
     expect([...picker.options].map((o) => o.value)).toEqual(["_Mask", "_Drawing"]);
@@ -68,7 +68,7 @@ describe("MaterialViewer", () => {
   });
 
   it("offers no picker for a standard shader", async () => {
-    mockCommands({ material_view: () => material({}, []), material_users: () => [] });
+    mockCommands({ material_view: () => material({}, []), asset_users: () => [] });
     render(MaterialViewer, { repoId: 1, path: "M/hull.mat", before: HEAD, after: DISK });
     await screen.findByText("Material · URP/Lit");
     expect(screen.queryByLabelText("Base map")).toBeNull();
@@ -82,7 +82,7 @@ describe("MaterialViewer", () => {
         }
         return material({ _BaseColor: "#DFE8FF" }, []);
       },
-      material_users: () => [],
+      asset_users: () => [],
     });
     render(MaterialViewer, { repoId: 1, path: "Assets/M/hull.mat", before: HEAD, after: DISK });
     expect(await screen.findByRole("alert")).toHaveTextContent("HEAD can't load: Assets/M/hull.mat has no material");
@@ -94,7 +94,7 @@ describe("MaterialViewer", () => {
       material_view: () => {
         throw new Error("Assets/M/hull.mat has no material in that version");
       },
-      material_users: () => [],
+      asset_users: () => [],
     });
     render(MaterialViewer, { repoId: 1, path: "Assets/M/hull.mat", before: null, after: DISK });
     expect(await screen.findByRole("alert")).toHaveTextContent("has no material");

@@ -258,6 +258,10 @@ export type ConfigFix =
   | { kind: "clean"; setBitbucketAccess?: boolean }
   | { kind: "optimize"; manyFiles?: boolean | null; fsmonitor?: boolean | null };
 
+export type SshConfigOp =
+  | { kind: "trustHost"; host: string; port: number | null; lines: string[] }
+  | { kind: "useKey"; host: string; key: string };
+
 export type LaunchTarget =
   | { kind: "reveal" }
   | { kind: "terminal"; terminal: Terminal }
@@ -279,8 +283,7 @@ export interface SettingsCommands {
   ssh_overview: { args: { id: number | null }; result: SshOverview };
   ssh_test: { args: { target: SshTarget; key: string | null }; result: SshTest };
   ssh_scan_host: { args: { host: string; port: number | null }; result: HostKey[] };
-  ssh_trust_host: { args: { host: string; port: number | null; lines: string[] }; result: null };
-  ssh_use_key: { args: { host: string; key: string }; result: null };
+  ssh_configure: { args: { op: SshConfigOp }; result: null };
   ssh_generate: { args: { name: string; comment: string }; result: SshKey };
   app_stats: { args: Record<string, never>; result: AppStats };
   repo_caches: { args: { roots: string[] }; result: RepoCache[] };
@@ -289,8 +292,7 @@ export interface SettingsCommands {
   cache_stats: { args: { id: number }; result: CacheStats };
   clear_cache: { args: { id: number; kind: CacheKind }; result: CacheStats };
   write_commit_graph: { args: { id: number }; result: null };
-  lfs_cache_stats: { args: { id: number }; result: LfsCacheStats };
-  lfs_prune: { args: { id: number }; result: LfsCacheStats };
+  lfs_cache: { args: { id: number; prune: boolean }; result: LfsCacheStats };
   launch_tools: { args: Record<string, never>; result: LaunchTools };
   launch_in_repo: { args: { root: string; path: string | null; target: LaunchTarget }; result: null };
   ai_providers: { args: Record<string, never>; result: AiProviderStatus };
@@ -328,8 +330,9 @@ export const sshOverview = (id: number | null) => call("ssh_overview", { id });
 export const sshTest = (target: SshTarget, key: string | null = null) => call("ssh_test", { target, key });
 export const sshScanHost = (host: string, port: number | null) => call("ssh_scan_host", { host, port });
 export const sshTrustHost = (host: string, port: number | null, lines: string[]) =>
-  call("ssh_trust_host", { host, port, lines });
-export const sshUseKey = (host: string, key: string) => call("ssh_use_key", { host, key });
+  call("ssh_configure", { op: { kind: "trustHost", host, port, lines } });
+export const sshUseKey = (host: string, key: string) =>
+  call("ssh_configure", { op: { kind: "useKey", host, key } });
 export const sshGenerate = (name: string, comment: string) => call("ssh_generate", { name, comment });
 export const appStats = () => call("app_stats");
 export const repoCaches = (roots: string[]) => call("repo_caches", { roots });
@@ -339,8 +342,8 @@ export const cacheStats = (id: number) => call("cache_stats", { id });
 export const clearUnityCaches = (id: number) => call("clear_cache", { id, kind: "unity" });
 export const clearPreviewCache = (id: number) => call("clear_cache", { id, kind: "preview" });
 export const writeCommitGraph = (id: number) => call("write_commit_graph", { id });
-export const lfsCacheStats = (id: number) => call("lfs_cache_stats", { id });
-export const lfsPrune = (id: number) => call("lfs_prune", { id });
+export const lfsCacheStats = (id: number) => call("lfs_cache", { id, prune: false });
+export const lfsPrune = (id: number) => call("lfs_cache", { id, prune: true });
 export const launchTools = () => call("launch_tools", {});
 /** Explorer with repo-relative `path` selected (null: the repo folder). */
 export const revealPath = (root: string, path: string | null) =>

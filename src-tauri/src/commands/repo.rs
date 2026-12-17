@@ -105,6 +105,27 @@ pub enum RevertTarget {
     To { entry: u64 },
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ProposalOp {
+    Approve {
+        proposal_id: String,
+        message: Option<String>,
+        selected_paths: Vec<String>,
+    },
+    Reject {
+        proposal_ids: Vec<String>,
+        reason: Option<String>,
+    },
+    Remove {
+        proposal_id: String,
+    },
+}
+
 fn split_result<T>(r: Result<T, Error>) -> (Option<T>, Option<String>) {
     match r {
         Ok(v) => (Some(v), None),
@@ -196,11 +217,14 @@ session_cmd!(repo_state(id: u32) -> RepoState => |s| s.repo_state(id));
 session_cmd!(refresh_repo(id: u32) -> Opened => |s| s.refresh(id));
 session_cmd!(refresh_index(id: u32) -> Opened => |s| s.refresh_index(id));
 session_cmd!(graph_rows(id: u32, start: usize, count: usize) -> Vec<Row> => |s| s.graph_rows(id, start, count));
-session_cmd!(graph_find(id: u32, query: String) -> Vec<usize> => |s| {
-    let open = s.get(id)?;
-    open.graph.find(&open.repo, &query)
+session_cmd!(graph_find(id: u32, query: String, in_files: Option<bool>) -> Vec<usize> => |s| {
+    if in_files.unwrap_or(false) {
+        s.find_in_files(id, &query)
+    } else {
+        let open = s.get(id)?;
+        open.graph.find(&open.repo, &query)
+    }
 });
-session_cmd!(graph_find_files(id: u32, query: String) -> Vec<usize> => |s| s.find_in_files(id, &query));
 session_cmd!(commit_detail(id: u32, commit: String) -> CommitDetail => |s| s.get(id)?.repo.commit_detail(&commit));
 session_cmd!(file_diff(id: u32, target: DiffTarget, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
     let ws = ignore_whitespace.unwrap_or(false);
@@ -238,8 +262,13 @@ session_cmd!(revert_op(id: u32, target: RevertTarget) -> Reverted => |s| match t
     RevertTarget::To { entry } => s.restore_to(id, entry),
 });
 session_cmd!(op_log(id: u32) -> Vec<OpEntry> => |s| s.op_log(id));
-session_cmd!(op_log_stats(id: u32) -> OpLogStats => |s| s.op_log_stats(id));
-session_cmd!(op_log_prune(id: u32) -> OpLogStats => |s| s.op_log_prune(id));
+session_cmd!(op_log_maintenance(id: u32, prune: bool) -> OpLogStats => |s| {
+    if prune {
+        s.op_log_prune(id)
+    } else {
+        s.op_log_stats(id)
+    }
+});
 session_cmd!(restore_files(id: u32, entry: u64) -> Opened => |s| s.restore_files(id, entry));
 session_cmd!(outside_reflog(id: u32, limit: Option<usize>) -> Vec<ReflogEntry> => |s| s.outside_reflog(id, limit));
 session_cmd!(has_commit_graph(id: u32) -> bool => |s| s.has_commit_graph(id));
@@ -294,18 +323,24 @@ session_cmd!(repo_status_extras(id: u32, include_stats: Option<bool>) -> RepoSta
         proposals_error,
     })
 });
-session_cmd!(overlap_main_check(id: u32) -> bool => |s| s.overlap_main_check(id));
-session_cmd!(set_overlap_main_check(id: u32, on: bool) -> () => |s| s.set_overlap_main_check(id, on));
+session_cmd!(overlap_main_check(id: u32, set: Option<bool>) -> bool => |s| {
+    if let Some(on) = set {
+        s.set_overlap_main_check(id, on)?;
+        Ok(on)
+    } else {
+        s.overlap_main_check(id)
+    }
+});
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
-session_cmd!(proposal_remove(id: u32, proposal_id: String) -> Opened => |s| s.proposal_remove(id, &proposal_id));
-session_cmd!(proposal_approve(id: u32, proposal_id: String, message: Option<String>, selected_paths: Vec<String>) -> Opened => |s| {
-    s.proposal_approve(id, &proposal_id, message.as_deref(), &selected_paths)
+session_cmd!(proposal_op(id: u32, op: ProposalOp) -> Opened => |s| match op {
+    ProposalOp::Approve { proposal_id, message, selected_paths } => {
+        s.proposal_approve(id, &proposal_id, message.as_deref(), &selected_paths)
+    }
+    ProposalOp::Reject { proposal_ids, reason } => s.proposal_reject(id, &proposal_ids, reason.as_deref()),
+    ProposalOp::Remove { proposal_id } => s.proposal_remove(id, &proposal_id),
 });
 session_cmd!(proposal_request_changes(id: u32, proposal_id: String, comment: String, path: Option<String>) -> ProposalSummary => |s| {
     s.proposal_request_changes(id, &proposal_id, &comment, path.as_deref())
-});
-session_cmd!(proposal_reject(id: u32, proposal_ids: Vec<String>, reason: Option<String>) -> Opened => |s| {
-    s.proposal_reject(id, &proposal_ids, reason.as_deref())
 });
 session_cmd!(propose_from_worktree(id: u32, worktree_path: String, message: String, why: Option<String>, agent: Option<String>) -> ProposalSummary => |s| {
     s.propose_from_worktree(id, Path::new(&worktree_path), &message, why.as_deref(), agent.as_deref())

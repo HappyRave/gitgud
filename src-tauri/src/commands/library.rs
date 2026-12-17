@@ -284,10 +284,21 @@ pub(crate) fn flush_library<R: Runtime>(app: &AppHandle<R>) {
         eprintln!("gitgud: cannot save the open tabs: {e}");
     }
 }
-library_cmd!(scan_folder(root: String) -> ScanResult => |l| {
-    let existing = l.existing_paths()?;
-    core_scan_folder(Path::new(&root), &existing, DEFAULT_SCAN_DEPTH)
-});
-library_cmd!(library_rescan_folder(folder_id: String) -> ScanResult => |l| {
-    l.rescan_folder(&folder_id, DEFAULT_SCAN_DEPTH)
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScanTarget {
+    Folder { root: String },
+    Rescan { folder_id: String },
+}
+
+library_cmd!(library_scan(target: ScanTarget) -> ScanResult => |l| match target {
+    ScanTarget::Folder { root } => {
+        let existing = l.existing_paths()?;
+        core_scan_folder(Path::new(&root), &existing, DEFAULT_SCAN_DEPTH)
+    }
+    ScanTarget::Rescan { folder_id } => l.rescan_folder(&folder_id, DEFAULT_SCAN_DEPTH),
 });

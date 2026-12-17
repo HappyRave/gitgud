@@ -4,35 +4,103 @@ use gitgud_core::merge::{ConflictSides, ConflictText, Side as MergeSide};
 use gitgud_core::rebase::{RebasePlan, RebaseStep};
 use gitgud_core::sequencer::SequencerStep;
 use gitgud_core::session::{Opened, PlanPreview};
+use gitgud_core::unity_merge::RowPick;
 
-session_cmd!(predict_merge(id: u32, branch: String) -> Vec<String> => |s| {
-    s.get(id)?.repo.predict_merge(&*s.git()?, &branch)
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PredictOp {
+    Merge { branch: String },
+    CherryPick { commit: String },
+    Revert { commit: String },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MergeOp {
+    Merge { branch: String },
+    MergeAbort,
+    MergeCommit { message: String },
+    Rebase { onto: String },
+    RebaseStep { step: RebaseStep },
+    CherryPick { commit: String },
+    RevertCommit { commit: String },
+    SequencerStep { step: SequencerStep },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ConflictResolution {
+    With { content: String, how: String },
+    Side { side: MergeSide },
+    PropertyMerge { picks: Vec<RowPick> },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum HistoryEditOp {
+    RunPlan {
+        onto: String,
+        base: String,
+        steps: Vec<Step>,
+        update_refs: bool,
+    },
+    RewordTip {
+        commit: String,
+        subject: String,
+    },
+    QuickEdit {
+        commit: String,
+        action: Action,
+    },
+}
+
+session_cmd!(predict_conflicts(id: u32, op: PredictOp) -> Vec<String> => |s| {
+    let git = &*s.git()?;
+    let open = s.get(id)?;
+    match op {
+        PredictOp::Merge { branch } => open.repo.predict_merge(git, &branch),
+        PredictOp::CherryPick { commit } => open.repo.predict_cherry_pick(git, &commit),
+        PredictOp::Revert { commit } => open.repo.predict_revert(git, &commit),
+    }
 });
-session_cmd!(merge(id: u32, branch: String) -> Opened => |s| s.merge(id, &branch));
+session_cmd!(repo_merge_op(id: u32, op: MergeOp) -> Opened => |s| match op {
+    MergeOp::Merge { branch } => s.merge(id, &branch),
+    MergeOp::MergeAbort => s.merge_abort(id),
+    MergeOp::MergeCommit { message } => s.merge_commit(id, &message),
+    MergeOp::Rebase { onto } => s.rebase(id, &onto),
+    MergeOp::RebaseStep { step } => s.rebase_step(id, step),
+    MergeOp::CherryPick { commit } => s.cherry_pick(id, &commit),
+    MergeOp::RevertCommit { commit } => s.revert_commit(id, &commit),
+    MergeOp::SequencerStep { step } => s.sequencer_step(id, step),
+});
 session_cmd!(conflict_text(id: u32, path: String) -> ConflictText => |s| {
     s.get(id)?.repo.conflict_text(&*s.git()?, &path)
 });
 session_cmd!(conflict_sides(id: u32, path: String) -> ConflictSides => |s| s.get(id)?.repo.conflict_sides(&path));
-session_cmd!(resolve_with(id: u32, path: String, content: String, how: String) -> Opened => |s| {
-    s.resolve_with(id, &path, &content, &how)
+session_cmd!(resolve_conflict(id: u32, path: String, how: ConflictResolution) -> Opened => |s| match how {
+    ConflictResolution::With { content, how } => s.resolve_with(id, &path, &content, &how),
+    ConflictResolution::Side { side } => s.resolve_side(id, &path, side),
+    ConflictResolution::PropertyMerge { picks } => s.resolve_property_merge(id, &path, &picks),
 });
-session_cmd!(resolve_side(id: u32, path: String, side: MergeSide) -> Opened => |s| s.resolve_side(id, &path, side));
-session_cmd!(merge_abort(id: u32) -> Opened => |s| s.merge_abort(id));
-session_cmd!(merge_commit(id: u32, message: String) -> Opened => |s| s.merge_commit(id, &message));
 session_cmd!(predict_rebase(id: u32, onto: String) -> RebasePlan => |s| {
     s.get(id)?.repo.predict_rebase(&*s.git()?, &onto)
 });
-session_cmd!(rebase(id: u32, onto: String) -> Opened => |s| s.rebase(id, &onto));
-session_cmd!(rebase_step(id: u32, step: RebaseStep) -> Opened => |s| s.rebase_step(id, step));
-session_cmd!(predict_cherry_pick(id: u32, commit: String) -> Vec<String> => |s| {
-    s.get(id)?.repo.predict_cherry_pick(&*s.git()?, &commit)
-});
-session_cmd!(predict_revert(id: u32, commit: String) -> Vec<String> => |s| {
-    s.get(id)?.repo.predict_revert(&*s.git()?, &commit)
-});
-session_cmd!(cherry_pick(id: u32, commit: String) -> Opened => |s| s.cherry_pick(id, &commit));
-session_cmd!(revert_commit(id: u32, commit: String) -> Opened => |s| s.revert_commit(id, &commit));
-session_cmd!(sequencer_step(id: u32, step: SequencerStep) -> Opened => |s| s.sequencer_step(id, step));
 session_cmd!(history_plan(id: u32, from: String) -> HistoryPlan => |s| s.history_plan(id, &from));
 session_cmd!(plan_preview(id: u32, onto: String, base: String, steps: Vec<Step>) -> PlanPreview => |s| {
     s.plan_preview(id, &onto, &base, &steps)
@@ -42,8 +110,8 @@ session_cmd!(plan_preview_end(id: u32) -> () => |s| s.plan_preview_end(id));
 session_cmd!(predicted_file(id: u32, tree: String, path: String) -> String => |s| {
     s.get(id)?.repo.predicted_file(&*s.git()?, &tree, &path)
 });
-session_cmd!(run_plan(id: u32, onto: String, base: String, steps: Vec<Step>, update_refs: bool) -> Opened => |s| {
-    s.run_plan(id, &onto, &base, &steps, update_refs)
+session_cmd!(history_edit(id: u32, op: HistoryEditOp) -> Opened => |s| match op {
+    HistoryEditOp::RunPlan { onto, base, steps, update_refs } => s.run_plan(id, &onto, &base, &steps, update_refs),
+    HistoryEditOp::RewordTip { commit, subject } => s.reword_tip(id, &commit, &subject),
+    HistoryEditOp::QuickEdit { commit, action } => s.quick_edit(id, &commit, action),
 });
-session_cmd!(reword_tip(id: u32, commit: String, subject: String) -> Opened => |s| s.reword_tip(id, &commit, &subject));
-session_cmd!(quick_edit(id: u32, commit: String, action: Action) -> Opened => |s| s.quick_edit(id, &commit, action));

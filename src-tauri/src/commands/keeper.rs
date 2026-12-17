@@ -35,17 +35,22 @@ pub(crate) fn start<R: Runtime>(app: &AppHandle<R>, id: u32, root: &Path) -> Res
         .map_err(|e| Error::Read(format!("cannot start the background work: {e}")))
 }
 
-// `show_repo` and `hide_repo` aren't async, so they run in the order the tabs sent them.
+// `set_repo_shown` isn't async, so tab show/hide runs in the order the tabs sent them.
 
-/// Repo `id`'s tab is the one shown: its background work goes on, the others' rests.
+/// Shows or hides repo `id`'s tab: shown tabs run background work, hidden ones rest.
 #[tauri::command]
-pub fn show_repo(session: State<'_, Session>, id: u32, lfs_prefetch: bool) -> Result<(), Error> {
-    session.show(id, lfs_prefetch)
-}
-
-#[tauri::command]
-pub fn hide_repo(session: State<'_, Session>, id: u32) {
-    session.hide(id);
+pub fn set_repo_shown(
+    session: State<'_, Session>,
+    id: u32,
+    shown: bool,
+    lfs_prefetch: Option<bool>,
+) -> Result<(), Error> {
+    if shown {
+        session.show(id, lfs_prefetch.unwrap_or(false))
+    } else {
+        session.hide(id);
+        Ok(())
+    }
 }
 
 #[tauri::command]

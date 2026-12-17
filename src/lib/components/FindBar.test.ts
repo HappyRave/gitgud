@@ -4,7 +4,7 @@ import { mockCommands } from "$lib/test/ipc";
 import FindBar, { type FindHits } from "./FindBar.svelte";
 
 function setup(rows: number[] = [3, 9, 40], files: number[] = []) {
-  const calls = mockCommands({ graph_find: () => rows, graph_find_files: () => files });
+  const calls = mockCommands({ graph_find: ({ inFiles }) => (inFiles ? files : rows) });
   const onreveal = vi.fn();
   const onclose = vi.fn();
   let hits: FindHits | null = null;
@@ -40,7 +40,7 @@ describe("FindBar", () => {
     await vi.waitFor(() => expect(onreveal).toHaveBeenCalledWith(3));
     expect(calls).toEqual([
       { cmd: "graph_find", args: { id: 2, query: "blimp" } },
-      { cmd: "graph_find_files", args: { id: 2, query: "blimp" } },
+      { cmd: "graph_find", args: { id: 2, query: "blimp", inFiles: true } },
     ]);
     await countSays("1 of 3");
   });
@@ -101,7 +101,7 @@ describe("FindBar", () => {
     await view.rerender({ graphVersion: 1 });
 
     await countSays("3 found");
-    expect(calls.filter((c) => c.cmd === "graph_find")).toHaveLength(2);
+    expect(calls.filter((c) => c.cmd === "graph_find" && !(c.args as { inFiles?: boolean }).inFiles)).toHaveLength(2);
     expect(onreveal).toHaveBeenCalledTimes(1);
   });
 

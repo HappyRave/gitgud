@@ -133,7 +133,7 @@ function app(extra: Handlers & StateParts = {}) {
     library_summaries: () => [],
     library_mutate: () => EMPTY_LIB,
     library_save_tabs: () => null,
-    scan_folder: ({ root }) => ({ root, totalFound: 0, elapsedMs: 1, groups: [] }),
+    library_scan: ({ target }) => ({ root: target.kind === "folder" ? target.root : "C:/Games", totalFound: 0, elapsedMs: 1, groups: [] }),
     library_find_repos: () => ({ places: [], repos: [] }),
     clone_repo: ({ dest }) => dest,
     cancel_clone: () => true,
@@ -146,19 +146,16 @@ function app(extra: Handlers & StateParts = {}) {
     unity_meta_issues: () => [],
     unity_confirm_verify: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unity_check_open_assets: () => false,
-    hide_repo: () => null,
+    set_repo_shown: () => null,
     refresh_locks: () => null,
     lfs_set_lock: () => null,
     lfs_locks_in_push: () => [],
     notify: () => null,
-    create_tag: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    delete_tag: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    push_tag: () => null,
-    delete_remote_tag: () => null,
+    tag_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    remote_tag_op: () => null,
     file_history: () => [],
     blame_file: () => [],
-    op_log_stats: () => ({ entryCount: 0, totalBytes: 0, prunableCount: 0, reclaimableBytes: 0 }),
-    op_log_prune: () => ({ entryCount: 0, totalBytes: 0, prunableCount: 0, reclaimableBytes: 0 }),
+    op_log_maintenance: () => ({ entryCount: 0, totalBytes: 0, prunableCount: 0, reclaimableBytes: 0 }),
     outside_reflog: () => [],
     has_commit_graph: () => false,
     write_commit_graph: () => null,
@@ -167,19 +164,10 @@ function app(extra: Handlers & StateParts = {}) {
     property_merge: () => {
       throw "not valid multi-document Unity YAML";
     },
-    property_merge_check: () => ({ unresolved: 0, issues: [] }),
-    resolve_property_merge: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    property_merge_validate: () => ({ unresolved: 0, issues: [] }),
+    resolve_conflict: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unity_post_merge_check: () => [],
-    unity_repo_setup_status: () => ({
-      isUnity: false,
-      hasGitignore: false,
-      gitignoreMissing: [],
-      hasGitattributes: false,
-      gitattributesMissing: [],
-      forceTextOk: false,
-      serializationMode: null,
-    }),
-    unity_apply_repo_setup: () => ({
+    unity_repo_setup: () => ({
       isUnity: false,
       hasGitignore: false,
       gitignoreMissing: [],
@@ -189,7 +177,7 @@ function app(extra: Handlers & StateParts = {}) {
       serializationMode: null,
     }),
     file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
-    proposal_approve: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    proposal_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     proposal_request_changes: ({ proposalId, comment, path }) => ({
       id: proposalId,
       commitId: "d".repeat(40),
@@ -206,10 +194,8 @@ function app(extra: Handlers & StateParts = {}) {
       comments: [{ id: "c-1", author: "Max", text: comment, path: path ?? null, time: 1_700_000_000 }],
       headMoved: false,
     }),
-    proposal_reject: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    restack: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    lfs_cache_stats: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
-    lfs_prune: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
+    branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    lfs_cache: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
     ai_providers: () => ({ cliAvailable: [], configuredEnvKey: false }),
     ai_draft_commit_message: () => "Drafted commit",
     agent_setup: () => "GITGUD_AGENT.md",
@@ -307,8 +293,10 @@ function app(extra: Handlers & StateParts = {}) {
     news = [],
     ...rest
   } = extra;
-  handlers.show_repo = ({ id }) => {
-    setTimeout(() => news.forEach((n) => void tell(n, id)));
+  handlers.set_repo_shown = ({ id, shown }) => {
+    if (shown) {
+      setTimeout(() => news.forEach((n) => void tell(n, id)));
+    }
     return null;
   };
   Object.assign(handlers, rest);
@@ -433,7 +421,7 @@ describe("library rescan", () => {
     };
     const calls = app({
       library_load: () => LIB,
-      library_rescan_folder: () => ({
+      library_scan: () => ({
         root: "C:/Games",
         totalFound: 1,
         elapsedMs: 3,
@@ -463,7 +451,7 @@ describe("library rescan", () => {
         },
       }),
     );
-    expect(calls.find((c) => c.cmd === "library_rescan_folder")?.args).toEqual({ folderId: "f-games" });
+    expect(calls.find((c) => c.cmd === "library_scan")?.args).toEqual({ target: { kind: "rescan", folderId: "f-games" } });
     expect(screen.queryByRole("dialog", { name: "Rescan Games" })).toBeNull();
   });
 });
@@ -808,7 +796,7 @@ describe("start page: sidebar", () => {
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: null,
       }),
-      checkout: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
     });
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
@@ -817,7 +805,7 @@ describe("start page: sidebar", () => {
     expect(within(branches).getByRole("button", { current: true })).toHaveTextContent("main1");
     await fireEvent.dblClick(within(branches).getByRole("button", { name: /login/ }));
 
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "checkout")?.at(0)?.args).toEqual({ id: 1, branch: "feature/login" }));
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "branch_op")?.at(0)?.args).toEqual({ id: 1, op: { kind: "checkout", branch: "feature/login" } }));
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_refs_extras")).toHaveLength(2));
   });
 
@@ -834,8 +822,7 @@ describe("start page: sidebar", () => {
         fetched: null,
       }),
       branch_times: () => ({ "refs/heads/feature/login": Date.now() / 1000 - 600 }),
-      checkout: opened,
-      checkout_option: opened,
+      branch_op: opened,
     });
     render(Page);
     const pill = await screen.findByRole("button", { name: "Current branch: main" });
@@ -845,16 +832,16 @@ describe("start page: sidebar", () => {
     await vi.waitFor(() => expect(options()).toEqual(["feature/login 10 min check out", "feature/logout", "New branch… Ctrl+B"]));
     const input = screen.getByRole("textbox", { name: "Find a branch" });
     await fireEvent.keyDown(input, { key: "Enter" });
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "checkout")?.args).toEqual({ id: 1, branch: "feature/login" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({ id: 1, op: { kind: "checkout", branch: "feature/login" } }));
     expect(screen.queryByRole("dialog", { name: "Switch branch" })).toBeNull();
 
     await fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
     await fireEvent.input(await screen.findByRole("textbox", { name: "Find a branch" }), { target: { value: "out" } });
     await fireEvent.click(screen.getByRole("option", { name: /feature\/logout/ }));
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "checkout_option")?.args).toEqual({
+      expect(calls.filter((c) => c.cmd === "branch_op").at(-1)?.args).toEqual({
         id: 1,
-        option: { kind: "track", remote: "origin/feature/logout", local: "feature/logout", taken: false },
+        op: { kind: "checkoutOption", option: { kind: "track", remote: "origin/feature/logout", local: "feature/logout", taken: false } },
       }),
     );
 
@@ -878,7 +865,7 @@ describe("start page: sidebar", () => {
         fetched: null,
       }),
       revert_op: () => ({ action: "Stage a.txt", opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 } }),
-      checkout: () =>
+      branch_op: () =>
         new Promise((resolve) => {
           finish = () => resolve({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 });
         }),
@@ -1014,8 +1001,7 @@ describe("start page: op log panel", () => {
   it("Ctrl+F opens find in the history; a match opens that commit; Esc closes it", async () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
-      graph_find: () => [0],
-      graph_find_files: () => [],
+      graph_find: ({ inFiles }) => (inFiles ? [] : [0]),
       commit_detail: () => ({
         id: ROW.id,
         shortId: ROW.shortId,
@@ -1177,14 +1163,17 @@ describe("start page: fetch", () => {
       const calls = app({ launch_path: () => "C:/work/repo" });
       const { unmount } = render(Page);
       await screen.findByText("first commit");
-      const shown = () => calls.filter((c) => c.cmd === "show_repo").map((c) => c.args);
-      expect(shown()).toEqual([{ id: 1, lfsPrefetch: true }]);
+      const shown = () => calls.filter((c) => c.cmd === "set_repo_shown" && (c.args as { shown: boolean }).shown).map((c) => c.args);
+      expect(shown()).toEqual([{ id: 1, shown: true, lfsPrefetch: true }]);
 
       prefs.lfsPrefetch = false;
-      await vi.waitFor(() => expect(shown().at(-1)).toEqual({ id: 1, lfsPrefetch: false }));
+      await vi.waitFor(() => expect(shown().at(-1)).toEqual({ id: 1, shown: true, lfsPrefetch: false }));
 
       unmount();
-      expect(calls.filter((c) => c.cmd === "hide_repo").at(-1)?.args).toEqual({ id: 1 });
+      expect(calls.filter((c) => c.cmd === "set_repo_shown" && !(c.args as { shown: boolean }).shown).at(-1)?.args).toEqual({
+        id: 1,
+        shown: false,
+      });
     } finally {
       prefs.lfsPrefetch = true;
     }
@@ -1575,8 +1564,7 @@ describe("start page: outside changes", () => {
     return app({
       launch_path: () => "C:/work/repo",
       fetch: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
-      graph_find: () => [0],
-      graph_find_files: () => [],
+      graph_find: ({ inFiles }) => (inFiles ? [] : [0]),
       graph_row_of: () => 0,
       commit_detail: () => ({
         id: ROW.id,
@@ -1801,30 +1789,25 @@ describe("start page: merge", () => {
       launch_path: () => "C:/work/repo",
       branches: () => BRANCHES,
       merge_state: () => state,
-      predict_merge: () => ["a.txt", "t.png"],
-      merge: () => {
-        state = {
-          theirs: "other",
-          message: "Merge branch 'other'",
-          conflicts: [
-            { path: "a.txt", kind: "code", resolved: false },
-            { path: "t.png", kind: "binary", resolved: false },
-          ],
-        };
+      predict_conflicts: () => ["a.txt", "t.png"],
+      repo_merge_op: ({ op }) => {
+        if (op.kind === "merge") {
+          state = {
+            theirs: "other",
+            message: "Merge branch 'other'",
+            conflicts: [
+              { path: "a.txt", kind: "code", resolved: false },
+              { path: "t.png", kind: "binary", resolved: false },
+            ],
+          };
+        } else if (op.kind === "mergeCommit" || op.kind === "mergeAbort") {
+          state = null;
+        }
         return OPENED;
       },
       conflict_text: () => TEXT,
       conflict_sides: () => ({ yours: { size: 2048, lfs: true }, theirs: { size: 4096, lfs: true } }),
-      resolve_with: ({ path, how }) => resolve(path, how),
-      resolve_side: ({ path, side }) => resolve(path, `keep ${side}`),
-      merge_commit: () => {
-        state = null;
-        return OPENED;
-      },
-      merge_abort: () => {
-        state = null;
-        return OPENED;
-      },
+      resolve_conflict: ({ path, how }) => resolve(path, how.kind === "with" ? how.how : how.kind === "side" ? `keep ${how.side}` : "merged"),
       ...extra,
     });
     return calls;
@@ -1845,8 +1828,8 @@ describe("start page: merge", () => {
     const calls = merging();
     const banner = await startMerge();
 
-    expect(calls.find((c) => c.cmd === "predict_merge")?.args).toEqual({ id: 1, branch: "other" });
-    expect(calls.find((c) => c.cmd === "merge")?.args).toEqual({ id: 1, branch: "other" });
+    expect(calls.find((c) => c.cmd === "predict_conflicts")?.args).toEqual({ id: 1, op: { kind: "merge", branch: "other" } });
+    expect(calls.find((c) => c.cmd === "repo_merge_op")?.args).toEqual({ id: 1, op: { kind: "merge", branch: "other" } });
     expect(banner).toHaveTextContent("Merging other into main · 2 of 2 files left");
     expect(within(banner).getByRole("button", { name: "Commit merge" })).toBeDisabled();
     expect(screen.queryByText("first commit")).not.toBeInTheDocument();
@@ -1867,18 +1850,27 @@ describe("start page: merge", () => {
     await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
 
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "resolve_with")?.args).toEqual({
+      expect(calls.find((c) => c.cmd === "resolve_conflict")?.args).toEqual({
         id: 1,
         path: "a.txt",
-        content: "1\nyours\ntheirs\n3\n",
-        how: "use both",
+        how: {
+          kind: "with",
+          content: "1\nyours\ntheirs\n3\n",
+          how: "use both",
+        },
       }),
     );
     const pick = await screen.findByRole("region", { name: "Pick a side for t.png" });
     expect(await within(pick).findByText("4.0 KB")).toBeInTheDocument();
     await fireEvent.keyDown(window, { key: "2" });
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "resolve_side")?.args).toEqual({ id: 1, path: "t.png", side: "theirs" }));
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "resolve_conflict").at(-1)?.args).toEqual({
+        id: 1,
+        path: "t.png",
+        how: { kind: "side", side: "theirs" },
+      }),
+    );
     const message = await screen.findByRole("textbox", { name: "Merge commit message" });
     expect(message).toHaveValue("Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: keep theirs");
     expect(banner).toHaveTextContent("all 2 files resolved");
@@ -1886,9 +1878,9 @@ describe("start page: merge", () => {
     await fireEvent.click(within(banner).getByRole("button", { name: "Commit merge" }));
 
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "merge_commit")?.args).toEqual({
+      expect(calls.filter((c) => c.cmd === "repo_merge_op").at(-1)?.args).toEqual({
         id: 1,
-        message: "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: keep theirs",
+        op: { kind: "mergeCommit", message: "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: keep theirs" },
       }),
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Merge committed");
@@ -1902,13 +1894,15 @@ describe("start page: merge", () => {
 
     await fireEvent.click(within(banner).getByRole("button", { name: "Abort, back to before" }));
 
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "merge_abort")).toBe(true));
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.cmd === "repo_merge_op" && (c.args as { op: { kind: string } }).op.kind === "mergeAbort")).toBe(true),
+    );
     expect(await screen.findByRole("status")).toHaveTextContent("Merge aborted · Ctrl+Z brings it back");
     expect(screen.queryByRole("region", { name: "Merge in progress" })).not.toBeInTheDocument();
   });
 
   it("a clean merge says so and stays on the graph", async () => {
-    merging({ predict_merge: () => [], merge: () => OPENED });
+    merging({ predict_conflicts: () => [], repo_merge_op: () => OPENED });
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /other/ }), { clientX: 5, clientY: 5 });
@@ -1932,7 +1926,7 @@ describe("start page: merge", () => {
     await fireEvent.keyDown(window, { key: "Escape" });
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(calls.some((c) => c.cmd === "merge")).toBe(false);
+    expect(calls.some((c) => c.cmd === "repo_merge_op")).toBe(false);
   });
 
   it("a merge already in progress at open shows the conflict view; Ctrl+Z after a pick re-reads it", async () => {
@@ -1990,25 +1984,25 @@ describe("start page: rebase", () => {
         behind: 1,
         conflict: { step: 1, shortId: "f1f1f1f", subject: "f1", paths: ["a.txt"] },
       }),
-      rebase: () => {
-        state = {
-          branch: "feature",
-          onto: "main",
-          step: 1,
-          total: 2,
-          subject: "f1",
-          conflicts: [{ path: "a.txt", kind: "code", resolved: false }],
-          editing: false,
-        };
+      repo_merge_op: ({ op }) => {
+        if (op.kind === "rebase") {
+          state = {
+            branch: "feature",
+            onto: "main",
+            step: 1,
+            total: 2,
+            subject: "f1",
+            conflicts: [{ path: "a.txt", kind: "code", resolved: false }],
+            editing: false,
+          };
+        } else if (op.kind === "rebaseStep") {
+          state = null;
+        }
         return OPENED;
       },
       conflict_text: () => TEXT,
-      resolve_with: () => {
+      resolve_conflict: () => {
         state = { ...state!, conflicts: [{ path: "a.txt", kind: "code", resolved: true }] };
-        return OPENED;
-      },
-      rebase_step: () => {
-        state = null;
         return OPENED;
       },
       ...extra,
@@ -2044,7 +2038,7 @@ describe("start page: rebase", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Continue rebase" }));
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "rebase_step")?.args).toEqual({ id: 1, step: "continue" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "repo_merge_op" && (c.args as { op: { kind: string } }).op.kind === "rebaseStep")?.args).toEqual({ id: 1, op: { kind: "rebaseStep", step: "continue" } }));
     expect(await screen.findByRole("status")).toHaveTextContent("Rebase finished");
     expect(screen.queryByRole("region", { name: "Rebase in progress" })).not.toBeInTheDocument();
   });
@@ -2055,12 +2049,12 @@ describe("start page: rebase", () => {
 
     await fireEvent.click(within(banner).getByRole("button", { name: "Abort, back to before" }));
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "rebase_step")?.args).toEqual({ id: 1, step: "abort" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "repo_merge_op" && (c.args as { op: { kind: string } }).op.kind === "rebaseStep")?.args).toEqual({ id: 1, op: { kind: "rebaseStep", step: "abort" } }));
     expect(await screen.findByRole("status")).toHaveTextContent("Rebase aborted · Ctrl+Z brings it back");
   });
 
   it("a clean rebase says so", async () => {
-    rebasing({ predict_rebase: () => ({ commits: 2, behind: 1, conflict: null }), rebase: () => OPENED });
+    rebasing({ predict_rebase: () => ({ commits: 2, behind: 1, conflict: null }), repo_merge_op: () => OPENED });
     render(Page);
     const branches = await screen.findByRole("region", { name: "Branches" });
     await fireEvent.contextMenu(await within(branches).findByRole("button", { name: /main/ }), { clientX: 5, clientY: 5 });
@@ -2137,9 +2131,7 @@ describe("start page: history edits", () => {
         parents: [],
         files: [],
       }),
-      run_plan: () => OPENED,
-      reword_tip: () => OPENED,
-      quick_edit: () => OPENED,
+      history_edit: () => OPENED,
       ...extra,
     });
   }
@@ -2168,15 +2160,18 @@ describe("start page: history edits", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Start rebase/ }));
 
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "run_plan")?.args).toEqual({
+      expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
         id: 1,
-        onto: BASE.id,
-        base: BASE.id,
-        steps: [
-          { id: TIP.id, action: "reword", message: "Add c right" },
-          { id: OLDER.id, action: "pick", message: null },
-        ],
-        updateRefs: false,
+        op: {
+          kind: "runPlan",
+          onto: BASE.id,
+          base: BASE.id,
+          steps: [
+            { id: TIP.id, action: "reword", message: "Add c right" },
+            { id: OLDER.id, action: "pick", message: null },
+          ],
+          updateRefs: false,
+        },
       }),
     );
     const done = await screen.findByRole("region", { name: "History edit done" });
@@ -2211,7 +2206,12 @@ describe("start page: history edits", () => {
     await fireEvent.input(input, { target: { value: "Add c right" } });
     await fireEvent.keyDown(input, { key: "Enter" });
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "reword_tip")?.args).toEqual({ id: 1, commit: TIP.id, subject: "Add c right" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
+        id: 1,
+        op: { kind: "rewordTip", commit: TIP.id, subject: "Add c right" },
+      }),
+    );
     expect(await screen.findByRole("status")).toHaveTextContent("Reworded · Ctrl+Z undoes it");
   });
 
@@ -2230,13 +2230,18 @@ describe("start page: history edits", () => {
     await selectRow("Add b");
     await fireEvent.keyDown(commits(), { key: "d" });
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "quick_edit")?.args).toEqual({ id: 1, commit: OLDER.id, action: "drop" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
+        id: 1,
+        op: { kind: "quickEdit", commit: OLDER.id, action: "drop" },
+      }),
+    );
     expect(await screen.findByRole("status")).toHaveTextContent('Dropped "Add b" · Ctrl+Z undoes it');
   });
 
   it("the row menu offers the same edits", async () => {
     const calls = history({
-      quick_edit: () => {
+      history_edit: () => {
         throw "history with merge commits can't be edited yet";
       },
     });
@@ -2245,13 +2250,16 @@ describe("start page: history edits", () => {
     await fireEvent.click(screen.getByRole("menuitem", { name: /Fixup into parent/ }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("history with merge commits can't be edited yet");
-    expect(calls.find((c) => c.cmd === "quick_edit")?.args).toEqual({ id: 1, commit: OLDER.id, action: "fixup" });
+    expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
+      id: 1,
+      op: { kind: "quickEdit", commit: OLDER.id, action: "fixup" },
+    });
   });
 
   it("an Edit stop keeps the graph and working copy, with Continue in the banner", async () => {
     const calls = history({
       rebase_state: () => ({ branch: "main", onto: "aaaaaaa", step: 1, total: 2, subject: "Add b", conflicts: [], editing: true }),
-      rebase_step: () => OPENED,
+      repo_merge_op: () => OPENED,
     });
     render(Page);
 
@@ -2259,7 +2267,9 @@ describe("start page: history edits", () => {
     expect(banner).toHaveTextContent("Stopped at step 1 of 2 to edit Add b");
     expect(screen.getByRole("listbox", { name: "Commits" })).toBeInTheDocument();
     await fireEvent.click(within(banner).getByRole("button", { name: "Continue" }));
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "rebase_step")?.args).toEqual({ id: 1, step: "continue" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "repo_merge_op")?.args).toEqual({ id: 1, op: { kind: "rebaseStep", step: "continue" } }),
+    );
   });
 });
 
@@ -2357,7 +2367,7 @@ describe("start page: Milestone 1 workflows", () => {
         prediction: { steps: [{ id: TIP.id, step: 1, outcome: { kind: "clean" } }], before: 1, after: 1, changed: 0 },
         rows: 2,
       }),
-      run_plan: () => ({ ...OPENED, graphVersion: 1 }),
+      history_edit: () => ({ ...OPENED, graphVersion: 1 }),
       pr_url: () => "https://github.com/org/repo/pull/new/main",
       open_external_url: () => null,
     });
@@ -2406,7 +2416,7 @@ describe("start page: Milestone 1 workflows", () => {
   it("Detached HEAD offers Create branch… and creates it", async () => {
     const calls = repo({
       repo_status: () => ({ ...STATUS, head: { kind: "detached", id: "c".repeat(40) } }),
-      create_branch: () => ({ ...OPENED, graphVersion: 1 }),
+      branch_op: () => ({ ...OPENED, graphVersion: 1 }),
     });
     render(Page);
 
@@ -2418,27 +2428,27 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.click(within(dialog).getByRole("button", { name: /Create branch/ }));
 
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Created rescue/fix"));
-    expect(calls.find((c) => c.cmd === "create_branch")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({
       id: 1,
-      name: "rescue/fix",
-      at: null,
-      checkout: true,
+      op: { kind: "create", name: "rescue/fix", at: null, checkout: true },
     });
   });
 
   it("handles branch create (Ctrl+B), rename (F2), unmerged force-delete, and remote delete", async () => {
     let deleteTry = 0;
     const calls = repo({
-      create_branch: () => ({ ...OPENED, graphVersion: 1 }),
-      rename_branch: () => ({ ...OPENED, graphVersion: 2 }),
-      delete_branch: ({ force }) => {
-        deleteTry++;
-        if (!force && deleteTry === 1) {
-          throw new Failure("error: The branch 'other' is not fully merged.", "notFullyMerged");
+      branch_op: ({ op }) => {
+        if (op.kind === "create") return { ...OPENED, graphVersion: 1 };
+        if (op.kind === "rename") return { ...OPENED, graphVersion: 2 };
+        if (op.kind === "delete") {
+          deleteTry++;
+          if (!op.force && deleteTry === 1) {
+            throw new Failure("error: The branch 'other' is not fully merged.", "notFullyMerged");
+          }
+          return { ...OPENED, graphVersion: 3 };
         }
-        return { ...OPENED, graphVersion: 3 };
+        return { ...OPENED, graphVersion: 4 };
       },
-      delete_remote_branch: () => ({ ...OPENED, graphVersion: 4 }),
     });
     render(Page);
     await screen.findByText("tip commit");
@@ -2448,11 +2458,9 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.input(within(dialog).getByLabelText("Branch name"), { target: { value: "topic/one" } });
     await fireEvent.click(within(dialog).getByRole("button", { name: /Create branch/ }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Created topic/one"));
-    expect(calls.find((c) => c.cmd === "create_branch")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({
       id: 1,
-      name: "topic/one",
-      at: null,
-      checkout: true,
+      op: { kind: "create", name: "topic/one", at: null, checkout: true },
     });
 
     const sidebarBranches = screen.getByRole("region", { name: "Branches" });
@@ -2462,10 +2470,9 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.input(within(dialog).getByLabelText("Branch name"), { target: { value: "other-renamed" } });
     await fireEvent.click(within(dialog).getByRole("button", { name: /Rename/ }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Renamed other to other-renamed"));
-    expect(calls.find((c) => c.cmd === "rename_branch")?.args).toEqual({
+    expect(calls.filter((c) => c.cmd === "branch_op").at(-1)?.args).toEqual({
       id: 1,
-      old: "other",
-      new: "other-renamed",
+      op: { kind: "rename", old: "other", new: "other-renamed" },
     });
 
     await vi.waitFor(() => expect(within(sidebarBranches).getByRole("button", { name: "other" })).toBeEnabled());
@@ -2473,9 +2480,9 @@ describe("start page: Milestone 1 workflows", () => {
     const forceDlg = await screen.findByRole("dialog", { name: "Force-delete unmerged branch other?" });
     await fireEvent.click(within(forceDlg).getByRole("button", { name: "Force delete" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deleted other"));
-    expect(calls.filter((c) => c.cmd === "delete_branch").map((c) => c.args)).toEqual([
-      { id: 1, name: "other", force: false },
-      { id: 1, name: "other", force: true },
+    expect(calls.filter((c) => c.cmd === "branch_op" && (c.args as { op: { kind: string } }).op.kind === "delete").map((c) => c.args)).toEqual([
+      { id: 1, op: { kind: "delete", name: "other", force: false } },
+      { id: 1, op: { kind: "delete", name: "other", force: true } },
     ]);
 
     const remotes = screen.getByRole("region", { name: "Remotes" });
@@ -2485,10 +2492,9 @@ describe("start page: Milestone 1 workflows", () => {
     const remoteDlg = await screen.findByRole("dialog", { name: "Delete remote branch origin/other?" });
     await fireEvent.click(within(remoteDlg).getByRole("button", { name: "Delete remote branch" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deleted origin/other"));
-    expect(calls.find((c) => c.cmd === "delete_remote_branch")?.args).toEqual({
+    expect(calls.filter((c) => c.cmd === "branch_op").at(-1)?.args).toEqual({
       id: 1,
-      remote: "origin",
-      branch: "other",
+      op: { kind: "deleteRemote", remote: "origin", branch: "other" },
     });
   });
 
@@ -2496,25 +2502,24 @@ describe("start page: Milestone 1 workflows", () => {
     let seq: SequencerState | null = null;
     const calls = repo({
       reset: () => ({ ...OPENED, graphVersion: 1 }),
-      predict_cherry_pick: () => [],
-      predict_revert: () => ["a.txt"],
-      cherry_pick: () => ({ ...OPENED, graphVersion: 2 }),
-      revert_commit: () => {
-        seq = {
-          kind: "revert",
-          commit: TIP.id,
-          shortId: "ccccccc",
-          subject: "tip commit",
-          message: 'Revert "tip commit"',
-          conflicts: [{ path: "a.txt", kind: "code", resolved: true }],
-        };
-        return { ...OPENED, graphVersion: 3 };
-      },
-      sequencer_state: () => seq,
-      sequencer_step: () => {
+      predict_conflicts: ({ op }) => (op.kind === "revert" ? ["a.txt"] : []),
+      repo_merge_op: ({ op }) => {
+        if (op.kind === "cherryPick") return { ...OPENED, graphVersion: 2 };
+        if (op.kind === "revertCommit") {
+          seq = {
+            kind: "revert",
+            commit: TIP.id,
+            shortId: "ccccccc",
+            subject: "tip commit",
+            message: 'Revert "tip commit"',
+            conflicts: [{ path: "a.txt", kind: "code", resolved: true }],
+          };
+          return { ...OPENED, graphVersion: 3 };
+        }
         seq = null;
         return { ...OPENED, graphVersion: 4 };
       },
+      sequencer_state: () => seq,
       conflict_text: () => ({ chunks: [], finalNewline: true }),
     });
     render(Page);
@@ -2537,7 +2542,7 @@ describe("start page: Milestone 1 workflows", () => {
     await within(pickDlg).findByText(/No conflicts expected/);
     await fireEvent.click(within(pickDlg).getByRole("button", { name: /Cherry-pick/ }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Cherry-picked ccccccc"));
-    expect(calls.find((c) => c.cmd === "cherry_pick")?.args).toEqual({ id: 1, commit: TIP.id });
+    expect(calls.find((c) => c.cmd === "repo_merge_op")?.args).toEqual({ id: 1, op: { kind: "cherryPick", commit: TIP.id } });
 
     await fireEvent.contextMenu(await within(screen.getByRole("listbox", { name: "Commits" })).findByText("tip commit"), {
       clientX: 5,
@@ -2551,7 +2556,7 @@ describe("start page: Milestone 1 workflows", () => {
     const banner = await screen.findByRole("region", { name: "Reverting in progress" });
     await fireEvent.click(within(banner).getByRole("button", { name: "Continue" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Revert finished · Ctrl+Z undoes it"));
-    expect(calls.find((c) => c.cmd === "sequencer_step")?.args).toEqual({ id: 1, step: "continue" });
+    expect(calls.filter((c) => c.cmd === "repo_merge_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "sequencerStep", step: "continue" } });
   });
 
   it("merges a branch or a commit from the history into the current branch", async () => {
@@ -2570,8 +2575,8 @@ describe("start page: Milestone 1 workflows", () => {
     const calls = repo({
       open_repo: () => ({ ...OPENED, rows: 3 }),
       graph_rows: () => [TIP, SIDE, LOOSE],
-      predict_merge: () => [],
-      merge: () => ({ ...OPENED, rows: 3, graphVersion: 1 }),
+      predict_conflicts: () => [],
+      repo_merge_op: () => ({ ...OPENED, rows: 3, graphVersion: 1 }),
     });
     render(Page);
     const commits = await screen.findByRole("listbox", { name: "Commits" });
@@ -2592,7 +2597,7 @@ describe("start page: Milestone 1 workflows", () => {
     await within(dlg).findByText(/No conflicts expected/);
     await fireEvent.click(within(dlg).getByRole("button", { name: /Merge/ }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Merged other into main"));
-    expect(calls.filter((c) => c.cmd === "merge").map((c) => c.args)).toEqual([{ id: 1, branch: "other" }]);
+    expect(calls.filter((c) => c.cmd === "repo_merge_op").map((c) => c.args)).toEqual([{ id: 1, op: { kind: "merge", branch: "other" } }]);
 
     await menuOn("base commit");
     await fireEvent.click(screen.getByRole("menuitem", { name: "Merge into main…" }));
@@ -2600,7 +2605,7 @@ describe("start page: Milestone 1 workflows", () => {
     await within(commitDlg).findByText(/No conflicts expected/);
     await fireEvent.click(within(commitDlg).getByRole("button", { name: /Merge/ }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Merged commit aaaaaaa into main"));
-    expect(calls.filter((c) => c.cmd === "merge").at(-1)?.args).toEqual({ id: 1, branch: BASE.id });
+    expect(calls.filter((c) => c.cmd === "repo_merge_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "merge", branch: BASE.id } });
   });
 
   it("saves a stash, inspects it in StashDetail, and pops/applies/drops it", async () => {
@@ -2617,7 +2622,13 @@ describe("start page: Milestone 1 workflows", () => {
     let stashList = [STASH];
     const calls = repo({
       stashes: () => stashList,
-      stash_save: () => ({ ...OPENED, graphVersion: 1 }),
+      stash_op: ({ op }) => {
+        if (op.kind === "pop") {
+          stashList = [];
+          return { ...OPENED, graphVersion: 3 };
+        }
+        return { ...OPENED, graphVersion: op.kind === "drop" ? 2 : 1 };
+      },
       stash_detail: () => ({
         id: STASH.id,
         shortId: "stash@{0}",
@@ -2628,12 +2639,6 @@ describe("start page: Milestone 1 workflows", () => {
         parents: [BASE.id],
         files: [{ path: "a.txt", change: "modified" }],
       }),
-      stash_apply: () => ({ ...OPENED, graphVersion: 1 }),
-      stash_pop: () => {
-        stashList = [];
-        return { ...OPENED, graphVersion: 3 };
-      },
-      stash_drop: () => ({ ...OPENED, graphVersion: 2 }),
     });
     render(Page);
     await screen.findByText("tip commit");
@@ -2643,10 +2648,9 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.input(within(stashDlg).getByLabelText("Stash message"), { target: { value: "WIP shader" } });
     await fireEvent.click(within(stashDlg).getByRole("button", { name: /Stash changes/ }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Stashed changes"));
-    expect(calls.find((c) => c.cmd === "stash_save")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "stash_op")?.args).toEqual({
       id: 1,
-      message: "WIP shader",
-      includeUntracked: false,
+      op: { kind: "save", message: "WIP shader", includeUntracked: false },
     });
 
     const stashesSec = await screen.findByRole("region", { name: "Stashes" });
@@ -2657,12 +2661,12 @@ describe("start page: Milestone 1 workflows", () => {
     await vi.waitFor(() => expect(within(detail).getByRole("button", { name: "Apply" })).toBeEnabled());
     await fireEvent.click(within(detail).getByRole("button", { name: "Apply" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Applied stash@{0}"));
-    expect(calls.find((c) => c.cmd === "stash_apply")?.args).toEqual({ id: 1, index: 0 });
+    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "apply", index: 0 } });
 
     await vi.waitFor(() => expect(within(detail).getByRole("button", { name: "Drop" })).toBeEnabled());
     await fireEvent.click(within(detail).getByRole("button", { name: "Drop" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Dropped stash@{0}"));
-    expect(calls.find((c) => c.cmd === "stash_drop")?.args).toEqual({ id: 1, index: 0 });
+    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "drop", index: 0 } });
 
     await fireEvent.click(within(screen.getByRole("region", { name: "Stashes" })).getByRole("button", { name: /WIP shader/ }));
     const detail2 = await screen.findByRole("region", { name: "Stash" });
@@ -2670,7 +2674,7 @@ describe("start page: Milestone 1 workflows", () => {
     await vi.waitFor(() => expect(within(detail2).getByRole("button", { name: "Pop" })).toBeEnabled());
     await fireEvent.click(within(detail2).getByRole("button", { name: "Pop" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Popped stash@{0}"));
-    expect(calls.find((c) => c.cmd === "stash_pop")?.args).toEqual({ id: 1, index: 0 });
+    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "pop", index: 0 } });
   });
 });
 
@@ -2807,7 +2811,7 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     const calls = app({
       library_load: () => LIB,
       "plugin:dialog|open": () => "C:/work/scan-root",
-      scan_folder: () => ({
+      library_scan: () => ({
         root: "C:/work/scan-root",
         totalFound: 1,
         elapsedMs: 15,
@@ -2906,7 +2910,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
         remotes: [],
         fetched: null,
       }),
-      checkout: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -2916,7 +2920,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
     await fireEvent.click(within(pal).getByRole("option", { name: /Checkout branch/ }));
     await fireEvent.click(within(pal).getByRole("option", { name: "feat/palette" }));
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "checkout")?.args).toEqual({ id: 1, branch: "feat/palette" }),
+      expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({ id: 1, op: { kind: "checkout", branch: "feat/palette" } }),
     );
 
     await fireEvent.keyDown(window, { key: "?" });
@@ -3047,7 +3051,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: false,
         locksUnsupportedReason: "Bitbucket Cloud does not support Git LFS file locking",
       }),
-      checkout: () => ({ id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }),
+      branch_op: () => ({ id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 }),
     });
     render(Page);
 
@@ -3060,7 +3064,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     const warnDlg = await screen.findByRole("dialog", { name: "Unity Editor is open" });
     await fireEvent.click(within(warnDlg).getByRole("button", { name: "Proceed anyway" }));
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "checkout")?.args).toEqual({ id: 1, branch: "feature" }),
+      expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({ id: 1, op: { kind: "checkout", branch: "feature" } }),
     );
   });
 
@@ -3222,7 +3226,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.contextMenu(await screen.findByTitle(/^v1 /));
     await fireEvent.click(await screen.findByRole("menuitem", { name: /Delete.*origin/ }));
     const tagDlg = await screen.findByRole("dialog", { name: "Delete tag v1 on origin?" });
-    expect(calls.some((c) => c.cmd === "delete_remote_tag")).toBe(false);
+    expect(calls.some((c) => c.cmd === "remote_tag_op")).toBe(false);
     // A dialog keeps the app's keys: Ctrl+W would close the tab with it.
     await fireEvent.keyDown(window, { key: "w", ctrlKey: true });
     await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -3230,7 +3234,10 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     expect(screen.getAllByRole("dialog")).toEqual([tagDlg]);
     await fireEvent.click(within(tagDlg).getByRole("button", { name: "Delete remote tag" }));
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "delete_remote_tag")?.args).toEqual({ id: 1, remote: "origin", name: "v1" }),
+      expect(calls.find((c) => c.cmd === "remote_tag_op")?.args).toEqual({
+        id: 1,
+        op: { kind: "delete", remote: "origin", name: "v1" },
+      }),
     );
   });
 
@@ -3297,18 +3304,20 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       tags: () => tagList,
-      create_tag: ({ name, target, message }) => {
-        tagList = [
-          {
-            name,
-            target: target ?? "a".repeat(40),
-            shortTarget: (target ?? "a".repeat(40)).slice(0, 7),
-            annotated: Boolean(message),
-            message: message ?? null,
-            time: 1_700_100_000,
-          },
-          ...tagList,
-        ];
+      tag_op: ({ op }) => {
+        if (op.kind === "create") {
+          tagList = [
+            {
+              name: op.name,
+              target: op.target ?? "a".repeat(40),
+              shortTarget: (op.target ?? "a".repeat(40)).slice(0, 7),
+              annotated: Boolean(op.message),
+              message: op.message ?? null,
+              time: 1_700_100_000,
+            },
+            ...tagList,
+          ];
+        }
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
       },
       repo_status: () => ({
@@ -3362,15 +3371,13 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         },
       ],
       op_log: () => [{ id: 1, time: 1_700_000_000, action: "Stage src/app.ts", undone: false, paths: [] }],
-      op_log_stats: () => ({
-        entryCount: pruned ? 1 : 5,
-        totalBytes: pruned ? 512 : 4096,
-        prunableCount: pruned ? 0 : 4,
-        reclaimableBytes: pruned ? 0 : 3584,
-      }),
-      op_log_prune: () => {
-        pruned = true;
-        return { entryCount: 1, totalBytes: 512, prunableCount: 0, reclaimableBytes: 0 };
+      op_log_maintenance: ({ prune }) => {
+        if (prune) {
+          pruned = true;
+        }
+        return pruned
+          ? { entryCount: 1, totalBytes: 512, prunableCount: 0, reclaimableBytes: 0 }
+          : { entryCount: 5, totalBytes: 4096, prunableCount: 4, reclaimableBytes: 3584 };
       },
       outside_reflog: () => [
         {
@@ -3393,11 +3400,14 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.input(within(tagDialog).getByLabelText("Annotation message"), { target: { value: "Ship it" } });
     await fireEvent.click(within(tagDialog).getByRole("button", { name: /Create tag/ }));
 
-    expect(calls.find((c) => c.cmd === "create_tag")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "tag_op")?.args).toEqual({
       id: 1,
-      name: "v1.0.0",
-      target: null,
-      message: "Ship it",
+      op: {
+        kind: "create",
+        name: "v1.0.0",
+        target: null,
+        message: "Ship it",
+      },
     });
     expect(await within(tagsSection).findByText("v1.0.0")).toBeInTheDocument();
 
@@ -3413,7 +3423,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.click(await screen.findByText(/Outside gitgud \(reflog\)/));
     expect(await screen.findByTitle("HEAD@{0}")).toBeInTheDocument();
     await fireEvent.click(await screen.findByRole("button", { name: "Prune old (4 · 3.5 KB)" }));
-    expect(calls.some((c) => c.cmd === "op_log_prune")).toBe(true);
+    expect(calls.some((c) => c.cmd === "op_log_maintenance" && (c.args as { prune: boolean }).prune)).toBe(true);
   });
 
   it("shows structural Unity prefab diff and auto-lock suggestion for unlocked LFS assets", async () => {
@@ -3518,7 +3528,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           mergeRow({ id: "11/m_LocalPosition.x", source: "theirs", property: "m_LocalPosition.x", base: "0", yours: "0", theirs: "4" }),
         ],
       }),
-      resolve_property_merge: () => {
+      resolve_conflict: () => {
         resolved = true;
         return { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 };
       },
@@ -3532,10 +3542,10 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.keyDown(window, { key: "1" });
     await fireEvent.click(save);
 
-    expect(calls.find((c) => c.cmd === "resolve_property_merge")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "resolve_conflict")?.args).toEqual({
       id: 1,
       path: "Assets/Ship.prefab",
-      picks: [{ id: "12/speed", choice: "yours", value: null }],
+      how: { kind: "propertyMerge", picks: [{ id: "12/speed", choice: "yours", value: null }] },
     });
     expect(await screen.findByText(/Post-merge check passed/)).toBeInTheDocument();
   });
@@ -3566,7 +3576,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           mergeRow({ id: "2/m_Range", source: "theirs", objectPath: "Lighthouse", component: "Light", property: "m_Range", base: "24", yours: "24", theirs: "30" }),
         ],
       }),
-      resolve_property_merge: () => {
+      resolve_conflict: () => {
         resolved = true;
         return { id: 1, root: "C:/work/unity", rows: 1, graphVersion: 0 };
       },
@@ -3580,7 +3590,11 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     expect(await screen.findByText("Lighthouse")).toBeInTheDocument();
     expect(screen.getByText(/Changed on one side · applied · 2/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Save and mark resolved" }));
-    expect(calls.find((c) => c.cmd === "resolve_property_merge")?.args).toEqual({ id: 1, path, picks: [] });
+    expect(calls.find((c) => c.cmd === "resolve_conflict")?.args).toEqual({
+      id: 1,
+      path,
+      how: { kind: "propertyMerge", picks: [] },
+    });
   });
 
   it("reviews an agent proposal from the sidebar inbox: requests changes, edits message, and approves", async () => {
@@ -3630,7 +3644,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         };
         return proposal;
       },
-      proposal_approve: () => {
+      proposal_op: () => {
         proposal = { ...proposal, status: "approved" };
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 };
       },
@@ -3662,11 +3676,14 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.input(msgInput, { target: { value: "Tune steering damper" } });
     await fireEvent.click(screen.getByRole("button", { name: "Approve & commit" }));
 
-    expect(calls.find((c) => c.cmd === "proposal_approve")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "proposal_op")?.args).toEqual({
       id: 1,
-      proposalId: "p-1",
-      message: "Tune steering damper",
-      selectedPaths: ["Assets/Scripts/Engine.cs"],
+      op: {
+        kind: "approve",
+        proposalId: "p-1",
+        message: "Tune steering damper",
+        selectedPaths: ["Assets/Scripts/Engine.cs"],
+      },
     });
   });
 
@@ -3696,7 +3713,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           ],
         },
       ],
-      restack: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      branch_op: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
       open_external_url: () => null,
     });
     render(Page);
@@ -3711,10 +3728,13 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     });
 
     await fireEvent.click(within(stacksRegion).getByRole("button", { name: "Restack" }));
-    expect(calls.find((c) => c.cmd === "restack")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "branch_op")?.args).toEqual({
       id: 1,
-      topBranch: "stack/part2",
-      onto: "main",
+      op: {
+        kind: "restack",
+        topBranch: "stack/part2",
+        onto: "main",
+      },
     });
   });
 
@@ -3747,7 +3767,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [{ name: "origin", branches: ["origin/feat/boat"] }],
         fetched: null,
       }),
-      quick_edit: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
+      history_edit: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 }),
     });
     render(Page);
 
@@ -3755,10 +3775,13 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.click(await within(commits).findByText("first commit"));
     await fireEvent.keyDown(commits, { key: "d" });
 
-    expect(calls.find((c) => c.cmd === "quick_edit")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "history_edit")?.args).toEqual({
       id: 1,
-      commit: "a".repeat(40),
-      action: "drop",
+      op: {
+        kind: "quickEdit",
+        commit: "a".repeat(40),
+        action: "drop",
+      },
     });
     expect(await screen.findByRole("button", { name: "Force-push with lease…" })).toBeInTheDocument();
   });
@@ -3785,7 +3808,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: null,
       }),
-      quick_edit: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 1 }),
+      history_edit: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 1 }),
       stale_origin_commits: () => ["f".repeat(40)],
     });
     render(Page);
@@ -3907,7 +3930,7 @@ describe("compare view (R12-B)", () => {
         files: [{ path: "a.txt", change: "modified" }],
       }),
       file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
-      predict_merge: () => [],
+      predict_conflicts: () => [],
       take_version: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     });
     render(Page);
@@ -3953,7 +3976,7 @@ describe("overlap radar (R11-B)", () => {
       launch_path: () => "C:/work/repo",
       repo_status: () => ({ ...STATUS, entries: [{ path: "a.txt", kind: "tracked", index: "modified", worktree: null }] }),
       news: [{ kind: "overlap", overlap: { against: ["origin/Adventure", "origin/main"], files }, fresh: files }],
-      predict_merge: () => [],
+      predict_conflicts: () => [],
     });
     render(Page);
     const line = await screen.findByRole("status", { name: "Also changed on the remote" });
@@ -3966,7 +3989,9 @@ describe("overlap radar (R11-B)", () => {
     expect(toast).toHaveTextContent("merge origin/main in now");
     await fireEvent.click(within(toast).getByRole("button", { name: "Merge origin/main…" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "predict_merge")?.args).toMatchObject({ branch: "origin/main" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "predict_conflicts")?.args).toMatchObject({ op: { kind: "merge", branch: "origin/main" } }),
+    );
   });
 
   it("gives a heads-up, marks the row, and commits then pulls", async () => {

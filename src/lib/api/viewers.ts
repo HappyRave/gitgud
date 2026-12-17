@@ -321,6 +321,8 @@ export type UnityDiffTarget =
   | { kind: "commit"; commit: string }
   | { kind: "compare"; from: ComparePoint; to: ComparePoint };
 
+export type AssetKind = "clip" | "material";
+
 export interface ViewerCommands {
   warm_textures: { args: { id: number; sides: WarmSide[]; max: number; bc: boolean }; result: null };
   unity_diff: { args: { id: number; target: UnityDiffTarget; path: string }; result: UnityYamlDiff };
@@ -329,13 +331,12 @@ export interface ViewerCommands {
   unity_asset_info: { args: { id: number; path: string; version: FileVersion }; result: UnityAssetInfo };
   open_version: { args: { id: number; path: string; version: FileVersion; label: string }; result: string };
   clip_curves: { args: { id: number; path: string; before?: FileVersion | null; after: FileVersion }; result: ClipCurves };
-  clip_users: { args: { id: number; path: string; version: FileVersion }; result: string[] };
+  asset_users: { args: { id: number; kind: AssetKind; path: string; version: FileVersion }; result: string[] };
   sprite_sheet: { args: { id: number; texture: string; before?: FileVersion | null; after: FileVersion }; result: SpriteSheet };
   video_info: { args: { id: number; path: string; version: FileVersion }; result: VideoInfo };
   data_tables: { args: { id: number; path: string; before?: FileVersion | null; after: FileVersion }; result: DataTables };
   audio_info: { args: { id: number; path: string; version: FileVersion }; result: AudioInfo };
   material_view: { args: { id: number; path: string; version: FileVersion }; result: MaterialView };
-  material_users: { args: { id: number; path: string; version: FileVersion }; result: string[] };
   font_info: { args: { id: number; path: string; version: FileVersion; face?: number }; result: FontInfo };
 }
 
@@ -361,7 +362,8 @@ export const openVersion = (id: number, path: string, version: FileVersion, labe
   call("open_version", { id, path, version, label });
 export const clipCurves = (id: number, path: string, before: FileVersion | null, after: FileVersion) =>
   call("clip_curves", { id, path, before, after });
-export const clipUsers = (id: number, path: string, version: FileVersion) => call("clip_users", { id, path, version });
+export const clipUsers = (id: number, path: string, version: FileVersion) =>
+  call("asset_users", { id, kind: "clip", path, version });
 export const spriteSheet = (id: number, texture: string, before: FileVersion | null, after: FileVersion) =>
   call("sprite_sheet", { id, texture, before, after });
 export const videoInfo = (id: number, path: string, version: FileVersion) => call("video_info", { id, path, version });
@@ -369,6 +371,7 @@ export const dataTables = (id: number, path: string, before: FileVersion | null,
   call("data_tables", { id, path, before, after });
 export const audioInfo = (id: number, path: string, version: FileVersion) => call("audio_info", { id, path, version });
 export const materialView = (id: number, path: string, version: FileVersion) => call("material_view", { id, path, version });
-export const materialUsers = (id: number, path: string, version: FileVersion) => call("material_users", { id, path, version });
+export const materialUsers = (id: number, path: string, version: FileVersion) =>
+  call("asset_users", { id, kind: "material", path, version });
 export const fontInfo = (id: number, path: string, version: FileVersion, face?: number) =>
   call("font_info", { id, path, version, ...(face === undefined ? {} : { face }) });

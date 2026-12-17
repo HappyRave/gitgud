@@ -244,8 +244,8 @@ fn model_info_reads_the_fbx_material_remaps() {
     assert_eq!(view["renderQueue"], Value::Null);
     let users = ipc
         .call(
-            "material_users",
-            json!({ "id": id, "path": "Assets/hull.mat", "version": "head" }),
+            "asset_users",
+            json!({ "id": id, "kind": "material", "path": "Assets/hull.mat", "version": "head" }),
         )
         .unwrap();
     assert_eq!(users, json!(["Assets/boat.fbx"]));
@@ -276,8 +276,8 @@ fn clip_curves_compares_keys_and_finds_users() {
     assert_eq!(c["tracks"][0]["after"][0]["value"], 0.5);
     let users = ipc
         .call(
-            "clip_users",
-            json!({ "id": id, "path": "Bob.anim", "version": "worktree" }),
+            "asset_users",
+            json!({ "id": id, "kind": "clip", "path": "Bob.anim", "version": "worktree" }),
         )
         .unwrap();
     assert_eq!(users, json!([]));
@@ -543,8 +543,8 @@ fn remotes_and_ssh_answer_over_ipc() {
 
     let err = ipc
         .call(
-            "ssh_use_key",
-            json!({ "host": "github.com", "key": "../evil" }),
+            "ssh_configure",
+            json!({ "op": { "kind": "useKey", "host": "github.com", "key": "../evil" } }),
         )
         .unwrap_err();
     assert!(err.to_string().contains("isn't a key file name"), "{err}");
@@ -685,7 +685,10 @@ fn graph_find_returns_matching_rows() {
         json!(null)
     );
     let files = ipc
-        .call("graph_find_files", json!({ "id": id, "query": "TXT" }))
+        .call(
+            "graph_find",
+            json!({ "id": id, "query": "TXT", "inFiles": true }),
+        )
         .unwrap();
     assert!(!files.as_array().unwrap().is_empty(), "{files}");
 }
@@ -928,13 +931,13 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
 
     events.lock().unwrap().clear();
     ipc.call(
-        "create_tag",
-        json!({ "id": id, "name": "v2", "message": null }),
+        "tag_op",
+        json!({ "id": id, "op": { "kind": "create", "name": "v2", "message": null } }),
     )
     .unwrap();
     ipc.call(
-        "push_tag",
-        json!({ "id": id, "remote": "origin", "name": "v2" }),
+        "remote_tag_op",
+        json!({ "id": id, "op": { "kind": "push", "remote": "origin", "name": "v2" } }),
     )
     .unwrap();
     assert!(
@@ -943,8 +946,8 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
             .contains("refs/tags/v2")
     );
     ipc.call(
-        "delete_remote_tag",
-        json!({ "id": id, "remote": "origin", "name": "v2" }),
+        "remote_tag_op",
+        json!({ "id": id, "op": { "kind": "delete", "remote": "origin", "name": "v2" } }),
     )
     .unwrap();
     assert!(
@@ -963,8 +966,8 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
 
     let failed = ipc
         .call(
-            "delete_remote_tag",
-            json!({ "id": id, "remote": "nowhere", "name": "v2" }),
+            "remote_tag_op",
+            json!({ "id": id, "op": { "kind": "delete", "remote": "nowhere", "name": "v2" } }),
         )
         .unwrap_err();
     let job = ipc
@@ -1069,8 +1072,11 @@ fn branches_and_checkout_through_ipc() {
     );
     assert_eq!(branches["remotes"], json!([]));
 
-    ipc.call("checkout", json!({ "id": id, "branch": "feature/x" }))
-        .unwrap();
+    ipc.call(
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "checkout", "branch": "feature/x" } }),
+    )
+    .unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feature/x");
     let undone = ipc
         .call(
@@ -1093,8 +1099,11 @@ fn branches_and_checkout_through_ipc() {
         .call("checkout_options", json!({ "id": id, "commit": parent }))
         .unwrap();
     assert_eq!(options, json!([{ "kind": "detach", "commit": parent }]));
-    ipc.call("checkout_option", json!({ "id": id, "option": options[0] }))
-        .unwrap();
+    ipc.call(
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "checkoutOption", "option": options[0] } }),
+    )
+    .unwrap();
     assert_eq!(repo.git(&["rev-parse", "HEAD"]).trim(), parent);
 }
 
@@ -1110,16 +1119,22 @@ fn merge_with_conflicts_through_ipc() {
     let id = open(&ipc, &repo)["id"].clone();
 
     assert_eq!(
-        ipc.call("predict_merge", json!({ "id": id, "branch": "other" }))
-            .unwrap(),
+        ipc.call(
+            "predict_conflicts",
+            json!({ "id": id, "op": { "kind": "merge", "branch": "other" } })
+        )
+        .unwrap(),
         json!(["a.txt"])
     );
     assert_eq!(
         ipc.call("repo_state", json!({ "id": id })).unwrap()["merge"],
         Value::Null
     );
-    ipc.call("merge", json!({ "id": id, "branch": "other" }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "merge", "branch": "other" } }),
+    )
+    .unwrap();
     assert_eq!(
         ipc.call("repo_state", json!({ "id": id })).unwrap()["merge"],
         json!({
@@ -1142,13 +1157,13 @@ fn merge_with_conflicts_through_ipc() {
     );
 
     ipc.call(
-        "resolve_with",
-        json!({ "id": id, "path": "a.txt", "content": "1\nyours\ntheirs\n3\n", "how": "use both" }),
+        "resolve_conflict",
+        json!({ "id": id, "path": "a.txt", "how": { "kind": "with", "content": "1\nyours\ntheirs\n3\n", "how": "use both" } }),
     )
     .unwrap();
     ipc.call(
-        "merge_commit",
-        json!({ "id": id, "message": "Merge branch 'other'" }),
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "mergeCommit", "message": "Merge branch 'other'" } }),
     )
     .unwrap();
     assert_eq!(
@@ -1163,19 +1178,26 @@ fn merge_with_conflicts_through_ipc() {
     repo2.git(&["checkout", "-q", "main"]);
     repo2.write("f.txt", "3\n").commit_all("yours");
     let id2 = open(&ipc, &repo2)["id"].clone();
-    ipc.call("merge", json!({ "id": id2, "branch": "other" }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id2, "op": { "kind": "merge", "branch": "other" } }),
+    )
+    .unwrap();
     assert_eq!(
         ipc.call("conflict_sides", json!({ "id": id2, "path": "f.txt" }))
             .unwrap(),
         json!({ "yours": { "size": 2, "lfs": false, "hydrated": true }, "theirs": { "size": 2, "lfs": false, "hydrated": true } })
     );
     ipc.call(
-        "resolve_side",
-        json!({ "id": id2, "path": "f.txt", "side": "theirs" }),
+        "resolve_conflict",
+        json!({ "id": id2, "path": "f.txt", "how": { "kind": "side", "side": "theirs" } }),
     )
     .unwrap();
-    ipc.call("merge_abort", json!({ "id": id2 })).unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id2, "op": { "kind": "mergeAbort" } }),
+    )
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(repo2.path().join("f.txt")).unwrap(),
         "3\n"
@@ -1201,16 +1223,22 @@ fn rebase_with_conflicts_through_ipc() {
     assert_eq!(plan["conflict"]["paths"], json!(["a.txt"]));
     assert_eq!(plan["conflict"]["subject"], "f1");
 
-    ipc.call("rebase", json!({ "id": id, "onto": "main" }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "rebase", "onto": "main" } }),
+    )
+    .unwrap();
     let state = ipc.call("repo_state", json!({ "id": id })).unwrap()["rebase"].take();
     assert_eq!(state["step"], 1);
     assert_eq!(state["total"], 1);
     assert_eq!(state["onto"], "main");
     assert_eq!(state["conflicts"][0]["path"], "a.txt");
 
-    ipc.call("rebase_step", json!({ "id": id, "step": "abort" }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "rebaseStep", "step": "abort" } }),
+    )
+    .unwrap();
     assert_eq!(
         ipc.call("repo_state", json!({ "id": id })).unwrap()["rebase"],
         Value::Null
@@ -1258,9 +1286,14 @@ fn history_plan_preview_and_run_through_ipc() {
     assert_eq!(rows[0]["layout"]["segments"][0]["stroke"], "dashed");
     assert_eq!(rows[2]["faded"], true);
 
-    let mut run = args;
-    run["updateRefs"] = json!(false);
-    ipc.call("run_plan", run).unwrap();
+    ipc.call(
+        "history_edit",
+        json!({
+            "id": id,
+            "op": { "kind": "runPlan", "onto": plan["base"], "base": plan["base"], "steps": steps, "updateRefs": false },
+        }),
+    )
+    .unwrap();
     assert_eq!(
         repo.git(&["log", "--format=%s", "main..HEAD"]),
         "Add c\nAdd b right\n"
@@ -1268,14 +1301,14 @@ fn history_plan_preview_and_run_through_ipc() {
 
     let tip = repo.git(&["rev-parse", "HEAD"]);
     ipc.call(
-        "reword_tip",
-        json!({ "id": id, "commit": tip.trim(), "subject": "Add c, smoothed" }),
+        "history_edit",
+        json!({ "id": id, "op": { "kind": "rewordTip", "commit": tip.trim(), "subject": "Add c, smoothed" } }),
     )
     .unwrap();
     let tip = repo.git(&["rev-parse", "HEAD"]);
     ipc.call(
-        "quick_edit",
-        json!({ "id": id, "commit": tip.trim(), "action": "drop" }),
+        "history_edit",
+        json!({ "id": id, "op": { "kind": "quickEdit", "commit": tip.trim(), "action": "drop" } }),
     )
     .unwrap();
     assert_eq!(
@@ -1376,8 +1409,11 @@ fn a_write_that_fails_after_moving_something_emits_repo_changed() {
         let _ = tx.send(changed_id(event.payload()));
     });
 
-    ipc.call("checkout", json!({ "id": id, "branch": "other" }))
-        .unwrap_err();
+    ipc.call(
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "checkout", "branch": "other" } }),
+    )
+    .unwrap_err();
 
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "other");
     assert_eq!(
@@ -1527,25 +1563,28 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     let id = open(&ipc, &repo)["id"].clone();
 
     ipc.call(
-        "create_branch",
-        json!({ "id": id, "name": "feat/a", "at": null, "checkout": true }),
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "create", "name": "feat/a", "at": null, "checkout": true } }),
     )
     .unwrap();
     ipc.call(
-        "rename_branch",
-        json!({ "id": id, "old": "feat/a", "new": "feat/b" }),
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "rename", "old": "feat/a", "new": "feat/b" } }),
     )
     .unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feat/b");
 
     repo.write("one.txt", "only me");
     ipc.call(
-        "stash_files",
-        json!({ "id": id, "message": null, "paths": ["one.txt"] }),
+        "stash_op",
+        json!({ "id": id, "op": { "kind": "files", "message": null, "paths": ["one.txt"] } }),
     )
     .unwrap();
-    ipc.call("stash_pop", json!({ "id": id, "index": 0 }))
-        .unwrap();
+    ipc.call(
+        "stash_op",
+        json!({ "id": id, "op": { "kind": "pop", "index": 0 } }),
+    )
+    .unwrap();
     ipc.call(
         "ignore_path",
         json!({ "id": id, "path": "one.txt", "scope": "extension" }),
@@ -1563,8 +1602,8 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
 
     repo.write("a.txt", "stash me");
     ipc.call(
-        "stash_save",
-        json!({ "id": id, "message": "wip", "includeUntracked": false }),
+        "stash_op",
+        json!({ "id": id, "op": { "kind": "save", "message": "wip", "includeUntracked": false } }),
     )
     .unwrap();
     let list = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["stashes"].take();
@@ -1581,8 +1620,11 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         )
         .unwrap();
     assert!(!diff["hunks"].as_array().unwrap().is_empty());
-    ipc.call("stash_pop", json!({ "id": id, "index": 0 }))
-        .unwrap();
+    ipc.call(
+        "stash_op",
+        json!({ "id": id, "op": { "kind": "pop", "index": 0 } }),
+    )
+    .unwrap();
     assert_eq!(
         std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
         "stash me"
@@ -1613,11 +1655,14 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         "b"
     );
 
-    ipc.call("checkout", json!({ "id": id, "branch": "main" }))
-        .unwrap();
     ipc.call(
-        "delete_branch",
-        json!({ "id": id, "name": "feat/b", "force": false }),
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "checkout", "branch": "main" } }),
+    )
+    .unwrap();
+    ipc.call(
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "delete", "name": "feat/b", "force": false } }),
     )
     .unwrap();
 }
@@ -1670,21 +1715,30 @@ fn pull_push_sequencer_and_pr_url_through_ipc() {
     local.git(&["checkout", "-q", "main"]);
     local.write("a.txt", "ours\n").commit_all("ours");
     assert_eq!(
-        ipc.call("predict_cherry_pick", json!({ "id": id, "commit": target }))
-            .unwrap(),
+        ipc.call(
+            "predict_conflicts",
+            json!({ "id": id, "op": { "kind": "cherryPick", "commit": target } })
+        )
+        .unwrap(),
         json!(["a.txt"])
     );
-    ipc.call("cherry_pick", json!({ "id": id, "commit": target }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "cherryPick", "commit": target } }),
+    )
+    .unwrap();
     let state = ipc.call("repo_state", json!({ "id": id })).unwrap()["sequencer"].take();
     assert_eq!(state["kind"], "cherryPick");
     ipc.call(
-        "resolve_with",
-        json!({ "id": id, "path": "a.txt", "content": "merged\n", "how": "edit" }),
+        "resolve_conflict",
+        json!({ "id": id, "path": "a.txt", "how": { "kind": "with", "content": "merged\n", "how": "edit" } }),
     )
     .unwrap();
-    ipc.call("sequencer_step", json!({ "id": id, "step": "continue" }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "sequencerStep", "step": "continue" } }),
+    )
+    .unwrap();
     assert_eq!(
         ipc.call("repo_state", json!({ "id": id })).unwrap()["sequencer"],
         Value::Null
@@ -1719,7 +1773,10 @@ fn library_rescan_and_apply_through_ipc() {
     seed.git(&["init", "-q", fresh.to_str().unwrap()]);
 
     let scan = ipc
-        .call("library_rescan_folder", json!({ "folderId": folder }))
+        .call(
+            "library_scan",
+            json!({ "target": { "kind": "rescan", "folderId": folder } }),
+        )
         .unwrap();
     assert_eq!(scan["gone"][0]["name"], "gone");
     let new: Vec<&Value> = scan["groups"][0]["repos"]
@@ -1819,7 +1876,10 @@ fn library_scan_clone_and_fetch_many_through_ipc() {
     assert_eq!(loaded["folders"].as_array().unwrap().len(), 2);
 
     let scanned = ipc
-        .call("scan_folder", json!({ "root": dest_root.path() }))
+        .call(
+            "library_scan",
+            json!({ "target": { "kind": "folder", "root": dest_root.path() } }),
+        )
         .unwrap();
     assert_eq!(scanned["totalFound"], 1);
 
@@ -2144,8 +2204,8 @@ fn tags_blame_reflog_and_commit_graph_through_ipc() {
     let id = open(&ipc, &repo)["id"].clone();
 
     ipc.call(
-        "create_tag",
-        json!({ "id": id, "name": "v0.1.0", "message": "release 0.1" }),
+        "tag_op",
+        json!({ "id": id, "op": { "kind": "create", "name": "v0.1.0", "message": "release 0.1" } }),
     )
     .unwrap();
     let listed = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["tags"].take();
@@ -2170,9 +2230,13 @@ fn tags_blame_reflog_and_commit_graph_through_ipc() {
     let reflog = ipc.call("outside_reflog", json!({ "id": id })).unwrap();
     assert!(!reflog.as_array().unwrap().is_empty());
 
-    let stats = ipc.call("op_log_stats", json!({ "id": id })).unwrap();
+    let stats = ipc
+        .call("op_log_maintenance", json!({ "id": id, "prune": false }))
+        .unwrap();
     assert_eq!(stats["entryCount"], 0);
-    let pruned = ipc.call("op_log_prune", json!({ "id": id })).unwrap();
+    let pruned = ipc
+        .call("op_log_maintenance", json!({ "id": id, "prune": true }))
+        .unwrap();
     assert_eq!(pruned["entryCount"], 0);
 
     // Opening writes one in the background; the command rewrites it whole either way.
@@ -2182,8 +2246,11 @@ fn tags_blame_reflog_and_commit_graph_through_ipc() {
         true
     );
 
-    ipc.call("delete_tag", json!({ "id": id, "name": "v0.1.0" }))
-        .unwrap();
+    ipc.call(
+        "tag_op",
+        json!({ "id": id, "op": { "kind": "delete", "name": "v0.1.0" } }),
+    )
+    .unwrap();
     assert_eq!(
         ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["tags"]
             .as_array()
@@ -2339,8 +2406,11 @@ fn the_shown_repo_tells_its_overlap_and_again_when_the_main_check_is_toggled() {
     mine.write("a.txt", "mine\n");
 
     let id = open(&ipc, &mine)["id"].clone();
-    ipc.call("show_repo", json!({ "id": id, "lfsPrefetch": false }))
-        .unwrap();
+    ipc.call(
+        "set_repo_shown",
+        json!({ "id": id, "shown": true, "lfsPrefetch": false }),
+    )
+    .unwrap();
     let got = told();
     assert_eq!(got["id"], id);
     assert_eq!(got["fresh"], json!([]), "it merges, so no heads-up");
@@ -2355,15 +2425,19 @@ fn the_shown_repo_tells_its_overlap_and_again_when_the_main_check_is_toggled() {
     let args = json!({ "id": id });
     assert_eq!(ipc.call("overlap_main_check", args.clone()).unwrap(), true);
     while repo_rx.try_recv().is_ok() {}
-    ipc.call("set_overlap_main_check", json!({ "id": id, "on": false }))
-        .unwrap();
+    assert_eq!(
+        ipc.call("overlap_main_check", json!({ "id": id, "set": false }))
+            .unwrap(),
+        false
+    );
     assert_eq!(ipc.call("overlap_main_check", args.clone()).unwrap(), false);
     told();
     assert!(
         repo_rx.try_recv().is_err(),
         "overlap toggle must not emit repo-changed"
     );
-    ipc.call("hide_repo", args).unwrap();
+    ipc.call("set_repo_shown", json!({ "id": id, "shown": false }))
+        .unwrap();
 }
 
 #[test]
@@ -2556,9 +2630,7 @@ fn unity_yaml_structural_diff_property_merge_and_integrity_through_ipc() {
 
     let id = open(&ipc, &repo)["id"].clone();
 
-    let setup_before = ipc
-        .call("unity_repo_setup_status", json!({ "id": id }))
-        .unwrap();
+    let setup_before = ipc.call("unity_repo_setup", json!({ "id": id })).unwrap();
     assert_eq!(setup_before["isUnity"], true);
     assert_eq!(setup_before["forceTextOk"], true);
     assert!(
@@ -2570,8 +2642,8 @@ fn unity_yaml_structural_diff_property_merge_and_integrity_through_ipc() {
 
     let setup_after = ipc
         .call(
-            "unity_apply_repo_setup",
-            json!({ "id": id, "writeGitignore": true, "writeGitattributes": true }),
+            "unity_repo_setup",
+            json!({ "id": id, "apply": { "writeGitignore": true, "writeGitattributes": true } }),
         )
         .unwrap();
     assert!(
@@ -2608,8 +2680,11 @@ fn unity_yaml_structural_diff_property_merge_and_integrity_through_ipc() {
 
     // Restore clean working tree before triggering merge conflict.
     repo.git(&["checkout", "--", "Assets/Player.prefab"]);
-    ipc.call("merge", json!({ "id": id, "branch": "theirs" }))
-        .unwrap();
+    ipc.call(
+        "repo_merge_op",
+        json!({ "id": id, "op": { "kind": "merge", "branch": "theirs" } }),
+    )
+    .unwrap();
 
     let offer = ipc
         .call(
@@ -2636,23 +2711,23 @@ fn unity_yaml_structural_diff_property_merge_and_integrity_through_ipc() {
 
     let check = ipc
         .call(
-            "property_merge_check",
-            json!({ "id": id, "path": "Assets/Player.prefab", "picks": picks }),
+            "property_merge_validate",
+            json!({ "id": id, "path": "Assets/Player.prefab", "picks": picks, "draft": false }),
         )
         .unwrap();
     assert_eq!(check, json!({ "unresolved": 0, "issues": [] }));
 
     let draft = ipc
         .call(
-            "property_merge_draft",
-            json!({ "id": id, "path": "Assets/Player.prefab", "picks": picks }),
+            "property_merge_validate",
+            json!({ "id": id, "path": "Assets/Player.prefab", "picks": picks, "draft": true }),
         )
         .unwrap();
     assert_eq!(draft, check);
 
     ipc.call(
-        "resolve_property_merge",
-        json!({ "id": id, "path": "Assets/Player.prefab", "picks": picks }),
+        "resolve_conflict",
+        json!({ "id": id, "path": "Assets/Player.prefab", "how": { "kind": "propertyMerge", "picks": picks } }),
     )
     .unwrap();
     let disk = std::fs::read_to_string(repo.path().join("Assets/Player.prefab")).unwrap();
@@ -2718,12 +2793,15 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
     assert_eq!(updated["status"], "changesRequested");
 
     ipc.call(
-        "proposal_approve",
+        "proposal_op",
         json!({
             "id": id,
-            "proposalId": p1.id,
-            "message": "feat: approved greeting",
-            "selectedPaths": ["hello.txt"]
+            "op": {
+                "kind": "approve",
+                "proposalId": p1.id,
+                "message": "feat: approved greeting",
+                "selectedPaths": ["hello.txt"]
+            }
         }),
     )
     .unwrap();
@@ -2759,8 +2837,8 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
     )
     .unwrap();
     ipc.call(
-        "proposal_reject",
-        json!({ "id": id, "proposalIds": [p2.id, p3.id], "reason": "not needed" }),
+        "proposal_op",
+        json!({ "id": id, "op": { "kind": "reject", "proposalIds": [p2.id, p3.id], "reason": "not needed" } }),
     )
     .unwrap();
     let after = ipc
@@ -2792,8 +2870,11 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
         .unwrap()["proposals"]
         .take();
     assert_eq!(inbox["unreadable"][0]["id"], p3.id);
-    ipc.call("proposal_remove", json!({ "id": id, "proposalId": p3.id }))
-        .unwrap();
+    ipc.call(
+        "proposal_op",
+        json!({ "id": id, "op": { "kind": "remove", "proposalId": p3.id } }),
+    )
+    .unwrap();
     assert!(!damaged.exists());
 }
 
@@ -2824,14 +2905,16 @@ fn stacks_lfs_cache_ai_and_agent_setup_through_ipc() {
     );
 
     ipc.call(
-        "restack",
-        json!({ "id": id, "topBranch": "stack/part2", "onto": "main" }),
+        "branch_op",
+        json!({ "id": id, "op": { "kind": "restack", "topBranch": "stack/part2", "onto": "main" } }),
     )
     .unwrap();
     let after_restack = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["stacks"].take();
     assert_eq!(after_restack[0]["levels"][0]["needsRestack"], false);
 
-    let lfs_stats = ipc.call("lfs_cache_stats", json!({ "id": id })).unwrap();
+    let lfs_stats = ipc
+        .call("lfs_cache", json!({ "id": id, "prune": false }))
+        .unwrap();
     assert_eq!(lfs_stats["objectCount"], 0);
 
     let ai = ipc.call("ai_providers", json!({})).unwrap();

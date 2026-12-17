@@ -28,23 +28,31 @@ pub async fn ssh_scan_host<R: Runtime>(
     crate::blocking(app, move |app| ssh_for(app)?.scan(&host, port)).await
 }
 
-#[tauri::command]
-pub async fn ssh_trust_host<R: Runtime>(
-    app: AppHandle<R>,
-    host: String,
-    port: Option<u16>,
-    lines: Vec<String>,
-) -> Result<(), Error> {
-    crate::blocking(app, move |app| ssh_for(app)?.trust(&host, port, &lines)).await
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SshConfigOp {
+    TrustHost {
+        host: String,
+        port: Option<u16>,
+        lines: Vec<String>,
+    },
+    UseKey {
+        host: String,
+        key: String,
+    },
 }
 
 #[tauri::command]
-pub async fn ssh_use_key<R: Runtime>(
-    app: AppHandle<R>,
-    host: String,
-    key: String,
-) -> Result<(), Error> {
-    crate::blocking(app, move |app| ssh_for(app)?.use_key(&host, &key)).await
+pub async fn ssh_configure<R: Runtime>(app: AppHandle<R>, op: SshConfigOp) -> Result<(), Error> {
+    crate::blocking(app, move |app| match op {
+        SshConfigOp::TrustHost { host, port, lines } => ssh_for(app)?.trust(&host, port, &lines),
+        SshConfigOp::UseKey { host, key } => ssh_for(app)?.use_key(&host, &key),
+    })
+    .await
 }
 
 #[tauri::command]

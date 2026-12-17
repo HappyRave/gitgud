@@ -40,6 +40,107 @@ pub enum RemoteOp {
     },
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum BranchOp {
+    Checkout {
+        branch: String,
+    },
+    Create {
+        name: String,
+        at: Option<String>,
+        checkout: bool,
+    },
+    Rename {
+        old: String,
+        new: String,
+    },
+    Delete {
+        name: String,
+        force: bool,
+    },
+    DeleteRemote {
+        remote: String,
+        branch: String,
+    },
+    SetUpstream {
+        branch: String,
+        upstream: Option<String>,
+    },
+    CheckoutRemote {
+        remote_branch: String,
+        local_name: String,
+    },
+    CheckoutOption {
+        option: CheckoutOption,
+    },
+    StashAndCheckout {
+        option: CheckoutOption,
+    },
+    Restack {
+        top_branch: String,
+        onto: String,
+    },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StashOp {
+    Save {
+        message: Option<String>,
+        include_untracked: bool,
+    },
+    Files {
+        message: Option<String>,
+        paths: Vec<String>,
+    },
+    Apply {
+        index: usize,
+    },
+    Pop {
+        index: usize,
+    },
+    Drop {
+        index: usize,
+    },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum TagOp {
+    Create {
+        name: String,
+        target: Option<String>,
+        message: Option<String>,
+    },
+    Delete {
+        name: String,
+    },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RemoteTagOp {
+    Push { remote: String, name: String },
+    Delete { remote: String, name: String },
+}
+
 #[tauri::command]
 pub async fn fetch<R: Runtime>(
     app: AppHandle<R>,
@@ -97,27 +198,16 @@ pub async fn push<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn push_tag<R: Runtime>(
+pub async fn remote_tag_op<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
-    remote: String,
-    name: String,
+    op: RemoteTagOp,
 ) -> Result<(), JobError> {
-    crate::with_job_error(app, move |s| {
-        s.push_tag_with_progress(id, &remote, &name, |_| {})
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn delete_remote_tag<R: Runtime>(
-    app: AppHandle<R>,
-    id: u32,
-    remote: String,
-    name: String,
-) -> Result<(), JobError> {
-    crate::with_job_error(app, move |s| {
-        s.delete_remote_tag_with_progress(id, &remote, &name, |_| {})
+    crate::with_job_error(app, move |s| match op {
+        RemoteTagOp::Push { remote, name } => s.push_tag_with_progress(id, &remote, &name, |_| {}),
+        RemoteTagOp::Delete { remote, name } => {
+            s.delete_remote_tag_with_progress(id, &remote, &name, |_| {})
+        }
     })
     .await
 }
@@ -189,41 +279,33 @@ pub async fn git_config_compare<R: Runtime>(
 }
 
 session_cmd!(branch_times(id: u32) -> HashMap<String, i64> => |s| s.get(id)?.repo.branch_times());
-session_cmd!(checkout(id: u32, branch: String) -> Opened => |s| s.checkout(id, &branch));
-session_cmd!(create_branch(id: u32, name: String, at: Option<String>, checkout: bool) -> Opened => |s| {
-    s.create_branch(id, &name, at.as_deref(), checkout)
-});
-session_cmd!(rename_branch(id: u32, old: String, new: String) -> Opened => |s| s.rename_branch(id, &old, &new));
-session_cmd!(delete_branch(id: u32, name: String, force: bool) -> Opened => |s| s.delete_branch(id, &name, force));
-session_cmd!(set_upstream(id: u32, branch: String, upstream: Option<String>) -> Opened => |s| {
-    s.set_upstream(id, &branch, upstream.as_deref())
-});
-session_cmd!(checkout_remote(id: u32, remote_branch: String, local_name: String) -> Opened => |s| {
-    s.checkout_remote(id, &remote_branch, &local_name)
+session_cmd!(branch_op(id: u32, op: BranchOp) -> Opened => |s| match op {
+    BranchOp::Checkout { branch } => s.checkout(id, &branch),
+    BranchOp::Create { name, at, checkout } => s.create_branch(id, &name, at.as_deref(), checkout),
+    BranchOp::Rename { old, new } => s.rename_branch(id, &old, &new),
+    BranchOp::Delete { name, force } => s.delete_branch(id, &name, force),
+    BranchOp::DeleteRemote { remote, branch } => s.delete_remote_branch(id, &remote, &branch),
+    BranchOp::SetUpstream { branch, upstream } => s.set_upstream(id, &branch, upstream.as_deref()),
+    BranchOp::CheckoutRemote { remote_branch, local_name } => s.checkout_remote(id, &remote_branch, &local_name),
+    BranchOp::CheckoutOption { option } => s.checkout_option(id, &option),
+    BranchOp::StashAndCheckout { option } => s.stash_and_checkout(id, &option),
+    BranchOp::Restack { top_branch, onto } => s.restack(id, &top_branch, &onto),
 });
 session_cmd!(checkout_options(id: u32, commit: String) -> Vec<CheckoutOption> => |s| s.get(id)?.repo.checkout_options(&commit));
-session_cmd!(checkout_option(id: u32, option: CheckoutOption) -> Opened => |s| s.checkout_option(id, &option));
-session_cmd!(stash_and_checkout(id: u32, option: CheckoutOption) -> Opened => |s| s.stash_and_checkout(id, &option));
-session_cmd!(restack(id: u32, top_branch: String, onto: String) -> Opened => |s| s.restack(id, &top_branch, &onto));
-session_cmd!(create_tag(id: u32, name: String, target: Option<String>, message: Option<String>) -> Opened => |s| {
-    s.create_tag(id, &name, target.as_deref(), message.as_deref())
+session_cmd!(tag_op(id: u32, op: TagOp) -> Opened => |s| match op {
+    TagOp::Create { name, target, message } => s.create_tag(id, &name, target.as_deref(), message.as_deref()),
+    TagOp::Delete { name } => s.delete_tag(id, &name),
 });
-session_cmd!(delete_tag(id: u32, name: String) -> Opened => |s| s.delete_tag(id, &name));
 session_cmd!(stash_detail(id: u32, index: usize) -> CommitDetail => |s| s.get(id)?.repo.stash_detail(index));
-session_cmd!(stash_save(id: u32, message: Option<String>, include_untracked: bool) -> Opened => |s| {
-    s.stash_save(id, message.as_deref(), include_untracked)
-});
-session_cmd!(stash_files(id: u32, message: Option<String>, paths: Vec<String>) -> Opened => |s| {
-    s.stash_files(id, message.as_deref(), &paths)
+session_cmd!(stash_op(id: u32, op: StashOp) -> Opened => |s| match op {
+    StashOp::Save { message, include_untracked } => s.stash_save(id, message.as_deref(), include_untracked),
+    StashOp::Files { message, paths } => s.stash_files(id, message.as_deref(), &paths),
+    StashOp::Apply { index } => s.stash_apply(id, index),
+    StashOp::Pop { index } => s.stash_pop(id, index),
+    StashOp::Drop { index } => s.stash_drop(id, index),
 });
 session_cmd!(ignore_path(id: u32, path: String, scope: IgnoreScope) -> Opened => |s| s.ignore(id, &path, scope));
-session_cmd!(stash_apply(id: u32, index: usize) -> Opened => |s| s.stash_apply(id, index));
-session_cmd!(stash_pop(id: u32, index: usize) -> Opened => |s| s.stash_pop(id, index));
-session_cmd!(stash_drop(id: u32, index: usize) -> Opened => |s| s.stash_drop(id, index));
 session_cmd!(push_info(id: u32, remote: Option<String>) -> PushInfo => |s| s.get(id)?.repo.push_info(remote.as_deref()));
-session_cmd!(delete_remote_branch(id: u32, remote: String, branch: String) -> Opened => |s| {
-    s.delete_remote_branch(id, &remote, &branch)
-});
 session_cmd!(pr_url(id: u32, branch: String) -> Option<String> => |s| s.get(id)?.repo.pr_url(&branch));
 session_cmd!(remote_list(id: u32) -> Vec<RemoteInfo> => |s| s.remote_list(id));
 session_cmd!(config_get_identity(id: Option<u32>) -> IdentityConfig => |s| {

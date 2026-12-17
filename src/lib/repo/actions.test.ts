@@ -168,11 +168,13 @@ describe("a repo tab", () => {
     const { actions, session } = makeTab();
     const stashed = vi.fn();
     mockCommands({
-      checkout: () => {
-        throw new Failure("error: Your local changes…", "editsInTheWay", { files: ["Assets/a.cs", "Assets/b.cs"] });
-      },
-      stash_and_checkout: ({ option }) => {
-        stashed(option);
+      branch_op: ({ op }) => {
+        if (op.kind === "checkout") {
+          throw new Failure("error: Your local changes…", "editsInTheWay", { files: ["Assets/a.cs", "Assets/b.cs"] });
+        }
+        if (op.kind === "stashAndCheckout") {
+          stashed(op.option);
+        }
         return session.opened!;
       },
       repo_state: () => ({ read: 0, status: session.status!, merge: null, rebase: null, sequencer: null, undo: null, redo: null }),
@@ -294,7 +296,7 @@ describe("a repo tab", () => {
     let answer = () => {};
     let cancel = true;
     const calls = mockCommands({
-      push_tag: () =>
+      remote_tag_op: () =>
         new Promise<null>((resolve, reject) => {
           answer = () => (cancel ? reject({ kind: "cancelled", message: "cancelled" }) : reject("could not read from remote"));
         }),

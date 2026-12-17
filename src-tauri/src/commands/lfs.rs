@@ -56,7 +56,12 @@ session_cmd!(lfs_set_lock(id: u32, path: String, locked: bool, force: Option<boo
 session_cmd!(lfs_locks_in_push(id: u32, remote: String, remote_branch: String, branch: String) -> Vec<LfsLock> => |s| {
     s.lfs_locks_in_push(id, &remote, &remote_branch, &branch)
 });
-session_cmd!(lfs_cache_stats(id: u32) -> LfsCacheStats => |s| s.lfs_cache_stats(id));
-session_cmd!(lfs_prune(id: u32) -> LfsCacheStats => |s| s.lfs_prune(id));
+session_cmd!(lfs_cache(id: u32, prune: bool) -> LfsCacheStats => |s| {
+    if prune {
+        s.lfs_prune(id)
+    } else {
+        s.lfs_cache_stats(id)
+    }
+});
 session_cmd!(lfs_partial_plan(id: u32, state: Option<PartialState>) -> LfsPlan => |s| s.lfs_partial_plan(id, state));
 session_cmd!(lfs_partial_save_seen(id: u32, seen: Vec<String>) -> () => |s| s.lfs_partial_save_seen(id, &seen));
