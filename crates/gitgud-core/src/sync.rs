@@ -1,9 +1,22 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 /// `mutex`, also after a panic elsewhere poisoned it: gitgud's locks guard caches, lists and
 /// "one at a time", which a panic leaves usable.
 pub fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Bounded thread pool for blocking I/O and subprocess `par_iter` work so it never starves
+/// CPU-bound graph, YAML, or image decoding on the global rayon pool.
+pub(crate) fn io_pool() -> &'static rayon::ThreadPool {
+    static POOL: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(6)
+            .thread_name(|i| format!("gitgud-io-{i}"))
+            .build()
+            .expect("io thread pool")
+    });
+    &POOL
 }
 
 #[cfg(test)]

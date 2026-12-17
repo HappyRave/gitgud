@@ -164,9 +164,15 @@ impl<'a> Guids<'a> {
                 .filter(|id| !known.contains_key(id) && seen.insert(*id))
                 .collect()
         };
+        const MAX_META_BLOB_GUIDS: usize = 50_000;
+
         if !unread.is_empty() {
             let newly_read = read_guids(repo, &unread)?;
-            lock(&repo.meta_blob_guids).extend(newly_read);
+            let mut cache = lock(&repo.meta_blob_guids);
+            if cache.len().saturating_add(newly_read.len()) > MAX_META_BLOB_GUIDS {
+                cache.clear();
+            }
+            cache.extend(newly_read);
         }
         let known = lock(&repo.meta_blob_guids);
         for (i, p) in self.metas() {

@@ -126,10 +126,10 @@ pub struct ModelInfo {
     pub models: BTreeMap<String, Arc<ModelInfo>>,
 }
 
-/// How many files `Repo::inline_mesh` keeps however big: both sides of a compare.
-const KEPT_INLINE_SOURCES: usize = 2;
+/// Keep at least the active scene however big; older ones drop past the byte budget.
+const KEPT_INLINE_SOURCES: usize = 1;
 /// More files are kept, least recently used dropped first, while their text stays under this.
-const KEPT_INLINE_BYTES: usize = 512 << 20;
+const KEPT_INLINE_BYTES: usize = 128 << 20;
 
 /// A file being read for its inline meshes, or read: requests for the same file wait
 /// on its slot, others go ahead.

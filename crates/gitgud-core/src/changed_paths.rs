@@ -10,6 +10,7 @@ use crate::sync::lock;
 use crate::task::Cancel;
 
 const MAX_CHANGED_PATHS: usize = 10_000;
+const MAX_KEEP_CHANGED_PATHS: usize = 50_000;
 const EVICT_TO_CHANGED_PATHS: usize = MAX_CHANGED_PATHS * 3 / 4;
 /// Commits diffed between two looks at the cancel flag.
 const DIFF_CHUNK: usize = 2048;
@@ -41,6 +42,7 @@ impl ChangedPathsCache {
     /// Adds `items`, keeping at least the `keep` newest entries: a search over a long
     /// history keeps every commit it asked about, or the next one would diff them all again.
     pub fn insert_batch(&mut self, items: Vec<(ObjectId, Arc<str>)>, keep: usize) {
+        let keep = keep.min(MAX_KEEP_CHANGED_PATHS);
         for (id, paths) in items {
             self.tick += 1;
             self.map.insert(id, (self.tick, paths));

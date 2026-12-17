@@ -13,6 +13,8 @@ use crate::task::{Cancel, Progress};
 
 /// Log lines kept per job; older ones are dropped and counted.
 pub const LOG_LINES: usize = 2_000;
+/// File progress rows kept per job.
+const MAX_JOB_FILES: usize = 500;
 /// Progress alone notifies the listener at most this often per job.
 const PROGRESS_EVERY: Duration = Duration::from_millis(40);
 /// Changes this close together are saved once.
@@ -675,7 +677,7 @@ impl JobHandle {
                 f.done = f.done.max(done);
                 f.total = f.total.max(total);
             }
-            None => {
+            None if r.files.len() < MAX_JOB_FILES => {
                 let at = r.files.len();
                 r.file_index.insert(path.to_owned(), at);
                 r.files.push(JobFile {
@@ -684,6 +686,7 @@ impl JobHandle {
                     total,
                 });
             }
+            None => {}
         }
     }
 

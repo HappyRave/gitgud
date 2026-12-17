@@ -1,7 +1,135 @@
 use std::collections::{BTreeSet, HashMap};
+use std::fmt;
 
-use serde::Serialize;
-use serde_json::Value;
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Preserves object key order without enabling `serde_json`'s global `preserve_order` feature.
+pub(crate) enum OrderedJson {
+    Null,
+    Bool(bool),
+    Number(String),
+    String(String),
+    Array(Vec<OrderedJson>),
+    Object(Vec<(String, OrderedJson)>),
+}
+
+impl OrderedJson {
+    fn is_object(&self) -> bool {
+        matches!(self, Self::Object(_))
+    }
+}
+
+impl fmt::Display for OrderedJson {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Null => f.write_str("null"),
+            Self::Bool(b) => write!(f, "{b}"),
+            Self::Number(n) => f.write_str(n),
+            Self::String(s) => f.write_str(&serde_json::to_string(s).unwrap_or_default()),
+            Self::Array(items) => {
+                f.write_str("[")?;
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(",")?;
+                    }
+                    write!(f, "{item}")?;
+                }
+                f.write_str("]")
+            }
+            Self::Object(entries) => {
+                f.write_str("{")?;
+                for (i, (k, v)) in entries.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(",")?;
+                    }
+                    let key = serde_json::to_string(k).unwrap_or_default();
+                    write!(f, "{key}:{v}")?;
+                }
+                f.write_str("}")
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for OrderedJson {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct OrderedVisitor;
+
+        impl<'de> Visitor<'de> for OrderedVisitor {
+            type Value = OrderedJson;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any valid JSON value")
+            }
+
+            fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Bool(v))
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Number(v.to_string()))
+            }
+
+            fn visit_i128<E>(self, v: i128) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Number(v.to_string()))
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Number(v.to_string()))
+            }
+
+            fn visit_u128<E>(self, v: u128) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Number(v.to_string()))
+            }
+
+            fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Number(v.to_string()))
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(OrderedJson::String(v.to_owned()))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(OrderedJson::String(v))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Null)
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(OrderedJson::Null)
+            }
+
+            fn visit_some<D: Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<Self::Value, D::Error> {
+                Deserialize::deserialize(deserializer)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(item) = seq.next_element()? {
+                    items.push(item);
+                }
+                Ok(OrderedJson::Array(items))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries = Vec::with_capacity(map.size_hint().unwrap_or(0));
+                while let Some((k, v)) = map.next_entry()? {
+                    entries.push((k, v));
+                }
+                Ok(OrderedJson::Object(entries))
+            }
+        }
+
+        deserializer.deserialize_any(OrderedVisitor)
+    }
+}
 
 /// Rows sent for one table; a bigger table is cut with a note.
 pub const MAX_ROWS: usize = 20_000;
@@ -153,17 +281,17 @@ fn csv_table(text: &str, delimiter: u8) -> Result<Vec<Table>, String> {
 /// A top-level list becomes one table; a top-level object gives one table per
 /// list of records it holds, and a "fields" table of everything else.
 fn json_tables(text: &str) -> Result<Vec<Table>, String> {
-    let value: Value =
+    let value: OrderedJson =
         serde_json::from_str(text).map_err(|e| format!("not JSON this viewer can read ({e})"))?;
     let mut tables = Vec::new();
     match &value {
-        Value::Array(items) => tables.push(records("rows", items.iter().map(Record::Json))),
-        Value::Object(map) => {
+        OrderedJson::Array(items) => tables.push(records("rows", items.iter().map(Record::Json))),
+        OrderedJson::Object(map) => {
             let mut fields = Vec::new();
             for (k, v) in map {
                 match v {
-                    Value::Array(items)
-                        if !items.is_empty() && items.iter().all(Value::is_object) =>
+                    OrderedJson::Array(items)
+                        if !items.is_empty() && items.iter().all(OrderedJson::is_object) =>
                     {
                         tables.push(records(k, items.iter().map(Record::Json)));
                     }
@@ -186,7 +314,7 @@ fn json_tables(text: &str) -> Result<Vec<Table>, String> {
 
 /// A record of a list: its fields flattened to `a.b` / `a[2].c` paths.
 pub(crate) enum Record<'a> {
-    Json(&'a Value),
+    Json(&'a OrderedJson),
     Flat(Vec<(String, String)>),
 }
 
@@ -200,7 +328,7 @@ pub(crate) fn records<'a>(name: &str, items: impl Iterator<Item = Record<'a>>) -
             break;
         }
         let fields = match item {
-            Record::Json(Value::Object(map)) => {
+            Record::Json(OrderedJson::Object(map)) => {
                 let mut f = Vec::new();
                 for (k, v) in map {
                     flatten_json(k, v, 0, &mut f);
@@ -259,7 +387,7 @@ pub(crate) fn key_values(fields: Vec<(String, String)>) -> Table {
     }
 }
 
-fn flatten_json(prefix: &str, v: &Value, depth: usize, out: &mut Vec<(String, String)>) {
+fn flatten_json(prefix: &str, v: &OrderedJson, depth: usize, out: &mut Vec<(String, String)>) {
     if out.len() >= MAX_COLS * 2 {
         return;
     }
@@ -268,7 +396,7 @@ fn flatten_json(prefix: &str, v: &Value, depth: usize, out: &mut Vec<(String, St
         return;
     }
     match v {
-        Value::Object(map) if !map.is_empty() => {
+        OrderedJson::Object(map) if !map.is_empty() => {
             for (k, v) in map {
                 if out.len() >= MAX_COLS * 2 {
                     break;
@@ -276,7 +404,7 @@ fn flatten_json(prefix: &str, v: &Value, depth: usize, out: &mut Vec<(String, St
                 flatten_json(&format!("{prefix}.{k}"), v, depth + 1, out);
             }
         }
-        Value::Array(items) if !items.is_empty() => {
+        OrderedJson::Array(items) if !items.is_empty() => {
             for (i, v) in items.iter().enumerate() {
                 if out.len() >= MAX_COLS * 2 {
                     break;
@@ -284,8 +412,8 @@ fn flatten_json(prefix: &str, v: &Value, depth: usize, out: &mut Vec<(String, St
                 flatten_json(&format!("{prefix}[{i}]"), v, depth + 1, out);
             }
         }
-        Value::String(s) => out.push((prefix.to_owned(), s.clone())),
-        Value::Null => out.push((prefix.to_owned(), "null".into())),
+        OrderedJson::String(s) => out.push((prefix.to_owned(), s.clone())),
+        OrderedJson::Null => out.push((prefix.to_owned(), "null".into())),
         other => out.push((prefix.to_owned(), other.to_string())),
     }
 }

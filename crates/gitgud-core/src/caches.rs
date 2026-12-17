@@ -136,6 +136,16 @@ impl Repo {
     pub fn clear_caches(&self) -> Result<(), Error> {
         self.invalidate_index_cache();
         lock(&self.changed_paths).clear();
+        lock(&self.drafts).clear();
+        lock(&self.inline_sources).clear();
+        lock(&self.listings).clear();
+        lock(&self.ignored).clear();
+        *lock(&self.counted) = Default::default();
+        *lock(&self.overlap) = None;
+        *lock(&self.stacks) = None;
+        *lock(&self.lfs_listing) = None;
+        *lock(&self.unpushed_paths) = None;
+        *lock(&self.oplog_only_lfs) = None;
         self.clear_preview_cache()?;
         self.clear_unity_caches()
     }

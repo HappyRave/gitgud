@@ -113,14 +113,16 @@ pub struct PullResult {
 
 /// Unlocks `paths` side by side and returns the ones that stay locked.
 fn unlock_all(git: &GitCli, repo: &Repo, paths: &[String], job: &JobRun) -> Vec<String> {
-    paths
-        .par_iter()
-        .filter(|path| {
-            let _current = jobs::enter(job.handle());
-            lfs::lfs_unlock(git, repo, path, false).is_err()
-        })
-        .cloned()
-        .collect()
+    crate::sync::io_pool().install(|| {
+        paths
+            .par_iter()
+            .filter(|path| {
+                let _current = jobs::enter(job.handle());
+                lfs::lfs_unlock(git, repo, path, false).is_err()
+            })
+            .cloned()
+            .collect()
+    })
 }
 
 /// The refreshed repo after a push, and the files it was asked to unlock but couldn't.
@@ -148,9 +150,9 @@ impl Session {
         let open = self.get(id)?;
         let prev_version = open.graph_version;
         let git = &self.git()?;
-        let _refs_paused = open.slot.pause_refs();
         let spec = JobSpec::new(JobKind::Fetch, "Fetch").steps(&["Fetch", "Update view"]);
         let res = self.run_task(id, spec, |job, cancel| {
+            let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| {
                 job.progress(&p);
                 on_progress(p);
@@ -186,7 +188,6 @@ impl Session {
         let git = &self.git()?;
         open.repo.ensure_idle()?;
         let target = open.repo.pull_target()?;
-        let refs_paused = open.slot.pause_refs();
         let spec = JobSpec::new(JobKind::Pull, format!("Pull {}", target.upstream_short)).steps(&[
             "Fetch",
             "LFS files",
@@ -195,6 +196,7 @@ impl Session {
         ]);
         // One slot from the fetch to the end: a job queued behind this one waits for all of it.
         self.run_task(id, spec, |job, cancel| {
+            let refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| {
                 job.progress(&p);
                 on_progress(p);
@@ -430,7 +432,6 @@ impl Session {
     ) -> Result<PushResult, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
-        let _refs_paused = open.slot.pause_refs();
         let title = match (force_with_lease, branch == remote_branch) {
             (false, true) => format!("Push {branch}"),
             (false, false) => format!("Push {branch} to {remote}/{remote_branch}"),
@@ -443,6 +444,7 @@ impl Session {
         };
         let spec = JobSpec::new(JobKind::Push, title).steps(steps);
         self.run_task(id, spec, |job, cancel| {
+            let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| {
                 job.progress(&p);
                 on_progress(p);
@@ -489,9 +491,9 @@ impl Session {
     ) -> Result<Opened, Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
-        let _refs_paused = open.slot.pause_refs();
         let spec = JobSpec::new(JobKind::Push, format!("Delete {remote}/{branch}"));
         self.run_task(id, spec, |_, cancel| {
+            let _refs_paused = open.slot.pause_refs();
             open.repo.delete_remote_branch_with_progress(
                 git,
                 remote,
@@ -803,9 +805,9 @@ impl Session {
     ) -> Result<(), Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
-        let _refs_paused = open.slot.pause_refs();
         let spec = JobSpec::new(JobKind::Push, format!("Push tag {name}"));
         self.run_task(id, spec, |job, cancel| {
+            let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| {
                 job.progress(&p);
                 on_progress(p);
@@ -836,9 +838,9 @@ impl Session {
     ) -> Result<(), Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
-        let _refs_paused = open.slot.pause_refs();
         let spec = JobSpec::new(JobKind::Push, format!("Delete tag {name} on {remote}"));
         self.run_task(id, spec, |job, cancel| {
+            let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| {
                 job.progress(&p);
                 on_progress(p);

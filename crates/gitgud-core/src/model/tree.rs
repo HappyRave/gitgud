@@ -227,10 +227,12 @@ impl<'a> Files<'a> {
             .filter_map(|p| Some((p, self.source(p)?)))
             .collect();
         let fetcher = self.fetcher();
-        let read: Vec<(String, Vec<u8>)> = wanted
-            .par_iter()
-            .filter_map(|(p, source)| Some(((*p).clone(), fetcher.fetch(p, *source).ok()??)))
-            .collect();
+        let read: Vec<(String, Vec<u8>)> = crate::sync::io_pool().install(|| {
+            wanted
+                .par_iter()
+                .filter_map(|(p, source)| Some(((*p).clone(), fetcher.fetch(p, *source).ok()??)))
+                .collect()
+        });
         self.prefetched.borrow_mut().extend(read);
     }
 

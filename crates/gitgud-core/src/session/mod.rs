@@ -362,15 +362,20 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`] when `id` was never opened or is already closed.
     pub fn close(&self, id: u32) -> Result<(), Error> {
-        let closed = {
+        let (closed, last_for_root) = {
             let mut open = self.lock();
             let closed = open.remove(&id).ok_or(Error::UnknownRepo(id))?;
             let key = &closed.slot.root_key;
-            if !open.values().any(|o| o.slot.root_key == *key) {
+            let last = !open.values().any(|o| o.slot.root_key == *key);
+            if last {
                 self.cancel_all_at(key);
             }
-            closed
+            (closed, last)
         };
+        self.hide(id);
+        if last_for_root {
+            lock(&self.last_auto_maintain).remove(&closed.slot.root_key);
+        }
         closed.slot.shut();
         Ok(())
     }

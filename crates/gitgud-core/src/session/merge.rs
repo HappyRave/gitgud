@@ -56,10 +56,16 @@ impl Session {
     ) -> Result<Opened, Error> {
         let action = format!("Resolve {path} ({how})");
         let paths = [path.to_owned()];
-        self.write_destructive(id, &action, &paths, |repo, git| {
+        let res = self.write_destructive(id, &action, &paths, |repo, git| {
             repo.resolve_with(git, path, content)?;
             repo.note_resolved(path, how)
-        })
+        });
+        if res.is_ok()
+            && let Ok(open) = self.get(id)
+        {
+            open.repo.set_draft(path, None);
+        }
+        res
     }
 
     /// Resolves conflicted `path` by keeping one side whole.
@@ -73,10 +79,16 @@ impl Session {
         };
         let action = format!("Resolve {path} ({which})");
         let paths = [path.to_owned()];
-        self.write_destructive(id, &action, &paths, |repo, git| {
+        let res = self.write_destructive(id, &action, &paths, |repo, git| {
             repo.resolve_side(git, path, side)?;
             repo.note_resolved(path, which)
-        })
+        });
+        if res.is_ok()
+            && let Ok(open) = self.get(id)
+        {
+            open.repo.set_draft(path, None);
+        }
+        res
     }
 
     /// Aborts the merge in progress; undoable like any discard.
@@ -84,12 +96,18 @@ impl Session {
     /// # Errors
     /// git's error.
     pub fn merge_abort(&self, id: u32) -> Result<Opened, Error> {
-        self.write_destructive_with(
+        let res = self.write_destructive_with(
             id,
             "Abort merge",
             |repo, git| repo.merge_paths(git, "MERGE_HEAD"),
             |repo, git| repo.merge_abort(git),
-        )
+        );
+        if res.is_ok()
+            && let Ok(open) = self.get(id)
+        {
+            crate::sync::lock(&open.repo.drafts).clear();
+        }
+        res
     }
 
     /// Commits the resolved merge.
