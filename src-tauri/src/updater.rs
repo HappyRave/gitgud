@@ -21,8 +21,8 @@ const DEV_MANIFEST: &str =
 const ENDPOINT_ENV: &str = "GITGUD_UPDATE_ENDPOINT";
 
 /// Where updates come from (R22).
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, specta::Type)]
+#[serde(rename = "UpdateChannel", rename_all = "camelCase")]
 pub enum Channel {
     Release,
     Dev,
@@ -93,7 +93,7 @@ pub fn wanted(current: &Version, remote: &Version, want: Want) -> bool {
 #[derive(Default)]
 pub struct PendingUpdate(Mutex<Option<Update>>);
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
     version: String,
@@ -108,7 +108,7 @@ pub struct UpdateInfo {
 }
 
 /// What a channel serves now, for Settings › Updates.
-#[derive(Serialize, Debug, PartialEq, Default)]
+#[derive(Serialize, Debug, PartialEq, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelHead {
     version: Option<String>,
@@ -118,7 +118,7 @@ pub struct ChannelHead {
     error: Option<String>,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelHeads {
     release: ChannelHead,

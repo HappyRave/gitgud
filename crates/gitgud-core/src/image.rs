@@ -16,7 +16,7 @@ use crate::repo::{Error, Repo, parents_of, read_err};
 use crate::sync::lock;
 
 /// Which version of a file to read, as the image diff names it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Version {
     /// In commit `0`.

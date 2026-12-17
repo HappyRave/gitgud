@@ -13,7 +13,7 @@ const TRUNK_CANDIDATES: &[&str] = &["main", "master", "develop", "trunk"];
 const MAX_REFLOG_ENTRIES: usize = 32;
 
 /// One branch level inside a stacked branch chain.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StackLevel {
     pub branch: String,
@@ -25,7 +25,7 @@ pub struct StackLevel {
 }
 
 /// A chain of dependent branches rooted on the repository trunk branch (depth >= 2).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchStack {
     pub root: String,

@@ -7,7 +7,7 @@ use crate::repo::Status;
 use crate::sequencer::SequencerState;
 
 /// Everything the repo view shows after a write or an outside change, read in one call.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoState {
     /// When the read began, in the session's order: an answer with a lower one is out of date.

@@ -8,7 +8,7 @@ use crate::sync::lock;
 use crate::unity_yaml::{clear_guid_index, guid_index_file};
 
 /// What gitgud keeps for a repo to go faster, for Settings › Caches.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheStats {
     /// Where the GUID index is saved, and its size (0 until it is written).
@@ -36,7 +36,7 @@ pub struct CacheStats {
 }
 
 /// What [`Repo::clear_caches`] would free in one repo, for the strip's cache stat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoCache {
     pub root: String,

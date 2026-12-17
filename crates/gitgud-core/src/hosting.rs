@@ -11,7 +11,7 @@ use crate::repo::Error;
 /// More would be thousands of repos nobody scrolls through.
 const MAX_PAGES: usize = 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Host {
     Github,
@@ -37,7 +37,7 @@ impl Host {
 }
 
 /// Which login to use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Login {
     /// Only one the helper already has; never asks.
@@ -48,7 +48,7 @@ pub enum Login {
     Replace,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Access {
     Listed,
@@ -58,7 +58,7 @@ pub enum Access {
     Refused,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteRepo {
     /// `owner/name` (`workspace/slug` on Bitbucket).
@@ -71,7 +71,7 @@ pub struct RemoteRepo {
     pub updated: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRepos {
     pub host: Host,

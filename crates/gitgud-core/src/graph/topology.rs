@@ -11,7 +11,7 @@ use crate::repo::{Error, Repo, read_err, shallow_commits};
 const MAX_INCREMENTAL_COMMITS: usize = 2000;
 
 /// A ref pointing at a commit, as drawn on its graph row.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RefLabel {
     /// HEAD when detached.

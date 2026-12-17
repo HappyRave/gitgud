@@ -7,7 +7,7 @@ use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
 
 /// One commit in a file's history (`git log --follow`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FileCommit {
     pub id: String,
@@ -21,7 +21,7 @@ pub struct FileCommit {
 }
 
 /// One annotated line returned by `git blame --porcelain`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BlameLine {
     pub line_no: u32,

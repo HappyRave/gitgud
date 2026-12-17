@@ -12,7 +12,7 @@ fn extension(path: &str) -> &str {
 }
 
 /// One side's images for [`Session::warm_textures`].
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 pub struct WarmSide {
     pub version: crate::image::Version,
     pub paths: Vec<String>,

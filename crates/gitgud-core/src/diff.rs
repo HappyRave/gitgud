@@ -14,7 +14,7 @@ const BINARY_SNIFF: usize = 8000;
 pub const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_DIFF_LINES: usize = 50_000;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitDetail {
     pub id: String,
@@ -30,7 +30,7 @@ pub struct CommitDetail {
     pub files: Vec<FileChange>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Person {
     pub name: String,
     pub email: String,
@@ -38,13 +38,13 @@ pub struct Person {
     pub time: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct FileChange {
     pub path: String,
     pub change: Change,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BinarySide {
     /// Content size in bytes (the LFS pointer's `size`, or raw blob length).
@@ -55,14 +55,14 @@ pub struct BinarySide {
     pub hydrated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BinaryMeta {
     pub before: Option<BinarySide>,
     pub after: Option<BinarySide>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FileDiff {
     pub path: String,
@@ -73,7 +73,7 @@ pub struct FileDiff {
 }
 
 /// A unified-diff hunk; starts are 1-based like `git diff`'s `@@` header.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Hunk {
     pub old_start: u32,
@@ -83,7 +83,7 @@ pub struct Hunk {
     pub lines: Vec<Line>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Line {
     pub kind: LineKind,
     /// 1-based line number in the old file; `None` for added lines.
@@ -94,7 +94,7 @@ pub struct Line {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum LineKind {
     Context,

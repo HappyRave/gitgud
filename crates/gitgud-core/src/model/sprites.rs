@@ -4,7 +4,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 use super::yaml::{num, scalar};
 
 /// One sprite of a texture, in Unity's pixel space (origin bottom-left).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct Sprite {
     pub name: String,
     /// `[x, y, width, height]`.
@@ -16,7 +16,7 @@ pub struct Sprite {
 }
 
 /// How a sprite changed between two versions of the texture's import settings.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SpriteChange {
     pub name: String,
@@ -26,7 +26,7 @@ pub struct SpriteChange {
 }
 
 /// A texture's slicing at two versions.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SpriteSheet {
     /// "single", "multiple", or "none" when the texture isn't imported as sprites.

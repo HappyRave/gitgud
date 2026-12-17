@@ -7,7 +7,7 @@ use ttf_parser::{Face, OutlineBuilder, name_id};
 use xxhash_rust::xxh64::Xxh64;
 
 /// What the font viewer compares between two versions of a font file.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FontInfo {
     /// "TrueType", "OpenType (CFF)", with "WOFF" / "WOFF2" / "collection" when it applies.
@@ -34,7 +34,7 @@ pub struct FontInfo {
     pub outlines: Vec<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FontAxis {
     pub tag: String,

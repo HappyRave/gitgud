@@ -5,7 +5,7 @@ use crate::repo::{Error, Repo, read_err};
 use crate::tag_order::sort_tags;
 
 /// Metadata for a repository tag (lightweight or annotated).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TagInfo {
     pub name: String,

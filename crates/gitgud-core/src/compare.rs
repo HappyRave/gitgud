@@ -13,7 +13,7 @@ use crate::worktree::Versions;
 pub const LISTED_COMMITS: usize = 500;
 
 /// One side of a comparison (R12-B).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Point {
     /// A branch, tag, stash (`stash@{0}`), commit id or anything `rev-parse` takes.
@@ -22,7 +22,7 @@ pub enum Point {
     Worktree,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
     /// What B brings: B against where A and B split (`git diff A...B`).
@@ -31,7 +31,7 @@ pub enum Mode {
     Snapshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CompareCommit {
     pub id: String,
@@ -41,7 +41,7 @@ pub struct CompareCommit {
     pub time: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitList {
     /// All commits only on this side (merges left out).
@@ -50,7 +50,7 @@ pub struct CommitList {
     pub commits: Vec<CompareCommit>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Comparison {
     /// A's commit (HEAD's for the working copy).

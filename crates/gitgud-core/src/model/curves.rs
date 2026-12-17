@@ -11,7 +11,7 @@ use super::yaml::{docs, num, quat, scalar, vec3};
 use crate::repo::Error;
 
 /// One key of a curve as Unity's Curve Editor shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CurveKey {
     pub time: f32,
@@ -22,7 +22,7 @@ pub struct CurveKey {
 }
 
 /// One animated property of one object, at both versions.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CurveTrack {
     /// Object path relative to the Animator (`""` for the root).
@@ -38,7 +38,7 @@ pub struct CurveTrack {
 }
 
 /// A sprite (or other object) swap track: which asset shows from which time.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FlipbookTrack {
     pub path: String,
@@ -49,7 +49,7 @@ pub struct FlipbookTrack {
 }
 
 /// A `.anim` clip's curves compared across two versions.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipCurves {
     pub name: String,

@@ -15,7 +15,7 @@ const GIT_FOR_WINDOWS: &str = "https://github.com/git-for-windows/git";
 const DOWNLOAD_PAGE: &str = "https://git-scm.com/download/win";
 
 /// One git executable as Settings shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GitInstall {
     pub path: String,
@@ -32,7 +32,7 @@ pub struct GitInstall {
 }
 
 /// The gits on this machine, which one is chosen, and which one runs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GitInventory {
     pub choice: GitChoice,
@@ -212,7 +212,7 @@ fn release_key(release: &str) -> Option<(u32, u32, u32, u32)> {
 
 /// The newest Git for Windows release, and whether the system git is behind it. The embedded git
 /// updates with the app, so it isn't compared.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LatestGit {
     pub version: String,
@@ -258,7 +258,7 @@ fn newest_release(ls_remote: &str) -> Option<String> {
 }
 
 /// What `git update-git-for-windows` did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SystemUpdate {
     UpToDate { message: String },
@@ -314,7 +314,7 @@ pub fn install_system_git() -> Result<(), Error> {
 }
 
 /// One config key as the system and the embedded git see it outside any repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigRow {
     pub scope: String,
@@ -384,7 +384,7 @@ fn parse_config_list(out: &str) -> BTreeMap<(String, String), Vec<String>> {
 }
 
 /// The result of reaching a repository's remote with the chosen git.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteCheck {
     pub remote: String,

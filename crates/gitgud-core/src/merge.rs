@@ -29,7 +29,7 @@ const UNITY_YAML: [&str; 7] = [
 /// itself contains `<<<<<<<` can't confuse the parser.
 const MARKER: usize = 31;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ConflictKind {
     UnityYaml,
@@ -38,7 +38,7 @@ pub enum ConflictKind {
     Binary,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Conflict {
     pub path: String,
     pub kind: ConflictKind,
@@ -53,7 +53,7 @@ pub struct Conflict {
 }
 
 /// A merge that stopped on conflicts and waits to be committed or aborted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MergeState {
     /// The branch being merged in, when gitgud started the merge.
@@ -68,7 +68,7 @@ pub struct MergeState {
     pub unity_verify: Vec<UnityMergeFile>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MergeOutcome {
     /// Merged and committed (or fast-forwarded).
@@ -78,15 +78,15 @@ pub enum MergeOutcome {
 }
 
 /// Side of a conflict to keep.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename = "MergeSide", rename_all = "camelCase")]
 pub enum Side {
     Yours,
     Theirs,
 }
 
 /// The three versions of a conflicted text file, as git's merge chunks them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictText {
     pub chunks: Vec<Chunk>,
@@ -94,7 +94,7 @@ pub struct ConflictText {
     pub final_newline: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Chunk {
     /// Lines both sides agree on (or one side changed cleanly).
@@ -107,7 +107,7 @@ pub enum Chunk {
 }
 
 /// One side of a conflict as the side picker shows it; `None` sides were deleted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SideInfo {
     /// Bytes of the real content (an LFS pointer's `size`).
@@ -118,7 +118,7 @@ pub struct SideInfo {
     pub hydrated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ConflictSides {
     pub yours: Option<SideInfo>,
     pub theirs: Option<SideInfo>,

@@ -37,7 +37,7 @@ use meta::Meta;
 use tree::Files;
 
 /// The tables of a data file, compared across two versions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct DataTables {
     /// "CSV", "JSON", "ScriptableObject · BoatDatabase"...
     pub kind: String,
@@ -50,7 +50,7 @@ pub struct DataTables {
 pub const MAX_USERS: usize = 50;
 
 /// The kinds of 3D asset the viewer opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ModelKind {
     Fbx,
@@ -103,7 +103,7 @@ pub fn model_mime(kind: ModelKind) -> &'static str {
 }
 
 /// What the viewer needs besides the model file itself.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub kind: ModelKind,

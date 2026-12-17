@@ -10,7 +10,7 @@ use crate::proposals::{
 use crate::repo::{self, Error, Repo, read_err};
 
 /// A git worktree attached to the repository (including the main working tree).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInfo {
     pub path: String,

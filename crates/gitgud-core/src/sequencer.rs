@@ -9,7 +9,7 @@ use crate::merge::{Conflict, mark_resolved};
 use crate::repo::{Error, Repo, parents_of, read_err};
 
 /// Which single-commit sequencer operation is stopped on conflicts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SequencerKind {
     CherryPick,
@@ -25,7 +25,7 @@ pub enum SequencerOutcome {
 }
 
 /// A cherry-pick or revert stopped on conflicts and waiting for Continue / Abort.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SequencerState {
     pub kind: SequencerKind,
@@ -37,7 +37,7 @@ pub struct SequencerState {
 }
 
 /// Banner actions while a cherry-pick or revert is stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SequencerStep {
     Continue,

@@ -16,7 +16,7 @@ const CLI_CANDIDATES: &[&str] = &["claude", "codex", "gemini"];
 const ENV_KEY_VARS: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"];
 
 /// Availability of non-interactive coding CLIs and API key env vars (boolean only; keys are never read or exposed).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AiProviderStatus {
     pub cli_available: Vec<String>,

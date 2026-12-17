@@ -63,7 +63,7 @@ pub struct Entry {
 }
 
 /// What the op-log panel shows of an entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct OpEntry {
     pub id: u64,
     pub time: i64,
@@ -74,7 +74,7 @@ pub struct OpEntry {
 }
 
 /// Disk footprint and prunable count of a repository's op log.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OpLogStats {
     pub entry_count: usize,
@@ -84,7 +84,7 @@ pub struct OpLogStats {
 }
 
 /// An operation recorded in git's reflog outside gitgud.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReflogEntry {
     pub id: String,

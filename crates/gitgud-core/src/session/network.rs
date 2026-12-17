@@ -102,7 +102,7 @@ impl Drop for TaskSlot<'_> {
 }
 
 /// The outcome of a pull operation alongside the refreshed repo state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PullResult {
     pub opened: Opened,
@@ -126,7 +126,7 @@ fn unlock_all(git: &GitCli, repo: &Repo, paths: &[String], job: &JobRun) -> Vec<
 }
 
 /// The refreshed repo after a push, and the files it was asked to unlock but couldn't.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PushResult {
     pub opened: Opened,

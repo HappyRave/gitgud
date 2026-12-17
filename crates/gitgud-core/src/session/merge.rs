@@ -12,7 +12,7 @@ use crate::unity_merge::{self, MergeCheck, MergeOffer, PropertyMerge, RowPick};
 use crate::unity_yaml::{self, UnityIntegrityIssue};
 
 /// The refreshed repo after a Smart Merge run, and the setup it ran with.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Remerged {
     pub opened: Opened,

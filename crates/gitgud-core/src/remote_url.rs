@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::repo::{Error, Repo, read_err};
 
 /// Hosting provider inferred from a remote URL.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum HostKind {
     GitHub,
@@ -212,7 +212,7 @@ fn parse_remote(url: &str) -> Option<ParsedRemote> {
 }
 
 /// How a remote URL reaches its server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Transport {
     Https,
@@ -221,7 +221,7 @@ pub enum Transport {
 }
 
 /// Where an SSH remote URL connects.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SshTarget {
     pub user: Option<String>,

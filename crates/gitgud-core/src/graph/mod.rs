@@ -14,7 +14,7 @@ use crate::repo::{Error, Repo, read_err};
 use crate::task::Cancel;
 
 /// How graph rows are ordered. Both show every child above its parents.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum GraphOrder {
     /// `git log --topo-order`: each line of history kept together.
@@ -50,7 +50,7 @@ pub struct LogEntry {
 }
 
 /// One graph row, ready to draw.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     /// Full hex id; empty for the working-copy row.
@@ -79,7 +79,7 @@ pub struct Row {
 }
 
 /// Where a commit stands in the checked-out history, which decides what can be done to it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Place {
     /// Not in HEAD's history.

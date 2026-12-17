@@ -36,7 +36,7 @@ const BUILTIN_SHADERS: [(&str, &str); 4] = [
 ];
 
 /// A Unity material reduced to what a standard PBR material can show.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Material {
     pub name: String,
@@ -72,7 +72,7 @@ pub struct Material {
 }
 
 /// A texture property of a material and the image it holds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TextureSlot {
     pub property: String,
@@ -293,7 +293,7 @@ fn base_candidates(m: &Material) -> Vec<String> {
 }
 
 /// Everything a `.mat` sets, for the material viewer's table.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialView {
     /// What the 3D stage renders.
@@ -304,7 +304,7 @@ pub struct MaterialView {
     pub render_queue: Option<i32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialProperty {
     /// The shader's name for it (`_BaseMap`).

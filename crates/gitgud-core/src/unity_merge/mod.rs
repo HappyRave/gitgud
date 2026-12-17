@@ -22,7 +22,7 @@ use crate::unity_yaml::{
 };
 
 /// One change in a property merge (R9): a value, an object added or deleted, or a list order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MergeRow {
     pub id: String,
@@ -44,7 +44,7 @@ pub struct MergeRow {
     pub theirs_detail: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PropertyMerge {
     pub path: String,
@@ -56,7 +56,7 @@ pub struct PropertyMerge {
     pub objects: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PickChoice {
     Yours,
@@ -65,7 +65,7 @@ pub enum PickChoice {
 }
 
 /// The user's choice for one row; rows without one keep the side that changed them.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RowPick {
     pub id: String,
@@ -73,7 +73,7 @@ pub struct RowPick {
     pub value: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MergedFile {
     pub text: String,
@@ -83,7 +83,7 @@ pub struct MergedFile {
 }
 
 /// A merge's state without its text: what's left to pick, what the check found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MergeCheck {
     pub unresolved: usize,

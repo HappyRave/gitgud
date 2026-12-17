@@ -51,7 +51,7 @@ pub use previews::{FileRange, WarmSide};
 pub use slot::OpenRepo;
 
 /// Local operation timing sample for diagnostics (no external telemetry).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TimingSample {
     pub op: String,
@@ -97,7 +97,7 @@ fn config_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
     pub id: u32,

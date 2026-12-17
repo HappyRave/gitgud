@@ -6,7 +6,7 @@ use gitgud_core::unity_merge::{MergeCheck, MergeOffer, PropertyMerge, RowPick};
 use gitgud_core::unity_yaml::{UnityIntegrityIssue, UnityRepoSetupStatus, UnityYamlDiff};
 use gitgud_core::worktree::Side;
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -38,7 +38,7 @@ session_cmd!(file_stamp(id: u32, path: String) -> String => |s| s.file_stamp(id,
 session_cmd!(unity_asset_info(id: u32, path: String, version: gitgud_core::image::Version) -> UnityAssetInfo => |s| {
     s.unity_asset_info(id, &path, &version)
 });
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityRepoSetupApply {
     pub write_gitignore: bool,

@@ -52,7 +52,7 @@ struct Local<'d> {
 }
 
 /// The mesh a node draws.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum MeshRef {
     /// A mesh inside a model file, by `name` when the importer's table has it,
@@ -83,7 +83,7 @@ pub enum MeshRef {
 }
 
 /// One GameObject of an assembled prefab, in three.js's right-handed space.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelNode {
     pub name: String,
@@ -102,7 +102,7 @@ pub struct ModelNode {
 }
 
 /// A prefab flattened into nodes, nested prefabs and variants applied.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelScene {
     pub nodes: Vec<ModelNode>,

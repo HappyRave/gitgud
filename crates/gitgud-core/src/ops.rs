@@ -6,7 +6,7 @@ use crate::cli::{GitCli, command_error, failure_message};
 use crate::repo::{EntryKind, Error, Repo, read_err};
 
 /// Options for creating or amending a commit (spec §3.2).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitOptions {
     #[serde(default)]
@@ -18,7 +18,7 @@ pub struct CommitOptions {
 }
 
 /// How `git reset` moves HEAD, the index and the working tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ResetMode {
     Soft,

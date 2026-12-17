@@ -28,7 +28,7 @@ const PROPOSAL_REF_PREFIX: &str = "refs/gitgud/proposals/";
 static PROPOSAL_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Current review state of an agent proposal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ProposalStatus {
     Pending,
@@ -39,7 +39,7 @@ pub enum ProposalStatus {
 }
 
 /// Review note attached to a proposal (typically when changes are requested).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalComment {
     pub id: String,
@@ -50,7 +50,7 @@ pub struct ProposalComment {
 }
 
 /// Automatic safety or Unity-specific risk flag computed by `gitgud-core` (never self-reported by agents).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskFlag {
     pub kind: String,
@@ -59,7 +59,7 @@ pub struct RiskFlag {
 }
 
 /// Summary and full review metadata for one stored agent proposal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalSummary {
     pub id: String,
@@ -80,7 +80,7 @@ pub struct ProposalSummary {
 }
 
 /// A stored proposal that doesn't read: damaged, or written by a newer gitgud.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnreadableProposal {
     pub id: String,
@@ -88,7 +88,7 @@ pub struct UnreadableProposal {
 }
 
 /// Every stored proposal, newest first, with the ones that don't read apart.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Inbox {
     pub proposals: Vec<ProposalSummary>,

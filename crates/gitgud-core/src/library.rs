@@ -23,7 +23,7 @@ const REFRESH_THREADS: usize = 8;
 const MAX_SCAN_DIRS: usize = 50_000;
 
 /// Folder in the Library sidebar tree (R3-A, nested freely, one folder per repo).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFolder {
     pub id: String,
@@ -33,7 +33,7 @@ pub struct LibraryFolder {
 }
 
 /// Cached local-only repository summary shown in the Library table (R3 Q4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoSummary {
     pub path: String,
@@ -55,7 +55,7 @@ pub struct RepoSummary {
 }
 
 /// A repository registered in gitgud's Library.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryRepo {
     pub id: String,
@@ -69,7 +69,7 @@ pub struct LibraryRepo {
 }
 
 /// Tabs open across the previous session (restored at start-up, R3 Q5).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenTabState {
     pub open_paths: Vec<String>,
@@ -77,7 +77,7 @@ pub struct OpenTabState {
 }
 
 /// Persistent Library configuration stored as JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryState {
     pub version: u32,
@@ -98,7 +98,7 @@ impl Default for LibraryState {
 }
 
 /// Library state returned to the frontend together with undo/redo labels.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySnapshot {
     #[serde(flatten)]
@@ -108,7 +108,7 @@ pub struct LibrarySnapshot {
 }
 
 /// Input entry for [`LibraryStore::add_repos`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AddRepoEntry {
     pub path: String,
@@ -117,7 +117,7 @@ pub struct AddRepoEntry {
 }
 
 /// Repository discovered during [`scan_folder`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScannedRepo {
     pub name: String,
@@ -126,7 +126,7 @@ pub struct ScannedRepo {
 }
 
 /// Directory group returned by [`scan_folder`] (R3 state 3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanGroup {
     pub dir: String,
@@ -135,7 +135,7 @@ pub struct ScanGroup {
 }
 
 /// Full result of [`scan_folder`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanResult {
     pub root: String,
@@ -148,7 +148,7 @@ pub struct ScanResult {
 }
 
 /// A Library repository a rescan found missing on disk.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GoneRepo {
     pub id: String,

@@ -13,7 +13,7 @@ use crate::repo::{Error, Repo, read_err};
 use crate::task::Cancel;
 
 /// What a history plan does with one commit (spec §3.4, the todo-list verbs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Pick,
@@ -43,7 +43,7 @@ impl Action {
 }
 
 /// A commit as the plan lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanCommit {
     pub id: String,
@@ -59,7 +59,7 @@ pub struct PlanCommit {
 }
 
 /// A history plan as it opens: the commits from one up to HEAD.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryPlan {
     /// The current branch, short name.
@@ -78,8 +78,8 @@ pub struct HistoryPlan {
 }
 
 /// One row of the plan as the user left it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename = "PlanStep", rename_all = "camelCase")]
 pub struct Step {
     pub id: String,
     pub action: Action,
@@ -89,7 +89,7 @@ pub struct Step {
 }
 
 /// What `merge-tree` says one step would do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Outcome {
     Clean,
@@ -106,7 +106,7 @@ pub enum Outcome {
     Dropped,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StepPrediction {
     pub id: String,
@@ -116,7 +116,7 @@ pub struct StepPrediction {
 }
 
 /// What a plan would do, worked out without touching anything.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanPrediction {
     /// Newest first, like the plan.

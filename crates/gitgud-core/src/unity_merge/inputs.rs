@@ -15,7 +15,7 @@ use crate::unity_yaml::{is_unity_yaml_path, repo_guid_index};
 const MERGED_CACHE_CAP: usize = 4;
 
 /// An LFS object a property merge needs that isn't downloaded yet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MissingObject {
     /// `base`, `yours` or `theirs`.
@@ -25,7 +25,7 @@ pub struct MissingObject {
 }
 
 /// Whether a conflicted file can be merged by property, and what that would do (R9's offer).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 /// Which git gitgud runs, as picked in Settings and shared with the CLI / MCP server.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "mode", rename_all = "camelCase")]
 pub enum GitChoice {
     /// The system git when it is new enough, else the embedded one.

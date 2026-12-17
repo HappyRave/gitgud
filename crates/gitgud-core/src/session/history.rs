@@ -12,7 +12,7 @@ use crate::repo::{self, Error, Repo};
 use crate::task::Cancel;
 
 /// A history plan's prediction and the size of its graph preview.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanPreview {
     pub prediction: PlanPrediction,
@@ -25,7 +25,7 @@ pub(super) fn short_ref(s: &str) -> String {
 }
 
 /// The outcome of an undo or redo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Reverted {
     pub opened: Opened,

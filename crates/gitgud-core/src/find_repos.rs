@@ -31,7 +31,7 @@ pub struct UserFolders {
     pub local_data: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundRepo {
     pub name: String,
@@ -40,7 +40,7 @@ pub struct FoundRepo {
     pub shown: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundRepos {
     /// Where the repositories came from: folders, and "Sourcetree".

@@ -113,14 +113,14 @@ pub async fn launch_tools<R: Runtime>(app: AppHandle<R>) -> Result<LaunchTools, 
     crate::blocking(app, |app| Ok(app.state::<ToolsCache>().refresh().tools())).await
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum CacheKind {
     Unity,
     Preview,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -136,7 +136,7 @@ pub enum ConfigFix {
     },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

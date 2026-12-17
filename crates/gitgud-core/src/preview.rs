@@ -250,7 +250,7 @@ fn has_extension(path: &str, extensions: &[&str]) -> bool {
 const HEAD: usize = 64 * 1024;
 
 /// What a Unity YAML-extension file holds, for picking its viewer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityAssetInfo {
     /// Stored in Unity's binary format (Asset Serialization isn't Force Text).

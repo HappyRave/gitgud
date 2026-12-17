@@ -35,9 +35,9 @@ impl Drop for ClearCancel<'_> {
     }
 }
 
-#[derive(Clone, serde::Serialize)]
+#[derive(Clone, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-struct FetchManyProgress {
+pub struct FetchManyProgress {
     done: usize,
     total: usize,
     path: String,
@@ -177,7 +177,7 @@ pub async fn library_summaries<R: Runtime>(
     })
     .await
 }
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -284,7 +284,7 @@ pub(crate) fn flush_library<R: Runtime>(app: &AppHandle<R>) {
         eprintln!("gitgud: cannot save the open tabs: {e}");
     }
 }
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

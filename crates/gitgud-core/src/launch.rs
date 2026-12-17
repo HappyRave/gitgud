@@ -7,7 +7,7 @@ use crate::paths::inside;
 use crate::repo::Error;
 
 /// The terminal "Open terminal here" starts (Settings › Tools).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Terminal {
     /// Windows Terminal's default profile; PowerShell when `wt` isn't installed.
@@ -18,7 +18,7 @@ pub enum Terminal {
 }
 
 /// The editor "Open in editor" starts (Settings › Tools).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Editor {
     VsCode,
@@ -42,7 +42,7 @@ pub struct Launch {
 }
 
 /// Which terminals and editors this machine has, for the Settings lists.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchTools {
     pub windows_terminal: bool,

@@ -9,7 +9,7 @@ use crate::diff::{CommitDetail, FileChange, FileDiff, Person, blob_at, file_diff
 use crate::repo::{EntryKind, Error, Repo, read_err};
 
 /// One entry from `refs/stash` (`stash@{index}`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StashEntry {
     pub index: usize,

@@ -486,7 +486,7 @@ impl UnityScene {
 }
 
 /// Property-level difference on a single Unity object or component.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityPropChange {
     pub property: String,
@@ -497,7 +497,7 @@ pub struct UnityPropChange {
 }
 
 /// Object-level structural difference inside a Unity YAML file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityObjectChange {
     pub file_id: String,
@@ -508,7 +508,7 @@ pub struct UnityObjectChange {
 }
 
 /// Structural diff summary for a `.prefab`, `.unity`, or `.asset` file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityYamlDiff {
     pub path: String,
@@ -519,7 +519,7 @@ pub struct UnityYamlDiff {
 }
 
 /// Reference or duplicate-ID hazard found by post-merge integrity verification.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityIntegrityIssue {
     pub path: String,
@@ -529,7 +529,7 @@ pub struct UnityIntegrityIssue {
 }
 
 /// Unity repository hygiene summary (`.gitignore`, `.gitattributes`, `Force Text`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityRepoSetupStatus {
     pub is_unity: bool,

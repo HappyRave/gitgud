@@ -11,7 +11,7 @@ use crate::repo::{Error, Repo, read_err};
 
 /// What rebasing the current branch onto another would do, worked out with
 /// `git merge-tree` step by step, without touching anything.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RebasePlan {
     /// Commits that would be replayed, oldest first.
     pub commits: usize,
@@ -21,7 +21,7 @@ pub struct RebasePlan {
     pub conflict: Option<StepConflict>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StepConflict {
     /// 1-based.
@@ -32,7 +32,7 @@ pub struct StepConflict {
 }
 
 /// A rebase stopped on conflicts (R1 state 1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RebaseState {
     /// The branch being rebased, short name.
     pub branch: String,
@@ -50,7 +50,7 @@ pub struct RebaseState {
 }
 
 /// The banner's three ways forward (R1 state 1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum RebaseStep {
     Continue,

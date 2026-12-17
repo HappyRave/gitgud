@@ -6,7 +6,7 @@ use gitgud_core::sequencer::SequencerStep;
 use gitgud_core::session::{Opened, PlanPreview};
 use gitgud_core::unity_merge::RowPick;
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -18,7 +18,7 @@ pub enum PredictOp {
     Revert { commit: String },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -35,7 +35,7 @@ pub enum MergeOp {
     SequencerStep { step: SequencerStep },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -47,7 +47,7 @@ pub enum ConflictResolution {
     PropertyMerge { picks: Vec<RowPick> },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

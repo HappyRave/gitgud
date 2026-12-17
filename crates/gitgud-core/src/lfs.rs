@@ -24,7 +24,7 @@ pub(crate) fn has_lfs_header(bytes: &[u8]) -> bool {
 pub const AUTO_FETCH_MAX_BYTES: u64 = 25 * 1024 * 1024;
 
 /// Git LFS status and host lock support for a repo.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsInfo {
     pub installed: bool,
@@ -36,7 +36,7 @@ pub struct LfsInfo {
 }
 
 /// An active Git LFS file lock.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsLock {
     pub id: String,
@@ -47,7 +47,7 @@ pub struct LfsLock {
 }
 
 /// Local Git LFS object cache statistics and dry-run prune preview.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsCacheStats {
     pub object_count: u64,

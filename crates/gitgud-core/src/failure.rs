@@ -1,10 +1,11 @@
 use serde::{Serialize, Serializer};
+use specta::Type;
 
 use crate::repo::Error;
 
 /// What kind of error this is, so the UI can explain it or act on it without reading its
 /// text. `Other`: its message says it all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Failure {
     Cancelled,
@@ -45,11 +46,17 @@ pub enum Failure {
     Other,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Type)]
 struct Wire {
     #[serde(flatten)]
     failure: Failure,
     message: String,
+}
+
+impl Type for Error {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        Wire::definition(types)
+    }
 }
 
 impl Serialize for Error {

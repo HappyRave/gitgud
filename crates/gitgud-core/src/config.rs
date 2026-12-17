@@ -10,7 +10,7 @@ use crate::remote_url::{HostKind, detect_host};
 use crate::repo::{Error, Repo, read_err};
 
 /// Git `user.name` and `user.email` configured at a scope.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct IdentityConfig {
     pub user_name: Option<String>,
@@ -101,7 +101,7 @@ pub fn write_identity(
 }
 
 /// Summary of a repository's local `.git/config` and performance settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoConfigHealth {
     pub config_bytes: u64,

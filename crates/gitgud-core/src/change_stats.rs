@@ -24,7 +24,7 @@ const NO_INDEX_REFRESH: [&str; 2] = ["-c", "diff.autoRefreshIndex=false"];
 const NOT_LFS: &str = ":(exclude,attr:filter=lfs)";
 
 /// Lines added and removed in one changed file, as `git diff --numstat --ignore-cr-at-eol` counts them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FileStat {
     pub path: String,
@@ -37,7 +37,7 @@ pub struct FileStat {
 }
 
 /// [`FileStat`]s of the working copy per side. LFS files and conflicts are left out.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeStats {
     /// HEAD to index.

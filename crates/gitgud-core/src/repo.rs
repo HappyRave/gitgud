@@ -542,7 +542,7 @@ impl Drop for Scratch {
 }
 
 /// A repository's branch and changed files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Status {
     pub root: PathBuf,
     pub head: Head,
@@ -551,7 +551,7 @@ pub struct Status {
 }
 
 /// What HEAD points at.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Head {
     Branch {
@@ -568,7 +568,7 @@ pub enum Head {
 }
 
 /// One changed path, relative to the work tree root with `/` separators.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Entry {
     pub path: String,
     pub kind: EntryKind,
@@ -581,7 +581,7 @@ pub struct Entry {
     pub lfs: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum EntryKind {
     Tracked,
@@ -589,7 +589,7 @@ pub enum EntryKind {
     Conflicted,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Change {
     Added,

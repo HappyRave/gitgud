@@ -8,7 +8,7 @@ use crate::cli::GitCli;
 use crate::repo::{Error, Repo, read_err};
 
 /// The sidebar's branch lists (R1-A).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Branches {
     /// Sorted by name; folder grouping (`feature/…`) is the view's job.
     pub local: Vec<Branch>,
@@ -17,7 +17,7 @@ pub struct Branches {
     pub fetched: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Branch {
     /// Short name, e.g. `feature/login`.
     pub name: String,
@@ -30,7 +30,7 @@ pub struct Branch {
     pub behind: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Remote {
     pub name: String,
     /// Short names, e.g. `origin/main`, sorted; `origin/HEAD` left out.
@@ -38,7 +38,7 @@ pub struct Remote {
 }
 
 /// One way to check out a commit double-clicked in the history.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum CheckoutOption {
     /// Switch to a local branch.

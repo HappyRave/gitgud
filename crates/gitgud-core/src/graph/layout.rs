@@ -7,7 +7,7 @@ pub const MAX_LANES: usize = 32;
 const CHECKPOINT_EVERY: usize = 256;
 
 /// How one graph row is drawn.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RowLayout {
     /// Lane of the commit dot.
     pub node: u16,
@@ -17,7 +17,7 @@ pub struct RowLayout {
 }
 
 /// A line within one row, between lane positions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Segment {
     pub from: u16,
     pub to: u16,
@@ -28,7 +28,7 @@ pub struct Segment {
 
 /// How a line is drawn: history plan previews dash the planned result and fade
 /// the commits it replaces.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Stroke {
     #[default]
@@ -43,8 +43,8 @@ impl Stroke {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename = "SegmentPart", rename_all = "camelCase")]
 pub enum Part {
     /// Row top at `from` to the dot at `to`: a child's line arriving.
     Top,

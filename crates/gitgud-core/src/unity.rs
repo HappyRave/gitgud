@@ -22,7 +22,7 @@ pub const UNITY_YAML_EXTENSIONS: [&str; 7] = [
 const SMART_MERGE_DRIVER: &str = "unityyamlmerge";
 
 /// Unity environment status for an open repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityInfo {
     pub is_unity: bool,
@@ -35,7 +35,7 @@ pub struct UnityInfo {
 }
 
 /// Classification of a `.meta` consistency warning.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MetaIssueKind {
     MissingMeta,
@@ -45,7 +45,7 @@ pub enum MetaIssueKind {
 }
 
 /// Non-blocking warning about `.meta` files paired with assets in Working Copy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaIssue {
     pub kind: MetaIssueKind,
@@ -54,7 +54,7 @@ pub struct MetaIssue {
 }
 
 /// A property changed by both sides or unpredictably resolved during Smart Merge.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VerifyItem {
     pub file_id: String,
@@ -68,7 +68,7 @@ pub struct VerifyItem {
 }
 
 /// A property modified on only one side and cleanly kept by Smart Merge.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoMergedItem {
     pub file_id: String,
@@ -79,7 +79,7 @@ pub struct AutoMergedItem {
 }
 
 /// Per-file Smart Merge verification summary kept in `.git/gitgud/merge.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityMergeFile {
     pub path: String,

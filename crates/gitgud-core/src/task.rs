@@ -51,7 +51,7 @@ impl Cancel {
 
 /// One progress line from git, e.g. `Receiving objects:  45% (450/1000)`, or a
 /// step with nothing to count yet (`total` 0).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct Progress {
     pub phase: String,
     pub percent: u8,
@@ -86,7 +86,7 @@ impl Progress {
 
 /// Bytes downloaded out of `total` (0 when unknown), with the recent speed and
 /// the time left at that speed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ByteProgress {
     pub done: u64,

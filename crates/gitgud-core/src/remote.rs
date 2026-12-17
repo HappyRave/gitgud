@@ -11,7 +11,7 @@ use crate::task::{Cancel, Progress};
 const MAX_PUSH_COMMITS: usize = 50;
 
 /// Strategy for pulling changes from an upstream branch (spec §3.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PullStrategy {
     /// Follow `pull.rebase` / `pull.ff`, defaulting to fast-forward only.
@@ -22,7 +22,7 @@ pub enum PullStrategy {
 }
 
 /// Outcome of a pull operation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PullOutcome {
     UpToDate,
@@ -47,7 +47,7 @@ pub(crate) struct PullTarget {
 }
 
 /// One commit waiting to be pushed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PushCommit {
     pub short_id: String,
@@ -55,7 +55,7 @@ pub struct PushCommit {
 }
 
 /// Summary shown by the Push dialog before sending commits to a remote.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PushInfo {
     pub branch: String,

@@ -32,7 +32,7 @@ pub(super) enum Wake {
 }
 
 /// What the repo's view shows of the keeper's work.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum News {
     /// The background fetch is in.

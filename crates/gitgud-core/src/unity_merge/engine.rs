@@ -7,7 +7,7 @@ use super::tree::{Doc, File, Map, Scalar, Seq, Val, parse_header};
 use super::{PickChoice, RowPick};
 use crate::repo::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Source {
     Yours,
@@ -15,7 +15,7 @@ pub enum Source {
     Clash,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum RowKind {
     Value,

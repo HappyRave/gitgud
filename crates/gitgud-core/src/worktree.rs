@@ -14,7 +14,7 @@ use crate::paths::work_tree_path;
 use crate::repo::{Error, Repo, read_err};
 
 /// Which half of a working-copy change: HEAD → index, or index → work tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Side {
     Staged,
@@ -22,7 +22,7 @@ pub enum Side {
 }
 
 /// Identifies a hunk by its `@@` header, so a stale view can't stage the wrong lines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HunkHeader {
     pub old_start: u32,
@@ -43,7 +43,7 @@ impl From<&Hunk> for HunkHeader {
 }
 
 /// Identifies specific changed line indices inside one hunk for line-level staging/discard.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LineSelect {
     pub hunk: HunkHeader,

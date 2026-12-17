@@ -23,7 +23,7 @@ pub const MIN_GIT_LFS: GitVersion = GitVersion {
 };
 
 /// Where the resolved git binary came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum GitSource {
     #[default]
@@ -99,8 +99,14 @@ impl Serialize for GitVersion {
     }
 }
 
+impl specta::Type for GitVersion {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        String::definition(types)
+    }
+}
+
 /// The git executable gitgud runs, its version, and whether it is system or bundled.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct GitInfo {
     pub path: PathBuf,
     pub version: GitVersion,

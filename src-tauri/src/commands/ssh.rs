@@ -28,7 +28,7 @@ pub async fn ssh_scan_host<R: Runtime>(
     crate::blocking(app, move |app| ssh_for(app)?.scan(&host, port)).await
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

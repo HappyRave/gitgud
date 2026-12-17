@@ -13,7 +13,7 @@ use crate::unity::find_unity_root;
 use crate::unity_yaml::repo_guid_index;
 
 /// What a partial repo keeps downloaded (R10-B, R17, R18), saved in `.git/gitgud/lfs-partial.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PartialState {
     /// Follow the scenes enabled in Build Settings.
@@ -50,7 +50,7 @@ impl PartialState {
 }
 
 /// Bytes and files of one share of the LFS content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Share {
     pub bytes: u64,
@@ -65,7 +65,7 @@ impl Share {
 }
 
 /// Why an LFS file is downloaded, or that it isn't (R18's five colours).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Part {
     /// Used by a followed scene.
@@ -81,7 +81,7 @@ pub enum Part {
 }
 
 /// The LFS content split by [`Part`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Parts {
     pub scenes: Share,
@@ -105,7 +105,7 @@ impl Parts {
 }
 
 /// How much of a pack comes down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Level {
     /// Only what the scenes use.
@@ -117,7 +117,7 @@ pub enum Level {
 }
 
 /// One LFS file at HEAD in a plan.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanFile {
     pub path: String,
@@ -132,7 +132,7 @@ pub struct PlanFile {
 }
 
 /// A scene the dialog shows as a chip.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneShare {
     pub path: String,
@@ -149,7 +149,7 @@ pub struct SceneShare {
 }
 
 /// The first folder that holds a pack (R18 question 4), with its numbers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     pub path: String,
@@ -172,7 +172,7 @@ pub struct Pack {
 }
 
 /// What a [`PartialState`] downloads in a repo, and what it leaves out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LfsPlan {
     /// Whether the repo is partial now (a state is saved).
@@ -244,7 +244,7 @@ impl LfsPlan {
 }
 
 /// What [`update`] did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Followed {
     pub downloaded: Share,

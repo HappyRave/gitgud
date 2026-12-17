@@ -4,7 +4,7 @@ use crate::bin_io::{be32, be64};
 
 /// What the video viewer shows about one version of an MP4 / MOV file, read from
 /// its boxes without decoding.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoInfo {
     pub codec: String,

@@ -15,7 +15,7 @@ use crate::sync::lock;
 const TRUNK_WINDOW: &str = "--since=7.days";
 
 /// How a file both sides changed will merge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Risk {
     /// LFS, binary, or deleted on one side: git can't merge it line by line.
@@ -27,7 +27,7 @@ pub enum Risk {
 }
 
 /// A file you changed that also changed on a remote branch since your merge base (R11-B).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlapFile {
     /// The asset's path; its `.meta` is folded in.
@@ -47,7 +47,7 @@ pub struct OverlapFile {
     pub dirty: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Overlap {
     /// The remote branches compared with, upstream first.

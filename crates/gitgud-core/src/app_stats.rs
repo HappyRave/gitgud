@@ -7,7 +7,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 const TREE_SCAN_EVERY: Duration = Duration::from_secs(10);
 
 /// gitgud's CPU and memory, its whole process tree counted.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStats {
     /// Share of the whole machine, 0–100 (100 = every core busy).

@@ -25,7 +25,7 @@ pub fn ssh_targets(remotes: &[RemoteInfo]) -> Vec<(SshTarget, String)> {
 const SAVED_HTTPS: &str = "gitgudhttpsurl";
 
 /// A remote as the repository's config sets it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteInfo {
     pub name: String,

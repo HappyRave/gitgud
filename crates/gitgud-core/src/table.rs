@@ -146,7 +146,7 @@ pub struct Table {
 }
 
 /// One table compared across two versions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TableDiff {
     pub name: String,
@@ -167,7 +167,7 @@ pub struct TableDiff {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum RowState {
     Same,
@@ -176,7 +176,7 @@ pub enum RowState {
     Removed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RowDiff {
     pub state: RowState,
     /// One per column: `[old, new]`, `None` where that version has no such cell.

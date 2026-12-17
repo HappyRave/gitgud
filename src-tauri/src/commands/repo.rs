@@ -21,7 +21,7 @@ use gitgud_core::unity::UnityInfo;
 use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
 use tauri::{AppHandle, Manager, Runtime, State};
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoRefsExtras {
     pub unity: Option<UnityInfo>,
@@ -40,7 +40,7 @@ pub struct RepoRefsExtras {
     pub worktrees_error: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatusExtras {
     pub change_stats: Option<ChangeStats>,
@@ -49,7 +49,7 @@ pub struct RepoStatusExtras {
     pub proposals_error: Option<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -67,7 +67,7 @@ pub enum WorktreeAction {
     DiscardLines { path: String, select: LineSelect },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -81,7 +81,7 @@ pub enum DiffTarget {
     Proposal { proposal_id: String },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -93,7 +93,7 @@ pub enum StatsTarget {
     Compare { from: Point, to: Point },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -105,7 +105,7 @@ pub enum RevertTarget {
     To { entry: u64 },
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

@@ -18,7 +18,7 @@ const MAX_AUDIO_FRAMES: u64 = 100_000_000;
 const MAX_WAV_SAMPLES: usize = 64 * 1024 * 1024;
 
 /// What the audio viewer shows about one version of a sound file.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioInfo {
     /// The container, in the decoder's words ("Waveform Audio File Format").

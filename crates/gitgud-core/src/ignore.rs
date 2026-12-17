@@ -8,7 +8,7 @@ use crate::repo::{Error, Repo, read_err};
 pub const GITIGNORE: &str = ".gitignore";
 
 /// What "Ignore…" on an untracked file covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum IgnoreScope {
     File,

@@ -22,7 +22,7 @@ pub async fn warm_textures(
 session_cmd!(model_info(id: u32, path: String, version: Version, fetch: Option<bool>) -> std::sync::Arc<ModelInfo> => |s| {
     s.model_info(id, &path, &version, fetch.unwrap_or(true))
 });
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum AssetKind {
     Clip,

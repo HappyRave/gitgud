@@ -24,7 +24,7 @@ fn motion(r: &Yaml) -> Option<Motion> {
 }
 
 /// Where a clip's keys come from.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClipSource {
     /// Keys read from a `.anim` file, in right-handed space.
@@ -40,7 +40,7 @@ pub enum ClipSource {
 }
 
 /// Keys for one property of the object at `path` (relative to the Animator, `/`-separated).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
     pub path: String,
@@ -51,7 +51,7 @@ pub struct Track {
 }
 
 /// A clip an Animator on node `node` can play.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneClip {
     pub node: usize,

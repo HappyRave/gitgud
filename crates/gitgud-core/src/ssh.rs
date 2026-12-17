@@ -21,7 +21,7 @@ pub struct Ssh {
 }
 
 /// A key pair in the `.ssh` folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SshKey {
     /// File name of the private key.
@@ -39,7 +39,7 @@ pub struct SshKey {
 }
 
 /// A host git reaches over SSH: a remote's, or one `~/.ssh/config` names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SshHost {
     pub target: SshTarget,
@@ -54,7 +54,7 @@ pub struct SshHost {
 }
 
 /// What Settings › SSH shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SshOverview {
     pub client: String,
@@ -66,7 +66,7 @@ pub struct SshOverview {
 }
 
 /// How a test login went.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SshTest {
     pub ok: bool,
@@ -76,7 +76,7 @@ pub struct SshTest {
 }
 
 /// A server host key, as `ssh-keyscan` saw it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HostKey {
     pub line: String,
