@@ -50,11 +50,11 @@ pub async fn jobs_list(session: State<'_, Session>) -> Result<Vec<Job>, Error> {
 }
 
 #[tauri::command]
-pub async fn job_detail(
-    session: State<'_, Session>,
+pub async fn job_detail<R: Runtime>(
+    app: AppHandle<R>,
     id: JobId,
 ) -> Result<Option<JobDetail>, Error> {
-    Ok(session.jobs().detail(id))
+    crate::blocking(app, move |app| Ok(app.state::<Session>().jobs().detail(id))).await
 }
 
 #[tauri::command]

@@ -191,8 +191,8 @@ pub async fn git_update_system<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn git_install_system() -> Result<(), Error> {
-    git_tools::install_system_git()
+pub async fn git_install_system<R: Runtime>(app: AppHandle<R>) -> Result<(), Error> {
+    crate::blocking(app, |_| git_tools::install_system_git()).await
 }
 
 #[tauri::command]

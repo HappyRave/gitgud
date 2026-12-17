@@ -46,7 +46,7 @@ impl ProcessTree {
         if unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) } == 0 {
             return Err(fail(&mut child, job));
         }
-        if let Err(e) = resume(child.id()) {
+        if let Err(e) = resume(child.as_raw_handle() as HANDLE) {
             let _ = fail(&mut child, job);
             return Err(e);
         }
@@ -72,52 +72,20 @@ impl Drop for ProcessTree {
     }
 }
 
-/// Resumes every thread of a process started with `CREATE_SUSPENDED`.
+/// Resumes a process started with `CREATE_SUSPENDED` in O(1) without enumerating system threads.
 #[cfg(windows)]
-fn resume(pid: u32) -> io::Result<()> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-    };
-    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
-
-    // SAFETY: snapshot of all threads; the handle is closed below.
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
-        return Err(io::Error::last_os_error());
+fn resume(process_handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result<()> {
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtResumeProcess(process_handle: windows_sys::Win32::Foundation::HANDLE) -> i32;
     }
-    let mut entry = THREADENTRY32 {
-        dwSize: u32::try_from(std::mem::size_of::<THREADENTRY32>()).expect("struct size fits u32"),
-        cntUsage: 0,
-        th32ThreadID: 0,
-        th32OwnerProcessID: 0,
-        tpBasePri: 0,
-        tpDeltaPri: 0,
-        dwFlags: 0,
-    };
-    let mut resumed = 0;
-    // SAFETY: `entry` is a correctly sized THREADENTRY32 for the whole walk.
-    let mut more = unsafe { Thread32First(snapshot, &raw mut entry) } != 0;
-    while more {
-        if entry.th32OwnerProcessID == pid {
-            // SAFETY: the thread belongs to our suspended child; handle closed below.
-            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-            if !thread.is_null() {
-                // SAFETY: valid thread handle with resume rights.
-                if unsafe { ResumeThread(thread) } != u32::MAX {
-                    resumed += 1;
-                }
-                // SAFETY: closed once.
-                unsafe { CloseHandle(thread) };
-            }
-        }
-        // SAFETY: as above.
-        more = unsafe { Thread32Next(snapshot, &raw mut entry) } != 0;
-    }
-    // SAFETY: closed once.
-    unsafe { CloseHandle(snapshot) };
-    if resumed == 0 {
-        return Err(io::Error::other(format!("could not resume process {pid}")));
+    // SAFETY: `process_handle` is a valid handle owned by `Child`.
+    let status = unsafe { NtResumeProcess(process_handle) };
+    if status != 0 {
+        return Err(io::Error::other(format!(
+            "NtResumeProcess failed: 0x{:08x}",
+            status as u32
+        )));
     }
     Ok(())
 }

@@ -20,9 +20,11 @@ pub struct ToolsCache(Mutex<Option<Arc<Finder>>>);
 
 impl ToolsCache {
     fn get(&self) -> Arc<Finder> {
-        lock(&self.0)
-            .get_or_insert_with(|| Arc::new(Finder::system()))
-            .clone()
+        if let Some(cached) = lock(&self.0).clone() {
+            return cached;
+        }
+        let fresh = Arc::new(Finder::system());
+        lock(&self.0).get_or_insert(fresh).clone()
     }
 
     fn refresh(&self) -> Arc<Finder> {
@@ -65,8 +67,8 @@ pub async fn set_text_size<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn open_external_url(url: String) -> Result<(), Error> {
-    launch::open_external_url(&url)
+pub async fn open_external_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), Error> {
+    crate::blocking(app, move |_| launch::open_external_url(&url)).await
 }
 
 /// A Windows notification, for the overlap radar's heads-up while gitgud is in the background.
@@ -76,13 +78,16 @@ pub async fn notify<R: Runtime>(
     title: String,
     body: String,
 ) -> Result<(), Error> {
-    use tauri_plugin_notification::NotificationExt;
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|e| Error::Refused(format!("cannot show a notification: {e}")))
+    crate::blocking(app, move |app| {
+        use tauri_plugin_notification::NotificationExt;
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|e| Error::Refused(format!("cannot show a notification: {e}")))
+    })
+    .await
 }
 
 #[tauri::command]

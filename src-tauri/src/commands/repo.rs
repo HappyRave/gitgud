@@ -21,15 +21,37 @@ pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Op
         let session = app.state::<Session>();
         let library = app.state::<LibraryStore>();
         let change_app = app.clone();
+        let counting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let rerun = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let opened = session.open_watched(&path, move |id| {
-            let changes = match change_app.state::<Session>().change_count(id) {
-                Ok(count) => Some(count),
-                Err(e) => {
-                    eprintln!("gitgud: cannot count the changes of repo {id}: {e}");
-                    None
+            rerun.store(true, std::sync::atomic::Ordering::Release);
+            if counting.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                return;
+            }
+            let app = change_app.clone();
+            let counting = counting.clone();
+            let rerun = rerun.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                loop {
+                    rerun.store(false, std::sync::atomic::Ordering::Release);
+                    let changes = match app.state::<Session>().change_count(id) {
+                        Ok(count) => Some(count),
+                        Err(e) => {
+                            eprintln!("gitgud: cannot count the changes of repo {id}: {e}");
+                            None
+                        }
+                    };
+                    crate::emit_repo_changed(&app, id, changes);
+                    if !rerun.load(std::sync::atomic::Ordering::Acquire) {
+                        counting.store(false, std::sync::atomic::Ordering::Release);
+                        if !rerun.load(std::sync::atomic::Ordering::Acquire)
+                            || counting.swap(true, std::sync::atomic::Ordering::AcqRel)
+                        {
+                            break;
+                        }
+                    }
                 }
-            };
-            crate::emit_repo_changed(&change_app, id, changes);
+            });
         })?;
         if let Err(e) = library.touch_repo(opened.root.to_string_lossy().as_ref()) {
             eprintln!("gitgud: cannot update library last_opened: {e}");
@@ -44,8 +66,8 @@ pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Op
 }
 
 #[tauri::command]
-pub async fn close_repo(session: State<'_, Session>, id: u32) -> Result<(), Error> {
-    session.close(id)
+pub async fn close_repo<R: Runtime>(app: AppHandle<R>, id: u32) -> Result<(), Error> {
+    crate::blocking(app, move |app| app.state::<Session>().close(id)).await
 }
 
 #[tauri::command]
