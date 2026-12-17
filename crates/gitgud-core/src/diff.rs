@@ -8,6 +8,12 @@ use crate::repo::{Change, Error, Repo, parents_of, read_err};
 
 /// Lines of context around each change, as `git diff` defaults to.
 pub const CONTEXT: u32 = 3;
+
+/// Both versions of a path for one side, `None` where the path doesn't exist.
+pub(crate) struct Versions {
+    pub(crate) old: Option<Vec<u8>>,
+    pub(crate) new: Option<Vec<u8>>,
+}
 /// Git's binary check: a NUL byte in the first 8000 bytes.
 const BINARY_SNIFF: usize = 8000;
 /// Cap histogram line diffing so huge generated/minified files don't hang the backend.
@@ -157,11 +163,7 @@ impl Repo {
         self.commit_file_diff_with(id, path, false)
     }
 
-    pub(crate) fn commit_file_versions(
-        &self,
-        id: &str,
-        path: &str,
-    ) -> Result<crate::worktree::Versions, Error> {
+    pub(crate) fn commit_file_versions(&self, id: &str, path: &str) -> Result<Versions, Error> {
         let repo = self.gix();
         let commit = find_commit(&repo, id)?;
         let new = blob_at(&repo, &commit, path)?;
@@ -174,7 +176,7 @@ impl Repo {
                 "{path} is not in commit {id} or its parent"
             )));
         }
-        Ok(crate::worktree::Versions { old, new })
+        Ok(Versions { old, new })
     }
 
     /// As [`Repo::commit_file_diff`], optionally ignoring whitespace differences.

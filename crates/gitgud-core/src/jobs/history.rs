@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::jobs::{Job, JobDetail, JobState};
+use super::{Job, JobDetail, JobState};
 
 /// Ended jobs are kept this long, except [`pinned`] ones.
 pub const KEEP_MS: u64 = 7 * 24 * 60 * 60 * 1000;

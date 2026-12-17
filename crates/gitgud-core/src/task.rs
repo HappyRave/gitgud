@@ -2,98 +2,18 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
-
-use serde::Serialize;
 
 use crate::cli::{GitCli, command_error, failure_message, redact_credentials};
 use crate::job::ProcessTree;
 use crate::jobs::LogKind;
+pub use crate::progress::{ByteProgress, Cancel, Progress};
+use crate::progress::{LfsProgress, LfsTail, TempProgressFile};
 use crate::repo::{Error, Repo, read_err};
 
 /// How often a running task checks whether it was cancelled.
 const POLL: Duration = Duration::from_millis(25);
-
-/// Shared flag that stops a running task; cheap to clone.
-#[derive(Debug, Clone, Default)]
-pub struct Cancel {
-    flag: Arc<AtomicBool>,
-    parent: Option<Arc<Cancel>>,
-}
-
-impl Cancel {
-    pub fn cancel(&self) {
-        self.flag.store(true, Ordering::SeqCst);
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.flag.load(Ordering::SeqCst) || self.parent.as_ref().is_some_and(|p| p.is_cancelled())
-    }
-
-    /// Creates a child cancel token that also triggers when `self` is cancelled,
-    /// while cancelling the child does not cancel `self`.
-    #[must_use]
-    pub fn child(&self) -> Self {
-        Self {
-            flag: Arc::default(),
-            parent: Some(Arc::new(self.clone())),
-        }
-    }
-
-    /// Whether `other` is a clone of this token.
-    pub fn same(&self, other: &Cancel) -> bool {
-        Arc::ptr_eq(&self.flag, &other.flag)
-    }
-}
-
-/// One progress line from git, e.g. `Receiving objects:  45% (450/1000)`, or a
-/// step with nothing to count yet (`total` 0).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-pub struct Progress {
-    pub phase: String,
-    pub percent: u8,
-    pub done: u64,
-    pub total: u64,
-    /// Bytes moved so far, for downloads that know them.
-    pub bytes: Option<ByteProgress>,
-    pub cancellable: bool,
-}
-
-impl Progress {
-    /// A step that has started but has nothing to count.
-    pub fn step(phase: &str) -> Self {
-        Self {
-            phase: phase.to_owned(),
-            percent: 0,
-            done: 0,
-            total: 0,
-            bytes: None,
-            cancellable: true,
-        }
-    }
-
-    /// An integration step where cancelling is disabled in the UI.
-    pub fn uncancellable_step(phase: &str) -> Self {
-        Self {
-            cancellable: false,
-            ..Self::step(phase)
-        }
-    }
-}
-
-/// Bytes downloaded out of `total` (0 when unknown), with the recent speed and
-/// the time left at that speed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ByteProgress {
-    pub done: u64,
-    pub total: u64,
-    pub per_sec: u64,
-    pub eta_secs: Option<u64>,
-}
 
 /// How long [`Rate`] looks back.
 const RATE_WINDOW: Duration = Duration::from_secs(5);
@@ -177,7 +97,7 @@ impl LfsDownload {
     }
 
     /// A `GIT_LFS_PROGRESS` line.
-    pub fn file(&mut self, line: &crate::clone::LfsProgress) {
+    pub fn file(&mut self, line: &LfsProgress) {
         let seen = self.per_file.entry(line.current_file.clone()).or_default();
         let before = *seen;
         *seen = (*seen).max(line.bytes_done);
@@ -242,7 +162,7 @@ pub(crate) struct LfsUpload {
 
 impl LfsUpload {
     /// Records one `GIT_LFS_PROGRESS` line; returns `true` when it is an `"upload"` line.
-    pub(crate) fn file(&mut self, line: &crate::clone::LfsProgress) -> bool {
+    pub(crate) fn file(&mut self, line: &LfsProgress) -> bool {
         if line.state != "upload" {
             return false;
         }
@@ -345,10 +265,10 @@ impl GitCli {
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<String, Error> {
-        let file = crate::clone::TempProgressFile::create()?;
+        let file = TempProgressFile::create()?;
         let mut cmd = self.command(cwd, args);
         cmd.env("GIT_LFS_PROGRESS", &file.path);
-        let mut tail = crate::clone::LfsTail::open(&file.path);
+        let mut tail = LfsTail::open(&file.path);
         let upload = RefCell::new(LfsUpload::default());
         let report = RefCell::new(on_progress);
         let mut on_meter = |p: Progress| {
@@ -428,11 +348,11 @@ fn run_lfs_download(
 ) -> Result<(), Error> {
     let download = RefCell::new(download);
     on_progress(download.borrow_mut().progress(Instant::now()));
-    let file = crate::clone::TempProgressFile::create()?;
+    let file = TempProgressFile::create()?;
     // git-lfs draws its meter only on a terminal otherwise.
     cmd.env("GIT_LFS_FORCE_PROGRESS", "1")
         .env("GIT_LFS_PROGRESS", &file.path);
-    let mut tail = crate::clone::LfsTail::open(&file.path);
+    let mut tail = LfsTail::open(&file.path);
     let report = RefCell::new(on_progress);
     let mut on_meter = |p: Progress| {
         let mut d = download.borrow_mut();
@@ -1045,8 +965,8 @@ mod tests {
         assert!(Progress::step("Fetching").cancellable);
     }
 
-    fn lfs_line(file: &str, bytes_done: u64) -> crate::clone::LfsProgress {
-        crate::clone::LfsProgress {
+    fn lfs_line(file: &str, bytes_done: u64) -> LfsProgress {
+        LfsProgress {
             state: "download".into(),
             files_done: 1,
             files_total: 2,
@@ -1169,7 +1089,7 @@ mod tests {
         let t0 = Instant::now();
         let mut up = LfsUpload::default();
         assert!(!up.file(&lfs_line("ignored.bin", 100)));
-        assert!(up.file(&crate::clone::LfsProgress {
+        assert!(up.file(&LfsProgress {
             state: "upload".into(),
             files_done: 1,
             files_total: 2,
@@ -1182,7 +1102,7 @@ mod tests {
         assert_eq!((mid.done, mid.total, mid.percent), (1, 2, 50));
         assert_eq!(mid.bytes.as_ref().unwrap().total, 0);
 
-        assert!(up.file(&crate::clone::LfsProgress {
+        assert!(up.file(&LfsProgress {
             state: "upload".into(),
             files_done: 1,
             files_total: 2,

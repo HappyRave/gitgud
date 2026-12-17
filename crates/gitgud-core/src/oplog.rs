@@ -13,10 +13,10 @@ use crate::branches::local_branches;
 use crate::cli::GitCli;
 use crate::clock::now_secs;
 use crate::oplog_files::{OpLogFiles, is_packed, paths_name};
+use crate::paths::{folder_key, quote, remove_worktree_path, symlink_git_bytes};
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 use crate::sync::lock;
-use crate::worktree::{quote, remove_worktree_path, symlink_git_bytes};
 
 /// Entries are kept for at least this long...
 const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -365,7 +365,7 @@ impl OpLog {
         let gone: Vec<Entry> = pruned.into_iter().chain(undone).collect();
         self.remove_unnamed(gone.iter().flat_map(Entry::files), &entries);
         if !kept_snapshot_trees(&gone).is_empty() {
-            Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
+            Snapshots::sync_kept(repo, git, &all_kept_snapshot_trees(repo, &entries)?)?;
         }
         value
     }
@@ -874,7 +874,7 @@ impl OpLog {
             self.save(&entries)?;
             self.remove_unnamed(pruned.iter().flat_map(Entry::files), &entries);
         }
-        let synced = Snapshots::sync_kept(repo, git, &kept_snapshot_trees(&entries))?;
+        let synced = Snapshots::sync_kept(repo, git, &all_kept_snapshot_trees(repo, &entries)?)?;
         if changed || synced {
             let _ = git.run(repo.root(), &["gc", "--auto"], None);
         }
@@ -1592,6 +1592,31 @@ fn kept_snapshot_trees(entries: &[Entry]) -> Vec<String> {
         }
     }
     kept
+}
+
+fn all_kept_snapshot_trees(repo: &Repo, entries: &[Entry]) -> Result<Vec<String>, Error> {
+    let gix_repo = repo.gix();
+    let current_git_dir = folder_key(gix_repo.git_dir());
+    let mut all_kept = kept_snapshot_trees(entries);
+    let common_dir = gix_repo.common_dir();
+    if folder_key(common_dir) != current_git_dir {
+        all_kept.extend(snapshot_trees_in_log(
+            &common_dir.join("gitgud").join("oplog").join("log.json"),
+        )?);
+    }
+    let worktrees_dir = common_dir.join("worktrees");
+    if worktrees_dir.is_dir() {
+        for entry in std::fs::read_dir(&worktrees_dir).map_err(read_err)? {
+            let entry = entry.map_err(read_err)?;
+            let dir = entry.path();
+            if dir.is_dir() && folder_key(&dir) != current_git_dir {
+                all_kept.extend(snapshot_trees_in_log(
+                    &dir.join("gitgud").join("oplog").join("log.json"),
+                )?);
+            }
+        }
+    }
+    Ok(all_kept)
 }
 
 const MAX_LFS_POINTER_BYTES: u64 = 512;

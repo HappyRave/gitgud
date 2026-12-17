@@ -373,7 +373,10 @@ impl Repo {
             }
             _ => None,
         };
-        let info = match disk.as_ref().and_then(|(d, tree)| d.model_info(tree, path)) {
+        let info = match disk
+            .as_ref()
+            .and_then(|(d, tree)| d.model_info::<ModelInfo>(tree, path))
+        {
             Some(hit) => hit,
             None => {
                 let info = self.read_model_info(git, path, version, kind, preloaded_meta)?;
@@ -785,6 +788,25 @@ mod tests {
     use super::*;
     use crate::testing::TestRepo;
 
+    fn invalidate_worktree_model_caches(repo: &Repo) {
+        if let Some(infos) = repo.caches.peek::<cache::InfoCache>() {
+            infos.lock().unwrap().forget_live();
+        }
+        if let Some(ignored) = repo.caches.peek::<crate::repo::IgnoredCache>() {
+            ignored.lock().unwrap().0.clear();
+        }
+        if let Some(inline) = repo.caches.peek::<InlineSourcesCache>() {
+            inline.lock().unwrap().0.clear();
+        }
+        if let Some(listings) = repo.caches.peek::<tree::ListingsCache>() {
+            listings
+                .lock()
+                .unwrap()
+                .0
+                .retain(|(origin, _)| matches!(origin, cache::Origin::Tree(_)));
+        }
+    }
+
     #[test]
     fn recognises_model_files() {
         assert_eq!(model_kind("a/Boat.FBX"), Some(ModelKind::Fbx));
@@ -838,7 +860,7 @@ mod tests {
             "Assets/Packs/Crate.prefab",
             &crate_prefab.replace("m_Name: Crate", "m_Name: Barrel"),
         );
-        crate::caches::invalidate_worktree_caches(&r);
+        invalidate_worktree_model_caches(&r);
         let commit = Version::Commit(repo.git(&["rev-parse", "HEAD"]).trim().to_owned());
         let names = |r: &crate::repo::Repo| {
             let info = r.model_info(None, "Assets/Level.prefab", &commit).unwrap();
@@ -877,7 +899,7 @@ mod tests {
         let before = listings();
         tree::Files::new(&r, &Version::Head).unwrap();
         assert_eq!(listings(), before, "a version's listing is built once");
-        crate::caches::invalidate_worktree_caches(&r);
+        invalidate_worktree_model_caches(&r);
         assert!(
             r.caches
                 .get::<tree::ListingsCache>()
@@ -1083,7 +1105,7 @@ mod tests {
 
         repo.write("Assets/boat.fbx.meta", &meta(3));
         assert_eq!(info(&Version::Worktree).scale, 2.0, "kept until a refresh");
-        crate::caches::invalidate_worktree_caches(&r);
+        invalidate_worktree_model_caches(&r);
         assert_eq!(info(&Version::Worktree).scale, 3.0);
         assert_eq!(info(&Version::Head).scale, 2.0);
         assert_eq!(

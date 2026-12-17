@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::branches::reject_option_like;
 use crate::cli::GitCli;
+use crate::progress::{Cancel, Progress};
 use crate::remote_url::HostKind;
 use crate::repo::{Error, Repo};
-use crate::task::{Cancel, Progress};
 
 const LFS_HEADER: &[u8] = b"version https://git-lfs.github.com/spec/v1\n";
 const LFS_HEADER_CRLF: &[u8] = b"version https://git-lfs.github.com/spec/v1\r\n";

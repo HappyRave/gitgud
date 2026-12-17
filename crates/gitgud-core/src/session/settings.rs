@@ -1,8 +1,8 @@
 use super::write::RefreshKind;
 use super::{Opened, Session};
+use crate::agent_setup;
 use crate::ai::{self, AiProviderStatus};
 use crate::config;
-use crate::proposals;
 use crate::repo::Error;
 use crate::unity::{self, MetaIssue, UnityInfo};
 use crate::unity_yaml::{self, UnityRepoSetupStatus};
@@ -249,9 +249,9 @@ impl Session {
     pub fn agent_setup(&self, id: u32, target: &str, with_hooks: bool) -> Result<String, Error> {
         self.exclusive(id, "Set up coding agent", |open, _| {
             let root = open.repo.root();
-            let rel = proposals::write_agent_setup(root, target)?;
+            let rel = agent_setup::write_agent_setup(root, target)?;
             if with_hooks && target == "claude" {
-                let hook_rel = proposals::write_claude_stop_hook(root)?;
+                let hook_rel = agent_setup::write_claude_stop_hook(root)?;
                 return Ok(format!("{rel} + {hook_rel}"));
             }
             Ok(rel)

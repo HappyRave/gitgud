@@ -6,11 +6,12 @@ use gix::bstr::BStr;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
+pub(crate) use crate::diff::Versions;
 use crate::diff::{
     FileDiff, Hunk, LineKind, file_diff_in_repo, hunks_keeping_eol, is_binary_or_lfs,
 };
 use crate::lfs::parse_lfs_pointer;
-use crate::paths::work_tree_path;
+use crate::paths::{quote, remove_worktree_path, symlink_git_bytes, work_tree_path};
 use crate::repo::{Error, Repo, read_err};
 
 /// Which half of a working-copy change: HEAD → index, or index → work tree.
@@ -48,12 +49,6 @@ impl From<&Hunk> for HunkHeader {
 pub struct LineSelect {
     pub hunk: HunkHeader,
     pub lines: Vec<usize>,
-}
-
-/// Both versions of a path for one side, `None` where the path doesn't exist.
-pub(crate) struct Versions {
-    pub(crate) old: Option<Vec<u8>>,
-    pub(crate) new: Option<Vec<u8>>,
 }
 
 impl Repo {
@@ -137,7 +132,7 @@ impl Repo {
 
     /// Throws away one hunk of the unstaged diff of `path`: the work tree file
     /// gets that part of its staged version back. Destructive: record it with
-    /// [`crate::oplog::OpLog::record_destructive`].
+    /// `OpLog::record_destructive`.
     ///
     /// # Errors
     /// As [`Repo::stage_hunk`].
@@ -146,7 +141,7 @@ impl Repo {
     }
 
     /// Discards only the selected line indices within one hunk of `path`. Destructive: record it
-    /// with [`crate::oplog::OpLog::record_destructive`].
+    /// with `OpLog::record_destructive`.
     ///
     /// # Errors
     /// As [`Repo::stage_hunk`].
@@ -161,7 +156,7 @@ impl Repo {
 
     /// Throws away the unstaged changes of `paths`: tracked files go back to their
     /// staged version (staged changes stay), untracked files are deleted.
-    /// Destructive: record it with [`crate::oplog::OpLog::record_destructive`].
+    /// Destructive: record it with `OpLog::record_destructive`.
     ///
     /// # Errors
     /// [`Error::Command`] when git can't restore a file, [`Error::Read`] when a
@@ -470,32 +465,6 @@ pub(crate) fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {
     parse_lfs_pointer(&head[..n]).is_none()
 }
 
-pub(crate) fn symlink_git_bytes(target: &Path) -> Vec<u8> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        target.as_os_str().as_bytes().to_vec()
-    }
-    #[cfg(not(unix))]
-    {
-        target.to_string_lossy().replace('\\', "/").into_bytes()
-    }
-}
-
-pub(crate) fn remove_worktree_path(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        #[cfg(windows)]
-        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) => {
-            match std::fs::remove_dir(path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                other => other,
-            }
-        }
-        other => other,
-    }
-}
-
 /// Each line of `hunk` as its exact bytes in `old` / `new`. Hunks are found on
 /// text decoded lossily, so non-UTF-8 bytes would otherwise come back as U+FFFD.
 fn raw_lines<'a>(
@@ -697,48 +666,9 @@ fn patch_lines(
     Ok(out)
 }
 
-/// Git's C-style quoting for paths with characters a patch header can't hold raw.
-pub(crate) fn quote(path: &str) -> String {
-    if !path
-        .chars()
-        .any(|c| matches!(c, '"' | '\\' | '\t' | '\n' | '\r') || c.is_control())
-    {
-        return path.to_owned();
-    }
-    let mut out = String::from("\"");
-    for c in path.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\x07' => out.push_str("\\a"),
-            '\x08' => out.push_str("\\b"),
-            '\x0b' => out.push_str("\\v"),
-            '\x0c' => out.push_str("\\f"),
-            c if c.is_control() => {
-                for &b in c.encode_utf8(&mut [0; 4]).as_bytes() {
-                    out.push_str(&format!("\\{b:03o}"));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn quote_escapes_control_characters() {
-        assert_eq!(quote("plain/path.txt"), "plain/path.txt");
-        assert_eq!(quote("a\r\n\t\"\\b"), "\"a\\r\\n\\t\\\"\\\\b\"");
-        assert_eq!(quote("x\x01y"), "\"x\\001y\"");
-    }
 
     #[test]
     fn zero_byte_tracked_file_diff_header_is_not_dev_null() {

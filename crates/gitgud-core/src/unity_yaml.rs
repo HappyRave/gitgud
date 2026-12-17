@@ -10,7 +10,11 @@ use crate::diff::is_binary;
 use crate::ignore::{GITIGNORE, append_lines};
 use crate::repo::{Error, Repo, read_err};
 use crate::sync::lock;
-use crate::unity::{UNITY_YAML_EXTENSIONS, find_unity_root, read_meta_guid};
+pub use crate::unity_scan::is_unity_yaml_path;
+pub(crate) use crate::unity_scan::parse_doc_header;
+use crate::unity_scan::{
+    find_unity_root, is_zero_ref, parse_inline_ref, read_meta_guid, still_open,
+};
 use crate::worktree::Side as WorktreeSide;
 
 const BUILTIN_GUIDS: [&str; 3] = [
@@ -33,18 +37,6 @@ const GITATTRIBUTES_REQUIRED: [(&str, &str); 4] = [
     ("*.asset", "*.asset text"),
     ("*.png", "*.png filter=lfs diff=lfs merge=lfs -text"),
 ];
-
-/// Returns `true` when `path` has a Unity YAML extension (`.prefab`, `.unity`, `.asset`, etc.).
-#[must_use]
-pub fn is_unity_yaml_path(path: &str) -> bool {
-    let ext = Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
-    UNITY_YAML_EXTENSIONS
-        .iter()
-        .any(|u| u.eq_ignore_ascii_case(ext))
-}
 
 /// Maps Unity `.meta` 32-hex GUIDs to asset paths relative to the Unity project root.
 #[derive(Debug, Clone, Default)]
@@ -1056,16 +1048,6 @@ pub(crate) fn forget_guid_index(repo: &Repo) {
     }
 }
 
-pub(crate) fn parse_doc_header(line: &str) -> Option<(u32, String, bool)> {
-    let rest = line.strip_prefix("--- !u!")?;
-    let (cls_s, after_cls) = rest.split_once('&')?;
-    let class_id = cls_s.trim().parse::<u32>().ok()?;
-    let mut parts = after_cls.split_whitespace();
-    let file_id = parts.next()?.to_owned();
-    let stripped = parts.any(|p| p == "stripped");
-    Some((class_id, file_id, stripped))
-}
-
 fn parse_single_doc(
     lines: &[&str],
     start_line: usize,
@@ -1334,7 +1316,7 @@ fn continued(lines: &[&str], next: &mut usize, indent: usize, head: &str) -> Str
         return String::new();
     }
     let quote = head.chars().next().filter(|c| *c == '\'' || *c == '"');
-    let mut open = quote.is_some_and(|q| crate::unity_merge::tree::still_open(&head[1..], q, true));
+    let mut open = quote.is_some_and(|q| still_open(&head[1..], q, true));
     let mut value = head.to_owned();
     while *next < lines.len() {
         let line = lines[*next];
@@ -1365,36 +1347,10 @@ fn continued(lines: &[&str], next: &mut usize, indent: usize, head: &str) -> Str
         if let Some(q) = quote
             && open
         {
-            open = crate::unity_merge::tree::still_open(text, q, true);
+            open = still_open(text, q, true);
         }
     }
     value
-}
-
-fn is_zero_ref(s: &str) -> bool {
-    let trimmed = s.trim();
-    trimmed == "{fileID: 0}" || trimmed == "{fileID:0}"
-}
-
-fn parse_inline_ref(raw: &str) -> Option<(String, Option<String>)> {
-    let trimmed = raw.trim();
-    if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
-        return None;
-    }
-    let inner = &trimmed[1..trimmed.len() - 1];
-    let mut fid: Option<String> = None;
-    let mut guid: Option<String> = None;
-    for part in inner.split(',') {
-        let Some((k, v)) = part.split_once(':') else {
-            continue;
-        };
-        match k.trim() {
-            "fileID" => fid = Some(v.trim().to_owned()),
-            "guid" => guid = Some(v.trim().to_ascii_lowercase()),
-            _ => {}
-        }
-    }
-    fid.map(|id| (id, guid))
 }
 
 fn class_name(id: u32) -> &'static str {

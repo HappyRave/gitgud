@@ -1,3 +1,5 @@
+pub mod history;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -6,10 +8,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::job_history;
+use crate::progress::{Cancel, LfsProgress, Progress};
 use crate::repo::Error;
 use crate::sync::lock;
-use crate::task::{Cancel, Progress};
 
 /// Log lines kept per job; older ones are dropped and counted.
 pub const LOG_LINES: usize = 2_000;
@@ -441,7 +442,7 @@ impl Jobs {
     /// Loads the ended jobs saved at `path` (older than any of this session's) and saves the
     /// ended jobs there from now on, a moment after each change, on a thread of its own.
     pub fn keep_history(&self, path: PathBuf) {
-        let mut saved = job_history::load(&path, unix_ms());
+        let mut saved = history::load(&path, unix_ms());
         {
             let mut reg = lock(&self.0.state);
             for detail in saved.iter_mut().rev() {
@@ -508,7 +509,7 @@ impl Jobs {
             reg.ended.push_front(cell);
             let kept = {
                 let records: Vec<_> = reg.ended.iter().map(|c| lock(&c.record)).collect();
-                job_history::keep(
+                history::keep(
                     &records.iter().map(|r| &r.job).collect::<Vec<_>>(),
                     unix_ms(),
                 )
@@ -558,7 +559,7 @@ fn write_history(path: &Path, shared: &Weak<Shared>, changes: &mpsc::Receiver<()
             return;
         };
         let jobs = Jobs(shared).saved();
-        if let Err(e) = job_history::save(path, jobs) {
+        if let Err(e) = history::save(path, jobs) {
             eprintln!(
                 "gitgud: cannot save the job history {}: {e}",
                 path.display()
@@ -876,7 +877,7 @@ pub(crate) fn log(kind: LogKind, text: impl FnOnce() -> String) {
 /// Logs a git command line about to run, credentials redacted.
 pub(crate) fn log_command(args: &[&str]) {
     log(LogKind::Command, || {
-        crate::cli::redact_credentials(&format!("git {}", args.join(" ")))
+        crate::process_util::redact_credentials(&format!("git {}", args.join(" ")))
     });
 }
 
@@ -905,7 +906,7 @@ pub(crate) fn file(path: &str, done: u64, total: u64) {
 
 /// A `GIT_LFS_PROGRESS` line, `before` the bytes of its file seen until now:
 /// updates the file's row, and logs the file once it is complete.
-pub(crate) fn lfs_file(line: &crate::clone::LfsProgress, before: u64) {
+pub(crate) fn lfs_file(line: &LfsProgress, before: u64) {
     file(&line.current_file, line.bytes_done, line.bytes_total);
     if line.bytes_total > 0 && line.bytes_done >= line.bytes_total && before < line.bytes_total {
         log(LogKind::Out, || {
@@ -1092,7 +1093,7 @@ mod tests {
 
     #[test]
     fn ended_jobs_are_capped_but_your_failures_stay() {
-        use job_history::{KEEP_BACKGROUND, KEEP_USER};
+        use history::{KEEP_BACKGROUND, KEEP_USER};
 
         let jobs = Jobs::default();
         jobs.start(JobSpec::new(JobKind::Push, "Push main"))
@@ -1127,7 +1128,7 @@ mod tests {
             jobs.keep_history(path.clone());
             let run = jobs.start(JobSpec::new(JobKind::Push, "Push main").steps(&["Push"]));
             run.log(LogKind::Command, "git push");
-            for i in 0..job_history::LOG_LINES_SAVED + 10 {
+            for i in 0..history::LOG_LINES_SAVED + 10 {
                 run.log(LogKind::Out, format!("line {i}"));
             }
             run.file("a.psd", 5, 10);
@@ -1155,7 +1156,7 @@ mod tests {
         assert_eq!(list[3].repo, None);
         assert!(list[1..].iter().all(|j| j.id != mine.id()));
         let detail = jobs.detail(list[3].id).unwrap();
-        assert_eq!(detail.log.len(), job_history::LOG_LINES_SAVED);
+        assert_eq!(detail.log.len(), history::LOG_LINES_SAVED);
         assert_eq!(detail.log.last().unwrap().kind, LogKind::Error);
         assert_eq!(detail.files.len(), 1);
         drop(mine);
@@ -1191,7 +1192,7 @@ mod tests {
 
     #[test]
     fn the_history_forgets_what_is_older_than_a_week_unless_pinned() {
-        use job_history::{KEEP_MS, keep};
+        use history::{KEEP_MS, keep};
 
         let now = 10 * KEEP_MS;
         let ended = |state, background, ago: u64| Job {
@@ -1268,7 +1269,7 @@ mod tests {
         let d = dropped.clone();
         jobs.set_listener(move |_, gone| lock(&d).extend_from_slice(gone));
         let mut ids = Vec::new();
-        for _ in 0..=job_history::KEEP_BACKGROUND {
+        for _ in 0..=history::KEEP_BACKGROUND {
             let mut background = spec();
             background.background = true;
             let run = jobs.add(background);

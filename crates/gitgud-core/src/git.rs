@@ -5,8 +5,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::cli::no_console_window;
 pub use crate::git_choice::GitChoice;
+use crate::process_util::no_console_window;
 
 /// Oldest system git gitgud accepts (spec §2).
 pub const MIN_GIT: GitVersion = GitVersion {

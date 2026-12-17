@@ -13,16 +13,10 @@ use crate::cli::GitCli;
 use crate::clock::now_secs;
 use crate::diff::{FileDiff, Hunk, LineKind, is_binary};
 use crate::lfs;
-use crate::paths::work_tree_path;
+use crate::paths::{remove_worktree_path, work_tree_path};
 use crate::repo::{EntryKind, Error, Head, Repo, Scratch, Status, read_err};
 use crate::unity::{MetaIssueKind, check_meta_issues, expand_meta_pairs, find_unity_root};
-use crate::worktree::{HunkHeader, Side, remove_worktree_path};
-
-pub use crate::agent_setup::{
-    agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
-    write_agent_setup, write_claude_stop_hook,
-};
-pub use crate::worktrees::{WorktreeInfo, list_worktrees, propose_from_worktree};
+use crate::worktree::{HunkHeader, Side};
 
 const PROPOSAL_REF_PREFIX: &str = "refs/gitgud/proposals/";
 static PROPOSAL_SEQ: AtomicU64 = AtomicU64::new(0);

@@ -82,7 +82,7 @@ impl Repo {
             });
         }
 
-        sort_tags(&mut out);
+        sort_tags(&mut out, |t| &t.name, |t| t.time);
         Ok(out)
     }
 

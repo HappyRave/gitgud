@@ -1,23 +1,24 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use crate::tags::TagInfo;
-
 /// Sorts tags as versions, newest first (`1.10` before `1.2`, `1.2` before
 /// `1.2-rc1`). Each kind of tag (`v`, `build-`, a plain name) stays together,
 /// the kind tagged last on top.
-pub(crate) fn sort_tags(tags: &mut [TagInfo]) {
+pub(crate) fn sort_tags<T>(tags: &mut [T], name: impl Fn(&T) -> &str, time: impl Fn(&T) -> i64) {
     let mut newest: HashMap<String, i64> = HashMap::new();
     for tag in tags.iter() {
-        let time = newest.entry(kind(&tag.name)).or_insert(tag.time);
-        *time = (*time).max(tag.time);
+        let t = time(tag);
+        let k = kind(name(tag));
+        let entry = newest.entry(k).or_insert(t);
+        *entry = (*entry).max(t);
     }
     tags.sort_by_cached_key(|tag| {
-        let kind = kind(&tag.name);
+        let n = name(tag);
+        let k = kind(n);
         Key {
-            newest: newest[&kind],
-            kind,
-            version: version(&tag.name).to_owned(),
+            newest: newest[&k],
+            kind: k,
+            version: version(n).to_owned(),
         }
     });
 }
@@ -111,19 +112,9 @@ mod tests {
     use super::*;
 
     fn sorted(tags: &[(&str, i64)]) -> Vec<String> {
-        let mut list: Vec<TagInfo> = tags
-            .iter()
-            .map(|&(name, time)| TagInfo {
-                name: name.to_owned(),
-                target: String::new(),
-                short_target: String::new(),
-                annotated: false,
-                message: None,
-                time,
-            })
-            .collect();
-        sort_tags(&mut list);
-        list.into_iter().map(|t| t.name).collect()
+        let mut list: Vec<(&str, i64)> = tags.to_vec();
+        sort_tags(&mut list, |t| t.0, |t| t.1);
+        list.into_iter().map(|t| t.0.to_owned()).collect()
     }
 
     #[test]

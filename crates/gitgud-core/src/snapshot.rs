@@ -4,9 +4,8 @@ use std::path::PathBuf;
 use gix::object::tree::EntryKind;
 
 use crate::cli::GitCli;
-use crate::paths::{folder_key, is_repo_path};
+use crate::paths::{is_repo_path, symlink_git_bytes};
 use crate::repo::{Error, Repo, read_err};
-use crate::worktree::symlink_git_bytes;
 
 const MAX_SCOPED_DIRTY: usize = 500;
 
@@ -163,37 +162,16 @@ impl Snapshots {
         pin_tree(repo, tree_id)
     }
 
-    /// Rewrites [`SNAPSHOT_REF`] so only trees in `kept_trees` (across all worktrees)
-    /// remain reachable, allowing `git gc` to collect expired snapshot trees and commits.
+    /// Rewrites [`SNAPSHOT_REF`] so only trees in `kept_trees` remain reachable,
+    /// allowing `git gc` to collect expired snapshot trees and commits.
     /// Returns `true` when [`SNAPSHOT_REF`] was updated or deleted.
     ///
     /// # Errors
     /// [`Error::Command`] or [`Error::Read`] when updating git objects/refs fails.
     pub fn sync_kept(repo: &Repo, git: &GitCli, kept_trees: &[String]) -> Result<bool, Error> {
         let gix_repo = repo.gix();
-        let current_git_dir = folder_key(gix_repo.git_dir());
-        let mut all_kept = kept_trees.to_vec();
-        let common_dir = gix_repo.common_dir();
-        if folder_key(common_dir) != current_git_dir {
-            all_kept.extend(crate::oplog::snapshot_trees_in_log(
-                &common_dir.join("gitgud").join("oplog").join("log.json"),
-            )?);
-        }
-        let worktrees_dir = common_dir.join("worktrees");
-        if worktrees_dir.is_dir() {
-            for entry in std::fs::read_dir(&worktrees_dir).map_err(read_err)? {
-                let entry = entry.map_err(read_err)?;
-                let dir = entry.path();
-                if dir.is_dir() && folder_key(&dir) != current_git_dir {
-                    all_kept.extend(crate::oplog::snapshot_trees_in_log(
-                        &dir.join("gitgud").join("oplog").join("log.json"),
-                    )?);
-                }
-            }
-        }
-
         let mut distinct = BTreeSet::new();
-        for hex in &all_kept {
+        for hex in kept_trees {
             let Ok(oid) = gix::ObjectId::from_hex(hex.as_bytes()) else {
                 continue;
             };

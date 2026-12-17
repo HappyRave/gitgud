@@ -3,9 +3,12 @@ mod mcp;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use gitgud_core::agent_setup::{
+    agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
+    write_agent_setup, write_claude_stop_hook,
+};
 use gitgud_core::cli::GitCli;
 use gitgud_core::git;
-use gitgud_core::proposals::{claude_stop_hook_snippet, run_agent_hook, write_claude_stop_hook};
 use gitgud_core::repo;
 use serde_json::{Value, json};
 
@@ -307,12 +310,12 @@ fn handle_agent_setup(repo_root: &Path, args: &[String], json_out: bool) -> Resu
 
     let opened = repo::open(repo_root).map_err(|e| e.to_string())?;
     let root = opened.root();
-    let skill_text = gitgud_core::proposals::agent_setup_text();
-    let rel = gitgud_core::proposals::agent_setup_rel_path(target);
+    let skill_text = agent_setup_text();
+    let rel = agent_setup_rel_path(target);
     let dest = root.join(rel);
 
     if write_file {
-        gitgud_core::proposals::write_agent_setup(root, target).map_err(|e| e.to_string())?;
+        write_agent_setup(root, target).map_err(|e| e.to_string())?;
     }
     let hook_rel = if with_hooks && write_file {
         Some(write_claude_stop_hook(root).map_err(|e| e.to_string())?)

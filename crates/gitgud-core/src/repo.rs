@@ -152,67 +152,6 @@ impl Repo {
         h.finish()
     }
 
-    /// The commit id `rev` (a branch, tag, id, `stash@{0}`...) names.
-    ///
-    /// # Errors
-    /// [`Error::Refused`] when it names no commit here, or starts with `-` (git
-    /// would read it as an option).
-    pub(crate) fn resolve_commit(
-        &self,
-        git: &crate::cli::GitCli,
-        rev: &str,
-    ) -> Result<String, Error> {
-        let rev = rev.trim();
-        if rev.is_empty() || rev.starts_with('-') {
-            return Err(Error::Refused(format!("{rev:?} isn't a commit")));
-        }
-        let spec = format!("{rev}^{{commit}}");
-        let (code, out, _) = git.run_status(
-            self.root(),
-            &["rev-parse", "--verify", "-q", "--end-of-options", &spec],
-            None,
-        )?;
-        if code != 0 {
-            return Err(Error::Refused(format!(
-                "{rev} isn't a branch, tag or commit here"
-            )));
-        }
-        Ok(out.trim().to_owned())
-    }
-
-    /// `git check-attr` of each of `names` for each of `paths`, as
-    /// (path, attribute, value) with value `unspecified`, `set`, `unset` or the text.
-    ///
-    /// # Errors
-    /// Git's error.
-    pub(crate) fn attributes<P: AsRef<str>>(
-        &self,
-        git: &crate::cli::GitCli,
-        paths: &[P],
-        names: &[&str],
-    ) -> Result<Vec<(String, String, String)>, Error> {
-        if paths.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut input = Vec::new();
-        for p in paths {
-            input.extend_from_slice(p.as_ref().as_bytes());
-            input.push(0);
-        }
-        let mut args = vec!["check-attr", "-z", "--stdin"];
-        args.extend_from_slice(names);
-        let out = git.run(self.root(), &args, Some(&input))?;
-        let fields: Vec<&str> = out.split('\0').collect();
-        Ok(fields
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|[path, attr, value]| {
-                ((*path).to_owned(), (*attr).to_owned(), (*value).to_owned())
-            })
-            .collect())
-    }
-
     /// The contents of blob `id`.
     pub(crate) fn blob(&self, id: gix::ObjectId) -> Result<Vec<u8>, Error> {
         let repo = self.gix();

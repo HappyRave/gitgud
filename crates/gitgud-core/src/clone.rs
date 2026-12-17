@@ -1,16 +1,13 @@
-use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-
-use serde::{Deserialize, Serialize};
-use tempfile::{Builder, TempPath};
 
 use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::library::{AddRepoEntry, LibraryStore, display_path};
 use crate::partial_lfs::{self, PartialState};
-use crate::repo::{Error, read_err};
-use crate::task::{Cancel, Progress, run_progress};
+use crate::progress::{Cancel, Progress};
+pub use crate::progress::{LfsProgress, parse_lfs_progress_line};
+use crate::repo::Error;
+use crate::task::run_progress;
 
 /// Clones `url` into `dest`, adds it to `library`, optionally downloads partial-LFS build scenes,
 /// and refreshes its summary.
@@ -67,38 +64,6 @@ pub fn clone_into_library(
     }
     library.refresh_summaries(std::slice::from_ref(&path_str))?;
     Ok(path_str)
-}
-
-/// Progress parsed from `GIT_LFS_PROGRESS` (`<dir> <files_done>/<files_total> <bytes_done>/<bytes_total> <file>`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LfsProgress {
-    pub state: String,
-    pub files_done: u64,
-    pub files_total: u64,
-    pub bytes_done: u64,
-    pub bytes_total: u64,
-    pub current_file: String,
-}
-
-/// Parses one line written by git-lfs to `GIT_LFS_PROGRESS`.
-#[must_use]
-pub fn parse_lfs_progress_line(line: &str) -> Option<LfsProgress> {
-    let mut parts = line.trim().splitn(4, char::is_whitespace);
-    let state = parts.next()?.trim();
-    let files = parts.next()?.trim();
-    let bytes = parts.next()?.trim();
-    let current_file = parts.next().unwrap_or("").trim().to_owned();
-    let (fd, ft) = files.split_once('/')?;
-    let (bd, bt) = bytes.split_once('/')?;
-    Some(LfsProgress {
-        state: state.to_owned(),
-        files_done: fd.parse().ok()?,
-        files_total: ft.parse().ok()?,
-        bytes_done: bd.parse().ok()?,
-        bytes_total: bt.parse().ok()?,
-        current_file,
-    })
 }
 
 /// Clones `url` into `dest` with progress and process-tree cancellation. LFS files are left
@@ -197,105 +162,4 @@ fn clone_into(
     on_progress(Progress::step("Updating files"));
     git.run_with_progress(dest, &["lfs", "checkout"], on_progress, cancel)?;
     Ok(())
-}
-
-pub(crate) struct TempProgressFile {
-    _guard: TempPath,
-    pub(crate) path: PathBuf,
-}
-
-impl TempProgressFile {
-    pub(crate) fn create() -> Result<Self, Error> {
-        let named = Builder::new()
-            .prefix("gitgud-lfs-progress-")
-            .suffix(".log")
-            .tempfile()
-            .map_err(read_err)?;
-        let temp_path = named.into_temp_path();
-        let path = temp_path.to_path_buf();
-        Ok(Self {
-            _guard: temp_path,
-            path,
-        })
-    }
-}
-
-pub(crate) struct LfsTail {
-    reader: Option<BufReader<File>>,
-    partial: String,
-}
-
-impl LfsTail {
-    pub(crate) fn open(path: &Path) -> Self {
-        Self {
-            reader: File::open(path).ok().map(BufReader::new),
-            partial: String::new(),
-        }
-    }
-
-    /// Every line git-lfs added since the last poll, buffering incomplete trailing lines.
-    pub(crate) fn poll_all(&mut self) -> Vec<LfsProgress> {
-        let mut lines = Vec::new();
-        let Some(r) = self.reader.as_mut() else {
-            return lines;
-        };
-        loop {
-            let before = self.partial.len();
-            match r.read_line(&mut self.partial) {
-                Ok(0) | Err(_) => break,
-                Ok(_) if self.partial.ends_with('\n') => {
-                    let full = std::mem::take(&mut self.partial);
-                    lines.extend(parse_lfs_progress_line(&full));
-                }
-                Ok(_) if self.partial.len() == before => break,
-                Ok(_) => {}
-            }
-        }
-        lines
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_git_lfs_progress_line() {
-        let parsed =
-            parse_lfs_progress_line("download 2/5 1048576/5242880 Assets/Textures/skybox.tga")
-                .expect("valid lfs line");
-        assert_eq!(parsed.state, "download");
-        assert_eq!(parsed.files_done, 2);
-        assert_eq!(parsed.files_total, 5);
-        assert_eq!(parsed.bytes_done, 1_048_576);
-        assert_eq!(parsed.bytes_total, 5_242_880);
-        assert_eq!(parsed.current_file, "Assets/Textures/skybox.tga");
-    }
-
-    #[test]
-    fn ignores_malformed_lfs_progress_line() {
-        assert!(parse_lfs_progress_line("something else").is_none());
-        assert!(parse_lfs_progress_line("download bad 1/2 a").is_none());
-    }
-
-    #[test]
-    fn lfs_tail_buffers_partial_lines_until_newline() {
-        use std::io::Write;
-        let tmp = TempProgressFile::create().unwrap();
-        let mut writer = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&tmp.path)
-            .unwrap();
-        let mut tail = LfsTail::open(&tmp.path);
-
-        writer.write_all(b"download 1/2 100/200").unwrap();
-        writer.flush().unwrap();
-        assert!(tail.poll_all().is_empty());
-
-        writer.write_all(b" Assets/a.png\n").unwrap();
-        writer.flush().unwrap();
-        let got = tail.poll_all();
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].current_file, "Assets/a.png");
-    }
 }

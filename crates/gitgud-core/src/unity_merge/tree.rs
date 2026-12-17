@@ -1,3 +1,5 @@
+use crate::unity_scan::{parse_doc_header, still_open};
+
 /// A value in a Unity YAML document, keeping the exact text it was read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Val {
@@ -221,7 +223,7 @@ fn parse(text: &str) -> Result<File, String> {
 
 /// `--- !u!<class> &<id>[ stripped]` → (class, id).
 pub(crate) fn parse_header(line: &str) -> Option<(u32, String)> {
-    crate::unity_yaml::parse_doc_header(line).map(|(class, id, _)| (class, id))
+    parse_doc_header(line).map(|(class, id, _)| (class, id))
 }
 
 fn indent(line: &str) -> usize {
@@ -410,27 +412,6 @@ pub(crate) fn is_balanced_quoted(text: &str, quote: char) -> bool {
         }
     }
     false
-}
-
-/// Whether a quoted scalar is still open after `text`, read from inside the quotes.
-pub(crate) fn still_open(text: &str, quote: char, inside: bool) -> bool {
-    let mut inside = inside;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if !inside {
-            continue;
-        }
-        if quote == '"' && c == '\\' {
-            chars.next();
-        } else if c == quote {
-            if quote == '\'' && chars.peek() == Some(&'\'') {
-                chars.next();
-            } else {
-                inside = false;
-            }
-        }
-    }
-    inside
 }
 
 fn empty() -> Val {

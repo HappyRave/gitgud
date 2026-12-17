@@ -2,8 +2,9 @@ use std::path::Path;
 
 use super::{Opened, Session};
 use crate::oplog::OpLog;
-use crate::proposals::{self, ProposalSummary, WorktreeInfo};
+use crate::proposals::{self, ProposalSummary};
 use crate::repo::Error;
+use crate::worktrees::{self, WorktreeInfo};
 
 impl Session {
     /// Lists all agent proposals in repo `id`, newest first.
@@ -125,7 +126,7 @@ impl Session {
     pub fn worktrees_list(&self, id: u32) -> Result<Vec<WorktreeInfo>, Error> {
         let open = self.get(id)?;
         let status = self.read_status_cached(&open, &open.repo)?;
-        proposals::list_worktrees(&open.repo, status.entries.len())
+        worktrees::list_worktrees(&open.repo, status.entries.len())
     }
 
     /// Captures uncommitted edits in linked `worktree_path` into a proposal on repo `id` and refreshes the graph.
@@ -141,7 +142,7 @@ impl Session {
         agent: Option<&str>,
     ) -> Result<ProposalSummary, Error> {
         let summary = self.exclusive(id, "Propose from worktree", |open, git| {
-            proposals::propose_from_worktree(&open.repo, git, worktree_path, message, why, agent)
+            worktrees::propose_from_worktree(&open.repo, git, worktree_path, message, why, agent)
         })?;
         self.refresh(id)?;
         Ok(summary)

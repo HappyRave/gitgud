@@ -7,7 +7,8 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::SystemTime;
 
 use crate::git::{GitInfo, GitSource, GitVersion};
-use crate::repo::Error;
+pub(crate) use crate::process_util::{no_console_window, redact_credentials};
+use crate::repo::{Error, Repo};
 use crate::sync::lock;
 
 /// Runs the `git` CLI for writes, so hooks, credential helpers and user config
@@ -406,42 +407,70 @@ fn has_configured_ssh_command(cwd: &Path) -> bool {
         .unwrap_or(false)
 }
 
+impl Repo {
+    /// The commit id `rev` (a branch, tag, id, `stash@{0}`...) names.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] when it names no commit here, or starts with `-` (git
+    /// would read it as an option).
+    pub(crate) fn resolve_commit(&self, git: &GitCli, rev: &str) -> Result<String, Error> {
+        let rev = rev.trim();
+        if rev.is_empty() || rev.starts_with('-') {
+            return Err(Error::Refused(format!("{rev:?} isn't a commit")));
+        }
+        let spec = format!("{rev}^{{commit}}");
+        let (code, out, _) = git.run_status(
+            self.root(),
+            &["rev-parse", "--verify", "-q", "--end-of-options", &spec],
+            None,
+        )?;
+        if code != 0 {
+            return Err(Error::Refused(format!(
+                "{rev} isn't a branch, tag or commit here"
+            )));
+        }
+        Ok(out.trim().to_owned())
+    }
+
+    /// `git check-attr` of each of `names` for each of `paths`, as
+    /// (path, attribute, value) with value `unspecified`, `set`, `unset` or the text.
+    ///
+    /// # Errors
+    /// Git's error.
+    pub(crate) fn attributes<P: AsRef<str>>(
+        &self,
+        git: &GitCli,
+        paths: &[P],
+        names: &[&str],
+    ) -> Result<Vec<(String, String, String)>, Error> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut input = Vec::new();
+        for p in paths {
+            input.extend_from_slice(p.as_ref().as_bytes());
+            input.push(0);
+        }
+        let mut args = vec!["check-attr", "-z", "--stdin"];
+        args.extend_from_slice(names);
+        let out = git.run(self.root(), &args, Some(&input))?;
+        let fields: Vec<&str> = out.split('\0').collect();
+        Ok(fields
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|[path, attr, value]| {
+                ((*path).to_owned(), (*attr).to_owned(), (*value).to_owned())
+            })
+            .collect())
+    }
+}
+
 pub(crate) fn command_error(args: &[&str], message: String) -> Error {
     Error::Command {
         command: redact_credentials(&format!("git {}", args.join(" "))),
         message: redact_credentials(&message),
     }
-}
-
-pub(crate) fn redact_credentials(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(sep) = rest.find("://") {
-        let scheme = &rest[..sep];
-        let scheme_len = scheme
-            .bytes()
-            .rev()
-            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-            .count();
-        let after_sep = &rest[sep + 3..];
-        let auth_end = after_sep
-            .find(|c: char| matches!(c, '/' | '?' | '#' | '\'' | '"') || c.is_whitespace())
-            .unwrap_or(after_sep.len());
-        let authority = &after_sep[..auth_end];
-        if scheme_len > 0
-            && let Some(at) = authority.rfind('@')
-        {
-            out.push_str(&rest[..sep + 3]);
-            out.push_str("***");
-            out.push_str(&authority[at..]);
-            rest = &after_sep[auth_end..];
-            continue;
-        }
-        out.push_str(&rest[..sep + 3]);
-        rest = after_sep;
-    }
-    out.push_str(rest);
-    out
 }
 
 /// git's stderr, or its stdout when stderr is empty.
@@ -452,16 +481,6 @@ pub(crate) fn failure_message(stdout: &str, stderr: &str) -> String {
         stderr.trim().to_owned()
     }
 }
-
-#[cfg(windows)]
-pub(crate) fn no_console_window(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-pub(crate) fn no_console_window(_: &mut Command) {}
 
 #[cfg(test)]
 mod tests {
@@ -475,24 +494,6 @@ mod tests {
 
     #[test]
     fn redacts_embedded_url_credentials_in_command_errors() {
-        assert_eq!(
-            redact_credentials("fatal: https://alice:s3cr3t@github.com/org/repo.git failed"),
-            "fatal: https://***@github.com/org/repo.git failed"
-        );
-        assert_eq!(
-            redact_credentials("https://ghp_token@github.com/org/repo.git"),
-            "https://***@github.com/org/repo.git"
-        );
-        assert_eq!(
-            redact_credentials("https://user:p@ss@word@example.com/repo.git"),
-            "https://***@example.com/repo.git"
-        );
-        assert_eq!(
-            redact_credentials("git@github.com:org/repo.git and dev@example.com"),
-            "git@github.com:org/repo.git and dev@example.com"
-        );
-        assert_eq!(redact_credentials("plain git error"), "plain git error");
-
         let err = command_error(
             &["fetch", "https://user:secret@example.com/r.git"],
             "remote: https://tok@example.com/r.git rejected".into(),

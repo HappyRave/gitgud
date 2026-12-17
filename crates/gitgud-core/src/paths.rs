@@ -110,6 +110,64 @@ fn leads_outside(root: &Path, path: &Path) -> Result<bool, Error> {
     }
 }
 
+pub(crate) fn symlink_git_bytes(target: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        target.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        target.to_string_lossy().replace('\\', "/").into_bytes()
+    }
+}
+
+pub(crate) fn remove_worktree_path(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        #[cfg(windows)]
+        Err(_) if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) => {
+            match std::fs::remove_dir(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            }
+        }
+        other => other,
+    }
+}
+
+/// Git's C-style quoting for paths with characters a patch header can't hold raw.
+pub(crate) fn quote(path: &str) -> String {
+    if !path
+        .chars()
+        .any(|c| matches!(c, '"' | '\\' | '\t' | '\n' | '\r') || c.is_control())
+    {
+        return path.to_owned();
+    }
+    let mut out = String::from("\"");
+    for c in path.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\x07' => out.push_str("\\a"),
+            '\x08' => out.push_str("\\b"),
+            '\x0b' => out.push_str("\\v"),
+            '\x0c' => out.push_str("\\f"),
+            c if c.is_control() => {
+                for &b in c.encode_utf8(&mut [0; 4]).as_bytes() {
+                    out.push_str(&format!("\\{b:03o}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +256,12 @@ mod tests {
                 assert!(work_tree_path(root, bad).is_err(), "{bad}");
             }
         }
+    }
+
+    #[test]
+    fn quote_escapes_control_characters() {
+        assert_eq!(quote("plain/path.txt"), "plain/path.txt");
+        assert_eq!(quote("a\r\n\t\"\\b"), "\"a\\r\\n\\t\\\"\\\\b\"");
+        assert_eq!(quote("x\x01y"), "\"x\\001y\"");
     }
 }

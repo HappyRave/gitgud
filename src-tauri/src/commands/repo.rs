@@ -10,7 +10,7 @@ use gitgud_core::lfs::LfsInfo;
 use gitgud_core::library::LibraryStore;
 use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
 use gitgud_core::ops::{CommitOptions, ResetMode};
-use gitgud_core::proposals::{Inbox, ProposalSummary, WorktreeInfo};
+use gitgud_core::proposals::{Inbox, ProposalSummary};
 use gitgud_core::repo::Error;
 use gitgud_core::repo_state::RepoState;
 use gitgud_core::session::{Opened, Reverted, Session};
@@ -19,6 +19,7 @@ use gitgud_core::stash::StashEntry;
 use gitgud_core::tags::TagInfo;
 use gitgud_core::unity::UnityInfo;
 use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
+use gitgud_core::worktrees::WorktreeInfo;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 #[derive(Debug, serde::Serialize, specta::Type)]

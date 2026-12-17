@@ -3,9 +3,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::model::ModelInfo;
 use crate::repo::Repo;
 
 /// How much the preview cache keeps on disk; past it, the least recently used files go.
@@ -23,17 +23,17 @@ pub(crate) struct DiskCache {
 }
 
 #[derive(Serialize)]
-struct StoredRef<'a> {
+struct StoredRef<'a, T: Serialize + ?Sized> {
     tree: &'a str,
     path: &'a str,
-    info: &'a ModelInfo,
+    info: &'a T,
 }
 
 #[derive(Deserialize)]
-struct Stored {
+struct Stored<T> {
     tree: String,
     path: String,
-    info: ModelInfo,
+    info: T,
 }
 
 /// What the cache holds, for Settings › Caches.
@@ -100,10 +100,10 @@ impl DiskCache {
     }
 
     /// The info of the model `path` in commit tree `tree`, when it was kept.
-    pub fn model_info(&self, tree: &str, path: &str) -> Option<ModelInfo> {
+    pub fn model_info<T: DeserializeOwned>(&self, tree: &str, path: &str) -> Option<T> {
         let file = self.model_file(tree, path);
         let bytes = read(&file)?;
-        match serde_json::from_slice::<Stored>(&bytes) {
+        match serde_json::from_slice::<Stored<T>>(&bytes) {
             Ok(s) if s.tree == tree && s.path == path => Some(s.info),
             Ok(_) => None,
             Err(e) => {
@@ -113,7 +113,7 @@ impl DiskCache {
         }
     }
 
-    pub fn put_model_info(&self, tree: &str, path: &str, info: &ModelInfo) {
+    pub fn put_model_info<T: Serialize + ?Sized>(&self, tree: &str, path: &str, info: &T) {
         match serde_json::to_vec(&StoredRef { tree, path, info }) {
             Ok(bytes) => write(&self.model_file(tree, path), &bytes),
             Err(e) => eprintln!("gitgud: cannot cache the model info of {path}: {e}"),
@@ -237,20 +237,22 @@ fn files(dir: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ModelKind, ModelScene};
     use crate::testing::TestRepo;
-    use std::collections::BTreeMap;
 
-    fn info() -> ModelInfo {
-        ModelInfo {
-            kind: ModelKind::Prefab,
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct DummyInfo {
+        kind: String,
+        key: Option<String>,
+        scale: f32,
+        from_disk: usize,
+    }
+
+    fn info() -> DummyInfo {
+        DummyInfo {
+            kind: "prefab".into(),
             key: Some("abc".into()),
-            materials: Vec::new(),
-            remaps: BTreeMap::new(),
             scale: 1.0,
-            scene: Some(ModelScene::default()),
             from_disk: 2,
-            models: BTreeMap::new(),
         }
     }
 
@@ -260,15 +262,18 @@ mod tests {
         let r = crate::repo::open(repo.path()).unwrap();
         let cache = DiskCache::new(&r);
         assert_eq!(cache.stats(), DiskStats::default());
-        assert!(cache.model_info("t1", "a.prefab").is_none());
+        assert!(cache.model_info::<DummyInfo>("t1", "a.prefab").is_none());
 
         cache.put_model_info("t1", "a.prefab", &info());
-        assert_eq!(cache.model_info("t1", "a.prefab"), Some(info()));
+        assert_eq!(
+            cache.model_info::<DummyInfo>("t1", "a.prefab"),
+            Some(info())
+        );
         assert!(
-            cache.model_info("t2", "a.prefab").is_none(),
+            cache.model_info::<DummyInfo>("t2", "a.prefab").is_none(),
             "another commit"
         );
-        assert!(cache.model_info("t1", "b.prefab").is_none());
+        assert!(cache.model_info::<DummyInfo>("t1", "b.prefab").is_none());
 
         assert_eq!(cache.texture(7), None);
         cache.put_texture(7, Some(b"png"));
