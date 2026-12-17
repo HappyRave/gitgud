@@ -7,7 +7,6 @@ import { svelteTesting } from "@testing-library/svelte/vite";
 import { defineConfig } from "vitest/config";
 import pkg from "./package.json" with { type: "json" };
 import { changelog } from "./src/build/changelog.ts";
-import { deviceLines } from "./src/build/deviceLines.ts";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -20,9 +19,6 @@ export default defineConfig({
     alias: {
       $lib: fileURLToPath(new URL("./src/lib", import.meta.url)),
     },
-  },
-  css: {
-    postcss: { plugins: [deviceLines()] },
   },
   plugins: [
     sveltekit({

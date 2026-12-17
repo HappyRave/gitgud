@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
-  import { capFit, snapTop } from "$lib/capFit";
   import { SvelteMap } from "svelte/reactivity";
   import {
     propertyMerge,
@@ -451,16 +450,14 @@
         <div class="made">
         <span class="v out" title={result}>{result}</span>
         {#if typeof choice === "object"}
-          <span class="chip edited" {@attach capFit(12)} {@attach snapTop}>edited</span>
+          <span class="chip edited">edited</span>
         {:else if choice}
-          <span class="chip {choice}" {@attach capFit(12)} {@attach snapTop}>{choice}</span>
+          <span class="chip {choice}">{choice}</span>
         {/if}
         {#if row.editable}
           <button
             type="button"
             class="edit"
-            {@attach capFit(18)}
-            {@attach snapTop}
             aria-label="Edit {row.property}"
             title="Edit (E)"
             onclick={(e) => {
@@ -874,6 +871,7 @@
     justify-self: start;
     display: inline-flex;
     align-items: center;
+    height: 12px;
     font: 600 9.5px var(--mono);
     padding: 0 5px;
     border-radius: 8px;

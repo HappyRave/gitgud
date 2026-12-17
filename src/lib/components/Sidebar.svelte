@@ -2,7 +2,6 @@
   import { onDestroy, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
-  import { capFit, capFitRows } from "$lib/capFit";
   import { repoTab } from "$lib/repo/context";
   import { refActions } from "$lib/repo/menus";
   import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, worktreeMenu } from "$lib/repo/rowMenus";
@@ -29,8 +28,6 @@
   import LockIcon from "./LockIcon.svelte";
 
   const { session, nav, actions, menus } = repoTab();
-  // The small framed actions' height (CSS px), fitted to their labels at every screen scale.
-  const SACT = 18;
 
   let {
     repoId,
@@ -213,7 +210,7 @@
   }
 </script>
 
-<nav class="side" aria-label="Sidebar" bind:this={sideEl} {@attach capFitRows({ css: "--row-h-sm", or: 22 })}>
+<nav class="side" aria-label="Sidebar" bind:this={sideEl}>
   {#if error}
     <p role="alert">{error}</p>
   {/if}
@@ -243,7 +240,6 @@
             <button
               type="button"
               class="sact hact"
-              {@attach capFit(SACT)}
               class:armed={armed.isArmed("picked")}
               disabled={busy}
               title="Reject the selected proposals"
@@ -253,7 +249,6 @@
             <button
               type="button"
               class="sact hact"
-              {@attach capFit(SACT)}
               class:armed={armed.isArmed("all")}
               disabled={busy}
               title={armed.isArmed("all") ? "Click again to reject every proposal in the Inbox" : "Reject every proposal in the Inbox"}
@@ -300,7 +295,6 @@
               <button
                 type="button"
                 class="sact"
-                {@attach capFit(SACT)}
                 class:armed={armed.isArmed(u.id)}
                 disabled={busy}
                 title={armed.isArmed(u.id) ? "Click again to delete it for good" : "Delete this proposal"}
@@ -328,7 +322,6 @@
                 <button
                   type="button"
                   class="sact"
-                  {@attach capFit(SACT)}
                   disabled={busy || merging}
                   title="Import dirty changes as a gitgud proposal"
                   onclick={() => actions.proposeWorktree(wt)}>Propose</button
@@ -397,7 +390,6 @@
               <button
                 type="button"
                 class="sact"
-                {@attach capFit(SACT)}
                 disabled={busy || merging}
                 title="Rebase this entire stack onto {stack.root}"
                 onclick={() => actions.runRestack(top.branch, stack.root)}>Restack</button
@@ -415,7 +407,6 @@
                     <button
                       type="button"
                       class="sact"
-                      {@attach capFit(SACT)}
                       aria-label="Open PR for {lvl.branch}"
                       title="Open PR: {lvl.branch} → {lvl.base}"
                       onclick={() => lvl.prUrl && actions.openStackPr(lvl.prUrl)}>PR <Icon name="external" /></button
@@ -629,8 +620,8 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    height: var(--fit-h, var(--row-h-sm, 22px));
-    padding: var(--fit-pt, 0px) 10px var(--fit-pb, 0px) calc(10px + var(--depth, 0) * 14px);
+    height: var(--row-h-sm, 22px);
+    padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
     white-space: nowrap;
     overflow: hidden;
     cursor: default;
@@ -682,8 +673,10 @@
     color: var(--muted);
   }
   .sact {
+    display: inline-flex;
+    align-items: center;
     background: transparent;
-    height: auto;
+    height: 18px;
     margin-left: auto;
     padding: 0 5px;
     border: 1px solid var(--line);

@@ -2,10 +2,8 @@
   import type { Branch, RebaseState, Status } from "$lib/api";
   import { middleTruncate, repoName } from "$lib/text";
   import { ReactiveHold } from "$lib/hold.svelte";
-  import { capFit } from "$lib/capFit";
   import { foldX } from "$lib/motion";
   import { getRepoTab } from "$lib/repo/context";
-  import { screenScale } from "$lib/screenScale.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { jobLine, stripView } from "$lib/jobs/strip";
   import { FLOAT_STRIP_BELOW } from "$lib/windowFit";
@@ -14,9 +12,6 @@
   import Icon from "./Icon.svelte";
 
   const { nav, commands } = getRepoTab();
-  // The pills' and buttons' heights (CSS px), fitted to their labels at every screen scale.
-  const PILL = 26;
-  const BUTTON = 24;
 
   let {
     path,
@@ -101,13 +96,6 @@
   const repoOff = $derived(holds.repo.value);
   const tucked = $derived(holds.tuck.value);
   const short = $derived(holds.short.value);
-  // The bar's height inside its bottom border, so each pill and button is centred on whole device
-  // pixels: at a half pixel its icon and its text round apart.
-  const inner = () => {
-    const s = screenScale.value;
-    return (Math.round((short ? 32 : 40) * s) - Math.max(1, Math.floor(s))) / s;
-  };
-  const inBar = { within: inner };
 
   // Sync B: the next step lights up; diverged, Push is outlined since git refuses it before a pull.
   const behind = $derived(currentBranch?.upstream ? currentBranch.behind : 0);
@@ -125,7 +113,6 @@
   {#if can.sidebar && onsidebar}
     <button
       class="pill side"
-      {@attach capFit(PILL, inBar)}
       class:on={sideOpen}
       aria-label="Sidebar"
       aria-expanded={sideOpen}
@@ -135,7 +122,7 @@
     >
   {/if}
   {#if !repoOff}
-    <button class="pill repo" {@attach capFit(PILL, inBar)} aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother} transition:foldX>
+    <button class="pill repo" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother} transition:foldX>
       <Icon name="repo" />
       <span class="nm">{repoName(root ?? path)}</span>
       <span class="ab"><Icon name="caret" /></span>
@@ -143,13 +130,13 @@
   {/if}
   {#if root && status && branchesLoaded}
     {#if rebasing}
-      <span class="pill br" {@attach capFit(PILL, inBar)} title="Rebasing {rebasing.branch} onto {rebasing.onto}">
+      <span class="pill br" title="Rebasing {rebasing.branch} onto {rebasing.onto}">
         <Icon name="branch" />
         <span class="nm">{middleTruncate(rebasing.branch, 44)}</span>
         <span class="ab">· rebasing</span>
       </span>
     {:else if status.head.kind === "detached"}
-      <span class="pill warn" bind:this={branchPill} {@attach capFit(PILL, inBar)} title="Commits made here belong to no branch">
+      <span class="pill warn" bind:this={branchPill} title="Commits made here belong to no branch">
         <Icon name="warning" /> Detached HEAD at {branchName}
         <button class="bare link" disabled={busy} onclick={onnewbranch}>Create branch…</button>
       </span>
@@ -158,7 +145,6 @@
         class="pill br"
         class:on={picking}
         bind:this={branchPill}
-        {@attach capFit(PILL, inBar)}
         aria-label="Current branch: {branchName}"
         aria-haspopup="dialog"
         aria-expanded={picking}
@@ -179,12 +165,11 @@
       </button>
     {/if}
     {#if !tucked}
-      <button {@attach capFit(BUTTON, inBar)} disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch} transition:foldX
+      <button disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch} transition:foldX
         ><Icon name="kDown" />{#if !lblOff}<span class="lbl" transition:foldX>Fetch</span>{/if}</button
       >
     {/if}
     <button
-      {@attach capFit(BUTTON, inBar)}
       class:pri={behind > 0}
       disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
@@ -195,7 +180,6 @@
       >
     </button>
     <button
-      {@attach capFit(BUTTON, inBar)}
       class={pushLit}
       disabled={!can.push}
       title={publish
@@ -212,25 +196,25 @@
       >
     </button>
     {#if !tucked}
-      <button {@attach capFit(BUTTON, inBar)} disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash} transition:foldX
+      <button disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash} transition:foldX
         ><Icon name="stash" />{#if !lblOff}<span class="lbl" transition:foldX>Stash…</span>{/if}</button
       >
     {/if}
     <span class="sp"></span>
     {#if failed}
-      <button class="failed" {@attach capFit(BUTTON, inBar)} title="{jobLine(failed)} · show its log" onclick={() => jobCenter.show(failed.id)} transition:foldX
+      <button class="failed" title="{jobLine(failed)} · show its log" onclick={() => jobCenter.show(failed.id)} transition:foldX
         ><Icon name="warning" />{failed.title.split(" ")[0]}</button
       >
     {/if}
     {#if tucked}
-      <button class="pill more" {@attach capFit(PILL, inBar)} aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore} transition:foldX><Icon name="more" /></button>
+      <button class="pill more" aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore} transition:foldX><Icon name="more" /></button>
     {/if}
-    <button class="pill undo" {@attach capFit(PILL, inBar)} disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
+    <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
       <Icon name="undo" />{#if !lblOff}<span class="run" transition:foldX
           ><span class="lbl">Undo{lastAction ? `: ${lastAction}` : ""}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
         >{/if}
     </button>
-    <button class="pill" {@attach capFit(PILL, inBar)} disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}><Icon name="redo" /></button>
+    <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}><Icon name="redo" /></button>
   {/if}
 </header>
 

@@ -1,13 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/svelte";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { afterEach, vi } from "vitest";
+import { afterEach } from "vitest";
 import { fakeContext } from "./canvas";
-
-// jsdom lays nothing out and has no OffscreenCanvas: icons sit on a fixed 12 px label's line.
-vi.mock("$lib/textLine", () => ({
-  textLine: () => ({ height: 17, baseline: 13, capRows: 9, capMid: 4.5 }),
-}));
 
 HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement & { __fake?: unknown }) {
   this.__fake ??= fakeContext();

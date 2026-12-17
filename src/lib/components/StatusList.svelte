@@ -13,7 +13,6 @@
 <script lang="ts">
   import { onDestroy, tick as settled, untrack } from "svelte";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
-  import { capFit } from "$lib/capFit";
   import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
   import type { Pending } from "$lib/repo/actions.svelte";
   import { CHANGE_LETTER } from "$lib/changes";
@@ -446,7 +445,7 @@
     {#each lists as group (group.title)}
       {@const verbs = VERBS[group.title]}
       {#if group !== main}
-        <h3 class="grp sub" {@attach capFit(20, { tile: true })}>
+        <h3 class="grp sub">
           {group.title} <span class="count">{countText(group)}</span>
           {#if verbs.all && group.paths.length}
             {@render allButton(group)}

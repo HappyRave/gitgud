@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { OverlapFile } from "$lib/api";
-  import { capFit } from "$lib/capFit";
   import { ago, initials, personColor, RISK_LABEL } from "$lib/overlap/radar";
 
   let { file }: { file: OverlapFile } = $props();
@@ -15,9 +14,9 @@
   );
 </script>
 
-<span class="mark {file.risk}" {title} {@attach capFit(16, { within: { css: "--row-h", or: 24 } })}>
+<span class="mark {file.risk}" {title}>
   {#each file.authors.slice(0, 3) as name (name)}
-    <span class="who" {@attach capFit(14)} style:background={personColor(name)}>{initials(name)}</span>
+    <span class="who" style:background={personColor(name)}>{initials(name)}</span>
   {/each}
   {RISK_LABEL[file.risk]}{#if file.risk !== "merges"}&nbsp;· {ago(file.newest).replace(" ago", "")}{/if}
 </span>
@@ -27,6 +26,7 @@
     flex: none;
     display: inline-flex;
     align-items: center;
+    height: 16px;
     gap: 3px;
     font: 600 10px var(--mono);
     padding: 1px 6px 1px 2px;

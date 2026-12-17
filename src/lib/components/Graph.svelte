@@ -1,7 +1,6 @@
 <script lang="ts">
   import { graphRows, type Row } from "$lib/api";
   import { onMount, tick, untrack } from "svelte";
-  import { capFit } from "$lib/capFit";
   import { DEFAULT_THEME, drawGraph, LANE_WIDTH, laneCount, laneVar, MAX_LANES, readTheme } from "$lib/graph/draw";
   import { fitLabels, labelName } from "$lib/graph/labels";
   import { splitMatch } from "$lib/graph/match";
@@ -527,7 +526,6 @@
                 {@const current = label.kind === "branch" && label.current}
                 <span
                   class="label {label.kind}"
-                  {@attach capFit(18, { within: () => rowHeight })}
                   class:current
                   style:--lane={laneVar(row.layout.node)}
                   title={current ? `${labelName(label)} · current branch` : labelName(label)}>{text}</span
@@ -538,7 +536,6 @@
                   type="button"
                   class="bare label more"
                   tabindex="-1"
-                  {@attach capFit(18, { within: () => rowHeight })}
                   title="{more.slice(0, 10).map(labelName).join('\n')}{more.length > 10 ? `\n… ${more.length - 10} more` : ''}"
                   aria-label="{row.labels.length} refs on this commit"
                   aria-haspopup="menu"
@@ -788,6 +785,9 @@
   }
   .label {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
     padding: 0 5px;
     border-radius: 3px;
     border: 1px solid currentColor;
