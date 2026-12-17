@@ -104,6 +104,25 @@ describe("AppStatsBar", () => {
     }
   });
 
+  it("on a repo tab, reads caches when shown and when the popover opens, not on a timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = backend({ "C:/boat": cache("C:/boat", 100) });
+      render(AppStatsBar, { repos: [{ root: "C:/boat", name: "boat" }] });
+      const reads = () => calls.filter((c) => c.cmd === "repo_caches").length;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(reads()).toBe(1);
+
+      await fireEvent.click(screen.getByRole("button", { name: /100 MB/ }));
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says when CPU and RAM can't be read, and still offers the caches", async () => {
     mockCommands({
       app_stats: () => {

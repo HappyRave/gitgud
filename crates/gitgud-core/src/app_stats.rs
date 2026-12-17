@@ -1,7 +1,10 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+const TREE_SCAN_EVERY: Duration = Duration::from_secs(10);
 
 /// gitgud's CPU and memory, its whole process tree counted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -34,6 +37,8 @@ pub struct ProcessMonitor {
     sys: System,
     root: u32,
     cores: f32,
+    tree_pids: Vec<Pid>,
+    last_tree_scan: Option<Instant>,
 }
 
 impl ProcessMonitor {
@@ -46,11 +51,16 @@ impl ProcessMonitor {
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         #[allow(clippy::cast_precision_loss)]
         let cores = cores as f32;
-        Ok(Self { sys, root, cores })
+        Ok(Self {
+            sys,
+            root,
+            cores,
+            tree_pids: Vec::new(),
+            last_tree_scan: None,
+        })
     }
 
-    /// Refreshes PID/parent structure first, then samples CPU/memory only for gitgud's process tree.
-    pub fn sample(&mut self) -> AppStats {
+    fn discover_tree(&mut self) {
         self.sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -66,7 +76,7 @@ impl ProcessMonitor {
             }
         }
         let root_pid = Pid::from_u32(self.root);
-        let mut tree_pids = Vec::new();
+        self.tree_pids.clear();
         let mut seen = std::collections::HashSet::new();
         if all.contains_key(&root_pid) {
             let mut stack = vec![root_pid];
@@ -74,21 +84,42 @@ impl ProcessMonitor {
                 if !seen.insert(pid) {
                     continue;
                 }
-                tree_pids.push(pid);
+                self.tree_pids.push(pid);
                 if let Some(kids) = children.get(&pid.as_u32()) {
                     stack.extend(kids.iter().copied());
                 }
             }
         }
-        if tree_pids.is_empty() {
+        self.last_tree_scan = Some(Instant::now());
+    }
+
+    /// Refreshes gitgud's process tree periodically (every 10 s), and samples CPU/memory only for those PIDs.
+    pub fn sample(&mut self) -> AppStats {
+        if self.tree_pids.is_empty()
+            || self
+                .last_tree_scan
+                .is_none_or(|t| t.elapsed() >= TREE_SCAN_EVERY)
+        {
+            self.discover_tree();
+        }
+        if self.tree_pids.is_empty() {
             return AppStats::default();
         }
-        self.sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&tree_pids),
-            false,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
-        );
-        let procs: Vec<Proc> = tree_pids
+        let kind = if cfg!(windows) {
+            ProcessRefreshKind::nothing().with_cpu()
+        } else {
+            ProcessRefreshKind::nothing().with_cpu().with_memory()
+        };
+        self.sys
+            .refresh_processes_specifics(ProcessesToUpdate::Some(&self.tree_pids), true, kind);
+        self.tree_pids
+            .retain(|pid| self.sys.process(*pid).is_some());
+        if self.tree_pids.is_empty() {
+            self.last_tree_scan = None;
+            return AppStats::default();
+        }
+        let procs: Vec<Proc> = self
+            .tree_pids
             .iter()
             .filter_map(|pid| self.sys.process(*pid))
             .map(|p| Proc {
