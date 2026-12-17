@@ -77,5 +77,6 @@ export function failure(err: unknown): Failure {
 /** Why the `gitgud` protocol refused; it answers 424 when the LFS object isn't here. */
 export async function refusal(res: Response): Promise<Failure> {
   const reason = (await res.text()) || `${res.status} ${res.statusText}`.trim();
-  return new Failure(reason, res.status === 424 ? "notDownloaded" : "other");
+  const kind = res.status === 424 ? "notDownloaded" : res.headers?.get("X-Gitgud-Error") === "notInVersion" ? "notInVersion" : "other";
+  return new Failure(reason, kind);
 }

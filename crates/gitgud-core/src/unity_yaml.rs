@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::diff::is_binary;
 use crate::ignore::{GITIGNORE, append_lines};
 use crate::repo::{Error, Repo, read_err};
+use crate::sync::lock;
 use crate::unity::{UNITY_YAML_EXTENSIONS, find_unity_root, read_meta_guid};
 use crate::worktree::Side as WorktreeSide;
 
@@ -1001,7 +1002,7 @@ pub(crate) fn guid_index_file(repo: &Repo) -> std::path::PathBuf {
 /// The repo's GUID index: built once (from the saved one when there is one) and
 /// brought up to date after [`forget_guid_index`], saved whenever it changed.
 pub(crate) fn repo_guid_index(repo: &Repo) -> Arc<GuidIndex> {
-    let mut cached = repo.guid_index.lock().expect("guid index lock poisoned");
+    let mut cached = lock(&repo.guid_index);
     let stale = repo.guid_index_stale.swap(false, Ordering::AcqRel);
     if let Some(index) = cached.as_ref()
         && !stale
@@ -1031,7 +1032,7 @@ pub(crate) fn repo_guid_index(repo: &Repo) -> Arc<GuidIndex> {
 
 /// Drops the GUID index from memory and disk; the next use rebuilds it from scratch.
 pub(crate) fn clear_guid_index(repo: &Repo) -> Result<(), Error> {
-    *repo.guid_index.lock().expect("guid index lock poisoned") = None;
+    *lock(&repo.guid_index) = None;
     match fs::remove_file(guid_index_file(repo)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1043,18 +1044,10 @@ pub(crate) fn clear_guid_index(repo: &Repo) -> Result<(), Error> {
 /// changed, and drops the model infos read from the index or work tree.
 pub(crate) fn forget_guid_index(repo: &Repo) {
     repo.guid_index_stale.store(true, Ordering::Release);
-    repo.model_infos
-        .lock()
-        .expect("model info lock poisoned")
-        .forget_live();
-    repo.ignored.lock().expect("ignored lock poisoned").clear();
-    repo.inline_sources
-        .lock()
-        .expect("inline source lock poisoned")
-        .clear();
-    repo.listings
-        .lock()
-        .expect("listings lock poisoned")
+    lock(&repo.model_infos).forget_live();
+    lock(&repo.ignored).clear();
+    lock(&repo.inline_sources).clear();
+    lock(&repo.listings)
         .retain(|(origin, _)| matches!(origin, crate::model::cache::Origin::Tree(_)));
 }
 

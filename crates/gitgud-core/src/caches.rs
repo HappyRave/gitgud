@@ -145,10 +145,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when the cache folder can't be deleted.
     pub fn clear_preview_cache(&self) -> Result<(), Error> {
-        self.model_infos
-            .lock()
-            .expect("model info lock poisoned")
-            .clear();
+        lock(&self.model_infos).clear();
         crate::image::forget_shrunk();
         DiskCache::new(self)
             .clear()

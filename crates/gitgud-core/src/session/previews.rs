@@ -219,9 +219,9 @@ impl Session {
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
         let stored = repo.stored_image(path, version)?;
-        let bytes = self.resolve_stored(id, &repo, path, stored)?;
-        let _permit = crate::image::decoded_here(path).then(crate::image::preview_permit);
-        crate::image::decode_image(path, bytes)
+        repo.decode_stored_image(path, stored, |stored| {
+            self.resolve_stored(id, &repo, path, stored)
+        })
     }
 
     /// Model `path` at `version`, LFS objects up to the auto-fetch limit fetched first

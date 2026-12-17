@@ -121,15 +121,21 @@ enum Prepared {
     Png,
     /// GPU-compressed, as DDS ([`crate::gpu_texture::bc_dds`]).
     Bc,
+    /// Decoded as PNG for formats the webview cannot show directly.
+    Shown,
 }
 
-fn texture_key(source: &[u8], max: u32, kind: Prepared) -> u64 {
-    xxhash_rust::xxh64::xxh64(source, u64::from(max) | ((kind as u64) << 32))
+fn texture_key_from_hash(content_hash: u64, max: u32, kind: Prepared) -> u64 {
+    let mut key_bytes = [0u8; 13];
+    key_bytes[..8].copy_from_slice(&content_hash.to_le_bytes());
+    key_bytes[8..12].copy_from_slice(&max.to_le_bytes());
+    key_bytes[12] = kind as u8;
+    xxhash_rust::xxh64::xxh64(&key_bytes, 0)
 }
 
 /// The memory cache's slot for `key`, made when there is none.
 fn slot(key: u64) -> Slot {
-    let mut cache = SHRUNK.lock().expect("shrunk lock poisoned");
+    let mut cache = lock(&SHRUNK);
     if let Some(s) = cache.2.get(&key) {
         return s.clone();
     }
@@ -141,7 +147,7 @@ fn slot(key: u64) -> Slot {
 
 /// Counts a just-filled slot's texture against the memory budget and evicts oldest idle entries.
 fn account(out: Option<&Vec<u8>>) {
-    let mut cache = SHRUNK.lock().expect("shrunk lock poisoned");
+    let mut cache = lock(&SHRUNK);
     cache.0 += out.map_or(0, Vec::len);
     let mut checked = cache.1.len();
     while (cache.0 > SHRUNK_BUDGET || cache.2.len() > SHRUNK_MAX_ENTRIES) && checked > 0 {
@@ -176,13 +182,28 @@ fn account(out: Option<&Vec<u8>>) {
 
 /// Removes an empty slot after a failed load so future calls retry cleanly.
 fn drop_empty_slot(key: u64, slot: &Slot) {
-    let mut cache = SHRUNK.lock().expect("shrunk lock poisoned");
+    let mut cache = lock(&SHRUNK);
     if cache
         .2
         .get(&key)
         .is_some_and(|existing| std::sync::Arc::ptr_eq(existing, slot))
     {
         cache.2.remove(&key);
+        cache.1.retain(|&k| k != key);
+    }
+}
+
+struct EmptySlotGuard<'a> {
+    key: u64,
+    slot: &'a Slot,
+    filled: bool,
+}
+
+impl Drop for EmptySlotGuard<'_> {
+    fn drop(&mut self) {
+        if !self.filled {
+            drop_empty_slot(self.key, self.slot);
+        }
     }
 }
 
@@ -220,6 +241,15 @@ impl Texture {
     }
 
     /// As the webview shows it: the formats decoded here as PNG, the rest as they are.
+    fn to_shown(&self) -> Result<Vec<u8>, Error> {
+        if !decoded_here(&self.path) {
+            return Ok(self.bytes.clone());
+        }
+        let p = self.pixels()?;
+        encode_rgba_png(p.width(), p.height(), p.as_raw())
+            .map_err(|e| Error::Read(format!("{}: invalid PNG ({e})", self.path)))
+    }
+
     fn into_shown(self) -> Result<Vec<u8>, Error> {
         if !decoded_here(&self.path) {
             return Ok(self.bytes);
@@ -245,27 +275,26 @@ fn prepare_keyed<'t>(
     texture: &mut dyn FnMut() -> Result<&'t Texture, Error>,
 ) -> Result<Option<Vec<u8>>, Error> {
     let slot = slot(key);
-    let mut held = slot.lock().expect("texture slot poisoned");
+    let mut held = lock(&slot);
     if let Some(out) = held.as_ref() {
         return Ok(out.clone());
     }
+    let mut guard = EmptySlotGuard {
+        key,
+        slot: &slot,
+        filled: false,
+    };
     let out = match disk.and_then(|d| d.texture(key)) {
         Some(hit) => hit,
         None => {
-            let prepared = texture().and_then(|texture| {
+            let out = texture().and_then(|texture| {
                 let _permit = preview_permit();
                 match kind {
                     Prepared::Png => shrink(texture, max),
                     Prepared::Bc => texture.pixels().map(|p| crate::gpu_texture::bc_dds(p, max)),
+                    Prepared::Shown => texture.to_shown().map(Some),
                 }
-            });
-            let out = match prepared {
-                Ok(out) => out,
-                Err(e) => {
-                    drop_empty_slot(key, &slot);
-                    return Err(e);
-                }
-            };
+            })?;
             #[cfg(test)]
             {
                 *PREPARED.lock().unwrap().entry(key).or_default() += 1;
@@ -278,12 +307,13 @@ fn prepare_keyed<'t>(
     };
     account(out.as_ref());
     *held = Some(out.clone());
+    guard.filled = true;
     Ok(out)
 }
 
 /// Drops the shrunk textures kept in memory.
 pub(crate) fn forget_shrunk() {
-    *SHRUNK.lock().expect("shrunk lock poisoned") = Default::default();
+    *lock(&SHRUNK) = Default::default();
 }
 
 pub(crate) fn check_memory_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
@@ -344,13 +374,15 @@ impl Repo {
         } else {
             &[Prepared::Png]
         };
+        let content_hash = xxhash_rust::xxh64::xxh64(&stored, 0);
         let keys: Vec<(Prepared, u64)> = kinds
             .iter()
-            .map(|&k| (k, texture_key(&stored, max, k)))
+            .map(|&k| (k, texture_key_from_hash(content_hash, max, k)))
             .collect();
         let wrap = |kind: Prepared, out: Vec<u8>| match kind {
             Prepared::Bc => PreviewTexture::Dds(out),
             Prepared::Png => PreviewTexture::Png(out),
+            Prepared::Shown => PreviewTexture::Original(out),
         };
         let texture = std::cell::OnceCell::new();
         let mut state = Some((stored, resolve));
@@ -380,8 +412,36 @@ impl Repo {
     /// [`Error::NotDownloaded`] for its LFS object, or [`Error::Read`].
     pub fn image_bytes(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
         let stored = self.stored_image(path, version)?;
-        let resolved = self.lfs_resolve_with_fetch(None, path, stored, 0)?;
-        decode_image(path, resolved)
+        self.decode_stored_image(path, stored, |s| {
+            self.lfs_resolve_with_fetch(None, path, s, 0)
+        })
+    }
+
+    /// Decodes `stored` image bytes for the webview, caching formats converted to PNG.
+    pub(crate) fn decode_stored_image(
+        &self,
+        path: &str,
+        stored: Vec<u8>,
+        resolve: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, Error>,
+    ) -> Result<Vec<u8>, Error> {
+        if !decoded_here(path) {
+            return resolve(stored);
+        }
+        let disk = crate::disk_cache::DiskCache::new(self);
+        let key = texture_key_from_hash(xxhash_rust::xxh64::xxh64(&stored, 0), 0, Prepared::Shown);
+        let texture = std::cell::OnceCell::new();
+        let mut state = Some((stored, resolve));
+        let mut read = || -> Result<&Texture, Error> {
+            if texture.get().is_none() {
+                let (stored, run) = state.take().expect("read once");
+                let _ = texture.set(Texture::new(path, run(stored)?));
+            }
+            Ok(texture.get().expect("just read"))
+        };
+        Ok(
+            prepare_keyed(key, 0, Prepared::Shown, Some(&disk), &mut read)?
+                .expect("Prepared::Shown always returns bytes"),
+        )
     }
 
     pub(crate) fn image_rgba(&self, path: &str, version: &Version) -> Result<RgbaImage, Error> {
@@ -434,10 +494,11 @@ impl Repo {
     /// [`Error::Refused`] when `path` escapes the repo or is inside `.git`,
     /// [`Error::NotInVersion`], or [`Error::Read`].
     pub fn file_at(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
-        let inside = Path::new(path).components().all(|c| match c {
-            std::path::Component::Normal(name) => !is_git_dir(name),
-            _ => false,
-        });
+        let inside = !path.is_empty()
+            && Path::new(path).components().all(|c| match c {
+                std::path::Component::Normal(name) => !is_git_dir(name),
+                _ => false,
+            });
         if !inside {
             return Err(Error::Refused(format!(
                 "{path} is not a path inside the repo"
@@ -445,7 +506,8 @@ impl Repo {
         }
         match self.versioned_file(path, version) {
             Err(missing @ Error::NotInVersion(_)) if self.ignored_on_disk(path) => {
-                std::fs::read(self.root().join(path)).map_err(|_| missing)
+                let disk_path = crate::paths::inside(self.root(), Some(path))?;
+                std::fs::read(disk_path).map_err(|_| missing)
             }
             found => found,
         }
@@ -459,7 +521,7 @@ impl Repo {
                 .map(|(i, _)| format!("{}/", &path[..i]))
         };
         {
-            let known = self.ignored.lock().expect("ignored lock poisoned");
+            let known = lock(&self.ignored);
             if let Some(&k) = known.get(path) {
                 return k;
             }
@@ -497,7 +559,7 @@ impl Repo {
                 true
             })
         };
-        let mut known = self.ignored.lock().expect("ignored lock poisoned");
+        let mut known = lock(&self.ignored);
         known.insert(path.to_owned(), ignored);
         if let Some(dir) = ignored_dir {
             known.insert(dir, true);
@@ -508,11 +570,14 @@ impl Repo {
     fn versioned_file(&self, path: &str, version: &Version) -> Result<Vec<u8>, Error> {
         let missing = || Error::NotInVersion(path.to_owned());
         match version {
-            Version::Worktree => match std::fs::read(self.root().join(path)) {
-                Ok(d) => Ok(d),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(missing()),
-                Err(e) => Err(read_err(e)),
-            },
+            Version::Worktree => {
+                let disk_path = crate::paths::inside(self.root(), Some(path))?;
+                match std::fs::read(disk_path) {
+                    Ok(d) => Ok(d),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(missing()),
+                    Err(e) => Err(read_err(e)),
+                }
+            }
             Version::Commit(id) | Version::Parent(id) => {
                 let repo = self.gix();
                 let oid = gix::ObjectId::from_hex(id.as_bytes())
@@ -1331,7 +1396,7 @@ mod tests {
         });
         assert!(matches!(outs[0], PreviewTexture::Dds(_)));
         assert!(outs.iter().all(|o| *o == outs[0]));
-        let key = xxhash_rust::xxh64::xxh64(&png, 512 | ((Prepared::Bc as u64) << 32));
+        let key = texture_key_from_hash(xxhash_rust::xxh64::xxh64(&png, 0), 512, Prepared::Bc);
         let prepared = PREPARED.lock().unwrap().get(&key).copied();
         assert_eq!(prepared, Some(1));
     }
@@ -1557,5 +1622,71 @@ mod tests {
         let img = RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]));
         let png = encode_rgba_png(4, 4, img.as_raw()).unwrap();
         assert!(shrink(&Texture::new("a.png", png), 0).unwrap().is_none());
+    }
+
+    #[test]
+    fn file_at_rejects_empty_path_and_escaping_symlinks() {
+        let repo = crate::testing::TestRepo::init();
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.txt");
+        std::fs::write(&secret, b"top-secret").unwrap();
+        let r = crate::repo::open(repo.path()).unwrap();
+        assert!(matches!(
+            r.file_at("", &Version::Worktree),
+            Err(Error::Refused(_))
+        ));
+
+        let link = repo.path().join("escape.txt");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&secret, &link);
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&secret, &link);
+        if made.is_ok() {
+            assert!(
+                matches!(
+                    r.file_at("escape.txt", &Version::Worktree),
+                    Err(Error::Refused(_))
+                ),
+                "escaping worktree symlink must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn prepare_keyed_recovers_cleanly_after_panic() {
+        let _guard = shared_cache();
+        forget_shrunk();
+        let key = 0xDEAD_BEEF_CAFE_0001u64;
+        let panicked = std::panic::catch_unwind(|| {
+            let _ = prepare_keyed(key, 64, Prepared::Png, None, &mut || {
+                panic!("simulated decoder panic")
+            });
+        });
+        assert!(panicked.is_err());
+
+        let img = encoded(&RgbaImage::new(16, 16), ImageFormat::Png);
+        let tex = Texture::new("ok.png", img);
+        let res = prepare_keyed(key, 64, Prepared::Png, None, &mut || Ok(&tex));
+        assert!(res.is_ok(), "slot must not stay poisoned after panic");
+        forget_shrunk();
+    }
+
+    #[test]
+    fn decode_stored_image_caches_converted_formats() {
+        let _guard = shared_cache();
+        forget_shrunk();
+        let repo = crate::testing::TestRepo::init();
+        let raw_tga = tga(8, 8);
+        repo.write("tex.tga", "placeholder").commit_all("one");
+        std::fs::write(repo.path().join("tex.tga"), &raw_tga).unwrap();
+        let r = crate::repo::open(repo.path()).unwrap();
+
+        let key = texture_key_from_hash(xxhash_rust::xxh64::xxh64(&raw_tga, 0), 0, Prepared::Shown);
+        let first = r.image_bytes("tex.tga", &Version::Worktree).unwrap();
+        let second = r.image_bytes("tex.tga", &Version::Worktree).unwrap();
+        assert_eq!(first, second);
+        assert!(first.starts_with(b"\x89PNG"));
+        assert_eq!(PREPARED.lock().unwrap().get(&key).copied(), Some(1));
+        forget_shrunk();
     }
 }

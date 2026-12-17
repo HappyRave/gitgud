@@ -54,7 +54,19 @@ pub fn respond_timed(
         ..Default::default()
     };
     let mut part = None;
-    let answer = guarded(|| read(session, method, uri, range, body, &mut steps, &mut part));
+    let mut immutable = false;
+    let answer = guarded(|| {
+        read(
+            session,
+            method,
+            uri,
+            range,
+            body,
+            &mut steps,
+            &mut part,
+            &mut immutable,
+        )
+    });
     let timing = format!(
         "queue;dur={:.1}, read;dur={:.1}, shrink;dur={:.1}, total;dur={:.1}",
         ms(steps.queue),
@@ -63,7 +75,7 @@ pub fn respond_timed(
         ms(started.elapsed()),
     );
     match answer {
-        Ok((bytes, mime)) => {
+        Ok((bytes, mime, accept_ranges)) => {
             let mut reply = Response::builder();
             if let Some((start, total)) = part {
                 let last = (start + bytes.len() as u64).saturating_sub(1);
@@ -74,32 +86,69 @@ pub fn respond_timed(
                         header::CONTENT_RANGE,
                         format!("bytes {start}-{last}/{total}"),
                     );
+            } else if accept_ranges {
+                reply = reply.header(header::ACCEPT_RANGES, "bytes");
             }
+            let cache_control = if immutable {
+                "public, max-age=31536000, immutable"
+            } else {
+                "no-store"
+            };
             reply
                 .header(header::CONTENT_TYPE, mime)
                 .header(header::CONTENT_LENGTH, bytes.len())
-                .header(header::CACHE_CONTROL, "no-store")
+                .header(header::CACHE_CONTROL, cache_control)
                 // Repo files are data: never sniffed, and an SVG or HTML one can't run script.
                 .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
                 .header(header::CONTENT_SECURITY_POLICY, "sandbox")
                 .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
                 .header(
                     header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                    "Content-Length, Content-Range, Server-Timing",
+                    "Content-Length, Content-Range, Server-Timing, X-Gitgud-Error",
                 )
                 .header("Server-Timing", timing)
                 .body(bytes)
         }
-        Err((status, message)) => Response::builder()
-            .status(status)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .body(message.into_bytes()),
+        Err(err) => {
+            let mut reply = Response::builder()
+                .status(err.status)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    "Content-Range, X-Gitgud-Error",
+                );
+            if let Some(kind) = err.kind {
+                reply = reply.header("X-Gitgud-Error", kind);
+            }
+            if let Some(cr) = err.content_range {
+                reply = reply.header(header::CONTENT_RANGE, cr);
+            }
+            reply.body(err.message.into_bytes())
+        }
     }
     .expect("static headers are valid")
 }
 
-type Answer = Result<(Vec<u8>, &'static str), (StatusCode, String)>;
+struct ErrReply {
+    status: StatusCode,
+    kind: Option<&'static str>,
+    message: String,
+    content_range: Option<String>,
+}
+
+impl ErrReply {
+    fn plain(status: StatusCode, message: String) -> Self {
+        Self {
+            status,
+            kind: None,
+            message,
+            content_range: None,
+        }
+    }
+}
+
+type Answer = Result<(Vec<u8>, &'static str, bool), ErrReply>;
 
 /// `read`, answering 500 when it panics: a decoder that panics on a malformed
 /// file must still answer, or the viewer waits forever.
@@ -110,7 +159,7 @@ fn guarded(read: impl FnOnce() -> Answer) -> Answer {
             .map(|s| (*s).to_owned())
             .or_else(|| panic.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic".to_owned());
-        Err((
+        Err(ErrReply::plain(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("gitgud failed reading this file: {reason}"),
         ))
@@ -137,6 +186,23 @@ fn byte_range(header: &str) -> Option<(u64, Option<u64>)> {
     Some((start, end))
 }
 
+fn is_reversed_range(header: &str) -> bool {
+    let Some((a, b)) = header
+        .strip_prefix("bytes=")
+        .and_then(|s| s.split_once('-'))
+    else {
+        return false;
+    };
+    if b.contains(',') {
+        return false;
+    }
+    let Ok(start) = a.trim().parse::<u64>() else {
+        return false;
+    };
+    let b = b.trim();
+    !b.is_empty() && b.parse::<u64>().is_ok_and(|end| end < start)
+}
+
 #[derive(Default)]
 struct Steps {
     queue: Duration,
@@ -158,6 +224,7 @@ fn timed<T>(into: &mut Duration, f: impl FnOnce() -> T) -> T {
 
 /// The answer to one request; `part` is set to (first byte, file length) when it
 /// answers a range.
+#[allow(clippy::too_many_arguments)]
 fn read(
     session: &Session,
     method: &str,
@@ -166,8 +233,9 @@ fn read(
     body: &[u8],
     steps: &mut Steps,
     part: &mut Option<(u64, u64)>,
-) -> Result<(Vec<u8>, &'static str), (StatusCode, String)> {
-    let bad = |m: &str| (StatusCode::BAD_REQUEST, m.to_owned());
+    immutable: &mut bool,
+) -> Answer {
+    let bad = |m: &str| ErrReply::plain(StatusCode::BAD_REQUEST, m.to_owned());
     let url = Url::parse(uri).map_err(|e| bad(&e.to_string()))?;
     let param = |name: &str| {
         url.query_pairs()
@@ -181,7 +249,7 @@ fn read(
         let key = param("key").ok_or_else(|| bad("missing key"))?;
         if method == "POST" {
             if body.len() > MAX_UPLOAD_BYTES {
-                return Err((
+                return Err(ErrReply::plain(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     format!(
                         "upload exceeds {} MiB limit",
@@ -190,15 +258,18 @@ fn read(
                 ));
             }
             session.keep_geometry(repo, &key, body).map_err(fail)?;
-            return Ok((Vec::new(), "text/plain"));
+            return Ok((Vec::new(), "text/plain", false));
         }
         let kept = timed(&mut steps.read, || session.kept_geometry(repo, &key)).map_err(fail)?;
+        *immutable = true;
         return kept
-            .map(|bytes| (bytes, "application/octet-stream"))
-            .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no meshes kept for {key}")));
+            .map(|bytes| (bytes, "application/octet-stream", false))
+            .ok_or_else(|| {
+                ErrReply::plain(StatusCode::NOT_FOUND, format!("no meshes kept for {key}"))
+            });
     }
     if method != "GET" {
-        return Err((
+        return Err(ErrReply::plain(
             StatusCode::METHOD_NOT_ALLOWED,
             format!("{method} {}", url.path()),
         ));
@@ -220,27 +291,40 @@ fn read(
     let bc = param("gpu").as_deref() == Some("bc");
     // `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
     let fetch = param("fetch").as_deref() != Some("0");
+    *immutable = fetch && matches!(version, Version::Commit(_) | Version::Parent(_));
     if url.path() == "/file" {
+        if let Some(hdr) = range
+            && is_reversed_range(hdr)
+        {
+            return Err(ErrReply::plain(
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "invalid byte range".to_owned(),
+            ));
+        }
         if let Some((start, end)) = range.and_then(byte_range) {
-            let limit = end.map_or(RANGE_CHUNK, |e| (e - start + 1).min(RANGE_CHUNK));
+            let limit = end.map_or(RANGE_CHUNK, |e| {
+                e.saturating_sub(start).saturating_add(1).min(RANGE_CHUNK)
+            });
             let got = timed(&mut steps.read, || {
                 session.file_range(repo, &path, &version, start, limit)
             })
             .map_err(fail)?;
             if start >= got.total {
-                return Err((
-                    StatusCode::RANGE_NOT_SATISFIABLE,
-                    format!("{path} is {} bytes", got.total),
-                ));
+                return Err(ErrReply {
+                    status: StatusCode::RANGE_NOT_SATISFIABLE,
+                    kind: None,
+                    message: format!("{path} is {} bytes", got.total),
+                    content_range: Some(format!("bytes */{}", got.total)),
+                });
             }
             *part = Some((got.start, got.total));
-            return Ok((got.bytes, file_mime(&path)));
+            return Ok((got.bytes, file_mime(&path), true));
         }
         let bytes = timed(&mut steps.read, || {
             session.file_bytes(repo, &path, &version)
         })
         .map_err(fail)?;
-        return Ok((bytes, file_mime(&path)));
+        return Ok((bytes, file_mime(&path), true));
     }
     match url.path() {
         "/model" if param("meshes").is_some() => {
@@ -250,14 +334,14 @@ fn read(
                 session.inline_meshes(repo, &path, &version, &ids, fetch)
             })
             .map_err(fail)?;
-            Ok((bytes, "application/octet-stream"))
+            Ok((bytes, "application/octet-stream", false))
         }
         "/model" if param("terrain").is_some() => {
             let bytes = timed(&mut steps.read, || {
                 session.terrain_glb(repo, &path, &version, max.unwrap_or(0), fetch)
             })
             .map_err(fail)?;
-            Ok((bytes, "model/gltf-binary"))
+            Ok((bytes, "model/gltf-binary", false))
         }
         "/model" if param("mesh").is_some() => {
             let mesh = param("mesh").unwrap_or_default();
@@ -265,7 +349,7 @@ fn read(
                 session.inline_mesh(repo, &path, &version, &mesh, fetch)
             })
             .map_err(fail)?;
-            Ok((bytes, "model/gltf-binary"))
+            Ok((bytes, "model/gltf-binary", false))
         }
         "/model" => {
             let kind = model_kind(&path).ok_or_else(|| bad("not a 3D model"))?;
@@ -273,12 +357,12 @@ fn read(
                 session.model_bytes(repo, &path, &version, fetch)
             })
             .map_err(fail)?;
-            Ok((bytes, model_mime(kind)))
+            Ok((bytes, model_mime(kind), false))
         }
         "/audio" => {
             let bytes = timed(&mut steps.read, || session.audio_wav(repo, &path, &version))
                 .map_err(fail)?;
-            Ok((bytes, "audio/wav"))
+            Ok((bytes, "audio/wav", false))
         }
         "/ref" => {
             let reference = param("ref").ok_or_else(|| bad("missing ref"))?;
@@ -293,13 +377,17 @@ fn read(
                     session.file_bytes(repo, &ref_path, &version)
                 })
                 .map_err(fail)?;
-                Ok((bytes, "application/octet-stream"))
+                Ok((bytes, "application/octet-stream", false))
             }
         }
-        _ => {
+        "/image" => {
             let mime = image_type(&path).ok_or_else(|| bad("not an image"))?;
             serve_image(session, repo, &path, &version, mime, max, bc, steps)
         }
+        other => Err(ErrReply::plain(
+            StatusCode::NOT_FOUND,
+            format!("unknown route {other}"),
+        )),
     }
 }
 
@@ -317,7 +405,7 @@ fn serve_image(
     let Some(max) = max else {
         let bytes =
             timed(&mut steps.read, || session.image_bytes(repo, path, version)).map_err(fail)?;
-        return Ok((bytes, mime));
+        return Ok((bytes, mime, false));
     };
     // Kept textures are found by the file as stored, so a hit decodes nothing.
     let stored = timed(&mut steps.read, || {
@@ -329,20 +417,26 @@ fn serve_image(
     })
     .map_err(fail)?;
     Ok(match texture {
-        PreviewTexture::Dds(dds) => (dds, "image/vnd-ms.dds"),
-        PreviewTexture::Png(png) => (png, "image/png"),
-        PreviewTexture::Original(bytes) => (bytes, mime),
+        PreviewTexture::Dds(dds) => (dds, "image/vnd-ms.dds", false),
+        PreviewTexture::Png(png) => (png, "image/png", false),
+        PreviewTexture::Original(bytes) => (bytes, mime, false),
     })
 }
 
-fn fail(e: Error) -> (StatusCode, String) {
-    let status = match e {
+fn fail(e: Error) -> ErrReply {
+    let (status, kind) = match e {
         // Tells the viewers to offer "Fetch".
-        Error::NotDownloaded(_) => StatusCode::FAILED_DEPENDENCY,
-        Error::Refused(_) | Error::NotInVersion(_) | Error::UnknownRepo(_) => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
+        Error::NotDownloaded(_) => (StatusCode::FAILED_DEPENDENCY, Some("notDownloaded")),
+        Error::NotInVersion(_) => (StatusCode::NOT_FOUND, Some("notInVersion")),
+        Error::Refused(_) | Error::UnknownRepo(_) => (StatusCode::NOT_FOUND, None),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, None),
     };
-    (status, e.to_string())
+    ErrReply {
+        status,
+        kind,
+        message: e.to_string(),
+        content_range: None,
+    }
 }
 
 #[cfg(test)]
@@ -357,9 +451,9 @@ mod tests {
     #[test]
     fn a_reader_that_panics_still_answers() {
         let answer = guarded(|| panic!("bad TGA header"));
-        let (status, message) = answer.unwrap_err();
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(message.contains("bad TGA header"), "{message}");
+        let err = answer.unwrap_err();
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(err.message.contains("bad TGA header"), "{}", err.message);
     }
 
     #[test]
@@ -778,5 +872,87 @@ mod tests {
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()[header::CONTENT_TYPE], "image/vnd-ms.dds");
         assert_eq!(&r.body()[0..4], b"DDS ");
+    }
+
+    #[test]
+    fn routes_headers_ranges_and_errors_are_well_formed() {
+        let repo = TestRepo::init();
+        repo.write("pic.png", "\u{89}PNG\0v1")
+            .write("empty.bin", "")
+            .commit_all("one");
+        let head = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+
+        // Unknown route returns 404, not 400 "not an image".
+        let unknown = respond(
+            &session,
+            &format!("http://gitgud.localhost/unknown?repo={id}&path=pic.png&at=head"),
+        );
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+        // Immutable commit versions cache aggressively; mutable versions stay no-store.
+        let immutable = respond(
+            &session,
+            &format!(
+                "http://gitgud.localhost/image?repo={id}&path=pic.png&at=commit&commit={head}"
+            ),
+        );
+        assert_eq!(
+            immutable.headers()[header::CACHE_CONTROL],
+            "public, max-age=31536000, immutable"
+        );
+        let mutable = respond(
+            &session,
+            &format!("http://gitgud.localhost/image?repo={id}&path=pic.png&at=worktree"),
+        );
+        assert_eq!(mutable.headers()[header::CACHE_CONTROL], "no-store");
+
+        // Missing file carries X-Gitgud-Error: notInVersion.
+        let missing = respond(
+            &session,
+            &format!("http://gitgud.localhost/image?repo={id}&path=gone.png&at=head"),
+        );
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.headers()["X-Gitgud-Error"], "notInVersion");
+
+        // 200 OK /file advertises Accept-Ranges; reversed/empty/u64::MAX ranges behave cleanly.
+        let full_file = respond(
+            &session,
+            &format!("http://gitgud.localhost/file?repo={id}&path=pic.png&at=head"),
+        );
+        assert_eq!(full_file.status(), StatusCode::OK);
+        assert_eq!(full_file.headers()[header::ACCEPT_RANGES], "bytes");
+
+        let rev = respond_timed(
+            &session,
+            "GET",
+            &format!("http://gitgud.localhost/file?repo={id}&path=pic.png&at=head"),
+            Some("bytes=9-5"),
+            &[],
+            Instant::now(),
+        );
+        assert_eq!(rev.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+        let empty_probe = respond_timed(
+            &session,
+            "GET",
+            &format!("http://gitgud.localhost/file?repo={id}&path=empty.bin&at=head"),
+            Some("bytes=0-0"),
+            &[],
+            Instant::now(),
+        );
+        assert_eq!(empty_probe.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(empty_probe.headers()[header::CONTENT_RANGE], "bytes */0");
+
+        let max_end = respond_timed(
+            &session,
+            "GET",
+            &format!("http://gitgud.localhost/file?repo={id}&path=pic.png&at=head"),
+            Some(&format!("bytes=0-{}", u64::MAX)),
+            &[],
+            Instant::now(),
+        );
+        assert_eq!(max_end.status(), StatusCode::PARTIAL_CONTENT);
     }
 }

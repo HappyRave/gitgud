@@ -248,10 +248,7 @@ impl Repo {
     ) -> Result<Arc<InlineSource>, Error> {
         let key = format!("{path}@{version:?}");
         let slot = {
-            let mut kept = self
-                .inline_sources
-                .lock()
-                .expect("inline source lock poisoned");
+            let mut kept = lock(&self.inline_sources);
             let slot = match kept.iter().position(|(k, _)| *k == key) {
                 Some(at) => kept.remove(at).1,
                 None => InlineSlot::default(),
@@ -260,7 +257,7 @@ impl Repo {
             slot
         };
         // Held while loading, so the burst of requests for this file reads it once.
-        let mut source = slot.lock().expect("inline source slot poisoned");
+        let mut source = lock(&slot);
         if let Some(s) = source.as_ref() {
             return Ok(s.clone());
         }
@@ -358,7 +355,7 @@ impl Repo {
             model_kind(path).ok_or_else(|| Error::Refused(format!("{path} is not a 3D model")))?;
         let origin = tree::origin(self, version)?;
         let generation = {
-            let mut kept = self.model_infos.lock().expect("model info lock poisoned");
+            let mut kept = lock(&self.model_infos);
             if let Some(hit) = kept.get(path, &origin) {
                 return Ok(hit);
             }
@@ -388,10 +385,7 @@ impl Repo {
             }
         };
         let arc = Arc::new(info);
-        self.model_infos
-            .lock()
-            .expect("model info lock poisoned")
-            .put(path, origin, arc.clone(), generation);
+        lock(&self.model_infos).put(path, origin, arc.clone(), generation);
         Ok(arc)
     }
 

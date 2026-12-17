@@ -38,6 +38,16 @@ describe("failure", () => {
     const missing = await refusal(new Response("t.png: this LFS version isn't downloaded", { status: 424 }));
     expect(missing).toMatchObject({ kind: "notDownloaded", message: "t.png: this LFS version isn't downloaded" });
     expect((await refusal(new Response("t.png is not in that version", { status: 404 }))).kind).toBe("other");
+    expect(
+      (
+        await refusal(
+          new Response("t.png is not in that version", {
+            status: 404,
+            headers: { "X-Gitgud-Error": "notInVersion" },
+          }),
+        )
+      ).kind,
+    ).toBe("notInVersion");
     expect((await refusal(new Response("", { status: 500 }))).message).toBe("500");
   });
 });
