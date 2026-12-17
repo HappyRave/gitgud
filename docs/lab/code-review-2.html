@@ -44,6 +44,7 @@ code { font: .9em var(--mono); overflow-wrap: anywhere; }
 .t-ran { background: var(--add); color: var(--add-ink); }
 .t-pick { background: var(--pick); color: var(--pick-ink); }
 .t-q { background: var(--pick); color: var(--pick-ink); }
+.tag.t-done { background: var(--add); color: var(--add-ink); }
 .where { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; max-width: none; }
 summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 11px 16px; cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
@@ -73,6 +74,7 @@ ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 
   <header class="top">
     <h1>gitgud code review 2: backend and UI link</h1>
     <p>Current <code>dev</code> (ac2df8f), reviewed 16 December 2026. Round one was <a href="code-review.html">C71 to C95</a>, all fixed; nothing here repeats it, and numbers carry on from it. This round also covers what round one skipped: the Unity YAML parsers, the 3D, image and media readers, and the viewers.</p>
+    <p><b>All fixed but C145: C96 to C144 and C146</b>, marked below, in six commits on <code>dev</code>, one per step of the order of work. Max: “Fix in that order”, with my picks for C101 and C117, “Grey out” for C96 and “Stream with Range” for C126. C105 took my pick too: the cap is gone. C145 waits, as its fix says, for the next time either parser is touched. Of the dead code, the <code>"plugin:dialog|open"</code> entry stays: the test mocks answering the dialog plugin are typed through it.</p>
     <p>Five reviewers each took one area: core plumbing, the command layer and protocol, the frontend's logic, Unity / 3D / media, and history / diff / git operations. I checked every finding against the code before it went on this page. One finding was dropped: it said hidden tabs poll cache stats, but they don't.</p>
     <p>Each finding says how sure it is: <span class="tag t-ran">Proven</span> a throwaway program outside the repo showed it happen, <span class="tag t-ran">Measured</span> timed or counted, <span class="tag t-read">Read in code</span> traced but not run, so start with the failing test.
       Size of the fix: <b>S</b> one place, <b>M</b> a few files, <b>L</b> its own round of work. <span class="tag t-q">Question</span> means Max decides first.</p>
@@ -134,7 +136,7 @@ ol.q, ul.l { margin: 0; padding-left: 22px; display: grid; gap: 8px; max-width: 
   <section class="part" id="arch"><h2>Architecture</h2><p class="lead">No big moves this round. These make the code shorter or stop copies drifting.</p></section>
 
   <section class="part" id="dup"><h2>Duplicated and dead code</h2>
-    <p class="lead">Duplicates that need more than a line are cards above (<a href="#C143">C143</a> to <a href="#C146">C146</a>). Dead code:</p>
+    <p class="lead">Duplicates that need more than a line are cards above (<a href="#C143">C143</a> to <a href="#C146">C146</a>). Dead code: <span class="tag t-done">Done</span> on 17 December, but the dialog entry, which the test mocks need.</p>
     <div class="f box"><div class="scroll"><table>
       <tr><th>What</th><th>Where</th><th>Fix</th></tr>
       <tr><td>Command nobody calls: <code>pr_url_with_base</code>. Its test repeats one that <code>branch_stacks</code> already covers</td><td><code>commands/git.rs:267</code>, <code>lib.rs:286</code>, <code>tests.rs:2646</code></td><td>Delete</td></tr>
@@ -409,6 +411,60 @@ const FINDINGS = [
     fix: ["Use `getRepoTab()` only (tests set fakes with `setRepoTab`) and `menus.refs()`."] },
 ];
 
+const DONE = {
+  C96: "with “Ignore whitespace” on, hunk and line staging grey out, with the reason in their tooltip (Max's pick).",
+  C97: "the Unity open-assets check reads `Temp/UnityLockfile` live on every switch, merge and rebase.",
+  C98: "the inline rename is refused, with a message, once HEAD moved on from the commit you were renaming.",
+  C99: "the picked paths are literal, so a name like `a[1].txt` matches only itself. A test approves one such file next to `a1.txt`.",
+  C100: "a commit, checkout or `git add` made elsewhere during a fetch or push is held and reported when the pause ends. The background stat refresh keeps its new index stamp only when nothing was staged or committed meanwhile.",
+  C101: "outside changes show during a fetch or push; only a pull waits (Max's pick).",
+  C102: "“Fetch visible” fetches an open repo the way its own Fetch does: one refresh, no inline gc, its packs cleaned on cancel.",
+  C103: "AI drafts, LFS lock / unlock and the other calls that move nothing go through `RepoSession.call`: shown on the strip, never queued, so Push, Pull and the menus stay live.",
+  C104: "a texture is decoded once, up to 8192 square, and shrunk or compressed from those pixels. One that won't decode is an error, and a small web image is sized from its header.",
+  C105: "a scene is read in chunks to its end; a read error is logged instead of taken for the end of the file.",
+  C106: "the strip's git info follows the choice made in Settings › Git.",
+  C107: "Rust keeps how each conflict was resolved in the stop's record and builds the message from it, so it survives a reopen and leaves with an undo.",
+  C108: "both sides' textures warm in one call; a newer one stops the one under way.",
+  C109: "the three report their error.",
+  C110: "every commit a search asked about keeps its paths, whatever the history's size, and a newer search cancels the older.",
+  C111: "a write that touches no file keeps the cached status, unless `config`, `info/attributes` or `info/exclude` moved.",
+  C112: "the ref panels reload only when a refresh says refs or config moved.",
+  C113: "the status-based reads key on whether the repo is a Unity one, not on the Unity info object a refs read renews: once per status read.",
+  C114: "the diff pane reloads only when its file's stamp moved.",
+  C115: "the table keeps its parse and its 3D result while the conflict is unchanged, and the merge stages are shared instead of copied.",
+  C116: "the follow check reads the cached status instead of scanning.",
+  C117: "a hidden tab takes its count from `repo-changed` and reads once shown (Max's pick).",
+  C118: "compare takes the untracked files from the cached status and reads no file whole.",
+  C119: "each text file's risk is kept by base, tip, path and its stamp on disk, so a save re-merges only that file.",
+  C120: "the files are written with one `checkout-index`.",
+  C121: "the working copy's lists look files up in sets.",
+  C122: "GUIDs are deduplicated through a set.",
+  C123: "the decoded pixels are shrunk directly; no PNG round trip.",
+  C124: "decode slots are held around CPU work only, never around an LFS download.",
+  C125: "a scene's missing LFS maps and models come down in one `git lfs fetch`, at the version shown.",
+  C126: "videos stream from the protocol by range (Max's pick), and the frame scan reads them with CORS so its canvas stays readable.",
+  C127: "each layer is cut to what one tile covers as it is read.",
+  C128: "the prediction is reused while only messages change, so typing a message neither re-predicts nor greys out Start.",
+  C129: "LFS paths no longer look missing, so no second `git diff`. `commit_stats` still reads the commit's files itself: they're cached, and passing them from the UI would add a parameter for little.",
+  C130: "the tab list is rebuilt only when a tab's count changes. No dedicated test: jsdom has no layout to count.",
+  C131: "one sleeper at most, saving once a run of switches pauses; the command returns nothing.",
+  C132: "the Library's total is read when it is shown and when the popover opens, never on a timer. The core lookup is unchanged, so it has no new test.",
+  C133: "four of the five callers read `cached_index`. `ignored_dirs.rs` keeps gix's: it holds a plain gix repository, not the `Repo` whose index is cached, and reads the index only for a folder git's rules ignore.",
+  C134: "blobs hand over their bytes instead of copying them.",
+  C135: "model infos are shared, not deep-copied.",
+  C136: "an entry keeps the stash reflog only when it moved.",
+  C137: "closing the plan drops its graph (`plan_preview_end`).",
+  C138: "“Restore these files” reads only its own entry's paths (`OpLog::entry`).",
+  C139: "both channels are checked at once, and the download reports progress only when its percent (or, size unknown, its MiB) moves.",
+  C140: "the tab loads branches and stashes (`RepoExtras`); the sidebar, Pull / Push and the compare view's pickers take them from there.",
+  C141: "the updater and `notify` return the typed error; an update server out of reach reads as `unreachable` with its host.",
+  C142: "`leftStash` takes Rust's `leftFor` (`.git/gitgud/left-stashes.json`); the jobs `keep` copy is gone, the backend says which jobs dropped (`jobs-dropped`); a failed network run names its job (`Failure.job`); `pathKey` stays in TypeScript, checked against Rust's by shared cases (`pathKey.cases.json`). ConflictView's `isUnityYaml` path test stays: an LFS Unity YAML conflict has kind `binary`, so the kind alone can't tell.",
+  C143: "one adapter, `with_progress`, for the nine commands. The task-progress event still goes out beside the job's: later.",
+  C144: "`write_with` holds the tail once, and `write`, `write_paths` and `write_destructive` sit on it. Only the pull keeps its own: its network part runs outside the write.",
+  C146: "Sidebar and WorkingCopy take their actions from the tab (`repoTab()`, which throws outside one); tests give them `fakeRepoTab()`.",
+};
+const LATER = { C145: "as the fix says, when either parser is next touched." };
+
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -418,8 +474,10 @@ for (const f of FINDINGS) {
   el.className = "f c";
   el.id = f.id;
   el.dataset.sev = f.sev;
-  el.innerHTML = `<summary><span class="id">${f.id}</span><span class="ct">${rich(f.t)}</span><span class="tag s-${f.sev}">${cap(f.sev)}</span><span class="tag ${f.how === "Read in code" ? "t-read" : "t-ran"}">${f.how}</span><span class="tag t-size" title="Size of the fix">${f.size}</span>${f.q ? `<span class="tag t-q">Question</span>` : ""}</summary>
+  el.innerHTML = `<summary><span class="id">${f.id}</span><span class="ct">${rich(f.t)}</span><span class="tag s-${f.sev}">${cap(f.sev)}</span><span class="tag ${f.how === "Read in code" ? "t-read" : "t-ran"}">${f.how}</span><span class="tag t-size" title="Size of the fix">${f.size}</span>${DONE[f.id] ? `<span class="tag t-done">Fixed</span>` : ""}${LATER[f.id] ? `<span class="tag t-q">Later</span>` : ""}</summary>
     <div class="cb"><p class="where">${esc(f.where)}</p>
+    ${DONE[f.id] ? `<p><b>Fixed:</b> ${rich(DONE[f.id])}</p>` : ""}
+    ${LATER[f.id] ? `<p><b>Later:</b> ${rich(LATER[f.id])}</p>` : ""}
     ${(f.what ?? []).map((p) => `<p>${rich(p)}</p>`).join("")}
     ${f.list ? `<ul class="l">${f.list.map((p) => `<li>${rich(p)}</li>`).join("")}</ul>` : ""}
     ${f.code ? `<pre><code>${esc(f.code)}</code></pre>` : ""}
