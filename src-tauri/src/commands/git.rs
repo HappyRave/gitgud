@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use gitgud_core::branches::CheckoutOption;
 use gitgud_core::config::{self, IdentityConfig};
-use gitgud_core::diff::{CommitDetail, FileDiff};
+use gitgud_core::diff::CommitDetail;
 use gitgud_core::git::{self, GitInfo};
 use gitgud_core::git_tools::{self, GitInventory};
 use gitgud_core::hosting;
@@ -15,17 +15,29 @@ use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::JobError;
 
-async fn remote_mutate<R: Runtime>(
-    app: AppHandle<R>,
-    id: u32,
-    op: impl FnOnce(&Session) -> Result<Vec<RemoteInfo>, Error> + Send + 'static,
-) -> Result<Vec<RemoteInfo>, Error> {
-    crate::blocking(app, move |app| {
-        let out = op(&app.state::<Session>())?;
-        crate::emit_repo_changed(app, id, None);
-        Ok(out)
-    })
-    .await
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RemoteOp {
+    SetUrl {
+        name: String,
+        url: String,
+        push: bool,
+    },
+    Add {
+        name: String,
+        url: String,
+    },
+    Rename {
+        from: String,
+        to: String,
+    },
+    Remove {
+        name: String,
+    },
 }
 
 #[tauri::command]
@@ -111,43 +123,23 @@ pub async fn delete_remote_tag<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn remote_set_url<R: Runtime>(
+pub async fn remote_mutate<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
-    name: String,
-    url: String,
-    push: bool,
+    op: RemoteOp,
 ) -> Result<Vec<RemoteInfo>, Error> {
-    remote_mutate(app, id, move |s| s.remote_set_url(id, &name, &url, push)).await
-}
-
-#[tauri::command]
-pub async fn remote_add<R: Runtime>(
-    app: AppHandle<R>,
-    id: u32,
-    name: String,
-    url: String,
-) -> Result<Vec<RemoteInfo>, Error> {
-    remote_mutate(app, id, move |s| s.remote_add(id, &name, &url)).await
-}
-
-#[tauri::command]
-pub async fn remote_rename<R: Runtime>(
-    app: AppHandle<R>,
-    id: u32,
-    from: String,
-    to: String,
-) -> Result<Vec<RemoteInfo>, Error> {
-    remote_mutate(app, id, move |s| s.remote_rename(id, &from, &to)).await
-}
-
-#[tauri::command]
-pub async fn remote_remove<R: Runtime>(
-    app: AppHandle<R>,
-    id: u32,
-    name: String,
-) -> Result<Vec<RemoteInfo>, Error> {
-    remote_mutate(app, id, move |s| s.remote_remove(id, &name)).await
+    crate::blocking(app, move |app| {
+        let s = app.state::<Session>();
+        let out = match op {
+            RemoteOp::SetUrl { name, url, push } => s.remote_set_url(id, &name, &url, push)?,
+            RemoteOp::Add { name, url } => s.remote_add(id, &name, &url)?,
+            RemoteOp::Rename { from, to } => s.remote_rename(id, &from, &to)?,
+            RemoteOp::Remove { name } => s.remote_remove(id, &name)?,
+        };
+        crate::emit_repo_changed(app, id, None);
+        Ok(out)
+    })
+    .await
 }
 
 session_cmd!(git_info() -> GitInfo => |s| Ok(s.git()?.info()));
@@ -218,9 +210,6 @@ session_cmd!(create_tag(id: u32, name: String, target: Option<String>, message: 
 });
 session_cmd!(delete_tag(id: u32, name: String) -> Opened => |s| s.delete_tag(id, &name));
 session_cmd!(stash_detail(id: u32, index: usize) -> CommitDetail => |s| s.get(id)?.repo.stash_detail(index));
-session_cmd!(stash_file_diff(id: u32, index: usize, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
-    s.get(id)?.repo.stash_file_diff_with(index, &path, ignore_whitespace.unwrap_or(false))
-});
 session_cmd!(stash_save(id: u32, message: Option<String>, include_untracked: bool) -> Opened => |s| {
     s.stash_save(id, message.as_deref(), include_untracked)
 });

@@ -1,5 +1,5 @@
 import { call } from "./client";
-import type { Side } from "./repo";
+import type { ComparePoint, Side } from "./repo";
 
 /** A file version as the backend names it (`image::Version`). */
 export type FileVersion =
@@ -316,10 +316,14 @@ export interface FontInfo {
   outlines: number[];
 }
 
+export type UnityDiffTarget =
+  | { kind: "worktree"; side: Side }
+  | { kind: "commit"; commit: string }
+  | { kind: "compare"; from: ComparePoint; to: ComparePoint };
+
 export interface ViewerCommands {
   warm_textures: { args: { id: number; sides: WarmSide[]; max: number; bc: boolean }; result: null };
-  worktree_unity_diff: { args: { id: number; path: string; side: Side }; result: UnityYamlDiff };
-  commit_unity_diff: { args: { id: number; commit: string; path: string }; result: UnityYamlDiff };
+  unity_diff: { args: { id: number; target: UnityDiffTarget; path: string }; result: UnityYamlDiff };
   model_info: { args: { id: number; path: string; version: FileVersion; fetch?: boolean }; result: ModelInfo };
   file_stamp: { args: { id: number; path: string }; result: string };
   unity_asset_info: { args: { id: number; path: string; version: FileVersion }; result: UnityAssetInfo };
@@ -342,9 +346,10 @@ export interface WarmSide {
 }
 
 export const warmTextures = (id: number, sides: WarmSide[], max: number, bc: boolean) => call("warm_textures", { id, sides, max, bc });
-export const worktreeUnityDiff = (id: number, path: string, side: Side) => call("worktree_unity_diff", { id, path, side });
+export const worktreeUnityDiff = (id: number, path: string, side: Side) =>
+  call("unity_diff", { id, target: { kind: "worktree", side }, path });
 export const commitUnityDiff = (id: number, commit: string, path: string) =>
-  call("commit_unity_diff", { id, commit, path });
+  call("unity_diff", { id, target: { kind: "commit", commit }, path });
 /** With `fetch` false, LFS objects aren't downloaded: files not here are left out. */
 export const modelInfo = (id: number, path: string, version: FileVersion, fetch?: boolean) =>
   call("model_info", { id, path, version, ...(fetch === undefined ? {} : { fetch }) });

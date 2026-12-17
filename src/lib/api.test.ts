@@ -49,8 +49,7 @@ describe("repo commands", () => {
       }),
       graph_rows: () => [],
       refresh_repo: () => opened,
-      stage: () => opened,
-      unstage: () => opened,
+      worktree_mutate: () => opened,
       commit: () => opened,
       close_repo: () => null,
     });
@@ -69,8 +68,8 @@ describe("repo commands", () => {
       { cmd: "repo_state", args: { id: 3 } },
       { cmd: "graph_rows", args: { id: 3, start: 200, count: 100 } },
       { cmd: "refresh_repo", args: { id: 3 } },
-      { cmd: "stage", args: { id: 3, paths: ["a b.txt"] } },
-      { cmd: "unstage", args: { id: 3, paths: ["a b.txt"] } },
+      { cmd: "worktree_mutate", args: { id: 3, action: { kind: "stage", paths: ["a b.txt"] } } },
+      { cmd: "worktree_mutate", args: { id: 3, action: { kind: "unstage", paths: ["a b.txt"] } } },
       { cmd: "commit", args: { id: 3, message: "msg\n\nbody" } },
       { cmd: "close_repo", args: { id: 3 } },
     ]);

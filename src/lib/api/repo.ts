@@ -677,6 +677,34 @@ export interface RepoStatusExtras {
   proposalsError: string | null;
 }
 
+export type WorktreeAction =
+  | { kind: "stage"; paths: string[] }
+  | { kind: "unstage"; paths: string[] }
+  | { kind: "discard"; paths: string[] }
+  | { kind: "stageHunk"; path: string; hunk: HunkHeader }
+  | { kind: "unstageHunk"; path: string; hunk: HunkHeader }
+  | { kind: "discardHunk"; path: string; hunk: HunkHeader }
+  | { kind: "stageLines"; path: string; select: LineSelect }
+  | { kind: "unstageLines"; path: string; select: LineSelect }
+  | { kind: "discardLines"; path: string; select: LineSelect };
+
+export type DiffTarget =
+  | { kind: "commit"; commit: string }
+  | { kind: "worktree"; side: Side }
+  | { kind: "stash"; index: number }
+  | { kind: "compare"; from: ComparePoint; to: ComparePoint }
+  | { kind: "proposal"; proposalId: string };
+
+export type StatsTarget =
+  | { kind: "commit"; commit: string }
+  | { kind: "stash"; index: number }
+  | { kind: "compare"; from: ComparePoint; to: ComparePoint };
+
+export type RevertTarget =
+  | { kind: "undo" }
+  | { kind: "redo" }
+  | { kind: "to"; entry: number };
+
 export interface RepoCommands {
   git_info: { args: Record<string, never>; result: GitInfo };
   launch_path: { args: Record<string, never>; result: string | null };
@@ -691,26 +719,17 @@ export interface RepoCommands {
   graph_find_files: { args: { id: number; query: string }; result: number[] };
   graph_row_of: { args: { id: number; commit: string }; result: number | null };
   commit_detail: { args: { id: number; commit: string }; result: CommitDetail };
-  commit_file_diff: { args: { id: number; commit: string; path: string; ignoreWhitespace?: boolean }; result: FileDiff };
-  worktree_file_diff: { args: { id: number; path: string; side: Side; ignoreWhitespace?: boolean }; result: FileDiff };
-  stage_hunk: { args: { id: number; path: string; hunk: HunkHeader }; result: Opened };
-  unstage_hunk: { args: { id: number; path: string; hunk: HunkHeader }; result: Opened };
-  stage_lines: { args: { id: number; path: string; select: LineSelect }; result: Opened };
-  unstage_lines: { args: { id: number; path: string; select: LineSelect }; result: Opened };
-  discard: { args: { id: number; paths: string[] }; result: Opened };
-  discard_hunk: { args: { id: number; path: string; hunk: HunkHeader }; result: Opened };
-  discard_lines: { args: { id: number; path: string; select: LineSelect }; result: Opened };
+  file_diff: { args: { id: number; target: DiffTarget; path: string; ignoreWhitespace?: boolean }; result: FileDiff };
+  worktree_mutate: { args: { id: number; action: WorktreeAction }; result: Opened };
   refresh_repo: { args: { id: number }; result: Opened };
   show_repo: { args: { id: number; lfsPrefetch: boolean }; result: null };
   hide_repo: { args: { id: number }; result: null };
   set_graph_order: { args: { order: GraphOrder }; result: null };
-  undo: { args: { id: number }; result: Reverted };
-  redo: { args: { id: number }; result: Reverted };
+  revert_op: { args: { id: number; target: RevertTarget }; result: Reverted };
   fetch: { args: { id: number; prune?: boolean }; result: Opened };
   op_log: { args: { id: number }; result: OpEntry[] };
   branch_times: { args: { id: number }; result: Record<string, number> };
   checkout: { args: { id: number; branch: string }; result: Opened };
-  restore_to: { args: { id: number; entry: number }; result: Reverted };
   restore_files: { args: { id: number; entry: number }; result: Opened };
   cancel_task: { args: { id: number }; result: boolean };
   pull: { args: { id: number; strategy: PullStrategy; remember?: boolean }; result: PullResult };
@@ -736,13 +755,10 @@ export interface RepoCommands {
   checkout_options: { args: { id: number; commit: string }; result: CheckoutOption[] };
   checkout_option: { args: { id: number; option: CheckoutOption }; result: Opened };
   stash_and_checkout: { args: { id: number; option: CheckoutOption }; result: Opened };
-  stage: { args: { id: number; paths: string[] }; result: Opened };
-  unstage: { args: { id: number; paths: string[] }; result: Opened };
   commit: { args: { id: number; message: string; amend?: boolean; signoff?: boolean; noVerify?: boolean }; result: Opened };
   head_commit_message: { args: { id: number }; result: string | null };
   reset: { args: { id: number; target: string; mode: ResetMode }; result: Opened };
   stash_detail: { args: { id: number; index: number }; result: CommitDetail };
-  stash_file_diff: { args: { id: number; index: number; path: string; ignoreWhitespace?: boolean }; result: FileDiff };
   stash_save: { args: { id: number; message?: string | null; includeUntracked: boolean }; result: Opened };
   stash_files: { args: { id: number; message: string | null; paths: string[] }; result: Opened };
   ignore_path: { args: { id: number; path: string; scope: IgnoreScope }; result: Opened };
@@ -751,8 +767,7 @@ export interface RepoCommands {
   stash_drop: { args: { id: number; index: number }; result: Opened };
   pr_url: { args: { id: number; branch: string }; result: string | null };
   unity_meta_issues: { args: { id: number }; result: MetaIssue[] };
-  commit_stats: { args: { id: number; commit: string }; result: FileStat[] };
-  stash_stats: { args: { id: number; index: number }; result: FileStat[] };
+  diff_stats: { args: { id: number; target: StatsTarget }; result: FileStat[] };
   unity_check_open_assets: { args: { id: number; range: string }; result: boolean };
   unity_repo_setup_status: { args: { id: number }; result: UnityRepoSetupStatus };
   unity_apply_repo_setup: {
@@ -760,8 +775,7 @@ export interface RepoCommands {
     result: UnityRepoSetupStatus;
   };
   refresh_locks: { args: { id: number }; result: null };
-  lfs_lock: { args: { id: number; path: string }; result: null };
-  lfs_unlock: { args: { id: number; path: string; force?: boolean }; result: null };
+  lfs_set_lock: { args: { id: number; path: string; locked: boolean; force?: boolean }; result: null };
   lfs_locks_in_push: { args: { id: number; remote: string; remoteBranch: string; branch: string }; result: LfsLock[] };
   lfs_fetch_object: { args: { id: number; oid: string; size: number; path?: string | null }; result: boolean };
   refresh_index: { args: { id: number }; result: Opened };
@@ -776,7 +790,6 @@ export interface RepoCommands {
   op_log_prune: { args: { id: number }; result: OpLogStats };
   outside_reflog: { args: { id: number; limit?: number }; result: ReflogEntry[] };
   proposal_remove: { args: { id: number; proposalId: string }; result: Opened };
-  proposal_file_diff: { args: { id: number; proposalId: string; path: string }; result: FileDiff };
   proposal_approve: {
     args: { id: number; proposalId: string; message?: string | null; selectedPaths: string[] };
     result: Opened;
@@ -793,12 +806,6 @@ export interface RepoCommands {
   lfs_follow_scene: { args: { id: number; scene: string }; result: Followed };
   lfs_partial_save_seen: { args: { id: number; seen: string[] }; result: null };
   compare: { args: { id: number; a: ComparePoint; b: ComparePoint; mode: CompareMode }; result: Comparison };
-  compare_stats: { args: { id: number; from: ComparePoint; to: ComparePoint }; result: FileStat[] };
-  compare_file_diff: {
-    args: { id: number; from: ComparePoint; to: ComparePoint; path: string; ignoreWhitespace?: boolean };
-    result: FileDiff;
-  };
-  compare_unity_diff: { args: { id: number; from: ComparePoint; to: ComparePoint; path: string }; result: UnityYamlDiff };
   take_version: { args: { id: number; rev: string; path: string }; result: Opened };
   overlap_main_check: { args: { id: number }; result: boolean };
   set_overlap_main_check: { args: { id: number; on: boolean }; result: null };
@@ -824,25 +831,31 @@ export const graphFindFiles = (id: number, query: string) => call("graph_find_fi
 export const graphRowOf = (id: number, commit: string) => call("graph_row_of", { id, commit });
 export const commitDetail = (id: number, commit: string) => call("commit_detail", { id, commit });
 export const commitFileDiff = (id: number, commit: string, path: string, ignoreWhitespace?: boolean) =>
-  call("commit_file_diff", ignoreWhitespace ? { id, commit, path, ignoreWhitespace: true } : { id, commit, path });
+  call("file_diff", { id, target: { kind: "commit", commit }, path, ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}) });
 export const worktreeFileDiff = (id: number, path: string, side: Side, ignoreWhitespace?: boolean) =>
-  call("worktree_file_diff", ignoreWhitespace ? { id, path, side, ignoreWhitespace: true } : { id, path, side });
-export const stageHunk = (id: number, path: string, hunk: HunkHeader) => call("stage_hunk", { id, path, hunk });
-export const unstageHunk = (id: number, path: string, hunk: HunkHeader) => call("unstage_hunk", { id, path, hunk });
-export const stageLines = (id: number, path: string, select: LineSelect) => call("stage_lines", { id, path, select });
-export const unstageLines = (id: number, path: string, select: LineSelect) => call("unstage_lines", { id, path, select });
+  call("file_diff", { id, target: { kind: "worktree", side }, path, ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}) });
+export const stageHunk = (id: number, path: string, hunk: HunkHeader) =>
+  call("worktree_mutate", { id, action: { kind: "stageHunk", path, hunk } });
+export const unstageHunk = (id: number, path: string, hunk: HunkHeader) =>
+  call("worktree_mutate", { id, action: { kind: "unstageHunk", path, hunk } });
+export const stageLines = (id: number, path: string, select: LineSelect) =>
+  call("worktree_mutate", { id, action: { kind: "stageLines", path, select } });
+export const unstageLines = (id: number, path: string, select: LineSelect) =>
+  call("worktree_mutate", { id, action: { kind: "unstageLines", path, select } });
 /** Undoable with Ctrl+Z: the work tree is snapshotted first. */
-export const discard = (id: number, paths: string[]) => call("discard", { id, paths });
-export const discardHunk = (id: number, path: string, hunk: HunkHeader) => call("discard_hunk", { id, path, hunk });
-export const discardLines = (id: number, path: string, select: LineSelect) => call("discard_lines", { id, path, select });
+export const discard = (id: number, paths: string[]) => call("worktree_mutate", { id, action: { kind: "discard", paths } });
+export const discardHunk = (id: number, path: string, hunk: HunkHeader) =>
+  call("worktree_mutate", { id, action: { kind: "discardHunk", path, hunk } });
+export const discardLines = (id: number, path: string, select: LineSelect) =>
+  call("worktree_mutate", { id, action: { kind: "discardLines", path, select } });
 export const refreshRepo = (id: number) => call("refresh_repo", { id });
 /** Repo `id` is the one on screen: the backend fetches it, reads its locks and overlaps, and tells `repo-news`. */
 export const showRepo = (id: number, lfsPrefetch: boolean) => call("show_repo", { id, lfsPrefetch });
 export const hideRepo = (id: number) => call("hide_repo", { id });
 /** Every open repo gets `repo-changed` and refreshes into the new order. */
 export const setGraphOrder = (order: GraphOrder) => call("set_graph_order", { order });
-export const undo = (id: number) => call("undo", { id });
-export const redo = (id: number) => call("redo", { id });
+export const undo = (id: number) => call("revert_op", { id, target: { kind: "undo" } });
+export const redo = (id: number) => call("revert_op", { id, target: { kind: "redo" } });
 export const fetchRemotes = (id: number, prune = false) => call("fetch", prune ? { id, prune } : { id });
 /** Newest first. */
 export const opLog = (id: number) => call("op_log", { id });
@@ -850,7 +863,7 @@ export const opLog = (id: number) => call("op_log", { id });
 export const branchTimes = (id: number) => call("branch_times", { id });
 /** Undoable with Ctrl+Z: switches back and restores the files it rewrote. */
 export const checkout = (id: number, branch: string) => call("checkout", { id, branch });
-export const restoreTo = (id: number, entry: number) => call("restore_to", { id, entry });
+export const restoreTo = (id: number, entry: number) => call("revert_op", { id, target: { kind: "to", entry } });
 export const restoreFiles = (id: number, entry: number) => call("restore_files", { id, entry });
 export const cancelTask = (id: number) => call("cancel_task", { id });
 export const pull = (id: number, strategy: PullStrategy, remember = false) => call("pull", { id, strategy, remember });
@@ -878,15 +891,15 @@ export const checkoutRemote = (id: number, remoteBranch: string, localName: stri
 export const checkoutOptions = (id: number, commit: string) => call("checkout_options", { id, commit });
 export const checkoutOption = (id: number, option: CheckoutOption) => call("checkout_option", { id, option });
 export const stashAndCheckout = (id: number, option: CheckoutOption) => call("stash_and_checkout", { id, option });
-export const stage = (id: number, paths: string[]) => call("stage", { id, paths });
-export const unstage = (id: number, paths: string[]) => call("unstage", { id, paths });
+export const stage = (id: number, paths: string[]) => call("worktree_mutate", { id, action: { kind: "stage", paths } });
+export const unstage = (id: number, paths: string[]) => call("worktree_mutate", { id, action: { kind: "unstage", paths } });
 export const commit = (id: number, message: string, options: CommitOptions = {}) =>
   call("commit", { id, message, ...options });
 export const headCommitMessage = (id: number) => call("head_commit_message", { id });
 export const resetRepo = (id: number, target: string, mode: ResetMode) => call("reset", { id, target, mode });
 export const stashDetail = (id: number, index: number) => call("stash_detail", { id, index });
 export const stashFileDiff = (id: number, index: number, path: string, ignoreWhitespace?: boolean) =>
-  call("stash_file_diff", ignoreWhitespace ? { id, index, path, ignoreWhitespace: true } : { id, index, path });
+  call("file_diff", { id, target: { kind: "stash", index }, path, ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}) });
 export const stashSave = (id: number, message: string | null, includeUntracked: boolean) =>
   call("stash_save", { id, message, includeUntracked });
 export const stashFiles = (id: number, message: string | null, paths: string[]) => call("stash_files", { id, message, paths });
@@ -896,16 +909,17 @@ export const stashPop = (id: number, index: number) => call("stash_pop", { id, i
 export const stashDrop = (id: number, index: number) => call("stash_drop", { id, index });
 export const prUrl = (id: number, branch: string) => call("pr_url", { id, branch });
 export const unityMetaIssues = (id: number) => call("unity_meta_issues", { id });
-export const commitStats = (id: number, commit: string) => call("commit_stats", { id, commit });
-export const stashStats = (id: number, index: number) => call("stash_stats", { id, index });
+export const commitStats = (id: number, commit: string) => call("diff_stats", { id, target: { kind: "commit", commit } });
+export const stashStats = (id: number, index: number) => call("diff_stats", { id, target: { kind: "stash", index } });
 export const unityCheckOpenAssets = (id: number, range: string) => call("unity_check_open_assets", { id, range });
 export const unityRepoSetupStatus = (id: number) => call("unity_repo_setup_status", { id });
 export const unityApplyRepoSetup = (id: number, writeGitignore: boolean, writeGitattributes: boolean) =>
   call("unity_apply_repo_setup", { id, writeGitignore, writeGitattributes });
 /** The locks come as `repo-news`. */
 export const refreshLocks = (id: number) => call("refresh_locks", { id });
-export const lfsLock = (id: number, path: string) => call("lfs_lock", { id, path });
-export const lfsUnlock = (id: number, path: string, force = false) => call("lfs_unlock", { id, path, force });
+export const lfsLock = (id: number, path: string) => call("lfs_set_lock", { id, path, locked: true });
+export const lfsUnlock = (id: number, path: string, force = false) =>
+  call("lfs_set_lock", { id, path, locked: false, force });
 export const lfsLocksInPush = (id: number, remote: string, remoteBranch: string, branch: string) =>
   call("lfs_locks_in_push", { id, remote, remoteBranch, branch });
 export const lfsFetchObject = (id: number, oid: string, size: number, path: string | null = null) =>
@@ -925,7 +939,7 @@ export const opLogStats = (id: number) => call("op_log_stats", { id });
 export const opLogPrune = (id: number) => call("op_log_prune", { id });
 export const outsideReflog = (id: number, limit = 100) => call("outside_reflog", { id, limit });
 export const proposalFileDiff = (id: number, proposalId: string, path: string) =>
-  call("proposal_file_diff", { id, proposalId, path });
+  call("file_diff", { id, target: { kind: "proposal", proposalId }, path });
 export const proposalApprove = (
   id: number,
   proposalId: string,
@@ -955,11 +969,17 @@ export const lfsPartialSaveSeen = (id: number, seen: string[]) => call("lfs_part
 /** Compares two points (R12 compare view). */
 export const compare = (id: number, a: ComparePoint, b: ComparePoint, mode: CompareMode) =>
   call("compare", { id, a, b, mode });
-export const compareStats = (id: number, from: ComparePoint, to: ComparePoint) => call("compare_stats", { id, from, to });
-export const compareFileDiff =(id: number, from: ComparePoint, to: ComparePoint, path: string, ignoreWhitespace?: boolean) =>
-  call("compare_file_diff", { id, from, to, path, ignoreWhitespace });
+export const compareStats = (id: number, from: ComparePoint, to: ComparePoint) =>
+  call("diff_stats", { id, target: { kind: "compare", from, to } });
+export const compareFileDiff = (id: number, from: ComparePoint, to: ComparePoint, path: string, ignoreWhitespace?: boolean) =>
+  call("file_diff", {
+    id,
+    target: { kind: "compare", from, to },
+    path,
+    ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+  });
 export const compareUnityDiff = (id: number, from: ComparePoint, to: ComparePoint, path: string) =>
-  call("compare_unity_diff", { id, from, to, path });
+  call("unity_diff", { id, target: { kind: "compare", from, to }, path });
 /** Takes `path` as it is at `rev` into the working copy, staged; undoable. */
 export const takeVersion = (id: number, rev: string, path: string) => call("take_version", { id, rev, path });
 /** Whether the overlap radar also checks the main branch in this repo (default on). */

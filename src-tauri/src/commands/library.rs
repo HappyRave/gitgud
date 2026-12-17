@@ -177,20 +177,69 @@ pub async fn library_summaries<R: Runtime>(
     })
     .await
 }
-library_cmd!(library_add_repos(entries: Vec<AddRepoEntry>) -> LibrarySnapshot => |l| l.add_repos(&entries));
-library_cmd!(library_remove_repo(id: String) -> LibrarySnapshot => |l| l.remove_repo(&id));
-library_cmd!(library_locate_repo(id: String, new_path: String) -> LibrarySnapshot => |l| l.locate_repo(&id, &new_path));
-library_cmd!(library_move_repo(id: String, folder_id: Option<String>, order: usize) -> LibrarySnapshot => |l| {
-    l.move_repo(&id, folder_id, order)
-});
-library_cmd!(library_pin_repo(id: String, pinned: bool) -> LibrarySnapshot => |l| l.pin_repo(&id, pinned));
-library_cmd!(library_create_folder(name: String, parent_id: Option<String>) -> LibrarySnapshot => |l| {
-    l.create_folder(&name, parent_id)
-});
-library_cmd!(library_rename_folder(id: String, name: String) -> LibrarySnapshot => |l| l.rename_folder(&id, &name));
-library_cmd!(library_delete_folder(id: String) -> LibrarySnapshot => |l| l.delete_folder(&id));
-library_cmd!(library_move_folder(id: String, parent_id: Option<String>, order: usize) -> LibrarySnapshot => |l| {
-    l.move_folder(&id, parent_id, order)
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum LibraryOp {
+    AddRepos {
+        entries: Vec<AddRepoEntry>,
+    },
+    RemoveRepo {
+        id: String,
+    },
+    LocateRepo {
+        id: String,
+        new_path: String,
+    },
+    MoveRepo {
+        id: String,
+        folder_id: Option<String>,
+        order: usize,
+    },
+    PinRepo {
+        id: String,
+        pinned: bool,
+    },
+    CreateFolder {
+        name: String,
+        parent_id: Option<String>,
+    },
+    RenameFolder {
+        id: String,
+        name: String,
+    },
+    DeleteFolder {
+        id: String,
+    },
+    MoveFolder {
+        id: String,
+        parent_id: Option<String>,
+        order: usize,
+    },
+    Undo,
+    Redo,
+    ApplyScan {
+        entries: Vec<AddRepoEntry>,
+        remove_ids: Vec<String>,
+    },
+}
+
+library_cmd!(library_mutate(op: LibraryOp) -> LibrarySnapshot => |l| match op {
+    LibraryOp::AddRepos { entries } => l.add_repos(&entries),
+    LibraryOp::RemoveRepo { id } => l.remove_repo(&id),
+    LibraryOp::LocateRepo { id, new_path } => l.locate_repo(&id, &new_path),
+    LibraryOp::MoveRepo { id, folder_id, order } => l.move_repo(&id, folder_id, order),
+    LibraryOp::PinRepo { id, pinned } => l.pin_repo(&id, pinned),
+    LibraryOp::CreateFolder { name, parent_id } => l.create_folder(&name, parent_id),
+    LibraryOp::RenameFolder { id, name } => l.rename_folder(&id, &name),
+    LibraryOp::DeleteFolder { id } => l.delete_folder(&id),
+    LibraryOp::MoveFolder { id, parent_id, order } => l.move_folder(&id, parent_id, order),
+    LibraryOp::Undo => l.undo(),
+    LibraryOp::Redo => l.redo(),
+    LibraryOp::ApplyScan { entries, remove_ids } => l.apply_scan(&entries, &remove_ids),
 });
 /// Keeps the tabs at once and writes them [`TABS_PAUSE`] after the last change, so a run
 /// of switches is one save by one waiting thread.
@@ -235,15 +284,10 @@ pub(crate) fn flush_library<R: Runtime>(app: &AppHandle<R>) {
         eprintln!("gitgud: cannot save the open tabs: {e}");
     }
 }
-library_cmd!(library_undo() -> LibrarySnapshot => |l| l.undo());
-library_cmd!(library_redo() -> LibrarySnapshot => |l| l.redo());
 library_cmd!(scan_folder(root: String) -> ScanResult => |l| {
     let existing = l.existing_paths()?;
     core_scan_folder(Path::new(&root), &existing, DEFAULT_SCAN_DEPTH)
 });
 library_cmd!(library_rescan_folder(folder_id: String) -> ScanResult => |l| {
     l.rescan_folder(&folder_id, DEFAULT_SCAN_DEPTH)
-});
-library_cmd!(library_apply_scan(entries: Vec<AddRepoEntry>, remove_ids: Vec<String>) -> LibrarySnapshot => |l| {
-    l.apply_scan(&entries, &remove_ids)
 });

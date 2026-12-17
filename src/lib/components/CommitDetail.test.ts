@@ -35,8 +35,8 @@ const diffOf = (path: string): FileDiff => ({
 function setup(extra: Parameters<typeof mockCommands>[0] = {}) {
   const calls = mockCommands({
     commit_detail: () => DETAIL,
-    commit_file_diff: ({ path }) => diffOf(path),
-    commit_stats: () => [],
+    file_diff: ({ path }) => diffOf(path),
+    diff_stats: () => [],
     ...extra,
   });
   const onclose = vi.fn();
@@ -56,7 +56,7 @@ describe("CommitDetail", () => {
   });
 
   it("opens on the first file matching the history's find, scrolled to and marked", async () => {
-    const calls = mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
+    const calls = mockCommands({ commit_detail: () => DETAIL, file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     try {
@@ -68,20 +68,20 @@ describe("CommitDetail", () => {
       expect(rows().getByTitle("src/frob.rs").querySelector("mark")).toBeNull();
       await vi.waitFor(() => expect(scrolled).toHaveBeenCalled());
       expect(scrolled.mock.contexts[0]).toBe(row);
-      await vi.waitFor(() => expect(calls.some((c) => c.cmd === "commit_file_diff" && (c.args as { path: string }).path === "tests/frob.rs")).toBe(true));
+      await vi.waitFor(() => expect(calls.some((c) => c.cmd === "file_diff" && (c.args as { path: string }).path === "tests/frob.rs")).toBe(true));
     } finally {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     }
   });
 
   it("opens on the first file when nothing matches the find", async () => {
-    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
+    mockCommands({ commit_detail: () => DETAIL, file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), findQuery: "frobnicator" });
     expect(await findRow("src/frob.rs")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("right-click on a file offers its History and Blame at this commit", async () => {
-    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
+    mockCommands({ commit_detail: () => DETAIL, file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     const onhistory = vi.fn();
     const onblame = vi.fn();
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn(), onhistory, onblame });
@@ -102,7 +102,7 @@ describe("CommitDetail", () => {
       { path: "Art/c.png", change: "deleted" },
       { path: "src/frob.rs", change: "modified" },
     ];
-    mockCommands({ commit_detail: () => ({ ...DETAIL, files }), commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
+    mockCommands({ commit_detail: () => ({ ...DETAIL, files }), file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });
 
     await fireEvent.click(await findRow("Art/c.png"), { ctrlKey: true });
@@ -124,7 +124,7 @@ describe("CommitDetail", () => {
   });
 
   it("shows the commit's actions in a row under the diff", async () => {
-    mockCommands({ commit_detail: () => DETAIL, commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
+    mockCommands({ commit_detail: () => DETAIL, file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     const revert = vi.fn();
     const actions = vi.fn((d: Detail) => [
       { label: "New branch here…", run: vi.fn() },
@@ -140,7 +140,7 @@ describe("CommitDetail", () => {
   });
 
   it("keeps the two body lines for a commit without a body", async () => {
-    mockCommands({ commit_detail: () => ({ ...DETAIL, body: "" }), commit_file_diff: ({ path }) => diffOf(path), commit_stats: () => [] });
+    mockCommands({ commit_detail: () => ({ ...DETAIL, body: "" }), file_diff: ({ path }) => diffOf(path), diff_stats: () => [] });
     render(CommitDetail, { repoId: 2, commit: ID, onclose: vi.fn() });
 
     const body = await screen.findByText("No description");
@@ -165,7 +165,7 @@ describe("CommitDetail", () => {
     expect(await screen.findByText(diffLine("+in src/frob.rs"))).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /src\/frob\.rs/ })).toHaveAttribute("aria-pressed", "true");
     expect(calls.find((c) => c.cmd === "commit_detail")?.args).toEqual({ id: 2, commit: ID });
-    expect(calls.find((c) => c.cmd === "commit_file_diff")?.args).toEqual({ id: 2, commit: ID, path: "src/frob.rs" });
+    expect(calls.find((c) => c.cmd === "file_diff")?.args).toEqual({ id: 2, target: { kind: "commit", commit: ID }, path: "src/frob.rs" });
   });
 
   it("switches the diff to another file, asking for each diff once", async () => {
@@ -176,7 +176,7 @@ describe("CommitDetail", () => {
 
     expect(await screen.findByText(diffLine("+in tests/frob.rs"))).toBeInTheDocument();
     expect(screen.queryByText(diffLine("+in src/frob.rs"))).not.toBeInTheDocument();
-    expect(calls.filter((c) => c.cmd === "commit_file_diff").map((c) => (c.args as { path: string }).path)).toEqual([
+    expect(calls.filter((c) => c.cmd === "file_diff").map((c) => (c.args as { path: string }).path)).toEqual([
       "src/frob.rs",
       "tests/frob.rs",
     ]);
@@ -245,7 +245,7 @@ describe("CommitDetail", () => {
 
     function setupTree() {
       prefs.changesView = "tree";
-      return setup({ commit_detail: () => ({ ...DETAIL, files: FILES }), commit_stats: () => STATS });
+      return setup({ commit_detail: () => ({ ...DETAIL, files: FILES }), diff_stats: () => STATS });
     }
 
     it("draws folders with their counts and line totals, a .meta in its asset's row, +/− per file", async () => {
@@ -339,7 +339,7 @@ describe("CommitDetail", () => {
     const structural = { path: "Gun.prefab", addedObjects: 1, removedObjects: 0, modifiedProperties: 0, objects: [] };
     setup({
       commit_detail: () => ({ ...DETAIL, files: [{ path: "Gun.prefab", change: "modified" }] }),
-      commit_unity_diff: () => new Promise((resolve) => (finish = () => resolve(structural))),
+      unity_diff: () => new Promise((resolve) => (finish = () => resolve(structural))),
     });
 
     expect(await screen.findByRole("progressbar", { name: "Loading structural diff…" })).toBeInTheDocument();

@@ -58,7 +58,7 @@ function mount(props: Partial<ComponentProps<typeof WorkingCopy>> = {}) {
 }
 
 function setup() {
-  mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+  mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
   return mount().actions;
 }
 
@@ -88,7 +88,7 @@ it("switches views with the panes on screen", async () => {
 
 describe("WorkingCopy in a short window (foldDiff)", () => {
   function setupFolded() {
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     mount({ foldDiff: true });
     return screen.getByRole("group", { name: "Working copy pane" });
   }
@@ -189,7 +189,7 @@ describe("WorkingCopy keys", () => {
   });
 
   it("keeps the keyboard in the pane when the focused file leaves its list", async () => {
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const { view } = mount();
     const row = screen.getByRole("button", { name: "stray.txt" });
     row.focus();
@@ -251,7 +251,7 @@ describe("WorkingCopy keys", () => {
   });
 
   it("stays off while suspended (a dialog is open)", async () => {
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const { stage, discard } = mount({ suspended: true }).actions;
 
     await fireEvent.click(within(screen.getByRole("list", { name: "Changes" })).getByRole("button", { name: "both.txt" }));
@@ -283,7 +283,7 @@ describe("WorkingCopy keys", () => {
         { path: "u.txt", kind: "untracked", index: null, worktree: null },
       ],
     };
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const { stage, discard } = mount({ status: multiStatus }).actions;
 
     await fireEvent.click(screen.getByRole("button", { name: "a.txt" }));
@@ -309,7 +309,7 @@ describe("WorkingCopy keys", () => {
 describe("WorkingCopy layout", () => {
   type Extra = Partial<ComponentProps<typeof WorkingCopy>>;
   function show(extra: Extra = {}, status: Status = STATUS) {
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const { view, nav, actions } = mount({ ...extra, status });
     return { ...view, nav, actions };
   }
@@ -458,7 +458,7 @@ describe("WorkingCopy views and filter (R20)", () => {
     { path: "README.md", kind: "tracked", index: "modified", worktree: null },
   ];
   const show = () => {
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     mount({ status: { ...STATUS, entries } });
   };
 
@@ -519,7 +519,7 @@ describe("WorkingCopy views and filter (R20)", () => {
 
   it("in a tree, Ctrl / Shift on a folder picks every file inside like the list does, opening its folds", async () => {
     const tree: Status["entries"] = [...entries, { path: "zed.txt", kind: "tracked", index: null, worktree: "modified" }];
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const { stage } = mount({ status: { ...STATUS, entries: tree } }).actions;
     await fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tests" }));
@@ -544,7 +544,7 @@ describe("WorkingCopy views and filter (R20)", () => {
 
 describe("WorkingCopy compare", () => {
   it("compares the picked files in the diff's place, first picked on the left, until one file is selected again", async () => {
-    mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
+    mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const entries: Status["entries"] = [
       { path: "UI/new.png", kind: "untracked", index: null, worktree: null },
       { path: "UI/old.png", kind: "tracked", index: null, worktree: "deleted" },

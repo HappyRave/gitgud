@@ -70,8 +70,8 @@ test("the shown repo is looked after in the background, and only that one", asyn
     async (paths) => {
       const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } })
         .__TAURI_INTERNALS__;
-      await invoke("library_add_repos", {
-        entries: paths.map(([name, path]) => ({ name, path, folderPath: "" })),
+      await invoke("library_mutate", {
+        op: { kind: "addRepos", entries: paths.map(([name, path]) => ({ name, path, folderPath: "" })) },
       });
     },
     [

@@ -215,8 +215,7 @@ describe("a repo tab", () => {
       const opened = { id: 7, root: "C:/work/game", rows: 10, graphVersion: 1 };
       const held = () => new Promise<typeof opened>((resolve) => writes.push(() => resolve(opened)));
       mockCommands({
-        stage: held,
-        unstage: held,
+        worktree_mutate: held,
         repo_state: () => ({
           read: 0,
           status: { root: "C:/work/game", head: { kind: "branch", name: "main" }, entries: [] },
@@ -252,7 +251,7 @@ describe("a repo tab", () => {
 
   it("puts a file back as it was when its stage fails, without settling it", async () => {
     mockCommands({
-      stage: () => {
+      worktree_mutate: () => {
         throw new Error("index.lock exists");
       },
     });

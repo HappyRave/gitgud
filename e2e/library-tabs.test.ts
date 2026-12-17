@@ -32,11 +32,14 @@ test("library folder, repo add/filter/open tab, command palette, shortcut sheet,
     async ({ alphaPath, betaPath }) => {
       const invoke = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } })
         .__TAURI_INTERNALS__.invoke;
-      await invoke("library_add_repos", {
-        entries: [
-          { path: alphaPath, folderPath: "Studio", name: "alpha-game" },
-          { path: betaPath, folderPath: "Studio", name: "beta-tools" },
-        ],
+      await invoke("library_mutate", {
+        op: {
+          kind: "addRepos",
+          entries: [
+            { path: alphaPath, folderPath: "Studio", name: "alpha-game" },
+            { path: betaPath, folderPath: "Studio", name: "beta-tools" },
+          ],
+        },
       });
     },
     { alphaPath: alpha.path, betaPath: beta.path },

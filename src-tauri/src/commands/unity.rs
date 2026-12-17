@@ -6,6 +6,18 @@ use gitgud_core::unity_merge::{MergeCheck, MergeOffer, PropertyMerge, RowPick};
 use gitgud_core::unity_yaml::{UnityIntegrityIssue, UnityRepoSetupStatus, UnityYamlDiff};
 use gitgud_core::worktree::Side;
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum UnityDiffTarget {
+    Worktree { side: Side },
+    Commit { commit: String },
+    Compare { from: Point, to: Point },
+}
+
 session_cmd!(unity_meta_issues(id: u32) -> Vec<MetaIssue> => |s| s.unity_meta_issues(id));
 session_cmd!(unity_setup_and_remerge(id: u32) -> Remerged => |s| s.unity_setup_and_remerge(id, None));
 session_cmd!(unity_remerge_conflicts(id: u32) -> Opened => |s| s.unity_remerge_conflicts(id));
@@ -17,14 +29,10 @@ session_cmd!(unity_confirm_verify(
     confirmed: bool
 ) -> Opened => |s| s.unity_confirm_verify(id, &path, file_id.as_deref(), property.as_deref(), confirmed));
 session_cmd!(unity_check_open_assets(id: u32, range: String) -> bool => |s| s.unity_check_open_assets(id, &range));
-session_cmd!(worktree_unity_diff(id: u32, path: String, side: Side) -> UnityYamlDiff => |s| {
-    s.worktree_unity_diff(id, &path, side)
-});
-session_cmd!(commit_unity_diff(id: u32, commit: String, path: String) -> UnityYamlDiff => |s| {
-    s.commit_unity_diff(id, &commit, &path)
-});
-session_cmd!(compare_unity_diff(id: u32, from: Point, to: Point, path: String) -> UnityYamlDiff => |s| {
-    s.compare_unity_diff(id, &from, &to, &path)
+session_cmd!(unity_diff(id: u32, target: UnityDiffTarget, path: String) -> UnityYamlDiff => |s| match target {
+    UnityDiffTarget::Worktree { side } => s.worktree_unity_diff(id, &path, side),
+    UnityDiffTarget::Commit { commit } => s.commit_unity_diff(id, &commit, &path),
+    UnityDiffTarget::Compare { from, to } => s.compare_unity_diff(id, &from, &to, &path),
 });
 session_cmd!(file_stamp(id: u32, path: String) -> String => |s| s.file_stamp(id, &path));
 session_cmd!(unity_asset_info(id: u32, path: String, version: gitgud_core::image::Version) -> UnityAssetInfo => |s| {

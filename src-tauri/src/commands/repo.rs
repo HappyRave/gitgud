@@ -49,6 +49,62 @@ pub struct RepoStatusExtras {
     pub proposals_error: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum WorktreeAction {
+    Stage { paths: Vec<String> },
+    Unstage { paths: Vec<String> },
+    Discard { paths: Vec<String> },
+    StageHunk { path: String, hunk: HunkHeader },
+    UnstageHunk { path: String, hunk: HunkHeader },
+    DiscardHunk { path: String, hunk: HunkHeader },
+    StageLines { path: String, select: LineSelect },
+    UnstageLines { path: String, select: LineSelect },
+    DiscardLines { path: String, select: LineSelect },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum DiffTarget {
+    Commit { commit: String },
+    Worktree { side: Side },
+    Stash { index: usize },
+    Compare { from: Point, to: Point },
+    Proposal { proposal_id: String },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StatsTarget {
+    Commit { commit: String },
+    Stash { index: usize },
+    Compare { from: Point, to: Point },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RevertTarget {
+    Undo,
+    Redo,
+    To { entry: u64 },
+}
+
 fn split_result<T>(r: Result<T, Error>) -> (Option<T>, Option<String>) {
     match r {
         Ok(v) => (Some(v), None),
@@ -146,21 +202,27 @@ session_cmd!(graph_find(id: u32, query: String) -> Vec<usize> => |s| {
 });
 session_cmd!(graph_find_files(id: u32, query: String) -> Vec<usize> => |s| s.find_in_files(id, &query));
 session_cmd!(commit_detail(id: u32, commit: String) -> CommitDetail => |s| s.get(id)?.repo.commit_detail(&commit));
-session_cmd!(commit_file_diff(id: u32, commit: String, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
-    s.get(id)?.repo.commit_file_diff_with(&commit, &path, ignore_whitespace.unwrap_or(false))
+session_cmd!(file_diff(id: u32, target: DiffTarget, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
+    let ws = ignore_whitespace.unwrap_or(false);
+    match target {
+        DiffTarget::Commit { commit } => s.get(id)?.repo.commit_file_diff_with(&commit, &path, ws),
+        DiffTarget::Worktree { side } => s.get(id)?.repo.worktree_file_diff_with(&path, side, ws),
+        DiffTarget::Stash { index } => s.get(id)?.repo.stash_file_diff_with(index, &path, ws),
+        DiffTarget::Compare { from, to } => s.compare_file_diff(id, &from, &to, &path, ws),
+        DiffTarget::Proposal { proposal_id } => s.proposal_file_diff(id, &proposal_id, &path),
+    }
 });
-session_cmd!(worktree_file_diff(id: u32, path: String, side: Side, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
-    s.get(id)?.repo.worktree_file_diff_with(&path, side, ignore_whitespace.unwrap_or(false))
+session_cmd!(worktree_mutate(id: u32, action: WorktreeAction) -> Opened => |s| match action {
+    WorktreeAction::Stage { paths } => s.stage(id, &paths),
+    WorktreeAction::Unstage { paths } => s.unstage(id, &paths),
+    WorktreeAction::Discard { paths } => s.discard(id, &paths),
+    WorktreeAction::StageHunk { path, hunk } => s.stage_hunk(id, &path, hunk),
+    WorktreeAction::UnstageHunk { path, hunk } => s.unstage_hunk(id, &path, hunk),
+    WorktreeAction::DiscardHunk { path, hunk } => s.discard_hunk(id, &path, hunk),
+    WorktreeAction::StageLines { path, select } => s.stage_lines(id, &path, &select),
+    WorktreeAction::UnstageLines { path, select } => s.unstage_lines(id, &path, &select),
+    WorktreeAction::DiscardLines { path, select } => s.discard_lines(id, &path, &select),
 });
-session_cmd!(stage(id: u32, paths: Vec<String>) -> Opened => |s| s.stage(id, &paths));
-session_cmd!(unstage(id: u32, paths: Vec<String>) -> Opened => |s| s.unstage(id, &paths));
-session_cmd!(stage_hunk(id: u32, path: String, hunk: HunkHeader) -> Opened => |s| s.stage_hunk(id, &path, hunk));
-session_cmd!(unstage_hunk(id: u32, path: String, hunk: HunkHeader) -> Opened => |s| s.unstage_hunk(id, &path, hunk));
-session_cmd!(discard_hunk(id: u32, path: String, hunk: HunkHeader) -> Opened => |s| s.discard_hunk(id, &path, hunk));
-session_cmd!(stage_lines(id: u32, path: String, select: LineSelect) -> Opened => |s| s.stage_lines(id, &path, &select));
-session_cmd!(unstage_lines(id: u32, path: String, select: LineSelect) -> Opened => |s| s.unstage_lines(id, &path, &select));
-session_cmd!(discard_lines(id: u32, path: String, select: LineSelect) -> Opened => |s| s.discard_lines(id, &path, &select));
-session_cmd!(discard(id: u32, paths: Vec<String>) -> Opened => |s| s.discard(id, &paths));
 session_cmd!(commit(id: u32, message: String, amend: Option<bool>, signoff: Option<bool>, no_verify: Option<bool>) -> Opened => |s| {
     s.commit_with(id, &message, CommitOptions {
         amend: amend.unwrap_or(false),
@@ -170,20 +232,23 @@ session_cmd!(commit(id: u32, message: String, amend: Option<bool>, signoff: Opti
 });
 session_cmd!(head_commit_message(id: u32) -> Option<String> => |s| s.get(id)?.repo.head_commit_message());
 session_cmd!(reset(id: u32, target: String, mode: ResetMode) -> Opened => |s| s.reset(id, &target, mode));
-session_cmd!(undo(id: u32) -> Reverted => |s| s.undo(id));
-session_cmd!(redo(id: u32) -> Reverted => |s| s.redo(id));
+session_cmd!(revert_op(id: u32, target: RevertTarget) -> Reverted => |s| match target {
+    RevertTarget::Undo => s.undo(id),
+    RevertTarget::Redo => s.redo(id),
+    RevertTarget::To { entry } => s.restore_to(id, entry),
+});
 session_cmd!(op_log(id: u32) -> Vec<OpEntry> => |s| s.op_log(id));
 session_cmd!(op_log_stats(id: u32) -> OpLogStats => |s| s.op_log_stats(id));
 session_cmd!(op_log_prune(id: u32) -> OpLogStats => |s| s.op_log_prune(id));
-session_cmd!(restore_to(id: u32, entry: u64) -> Reverted => |s| s.restore_to(id, entry));
 session_cmd!(restore_files(id: u32, entry: u64) -> Opened => |s| s.restore_files(id, entry));
 session_cmd!(outside_reflog(id: u32, limit: Option<usize>) -> Vec<ReflogEntry> => |s| s.outside_reflog(id, limit));
 session_cmd!(has_commit_graph(id: u32) -> bool => |s| s.has_commit_graph(id));
 session_cmd!(write_commit_graph(id: u32) -> () => |s| s.write_commit_graph(id));
 session_cmd!(compare(id: u32, a: Point, b: Point, mode: CompareMode) -> Comparison => |s| s.compare(id, &a, &b, mode));
-session_cmd!(compare_stats(id: u32, from: Point, to: Point) -> Vec<FileStat> => |s| s.compare_stats(id, &from, &to));
-session_cmd!(compare_file_diff(id: u32, from: Point, to: Point, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
-    s.compare_file_diff(id, &from, &to, &path, ignore_whitespace.unwrap_or(false))
+session_cmd!(diff_stats(id: u32, target: StatsTarget) -> Vec<FileStat> => |s| match target {
+    StatsTarget::Commit { commit } => s.commit_stats(id, &commit),
+    StatsTarget::Stash { index } => s.stash_stats(id, index),
+    StatsTarget::Compare { from, to } => s.compare_stats(id, &from, &to),
 });
 session_cmd!(take_version(id: u32, rev: String, path: String) -> Opened => |s| s.take_version(id, &rev, &path));
 session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<FileCommit> => |s| s.file_history(id, &path, limit));
@@ -229,13 +294,10 @@ session_cmd!(repo_status_extras(id: u32, include_stats: Option<bool>) -> RepoSta
         proposals_error,
     })
 });
-session_cmd!(commit_stats(id: u32, commit: String) -> Vec<FileStat> => |s| s.commit_stats(id, &commit));
-session_cmd!(stash_stats(id: u32, index: usize) -> Vec<FileStat> => |s| s.stash_stats(id, index));
 session_cmd!(overlap_main_check(id: u32) -> bool => |s| s.overlap_main_check(id));
 session_cmd!(set_overlap_main_check(id: u32, on: bool) -> () => |s| s.set_overlap_main_check(id, on));
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
 session_cmd!(proposal_remove(id: u32, proposal_id: String) -> Opened => |s| s.proposal_remove(id, &proposal_id));
-session_cmd!(proposal_file_diff(id: u32, proposal_id: String, path: String) -> FileDiff => |s| s.proposal_file_diff(id, &proposal_id, &path));
 session_cmd!(proposal_approve(id: u32, proposal_id: String, message: Option<String>, selected_paths: Vec<String>) -> Opened => |s| {
     s.proposal_approve(id, &proposal_id, message.as_deref(), &selected_paths)
 });

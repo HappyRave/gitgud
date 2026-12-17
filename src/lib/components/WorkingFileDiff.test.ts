@@ -17,7 +17,7 @@ function setup(props: { side?: Side; perHunk?: boolean; revision?: number } = {}
   let version = 0;
   let stamp = 0;
   // Every status read finds the file moved.
-  const calls = mockCommands({ worktree_file_diff: () => diff(`version ${version++}`), file_stamp: () => String(stamp++) });
+  const calls = mockCommands({ file_diff: () => diff(`version ${version++}`), file_stamp: () => String(stamp++) });
   const onhunk = vi.fn();
   const view = render(WorkingFileDiff, {
     repoId: 3,
@@ -35,7 +35,7 @@ describe("WorkingFileDiff", () => {
     const { calls } = setup({ side: "staged" });
 
     expect(await screen.findByText("version 0")).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "worktree_file_diff")).toEqual({ cmd: "worktree_file_diff", args: { id: 3, path: "f.txt", side: "staged" } });
+    expect(calls.find((c) => c.cmd === "file_diff")).toEqual({ cmd: "file_diff", args: { id: 3, target: { kind: "worktree", side: "staged" }, path: "f.txt" } });
     expect(screen.getByRole("region", { name: "Staged changes in f.txt" })).toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe("WorkingFileDiff", () => {
 
   it("names the file, then its folder, and keeps the rest in the menu", async () => {
     prefs.ignoreWhitespace = false;
-    mockCommands({ worktree_file_diff: () => diff("a line") });
+    mockCommands({ file_diff: () => diff("a line") });
     const onhistory = vi.fn();
     const onblame = vi.fn();
     render(WorkingFileDiff, { repoId: 3, path: "Assets/Boat/Engine.cs", side: "staged", revision: 0, perHunk: true, onhunk: vi.fn(), onhistory, onblame });
@@ -129,7 +129,7 @@ describe("WorkingFileDiff", () => {
   });
 
   it("draws no layout or whitespace control where no text diff shows", async () => {
-    mockCommands({ worktree_file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
+    mockCommands({ file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
     render(WorkingFileDiff, { repoId: 3, path: "Art/t.png", side: "staged", revision: 4, perHunk: false, onhunk: () => {} });
     await screen.findByAltText("HEAD");
     expect(screen.queryByRole("button", { name: "Side by side" })).toBeNull();
@@ -147,7 +147,7 @@ describe("WorkingFileDiff", () => {
 
   it("shows why a diff can't be read", async () => {
     mockCommands({
-      worktree_file_diff: () => {
+      file_diff: () => {
         throw "f.txt is conflicted: resolve it, then stage the whole file";
       },
     });
@@ -157,7 +157,7 @@ describe("WorkingFileDiff", () => {
   });
 
   it("shows a binary image as an image diff of the side's two versions", async () => {
-    mockCommands({ worktree_file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
+    mockCommands({ file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }) });
     const view = render(WorkingFileDiff, { repoId: 3, path: "Art/t.png", side: "staged", revision: 4, perHunk: false, onhunk: () => {} });
 
     expect(await screen.findByAltText("HEAD")).toHaveAttribute("src", expect.stringContaining("path=Art%2Ft.png&at=head&v=4"));
@@ -171,7 +171,7 @@ describe("WorkingFileDiff", () => {
   it("a status read loads an image again only when the file itself moved", async () => {
     let stamp = "one";
     const calls = mockCommands({
-      worktree_file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }),
+      file_diff: () => ({ path: "Art/t.png", binary: true, hunks: [] }),
       file_stamp: () => stamp,
     });
     const props = { repoId: 3, path: "Art/t.png", side: "staged" as const, revision: 4, perHunk: false, onhunk: () => {} };
@@ -192,7 +192,7 @@ describe("WorkingFileDiff", () => {
 
   it("a status read loads the text diff again only when the file itself moved", async () => {
     let stamp = "one";
-    const calls = mockCommands({ worktree_file_diff: () => diff("text"), file_stamp: () => stamp });
+    const calls = mockCommands({ file_diff: () => diff("text"), file_stamp: () => stamp });
     const view = mountLive(WorkingFileDiff, { repoId: 3, path: "f.txt", side: "unstaged", revision: 4, perHunk: true, onhunk: () => {} });
     await screen.findByText("text");
     const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
@@ -201,11 +201,11 @@ describe("WorkingFileDiff", () => {
     view.props.revision = 5;
     await vi.waitFor(() => expect(count("file_stamp")).toBe(2));
     await new Promise((r) => setTimeout(r, 0));
-    expect(count("worktree_file_diff")).toBe(1);
+    expect(count("file_diff")).toBe(1);
 
     stamp = "two";
     view.props.revision = 6;
-    await vi.waitFor(() => expect(count("worktree_file_diff")).toBe(2));
+    await vi.waitFor(() => expect(count("file_diff")).toBe(2));
     view.destroy();
   });
 
@@ -213,7 +213,7 @@ describe("WorkingFileDiff", () => {
     const oid = "ab".repeat(32);
     let hydrated = false;
     const calls = mockCommands({
-      worktree_file_diff: () => ({
+      file_diff: () => ({
         path: "Assets/Data.bin",
         binary: true,
         hunks: [],
@@ -252,8 +252,8 @@ describe("WorkingFileDiff", () => {
     prefs.views = {};
     const structural = { path: "Gun.prefab", addedObjects: 1, removedObjects: 0, modifiedProperties: 0, objects: [] };
     const calls = mockCommands({
-      worktree_file_diff: () => diff("raw yaml line"),
-      worktree_unity_diff: () => structural,
+      file_diff: () => diff("raw yaml line"),
+      unity_diff: () => structural,
       unity_asset_info: () => ({ binary: false, classId: 1, size: 120, objects: 1 }),
       model_info: () => {
         throw "Gun.prefab is not in that version";
@@ -301,8 +301,8 @@ describe("WorkingFileDiff", () => {
     let finish: (() => void) | null = null;
     const structural = { path: "Gun.prefab", addedObjects: 1, removedObjects: 0, modifiedProperties: 0, objects: [] };
     mockCommands({
-      worktree_file_diff: () => diff("raw yaml line"),
-      worktree_unity_diff: () => (finish ? new Promise((resolve) => (finish = () => resolve(structural))) : structural),
+      file_diff: () => diff("raw yaml line"),
+      unity_diff: () => (finish ? new Promise((resolve) => (finish = () => resolve(structural))) : structural),
     });
     render(WorkingFileDiff, { repoId: 3, path: "Gun.prefab", side: "unstaged", revision: 0, perHunk: true, onhunk: vi.fn() });
     expect(await screen.findByText("+1 object")).toBeInTheDocument();

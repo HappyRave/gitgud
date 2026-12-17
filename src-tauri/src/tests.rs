@@ -108,14 +108,20 @@ fn change_stats_answer_over_ipc() {
 
     let head = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
     let commit = ipc
-        .call("commit_stats", json!({ "id": id, "commit": head }))
+        .call(
+            "diff_stats",
+            json!({ "id": id, "target": { "kind": "commit", "commit": head } }),
+        )
         .unwrap();
     assert_eq!(commit[0]["path"], "a.txt");
     assert_eq!(commit[0]["added"], 1);
 
     repo.git(&["stash", "push", "-u"]);
     let stash = ipc
-        .call("stash_stats", json!({ "id": id, "index": 0 }))
+        .call(
+            "diff_stats",
+            json!({ "id": id, "target": { "kind": "stash", "index": 0 } }),
+        )
         .unwrap();
     assert!(
         stash
@@ -132,8 +138,11 @@ fn stage_and_commit_still_answer_over_ipc() {
     repo.write("a.txt", "c");
     let ipc = Ipc::new();
     let id = open(&ipc, &repo)["id"].clone();
-    ipc.call("stage", json!({ "id": id, "paths": ["a.txt"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt"] } }),
+    )
+    .unwrap();
     ipc.call("commit", json!({ "id": id, "message": "third" }))
         .unwrap();
     assert_eq!(repo.git(&["log", "-1", "--format=%s"]).trim(), "third");
@@ -197,11 +206,13 @@ fn model_info_reads_the_fbx_material_remaps() {
             .unwrap()
             .ends_with("guid-index")
     );
-    let cleared = ipc.call("clear_unity_caches", json!({ "id": id })).unwrap();
+    let cleared = ipc
+        .call("clear_cache", json!({ "id": id, "kind": "unity" }))
+        .unwrap();
     assert_eq!(cleared["modelInfos"], 0);
     assert_eq!(cleared["guidIndexBytes"], 0);
     let previews = ipc
-        .call("clear_preview_cache", json!({ "id": id }))
+        .call("clear_cache", json!({ "id": id, "kind": "preview" }))
         .unwrap();
     ipc.call(
         "warm_textures",
@@ -487,8 +498,8 @@ fn remotes_and_ssh_answer_over_ipc() {
 
     let added = ipc
         .call(
-            "remote_add",
-            json!({ "id": id, "name": "origin", "url": "https://github.com/Max/boat.git" }),
+            "remote_mutate",
+            json!({ "id": id, "op": { "kind": "add", "name": "origin", "url": "https://github.com/Max/boat.git" } }),
         )
         .unwrap();
     assert_eq!(added[0]["transport"], "https");
@@ -500,8 +511,8 @@ fn remotes_and_ssh_answer_over_ipc() {
 
     let set = ipc
         .call(
-            "remote_set_url",
-            json!({ "id": id, "name": "origin", "url": "git@github.com:Max/boat.git", "push": false }),
+            "remote_mutate",
+            json!({ "id": id, "op": { "kind": "setUrl", "name": "origin", "url": "git@github.com:Max/boat.git", "push": false } }),
         )
         .unwrap();
     assert_eq!(set[0]["transport"], "ssh");
@@ -512,8 +523,8 @@ fn remotes_and_ssh_answer_over_ipc() {
 
     let renamed = ipc
         .call(
-            "remote_rename",
-            json!({ "id": id, "from": "origin", "to": "hub" }),
+            "remote_mutate",
+            json!({ "id": id, "op": { "kind": "rename", "from": "origin", "to": "hub" } }),
         )
         .unwrap();
     assert_eq!(renamed[0]["name"], "hub");
@@ -546,7 +557,10 @@ fn remotes_and_ssh_answer_over_ipc() {
     assert!(err.to_string().contains("isn't a key file name"), "{err}");
 
     let removed = ipc
-        .call("remote_remove", json!({ "id": id, "name": "hub" }))
+        .call(
+            "remote_mutate",
+            json!({ "id": id, "op": { "kind": "remove", "name": "hub" } }),
+        )
         .unwrap();
     assert_eq!(removed, json!([]));
     assert_eq!(
@@ -613,15 +627,18 @@ fn stage_unstage_and_commit_return_the_refreshed_repo() {
 
     let staged = ipc
         .call(
-            "stage",
-            json!({ "id": id, "paths": ["a.txt", "new file.txt"] }),
+            "worktree_mutate",
+            json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt", "new file.txt"] } }),
         )
         .unwrap();
     assert_eq!(staged["graphVersion"], 0, "staging leaves history alone");
     assert_eq!(status()[1]["index"], "added");
 
-    ipc.call("unstage", json!({ "id": id, "paths": ["new file.txt"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "unstage", "paths": ["new file.txt"] } }),
+    )
+    .unwrap();
     assert_eq!(status()[1]["kind"], "untracked");
 
     let committed = ipc
@@ -743,8 +760,8 @@ fn commit_detail_and_file_diff_shapes() {
 
     let diff = ipc
         .call(
-            "commit_file_diff",
-            json!({ "id": id, "commit": head, "path": "a.txt" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "commit", "commit": head }, "path": "a.txt" }),
         )
         .unwrap();
     assert_eq!(
@@ -777,8 +794,8 @@ fn worktree_diff_and_hunk_staging_through_ipc() {
 
     let diff = ipc
         .call(
-            "worktree_file_diff",
-            json!({ "id": id, "path": "f.txt", "side": "unstaged" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "unstaged" }, "path": "f.txt" }),
         )
         .unwrap();
     assert_eq!(diff["hunks"].as_array().unwrap().len(), 2);
@@ -789,29 +806,29 @@ fn worktree_diff_and_hunk_staging_through_ipc() {
     });
 
     ipc.call(
-        "stage_hunk",
-        json!({ "id": id, "path": "f.txt", "hunk": hunk }),
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stageHunk", "path": "f.txt", "hunk": hunk } }),
     )
     .unwrap();
     let staged = ipc
         .call(
-            "worktree_file_diff",
-            json!({ "id": id, "path": "f.txt", "side": "staged" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "staged" }, "path": "f.txt" }),
         )
         .unwrap();
     assert_eq!(staged["hunks"].as_array().unwrap().len(), 1);
 
     ipc.call(
-        "unstage_hunk",
-        json!({ "id": id, "path": "f.txt", "hunk": hunk }),
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "unstageHunk", "path": "f.txt", "hunk": hunk } }),
     )
     .unwrap();
     assert_eq!(repo.git(&["diff", "--cached", "--name-only"]).trim(), "");
 
     let stale = ipc
         .call(
-            "stage_hunk",
-            json!({ "id": id, "path": "f.txt", "hunk": { "oldStart": 9, "oldLines": 9, "newStart": 9, "newLines": 9 } }),
+            "worktree_mutate",
+            json!({ "id": id, "action": { "kind": "stageHunk", "path": "f.txt", "hunk": { "oldStart": 9, "oldLines": 9, "newStart": 9, "newLines": 9 } } }),
         )
         .unwrap_err();
     assert_eq!(
@@ -826,27 +843,47 @@ fn undo_and_redo_name_the_action() {
     let repo = history();
     repo.write("a.txt", "changed").write("b.txt", "new");
     let id = open(&ipc, &repo)["id"].clone();
-    ipc.call("stage", json!({ "id": id, "paths": ["a.txt", "b.txt"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt", "b.txt"] } }),
+    )
+    .unwrap();
     ipc.call(
         "commit",
         json!({ "id": id, "message": "Subject here\n\nbody" }),
     )
     .unwrap();
 
-    let undone = ipc.call("undo", json!({ "id": id })).unwrap();
+    let undone = ipc
+        .call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "undo" } }),
+        )
+        .unwrap();
     assert_eq!(undone["action"], "Commit \"Subject here\"");
     assert!(undone["opened"]["graphVersion"].is_u64());
     assert_eq!(
-        ipc.call("undo", json!({ "id": id })).unwrap()["action"],
+        ipc.call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "undo" } })
+        )
+        .unwrap()["action"],
         "Stage 2 files"
     );
     assert_eq!(
-        ipc.call("undo", json!({ "id": id })).unwrap_err()["message"],
+        ipc.call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "undo" } })
+        )
+        .unwrap_err()["message"],
         "nothing to undo"
     );
     assert_eq!(
-        ipc.call("redo", json!({ "id": id })).unwrap()["action"],
+        ipc.call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "redo" } })
+        )
+        .unwrap()["action"],
         "Stage 2 files"
     );
 }
@@ -952,8 +989,8 @@ fn discard_through_ipc_is_undoable() {
     let id = open(&ipc, &repo)["id"].clone();
 
     ipc.call(
-        "discard",
-        json!({ "id": id, "paths": ["a.txt", "scratch.txt"] }),
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "discard", "paths": ["a.txt", "scratch.txt"] } }),
     )
     .unwrap();
     assert_eq!(
@@ -962,7 +999,12 @@ fn discard_through_ipc_is_undoable() {
     );
     assert!(!repo.path().join("scratch.txt").exists());
 
-    let undone = ipc.call("undo", json!({ "id": id })).unwrap();
+    let undone = ipc
+        .call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "undo" } }),
+        )
+        .unwrap();
     assert_eq!(undone["action"], "Discard 2 files");
     assert_eq!(
         std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
@@ -980,8 +1022,11 @@ fn op_log_and_restores_through_ipc() {
     let repo = history();
     repo.write("a.txt", "keep");
     let id = open(&ipc, &repo)["id"].clone();
-    ipc.call("discard", json!({ "id": id, "paths": ["a.txt"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "discard", "paths": ["a.txt"] } }),
+    )
+    .unwrap();
 
     let log = ipc.call("op_log", json!({ "id": id })).unwrap();
     let entry = &log[0];
@@ -999,7 +1044,10 @@ fn op_log_and_restores_through_ipc() {
     );
 
     let restored = ipc
-        .call("restore_to", json!({ "id": id, "entry": entry["id"] }))
+        .call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "to", "entry": entry["id"] } }),
+        )
         .unwrap();
     assert_eq!(restored["action"], "Discard a.txt");
 }
@@ -1024,7 +1072,12 @@ fn branches_and_checkout_through_ipc() {
     ipc.call("checkout", json!({ "id": id, "branch": "feature/x" }))
         .unwrap();
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "feature/x");
-    let undone = ipc.call("undo", json!({ "id": id })).unwrap();
+    let undone = ipc
+        .call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "undo" } }),
+        )
+        .unwrap();
     assert_eq!(undone["action"], "Check out feature/x");
 
     let parent = repo.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
@@ -1229,7 +1282,12 @@ fn history_plan_preview_and_run_through_ipc() {
         repo.git(&["log", "--format=%s", "main..HEAD"]),
         "Add b right\n"
     );
-    let undone = ipc.call("undo", json!({ "id": id })).unwrap();
+    let undone = ipc
+        .call(
+            "revert_op",
+            json!({ "id": id, "target": { "kind": "undo" } }),
+        )
+        .unwrap();
     assert_eq!(undone["action"], "Drop \"Add c, smoothed\"");
 }
 
@@ -1365,13 +1423,20 @@ fn repo_state_reads_status_conflicts_and_undo_labels_in_one_call() {
     assert_eq!(state["sequencer"], json!(null));
     assert_eq!(state["undo"], json!(null));
 
-    ipc.call("stage", json!({ "id": id, "paths": ["a.txt"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt"] } }),
+    )
+    .unwrap();
     let state = ipc.call("repo_state", json!({ "id": id })).unwrap();
     assert_eq!(state["undo"], "Stage a.txt");
     assert_eq!(state["redo"], json!(null));
 
-    ipc.call("undo", json!({ "id": id })).unwrap();
+    ipc.call(
+        "revert_op",
+        json!({ "id": id, "target": { "kind": "undo" } }),
+    )
+    .unwrap();
     let state = ipc.call("repo_state", json!({ "id": id })).unwrap();
     assert_eq!(state["undo"], json!(null));
     assert_eq!(state["redo"], "Stage a.txt");
@@ -1490,7 +1555,11 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         std::fs::read_to_string(repo.path().join(".gitignore")).unwrap(),
         "*.txt\n"
     );
-    ipc.call("undo", json!({ "id": id })).unwrap();
+    ipc.call(
+        "revert_op",
+        json!({ "id": id, "target": { "kind": "undo" } }),
+    )
+    .unwrap();
 
     repo.write("a.txt", "stash me");
     ipc.call(
@@ -1507,8 +1576,8 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     assert_eq!(detail["files"][0]["path"], "a.txt");
     let diff = ipc
         .call(
-            "stash_file_diff",
-            json!({ "id": id, "index": 0, "path": "a.txt" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "stash", "index": 0 }, "path": "a.txt" }),
         )
         .unwrap();
     assert!(!diff["hunks"].as_array().unwrap().is_empty());
@@ -1519,8 +1588,11 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         "stash me"
     );
 
-    ipc.call("stage", json!({ "id": id, "paths": ["a.txt"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt"] } }),
+    )
+    .unwrap();
     ipc.call(
         "commit",
         json!({ "id": id, "message": "signed", "amend": false, "signoff": true, "noVerify": true }),
@@ -1637,7 +1709,10 @@ fn library_rescan_and_apply_through_ipc() {
         .map(|p| json!({ "path": p, "folderPath": "Work", "name": null }))
         .collect();
     let snap = ipc
-        .call("library_add_repos", json!({ "entries": entries }))
+        .call(
+            "library_mutate",
+            json!({ "op": { "kind": "addRepos", "entries": entries } }),
+        )
         .unwrap();
     let folder = snap["folders"][0]["id"].as_str().unwrap().to_owned();
     std::fs::remove_dir_all(&gone).unwrap();
@@ -1658,10 +1733,13 @@ fn library_rescan_and_apply_through_ipc() {
 
     let applied = ipc
         .call(
-            "library_apply_scan",
+            "library_mutate",
             json!({
-                "entries": [{ "path": new[0]["path"], "folderPath": "Work", "name": null }],
-                "removeIds": [scan["gone"][0]["id"]],
+                "op": {
+                    "kind": "applyScan",
+                    "entries": [{ "path": new[0]["path"], "folderPath": "Work", "name": null }],
+                    "removeIds": [scan["gone"][0]["id"]],
+                },
             }),
         )
         .unwrap();
@@ -1756,8 +1834,8 @@ fn library_scan_clone_and_fetch_many_through_ipc() {
 
     let folder = ipc
         .call(
-            "library_create_folder",
-            json!({ "name": "Tools", "parentId": null }),
+            "library_mutate",
+            json!({ "op": { "kind": "createFolder", "name": "Tools", "parentId": null } }),
         )
         .unwrap();
     assert!(
@@ -1768,7 +1846,9 @@ fn library_scan_clone_and_fetch_many_through_ipc() {
             .any(|f| f["name"] == "Tools")
     );
 
-    let undone = ipc.call("library_undo", json!({})).unwrap();
+    let undone = ipc
+        .call("library_mutate", json!({ "op": { "kind": "undo" } }))
+        .unwrap();
     assert!(
         !undone["folders"]
             .as_array()
@@ -1777,7 +1857,9 @@ fn library_scan_clone_and_fetch_many_through_ipc() {
             .any(|f| f["name"] == "Tools")
     );
 
-    let redone = ipc.call("library_redo", json!({})).unwrap();
+    let redone = ipc
+        .call("library_mutate", json!({ "op": { "kind": "redo" } }))
+        .unwrap();
     assert!(
         redone["folders"]
             .as_array()
@@ -1808,8 +1890,8 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
 
     let ws_on = ipc
         .call(
-            "worktree_file_diff",
-            json!({ "id": id, "path": "f.txt", "side": "unstaged", "ignoreWhitespace": false }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "unstaged" }, "path": "f.txt", "ignoreWhitespace": false }),
         )
         .unwrap();
     let ws_lines = ws_on["hunks"][0]["lines"].as_array().unwrap();
@@ -1817,8 +1899,8 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
 
     let ws_off = ipc
         .call(
-            "worktree_file_diff",
-            json!({ "id": id, "path": "f.txt", "side": "unstaged", "ignoreWhitespace": true }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "unstaged" }, "path": "f.txt", "ignoreWhitespace": true }),
         )
         .unwrap();
     let ws_off_lines = ws_off["hunks"][0]["lines"].as_array().unwrap();
@@ -1842,15 +1924,15 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
         .map(|(i, _)| i)
         .collect();
     ipc.call(
-        "stage_lines",
-        json!({ "id": id, "path": "f.txt", "select": { "hunk": select_hunk, "lines": changed_three } }),
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stageLines", "path": "f.txt", "select": { "hunk": select_hunk, "lines": changed_three } } }),
     )
     .unwrap();
 
     let staged = ipc
         .call(
-            "worktree_file_diff",
-            json!({ "id": id, "path": "f.txt", "side": "staged" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "staged" }, "path": "f.txt" }),
         )
         .unwrap();
     let staged_lines = staged["hunks"][0]["lines"].as_array().unwrap();
@@ -1865,18 +1947,21 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
         .map(|(i, _)| i)
         .collect();
     ipc.call(
-        "unstage_lines",
+        "worktree_mutate",
         json!({
             "id": id,
-            "path": "f.txt",
-            "select": {
-                "hunk": {
-                    "oldStart": staged_hunk["oldStart"],
-                    "oldLines": staged_hunk["oldLines"],
-                    "newStart": staged_hunk["newStart"],
-                    "newLines": staged_hunk["newLines"],
+            "action": {
+                "kind": "unstageLines",
+                "path": "f.txt",
+                "select": {
+                    "hunk": {
+                        "oldStart": staged_hunk["oldStart"],
+                        "oldLines": staged_hunk["oldLines"],
+                        "newStart": staged_hunk["newStart"],
+                        "newLines": staged_hunk["newLines"],
+                    },
+                    "lines": staged_three_added,
                 },
-                "lines": staged_three_added,
             },
         }),
     )
@@ -1884,8 +1969,8 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
 
     let unstaged_after = ipc
         .call(
-            "worktree_file_diff",
-            json!({ "id": id, "path": "f.txt", "side": "unstaged" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "unstaged" }, "path": "f.txt" }),
         )
         .unwrap();
     assert!(
@@ -1906,23 +1991,30 @@ fn line_staging_whitespace_diff_and_config_through_ipc() {
         .map(|(i, _)| i)
         .collect();
     ipc.call(
-        "discard_lines",
+        "worktree_mutate",
         json!({
             "id": id,
-            "path": "f.txt",
-            "select": {
-                "hunk": {
-                    "oldStart": uh["oldStart"],
-                    "oldLines": uh["oldLines"],
-                    "newStart": uh["newStart"],
-                    "newLines": uh["newLines"],
+            "action": {
+                "kind": "discardLines",
+                "path": "f.txt",
+                "select": {
+                    "hunk": {
+                        "oldStart": uh["oldStart"],
+                        "oldLines": uh["oldLines"],
+                        "newStart": uh["newStart"],
+                        "newLines": uh["newLines"],
+                    },
+                    "lines": discard_idx,
                 },
-                "lines": discard_idx,
             },
         }),
     )
     .unwrap();
-    ipc.call("undo", json!({ "id": id })).unwrap();
+    ipc.call(
+        "revert_op",
+        json!({ "id": id, "target": { "kind": "undo" } }),
+    )
+    .unwrap();
     assert!(
         std::fs::read_to_string(repo.path().join("f.txt"))
             .unwrap()
@@ -2006,8 +2098,11 @@ fn unity_lfs_and_tga_through_ipc() {
     );
 
     // Staging Assets/Foo.cs via IPC auto-pairs Assets/Foo.cs.meta.
-    ipc.call("stage", json!({ "id": id, "paths": ["Assets/Foo.cs"] }))
-        .unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stage", "paths": ["Assets/Foo.cs"] } }),
+    )
+    .unwrap();
     let status = ipc.call("repo_state", json!({ "id": id })).unwrap()["status"].take();
     assert!(
         status["entries"]
@@ -2113,32 +2208,33 @@ fn launching_refuses_paths_outside_the_repo_and_reports_the_tools() {
     ] {
         assert!(tools[key].is_boolean(), "{key}: {tools}");
     }
-    for (cmd, extra) in [
-        ("reveal_path", json!({})),
-        ("open_terminal", json!({ "terminal": "powerShell" })),
-        ("open_in_editor", json!({ "editor": { "kind": "vsCode" } })),
+    for target in [
+        json!({ "kind": "reveal" }),
+        json!({ "kind": "terminal", "terminal": "powerShell" }),
+        json!({ "kind": "editor", "editor": { "kind": "vsCode" } }),
     ] {
-        let mut args = json!({ "root": root, "path": "../outside" });
-        args.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        let err = ipc.call(cmd, args).unwrap_err();
+        let err = ipc
+            .call(
+                "launch_in_repo",
+                json!({ "root": root, "path": "../outside", "target": target }),
+            )
+            .unwrap_err();
         assert!(
             err.to_string().contains("isn't inside the repository"),
-            "{cmd}: {err}"
+            "{target}: {err}"
         );
     }
     let err = ipc
         .call(
-            "open_in_editor",
-            json!({ "root": root, "path": null, "editor": { "kind": "custom", "program": "" } }),
+            "launch_in_repo",
+            json!({ "root": root, "path": null, "target": { "kind": "editor", "editor": { "kind": "custom", "program": "" } } }),
         )
         .unwrap_err();
     assert!(err.to_string().contains("Settings › Tools"), "{err}");
     let err = ipc
         .call(
-            "reveal_path",
-            json!({ "root": "C:/no/such/folder", "path": null }),
+            "launch_in_repo",
+            json!({ "root": "C:/no/such/folder", "path": null, "target": { "kind": "reveal" } }),
         )
         .unwrap_err();
     assert!(err.to_string().contains("isn't a folder on disk"), "{err}");
@@ -2171,8 +2267,8 @@ fn compares_two_branches_and_takes_a_file_through_ipc() {
     assert_eq!(c["onlyB"]["commits"][0]["subject"], "feature: a");
     assert_eq!(
         ipc.call(
-            "compare_stats",
-            json!({ "id": id, "from": main, "to": feature })
+            "diff_stats",
+            json!({ "id": id, "target": { "kind": "compare", "from": main, "to": feature } })
         )
         .unwrap(),
         json!([{ "path": "a.txt", "added": 1, "removed": 1, "binary": false, "eolOnly": false }])
@@ -2180,8 +2276,8 @@ fn compares_two_branches_and_takes_a_file_through_ipc() {
 
     let d = ipc
         .call(
-            "compare_file_diff",
-            json!({ "id": id, "from": main, "to": feature, "path": "a.txt" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "compare", "from": main, "to": feature }, "path": "a.txt" }),
         )
         .unwrap();
     assert_eq!(d["hunks"][0]["lines"][1]["text"], "feature");
@@ -2493,8 +2589,8 @@ fn unity_yaml_structural_diff_property_merge_and_integrity_through_ipc() {
 
     let wdiff = ipc
         .call(
-            "worktree_unity_diff",
-            json!({ "id": id, "path": "Assets/Player.prefab", "side": "unstaged" }),
+            "unity_diff",
+            json!({ "id": id, "target": { "kind": "worktree", "side": "unstaged" }, "path": "Assets/Player.prefab" }),
         )
         .unwrap();
     assert_eq!(wdiff["modifiedProperties"], 1);
@@ -2504,8 +2600,8 @@ fn unity_yaml_structural_diff_property_merge_and_integrity_through_ipc() {
     let head_sha = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
     let cdiff = ipc
         .call(
-            "commit_unity_diff",
-            json!({ "id": id, "commit": head_sha, "path": "Assets/Player.prefab" }),
+            "unity_diff",
+            json!({ "id": id, "target": { "kind": "commit", "commit": head_sha }, "path": "Assets/Player.prefab" }),
         )
         .unwrap();
     assert_eq!(cdiff["objects"][0]["properties"][0]["after"], "15");
@@ -2607,8 +2703,8 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
 
     let pdiff = ipc
         .call(
-            "proposal_file_diff",
-            json!({ "id": id, "proposalId": p1.id, "path": "hello.txt" }),
+            "file_diff",
+            json!({ "id": id, "target": { "kind": "proposal", "proposalId": p1.id }, "path": "hello.txt" }),
         )
         .unwrap();
     assert!(!pdiff["hunks"].as_array().unwrap().is_empty());

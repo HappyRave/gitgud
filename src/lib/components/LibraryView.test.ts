@@ -73,19 +73,27 @@ const SNAP: LibrarySnapshot = {
 
 function setup(snap = SNAP) {
   const calls = mockCommands({
-    library_create_folder: ({ name, parentId }) => ({
-      ...snap,
-      folders: [...snap.folders, { id: "f-new", name, parentId, order: 1 }],
-    }),
-    library_pin_repo: ({ id, pinned }) => ({
-      ...snap,
-      repos: snap.repos.map((r) => (r.id === id ? { ...r, pinned } : r)),
-    }),
-    library_remove_repo: ({ id }) => ({
-      ...snap,
-      repos: snap.repos.filter((r) => r.id !== id),
-    }),
-    library_undo: () => snap,
+    library_mutate: ({ op }) => {
+      if (op.kind === "createFolder") {
+        return {
+          ...snap,
+          folders: [...snap.folders, { id: "f-new", name: op.name, parentId: op.parentId, order: 1 }],
+        };
+      }
+      if (op.kind === "pinRepo") {
+        return {
+          ...snap,
+          repos: snap.repos.map((r) => (r.id === op.id ? { ...r, pinned: op.pinned } : r)),
+        };
+      }
+      if (op.kind === "removeRepo") {
+        return {
+          ...snap,
+          repos: snap.repos.filter((r) => r.id !== op.id),
+        };
+      }
+      return snap;
+    },
   });
   const onopen = vi.fn();
   const onlocate = vi.fn();
@@ -147,7 +155,7 @@ describe("LibraryView", () => {
     await fireEvent.dragOver(studio);
     expect(studio).not.toHaveClass("drop");
     await fireEvent.drop(studio);
-    expect(calls.some((c) => c.cmd === "library_move_repo")).toBe(false);
+    expect(calls.some((c) => c.cmd === "library_mutate" && (c.args as { op: { kind: string } }).op.kind === "moveRepo")).toBe(false);
   });
 
   it("marks Unity projects with the Unity logo", () => {
@@ -188,16 +196,22 @@ describe("LibraryView", () => {
     await fireEvent.input(folderBox, { target: { value: "Jams" } });
     await fireEvent.keyDown(folderBox, { key: "Enter" });
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "library_create_folder")?.args).toEqual({ name: "Jams", parentId: null }),
+      expect(calls.find((c) => c.cmd === "library_mutate" && (c.args as { op: { kind: string } }).op.kind === "createFolder")?.args).toEqual({
+        op: { kind: "createFolder", name: "Jams", parentId: null },
+      }),
     );
     expect(onlibrarychange).toHaveBeenCalled();
 
     await fireEvent.click(within(screen.getByRole("region", { name: "Repositories" })).getByRole("button", { name: "Unpin quest-racer" }));
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "library_pin_repo")?.args).toEqual({ id: "r-vr", pinned: false }),
+      expect(calls.find((c) => c.cmd === "library_mutate" && (c.args as { op: { kind: string } }).op.kind === "pinRepo")?.args).toEqual({
+        op: { kind: "pinRepo", id: "r-vr", pinned: false },
+      }),
     );
 
     await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "library_undo")).toBe(true));
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.cmd === "library_mutate" && (c.args as { op: { kind: string } }).op.kind === "undo")).toBe(true),
+    );
   });
 });

@@ -523,26 +523,82 @@ export function installMock(scenario: string) {
       "refs/heads/feature/stack": now - 4 * 86400,
       "refs/heads/hotfix/buoyancy": now - 40 * 86400,
     }),
-    worktree_file_diff: ({ path }) => ({
-      path,
-      binary: path.endsWith(".png"),
-      hunks: [
-        {
-          oldStart: 3,
-          oldLines: 4,
-          newStart: 3,
-          newLines: 5,
-          lines: [
-            { kind: "context", old: 3, new: 3, text: "using Unity.Collections;" },
-            { kind: "context", old: 4, new: 4, text: "using Unity.Mathematics;" },
-            { kind: "removed", old: 5, new: null, text: "using WaterSystem.Legacy;" },
-            { kind: "added", old: null, new: 5, text: "using WaterSystem;" },
-            { kind: "added", old: null, new: 6, text: "// engine uses power curve" },
-            { kind: "context", old: 6, new: 7, text: "" },
+    file_diff: ({ target, path }) => {
+      if (target.kind === "worktree") {
+        return {
+          path,
+          binary: path.endsWith(".png"),
+          hunks: [
+            {
+              oldStart: 3,
+              oldLines: 4,
+              newStart: 3,
+              newLines: 5,
+              lines: [
+                { kind: "context", old: 3, new: 3, text: "using Unity.Collections;" },
+                { kind: "context", old: 4, new: 4, text: "using Unity.Mathematics;" },
+                { kind: "removed", old: 5, new: null, text: "using WaterSystem.Legacy;" },
+                { kind: "added", old: null, new: 5, text: "using WaterSystem;" },
+                { kind: "added", old: null, new: 6, text: "// engine uses power curve" },
+                { kind: "context", old: 6, new: 7, text: "" },
+              ],
+            },
           ],
-        },
-      ],
-    }),
+        };
+      }
+      if (target.kind === "commit") {
+        return {
+          path,
+          binary: false,
+          hunks: [{ oldStart: 117, oldLines: 2, newStart: 117, newLines: 2, lines: [
+            { kind: "context", old: 117, new: 117, text: "  m_GameObject: {fileID: 2671655050577180351}" },
+            { kind: "removed", old: 118, new: null, text: "  m_LocalPosition: {x: 4.409273, y: 38.868496, z: 72.38463}" },
+            { kind: "added", old: null, new: 118, text: "  m_LocalPosition: {x: 5.0, y: 38.868496, z: 72.38463}" },
+          ] }],
+        };
+      }
+      if (target.kind === "stash") {
+        return { path, binary: false, hunks: [] };
+      }
+      if (target.kind === "proposal") {
+        return {
+          path,
+          binary: false,
+          hunks: [
+            {
+              oldStart: 12,
+              oldLines: 4,
+              newStart: 12,
+              newLines: 5,
+              lines: [
+                { kind: "context", old: 12, new: 12, text: "    float rudder = Input.GetAxis(\"Horizontal\");" },
+                { kind: "removed", old: 13, new: null, text: "    float damping = 0.8f;" },
+                { kind: "added", old: null, new: 13, text: "    float damping = 1.4f;" },
+                { kind: "added", old: null, new: 14, text: "    rudder *= Mathf.Clamp01(1f - speed * 0.02f);" },
+                { kind: "context", old: 14, new: 15, text: "    ApplySteer(rudder, damping);" },
+              ],
+            },
+          ],
+        };
+      }
+      return {
+        path,
+        binary: false,
+        hunks: [
+          {
+            oldStart: 10,
+            oldLines: 2,
+            newStart: 10,
+            newLines: 2,
+            lines: [
+              { kind: "context", old: 10, new: 10, text: "    public float thrust = 4f;" },
+              { kind: "removed", old: 11, new: null, text: "    public float drag = 0.2f;" },
+              { kind: "added", old: null, new: 11, text: "    public float drag = 0.35f;" },
+            ],
+          },
+        ],
+      };
+    },
     commit_detail: ({ commit }) => ({
       id: commit,
       shortId: commit.slice(0, 7),
@@ -553,17 +609,21 @@ export function installMock(scenario: string) {
       parents: ["a1b2c3d".padEnd(40, "0")],
       files: commitFiles,
     }),
-    commit_stats: commitStats,
-    stash_stats: () => [],
-    commit_file_diff: ({ path }) => ({
-      path,
-      binary: false,
-      hunks: [{ oldStart: 117, oldLines: 2, newStart: 117, newLines: 2, lines: [
-        { kind: "context", old: 117, new: 117, text: "  m_GameObject: {fileID: 2671655050577180351}" },
-        { kind: "removed", old: 118, new: null, text: "  m_LocalPosition: {x: 4.409273, y: 38.868496, z: 72.38463}" },
-        { kind: "added", old: null, new: 118, text: "  m_LocalPosition: {x: 5.0, y: 38.868496, z: 72.38463}" },
-      ] }],
-    }),
+    diff_stats: ({ target }) => {
+      if (target.kind === "commit") {
+        return commitStats();
+      }
+      if (target.kind === "stash") {
+        return [];
+      }
+      return [
+        { path: "Assets/Prefabs/ReplayCameras.prefab", added: 42, removed: 18, binary: false, eolOnly: false },
+        { path: "Assets/Scripts/Camera/ClearShot.cs", added: 64, removed: 0, binary: false, eolOnly: false },
+        { path: "Assets/Scripts/Boat/Engine.cs", added: 7, removed: 3, binary: false, eolOnly: false },
+        { path: "Assets/Scripts/Boat/Buoyancy.cs", added: 0, removed: 71, binary: false, eolOnly: false },
+        { path: "Assets/scenes/_levels/level_Island.unity", added: 18, removed: 0, binary: false, eolOnly: false },
+      ];
+    },
     predict_merge: ({ branch }) => (branch.includes("theirs") ? ["Assets/Scripts/Boat/Engine.cs", "Assets/Prefabs/ReplayCameras.prefab"] : []),
     merge: () => opened(),
     conflict_text: ({ path }) => ({
@@ -597,21 +657,14 @@ export function installMock(scenario: string) {
       merge = null;
       return opened();
     },
-    stage: ({ paths }) => {
-      moveSide(paths, true);
+    worktree_mutate: ({ action }) => {
+      if (action.kind === "stage") {
+        moveSide(action.paths, true);
+      } else if (action.kind === "unstage") {
+        moveSide(action.paths, false);
+      }
       return opened();
     },
-    unstage: ({ paths }) => {
-      moveSide(paths, false);
-      return opened();
-    },
-    discard: () => opened(),
-    stage_hunk: () => opened(),
-    unstage_hunk: () => opened(),
-    discard_hunk: () => opened(),
-    stage_lines: () => opened(),
-    unstage_lines: () => opened(),
-    discard_lines: () => opened(),
     commit: () => opened(),
     checkout: ({ branch }) => {
       if (branch ==="hotfix/buoyancy") {
@@ -621,9 +674,7 @@ export function installMock(scenario: string) {
       }
       return opened();
     },
-    undo: () => ({ opened: opened(), action: log[0].action }),
-    redo: () => ({ opened: opened(), action: log[0].action }),
-    restore_to: () => ({ opened: opened(), action: log[1].action }),
+    revert_op: ({ target }) => ({ opened: opened(), action: target.kind === "to" ? log[1].action : log[0].action }),
     restore_files: () => opened(),
     fetch: () => jobs.run("fetch", "Fetch", ["Fetch", "Update view"], [], opened),
     cancel_task: () => true,
@@ -684,7 +735,6 @@ export function installMock(scenario: string) {
       parents: [],
       files: [],
     }),
-    stash_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     stash_save: () => opened(),
     stash_files: () => opened(),
     ignore_path: () => opened(),
@@ -727,10 +777,18 @@ export function installMock(scenario: string) {
         web: "https://github.com/j2studio/boat",
       },
     ],
-    remote_set_url: ({ name, url }) => [{ name, url, pushUrl: null, transport: url.includes("://") ? "https" : "ssh", swapped: null, web: null }],
-    remote_add: ({ name, url }) => [{ name, url, pushUrl: null, transport: "ssh", swapped: null, web: null }],
-    remote_rename: ({ to }) => [{ name: to, url: "git@github.com:j2studio/boat.git", pushUrl: null, transport: "ssh", swapped: null, web: null }],
-    remote_remove: () => [],
+    remote_mutate: ({ op }) => {
+      if (op.kind === "setUrl") {
+        return [{ name: op.name, url: op.url, pushUrl: null, transport: op.url.includes("://") ? "https" : "ssh", swapped: null, web: null }];
+      }
+      if (op.kind === "add") {
+        return [{ name: op.name, url: op.url, pushUrl: null, transport: "ssh", swapped: null, web: null }];
+      }
+      if (op.kind === "rename") {
+        return [{ name: op.to, url: "git@github.com:j2studio/boat.git", pushUrl: null, transport: "ssh", swapped: null, web: null }];
+      }
+      return [];
+    },
     ssh_overview: () => ({
       client: "C:/Program Files/Git/usr/bin/ssh.exe",
       version: "OpenSSH_10.6p1, OpenSSL 3.5.9",
@@ -802,8 +860,7 @@ export function installMock(scenario: string) {
     unity_confirm_verify: () => opened(),
     unity_check_open_assets: () => false,
     file_stamp: () => "same",
-    lfs_lock: () => null,
-    lfs_unlock: () => null,
+    lfs_set_lock: () => null,
     lfs_locks_in_push: () => MOCK_LOCKS,
     create_tag: ({ name, target, message }) => {
       const hex = (target ?? "c000000000000000000000000000000000000000").padEnd(40, "0");
@@ -903,67 +960,74 @@ export function installMock(scenario: string) {
       commitGraphBuilt = true;
       return null;
     },
-    worktree_unity_diff: ({ path }) => ({
-      path,
-      addedObjects: 0,
-      removedObjects: 0,
-      modifiedProperties: 2,
-      objects: [
-        {
-          fileId: "400001",
-          objectPath: "Boat / Hull",
-          component: "Transform",
-          kind: "modified",
-          properties: [
+    unity_diff: ({ target, path }) => {
+      if (target.kind === "compare") {
+        throw "not in the mock";
+      }
+      if (target.kind === "commit") {
+        return {
+          path,
+          addedObjects: 0,
+          removedObjects: 0,
+          modifiedProperties: 1,
+          objects: [
             {
-              property: "m_LocalPosition",
-              before: "{x: 0, y: 0, z: 0}",
-              after: "{x: 0, y: 1.5, z: 0}",
-              beforeDisplay: "{x: 0, y: 0, z: 0}",
-              afterDisplay: "{x: 0, y: 1.5, z: 0}",
+              fileId: "1140002",
+              objectPath: "Boat",
+              component: "BoatController.cs",
+              kind: "modified",
+              properties: [
+                {
+                  property: "maxSpeed",
+                  before: "12",
+                  after: "14",
+                  beforeDisplay: "12",
+                  afterDisplay: "14",
+                },
+              ],
             },
           ],
-        },
-        {
-          fileId: "1140002",
-          objectPath: "Boat",
-          component: "BoatController.cs",
-          kind: "modified",
-          properties: [
-            {
-              property: "maxSpeed",
-              before: "14",
-              after: "18",
-              beforeDisplay: "14",
-              afterDisplay: "18",
-            },
-          ],
-        },
-      ],
-    }),
-    commit_unity_diff: ({ path }) => ({
-      path,
-      addedObjects: 0,
-      removedObjects: 0,
-      modifiedProperties: 1,
-      objects: [
-        {
-          fileId: "1140002",
-          objectPath: "Boat",
-          component: "BoatController.cs",
-          kind: "modified",
-          properties: [
-            {
-              property: "maxSpeed",
-              before: "12",
-              after: "14",
-              beforeDisplay: "12",
-              afterDisplay: "14",
-            },
-          ],
-        },
-      ],
-    }),
+        };
+      }
+      return {
+        path,
+        addedObjects: 0,
+        removedObjects: 0,
+        modifiedProperties: 2,
+        objects: [
+          {
+            fileId: "400001",
+            objectPath: "Boat / Hull",
+            component: "Transform",
+            kind: "modified",
+            properties: [
+              {
+                property: "m_LocalPosition",
+                before: "{x: 0, y: 0, z: 0}",
+                after: "{x: 0, y: 1.5, z: 0}",
+                beforeDisplay: "{x: 0, y: 0, z: 0}",
+                afterDisplay: "{x: 0, y: 1.5, z: 0}",
+              },
+            ],
+          },
+          {
+            fileId: "1140002",
+            objectPath: "Boat",
+            component: "BoatController.cs",
+            kind: "modified",
+            properties: [
+              {
+                property: "maxSpeed",
+                before: "14",
+                after: "18",
+                beforeDisplay: "14",
+                afterDisplay: "18",
+              },
+            ],
+          },
+        ],
+      };
+    },
     property_merge_offer: ({ path }) =>
       path.endsWith("level_Island.unity")
         ? { kind: "ready", yours: 4, theirs: 4, clashes: 3, objects: 2 }
@@ -998,25 +1062,6 @@ export function installMock(scenario: string) {
       mockUnreadable = mockUnreadable.filter((u) => u.id !== proposalId);
       return opened();
     },
-    proposal_file_diff: ({ path }) => ({
-      path,
-      binary: false,
-      hunks: [
-        {
-          oldStart: 12,
-          oldLines: 4,
-          newStart: 12,
-          newLines: 5,
-          lines: [
-            { kind: "context", old: 12, new: 12, text: "    float rudder = Input.GetAxis(\"Horizontal\");" },
-            { kind: "removed", old: 13, new: null, text: "    float damping = 0.8f;" },
-            { kind: "added", old: null, new: 13, text: "    float damping = 1.4f;" },
-            { kind: "added", old: null, new: 14, text: "    rudder *= Mathf.Clamp01(1f - speed * 0.02f);" },
-            { kind: "context", old: 14, new: 15, text: "    ApplySteer(rudder, damping);" },
-          ],
-        },
-      ],
-    }),
     proposal_approve: ({ proposalId }) => {
       mockProposals = mockProposals.map((p) => (p.id === proposalId ? { ...p, status: "approved", updatedAt: now } : p));
       graphVersion += 1;
@@ -1070,6 +1115,22 @@ export function installMock(scenario: string) {
       previewGeometry: 22,
       previewBytes: 212_000_000,
     }),
+    clear_cache: () => ({
+      guidIndexFile: "D:/Work/boat/.git/gitgud/guid-index",
+      guidIndexBytes: 0,
+      metaFiles: 0,
+      commitScans: 0,
+      metaBlobs: 0,
+      modelInfos: 0,
+      commitGraphPath: "D:/Work/boat/.git/objects/info/commit-graphs",
+      commitGraphBytes: null,
+      lfsObjectsPath: "D:/Work/boat/.git/lfs/objects",
+      previewCachePath: "D:/Work/boat/.git/gitgud/cache",
+      previewModels: 0,
+      previewTextures: 0,
+      previewGeometry: 0,
+      previewBytes: 0,
+    }),
     lfs_cache_stats: () => ({ objectCount: 4, totalBytes: 12_500_000, prunableCount: 2, prunableBytes: 4_200_000 }),
     lfs_prune: () => ({ objectCount: 2, totalBytes: 8_300_000, prunableCount: 0, prunableBytes: 0 }),
     lfs_fetch_object: () => true,
@@ -1098,25 +1159,15 @@ export function installMock(scenario: string) {
       untrackedCacheEnabled: false,
       indexVersion: 2,
     }),
-    clean_repo_config: () => ({
+    fix_repo_config: ({ fix }) => ({
       configBytes: 1200,
       staleLfsVerifyEntries: 0,
       bitbucketLfsHost: null,
       bitbucketAccessConfigured: false,
-      manyFilesEnabled: false,
-      fsmonitorEnabled: false,
-      untrackedCacheEnabled: false,
-      indexVersion: 2,
-    }),
-    optimize_repo_git_config: ({ manyFiles, fsmonitor }) => ({
-      configBytes: 1200,
-      staleLfsVerifyEntries: 0,
-      bitbucketLfsHost: null,
-      bitbucketAccessConfigured: false,
-      manyFilesEnabled: manyFiles ?? false,
-      fsmonitorEnabled: fsmonitor ?? false,
-      untrackedCacheEnabled: manyFiles ?? false,
-      indexVersion: manyFiles ? 4 : 2,
+      manyFilesEnabled: fix.kind === "optimize" ? (fix.manyFiles ?? false) : false,
+      fsmonitorEnabled: fix.kind === "optimize" ? (fix.fsmonitor ?? false) : false,
+      untrackedCacheEnabled: fix.kind === "optimize" ? (fix.manyFiles ?? false) : false,
+      indexVersion: fix.kind === "optimize" && fix.manyFiles ? 4 : 2,
     }),
     recent_timings: () => [
       { op: "status", elapsedMs: 14, at: now - 10 },
@@ -1176,90 +1227,89 @@ export function installMock(scenario: string) {
       ],
     }),
     library_summaries: () => mockLib.repos.map((r) => r.cached!).filter(Boolean),
-    library_add_repos: ({ entries }) => {
-      for (const e of entries) {
-        mockLib = {
-          ...mockLib,
-          repos: [
-            ...mockLib.repos,
-            {
-              id: `r-${Date.now()}`,
-              name: e.name ?? e.path.split(/[\\/]/).pop() ?? e.path,
-              path: e.path,
-              folderId: null,
-              pinned: false,
-              order: mockLib.repos.length,
-              lastOpened: null,
-              cached: null,
-            },
-          ],
-          undoAction: "Add repository",
-        };
+    library_mutate: ({ op }) => {
+      switch (op.kind) {
+        case "addRepos":
+          for (const e of op.entries) {
+            mockLib = {
+              ...mockLib,
+              repos: [
+                ...mockLib.repos,
+                {
+                  id: `r-${Date.now()}`,
+                  name: e.name ?? e.path.split(/[\\/]/).pop() ?? e.path,
+                  path: e.path,
+                  folderId: null,
+                  pinned: false,
+                  order: mockLib.repos.length,
+                  lastOpened: null,
+                  cached: null,
+                },
+              ],
+              undoAction: "Add repository",
+            };
+          }
+          return mockLib;
+        case "removeRepo":
+          mockLib = { ...mockLib, repos: mockLib.repos.filter((r) => r.id !== op.id), undoAction: "Remove repository" };
+          return mockLib;
+        case "locateRepo":
+          mockLib = {
+            ...mockLib,
+            repos: mockLib.repos.map((r) => (r.id === op.id ? { ...r, path: op.newPath } : r)),
+            undoAction: "Locate repository",
+          };
+          return mockLib;
+        case "moveRepo":
+          mockLib = {
+            ...mockLib,
+            repos: mockLib.repos.map((r) => (r.id === op.id ? { ...r, folderId: op.folderId, order: op.order } : r)),
+            undoAction: "Move repository",
+          };
+          return mockLib;
+        case "pinRepo":
+          mockLib = {
+            ...mockLib,
+            repos: mockLib.repos.map((r) => (r.id === op.id ? { ...r, pinned: op.pinned } : r)),
+            undoAction: op.pinned ? "Pin" : "Unpin",
+          };
+          return mockLib;
+        case "createFolder":
+          mockLib = {
+            ...mockLib,
+            folders: [...mockLib.folders, { id: `f-${Date.now()}`, name: op.name, parentId: op.parentId, order: mockLib.folders.length }],
+            undoAction: `Create folder ${op.name}`,
+          };
+          return mockLib;
+        case "renameFolder":
+          mockLib = {
+            ...mockLib,
+            folders: mockLib.folders.map((f) => (f.id === op.id ? { ...f, name: op.name } : f)),
+            undoAction: `Rename folder`,
+          };
+          return mockLib;
+        case "deleteFolder":
+          mockLib = { ...mockLib, folders: mockLib.folders.filter((f) => f.id !== op.id), undoAction: "Delete folder" };
+          return mockLib;
+        case "moveFolder":
+          mockLib = {
+            ...mockLib,
+            folders: mockLib.folders.map((f) => (f.id === op.id ? { ...f, parentId: op.parentId, order: op.order } : f)),
+            undoAction: "Move folder",
+          };
+          return mockLib;
+        case "applyScan":
+          mockLib = { ...mockLib, repos: mockLib.repos.filter((r) => !op.removeIds.includes(r.id)), undoAction: "Rescan" };
+          return mockLib;
+        case "undo":
+        case "redo":
+          return mockLib;
       }
-      return mockLib;
-    },
-    library_remove_repo: ({ id }) => {
-      mockLib = { ...mockLib, repos: mockLib.repos.filter((r) => r.id !== id), undoAction: "Remove repository" };
-      return mockLib;
-    },
-    library_locate_repo: ({ id, newPath }) => {
-      mockLib = {
-        ...mockLib,
-        repos: mockLib.repos.map((r) => (r.id === id ? { ...r, path: newPath } : r)),
-        undoAction: "Locate repository",
-      };
-      return mockLib;
-    },
-    library_move_repo: ({ id, folderId, order }) => {
-      mockLib = {
-        ...mockLib,
-        repos: mockLib.repos.map((r) => (r.id === id ? { ...r, folderId, order } : r)),
-        undoAction: "Move repository",
-      };
-      return mockLib;
-    },
-    library_pin_repo: ({ id, pinned }) => {
-      mockLib = {
-        ...mockLib,
-        repos: mockLib.repos.map((r) => (r.id === id ? { ...r, pinned } : r)),
-        undoAction: pinned ? "Pin" : "Unpin",
-      };
-      return mockLib;
-    },
-    library_create_folder: ({ name, parentId }) => {
-      mockLib = {
-        ...mockLib,
-        folders: [...mockLib.folders, { id: `f-${Date.now()}`, name, parentId, order: mockLib.folders.length }],
-        undoAction: `Create folder ${name}`,
-      };
-      return mockLib;
-    },
-    library_rename_folder: ({ id, name }) => {
-      mockLib = {
-        ...mockLib,
-        folders: mockLib.folders.map((f) => (f.id === id ? { ...f, name } : f)),
-        undoAction: `Rename folder`,
-      };
-      return mockLib;
-    },
-    library_delete_folder: ({ id }) => {
-      mockLib = { ...mockLib, folders: mockLib.folders.filter((f) => f.id !== id), undoAction: "Delete folder" };
-      return mockLib;
-    },
-    library_move_folder: ({ id, parentId, order }) => {
-      mockLib = {
-        ...mockLib,
-        folders: mockLib.folders.map((f) => (f.id === id ? { ...f, parentId, order } : f)),
-        undoAction: "Move folder",
-      };
-      return mockLib;
     },
     library_save_tabs: ({ tabs }) => {
       mockLib = { ...mockLib, tabs };
       return null;
     },
-    library_undo: () => mockLib,
-    library_redo: () => mockLib,
     scan_folder: ({ root }) => ({
       root,
       totalFound: 1,
@@ -1288,15 +1338,9 @@ export function installMock(scenario: string) {
         gone: inFolder.slice(0, 1).map((r) => ({ id: r.id, name: r.name, path: r.path })),
       };
     },
-    library_apply_scan: ({ removeIds }) => {
-      mockLib = { ...mockLib, repos: mockLib.repos.filter((r) => !removeIds.includes(r.id)), undoAction: "Rescan" };
-      return mockLib;
-    },
     launch_tools: () => ({ windowsTerminal: true, gitBash: true, vsCode: true, rider: false, visualStudio: true }),
-    reveal_path: () => null,
-    open_terminal: () => null,
-    open_in_editor: ({ editor }) => {
-      if (editor.kind === "rider") {
+    launch_in_repo: ({ target }) => {
+      if (target.kind === "editor" && target.editor.kind === "rider") {
         throw "Rider isn't installed; pick another editor in Settings › Tools";
       }
       return null;
@@ -1340,33 +1384,6 @@ export function installMock(scenario: string) {
             },
         files,
       };
-    },
-    compare_stats: () => [
-      { path: "Assets/Prefabs/ReplayCameras.prefab", added: 42, removed: 18, binary: false, eolOnly: false },
-      { path: "Assets/Scripts/Camera/ClearShot.cs", added: 64, removed: 0, binary: false, eolOnly: false },
-      { path: "Assets/Scripts/Boat/Engine.cs", added: 7, removed: 3, binary: false, eolOnly: false },
-      { path: "Assets/Scripts/Boat/Buoyancy.cs", added: 0, removed: 71, binary: false, eolOnly: false },
-      { path: "Assets/scenes/_levels/level_Island.unity", added: 18, removed: 0, binary: false, eolOnly: false },
-    ],
-    compare_file_diff: ({ path }) => ({
-      path,
-      binary: false,
-      hunks: [
-        {
-          oldStart: 10,
-          oldLines: 2,
-          newStart: 10,
-          newLines: 2,
-          lines: [
-            { kind: "context", old: 10, new: 10, text: "    public float thrust = 4f;" },
-            { kind: "removed", old: 11, new: null, text: "    public float drag = 0.2f;" },
-            { kind: "added", old: null, new: 11, text: "    public float drag = 0.35f;" },
-          ],
-        },
-      ],
-    }),
-    compare_unity_diff: () => {
-      throw "not in the mock";
     },
     take_version: () => opened(),
     overlap_main_check: () => true,

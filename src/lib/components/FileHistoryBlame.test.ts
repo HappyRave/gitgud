@@ -26,7 +26,7 @@ describe("FileHistoryBlame", () => {
           path: "Assets/Hero.cs",
         },
       ],
-      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+      file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       blame_file: () => [
         {
           lineNo: 1,
@@ -62,7 +62,10 @@ describe("FileHistoryBlame", () => {
     expect(calls[0]).toEqual({ cmd: "file_history", args: { id: 3, path: "Assets/Player.cs", limit: 200 } });
 
     // The newest version's changes first; Down walks to the older one, under the name it had.
-    const diffed = () => calls.filter((c) => c.cmd === "commit_file_diff").at(-1)?.args;
+    const diffed = () => {
+      const args = calls.filter((c) => c.cmd === "file_diff").at(-1)?.args as { target?: { commit?: string }; path?: string } | undefined;
+      return args ? { commit: args.target?.commit, path: args.path } : undefined;
+    };
     await vi.waitFor(() => expect(diffed()).toMatchObject({ commit: "c".repeat(40), path: "Assets/Player.cs" }));
     const versions = screen.getByRole("group", { name: "Versions" });
     expect(versions).toHaveFocus();

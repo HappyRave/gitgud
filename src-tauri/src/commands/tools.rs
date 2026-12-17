@@ -113,46 +113,67 @@ pub async fn launch_tools<R: Runtime>(app: AppHandle<R>) -> Result<LaunchTools, 
     crate::blocking(app, |app| Ok(app.state::<ToolsCache>().refresh().tools())).await
 }
 
-#[tauri::command]
-pub async fn reveal_path<R: Runtime>(
-    app: AppHandle<R>,
-    root: String,
-    path: Option<String>,
-) -> Result<(), Error> {
-    crate::blocking(app, move |_| launch::reveal_in_repo(&root, path.as_deref())).await
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CacheKind {
+    Unity,
+    Preview,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ConfigFix {
+    Clean {
+        set_bitbucket_access: Option<bool>,
+    },
+    Optimize {
+        many_files: Option<bool>,
+        fsmonitor: Option<bool>,
+    },
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum LaunchTarget {
+    Reveal,
+    Terminal { terminal: Terminal },
+    Editor { editor: Editor },
 }
 
 #[tauri::command]
-pub async fn open_terminal<R: Runtime>(
+pub async fn launch_in_repo<R: Runtime>(
     app: AppHandle<R>,
     root: String,
     path: Option<String>,
-    terminal: Terminal,
+    target: LaunchTarget,
 ) -> Result<(), Error> {
-    crate::blocking(app, move |app| {
-        let finder = app.state::<ToolsCache>().get();
-        launch::open_terminal_in_repo(&finder, terminal, &root, path.as_deref())
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn open_in_editor<R: Runtime>(
-    app: AppHandle<R>,
-    root: String,
-    path: Option<String>,
-    editor: Editor,
-) -> Result<(), Error> {
-    crate::blocking(app, move |app| {
-        let finder = app.state::<ToolsCache>().get();
-        launch::open_editor_in_repo(&finder, &editor, &root, path.as_deref())
+    crate::blocking(app, move |app| match target {
+        LaunchTarget::Reveal => launch::reveal_in_repo(&root, path.as_deref()),
+        LaunchTarget::Terminal { terminal } => {
+            let finder = app.state::<ToolsCache>().get();
+            launch::open_terminal_in_repo(&finder, terminal, &root, path.as_deref())
+        }
+        LaunchTarget::Editor { editor } => {
+            let finder = app.state::<ToolsCache>().get();
+            launch::open_editor_in_repo(&finder, &editor, &root, path.as_deref())
+        }
     })
     .await
 }
 
 session_cmd!(cache_stats(id: u32) -> CacheStats => |s| s.cache_stats(id));
-session_cmd!(clear_unity_caches(id: u32) -> CacheStats => |s| s.clear_unity_caches(id));
-session_cmd!(clear_preview_cache(id: u32) -> CacheStats => |s| s.clear_preview_cache(id));
+session_cmd!(clear_cache(id: u32, kind: CacheKind) -> CacheStats => |s| match kind {
+    CacheKind::Unity => s.clear_unity_caches(id),
+    CacheKind::Preview => s.clear_preview_cache(id),
+});
 session_cmd!(repo_caches(roots: Vec<String>) -> Vec<RepoCache> => |s| {
     let roots: Vec<_> = roots.into_iter().map(std::path::PathBuf::from).collect();
     Ok(s.repo_caches(&roots))
@@ -166,9 +187,11 @@ session_cmd!(agent_setup(id: u32, target: String, with_hooks: Option<bool>) -> S
     s.agent_setup(id, &target, with_hooks.unwrap_or(false))
 });
 session_cmd!(repo_config_health(id: u32) -> RepoConfigHealth => |s| s.repo_config_health(id));
-session_cmd!(clean_repo_config(id: u32, set_bitbucket_access: Option<bool>) -> RepoConfigHealth => |s| {
-    s.clean_repo_config(id, set_bitbucket_access.unwrap_or(true))
-});
-session_cmd!(optimize_repo_git_config(id: u32, many_files: Option<bool>, fsmonitor: Option<bool>) -> RepoConfigHealth => |s| {
-    s.optimize_repo_git_config(id, many_files, fsmonitor)
+session_cmd!(fix_repo_config(id: u32, fix: ConfigFix) -> RepoConfigHealth => |s| match fix {
+    ConfigFix::Clean { set_bitbucket_access } => {
+        s.clean_repo_config(id, set_bitbucket_access.unwrap_or(true))
+    }
+    ConfigFix::Optimize { many_files, fsmonitor } => {
+        s.optimize_repo_git_config(id, many_files, fsmonitor)
+    }
 });

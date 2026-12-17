@@ -488,13 +488,15 @@ describe("StatusList actions", () => {
   });
 
   it("right-click on a file offers the editor, Explorer, a terminal there and its path", async () => {
-    const calls = mockCommands({ open_terminal: () => null });
+    const calls = mockCommands({ launch_in_repo: () => null });
     render({ status: status(ENTRIES) });
 
     await fireEvent.contextMenu(within(screen.getByRole("list", { name: "Staged" })).getByText("new.txt").closest("li")!);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Open Windows Terminal here" }));
     await vi.waitFor(() =>
-      expect(calls).toEqual([{ cmd: "open_terminal", args: { root: "C:/work/repo", path: "new.txt", terminal: "windowsTerminal" } }]),
+      expect(calls).toEqual([
+        { cmd: "launch_in_repo", args: { root: "C:/work/repo", path: "new.txt", target: { kind: "terminal", terminal: "windowsTerminal" } } },
+      ]),
     );
 
     await fireEvent.contextMenu(within(screen.getByRole("list", { name: "Changes" })).getByText("gone.txt").closest("li")!);

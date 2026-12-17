@@ -246,6 +246,23 @@ export interface ChannelHeads {
   portable: boolean;
 }
 
+export type RemoteOp =
+  | { kind: "setUrl"; name: string; url: string; push: boolean }
+  | { kind: "add"; name: string; url: string }
+  | { kind: "rename"; from: string; to: string }
+  | { kind: "remove"; name: string };
+
+export type CacheKind = "unity" | "preview";
+
+export type ConfigFix =
+  | { kind: "clean"; setBitbucketAccess?: boolean }
+  | { kind: "optimize"; manyFiles?: boolean | null; fsmonitor?: boolean | null };
+
+export type LaunchTarget =
+  | { kind: "reveal" }
+  | { kind: "terminal"; terminal: Terminal }
+  | { kind: "editor"; editor: Editor };
+
 export interface SettingsCommands {
   config_get_identity: { args: { id?: number | null }; result: IdentityConfig };
   config_set_identity: { args: { id?: number | null; name: string; email: string }; result: null };
@@ -258,10 +275,7 @@ export interface SettingsCommands {
   git_config_compare: { args: Record<string, never>; result: ConfigRow[] };
   git_check_remote: { args: { id: number }; result: RemoteCheck };
   remote_list: { args: { id: number }; result: RemoteInfo[] };
-  remote_set_url: { args: { id: number; name: string; url: string; push: boolean }; result: RemoteInfo[] };
-  remote_add: { args: { id: number; name: string; url: string }; result: RemoteInfo[] };
-  remote_rename: { args: { id: number; from: string; to: string }; result: RemoteInfo[] };
-  remote_remove: { args: { id: number; name: string }; result: RemoteInfo[] };
+  remote_mutate: { args: { id: number; op: RemoteOp }; result: RemoteInfo[] };
   ssh_overview: { args: { id: number | null }; result: SshOverview };
   ssh_test: { args: { target: SshTarget; key: string | null }; result: SshTest };
   ssh_scan_host: { args: { host: string; port: number | null }; result: HostKey[] };
@@ -273,25 +287,18 @@ export interface SettingsCommands {
   clear_repo_caches: { args: { root: string }; result: RepoCache };
   has_commit_graph: { args: { id: number }; result: boolean };
   cache_stats: { args: { id: number }; result: CacheStats };
-  clear_unity_caches: { args: { id: number }; result: CacheStats };
-  clear_preview_cache: { args: { id: number }; result: CacheStats };
+  clear_cache: { args: { id: number; kind: CacheKind }; result: CacheStats };
   write_commit_graph: { args: { id: number }; result: null };
   lfs_cache_stats: { args: { id: number }; result: LfsCacheStats };
   lfs_prune: { args: { id: number }; result: LfsCacheStats };
   launch_tools: { args: Record<string, never>; result: LaunchTools };
-  reveal_path: { args: { root: string; path: string | null }; result: null };
-  open_terminal: { args: { root: string; path: string | null; terminal: Terminal }; result: null };
-  open_in_editor: { args: { root: string; path: string | null; editor: Editor }; result: null };
+  launch_in_repo: { args: { root: string; path: string | null; target: LaunchTarget }; result: null };
   ai_providers: { args: Record<string, never>; result: AiProviderStatus };
   ai_draft_commit_message: { args: { id: number; provider?: string | null }; result: string };
   agent_setup: { args: { id: number; target: string; withHooks?: boolean }; result: string };
   recent_timings: { args: Record<string, never>; result: TimingSample[] };
   repo_config_health: { args: { id: number }; result: RepoConfigHealth };
-  clean_repo_config: { args: { id: number; setBitbucketAccess?: boolean }; result: RepoConfigHealth };
-  optimize_repo_git_config: {
-    args: { id: number; manyFiles?: boolean | null; fsmonitor?: boolean | null };
-    result: RepoConfigHealth;
-  };
+  fix_repo_config: { args: { id: number; fix: ConfigFix }; result: RepoConfigHealth };
   update_check: { args: { manual: boolean; channel: UpdateChannel; older: boolean }; result: UpdateInfo | null };
   update_channels: { args: { manual: boolean }; result: ChannelHeads | null };
   update_install: { args: Record<string, never>; result: null };
@@ -310,10 +317,13 @@ export const gitConfigCompare = () => call("git_config_compare");
 export const gitCheckRemote = (id: number) => call("git_check_remote", { id });
 export const remoteList = (id: number) => call("remote_list", { id });
 export const remoteSetUrl = (id: number, name: string, url: string, push = false) =>
-  call("remote_set_url", { id, name, url, push });
-export const remoteAdd = (id: number, name: string, url: string) => call("remote_add", { id, name, url });
-export const remoteRename = (id: number, from: string, to: string) => call("remote_rename", { id, from, to });
-export const remoteRemove = (id: number, name: string) => call("remote_remove", { id, name });
+  call("remote_mutate", { id, op: { kind: "setUrl", name, url, push } });
+export const remoteAdd = (id: number, name: string, url: string) =>
+  call("remote_mutate", { id, op: { kind: "add", name, url } });
+export const remoteRename = (id: number, from: string, to: string) =>
+  call("remote_mutate", { id, op: { kind: "rename", from, to } });
+export const remoteRemove = (id: number, name: string) =>
+  call("remote_mutate", { id, op: { kind: "remove", name } });
 export const sshOverview = (id: number | null) => call("ssh_overview", { id });
 export const sshTest = (target: SshTarget, key: string | null = null) => call("ssh_test", { target, key });
 export const sshScanHost = (host: string, port: number | null) => call("ssh_scan_host", { host, port });
@@ -326,19 +336,20 @@ export const repoCaches = (roots: string[]) => call("repo_caches", { roots });
 export const clearRepoCaches = (root: string) => call("clear_repo_caches", { root });
 export const hasCommitGraph = (id: number) => call("has_commit_graph", { id });
 export const cacheStats = (id: number) => call("cache_stats", { id });
-export const clearUnityCaches = (id: number) => call("clear_unity_caches", { id });
-export const clearPreviewCache = (id: number) => call("clear_preview_cache", { id });
+export const clearUnityCaches = (id: number) => call("clear_cache", { id, kind: "unity" });
+export const clearPreviewCache = (id: number) => call("clear_cache", { id, kind: "preview" });
 export const writeCommitGraph = (id: number) => call("write_commit_graph", { id });
 export const lfsCacheStats = (id: number) => call("lfs_cache_stats", { id });
 export const lfsPrune = (id: number) => call("lfs_prune", { id });
 export const launchTools = () => call("launch_tools", {});
 /** Explorer with repo-relative `path` selected (null: the repo folder). */
-export const revealPath = (root: string, path: string | null) => call("reveal_path", { root, path });
+export const revealPath = (root: string, path: string | null) =>
+  call("launch_in_repo", { root, path, target: { kind: "reveal" } });
 /** A terminal in `path`'s folder (null: the repo folder). */
 export const openTerminal = (root: string, path: string | null, terminal: Terminal) =>
-  call("open_terminal", { root, path, terminal });
+  call("launch_in_repo", { root, path, target: { kind: "terminal", terminal } });
 export const openInEditor = (root: string, path: string | null, editor: Editor) =>
-  call("open_in_editor", { root, path, editor });
+  call("launch_in_repo", { root, path, target: { kind: "editor", editor } });
 export const aiProviders = () => call("ai_providers", {});
 export const aiDraftCommitMessage = (id: number, provider: string | null = null) =>
   call("ai_draft_commit_message", { id, provider });
@@ -347,15 +358,18 @@ export const agentSetup = (id: number, target: string, withHooks = false) =>
 export const recentTimings = () => call("recent_timings", {});
 export const repoConfigHealth = (id: number) => call("repo_config_health", { id });
 export const cleanRepoConfig = (id: number, setBitbucketAccess = true) =>
-  call("clean_repo_config", { id, setBitbucketAccess });
+  call("fix_repo_config", { id, fix: { kind: "clean", setBitbucketAccess } });
 export const optimizeRepoGitConfig = (
   id: number,
   opts: { manyFiles?: boolean; fsmonitor?: boolean },
 ) =>
-  call("optimize_repo_git_config", {
+  call("fix_repo_config", {
     id,
-    manyFiles: opts.manyFiles ?? null,
-    fsmonitor: opts.fsmonitor ?? null,
+    fix: {
+      kind: "optimize",
+      manyFiles: opts.manyFiles ?? null,
+      fsmonitor: opts.fsmonitor ?? null,
+    },
   });
 export const updateCheck = (manual: boolean, channel: UpdateChannel, older = false) =>
   call("update_check", { manual, channel, older });

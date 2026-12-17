@@ -46,9 +46,12 @@ pub async fn lfs_fetch_object<R: Runtime>(
     .await
 }
 
-session_cmd!(lfs_lock(id: u32, path: String) -> () => |s| s.lfs_lock(id, &path));
-session_cmd!(lfs_unlock(id: u32, path: String, force: Option<bool>) -> () => |s| {
-    s.lfs_unlock(id, &path, force.unwrap_or(false))
+session_cmd!(lfs_set_lock(id: u32, path: String, locked: bool, force: Option<bool>) -> () => |s| {
+    if locked {
+        s.lfs_lock(id, &path)
+    } else {
+        s.lfs_unlock(id, &path, force.unwrap_or(false))
+    }
 });
 session_cmd!(lfs_locks_in_push(id: u32, remote: String, remote_branch: String, branch: String) -> Vec<LfsLock> => |s| {
     s.lfs_locks_in_push(id, &remote, &remote_branch, &branch)

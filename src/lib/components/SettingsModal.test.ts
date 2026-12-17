@@ -303,7 +303,7 @@ describe("SettingsModal", () => {
       has_commit_graph: () => true,
       overlap_main_check: () => true,
       cache_stats: () => stats({ metaFiles: 20654, commitScans: 3, modelInfos: 12, guidIndexBytes: 2 * 1024 * 1024, commitGraphBytes: 512 }),
-      clear_unity_caches: () => stats(),
+      clear_cache: () => stats(),
     });
     const geo = new BufferGeometry();
     geo.setAttribute("position", new BufferAttribute(new Float32Array(3 * 1024), 3));
@@ -331,7 +331,7 @@ describe("SettingsModal", () => {
     await fireEvent.click(clearUnity);
     expect(await caches.findByText(/0 \.meta files/)).toBeInTheDocument();
     expect(caches.getByText("(not written yet)", { exact: false })).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "clear_unity_caches")?.args).toEqual({ id: 7 });
+    expect(calls.find((c) => c.cmd === "clear_cache")?.args).toEqual({ id: 7, kind: "unity" });
 
     await fireEvent.click(clear3d);
     expect(dispose).toHaveBeenCalled();
@@ -345,7 +345,7 @@ describe("SettingsModal", () => {
       has_commit_graph: () => true,
       overlap_main_check: () => true,
       cache_stats: () => stats({ previewModels: 2, previewTextures: 112, previewBytes: 48 * 1024 * 1024 }),
-      clear_preview_cache: () => stats(),
+      clear_cache: () => stats(),
     });
     render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
     const caches = within(await screen.findByRole("region", { name: "Caches" }));
@@ -354,7 +354,7 @@ describe("SettingsModal", () => {
     const clear = caches.getAllByRole("button", { name: "Clear" })[2];
     await fireEvent.click(clear);
     expect(await caches.findByText(/0 scenes & prefabs · 0 textures · 0 B/)).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "clear_preview_cache")?.args).toEqual({ id: 7 });
+    expect(calls.find((c) => c.cmd === "clear_cache")?.args).toEqual({ id: 7, kind: "preview" });
     expect(clear).toBeDisabled();
   });
 
@@ -406,16 +406,20 @@ describe("SettingsModal", () => {
         untrackedCacheEnabled: false,
         indexVersion: 2,
       }),
-      optimize_repo_git_config: ({ manyFiles, fsmonitor }) => ({
-        configBytes: 1200,
-        staleLfsVerifyEntries: 0,
-        bitbucketLfsHost: null,
-        bitbucketAccessConfigured: false,
-        manyFilesEnabled: manyFiles ?? false,
-        fsmonitorEnabled: fsmonitor ?? false,
-        untrackedCacheEnabled: manyFiles ?? false,
-        indexVersion: manyFiles ? 4 : 2,
-      }),
+      fix_repo_config: ({ fix }) => {
+        const manyFiles = fix.kind === "optimize" ? fix.manyFiles : false;
+        const fsmonitor = fix.kind === "optimize" ? fix.fsmonitor : false;
+        return {
+          configBytes: 1200,
+          staleLfsVerifyEntries: 0,
+          bitbucketLfsHost: null,
+          bitbucketAccessConfigured: false,
+          manyFilesEnabled: manyFiles ?? false,
+          fsmonitorEnabled: fsmonitor ?? false,
+          untrackedCacheEnabled: manyFiles ?? false,
+          indexVersion: manyFiles ? 4 : 2,
+        };
+      },
       recent_timings: () => [{ op: "status", elapsedMs: 12, at: 1_700_000_000 }],
       cache_stats: () => stats(),
     });
@@ -487,7 +491,7 @@ describe("SettingsModal", () => {
         untrackedCacheEnabled: false,
         indexVersion: 2,
       }),
-      clean_repo_config: () => ({
+      fix_repo_config: () => ({
         configBytes: 2048,
         staleLfsVerifyEntries: 0,
         bitbucketLfsHost: "https://bitbucket.org",
@@ -504,9 +508,9 @@ describe("SettingsModal", () => {
     expect(await screen.findByText(/42 stale LFS entries/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Clean config" }));
     expect(await screen.findByText("Cleaned · Bitbucket LFS access set")).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "clean_repo_config")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "fix_repo_config")?.args).toEqual({
       id: 7,
-      setBitbucketAccess: true,
+      fix: { kind: "clean", setBitbucketAccess: true },
     });
   });
 
@@ -546,12 +550,14 @@ describe("SettingsModal", () => {
         untrackedCacheEnabled: manyFiles,
         indexVersion: manyFiles ? 4 : 2,
       }),
-      optimize_repo_git_config: ({ manyFiles: mf, fsmonitor: fm }) => {
-        if (mf !== null && mf !== undefined) {
-          manyFiles = mf;
-        }
-        if (fm !== null && fm !== undefined) {
-          fsmonitor = fm;
+      fix_repo_config: ({ fix }) => {
+        if (fix.kind === "optimize") {
+          if (fix.manyFiles !== null && fix.manyFiles !== undefined) {
+            manyFiles = fix.manyFiles;
+          }
+          if (fix.fsmonitor !== null && fix.fsmonitor !== undefined) {
+            fsmonitor = fix.fsmonitor;
+          }
         }
         return {
           configBytes: 1200,
@@ -577,11 +583,11 @@ describe("SettingsModal", () => {
     expect(screen.getByRole("checkbox", { name: "fsmonitor" })).toBeChecked();
     expect(
       calls
-        .filter((c) => c.cmd === "optimize_repo_git_config")
+        .filter((c) => c.cmd === "fix_repo_config")
         .map((c) => c.args),
     ).toEqual([
-      { id: 7, manyFiles: true, fsmonitor: null },
-      { id: 7, manyFiles: null, fsmonitor: true },
+      { id: 7, fix: { kind: "optimize", manyFiles: true, fsmonitor: null } },
+      { id: 7, fix: { kind: "optimize", manyFiles: null, fsmonitor: true } },
     ]);
   });
 });

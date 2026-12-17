@@ -131,18 +131,8 @@ function app(extra: Handlers & StateParts = {}) {
     "plugin:window|is_maximized": () => false,
     library_load: () => EMPTY_LIB,
     library_summaries: () => [],
-    library_add_repos: () => EMPTY_LIB,
-    library_remove_repo: () => EMPTY_LIB,
-    library_locate_repo: () => EMPTY_LIB,
-    library_move_repo: () => EMPTY_LIB,
-    library_pin_repo: () => EMPTY_LIB,
-    library_create_folder: () => EMPTY_LIB,
-    library_rename_folder: () => EMPTY_LIB,
-    library_delete_folder: () => EMPTY_LIB,
-    library_move_folder: () => EMPTY_LIB,
+    library_mutate: () => EMPTY_LIB,
     library_save_tabs: () => null,
-    library_undo: () => EMPTY_LIB,
-    library_redo: () => EMPTY_LIB,
     scan_folder: ({ root }) => ({ root, totalFound: 0, elapsedMs: 1, groups: [] }),
     library_find_repos: () => ({ places: [], repos: [] }),
     clone_repo: ({ dest }) => dest,
@@ -150,9 +140,7 @@ function app(extra: Handlers & StateParts = {}) {
     remote_repos: ({ host }) => ({ host, access: "signedOut", account: null, repos: [] }),
     fetch_many: () => [],
     lfs_partial_save_seen: () => null,
-    stage_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    unstage_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    discard_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+    worktree_mutate: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     config_get_identity: () => ({ userName: "Ada", userEmail: "ada@example.com" }),
     config_set_identity: () => null,
     unity_meta_issues: () => [],
@@ -160,8 +148,7 @@ function app(extra: Handlers & StateParts = {}) {
     unity_check_open_assets: () => false,
     hide_repo: () => null,
     refresh_locks: () => null,
-    lfs_lock: () => null,
-    lfs_unlock: () => null,
+    lfs_set_lock: () => null,
     lfs_locks_in_push: () => [],
     notify: () => null,
     create_tag: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
@@ -175,8 +162,7 @@ function app(extra: Handlers & StateParts = {}) {
     outside_reflog: () => [],
     has_commit_graph: () => false,
     write_commit_graph: () => null,
-    worktree_unity_diff: () => ({ path: "", addedObjects: 0, removedObjects: 0, modifiedProperties: 0, objects: [] }),
-    commit_unity_diff: () => ({ path: "", addedObjects: 0, removedObjects: 0, modifiedProperties: 0, objects: [] }),
+    unity_diff: () => ({ path: "", addedObjects: 0, removedObjects: 0, modifiedProperties: 0, objects: [] }),
     property_merge_offer: () => ({ kind: "unavailable", reason: "it isn't a Unity YAML file" }),
     property_merge: () => {
       throw "not valid multi-document Unity YAML";
@@ -202,7 +188,7 @@ function app(extra: Handlers & StateParts = {}) {
       forceTextOk: false,
       serializationMode: null,
     }),
-    proposal_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+    file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     proposal_approve: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     proposal_request_changes: ({ proposalId, comment, path }) => ({
       id: proposalId,
@@ -239,26 +225,20 @@ function app(extra: Handlers & StateParts = {}) {
       untrackedCacheEnabled: false,
       indexVersion: 2,
     }),
-    clean_repo_config: () => ({
-      configBytes: 1024,
-      staleLfsVerifyEntries: 0,
-      bitbucketLfsHost: null,
-      bitbucketAccessConfigured: false,
-      manyFilesEnabled: false,
-      fsmonitorEnabled: false,
-      untrackedCacheEnabled: false,
-      indexVersion: 2,
-    }),
-    optimize_repo_git_config: ({ manyFiles, fsmonitor }) => ({
-      configBytes: 1024,
-      staleLfsVerifyEntries: 0,
-      bitbucketLfsHost: null,
-      bitbucketAccessConfigured: false,
-      manyFilesEnabled: manyFiles ?? false,
-      fsmonitorEnabled: fsmonitor ?? false,
-      untrackedCacheEnabled: manyFiles ?? false,
-      indexVersion: manyFiles ? 4 : 2,
-    }),
+    fix_repo_config: ({ fix }) => {
+      const manyFiles = fix.kind === "optimize" ? fix.manyFiles : false;
+      const fsmonitor = fix.kind === "optimize" ? fix.fsmonitor : false;
+      return {
+        configBytes: 1024,
+        staleLfsVerifyEntries: 0,
+        bitbucketLfsHost: null,
+        bitbucketAccessConfigured: false,
+        manyFilesEnabled: manyFiles ?? false,
+        fsmonitorEnabled: fsmonitor ?? false,
+        untrackedCacheEnabled: manyFiles ?? false,
+        indexVersion: manyFiles ? 4 : 2,
+      };
+    },
     recent_timings: () => [],
     propose_from_worktree: ({ worktreePath, message, why, agent }) => ({
       id: "p-wt-1",
@@ -460,7 +440,7 @@ describe("library rescan", () => {
         groups: [{ dir: "C:/Games", suggestedFolder: "Games", repos: [{ name: "fresh", path: "C:/Games/fresh", alreadyInLibrary: false }] }],
         gone: [{ id: "r-gone", name: "doomed", path: "C:/Games/doomed" }],
       }),
-      library_apply_scan: () => ({ ...LIB, repos: [], undoAction: "Rescan: add 1, remove 1" }),
+      library_mutate: () => ({ ...LIB, repos: [], undoAction: "Rescan: add 1, remove 1" }),
     });
     render(Page);
 
@@ -475,9 +455,12 @@ describe("library rescan", () => {
     await fireEvent.click(within(dlg).getByRole("button", { name: "Add 1 · remove 1" }));
 
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "library_apply_scan")?.args).toEqual({
-        entries: [{ path: "C:/Games/fresh", folderPath: "Games", name: "fresh" }],
-        removeIds: ["r-gone"],
+      expect(calls.find((c) => c.cmd === "library_mutate")?.args).toEqual({
+        op: {
+          kind: "applyScan",
+          entries: [{ path: "C:/Games/fresh", folderPath: "Games", name: "fresh" }],
+          removeIds: ["r-gone"],
+        },
       }),
     );
     expect(calls.find((c) => c.cmd === "library_rescan_folder")?.args).toEqual({ folderId: "f-games" });
@@ -730,7 +713,7 @@ describe("start page: undo and redo", () => {
   const REVERTED = { opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage a.txt" };
 
   it("Ctrl+Z undoes, Ctrl+Y redoes, and the status line names the action", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo", undo: () => REVERTED, redo: () => REVERTED });
+    const calls = app({ launch_path: () => "C:/work/repo", revert_op: () => REVERTED });
     render(Page);
     await screen.findByText("first commit");
 
@@ -739,9 +722,9 @@ describe("start page: undo and redo", () => {
 
     await fireEvent.keyDown(window, { key: "y", ctrlKey: true });
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Redid: Stage a.txt"));
-    expect(calls.filter((c) => c.cmd === "undo" || c.cmd === "redo").map((c) => [c.cmd, c.args])).toEqual([
-      ["undo", { id: 1 }],
-      ["redo", { id: 1 }],
+    expect(calls.filter((c) => c.cmd === "revert_op").map((c) => c.args)).toEqual([
+      { id: 1, target: { kind: "undo" } },
+      { id: 1, target: { kind: "redo" } },
     ]);
     expect(calls.filter((c) => c.cmd === "repo_state")).toHaveLength(3);
   });
@@ -751,11 +734,13 @@ describe("start page: undo and redo", () => {
     let undos = 0;
     const calls = app({
       launch_path: () => "C:/work/repo",
-      undo: () => {
-        undos++;
-        return undos === 1 ? new Promise((r) => (release = () => r(REVERTED))) : REVERTED;
+      revert_op: ({ target }) => {
+        if (target.kind === "undo") {
+          undos++;
+          return undos === 1 ? new Promise((r) => (release = () => r(REVERTED))) : REVERTED;
+        }
+        return REVERTED;
       },
-      redo: () => REVERTED,
     });
     render(Page);
     await screen.findByText("first commit");
@@ -766,35 +751,39 @@ describe("start page: undo and redo", () => {
     release();
 
     await vi.waitFor(() =>
-      expect(calls.filter((c) => c.cmd === "undo" || c.cmd === "redo").map((c) => c.cmd)).toEqual(["undo", "undo", "redo"]),
+      expect(calls.filter((c) => c.cmd === "revert_op").map((c) => (c.args as { target: { kind: string } }).target.kind)).toEqual([
+        "undo",
+        "undo",
+        "redo",
+      ]),
     );
   });
 
   it("Ctrl+Z in the commit message stays text undo", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo", undo: () => REVERTED });
+    const calls = app({ launch_path: () => "C:/work/repo", revert_op: () => REVERTED });
     render(Page);
     await screen.findByText("first commit");
 
     await fireEvent.keyDown(screen.getByRole("textbox", { name: "Commit message" }), { key: "z", ctrlKey: true });
 
-    expect(calls.some((c) => c.cmd === "undo")).toBe(false);
+    expect(calls.some((c) => c.cmd === "revert_op")).toBe(false);
   });
 
   it("the header buttons do the same", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo", undo: () => REVERTED });
+    const calls = app({ launch_path: () => "C:/work/repo", revert_op: () => REVERTED });
     render(Page);
     await screen.findByText("first commit");
 
     await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Undid: Stage a.txt");
-    expect(calls.some((c) => c.cmd === "undo")).toBe(true);
+    expect(calls.some((c) => c.cmd === "revert_op")).toBe(true);
   });
 
   it("shows why there is nothing to undo", async () => {
     app({
       launch_path: () => "C:/work/repo",
-      undo: () => {
+      revert_op: () => {
         throw "nothing to undo";
       },
     });
@@ -888,7 +877,7 @@ describe("start page: sidebar", () => {
         remotes: [],
         fetched: null,
       }),
-      undo: () => ({ action: "Stage a.txt", opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 } }),
+      revert_op: () => ({ action: "Stage a.txt", opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 } }),
       checkout: () =>
         new Promise((resolve) => {
           finish = () => resolve({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 1 });
@@ -1111,7 +1100,7 @@ describe("start page: op log panel", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       op_log: () => [ENTRY, OLDER],
-      restore_to: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage b.txt" }),
+      revert_op: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage b.txt" }),
     });
     render(Page);
     await screen.findByText("first commit");
@@ -1120,7 +1109,7 @@ describe("start page: op log panel", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Restored to before: Stage b.txt");
-    expect(calls.find((c) => c.cmd === "restore_to")?.args).toEqual({ id: 1, entry: 6 });
+    expect(calls.find((c) => c.cmd === "revert_op")?.args).toEqual({ id: 1, target: { kind: "to", entry: 6 } });
   });
 
   it("Restore these files puts a discard back as a new action", async () => {
@@ -1289,13 +1278,13 @@ describe("start page: working-copy diffs and hunks", () => {
   };
 
   it("clicking a changed file shows its diff with Stage hunk", async () => {
-    const calls = app({ launch_path: () => "C:/work/repo", worktree_file_diff: () => HUNK_DIFF });
+    const calls = app({ launch_path: () => "C:/work/repo", file_diff: () => HUNK_DIFF });
     render(Page);
 
     await fireEvent.click(await screen.findByRole("button", { name: "a.txt" }));
 
     expect(await screen.findByRole("region", { name: "Unstaged changes in a.txt" })).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "worktree_file_diff")?.args).toEqual({ id: 1, path: "a.txt", side: "unstaged" });
+    expect(calls.find((c) => c.cmd === "file_diff")?.args).toEqual({ id: 1, target: { kind: "worktree", side: "unstaged" }, path: "a.txt" });
     expect(screen.getByRole("button", { name: "Stage hunk @@ -3 +3 @@" })).toBeInTheDocument();
   });
 
@@ -1307,9 +1296,9 @@ describe("start page: working-copy diffs and hunks", () => {
         staged
           ? { ...STATUS, entries: [{ path: "a.txt", kind: "tracked", index: "modified", worktree: "modified" }] }
           : STATUS,
-      worktree_file_diff: () => HUNK_DIFF,
+      file_diff: () => HUNK_DIFF,
       file_stamp: () => (staged ? "a.txt:staged" : "a.txt"),
-      stage_hunk: () => {
+      worktree_mutate: () => {
         staged = true;
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
       },
@@ -1319,11 +1308,14 @@ describe("start page: working-copy diffs and hunks", () => {
 
     await fireEvent.click(await screen.findByRole("button", { name: "Stage hunk @@ -3 +3 @@" }));
 
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "worktree_file_diff")).toHaveLength(2));
-    expect(calls.find((c) => c.cmd === "stage_hunk")?.args).toEqual({
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "file_diff")).toHaveLength(2));
+    expect(calls.find((c) => c.cmd === "worktree_mutate")?.args).toEqual({
       id: 1,
-      path: "a.txt",
-      hunk: { oldStart: 3, oldLines: 1, newStart: 3, newLines: 1 },
+      action: {
+        kind: "stageHunk",
+        path: "a.txt",
+        hunk: { oldStart: 3, oldLines: 1, newStart: 3, newLines: 1 },
+      },
     });
     expect(await screen.findByRole("list", { name: "Staged" })).toHaveTextContent("a.txt");
   });
@@ -1331,10 +1323,9 @@ describe("start page: working-copy diffs and hunks", () => {
   it("discarding a hunk or a file sends it to Rust, and Ctrl+Z can bring it back", async () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
-      worktree_file_diff: () => HUNK_DIFF,
-      discard_hunk: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-      discard: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-      undo: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Discard a.txt" }),
+      file_diff: () => HUNK_DIFF,
+      worktree_mutate: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
+      revert_op: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Discard a.txt" }),
     });
     render(Page);
     await fireEvent.click(await screen.findByRole("button", { name: "a.txt" }));
@@ -1342,23 +1333,36 @@ describe("start page: working-copy diffs and hunks", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Discard hunk @@ -3 +3 @@" }));
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Discard a.txt" })).toBeEnabled());
     await fireEvent.click(screen.getByRole("button", { name: "Discard a.txt" }));
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "discard")).toBe(true));
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.cmd === "worktree_mutate" && (c.args as { action: { kind: string } }).action.kind === "discard")).toBe(true),
+    );
     await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
 
-    expect(calls.find((c) => c.cmd === "discard_hunk")?.args).toEqual({
-      id: 1,
-      path: "a.txt",
-      hunk: { oldStart: 3, oldLines: 1, newStart: 3, newLines: 1 },
-    });
-    expect(calls.find((c) => c.cmd === "discard")?.args).toEqual({ id: 1, paths: ["a.txt"] });
+    expect(calls.filter((c) => c.cmd === "worktree_mutate").map((c) => c.args)).toEqual([
+      {
+        id: 1,
+        action: {
+          kind: "discardHunk",
+          path: "a.txt",
+          hunk: { oldStart: 3, oldLines: 1, newStart: 3, newLines: 1 },
+        },
+      },
+      {
+        id: 1,
+        action: {
+          kind: "discard",
+          paths: ["a.txt"],
+        },
+      },
+    ]);
     expect(await screen.findByRole("status")).toHaveTextContent("Undid: Discard a.txt");
   });
 
   it("a stale hunk shows Rust's message", async () => {
     app({
       launch_path: () => "C:/work/repo",
-      worktree_file_diff: () => HUNK_DIFF,
-      stage_hunk: () => {
+      file_diff: () => HUNK_DIFF,
+      worktree_mutate: () => {
         throw "a.txt changed since its diff was shown; look again and retry";
       },
     });
@@ -1374,7 +1378,7 @@ describe("start page: working-copy diffs and hunks", () => {
     app({
       launch_path: () => "C:/work/repo",
       repo_status: () => ({ ...STATUS, entries: [{ path: "n.txt", kind: "untracked", index: null, worktree: null }] }),
-      worktree_file_diff: () => ({ ...HUNK_DIFF, path: "n.txt" }),
+      file_diff: () => ({ ...HUNK_DIFF, path: "n.txt" }),
     });
     render(Page);
 
@@ -1389,7 +1393,7 @@ describe("start page: working-copy diffs and hunks", () => {
     app({
       launch_path: () => "C:/work/repo",
       repo_status: () => (clean ? { ...STATUS, entries: [] } : STATUS),
-      worktree_file_diff: () => HUNK_DIFF,
+      file_diff: () => HUNK_DIFF,
       refresh_repo: () => {
         clean = true;
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
@@ -1436,7 +1440,7 @@ describe("start page: commit detail", () => {
       open_repo: () => ({ id: 1, root: "C:/work/repo", rows: 2, graphVersion: 0 }),
       graph_rows: () => [WIP, ROW],
       commit_detail: () => DETAIL,
-      commit_file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
+      file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
       ...extra,
     });
   }
@@ -1517,7 +1521,7 @@ describe("start page: outside changes", () => {
     app({
       launch_path: () => "C:/work/repo",
       refresh_repo: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-      redo: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage new.txt" }),
+      revert_op: () => ({ opened: { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }, action: "Stage new.txt" }),
       repo_state: () => {
         reads++;
         if (reads === 2) {
@@ -1584,7 +1588,7 @@ describe("start page: outside changes", () => {
         parents: [],
         files: [{ path: "Assets/SystemStaticSettings.cs", change: "modified" }],
       }),
-      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+      file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       file_history: () => [
         { id: ROW.id, shortId: ROW.shortId, subject: "first commit", author: "Ada", time: 1_700_000_000, change: "modified", path: "Assets/SystemStaticSettings.cs" },
       ],
@@ -1617,9 +1621,8 @@ describe("start page: outside changes", () => {
         head: { kind: "branch", name: "master", id: ROW.id },
         entries: [{ path: "src/app.ts", index: null, worktree: "modified", kind: "tracked", binary: false, bytes: 40, conflicted: false }],
       }),
-      worktree_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+      file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       file_history: () => [{ id: ROW.id, shortId: ROW.shortId, subject: "Touch app.ts", author: "Ada", time: 1_700_000_000, change: "modified", path: "src/app.ts" }],
-      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       commit_detail: () => ({
         id: ROW.id,
         shortId: ROW.shortId,
@@ -1706,7 +1709,7 @@ describe("start page: staging and committing", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       repo_status: () => current,
-      stage: () => {
+      worktree_mutate: () => {
         current = STAGED;
         return { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 };
       },
@@ -1716,7 +1719,7 @@ describe("start page: staging and committing", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Stage a.txt" }));
 
     expect(await screen.findByRole("list", { name: "Staged" })).toHaveTextContent("a.txt");
-    expect(calls.find((c) => c.cmd === "stage")?.args).toEqual({ id: 1, paths: ["a.txt"] });
+    expect(calls.find((c) => c.cmd === "worktree_mutate")?.args).toEqual({ id: 1, action: { kind: "stage", paths: ["a.txt"] } });
     expect(screen.getByRole("button", { name: "Commit 1 file" })).toBeInTheDocument();
   });
 
@@ -1941,7 +1944,7 @@ describe("start page: merge", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       merge_state: () => state,
-      undo: () => {
+      revert_op: () => {
         state = { ...state, conflicts: [{ path: "a.txt", kind: "code", resolved: false }] };
         return { opened: OPENED, action: "Resolve a.txt (use both)" };
       },
@@ -2184,7 +2187,7 @@ describe("start page: history edits", () => {
   });
 
   it("while planning, Ctrl+Z does nothing and Esc cancels back to the real graph", async () => {
-    const calls = history({ undo: () => ({ opened: OPENED, action: "x" }) });
+    const calls = history({ revert_op: () => ({ opened: OPENED, action: "x" }) });
     render(Page);
     await selectRow("Add b");
     await fireEvent.keyDown(commits(), { key: "E", shiftKey: true });
@@ -2194,7 +2197,7 @@ describe("start page: history edits", () => {
     await fireEvent.keyDown(plan, { key: "Escape" });
 
     expect(screen.queryByRole("region", { name: "Planning" })).not.toBeInTheDocument();
-    expect(calls.some((c) => c.cmd === "undo")).toBe(false);
+    expect(calls.some((c) => c.cmd === "revert_op")).toBe(false);
     expect(await within(commits()).findByText("Add c rgiht")).toBeInTheDocument();
   });
 
@@ -2625,7 +2628,6 @@ describe("start page: Milestone 1 workflows", () => {
         parents: [BASE.id],
         files: [{ path: "a.txt", change: "modified" }],
       }),
-      stash_file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
       stash_apply: () => ({ ...OPENED, graphVersion: 1 }),
       stash_pop: () => {
         stashList = [];
@@ -2817,21 +2819,24 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
           },
         ],
       }),
-      library_add_repos: ({ entries }) => ({
+      library_mutate: ({ op }) => ({
         ...LIB,
-        repos: [
-          ...LIB.repos,
-          {
-            id: "r-2",
-            name: entries[0].name ?? "gamma",
-            path: entries[0].path,
-            folderId: "f-1",
-            pinned: false,
-            order: 1,
-            lastOpened: null,
-            cached: null,
-          },
-        ],
+        repos:
+          op.kind === "addRepos"
+            ? [
+                ...LIB.repos,
+                {
+                  id: "r-2",
+                  name: op.entries[0].name ?? "gamma",
+                  path: op.entries[0].path,
+                  folderId: "f-1",
+                  pinned: false,
+                  order: 1,
+                  lastOpened: null,
+                  cached: null,
+                },
+              ]
+            : LIB.repos,
         undoAction: "Add repository",
       }),
     });
@@ -2842,8 +2847,8 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     const scanDlg = await screen.findByRole("dialog", { name: /Add repositories · scan/ });
     await fireEvent.click(within(scanDlg).getByRole("button", { name: "Add 1 repo" }));
     await vi.waitFor(() => {
-      const add = calls.find((c): c is { cmd: "library_add_repos"; args: Commands["library_add_repos"]["args"] } => c.cmd === "library_add_repos");
-      expect(add?.args.entries).toHaveLength(1);
+      const add = calls.find((c): c is { cmd: "library_mutate"; args: Commands["library_mutate"]["args"] } => c.cmd === "library_mutate");
+      expect(add?.args.op.kind === "addRepos" ? add.args.op.entries : []).toHaveLength(1);
     });
 
     await fireEvent.keyDown(window, { key: "p", ctrlKey: true });
@@ -2885,7 +2890,7 @@ describe("a Library that can't be read", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "New tab" }));
     expect(await screen.findByText("first commit")).toBeInTheDocument();
-    expect(calls.some((c) => c.cmd === "library_add_repos" || c.cmd === "library_save_tabs")).toBe(false);
+    expect(calls.some((c) => c.cmd === "library_mutate" || c.cmd === "library_save_tabs")).toBe(false);
   });
 });
 
@@ -3208,10 +3213,10 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.click(unlock);
     const dlg = await screen.findByRole("dialog", { name: "Break Ada's lock?" });
     expect(within(dlg).getByRole("button", { name: /Cancel/ })).toHaveFocus();
-    expect(calls.some((c) => c.cmd === "lfs_unlock")).toBe(false);
+    expect(calls.some((c) => c.cmd === "lfs_set_lock")).toBe(false);
     await fireEvent.click(within(dlg).getByRole("button", { name: "Force unlock" }));
     await vi.waitFor(() =>
-      expect(calls.find((c) => c.cmd === "lfs_unlock")?.args).toEqual({ id: 1, path: "Assets/Art/Ship.psd", force: true }),
+      expect(calls.find((c) => c.cmd === "lfs_set_lock")?.args).toEqual({ id: 1, path: "Assets/Art/Ship.psd", locked: false, force: true }),
     );
 
     await fireEvent.contextMenu(await screen.findByTitle(/^v1 /));
@@ -3321,7 +3326,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           },
         ],
       }),
-      worktree_file_diff: ({ path }) => ({
+      file_diff: ({ path }) => ({
         path,
         binary: false,
         hunks: [
@@ -3345,7 +3350,6 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           path: "src/app.ts",
         },
       ],
-      commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
       blame_file: () => [
         {
           lineNo: 1,
@@ -3423,7 +3427,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         supportsLocks: true,
         locksUnsupportedReason: null,
       }),
-      lfs_lock: () => null,
+      lfs_set_lock: () => null,
       repo_status: () => ({
         root: "C:/work/unity",
         head: { kind: "branch", name: "main", id: "a".repeat(40) },
@@ -3449,7 +3453,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           },
         ],
       }),
-      worktree_unity_diff: ({ path }) => ({
+      unity_diff: ({ path }) => ({
         path,
         addedObjects: 0,
         removedObjects: 0,
@@ -3472,7 +3476,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           },
         ],
       }),
-      worktree_file_diff: ({ path }) => ({
+      file_diff: ({ path }) => ({
         path,
         binary: path.endsWith(".psd"),
         hunks: [],
@@ -3487,9 +3491,10 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     await fireEvent.click(await screen.findByTitle("Assets/Art/Hull.psd"));
     expect(await screen.findByText(/LFS asset isn't locked yet/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Lock file" }));
-    expect(calls.find((c) => c.cmd === "lfs_lock")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "lfs_set_lock")?.args).toEqual({
       id: 1,
       path: "Assets/Art/Hull.psd",
+      locked: true,
     });
   });
 
@@ -3604,7 +3609,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     const calls = app({
       launch_path: () => "C:/work/repo",
       proposals_list: () => ({ proposals: [proposal], unreadable: [] }),
-      proposal_file_diff: ({ path }) => ({
+      file_diff: ({ path }) => ({
         path,
         binary: false,
         hunks: [
@@ -3836,7 +3841,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         created = [p];
         return p;
       },
-      proposal_file_diff: ({ path }) => ({
+      file_diff: ({ path }) => ({
         path,
         binary: false,
         hunks: [],
@@ -3901,7 +3906,7 @@ describe("compare view (R12-B)", () => {
         onlyB: { count: 1, commits: [{ id: "b".repeat(40), shortId: "bbbbbbb", subject: "later work", author: "JG", time: 1_700_000_100 }] },
         files: [{ path: "a.txt", change: "modified" }],
       }),
-      compare_file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
+      file_diff: () => ({ path: "a.txt", binary: false, hunks: [] }),
       predict_merge: () => [],
       take_version: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     });

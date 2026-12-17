@@ -56,7 +56,7 @@ function setup(predict: (args: Commands["plan_preview"]["args"]) => PlanPredicti
       parents: [],
       files: [{ path: "Assets/Prefabs/ReplayCameras.prefab", change: "modified" }],
     }),
-    commit_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
+    file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     predicted_file: () => "a\n<<<<<<< ours\nmine\n=======\ntheirs\n>>>>>>> theirs\nb\n",
   });
   const onpreview = vi.fn();

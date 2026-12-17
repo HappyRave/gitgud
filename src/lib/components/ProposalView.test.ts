@@ -43,7 +43,7 @@ const diffOf = (path: string): FileDiff => ({
 
 function setup(proposal: ProposalSummary = PROPOSAL) {
   const calls = mockCommands({
-    proposal_file_diff: ({ path }) => diffOf(path),
+    file_diff: ({ path }) => diffOf(path),
   });
   const onapprove = vi.fn();
   const onrequestchanges = vi.fn();
@@ -71,8 +71,8 @@ describe("ProposalView", () => {
       "change in Assets/Scripts/Engine.cs",
     );
     expect(calls).toContainEqual({
-      cmd: "proposal_file_diff",
-      args: { id: 3, proposalId: "p-1", path: "Assets/Scripts/Engine.cs" },
+      cmd: "file_diff",
+      args: { id: 3, target: { kind: "proposal", proposalId: "p-1" }, path: "Assets/Scripts/Engine.cs" },
     });
 
     await fireEvent.click(screen.getByRole("button", { name: /Steering\.cs/ }));
@@ -120,7 +120,7 @@ describe("ProposalView", () => {
   });
 
   it("ignores Ctrl+Enter and Ctrl+Shift+X while suspended", async () => {
-    mockCommands({ proposal_file_diff: ({ path }) => diffOf(path) });
+    mockCommands({ file_diff: ({ path }) => diffOf(path) });
     const onapprove = vi.fn();
     const onreject = vi.fn();
     render(ProposalView, {

@@ -11,7 +11,7 @@ afterEach(() => {
 
 describe("launchItems", () => {
   it("offers Explorer, the chosen terminal and editor, and the path for a file", async () => {
-    const calls = mockCommands({ reveal_path: () => null, open_terminal: () => null, open_in_editor: () => null });
+    const calls = mockCommands({ launch_in_repo: () => null });
     const write = vi.fn(() => Promise.resolve());
     Object.assign(navigator, { clipboard: { writeText: write } });
     const items = launchItems("C:/work/repo", "Assets/Lobby.unity", vi.fn());
@@ -21,16 +21,16 @@ describe("launchItems", () => {
     }
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     expect(calls).toEqual([
-      { cmd: "open_in_editor", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", editor: { kind: "vsCode" } } },
-      { cmd: "reveal_path", args: { root: "C:/work/repo", path: "Assets/Lobby.unity" } },
-      { cmd: "open_terminal", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", terminal: "windowsTerminal" } },
+      { cmd: "launch_in_repo", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", target: { kind: "editor", editor: { kind: "vsCode" } } } },
+      { cmd: "launch_in_repo", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", target: { kind: "reveal" } } },
+      { cmd: "launch_in_repo", args: { root: "C:/work/repo", path: "Assets/Lobby.unity", target: { kind: "terminal", terminal: "windowsTerminal" } } },
     ]);
     expect(write).toHaveBeenCalledWith("C:/work/repo\\Assets\\Lobby.unity");
   });
 
   it("follows the settings, and reports the backend's refusal", async () => {
     mockCommands({
-      open_in_editor: () => {
+      launch_in_repo: () => {
         throw "Rider isn't installed; pick another editor in Settings › Tools";
       },
     });

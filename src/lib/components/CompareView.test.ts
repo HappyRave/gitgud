@@ -62,8 +62,8 @@ const REFS = {
 function setup(handlers: Partial<{ [K in keyof Commands]: (args: Commands[K]["args"]) => Commands[K]["result"] }> = {}, props = {}) {
   const calls = mockCommands({
     compare: () => comparison(),
-    compare_stats: () => [],
-    compare_file_diff: () => DIFF,
+    diff_stats: () => [],
+    file_diff: () => DIFF,
     predict_merge: () => [],
     ...handlers,
   });
@@ -97,12 +97,14 @@ describe("CompareView", () => {
     expect(within(screen.getByRole("list", { name: "Only in A" })).getByText("main: shared")).toBeInTheDocument();
     expect(screen.getByText("Feature merges cleanly")).toBeInTheDocument();
     await diffShown();
-    expect(calls.find((c) => c.cmd === "compare_file_diff")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "file_diff")?.args).toEqual({
       id: 1,
-      from: { kind: "rev", rev: "c".repeat(40) },
-      to: { kind: "rev", rev: "b".repeat(40) },
+      target: {
+        kind: "compare",
+        from: { kind: "rev", rev: "c".repeat(40) },
+        to: { kind: "rev", rev: "b".repeat(40) },
+      },
       path: "src/a.txt",
-      ignoreWhitespace: false,
     });
   });
 
@@ -156,7 +158,7 @@ describe("CompareView", () => {
   it("counts the lines per file and in all, and opens on the file asked for", async () => {
     const { calls } = setup(
       {
-        compare_stats: () => [
+        diff_stats: () => [
           { path: "src/a.txt", added: 2, removed: 1, binary: false, eolOnly: false },
           { path: "src/b.txt", added: 5, removed: 0, binary: false, eolOnly: false },
         ],
@@ -164,10 +166,13 @@ describe("CompareView", () => {
       { file: "src/b.txt" },
     );
     expect(await screen.findByRole("heading", { name: "2 files +7 −1" })).toBeInTheDocument();
-    expect(calls.find((c) => c.cmd === "compare_stats")?.args).toEqual({
+    expect(calls.find((c) => c.cmd === "diff_stats")?.args).toEqual({
       id: 1,
-      from: { kind: "rev", rev: "c".repeat(40) },
-      to: { kind: "rev", rev: "b".repeat(40) },
+      target: {
+        kind: "compare",
+        from: { kind: "rev", rev: "c".repeat(40) },
+        to: { kind: "rev", rev: "b".repeat(40) },
+      },
     });
     const tree = screen.getByRole("list", { name: "Changed files" });
     expect(within(tree).getByTitle("src/b.txt")).toHaveAttribute("aria-pressed", "true");
@@ -214,19 +219,19 @@ describe("CompareView", () => {
   });
 
   it("right-click on a file row opens it in Explorer from the work tree", async () => {
-    const { calls } = setup({ reveal_path: () => null }, { root: "C:/work/repo" });
+    const { calls } = setup({ launch_in_repo: () => null }, { root: "C:/work/repo" });
     const tree = await screen.findByRole("list", { name: "Changed files" });
     await fireEvent.contextMenu(within(tree).getByText("b.txt").closest("li")!);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Show in Explorer" }));
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "reveal_path")?.args).toEqual({ root: "C:/work/repo", path: "src/b.txt" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "launch_in_repo")?.args).toEqual({ root: "C:/work/repo", path: "src/b.txt", target: { kind: "reveal" } }));
   });
 
   it("a side that is the working copy is read again when it changes, keeping the folds", async () => {
     let files = comparison().files;
     const calls = mockCommands({
       compare: () => ({ ...comparison(), files }),
-      compare_stats: () => [],
-      compare_file_diff: () => DIFF,
+      diff_stats: () => [],
+      file_diff: () => DIFF,
     });
     const props = { repoId: 1, revision: 1, b: { kind: "worktree" as const }, ontake: vi.fn(), onclose: vi.fn() };
     const view = render(CompareView, { ...props, a: { kind: "rev" as const, rev: "main" } });
