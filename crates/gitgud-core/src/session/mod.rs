@@ -47,6 +47,7 @@ pub use keeper::{Keeper, News, Pace};
 pub use library::FetchManyUpdate;
 pub use merge::Remerged;
 pub use network::{PARALLEL_NETWORK, PullResult, PushResult};
+pub use previews::FileRange;
 pub use slot::OpenRepo;
 
 /// Local operation timing sample for diagnostics (no external telemetry).

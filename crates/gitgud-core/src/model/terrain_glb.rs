@@ -162,27 +162,33 @@ fn bilinear(image: &RgbaImage, x: f32, y: f32, wrap: bool) -> [f32; 4] {
     out
 }
 
+/// Layer `layer`'s texture no bigger than one tile covers in a `size` px bake (at most
+/// 1024 px), so a layer is shrunk as soon as it is decoded.
+pub(crate) fn fit_layer(t: &TerrainData, layer: usize, img: RgbaImage, size: u32) -> RgbaImage {
+    let per_metre = size as f32 / t.size[0].max(t.size[2]).max(f32::EPSILON);
+    let tile = t.layers[layer].tile;
+    let want = (tile[0].max(tile[1]) * per_metre)
+        .round()
+        .clamp(1.0, 1024.0) as u32;
+    if want < img.width().max(img.height()) {
+        image::imageops::resize(&img, want, want, FilterType::Triangle)
+    } else {
+        img
+    }
+}
+
 /// The terrain's painted layers blended into one `size` × `size` image, top row at the
 /// terrain's far edge (z at its largest), for the mesh's UVs. `textures[i]` is layer i's
 /// colour texture, decoded; a layer without one paints grey.
-pub(crate) fn bake(t: &TerrainData, textures: &[Option<RgbaImage>], size: u32) -> RgbaImage {
-    let per_metre = size as f32 / t.size[0].max(t.size[2]).max(f32::EPSILON);
+pub(crate) fn bake(t: &TerrainData, textures: Vec<Option<RgbaImage>>, size: u32) -> RgbaImage {
+    let mut textures = textures.into_iter();
     let samplers: Vec<Sampler> = t
         .layers
         .iter()
         .enumerate()
         .map(|(i, layer)| {
-            let image = match textures.get(i).and_then(Option::as_ref) {
-                Some(img) => {
-                    let want = (layer.tile[0].max(layer.tile[1]) * per_metre)
-                        .round()
-                        .clamp(1.0, 1024.0) as u32;
-                    if want < img.width().max(img.height()) {
-                        image::imageops::resize(img, want, want, FilterType::Triangle)
-                    } else {
-                        img.clone()
-                    }
-                }
+            let image = match textures.next().flatten() {
+                Some(img) => fit_layer(t, i, img, size),
                 None => RgbaImage::from_pixel(1, 1, Rgba([128, 128, 128, 255])),
             };
             Sampler {
@@ -305,6 +311,22 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_is_shrunk_to_what_one_tile_covers() {
+        let mut t = terrain(2, vec![0.0; 4]);
+        t.size = [100.0, 1.0, 100.0];
+        t.layers = vec![Layer {
+            texture: Some("a.png".into()),
+            tile: [10.0, 10.0],
+            offset: [0.0, 0.0],
+            tint: [1.0; 3],
+        }];
+        let fitted = fit_layer(&t, 0, RgbaImage::new(2048, 2048), 1000);
+        assert_eq!(fitted.dimensions(), (100, 100), "a tile is 10 m of 100 m");
+        let small = RgbaImage::from_pixel(16, 8, Rgba([1, 2, 3, 4]));
+        assert_eq!(fit_layer(&t, 0, small.clone(), 1000), small, "never grown");
+    }
+
+    #[test]
     fn bakes_layers_by_their_alpha_maps_and_tiling() {
         let mut t = terrain(2, vec![0.0; 4]);
         t.size = [10.0, 1.0, 10.0];
@@ -331,7 +353,7 @@ mod tests {
             alpha.put_pixel(x, 1, Rgba([0, 255, 0, 0]));
         }
         t.alpha = vec![alpha];
-        let out = bake(&t, &[Some(red), Some(blue)], 8);
+        let out = bake(&t, vec![Some(red), Some(blue)], 8);
         assert_eq!(
             out.get_pixel(0, 7).0,
             [255, 0, 0, 255],

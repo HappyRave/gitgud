@@ -1,15 +1,13 @@
-use image::imageops;
+use image::{RgbaImage, imageops};
 use image_dds::{ImageFormat, Mipmaps, Quality, SurfaceRgba8};
 
-/// An encoded image as a DDS of GPU-compressed blocks for 3D previews: BC1 (BC3 when
-/// it has alpha), at most `max` px on its longer side, with every mip level. The GPU
-/// takes it as is, without decoding or building mips on the main thread, at a quarter
-/// to an eighth of the memory. Flipped vertically, since compressed textures can't be
-/// flipped on upload. `None` when the image can't be decoded or encoded.
+/// An image as a DDS of GPU-compressed blocks for 3D previews: BC1 (BC3 when it has
+/// alpha), at most `max` px on its longer side, with every mip level. The GPU takes it
+/// as is, without decoding or building mips on the main thread, at a quarter to an
+/// eighth of the memory. Flipped vertically, since compressed textures can't be
+/// flipped on upload. `None` when it can't be encoded.
 #[must_use]
-pub fn bc_dds(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
-    crate::image::check_memory_dimensions(bytes).ok()?;
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+pub fn bc_dds(img: &RgbaImage, max: u32) -> Option<Vec<u8>> {
     let (w, h) = img.dimensions();
     let scale = if max == 0 {
         1.0
@@ -24,11 +22,10 @@ pub fn bc_dds(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
     };
     let (tw, th) = (fit(w)?, fit(h)?);
     let img = if (tw, th) == (w, h) {
-        img
+        imageops::flip_vertical(img)
     } else {
-        imageops::thumbnail(&img, tw, th)
+        imageops::flip_vertical(&imageops::thumbnail(img, tw, th))
     };
-    let img = imageops::flip_vertical(&img);
     let alpha = img.pixels().any(|p| p[3] < 255);
     let format = if alpha {
         ImageFormat::BC3RgbaUnorm
@@ -87,13 +84,9 @@ fn dds(width: u32, height: u32, mips: u32, alpha: bool, data: &[u8]) -> Vec<u8> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
 
-    fn png(w: u32, h: u32, alpha: u8) -> Vec<u8> {
-        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, 0, alpha]));
-        let mut out = Cursor::new(Vec::new());
-        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
-        out.into_inner()
+    fn rgba(w: u32, h: u32, alpha: u8) -> RgbaImage {
+        RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, 0, alpha]))
     }
 
     fn word(dds: &[u8], i: usize) -> u32 {
@@ -102,7 +95,7 @@ mod tests {
 
     #[test]
     fn compresses_to_whole_blocks_with_every_mip_level() {
-        let dds = bc_dds(&png(2048, 1000, 255), 1024).unwrap();
+        let dds = bc_dds(&rgba(2048, 1000, 255), 1024).unwrap();
         assert_eq!(&dds[0..4], b"DDS ");
         assert_eq!((word(&dds, 4), word(&dds, 3)), (1024, 500), "width, height");
         assert_eq!(&dds[84..88], b"DXT1");
@@ -113,9 +106,8 @@ mod tests {
             .sum();
         assert_eq!(dds.len(), 128 + levels as usize);
 
-        let small = bc_dds(&png(30, 30, 128), 1024).unwrap();
+        let small = bc_dds(&rgba(30, 30, 128), 1024).unwrap();
         assert_eq!(&small[84..88], b"DXT5", "alpha keeps BC3");
         assert_eq!((word(&small, 4), word(&small, 3)), (32, 32));
-        assert!(bc_dds(b"not an image", 1024).is_none());
     }
 }

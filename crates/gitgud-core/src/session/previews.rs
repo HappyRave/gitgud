@@ -11,6 +11,16 @@ fn extension(path: &str) -> &str {
     path.rsplit_once('.').map_or("", |(_, e)| e)
 }
 
+/// Part of a file; see [`Session::file_range`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct FileRange {
+    pub bytes: Vec<u8>,
+    /// Where `bytes` begin in the file.
+    pub start: u64,
+    /// The whole file's length.
+    pub total: u64,
+}
+
 impl Session {
     /// See [`Repo::cache_stats`].
     ///
@@ -66,19 +76,6 @@ impl Session {
         Ok(self.lookup_open_or_fresh(root, false)?.0)
     }
 
-    /// See [`Repo::shrink_texture`].
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`].
-    pub fn shrink_texture(
-        &self,
-        id: u32,
-        bytes: &[u8],
-        max: u32,
-    ) -> Result<Option<Vec<u8>>, Error> {
-        Ok(self.get(id)?.repo.shrink_texture(bytes, max))
-    }
-
     /// Prepares the images at `paths` (`version`) for 3D previews in the background, as
     /// the protocol will be asked for them (`max=…`, `gpu=bc`), so opening a scene finds
     /// them ready. Best effort: an image that can't be read now is left for that request
@@ -114,13 +111,8 @@ impl Session {
                             let Ok(stored) = repo.stored_image(p, version) else {
                                 continue;
                             };
-                            let _permit = crate::image::preview_permit();
-                            if cancel.is_cancelled() {
-                                break;
-                            }
-                            let _ = repo.preview_texture_owned(stored, max, bc, |stored| {
-                                let resolved = repo.lfs_resolve_with_fetch(None, p, stored, 0)?;
-                                crate::image::decode_image(p, resolved)
+                            let _ = repo.preview_texture(p, stored, max, bc, |stored| {
+                                repo.lfs_resolve_with_fetch(None, p, stored, 0)
                             });
                         }
                     });
@@ -143,12 +135,12 @@ impl Session {
         self.get(id)?.repo.stored_image(path, version)
     }
 
-    /// Image `path` for 3D previews ([`Repo::preview_texture_owned`]), `stored` being what
-    /// [`Session::stored_image`] read; on a miss it is decoded as [`Session::image_bytes`]
-    /// does.
+    /// Image `path` for 3D previews ([`Repo::preview_texture`]), `stored` being what
+    /// [`Session::stored_image`] read; on a miss its LFS object is fetched as
+    /// [`Session::image_bytes`] does.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Session::image_bytes`] on a miss.
+    /// [`Error::UnknownRepo`], or as [`Repo::preview_texture`].
     pub fn preview_texture(
         &self,
         id: u32,
@@ -158,9 +150,8 @@ impl Session {
         bc: bool,
     ) -> Result<crate::image::PreviewTexture, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.preview_texture_owned(stored, max, bc, |stored| {
-            let bytes = self.resolve_stored(id, &repo, path, stored)?;
-            crate::image::decode_image(path, bytes)
+        repo.preview_texture(path, stored, max, bc, |stored| {
+            self.resolve_stored(id, &repo, path, stored)
         })
     }
 
@@ -181,6 +172,7 @@ impl Session {
         if fetch {
             self.fetch_pointed(id, &repo, path, &repo.file_at(path, version)?)?;
         }
+        let _permit = crate::image::preview_permit();
         repo.terrain_glb(path, version, max)
     }
 
@@ -204,19 +196,6 @@ impl Session {
         Ok(())
     }
 
-    /// See [`Repo::compressed_texture`].
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`].
-    pub fn compressed_texture(
-        &self,
-        id: u32,
-        bytes: &[u8],
-        max: u32,
-    ) -> Result<Option<Vec<u8>>, Error> {
-        Ok(self.get(id)?.repo.compressed_texture(bytes, max))
-    }
-
     /// Reads and decodes image `path` at `version` for repo `id`; LFS objects up to the
     /// auto-fetch limit are fetched first.
     ///
@@ -230,7 +209,9 @@ impl Session {
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
         let stored = repo.stored_image(path, version)?;
-        crate::image::decode_image(path, self.resolve_stored(id, &repo, path, stored)?)
+        let bytes = self.resolve_stored(id, &repo, path, stored)?;
+        let _permit = crate::image::decoded_here(path).then(crate::image::preview_permit);
+        crate::image::decode_image(path, bytes)
     }
 
     /// Model `path` at `version`, LFS objects up to the auto-fetch limit fetched first
@@ -255,6 +236,10 @@ impl Session {
         } else {
             repo.lfs_resolve_with_fetch(None, path, stored, 0)?
         };
+        if crate::model::model_kind(path) != Some(crate::model::ModelKind::UnityMesh) {
+            return Ok(bytes);
+        }
+        let _permit = crate::image::preview_permit();
         crate::model::served_model(path, bytes)
     }
 
@@ -271,6 +256,60 @@ impl Session {
         let repo = self.get(id)?.repo.clone();
         let stored = repo.file_at(path, version)?;
         self.resolve_stored(id, &repo, path, stored)
+    }
+
+    /// At most `limit` bytes of `path` at `version` from byte `start` on, with the file's
+    /// whole length: read from disk where the file is (the work tree, the LFS store), so
+    /// a video plays without being loaded whole. LFS objects up to the auto-fetch limit
+    /// are fetched first.
+    ///
+    /// # Errors
+    /// As [`Session::file_bytes`], or [`Error::Read`] when the file can't be read.
+    pub fn file_range(
+        &self,
+        id: u32,
+        path: &str,
+        version: &crate::image::Version,
+        start: u64,
+        limit: u64,
+    ) -> Result<FileRange, Error> {
+        use std::io::{Read, Seek, SeekFrom};
+        let repo = self.get(id)?.repo.clone();
+        let file = if *version == crate::image::Version::Worktree
+            && crate::worktree::worktree_has_non_pointer(repo.root(), path)
+        {
+            crate::paths::work_tree_path(repo.root(), path)?
+        } else {
+            let stored = repo.file_at(path, version)?;
+            let Some((oid, _)) = crate::lfs::parse_lfs_pointer(&stored) else {
+                let total = stored.len() as u64;
+                let (from, to) = (start.min(total), start.saturating_add(limit).min(total));
+                return Ok(FileRange {
+                    bytes: stored[from as usize..to as usize].to_vec(),
+                    start,
+                    total,
+                });
+            };
+            self.fetch_pointed(id, &repo, path, &stored)?;
+            if !crate::lfs::lfs_is_hydrated(&repo, &oid) {
+                // Says why: bigger than the auto-fetch limit, or not downloadable.
+                repo.lfs_resolve_with_fetch(None, path, stored, 0)?;
+            }
+            crate::lfs::lfs_object_path(&repo, &oid)
+        };
+        let read = || -> std::io::Result<FileRange> {
+            let mut f = std::fs::File::open(&file)?;
+            let total = f.metadata()?.len();
+            f.seek(SeekFrom::Start(start.min(total)))?;
+            let mut bytes = Vec::new();
+            f.take(limit).read_to_end(&mut bytes)?;
+            Ok(FileRange {
+                bytes,
+                start,
+                total,
+            })
+        };
+        read().map_err(|e| Error::Read(format!("{path}: {e}")))
     }
 
     /// See [`crate::font::read_font`]; LFS objects up to the auto-fetch limit are fetched first.
@@ -369,7 +408,11 @@ impl Session {
             return repo.model_info_unfetched(path, version);
         }
         let git = self.git().ok();
-        repo.model_info(git.as_deref(), path, version)
+        let info = repo.model_info(git.as_deref(), path, version)?;
+        if info.kind == crate::model::ModelKind::Prefab {
+            self.prefetch_scene_lfs(id, version, &info);
+        }
+        Ok(info)
     }
 
     /// Decodes sound file `path` at `version`; LFS objects up to the auto-fetch limit
@@ -420,6 +463,7 @@ impl Session {
         version: &crate::image::Version,
     ) -> Result<Vec<u8>, Error> {
         let bytes = self.file_bytes(id, path, version)?;
+        let _permit = crate::image::preview_permit();
         crate::audio::to_wav(bytes, extension(path))
             .map_err(|e| Error::Refused(format!("{path}: {e}")))
     }

@@ -140,20 +140,22 @@ impl Repo {
     }
 
     pub(crate) fn primary_remote_url(&self) -> Option<String> {
-        let repo = self.gix();
-        let names: Vec<String> = repo
+        self.remote_url(&self.primary_remote()?)
+    }
+
+    /// `origin`, else the first remote by name.
+    pub(crate) fn primary_remote(&self) -> Option<String> {
+        let names: Vec<String> = self
+            .gix()
             .remote_names()
             .into_iter()
             .map(|n| n.to_string())
             .collect();
-        let name = if names.iter().any(|n| n == "origin") {
+        if names.iter().any(|n| n == "origin") {
             Some("origin".to_owned())
         } else {
-            let mut sorted = names;
-            sorted.sort();
-            sorted.into_iter().next()
-        }?;
-        self.remote_url(&name)
+            names.into_iter().min()
+        }
     }
 }
 

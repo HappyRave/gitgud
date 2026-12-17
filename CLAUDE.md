@@ -343,7 +343,11 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `$lib/failure.ts` reads them).
 - **3D models** (`model/`, `$lib/model/*` incl. `$lib/model/events.ts`, `ModelViewer.svelte`): the protocol's `/model` serves a model
   file at a version (LFS resolved; a Unity `Mesh` `.asset` converted to GLB in `mesh_asset.rs`) and
-  `/ref?path=<model>&ref=<name>` the texture or buffer it names (`Files::find_near`). `model_info`
+  `/ref?path=<model>&ref=<name>` the texture or buffer it names (`Files::find_near`). Decoding,
+  conversion and baking hold one of 4–8 `preview_permit`s, taken after any LFS download, never
+  around it. A scene's or prefab's `model_info` starts one background `git lfs fetch` for the LFS
+  objects its materials' maps and model files lack (`Session::fetch_lfs_objects`, holding their
+  fetch gates, so the viewer's requests wait for it rather than run a git-lfs each). `model_info`
   returns Unity materials (`.mat` → base map / normal / colour / metallic / smoothness, custom shaders
   flagged `approximated`, their base map picked by name — colour-like first, normals / masks / noise /
   spec skipped — with `baseCandidates` for the per-shader "base map" choice in the 3D viewer's ⚠ panel,
@@ -380,7 +384,8 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   "import settings changed" note; `.asset` is decided by its first object's class
   (`unity_asset_info`: 43 Mesh → 3D, 114 ScriptableObject → grid). `viewModes` / `viewModeFor` give Visual | Structure | Source,
   remembered per format in `prefs.views` (R6's prefab "Text" carries over as Structure). The
-  protocol's `/file` serves any file at a version, LFS resolved (25 MiB auto-fetch). Binary Unity
+  protocol's `/file` serves any file at a version, LFS resolved (25 MiB auto-fetch), and answers a
+  `Range` with 206 and at most 4 MiB, read from disk (`Session::file_range`). Binary Unity
   assets get a card (`PreviewCard.svelte`); "Open in default app" (`open_version`) writes a
   read-only copy under `%TEMP%/gitgud-open/<pid>/`, deleted on exit (stale folders after a day).
   Choices inside a viewer are remembered per format with `viewerChoice` / `prefs.viewer`.
@@ -432,8 +437,9 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   changed / added / removed pages, text runs the other page lacks are highlighted; Side by side /
   Swipe / Onion per page.
   Video (`video.rs`, `VideoViewer.svelte`, `$lib/viewers/video.ts`): `video_info` reads MP4 / MOV
-  boxes (codec, size, fps from `stts`, bitrate; WebM relies on the player); both versions play from
-  blob URLs in lockstep (the earlier one re-synced when it drifts > 80 ms), muted at first, `,` / `.`
+  boxes (codec, size, fps from `stts`, bitrate; WebM relies on the player); both versions stream
+  from `/file` by range (`streamUrl` checks the first byte, so a refusal shows its reason) in lockstep
+  (the earlier one re-synced when it drifts > 80 ms), muted at first, `,` / `.`
   step a frame, Side by side / Swipe / Onion; "Find where frames differ" samples ≤ 240 frames of
   both on hidden players and marks the scrub bar; a codec that won't play gets a card with
   "Open in default app".
@@ -456,10 +462,12 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   "Changed only" fades the unchanged clay. `unity_asset_info.objects` counts GameObjects: scenes and
   prefabs above Settings › Previews' limit (`prefs.auto3dLimit`, default 2,000) open on a card
   ("Open in 3D" / "Show Structure"). Textures in 3D come through `previewTexture()`: the protocol's
-  `/image` and `/ref` take `max=<px>` and return the image shrunk (`image::shrink_image`, fast PNG,
+  `/image` and `/ref` take `max=<px>` and return the image shrunk (`Repo::preview_texture`, fast PNG,
   cached by a hash of the file as git stores it — content or LFS pointer; a working-copy LFS file
   unchanged since staged (git's stat check) is keyed by the index's pointer, so it shares HEAD's
-  texture — so a hit decodes nothing) per Settings › Previews' "Texture size in 3D" (`prefs.textureMax`: Native /
+  texture — so a hit decodes nothing; a miss decodes once to pixels, up to 8192², and an image that
+  won't decode is an error, never served as is; a small web-format one is sized from its header)
+  per Settings › Previews' "Texture size in 3D" (`prefs.textureMax`: Native /
   4096 / 2048 / 1024, default 1024); model and material cache keys include it. With `gpu=bc` (sent
   when the GPU has S3TC + sRGB, `gpuFormats.ts`) they come GPU-compressed as DDS (BC1 / BC3 with
   mips, flipped, `gpu_texture.rs` via `image_dds` encode), uploaded as is by

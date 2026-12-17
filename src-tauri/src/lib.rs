@@ -86,6 +86,11 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             let app = ctx.app_handle().clone();
             let uri = request.uri().to_string();
             let method = request.method().to_string();
+            let range = request
+                .headers()
+                .get(tauri::http::header::RANGE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
             let body = request.into_body();
             let arrived = std::time::Instant::now();
             tauri::async_runtime::spawn_blocking(move || {
@@ -93,6 +98,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
                     &app.state::<Session>(),
                     &method,
                     &uri,
+                    range.as_deref(),
                     &body,
                     arrived,
                 ));

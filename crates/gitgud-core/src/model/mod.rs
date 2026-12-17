@@ -199,7 +199,9 @@ impl Repo {
         version: &Version,
         id: &str,
     ) -> Result<Vec<u8>, Error> {
-        self.inline_source(git, path, version)?.glb(path, id)
+        let source = self.inline_source(git, path, version)?;
+        let _permit = crate::image::preview_permit();
+        source.glb(path, id)
     }
 
     /// Several Mesh documents of the scene or prefab `path` at `version` in one
@@ -222,6 +224,7 @@ impl Repo {
             out.extend_from_slice(bytes);
         }
         let source = self.inline_source(git, path, version)?;
+        let _permit = crate::image::preview_permit();
         let mut out = Vec::new();
         for id in ids {
             let (ok, payload) = match source.glb(path, id) {
@@ -275,7 +278,10 @@ impl Repo {
                 return Err(e);
             }
         };
-        let s = Arc::new(InlineSource::new(bytes));
+        let s = {
+            let _permit = crate::image::preview_permit();
+            Arc::new(InlineSource::new(bytes))
+        };
         *source = Some(s.clone());
         drop(source);
         {

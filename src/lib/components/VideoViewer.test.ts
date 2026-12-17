@@ -109,6 +109,28 @@ describe("VideoViewer", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("HEAD can't load: Video/Intro.mp4's LFS object isn't downloaded");
   });
 
+  it("streams each version from the protocol by range, never through a blob", async () => {
+    mockCommands({ video_info: () => info() });
+    render(VideoViewer, { repoId: 1, path: "Video/Intro.mp4", before: HEAD, after: DISK });
+    const videos = (await screen.findAllByLabelText(/video$/)) as HTMLVideoElement[];
+    expect(videos.map((v) => new URL(v.src).pathname)).toEqual(["/file", "/file"]);
+    const asked = vi.mocked(fetch).mock.calls.map(([, init]) => new Headers(init?.headers).get("Range"));
+    expect(asked).toEqual(["bytes=0-0", "bytes=0-0"]);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("shows why a version can't be served instead of a silent player", async () => {
+    mockCommands({ video_info: () => info() });
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes("at=head")
+        ? new Response("Video/Intro.mp4: this LFS version isn't downloaded", { status: 424 })
+        : new Response("m", { status: 206 }),
+    );
+    render(VideoViewer, { repoId: 1, path: "Video/Intro.mp4", before: HEAD, after: DISK });
+    expect(await screen.findAllByLabelText(/video$/)).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("HEAD can't load: Video/Intro.mp4: this LFS version isn't downloaded");
+  });
+
   it("offers the default app when the codec can't play here", async () => {
     mockCommands({ video_info: () => info({ codec: "ProRes" }) });
     render(VideoViewer, { repoId: 1, path: "Video/Master.mov", before: null, after: DISK });

@@ -785,20 +785,21 @@ fn readable(bytes: &[u8]) -> bool {
     head.starts_with(b"%YAML") || head.starts_with(b"{") || head.starts_with(b"fileFormatVersion")
 }
 
-/// Downloads the LFS objects of `paths` into the local store, without touching the work tree.
-fn fetch_objects(
+/// Downloads the LFS objects of `paths` into the local store, without touching the work
+/// tree: as HEAD has them, or as commit `at` (remote, commit id) does.
+pub(crate) fn fetch_objects(
     git: &GitCli,
     repo: &Repo,
     paths: &[String],
+    at: Option<(&str, &str)>,
     cancel: &Cancel,
 ) -> Result<(), Error> {
     for chunk in pattern_chunks(paths.iter().map(|p| pattern(p))) {
-        git.run_with_progress(
-            repo.root(),
-            &["lfs", "fetch", "--include", &chunk, "--exclude", ""],
-            &mut |_| {},
-            cancel,
-        )?;
+        let mut args = vec!["lfs", "fetch", "--include", &chunk, "--exclude", ""];
+        if let Some((remote, commit)) = at {
+            args.extend([remote, commit]);
+        }
+        git.run_with_progress(repo.root(), &args, &mut |_| {}, cancel)?;
     }
     Ok(())
 }
@@ -1005,7 +1006,7 @@ impl Walk<'_> {
             }
             waiting.sort_unstable();
             waiting.dedup();
-            fetch_objects(self.git, self.repo, &waiting, self.cancel)?;
+            fetch_objects(self.git, self.repo, &waiting, None, self.cancel)?;
             self.fetched += waiting.len();
             self.tried.extend(waiting);
             for path in blocked {

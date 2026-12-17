@@ -5,7 +5,7 @@
   import { toVersion } from "$lib/model/source";
   import { prefs, setVolume } from "$lib/prefs.svelte";
   import { fileUrl } from "$lib/viewers/route";
-  import { fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
+  import { streamUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import {
     diffSpans,
     frameDifference,
@@ -50,7 +50,7 @@
   type Side = { key: Key; side: ModelSide; url: string; info: VideoInfo | null };
   const SIDES = ["before", "after"] as const;
 
-  const pair = new VersionPair<Side>((side, key, signal) => open(key, side, signal), (s) => URL.revokeObjectURL(s.url));
+  const pair = new VersionPair<Side>((side, key, signal) => open(key, side, signal));
   const sides = $derived(pair.after ? { before: pair.before, after: pair.after } : null);
   const error = $derived(pair.error);
   const beforeError = $derived(pair.beforeError);
@@ -76,7 +76,8 @@
   async function open(key: Key, side: ModelSide, signal: AbortSignal): Promise<Side> {
     const p = side.path ?? path;
     const info = hasBoxes(p) ? await videoInfo(repoId, p, toVersion(side.at)) : null;
-    return { key, side, info, url: await fetchBlobUrl(fileUrl(repoId, p, side.at, bust), signal) };
+    // Streamed by range from disk: a cutscene is never held whole in the webview.
+    return { key, side, info, url: await streamUrl(fileUrl(repoId, p, side.at, bust), signal) };
   }
 
   $effect(() => {
@@ -162,7 +163,9 @@
     const run = new AbortController();
     scanRun = run;
     const { signal } = run;
-    const make = (url: string) => Object.assign(document.createElement("video"), { src: url, muted: true, preload: "auto" });
+    // The protocol is another origin: without CORS, the drawn frames taint the canvas.
+    const make = (url: string) =>
+      Object.assign(document.createElement("video"), { crossOrigin: "anonymous", src: url, muted: true, preload: "auto" });
     const a = make(sides.before.url);
     const b = make(sides.after.url);
     // Settles on `ok`, or rejects on the player's error or the scan's abort: a failed seek must not hang.

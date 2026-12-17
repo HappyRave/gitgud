@@ -73,6 +73,20 @@ export class VersionPair<T> {
   }
 }
 
+/**
+ * `url` for a player that reads it by range (the protocol's `/file`), once its first
+ * byte answers: a file that can't be served shows git's reason as the error instead of
+ * a silent player. Stops with `signal`.
+ */
+export async function streamUrl(url: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch(url, { signal, headers: { Range: "bytes=0-0" } });
+  if (!res.ok) {
+    throw await refusal(res);
+  }
+  await res.body?.cancel();
+  return url;
+}
+
 /** The body of `url` as a blob URL, or git's reason as the error; stops with `signal`. */
 export async function fetchBlobUrl(url: string, signal: AbortSignal): Promise<string> {
   const res = await fetch(url, { signal });

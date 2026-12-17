@@ -1,4 +1,4 @@
-use gitgud_core::image::{PreviewTexture, Version, image_type, preview_permit};
+use gitgud_core::image::{PreviewTexture, Version, image_type};
 use gitgud_core::model::{model_kind, model_mime};
 use gitgud_core::preview::file_mime;
 use gitgud_core::repo::Error;
@@ -8,6 +8,8 @@ use tauri::Url;
 use tauri::http::{Response, StatusCode, header};
 
 const MAX_UPLOAD_BYTES: usize = 128 * 1024 * 1024;
+/// The most a range answer holds: a player asks `bytes=0-` first and goes on from there.
+const RANGE_CHUNK: u64 = 4 * 1024 * 1024;
 
 /// Answers `gitgud://localhost/image?repo=1&path=a.png&at=index` (on Windows
 /// `http://gitgud.localhost/image?...`) with the image bytes, so the webview can
@@ -17,18 +19,22 @@ const MAX_UPLOAD_BYTES: usize = 128 * 1024 * 1024;
 /// a scene or prefab, as GLB; with `terrain=1`, a TerrainData asset as GLB, its painted
 /// layers baked into a `max` px texture); `/ref?path=<model>&ref=<name>`
 /// serves the file that model refers to as `ref` (a texture, a glTF buffer);
-/// `/file` serves any file as stored (audio, video, PDF, fonts, data); `/audio`
-/// a sound file decoded to WAV, for formats the webview can't play (AIFF).
+/// `/file` serves any file as stored (audio, video, PDF, fonts, data), and answers a
+/// `range` (`bytes=a-b` or `bytes=a-`) with 206 and at most [`RANGE_CHUNK`] bytes, so a
+/// video streams from disk; `/audio` a sound file decoded to WAV, for formats the
+/// webview can't play (AIFF).
 /// `/geometry?repo=1&key=<key>` answers a model file's meshes as the viewer packed
 /// them (404 when none were kept); a POST with the packed bytes as body keeps them.
 ///
 /// `arrived` is when the request came in; the `Server-Timing` header gives `queue`
 /// (waiting for a thread), `read` (the file's bytes as stored), `shrink` (texture work,
-/// reading an LFS object and decoding included when the texture wasn't kept) and `total`.
+/// reading an LFS object, waiting for a decode slot and decoding included when the
+/// texture wasn't kept) and `total`.
 pub fn respond_timed(
     session: &Session,
     method: &str,
     uri: &str,
+    range: Option<&str>,
     body: &[u8],
     arrived: Instant,
 ) -> Response<Vec<u8>> {
@@ -37,7 +43,7 @@ pub fn respond_timed(
             .status(StatusCode::NO_CONTENT)
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS")
-            .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type")
+            .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type, Range")
             .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
             .body(Vec::new())
             .expect("static headers are valid");
@@ -47,7 +53,8 @@ pub fn respond_timed(
         queue: started - arrived,
         ..Default::default()
     };
-    let answer = guarded(|| read(session, method, uri, body, &mut steps));
+    let mut part = None;
+    let answer = guarded(|| read(session, method, uri, range, body, &mut steps, &mut part));
     let timing = format!(
         "queue;dur={:.1}, read;dur={:.1}, shrink;dur={:.1}, total;dur={:.1}",
         ms(steps.queue),
@@ -56,20 +63,33 @@ pub fn respond_timed(
         ms(started.elapsed()),
     );
     match answer {
-        Ok((bytes, mime)) => Response::builder()
-            .header(header::CONTENT_TYPE, mime)
-            .header(header::CONTENT_LENGTH, bytes.len())
-            .header(header::CACHE_CONTROL, "no-store")
-            // Repo files are data: never sniffed, and an SVG or HTML one can't run script.
-            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-            .header(header::CONTENT_SECURITY_POLICY, "sandbox")
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(
-                header::ACCESS_CONTROL_EXPOSE_HEADERS,
-                "Content-Length, Server-Timing",
-            )
-            .header("Server-Timing", timing)
-            .body(bytes),
+        Ok((bytes, mime)) => {
+            let mut reply = Response::builder();
+            if let Some((start, total)) = part {
+                let last = (start + bytes.len() as u64).saturating_sub(1);
+                reply = reply
+                    .status(StatusCode::PARTIAL_CONTENT)
+                    .header(header::ACCEPT_RANGES, "bytes")
+                    .header(
+                        header::CONTENT_RANGE,
+                        format!("bytes {start}-{last}/{total}"),
+                    );
+            }
+            reply
+                .header(header::CONTENT_TYPE, mime)
+                .header(header::CONTENT_LENGTH, bytes.len())
+                .header(header::CACHE_CONTROL, "no-store")
+                // Repo files are data: never sniffed, and an SVG or HTML one can't run script.
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .header(header::CONTENT_SECURITY_POLICY, "sandbox")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    "Content-Length, Content-Range, Server-Timing",
+                )
+                .header("Server-Timing", timing)
+                .body(bytes)
+        }
         Err((status, message)) => Response::builder()
             .status(status)
             .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
@@ -99,7 +119,22 @@ fn guarded(read: impl FnOnce() -> Answer) -> Answer {
 
 #[cfg(test)]
 pub fn respond(session: &Session, uri: &str) -> Response<Vec<u8>> {
-    respond_timed(session, "GET", uri, &[], Instant::now())
+    respond_timed(session, "GET", uri, None, &[], Instant::now())
+}
+
+/// Where a `Range: bytes=a-b` or `bytes=a-` header starts and, if it says, ends
+/// (inclusive). `None` for a form answered whole: several ranges, or a suffix.
+fn byte_range(header: &str) -> Option<(u64, Option<u64>)> {
+    let (a, b) = header.strip_prefix("bytes=")?.split_once('-')?;
+    if b.contains(',') {
+        return None;
+    }
+    let start = a.trim().parse().ok()?;
+    let end = match b.trim() {
+        "" => None,
+        b => Some(b.parse::<u64>().ok().filter(|&e| e >= start)?),
+    };
+    Some((start, end))
 }
 
 #[derive(Default)]
@@ -121,12 +156,16 @@ fn timed<T>(into: &mut Duration, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The answer to one request; `part` is set to (first byte, file length) when it
+/// answers a range.
 fn read(
     session: &Session,
     method: &str,
     uri: &str,
+    range: Option<&str>,
     body: &[u8],
     steps: &mut Steps,
+    part: &mut Option<(u64, u64)>,
 ) -> Result<(Vec<u8>, &'static str), (StatusCode, String)> {
     let bad = |m: &str| (StatusCode::BAD_REQUEST, m.to_owned());
     let url = Url::parse(uri).map_err(|e| bad(&e.to_string()))?;
@@ -182,13 +221,27 @@ fn read(
     // `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
     let fetch = param("fetch").as_deref() != Some("0");
     if url.path() == "/file" {
+        if let Some((start, end)) = range.and_then(byte_range) {
+            let limit = end.map_or(RANGE_CHUNK, |e| (e - start + 1).min(RANGE_CHUNK));
+            let got = timed(&mut steps.read, || {
+                session.file_range(repo, &path, &version, start, limit)
+            })
+            .map_err(fail)?;
+            if start >= got.total {
+                return Err((
+                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    format!("{path} is {} bytes", got.total),
+                ));
+            }
+            *part = Some((got.start, got.total));
+            return Ok((got.bytes, file_mime(&path)));
+        }
         let bytes = timed(&mut steps.read, || {
             session.file_bytes(repo, &path, &version)
         })
         .map_err(fail)?;
         return Ok((bytes, file_mime(&path)));
     }
-    let _permit = timed(&mut steps.queue, preview_permit);
     match url.path() {
         "/model" if param("meshes").is_some() => {
             let ids = param("meshes").unwrap_or_default();
@@ -595,11 +648,11 @@ mod tests {
         let url = format!("http://gitgud.localhost/geometry?repo={id}&key=fbx%7Cblob1%7C1");
         let at = Instant::now();
 
-        let missing = respond_timed(&session, "GET", &url, &[], at);
+        let missing = respond_timed(&session, "GET", &url, None, &[], at);
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-        let kept = respond_timed(&session, "POST", &url, b"packed", at);
+        let kept = respond_timed(&session, "POST", &url, None, b"packed", at);
         assert_eq!(kept.status(), StatusCode::OK);
-        let hit = respond_timed(&session, "GET", &url, &[], at);
+        let hit = respond_timed(&session, "GET", &url, None, &[], at);
         assert_eq!(hit.status(), StatusCode::OK);
         assert_eq!(hit.body(), b"packed");
         assert_eq!(
@@ -608,8 +661,56 @@ mod tests {
         );
 
         let other = format!("http://gitgud.localhost/image?repo={id}&path=a.png&at=head");
-        let refused = respond_timed(&session, "POST", &other, b"x", at);
+        let refused = respond_timed(&session, "POST", &other, None, b"x", at);
         assert_eq!(refused.status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[test]
+    fn a_range_of_a_file_comes_as_a_part_from_disk_or_from_git() {
+        let repo = TestRepo::init();
+        repo.write("clip.mp4", "0123456789").commit_all("one");
+        repo.write("clip.mp4", "abcdefghijklmnop");
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        let get = |at: &str, range: &str| {
+            let url = format!("http://gitgud.localhost/file?repo={id}&path=clip.mp4&at={at}");
+            respond_timed(&session, "GET", &url, Some(range), &[], Instant::now())
+        };
+
+        let disk = get("worktree", "bytes=2-5");
+        assert_eq!(disk.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(disk.body(), b"cdef");
+        assert_eq!(disk.headers()[header::CONTENT_RANGE], "bytes 2-5/16");
+        assert_eq!(disk.headers()[header::ACCEPT_RANGES], "bytes");
+
+        let open = get("worktree", "bytes=10-");
+        assert_eq!(open.body(), b"klmnop", "to the end, within a chunk");
+        assert_eq!(open.headers()[header::CONTENT_RANGE], "bytes 10-15/16");
+
+        let blob = get("head", "bytes=7-20");
+        assert_eq!(blob.body(), b"789", "a version in git, cut at its end");
+        assert_eq!(blob.headers()[header::CONTENT_RANGE], "bytes 7-9/10");
+
+        assert_eq!(
+            get("head", "bytes=10-").status(),
+            StatusCode::RANGE_NOT_SATISFIABLE
+        );
+        let whole = get("head", "bytes=-3");
+        assert_eq!(
+            (whole.status(), whole.body().as_slice()),
+            (StatusCode::OK, b"0123456789".as_slice()),
+            "a suffix range is answered whole"
+        );
+    }
+
+    #[test]
+    fn reads_byte_range_headers() {
+        assert_eq!(byte_range("bytes=0-"), Some((0, None)));
+        assert_eq!(byte_range("bytes=5-9"), Some((5, Some(9))));
+        assert_eq!(byte_range("bytes=9-5"), None);
+        assert_eq!(byte_range("bytes=-500"), None);
+        assert_eq!(byte_range("bytes=0-1,4-5"), None);
+        assert_eq!(byte_range("items=0-1"), None);
     }
 
     #[test]
@@ -642,6 +743,7 @@ mod tests {
             &session,
             "OPTIONS",
             "http://gitgud.localhost/geometry?repo=1&key=k",
+            None,
             &[],
             Instant::now(),
         );

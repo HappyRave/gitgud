@@ -233,7 +233,12 @@ fn warms_textures_in_the_background() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let r = session.get(id).unwrap().repo.clone();
-    assert!(r.compressed_texture(png.get_ref(), 512).is_some());
+    let kept = r
+        .preview_texture("Assets/wall.png", png.get_ref().clone(), 512, true, |_| {
+            panic!("warmed, so kept")
+        })
+        .unwrap();
+    assert!(matches!(kept, gitgud_core::image::PreviewTexture::Dds(_)));
     assert!(matches!(
         session.warm_textures(99, Version::Head, vec![], 512, true),
         Err(Error::UnknownRepo(99))

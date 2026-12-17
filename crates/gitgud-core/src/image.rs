@@ -71,14 +71,6 @@ static SHRUNK: std::sync::LazyLock<std::sync::Mutex<ShrunkCache>> =
 const SHRUNK_BUDGET: usize = 256 * 1024 * 1024;
 const SHRUNK_MAX_ENTRIES: usize = 2048;
 
-/// An encoded image shrunk so its longer side is at most `max` px, as fast-compressed
-/// PNG, for 3D previews: big textures cost gigabytes and seconds of GPU upload there.
-/// `None` when it is already small enough or can't be decoded, so the original is used.
-#[must_use]
-pub fn shrink_image(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
-    prepare(bytes, max, Prepared::Png, None, &mut || Ok(bytes)).unwrap_or(None)
-}
-
 /// A texture for 3D previews.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PreviewTexture {
@@ -125,7 +117,7 @@ impl Drop for DecodePermit {
 /// What a 3D preview texture is turned into.
 #[derive(Clone, Copy)]
 enum Prepared {
-    /// Shrunk, as PNG ([`shrink_image`]).
+    /// Shrunk, as PNG.
     Png,
     /// GPU-compressed, as DDS ([`crate::gpu_texture::bc_dds`]).
     Bc,
@@ -194,25 +186,63 @@ fn drop_empty_slot(key: u64, slot: &Slot) {
     }
 }
 
-/// The texture `source` (what identifies the image) gives as `kind`: from the memory
-/// cache, else `disk`, else prepared from `bytes()`, which only runs then and whose
-/// error is returned without keeping anything.
-fn prepare<'b>(
-    source: &[u8],
-    max: u32,
-    kind: Prepared,
-    disk: Option<&crate::disk_cache::DiskCache>,
-    bytes: &mut dyn FnMut() -> Result<&'b [u8], Error>,
-) -> Result<Option<Vec<u8>>, Error> {
-    prepare_keyed(texture_key(source, max, kind), max, kind, disk, bytes)
+/// An image read for a 3D preview: the file's bytes, its LFS object in place, decoded
+/// at most once.
+struct Texture {
+    path: String,
+    bytes: Vec<u8>,
+    pixels: std::cell::OnceCell<RgbaImage>,
 }
 
-fn prepare_keyed<'b>(
+impl Texture {
+    fn new(path: &str, bytes: Vec<u8>) -> Self {
+        Self {
+            path: path.to_owned(),
+            bytes,
+            pixels: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// Its size, from the header when the format has one the `image` crate reads.
+    fn size(&self) -> Result<(u32, u32), Error> {
+        if decoded_here(&self.path) {
+            return Ok(self.pixels()?.dimensions());
+        }
+        check_memory_dimensions(&self.bytes).map_err(|e| Error::Read(format!("{}: {e}", self.path)))
+    }
+
+    fn pixels(&self) -> Result<&RgbaImage, Error> {
+        if let Some(p) = self.pixels.get() {
+            return Ok(p);
+        }
+        let p = decode_image_rgba(&self.path, &self.bytes)?;
+        Ok(self.pixels.get_or_init(|| p))
+    }
+
+    /// As the webview shows it: the formats decoded here as PNG, the rest as they are.
+    fn into_shown(self) -> Result<Vec<u8>, Error> {
+        if !decoded_here(&self.path) {
+            return Ok(self.bytes);
+        }
+        let p = match self.pixels.into_inner() {
+            Some(p) => p,
+            None => decode_image_rgba(&self.path, &self.bytes)?,
+        };
+        encode_rgba_png(p.width(), p.height(), p.as_raw())
+            .map_err(|e| Error::Read(format!("{}: invalid PNG ({e})", self.path)))
+    }
+}
+
+/// The texture under `key` as `kind`: from the memory cache, else `disk`, else prepared
+/// from `texture()`, which only runs then and whose error is returned without keeping
+/// anything. The decode and the work after it hold a [`preview_permit`]; reading the
+/// file (an LFS download included) doesn't.
+fn prepare_keyed<'t>(
     key: u64,
     max: u32,
     kind: Prepared,
     disk: Option<&crate::disk_cache::DiskCache>,
-    bytes: &mut dyn FnMut() -> Result<&'b [u8], Error>,
+    texture: &mut dyn FnMut() -> Result<&'t Texture, Error>,
 ) -> Result<Option<Vec<u8>>, Error> {
     let slot = slot(key);
     let mut held = slot.lock().expect("texture slot poisoned");
@@ -222,8 +252,15 @@ fn prepare_keyed<'b>(
     let out = match disk.and_then(|d| d.texture(key)) {
         Some(hit) => hit,
         None => {
-            let bytes = match bytes() {
-                Ok(b) => b,
+            let prepared = texture().and_then(|texture| {
+                let _permit = preview_permit();
+                match kind {
+                    Prepared::Png => shrink(texture, max),
+                    Prepared::Bc => texture.pixels().map(|p| crate::gpu_texture::bc_dds(p, max)),
+                }
+            });
+            let out = match prepared {
+                Ok(out) => out,
                 Err(e) => {
                     drop_empty_slot(key, &slot);
                     return Err(e);
@@ -233,10 +270,6 @@ fn prepare_keyed<'b>(
             {
                 *PREPARED.lock().unwrap().entry(key).or_default() += 1;
             }
-            let out = match kind {
-                Prepared::Png => shrink_uncached(bytes, max),
-                Prepared::Bc => crate::gpu_texture::bc_dds(bytes, max),
-            };
             if let Some(d) = disk {
                 d.put_texture(key, out.as_deref());
             }
@@ -265,98 +298,46 @@ pub(crate) fn check_memory_dimensions(bytes: &[u8]) -> Result<(u32, u32), String
     Ok((w, h))
 }
 
-fn shrink_uncached(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
-    if max == 0 {
-        return None;
+/// `texture` with its longer side at most `max` px, as fast-compressed PNG, for 3D
+/// previews: big textures cost gigabytes and seconds of GPU upload there. `None` when
+/// it already fits, read from the header alone where the format allows.
+fn shrink(texture: &Texture, max: u32) -> Result<Option<Vec<u8>>, Error> {
+    let (w, h) = texture.size()?;
+    if max == 0 || w.max(h) <= max {
+        return Ok(None);
     }
-    check_memory_dimensions(bytes).ok()?;
-    image::load_from_memory(bytes).ok().and_then(|img| {
-        let (w, h) = (img.width(), img.height());
-        if w.max(h) <= max {
-            return None;
-        }
-        let scale = f64::from(max) / f64::from(w.max(h));
-        let (sw, sh) = (
-            ((f64::from(w) * scale).round() as u32).max(1),
-            ((f64::from(h) * scale).round() as u32).max(1),
-        );
-        let small = image::imageops::thumbnail(&img, sw, sh);
-        encode_rgba_png(sw, sh, small.as_raw()).ok()
-    })
+    let scale = f64::from(max) / f64::from(w.max(h));
+    let (sw, sh) = (
+        ((f64::from(w) * scale).round() as u32).max(1),
+        ((f64::from(h) * scale).round() as u32).max(1),
+    );
+    let small = image::imageops::thumbnail(texture.pixels()?, sw, sh);
+    encode_rgba_png(sw, sh, small.as_raw())
+        .map(Some)
+        .map_err(|e| Error::Read(format!("{}: invalid PNG ({e})", texture.path)))
 }
 
 impl Repo {
-    /// [`shrink_image`], kept in the repo's disk cache too, so 3D previews skip the
-    /// work after a restart.
-    #[must_use]
-    pub fn shrink_texture(&self, bytes: &[u8], max: u32) -> Option<Vec<u8>> {
-        let disk = crate::disk_cache::DiskCache::new(self);
-        prepare(bytes, max, Prepared::Png, Some(&disk), &mut || Ok(bytes)).unwrap_or(None)
-    }
-
-    /// [`crate::gpu_texture::bc_dds`], kept in memory and in the repo's disk cache.
-    #[must_use]
-    pub fn compressed_texture(&self, bytes: &[u8], max: u32) -> Option<Vec<u8>> {
-        let disk = crate::disk_cache::DiskCache::new(self);
-        prepare(bytes, max, Prepared::Bc, Some(&disk), &mut || Ok(bytes)).unwrap_or(None)
-    }
-
-    /// The image `decode` gives, for 3D previews: GPU-compressed when `bc` and it can be,
-    /// else shrunk to `max`, else as it is. Kept in memory and on disk under `stored`,
-    /// the file as git stores it (its content, or its LFS pointer), so a kept texture
-    /// is found without reading an LFS object or decoding a TGA / PSD.
+    /// Image `path` for 3D previews: GPU-compressed when `bc`, else shrunk to `max`,
+    /// else as it is (an SVG always). Kept in memory and on disk under `stored`, the
+    /// file as git stores it (its content, or its LFS pointer), so a kept texture is
+    /// found without reading an LFS object or decoding. `resolve` turns `stored` into
+    /// the file's bytes, only when nothing is kept.
     ///
     /// # Errors
-    /// What `decode` returns, when it has to run.
+    /// What `resolve` returns, or [`Error::Read`] when the image doesn't decode or is
+    /// bigger than 8192 × 8192.
     pub fn preview_texture(
         &self,
-        stored: &[u8],
-        max: u32,
-        bc: bool,
-        decode: impl FnOnce() -> Result<Vec<u8>, Error>,
-    ) -> Result<PreviewTexture, Error> {
-        let disk = crate::disk_cache::DiskCache::new(self);
-        let kinds: &[Prepared] = if bc {
-            &[Prepared::Bc, Prepared::Png]
-        } else {
-            &[Prepared::Png]
-        };
-        let wrap = |kind: Prepared, out: Vec<u8>| match kind {
-            Prepared::Bc => PreviewTexture::Dds(out),
-            Prepared::Png => PreviewTexture::Png(out),
-        };
-        // Decoded at most once, and only when a kind isn't kept yet.
-        let decoded = std::cell::OnceCell::new();
-        let mut decode = Some(decode);
-        let mut bytes = || -> Result<&[u8], Error> {
-            if decoded.get().is_none() {
-                let run = decode.take().expect("decoded once");
-                let _ = decoded.set(run()?);
-            }
-            Ok(decoded.get().expect("just decoded").as_slice())
-        };
-        for &kind in kinds {
-            if let Some(out) = prepare(stored, max, kind, Some(&disk), &mut bytes)? {
-                return Ok(wrap(kind, out));
-            }
-        }
-        bytes()?;
-        Ok(PreviewTexture::Original(
-            decoded.into_inner().expect("just decoded"),
-        ))
-    }
-
-    /// As [`Repo::preview_texture`], taking ownership of `stored` so a cache miss avoids copying it.
-    ///
-    /// # Errors
-    /// What `decode` returns, when it has to run.
-    pub fn preview_texture_owned(
-        &self,
+        path: &str,
         stored: Vec<u8>,
         max: u32,
         bc: bool,
-        decode: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, Error>,
+        resolve: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, Error>,
     ) -> Result<PreviewTexture, Error> {
+        if extension(path).as_deref() == Some("svg") {
+            return resolve(stored).map(PreviewTexture::Original);
+        }
         let disk = crate::disk_cache::DiskCache::new(self);
         let kinds: &[Prepared] = if bc {
             &[Prepared::Bc, Prepared::Png]
@@ -371,24 +352,24 @@ impl Repo {
             Prepared::Bc => PreviewTexture::Dds(out),
             Prepared::Png => PreviewTexture::Png(out),
         };
-        let decoded = std::cell::OnceCell::new();
-        let mut state = Some((stored, decode));
-        let mut bytes = || -> Result<&[u8], Error> {
-            if decoded.get().is_none() {
-                let (stored, run) = state.take().expect("decoded once");
-                let _ = decoded.set(run(stored)?);
+        let texture = std::cell::OnceCell::new();
+        let mut state = Some((stored, resolve));
+        let mut read = || -> Result<&Texture, Error> {
+            if texture.get().is_none() {
+                let (stored, run) = state.take().expect("read once");
+                let _ = texture.set(Texture::new(path, run(stored)?));
             }
-            Ok(decoded.get().expect("just decoded").as_slice())
+            Ok(texture.get().expect("just read"))
         };
         for &(kind, key) in &keys {
-            if let Some(out) = prepare_keyed(key, max, kind, Some(&disk), &mut bytes)? {
+            if let Some(out) = prepare_keyed(key, max, kind, Some(&disk), &mut read)? {
                 return Ok(wrap(kind, out));
             }
         }
-        bytes()?;
-        Ok(PreviewTexture::Original(
-            decoded.into_inner().expect("just decoded"),
-        ))
+        read()?;
+        let texture = texture.into_inner().expect("just read");
+        let _permit = preview_permit();
+        texture.into_shown().map(PreviewTexture::Original)
     }
 
     /// The bytes of image `path` at `version`; an LFS pointer is swapped for its
@@ -620,32 +601,26 @@ impl Repo {
 /// # Errors
 /// [`Error::Read`] when a format decoded here doesn't decode.
 pub fn decode_image(path: &str, bytes: Vec<u8>) -> Result<Vec<u8>, Error> {
-    let ext = Path::new(path)
+    Texture::new(path, bytes).into_shown()
+}
+
+fn extension(path: &str) -> Option<String> {
+    Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase);
-    let rgba = match ext.as_deref() {
-        Some("tga") => decode_tga_to_rgba(&bytes).map_err(|e| ("TGA", e)),
-        Some("psd") => decode_psd_to_rgba(&bytes).map_err(|e| ("PSD", e)),
-        Some("dds") => decode_dds_to_rgba(&bytes).map_err(|e| ("DDS", e)),
-        Some("exr") => {
-            decode_hdr_format_to_rgba(&bytes, ImageFormat::OpenExr).map_err(|e| ("EXR", e))
-        }
-        Some("hdr") => decode_hdr_format_to_rgba(&bytes, ImageFormat::Hdr).map_err(|e| ("HDR", e)),
-        Some("tif" | "tiff") => decode_tiff_to_rgba(&bytes).map_err(|e| ("TIFF", e)),
-        _ => return Ok(bytes),
-    };
-    let rgba = rgba.map_err(|(kind, e)| Error::Read(format!("{path}: invalid {kind} ({e})")))?;
-    encode_rgba_png(rgba.width(), rgba.height(), rgba.as_raw())
-        .map_err(|e| Error::Read(format!("{path}: invalid PNG ({e})")))
+        .map(str::to_ascii_lowercase)
+}
+
+/// Whether `path` is a format decoded here, the webview showing none of them.
+pub(crate) fn decoded_here(path: &str) -> bool {
+    matches!(
+        extension(path).as_deref(),
+        Some("tga" | "psd" | "dds" | "exr" | "hdr" | "tif" | "tiff")
+    )
 }
 
 fn decode_image_rgba(path: &str, bytes: &[u8]) -> Result<RgbaImage, Error> {
-    let ext = Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase);
-    let decoded = match ext.as_deref() {
+    let decoded = match extension(path).as_deref() {
         Some("tga") => decode_tga_to_rgba(bytes).map_err(|e| ("TGA", e)),
         Some("psd") => decode_psd_to_rgba(bytes).map_err(|e| ("PSD", e)),
         Some("dds") => decode_dds_to_rgba(bytes).map_err(|e| ("DDS", e)),
@@ -655,6 +630,7 @@ fn decode_image_rgba(path: &str, bytes: &[u8]) -> Result<RgbaImage, Error> {
         Some("hdr") => decode_hdr_format_to_rgba(bytes, ImageFormat::Hdr).map_err(|e| ("HDR", e)),
         Some("tif" | "tiff") => decode_tiff_to_rgba(bytes).map_err(|e| ("TIFF", e)),
         _ => {
+            check_memory_dimensions(bytes).map_err(|e| Error::Read(format!("{path}: {e}")))?;
             return image::load_from_memory(bytes)
                 .map(DynamicImage::into_rgba8)
                 .map_err(|e| Error::Read(format!("{path}: {e}")));
@@ -681,7 +657,8 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-const MAX_PIXELS: usize = 33_554_432;
+/// 8192 × 8192, Unity's usual largest texture.
+const MAX_PIXELS: usize = 8192 * 8192;
 
 fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if data.len() < 18 {
@@ -1161,31 +1138,90 @@ mod tests {
         lock(&ONE)
     }
 
+    fn encoded(img: &image::RgbaImage, format: ImageFormat) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        img.write_to(&mut out, format).unwrap();
+        out.into_inner()
+    }
+
+    fn tga(w: u16, h: u16) -> Vec<u8> {
+        let mut out = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        out.extend_from_slice(&w.to_le_bytes());
+        out.extend_from_slice(&h.to_le_bytes());
+        out.extend_from_slice(&[32, 8]);
+        out.resize(out.len() + usize::from(w) * usize::from(h) * 4, 200);
+        out
+    }
+
     #[test]
     fn shrinks_big_textures_for_3d_and_leaves_small_ones() {
-        let _one = shared_cache();
-        let encode = |w: u32, h: u32| {
-            let img =
-                image::RgbaImage::from_fn(w, h, |x, _| image::Rgba([(x % 256) as u8, 0, 0, 255]));
-            let mut out = Cursor::new(Vec::new());
-            img.write_to(&mut out, ImageFormat::Png).unwrap();
-            out.into_inner()
-        };
-        let big = encode(4096, 2048);
-        let small = shrink_image(&big, 1024).unwrap();
+        let shrunk = |path: &str, bytes: Vec<u8>| shrink(&Texture::new(path, bytes), 1024);
+        let big = encoded(
+            &image::RgbaImage::from_fn(4096, 2048, |x, _| image::Rgba([x as u8, 0, 0, 255])),
+            ImageFormat::Png,
+        );
+        let small = shrunk("a.png", big).unwrap().unwrap();
         let back = image::load_from_memory(&small).unwrap();
         assert_eq!((back.width(), back.height()), (1024, 512));
-        assert_eq!(shrink_image(&big, 1024), Some(small), "cached");
-        assert_eq!(shrink_image(&encode(800, 600), 1024), None, "already small");
-        assert_eq!(shrink_image(b"not an image", 1024), None);
+
+        let fits = Texture::new(
+            "a.png",
+            encoded(&image::RgbaImage::new(800, 600), ImageFormat::Png),
+        );
+        assert_eq!(shrink(&fits, 1024).unwrap(), None, "already small");
+        assert!(
+            fits.pixels.get().is_none(),
+            "its header said so: never decoded"
+        );
+
         let mut jpg = Cursor::new(Vec::new());
         image::RgbImage::new(2000, 10)
             .write_to(&mut jpg, ImageFormat::Jpeg)
             .unwrap();
-        let shrunk = shrink_image(&jpg.into_inner(), 1024).unwrap();
         assert!(
-            shrunk.starts_with(b"\x89PNG"),
+            shrunk("a.jpg", jpg.into_inner())
+                .unwrap()
+                .unwrap()
+                .starts_with(b"\x89PNG"),
             "JPEG decodes and comes back as PNG"
+        );
+        let tga = shrunk("t.tga", tga(2048, 8)).unwrap().unwrap();
+        let back = image::load_from_memory(&tga).unwrap();
+        assert_eq!(
+            (back.width(), back.height()),
+            (1024, 4),
+            "a TGA shrinks from its pixels"
+        );
+        assert!(shrunk("a.png", b"not an image".to_vec()).is_err());
+    }
+
+    #[test]
+    fn takes_textures_up_to_8192_square() {
+        let header = |w: u16| {
+            let mut t = tga(1, 1);
+            t.truncate(18);
+            t[12..14].copy_from_slice(&w.to_le_bytes());
+            t[14..16].copy_from_slice(&8192u16.to_le_bytes());
+            decode_tga_to_rgba(&t).unwrap_err()
+        };
+        assert!(header(8192).starts_with("truncated"), "the size passes");
+        assert_eq!(header(8193), "invalid dimensions");
+    }
+
+    #[test]
+    fn a_texture_that_cant_be_shrunk_is_an_error_not_the_original() {
+        let _one = shared_cache();
+        let repo = crate::testing::TestRepo::init();
+        let r = crate::repo::open(repo.path()).unwrap();
+        for bc in [false, true] {
+            let got = r.preview_texture("a.png", b"broken".to_vec(), 512, bc, Ok);
+            assert!(matches!(got, Err(Error::Read(_))), "{got:?}");
+        }
+        assert_eq!(
+            r.preview_texture("logo.svg", b"<svg/>".to_vec(), 512, true, Ok)
+                .unwrap(),
+            PreviewTexture::Original(b"<svg/>".to_vec()),
+            "an SVG goes as it is"
         );
     }
 
@@ -1194,13 +1230,20 @@ mod tests {
         let _one = shared_cache();
         let repo = crate::testing::TestRepo::init();
         let r = crate::repo::open(repo.path()).unwrap();
-        let mut big = Cursor::new(Vec::new());
-        image::RgbaImage::from_fn(2048, 64, |x, y| image::Rgba([x as u8, y as u8, 7, 255]))
-            .write_to(&mut big, ImageFormat::Png)
+        let big = encoded(
+            &image::RgbaImage::from_fn(2048, 64, |x, y| image::Rgba([x as u8, y as u8, 7, 255])),
+            ImageFormat::Png,
+        );
+        let tiny = encoded(&image::RgbaImage::new(8, 8), ImageFormat::Png);
+        let small = r
+            .preview_texture("a.png", big.clone(), 512, false, Ok)
             .unwrap();
-        let big = big.into_inner();
-        let small = r.shrink_texture(&big, 512).unwrap();
-        assert!(r.shrink_texture(b"tiny", 512).is_none());
+        assert!(matches!(&small, PreviewTexture::Png(_)));
+        assert_eq!(
+            r.preview_texture("b.png", tiny.clone(), 512, false, Ok)
+                .unwrap(),
+            PreviewTexture::Original(tiny)
+        );
         let disk = crate::disk_cache::DiskCache::new(&r);
         assert_eq!(
             disk.stats().textures,
@@ -1208,9 +1251,10 @@ mod tests {
             "the shrunk one and the one left as is"
         );
         forget_shrunk();
+        let never = |_| -> Result<Vec<u8>, Error> { panic!("read although it was kept") };
         assert_eq!(
-            r.shrink_texture(&big, 512),
-            Some(small),
+            r.preview_texture("a.png", big, 512, false, never).unwrap(),
+            small,
             "read back from disk"
         );
     }
@@ -1221,47 +1265,47 @@ mod tests {
         let repo = crate::testing::TestRepo::init();
         let r = crate::repo::open(repo.path()).unwrap();
         let png = |w: u32, seed: u8| {
-            let mut out = Cursor::new(Vec::new());
-            image::RgbaImage::from_fn(w, 32, |x, y| image::Rgba([x as u8, y as u8, seed, 255]))
-                .write_to(&mut out, ImageFormat::Png)
-                .unwrap();
-            out.into_inner()
+            encoded(
+                &image::RgbaImage::from_fn(w, 32, |x, y| {
+                    image::Rgba([x as u8, y as u8, seed, 255])
+                }),
+                ImageFormat::Png,
+            )
         };
         let (big, small) = (png(1500, 3), png(64, 4));
-        let stored = b"version https://git-lfs.github.com/spec/v1\noid sha256:aa\nsize 9\n";
-        let never = || -> Result<Vec<u8>, Error> { panic!("decoded although it was kept") };
+        let stored =
+            b"version https://git-lfs.github.com/spec/v1\noid sha256:aa\nsize 9\n".to_vec();
+        let never = |_| -> Result<Vec<u8>, Error> { panic!("read although it was kept") };
+        let texture =
+            |stored: &[u8], bc: bool, read: &dyn Fn(Vec<u8>) -> Result<Vec<u8>, Error>| {
+                r.preview_texture("t.png", stored.to_vec(), 512, bc, read)
+                    .unwrap()
+            };
 
-        let shrunk = r
-            .preview_texture(stored, 512, false, || Ok(big.clone()))
-            .unwrap();
+        let shrunk = texture(&stored, false, &|_| Ok(big.clone()));
         assert!(matches!(&shrunk, PreviewTexture::Png(p) if p.starts_with(b"\x89PNG")));
-        assert_eq!(
-            r.preview_texture(stored, 512, false, never).unwrap(),
-            shrunk
-        );
+        assert_eq!(texture(&stored, false, &never), shrunk);
         forget_shrunk();
-        assert_eq!(
-            r.preview_texture(stored, 512, false, never).unwrap(),
-            shrunk,
-            "from disk"
-        );
+        assert_eq!(texture(&stored, false, &never), shrunk, "from disk");
 
-        let dds = r
-            .preview_texture(b"other pointer", 512, true, || Ok(big.clone()))
-            .unwrap();
+        let dds = texture(b"other pointer", true, &|_| Ok(big.clone()));
         assert!(matches!(dds, PreviewTexture::Dds(_)));
         forget_shrunk();
-        assert_eq!(
-            r.preview_texture(b"other pointer", 512, true, never)
-                .unwrap(),
-            dds
-        );
+        assert_eq!(texture(b"other pointer", true, &never), dds);
 
         assert_eq!(
-            r.preview_texture(b"small one", 512, false, || Ok(small.clone()))
-                .unwrap(),
+            texture(b"small one", false, &|_| Ok(small.clone())),
             PreviewTexture::Original(small.clone()),
             "small enough: the image as it is"
+        );
+        let tga = r
+            .preview_texture("t.tga", b"tga pointer".to_vec(), 512, false, |_| {
+                Ok(tga(16, 4))
+            })
+            .unwrap();
+        assert!(
+            matches!(&tga, PreviewTexture::Original(p) if p.starts_with(b"\x89PNG")),
+            "a small TGA comes as PNG"
         );
     }
 
@@ -1270,18 +1314,22 @@ mod tests {
         let _one = shared_cache();
         let repo = crate::testing::TestRepo::init();
         let r = crate::repo::open(repo.path()).unwrap();
-        let mut png = Cursor::new(Vec::new());
-        image::RgbaImage::from_fn(1500, 40, |x, y| image::Rgba([x as u8, y as u8, 99, 255]))
-            .write_to(&mut png, ImageFormat::Png)
-            .unwrap();
-        let png = png.into_inner();
+        let png = encoded(
+            &image::RgbaImage::from_fn(1500, 40, |x, y| image::Rgba([x as u8, y as u8, 99, 255])),
+            ImageFormat::Png,
+        );
         let outs: Vec<_> = std::thread::scope(|s| {
             let handles: Vec<_> = (0..8)
-                .map(|_| s.spawn(|| r.compressed_texture(&png, 512)))
+                .map(|_| {
+                    s.spawn(|| {
+                        r.preview_texture("a.png", png.clone(), 512, true, Ok)
+                            .unwrap()
+                    })
+                })
                 .collect();
             handles.into_iter().map(|h| h.join().unwrap()).collect()
         });
-        assert!(outs[0].is_some());
+        assert!(matches!(outs[0], PreviewTexture::Dds(_)));
         assert!(outs.iter().all(|o| *o == outs[0]));
         let key = xxhash_rust::xxh64::xxh64(&png, 512 | ((Prepared::Bc as u64) << 32));
         let prepared = PREPARED.lock().unwrap().get(&key).copied();
@@ -1508,6 +1556,6 @@ mod tests {
 
         let img = RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]));
         let png = encode_rgba_png(4, 4, img.as_raw()).unwrap();
-        assert!(shrink_uncached(&png, 0).is_none());
+        assert!(shrink(&Texture::new("a.png", png), 0).unwrap().is_none());
     }
 }

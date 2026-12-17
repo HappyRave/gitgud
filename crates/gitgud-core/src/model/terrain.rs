@@ -2,7 +2,7 @@ use image::RgbaImage;
 
 use super::guids::Guids;
 use super::serialized::{SerializedFile, Value};
-use super::terrain_glb::{bake, terrain_glb};
+use super::terrain_glb::{bake, fit_layer, terrain_glb};
 use super::tree::Files;
 use super::yaml::{docs, obj_ref, vec2, vec3};
 use crate::disk_cache::DiskCache;
@@ -93,10 +93,11 @@ impl Repo {
         let textures: Vec<Option<RgbaImage>> = t
             .layers
             .iter()
-            .map(|l| {
+            .enumerate()
+            .map(|(i, l)| {
                 let p = l.texture.as_deref()?;
                 match self.image_rgba(p, version) {
-                    Ok(img) => Some(img),
+                    Ok(img) => Some(fit_layer(&t, i, img, size)),
                     Err(e) => {
                         eprintln!("gitgud: terrain layer texture {p} can't be read: {e}");
                         None
@@ -110,7 +111,7 @@ impl Repo {
             .iter()
             .zip(&textures)
             .all(|(l, img)| l.texture.is_none() || img.is_some());
-        let baked = bake(&t, &textures, size);
+        let baked = bake(&t, textures, size);
         let png = crate::image::encode_rgba_png(size, size, baked.as_raw())
             .map_err(|e| Error::Read(format!("{path}: can't encode the baked layers: {e}")))?;
         let name = super::tree::base_name(path)

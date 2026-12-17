@@ -298,6 +298,11 @@ test("R7 viewers on real files", async (t) => {
     const mp4 = page.getByRole("application", { name: "Video preview of Assets/Video/Intro.mp4" });
     // Read from the file; a pane this short leaves the details out.
     await mp4.getByText(/fps/).waitFor({ ...WAIT, state: "attached" });
+    // Streamed by range from the protocol, not loaded whole into a blob.
+    await page.waitForFunction(() => {
+      const v = document.querySelector<HTMLVideoElement>('[aria-label="Video preview of Assets/Video/Intro.mp4"] video');
+      return !!v && v.src.includes("/file?") && v.readyState >= 1 && v.duration > 0;
+    }, null, WAIT);
     await mp4.getByLabel("Position").fill("500");
     await page.waitForTimeout(800);
     await shot(page, "video-mp4");

@@ -1,11 +1,12 @@
 use super::keeper::Wake;
 use super::network::Slot;
 use super::{OpenRepo, Session, lock};
+use crate::image::Version;
 use crate::jobs::{JobKind, JobSpec};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
 use crate::partial_lfs::{self, FollowCheck, Followed, LfsPlan, PartialState};
-use crate::repo::{Error, Repo};
-use crate::task::Progress;
+use crate::repo::{Error, Repo, read_err};
+use crate::task::{Cancel, Progress};
 
 impl Session {
     /// Git LFS info and host lock support (Bitbucket Cloud disables locks).
@@ -405,4 +406,113 @@ impl Session {
         self.fetch_pointed(id, repo, path, &stored)?;
         repo.lfs_resolve_with_fetch(None, path, stored, lfs::AUTO_FETCH_MAX_BYTES)
     }
+
+    /// Downloads in one git-lfs run (one per command line's worth) the LFS objects up to
+    /// the auto-fetch limit that `paths` point to at `version` and that aren't here, so
+    /// a scene's textures and models don't take a git-lfs process each. Their fetch
+    /// gates are held meanwhile: a request for one of them waits for this run instead of
+    /// starting its own. Returns how many objects it asked for.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`], [`Error::Read`] when `version` doesn't resolve to a
+    /// commit, or [`Error::Command`] with git-lfs's message.
+    pub fn fetch_lfs_objects(
+        &self,
+        id: u32,
+        version: &Version,
+        paths: &[String],
+    ) -> Result<usize, Error> {
+        fetch_lfs_batch(&*self.git()?, &self.get(id)?, version, paths)
+    }
+
+    /// [`Session::fetch_lfs_objects`] in the background, for a scene or prefab the 3D
+    /// view is about to stream: its materials' maps and its model files.
+    pub(super) fn prefetch_scene_lfs(
+        &self,
+        id: u32,
+        version: &Version,
+        info: &crate::model::ModelInfo,
+    ) {
+        let (Ok(git), Ok(open)) = (self.git(), self.get(id)) else {
+            return;
+        };
+        let mut paths: Vec<String> = info.models.keys().cloned().collect();
+        for m in info
+            .materials
+            .iter()
+            .chain(info.models.values().flat_map(|m| &m.materials))
+        {
+            paths.extend(m.base_map.iter().chain(&m.normal_map).cloned());
+        }
+        let version = version.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = fetch_lfs_batch(&git, &open, &version, &paths) {
+                eprintln!("gitgud: the scene's LFS files couldn't be downloaded together: {e}");
+            }
+        });
+    }
+}
+
+fn fetch_lfs_batch(
+    git: &crate::cli::GitCli,
+    open: &OpenRepo,
+    version: &Version,
+    paths: &[String],
+) -> Result<usize, Error> {
+    let repo = &open.repo;
+    let Some(remote) = repo.primary_remote() else {
+        return Ok(0);
+    };
+    let commit = match version {
+        Version::Commit(c) => c.clone(),
+        Version::Parent(c) => format!("{c}^"),
+        _ => "HEAD".to_owned(),
+    };
+    let commit = repo
+        .gix()
+        .rev_parse_single(commit.as_str())
+        .map_err(read_err)?
+        .to_string();
+    if !repo.uses_lfs_at(&commit)? {
+        return Ok(0);
+    }
+    // The index's pointer stands in for the work tree's file, which may be gigabytes.
+    let at = if *version == Version::Worktree {
+        &Version::Index
+    } else {
+        version
+    };
+    let mut wanted: Vec<(String, &String)> = paths
+        .iter()
+        .filter_map(|p| {
+            let (oid, size) = lfs::parse_lfs_pointer(&repo.file_at(p, at).ok()?)?;
+            let oid = oid.to_ascii_lowercase();
+            (size <= lfs::AUTO_FETCH_MAX_BYTES && !lfs::lfs_is_hydrated(repo, &oid))
+                .then_some((oid, p))
+        })
+        .collect();
+    // Gates taken in one order, so two runs can't each hold what the other waits for.
+    wanted.sort_unstable();
+    wanted.dedup_by(|a, b| a.0 == b.0);
+    let gates: Vec<_> = wanted
+        .iter()
+        .map(|(oid, _)| open.slot.fetch_gate(oid))
+        .collect();
+    let _held: Vec<_> = gates.iter().map(|g| g.wait()).collect();
+    let missing: Vec<String> = wanted
+        .iter()
+        .filter(|(oid, _)| !lfs::lfs_is_hydrated(repo, oid))
+        .map(|(_, p)| (*p).clone())
+        .collect();
+    if missing.is_empty() {
+        return Ok(0);
+    }
+    partial_lfs::fetch_objects(
+        git,
+        repo,
+        &missing,
+        Some((&remote, &commit)),
+        &Cancel::default(),
+    )?;
+    Ok(missing.len())
 }

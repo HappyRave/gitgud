@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use gitgud_core::image::Version;
 use gitgud_core::remote::{PullOutcome, PullStrategy};
 use gitgud_core::session::Session;
 use gitgud_core::task::Progress;
@@ -50,6 +51,35 @@ fn walk(dir: &Path) -> usize {
             })
             .sum()
     })
+}
+
+#[test]
+fn a_scenes_lfs_files_at_another_commit_come_down_in_one_batch() {
+    let (local, _origin, other) = with_lfs_remote();
+    other
+        .write("one.bin", "first scene bytes")
+        .write("two.bin", "second scene bytes")
+        .commit_all("art");
+    other.git(&["push", "-q", "origin", "main"]);
+    local.git(&["fetch", "-q", "origin"]);
+    let upstream = local.git(&["rev-parse", "origin/main"]).trim().to_owned();
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    assert_eq!(
+        lfs_objects(local.path()),
+        1,
+        "only the checked-out base.bin"
+    );
+    let paths = ["one.bin", "two.bin", "base.bin", "gone.bin"].map(String::from);
+
+    let at = Version::Commit(upstream);
+    assert_eq!(session.fetch_lfs_objects(id, &at, &paths).unwrap(), 2);
+    assert_eq!(lfs_objects(local.path()), 3);
+    assert_eq!(
+        session.fetch_lfs_objects(id, &at, &paths).unwrap(),
+        0,
+        "all here"
+    );
 }
 
 #[test]
