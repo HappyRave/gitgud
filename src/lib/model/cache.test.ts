@@ -175,7 +175,7 @@ describe("ModelCache", () => {
     expect(disposeTex).toHaveBeenCalledTimes(1);
   });
 
-  it("clears after idleDelay when unretained or hidden, and stays warm while retained and visible", async () => {
+  it("clears after idleDelay when unretained, clears immediately when unretained and hidden, and stays warm while retained", async () => {
     vi.useFakeTimers();
     const origVis = Object.getOwnPropertyDescriptor(document, "visibilityState");
     let vis: DocumentVisibilityState = "visible";
@@ -195,20 +195,21 @@ describe("ModelCache", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(cache.stats().models).toBe(0);
 
-      // Re-populate while retained, then hide document: waits idleDelay, then clears.
+      // Re-populate while retained, then hide document: stays warm while a viewer holds it.
       const release2 = cache.retain();
       await cache.model("k2", async () => model(4));
       vis = "hidden";
       document.dispatchEvent(new Event("visibilitychange"));
-      await vi.advanceTimersByTimeAsync(999);
+      await vi.advanceTimersByTimeAsync(5000);
       expect(cache.stats().models).toBe(1);
-      await vi.advanceTimersByTimeAsync(1);
+
+      // Releasing while hidden clears immediately.
+      release2();
       expect(cache.stats().models).toBe(0);
 
       // Unretained + hidden clears immediately on visibilitychange.
       vis = "visible";
       document.dispatchEvent(new Event("visibilitychange"));
-      release2();
       await cache.model("k3", async () => model(4));
       vis = "hidden";
       document.dispatchEvent(new Event("visibilitychange"));

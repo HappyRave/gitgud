@@ -41,7 +41,6 @@
     ongitchoice?: () => void;
   } = $props();
 
-  let refreshNonce = $state(0);
   let everOpened = $state(untrack(() => open));
   let prevOpen = untrack(() => open);
   let loadSeq = 0;
@@ -195,9 +194,6 @@
     everOpened = true;
     prevOpen = true;
     if (reopened) {
-      untrack(() => {
-        refreshNonce += 1;
-      });
       error = null;
       query = "";
     }
@@ -246,16 +242,15 @@
           {/if}
         </nav>
 
-        {#key refreshNonce}
-          <div
-            class="content"
-            role="presentation"
-            bind:this={content}
-            onscroll={followScroll}
-            onscrollend={() => (jumping = false)}
-            onwheel={() => (jumping = false)}
-            onpointerdown={() => (jumping = false)}
-          >
+        <div
+          class="content"
+          role="presentation"
+          bind:this={content}
+          onscroll={followScroll}
+          onscrollend={() => (jumping = false)}
+          onwheel={() => (jumping = false)}
+          onpointerdown={() => (jumping = false)}
+        >
           {#if hits?.size === 0}<p class="none">No setting mentions “{query.trim()}”.</p>{/if}
           <p class="group-h" hidden={appSections.every((s) => out(s.id))}>App</p>
           <section id="sec-identity" class="sec kit" hidden={out("sec-identity")}>
@@ -321,8 +316,7 @@
             <AgentsSection repoId={activeRepoId} onerror={report} />
           </section>
         {/if}
-          </div>
-        {/key}
+        </div>
       </div>
     {/if}
 </ModalShell>

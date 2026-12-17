@@ -168,10 +168,10 @@ export class ModelCache {
       this.clear();
       return;
     }
-    if (this.viewers === 0 || hidden) {
+    if (this.viewers === 0) {
       this.idleTimer ??= setTimeout(() => {
         this.idleTimer = null;
-        if (this.viewers === 0 || this.isDocumentHidden()) {
+        if (this.viewers === 0) {
           this.clear();
         }
       }, this.idleDelay);

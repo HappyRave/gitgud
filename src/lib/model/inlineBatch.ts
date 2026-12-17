@@ -28,6 +28,7 @@ export function inlineBatcher(
         path,
         batch.map((b) => b.id),
       ),
+      signal,
     ).then(
       (meshes) => {
         const byId = new Map(meshes.map((m) => [m.id, m]));

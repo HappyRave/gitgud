@@ -80,4 +80,22 @@ describe("FileDiffPane", () => {
     render(FileDiffPane, { repoId: 1, path: "src/a.rs", version: "c1", load: () => Promise.reject("bad object") });
     expect(await screen.findByRole("alert")).toHaveTextContent("bad object");
   });
+
+  it("skips text diffing a prefab in Visual mode", async () => {
+    setViewMode("Assets/Ship.prefab", "visual");
+    mockCommands({
+      unity_asset_info: () => ({ binary: false, objects: 1, size: 120, classId: 1 }),
+      model_info: () => ({ kind: "prefab", key: null, materials: [], remaps: {}, scale: 1, scene: null, fromDisk: 0 }),
+    });
+    const load = vi.fn(async () => diffOf("should not run"));
+    render(FileDiffPane, {
+      repoId: 1,
+      path: "Assets/Ship.prefab",
+      version: "c1",
+      after: { at: { at: "commit", commit: "c1" }, label: "c1" },
+      load,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(load).not.toHaveBeenCalled();
+  });
 });

@@ -24,8 +24,13 @@ interface Job {
   kind: Kind;
   cache?: string;
   scene?: SceneJob;
+  cleanup?: () => void;
   resolve: (a: Answer) => void;
   reject: (e: Error) => void;
+}
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Failure(String(signal.reason ?? "cancelled"), "cancelled");
 }
 
 /**
@@ -203,6 +208,8 @@ function dispatch() {
       break;
     }
     const job = take();
+    job.cleanup?.();
+    job.cleanup = undefined;
     pick.busy++;
     running.set(job.id, { job, slot: pick });
     try {
@@ -219,11 +226,18 @@ function dispatch() {
 }
 
 /** Runs a job in the workers, in the order asked; without workers (tests), in place. */
-async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob): Promise<Answer> {
+async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob, signal?: AbortSignal): Promise<Answer> {
+  if (signal?.aborted) {
+    throw abortError(signal);
+  }
   if (typeof Worker === "undefined") {
     if (scene) {
       const { readScene } = await import("./readScene");
-      return { scene: (await readScene(scene.bytes, scene.format, scene.refs)).packed };
+      const out = { scene: (await readScene(scene.bytes, scene.format, scene.refs)).packed };
+      if (signal?.aborted) {
+        throw abortError(signal);
+      }
+      return out;
     }
     if (kind !== "bundle" && kind !== "scene") {
       try {
@@ -232,14 +246,30 @@ async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob): P
         throw failure(e);
       }
     }
-    const res = await fetch(url);
+    const res = await fetch(url, { signal });
     if (!res.ok) {
       throw await refusal(res);
     }
     return { meshes: (await readMeshBundle(await res.arrayBuffer())).meshes };
   }
   return new Promise((resolve, reject) => {
-    waiting.push({ id: next++, epoch, url, kind, cache, scene, resolve, reject });
+    const job: Job = { id: next++, epoch, url, kind, cache, scene, resolve, reject };
+    if (signal) {
+      const onAbort = () => {
+        job.cleanup = undefined;
+        const idx = waiting.indexOf(job);
+        if (idx >= 0) {
+          waiting.splice(idx, 1);
+          reject(abortError(signal));
+          if (waiting.length === 0 && running.size === 0) {
+            idleSoon();
+          }
+        }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      job.cleanup = () => signal.removeEventListener("abort", onAbort);
+    }
+    waiting.push(job);
     dispatch();
   });
 }
@@ -248,8 +278,14 @@ async function run(url: string, kind: Kind, cache?: string, scene?: SceneJob): P
  * Parses a whole model file (materials, skinning, clips) off the main thread. `bytes` move
  * to the worker; `refs` is the model's `refUrl(REF_MARK)`.
  */
-export async function parseScene(url: string, bytes: ArrayBuffer, format: SceneFormat, refs: string): Promise<PackedScene> {
-  const { scene } = await run(url, "scene", undefined, { bytes, format, refs });
+export async function parseScene(
+  url: string,
+  bytes: ArrayBuffer,
+  format: SceneFormat,
+  refs: string,
+  signal?: AbortSignal,
+): Promise<PackedScene> {
+  const { scene } = await run(url, "scene", undefined, { bytes, format, refs }, signal);
   if (!scene) {
     throw new Failure(`nothing came back for ${url}`);
   }
@@ -260,8 +296,8 @@ export async function parseScene(url: string, bytes: ArrayBuffer, format: SceneF
  * Fetches and parses a model file's geometry and clips off the main thread; with `cache`,
  * through the meshes gitgud keeps by content.
  */
-export async function loadGeometry(url: string, kind: GeometryKind, cache?: string): Promise<PackedModel> {
-  const { packed } = await run(url, kind, cache);
+export async function loadGeometry(url: string, kind: GeometryKind, cache?: string, signal?: AbortSignal): Promise<PackedModel> {
+  const { packed } = await run(url, kind, cache, undefined, signal);
   if (!packed) {
     throw new Failure(`no geometry came back for ${url}`);
   }
@@ -269,8 +305,8 @@ export async function loadGeometry(url: string, kind: GeometryKind, cache?: stri
 }
 
 /** Fetches and parses several of a scene's own meshes in one request, off the main thread. */
-export async function loadMeshBundle(url: string): Promise<BundledMesh[]> {
-  const { meshes } = await run(url, "bundle");
+export async function loadMeshBundle(url: string, signal?: AbortSignal): Promise<BundledMesh[]> {
+  const { meshes } = await run(url, "bundle", undefined, undefined, signal);
   if (!meshes) {
     throw new Failure(`no meshes came back for ${url}`);
   }

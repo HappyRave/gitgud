@@ -135,9 +135,16 @@ export class ModelStage {
     for (const type of WAKING_INPUT) {
       canvas.addEventListener(type, this.wake);
     }
+    canvas.addEventListener("webglcontextlost", this.onContextLost);
     this.wake();
     textureEvents.addEventListener("load", this.redraw);
   }
+
+  private readonly onContextLost = (e: Event) => {
+    e.preventDefault();
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  };
 
   /** Something will change on screen: frames run again until it settles. */
   private readonly wake = () => {
@@ -192,7 +199,11 @@ export class ModelStage {
 
   /** A texture arrived after the last frame: draw again so it shows. */
   private readonly redraw = () => {
-    this.dirty = true;
+    if (this.active) {
+      this.dirty = true;
+    } else {
+      this.redrawWanted = true;
+    }
   };
 
   /** Shows `after`, and `before` beside it when given; frames both. */
@@ -391,7 +402,12 @@ export class ModelStage {
   /** Pauses drawing while the viewer is off screen. */
   setActive(active: boolean) {
     this.active = active;
-    this.dirty = true;
+    if (active) {
+      this.dirty = true;
+    } else {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
   }
 
   resize(width: number, height: number) {
@@ -500,6 +516,7 @@ export class ModelStage {
     for (const type of WAKING_INPUT) {
       this.renderer.domElement.removeEventListener(type, this.wake);
     }
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.onContextLost);
     for (const s of this.sides) {
       if (s) {
         this.release(s);
@@ -531,7 +548,12 @@ export class ModelStage {
           continue;
         }
         for (const v of Object.values(m)) {
-          if (v && typeof v === "object" && (v as { isTexture?: boolean }).isTexture) {
+          if (
+            v &&
+            typeof v === "object" &&
+            (v as { isTexture?: boolean }).isTexture &&
+            !(v as { userData?: { shared?: boolean } }).userData?.shared
+          ) {
             textures.add(v as { dispose(): void });
           }
         }

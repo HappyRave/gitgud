@@ -71,7 +71,7 @@
   const mode = $derived(viewModeFor(path));
   const viewerKind = $derived(viewerFor(path));
   const showVisual = $derived(mode === "visual" && viewerKind !== null && !!after);
-  const skipTextDiff = $derived(showVisual && viewerKind !== null && TEXT_VISUAL_KINDS.has(viewerKind));
+  const skipTextDiff = $derived(showVisual && viewerKind !== null && (TEXT_VISUAL_KINDS.has(viewerKind) || isUnityYaml(path)));
   const structural = $derived(isUnityYaml(path) && mode === "structure" && !!loadUnity);
   /** Bumped when what the pane shows moved, which a status read alone doesn't tell. */
   let moved = $state(0);

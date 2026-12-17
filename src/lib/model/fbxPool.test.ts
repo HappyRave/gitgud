@@ -229,4 +229,27 @@ describe("loadGeometry", () => {
     w.ackFlush();
     expect(w.terminated).toBe(true);
   });
+
+  it("drops aborted waiting jobs before they ever reach a worker", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 3 });
+    const { loadGeometry } = await import("./fbxPool");
+    const jobs = Array.from({ length: 8 }, (_, i) => loadGeometry(`m://${i}`, "fbx"));
+    const ac = new AbortController();
+    const aborted = loadGeometry("m://aborted", "fbx", undefined, ac.signal);
+    const tail = loadGeometry("m://tail", "fbx");
+
+    ac.abort(new Error("user closed preview"));
+    await expect(aborted).rejects.toThrow("user closed preview");
+
+    const [w] = FakeWorker.all;
+    w.answer(w.sent[0].id, { scale: 1, meshes: [], clips: [] });
+    await jobs[0];
+
+    expect(w.sent.map((s) => s.url)).not.toContain("m://aborted");
+    expect(w.sent.at(-1)?.url).toBe("m://tail");
+
+    w.answer(w.sent.at(-1)!.id, { scale: 2, meshes: [], clips: [] });
+    expect((await tail).scale).toBe(2);
+  });
 });

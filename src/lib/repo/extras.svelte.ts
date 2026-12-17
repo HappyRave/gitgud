@@ -86,7 +86,7 @@ export class RepoExtras {
   }
 
   syncRevision(active: boolean, rev: number): (() => void) | undefined {
-    if (!active) {
+    if (!active || this.extrasRevision === rev) {
       return;
     }
     if (this.extrasRevision === 0) {
@@ -98,7 +98,7 @@ export class RepoExtras {
   }
 
   syncRefsRevision(active: boolean, rev: number): (() => void) | undefined {
-    if (!active) {
+    if (!active || this.extrasRefsRevision === rev) {
       return;
     }
     if (this.extrasRefsRevision === 0) {
@@ -166,7 +166,7 @@ export class RepoExtras {
     this.unreadableProposals = inbox.unreadable;
   }
 
-  loadStatusExtras(id: number, isUnity: boolean): () => void {
+  loadStatusExtras(id: number, _isUnity?: boolean): () => void {
     let stale = false;
     changeStats(id).then(
       (s) => {
@@ -187,16 +187,21 @@ export class RepoExtras {
       },
       (err) => console.error("proposals:", err),
     );
-    if (isUnity) {
-      unityMetaIssues(id).then(
-        (m) => {
-          if (!stale) {
-            this.metaIssues = m;
-          }
-        },
-        (err) => console.error("unity meta issues:", err),
-      );
-    }
+    return () => {
+      stale = true;
+    };
+  }
+
+  loadUnityMetaIssues(id: number): () => void {
+    let stale = false;
+    unityMetaIssues(id).then(
+      (m) => {
+        if (!stale) {
+          this.metaIssues = m;
+        }
+      },
+      (err) => console.error("unity meta issues:", err),
+    );
     return () => {
       stale = true;
     };
@@ -275,7 +280,15 @@ export function attachRepoEffects(deps: RepoEffectsDeps) {
     if (id === null || extras.extrasRevision === 0) {
       return;
     }
-    return extras.loadStatusExtras(id, extras.isUnity);
+    return extras.loadStatusExtras(id);
+  });
+
+  $effect(() => {
+    const id = session.id;
+    if (id === null || extras.extrasRevision === 0 || !extras.isUnity) {
+      return;
+    }
+    return extras.loadUnityMetaIssues(id);
   });
 
   $effect(() => extras.loadStaleOrigin(session.id, deps.getPushed(), session, deps.getPushed));

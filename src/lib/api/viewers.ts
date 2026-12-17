@@ -365,4 +365,5 @@ export const dataTables = (id: number, path: string, before: FileVersion | null,
 export const audioInfo = (id: number, path: string, version: FileVersion) => call("audio_info", { id, path, version });
 export const materialView = (id: number, path: string, version: FileVersion) => call("material_view", { id, path, version });
 export const materialUsers = (id: number, path: string, version: FileVersion) => call("material_users", { id, path, version });
-export const fontInfo = (id: number, path: string, version: FileVersion) => call("font_info", { id, path, version });
+export const fontInfo = (id: number, path: string, version: FileVersion, face?: number) =>
+  call("font_info", { id, path, version, ...(face === undefined ? {} : { face }) });

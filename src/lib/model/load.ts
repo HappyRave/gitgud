@@ -171,7 +171,10 @@ export async function loadModel(src: LoadSource): Promise<LoadedModel> {
     // Fetched and parsed in a worker: the main thread only gets the finished buffers.
     report({ phase: "request", name: src.name ?? "model" });
     const [{ loadGeometry }, { unpackFbx }] = await Promise.all([import("./fbxPool"), import("./packFbx")]);
-    const model = unpackFbx(await loadGeometry(src.url, workerKind, src.geometryCache), workerKind === "fbx" ? (src.info?.scale ?? 1) : 1);
+    const model = unpackFbx(
+      await loadGeometry(src.url, workerKind, src.geometryCache, src.signal),
+      workerKind === "fbx" ? (src.info?.scale ?? 1) : 1,
+    );
     report({ phase: "done" });
     return model;
   }
@@ -184,7 +187,7 @@ export async function loadModel(src: LoadSource): Promise<LoadedModel> {
   report({ phase: "parse" });
   // Parsed whole in a worker: a big FBX would otherwise freeze the window for seconds.
   const [{ parseScene }, { unpackScene }, { REF_MARK }] = await Promise.all([import("./fbxPool"), import("./packScene"), import("./readScene")]);
-  const packed = await parseScene(src.url, bytes.buffer as ArrayBuffer, format, src.refUrl(REF_MARK));
+  const packed = await parseScene(src.url, bytes.buffer as ArrayBuffer, format, src.refUrl(REF_MARK), src.signal);
   const { root, clips, blobs } = unpackScene(packed, (url, flip) =>
     new BitmapTextureLoader(files.manager, flip, src.signal).load(url, () =>
       textureEvents.dispatchEvent(new Event("load")),

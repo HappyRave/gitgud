@@ -26,6 +26,15 @@ let queue: Promise<unknown> = Promise.resolve();
 const pictures = new Map<string, Promise<{ url: string | null; whole: boolean }>>();
 const urlByDiskKey = new Map<string, string>();
 const diskKeyByPath = new Map<string, string>();
+const partialUrlByPath = new Map<string, string>();
+
+function revokePartial(pathKey: string) {
+  const prev = partialUrlByPath.get(pathKey);
+  if (prev) {
+    URL.revokeObjectURL(prev);
+    partialUrlByPath.delete(pathKey);
+  }
+}
 
 function scheduleIdleDispose() {
   if (idleTimer !== null) {
@@ -34,6 +43,7 @@ function scheduleIdleDispose() {
   idleTimer = setTimeout(() => {
     idleTimer = null;
     renderer?.dispose();
+    renderer?.forceContextLoss();
     kit?.dispose();
     renderer = null;
     kit = null;
@@ -110,10 +120,12 @@ async function picture(repoId: number, path: string, pathKey: string): Promise<{
   diskKeyByPath.set(pathKey, key);
   const existingUrl = urlByDiskKey.get(key);
   if (existingUrl) {
+    revokePartial(pathKey);
     return { url: existingUrl, whole: true };
   }
   const kept = await keptPicture(repoId, key);
   if (kept) {
+    revokePartial(pathKey);
     // Kept empty: the prefab has no mesh to draw.
     const url = kept.size ? URL.createObjectURL(kept) : null;
     if (url) {
@@ -126,10 +138,14 @@ async function picture(repoId: number, path: string, pathKey: string): Promise<{
   const { png, whole } = await drawn;
   const url = png ? URL.createObjectURL(png) : null;
   if (whole) {
+    revokePartial(pathKey);
     if (url) {
       urlByDiskKey.set(key, url);
     }
     void keepPicture(repoId, key, png ?? new Blob());
+  } else if (url) {
+    revokePartial(pathKey);
+    partialUrlByPath.set(pathKey, url);
   }
   return { url, whole };
 }

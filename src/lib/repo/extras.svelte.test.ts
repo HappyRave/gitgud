@@ -67,4 +67,64 @@ describe("RepoExtras", () => {
     await Promise.resolve();
     expect(extras.unreadableProposals).toEqual([]);
   });
+
+  it("loads unity meta issues separately so flipping isUnity does not re-fetch change_stats or proposals", async () => {
+    const { flushSync } = await import("svelte");
+    const { RepoSession } = await import("./session.svelte");
+    const { attachRepoEffects } = await import("./extras.svelte");
+    let resolveUnity!: (u: import("$lib/api").UnityInfo) => void;
+    const calls = mockCommands({
+      unity_info: () => new Promise((r) => (resolveUnity = r)),
+      branches: () => ({ local: [], remotes: [], fetched: null }),
+      stashes: () => [],
+      lfs_info: () => ({ installed: true, version: "3.6.0", tracked: false, supportsLocks: false, locksUnsupportedReason: null }),
+      tags: () => [],
+      branch_stacks: () => [],
+      worktrees_list: () => [],
+      change_stats: () => ({ staged: [], unstaged: [] }),
+      proposals_list: () => ({ proposals: [], unreadable: [] }),
+      unity_meta_issues: () => [{ kind: "missingMeta", path: "Assets/a.png", detail: "missing" }],
+    });
+
+    const session = new RepoSession();
+    const extras = new RepoExtras();
+    const stopEffects = $effect.root(() => {
+      attachRepoEffects({
+        session,
+        extras,
+        getActive: () => true,
+        getInspector: () => "working",
+        getPushed: () => null,
+      });
+    });
+    try {
+      flushSync();
+      await session.present({
+        id: 1,
+        root: "C:/work/unity",
+        rows: 1,
+        graphVersion: 0,
+        state: { read: 1, status: { root: "C:/work/unity", head: { kind: "branch", name: "main" }, entries: [] }, merge: null, rebase: null, sequencer: null, undo: null, redo: null },
+      });
+      flushSync();
+      await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "change_stats")).toHaveLength(1));
+      expect(calls.filter((c) => c.cmd === "proposals_list")).toHaveLength(1);
+      expect(calls.filter((c) => c.cmd === "unity_meta_issues")).toHaveLength(0);
+
+      resolveUnity({
+        isUnity: true,
+        projectRoot: "C:/work/unity",
+        editorOpen: false,
+        editorVersion: "6000.0.1f1",
+        smartMergeConfigured: true,
+        smartMergeToolPath: null,
+        detectedEditors: [],
+      });
+      await vi.waitFor(() => expect(extras.metaIssues).toHaveLength(1));
+      expect(calls.filter((c) => c.cmd === "change_stats")).toHaveLength(1);
+      expect(calls.filter((c) => c.cmd === "proposals_list")).toHaveLength(1);
+    } finally {
+      stopEffects();
+    }
+  });
 });
