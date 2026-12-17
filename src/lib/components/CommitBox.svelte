@@ -7,8 +7,6 @@
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import Icon from "./Icon.svelte";
   import Splitter from "./Splitter.svelte";
-  import { LayoutMorph } from "$lib/layoutMorph";
-  import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { ReactiveHold } from "$lib/hold.svelte";
   import { foldX } from "$lib/motion";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -56,23 +54,12 @@
   let readyDraft = $state<string | null>(null);
   let box = $state<HTMLTextAreaElement | null>(null);
   let bodyBox = $state<HTMLTextAreaElement | null>(null);
-  let text = $state<HTMLDivElement | null>(null);
   let form = $state<HTMLFormElement | null>(null);
-  let row = $state<HTMLDivElement | null>(null);
 
-  // R14: a short window keeps the message on one line next to Commit until it is typed in. R15: the
-  // message and the buttons glide between the two layouts, and the box's height eases.
+  // R14: a short window keeps the message on one line next to Commit until it is typed in.
   let typing = $state(false);
   const shortHold = new ReactiveHold(440, () => windowSize.height);
   const compact = $derived(shortHold.value && !typing);
-  morphOnChange(
-    new LayoutMorph({
-      container: () => form,
-      items: () => [text, row].filter((el): el is HTMLDivElement => !!el).map((el) => ({ el })),
-      sizeContainer: true,
-    }),
-    () => compact,
-  );
 
   let dragStart = 0;
   function resize(h: number) {
@@ -339,7 +326,7 @@
       </label>
     </div>
   {/if}
-  <div class="text" bind:this={text}>
+  <div class="text">
     <div class="summary">
       <div class="grow">
         <!-- Sizes the field to its text, and tints what's past the limit behind it. -->
@@ -372,7 +359,7 @@
       aria-label="Commit details"
     ></textarea>
   </div>
-  <div class="bt" bind:this={row}>
+  <div class="bt">
     {#if !compact}
       <span class="ab" transition:foldX>{hint}</span>
       {#if signoff}<span class="badge" transition:foldX>sign-off</span>{/if}

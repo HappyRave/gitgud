@@ -30,10 +30,8 @@
   import JobsDrawer from "$lib/components/jobs/JobsDrawer.svelte";
   import type { Failure } from "$lib/failure";
   import { jobCenter } from "$lib/jobs/center.svelte";
-  import { LayoutMorph } from "$lib/layoutMorph";
   import { LfsFollow } from "$lib/lfs/follow.svelte";
   import { Conflicts } from "$lib/merge/conflicts.svelte";
-  import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { FOLD_MS, foldEase, reducedMotion } from "$lib/motion";
   import { OverlapWatch } from "$lib/overlap/watch.svelte";
   import { HistoryEdits } from "$lib/plan/edits.svelte";
@@ -83,26 +81,9 @@
   let dragStartInspector = 420;
   let dragStartHistory = 300;
 
-  // Derived, not written from an effect: a write mid-flush reaches clean branches (`data-layout`) only
-  // after the morph's `$effect` has measured, so the panes would jump instead of gliding.
   let settled: BodyLayout | null = null;
   const layout = $derived((settled = settleLayout(settled, windowSize.width, windowSize.height)));
   const shortWindow = new ReactiveHold(TIGHT_STACK_BELOW, () => windowSize.height);
-
-  // R15: the panes glide from one layout to the next, and between History and Changes.
-  const morph = new LayoutMorph({
-    container: () => bodyEl,
-    items: () => {
-      const side = bodyEl?.querySelector<HTMLElement>(":scope > .contents > .side");
-      const center = bodyEl?.querySelector<HTMLElement>(":scope > .center");
-      return [
-        ...(side ? [{ el: side, off: "left" as const }] : []),
-        ...(center ? [{ el: center, off: "above" as const }] : []),
-        ...(inspEl ? [{ el: inspEl, off: "below" as const }] : []),
-      ];
-    },
-    hide: () => [...(bodyEl?.querySelectorAll<HTMLElement>(":scope > .splitter") ?? [])],
-  });
   const slideMs = () => (reducedMotion() ? 0 : FOLD_MS);
 
   let centerW = $state(1000);
@@ -208,8 +189,6 @@
       comparePane.load();
     }
   });
-
-  morphOnChange(morph, () => (!active || conflicted || nav.comparing ? null : `${layout}|${layout === "switch" ? nav.shownPane : ""}`));
 
   $effect(() => {
     if (nav.dialogOpen || nav.comparing) {

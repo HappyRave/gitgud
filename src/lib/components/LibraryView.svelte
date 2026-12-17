@@ -34,8 +34,6 @@
   import { stripView } from "$lib/jobs/strip";
   import { libraryKey } from "$lib/library/keys";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
-  import { LayoutMorph } from "$lib/layoutMorph";
-  import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { ReactiveHold } from "$lib/hold.svelte";
   import { FOLD_MS, foldX, reducedMotion } from "$lib/motion";
   import { fade } from "svelte/transition";
@@ -295,14 +293,6 @@
       sideOpen = false;
     }
   });
-  morphOnChange(
-    new LayoutMorph({
-      container: () => libBody,
-      items: () => [...(libSideEl ? [{ el: libSideEl, off: "left" as const }] : []), ...(mainEl ? [{ el: mainEl }] : [])],
-      hide: () => [...(libBody?.querySelectorAll<HTMLElement>(":scope > .splitter") ?? [])],
-    }),
-    () => narrow,
-  );
   let dragStartSideW = 230;
 
   function measuredLibSideW(): number {
