@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 
 use gix::ObjectId;
@@ -19,6 +19,9 @@ pub struct StashEntry {
     pub branch: String,
     pub time: i64,
     pub parent_id: String,
+    /// The branch "Stash and switch" was switching to when it made this stash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_for: Option<String>,
 }
 
 fn message_flag(message: Option<&str>) -> Option<String> {
@@ -29,11 +32,46 @@ fn message_flag(message: Option<&str>) -> Option<String> {
 }
 
 impl Repo {
-    /// Stashes in stack order (`stash@{0}` first). Zero git processes.
+    /// Stashes in stack order (`stash@{0}` first), each "Stash and switch" one with the
+    /// branch it switched to. Zero git processes.
     ///
     /// # Errors
-    /// [`Error::Read`] when `refs/stash` or its reflog can't be read.
+    /// [`Error::Read`] when `refs/stash`, its reflog or gitgud's record can't be read.
     pub fn stashes(&self) -> Result<Vec<StashEntry>, Error> {
+        let mut entries = self.stash_entries()?;
+        if !entries.is_empty() {
+            let left = self.left_stashes().load::<HashMap<String, String>>()?;
+            for e in &mut entries {
+                e.left_for = left.as_ref().and_then(|l| l.get(&e.id)).cloned();
+            }
+        }
+        Ok(entries)
+    }
+
+    /// Records that the newest stash was made by "Stash and switch" on the way to `to`,
+    /// forgetting stashes gone since.
+    ///
+    /// # Errors
+    /// The stash or gitgud's record can't be read or written.
+    pub(crate) fn note_left_stash(&self, to: &str) -> Result<(), Error> {
+        let record = self.left_stashes();
+        let entries = self.stash_entries()?;
+        let Some(newest) = entries.first() else {
+            return Err(Error::Read("no stash was made".into()));
+        };
+        let mut left = record
+            .load::<HashMap<String, String>>()?
+            .unwrap_or_default();
+        left.retain(|id, _| entries.iter().any(|e| &e.id == id));
+        left.insert(newest.id.clone(), to.to_owned());
+        record.save(&left)
+    }
+
+    fn left_stashes(&self) -> crate::state_file::StateFile {
+        crate::state_file::StateFile::new(self, "left-stashes.json")
+    }
+
+    fn stash_entries(&self) -> Result<Vec<StashEntry>, Error> {
         let repo = self.gix();
         let Some(mut stash_ref) = repo.try_find_reference("refs/stash").map_err(read_err)? else {
             return Ok(Vec::new());
@@ -91,6 +129,7 @@ impl Repo {
                         branch,
                         time,
                         parent_id,
+                        left_for: None,
                     });
                 }
                 if !entries.is_empty() {
@@ -123,6 +162,7 @@ impl Repo {
             branch,
             time,
             parent_id,
+            left_for: None,
         }])
     }
 
@@ -449,6 +489,7 @@ fn parse_reflog_line(
         branch,
         time,
         parent_id,
+        left_for: None,
     }))
 }
 

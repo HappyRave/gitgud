@@ -9,7 +9,7 @@
   import { laneLine } from "$lib/overlap/radar";
   import { leftStash } from "$lib/refs/leftStash";
   import type { Pending } from "$lib/repo/actions.svelte";
-  import { getRepoTab } from "$lib/repo/context";
+  import { repoTab } from "$lib/repo/context";
   import { fileName } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
   import {
@@ -37,7 +37,15 @@
   import Icon from "./Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
-  const { session, nav, actions, commands } = getRepoTab();
+  const { session, nav, actions, commands } = repoTab();
+  const { stage: onstage, unstage: onunstage, discard: ondiscard, lockFile: onlock, unlockFile: onunlock } = actions;
+  const fileActions: FileActions = {
+    history: nav.openFileHistory,
+    blame: nav.openFileBlame,
+    compareHead: nav.compareWithHead,
+    stash: nav.openStashFiles,
+    ignore: nav.openIgnore,
+  };
 
   let {
     repoId,
@@ -54,33 +62,8 @@
     pullAfterCommit = false,
     currentBranch = null,
     hasRemote = false,
-    onseechange = nav && ((file) => nav.revealInGraph(file.newestCommit)),
-    onlaunchfail = session?.reportError,
     selected = $bindable(null),
-    onstage = actions?.stage ?? (() => {}),
-    onunstage = actions?.unstage ?? (() => {}),
-    pending = actions?.pending ?? new Map(),
-    landed = actions?.landed ?? new Set(),
-    ondiscard = actions?.discard ?? (() => {}),
-    onhunk = actions?.hunk ?? (() => {}),
-    onlines = actions?.lines,
-    onhistory = nav?.openFileHistory,
-    onblame = nav?.openFileBlame,
-    onlock = actions?.lockFile,
-    onunlock = actions?.unlockFile,
-    oncommit = actions?.commit ?? (async () => {}),
-    ondraft = actions?.draftCommitMessage,
-    onstash = nav?.openStash,
     stashes = [],
-    onstashselect = nav?.selectStashFromDrawer,
-    onstashpop = actions?.stashPop,
-    fileActions = {
-      history: onhistory,
-      blame: onblame,
-      compareHead: nav?.compareWithHead,
-      stash: nav?.openStashFiles,
-      ignore: nav?.openIgnore,
-    },
     foldDiff = false,
     stats = NO_STATS,
   }: {
@@ -107,31 +90,8 @@
     currentBranch?: Branch | null;
     hasRemote?: boolean;
     stashes?: StashEntry[];
-    onstashselect?: (index: number) => void;
-    onstashpop?: (index: number) => unknown;
-    /** Shows the remote commit that changed a file. */
-    onseechange?: (file: OverlapFile) => void;
-    /** A file menu's Explorer / terminal / editor action failed. */
-    onlaunchfail?: (err: unknown) => void;
     /** The file whose diff is shown. */
     selected?: FileRef | null;
-    onstage?: (paths: string[]) => void;
-    onunstage?: (paths: string[]) => void;
-    /** Files with a stage / unstage on its way, and whether each ends up staged. */
-    pending?: ReadonlyMap<string, Pending>;
-    /** Files whose stage / unstage just landed. */
-    landed?: ReadonlySet<string>;
-    ondiscard?: (paths: string[]) => void;
-    onhunk?: (path: string, action: "stage" | "unstage" | "discard", hunk: Hunk) => void;
-    onlines?: (path: string, action: "stage" | "unstage" | "discard", select: LineSelect) => void;
-    onhistory?: (path: string) => void;
-    onblame?: (path: string) => void;
-    onlock?: (path: string) => void;
-    onunlock?: (path: string, force: boolean) => void;
-    oncommit?: (message: string, options?: CommitOptions) => Promise<void>;
-    ondraft?: () => Promise<string | null>;
-    onstash?: () => void;
-    fileActions?: FileActions;
   } = $props();
 
   const filter = $derived(changesFilterFor(status.root));
@@ -314,7 +274,6 @@
     !!selected &&
       locksSupported &&
       selected.side === "unstaged" &&
-      !!onlock &&
       status.entries.some((e) => e.lfs && e.path === selected?.path) &&
       !locks.some((l) => l.path === selected?.path),
   );
@@ -332,7 +291,7 @@
         text: `to merge ${pulled.length === 1 ? fileName(pulled[0].path) : `${pulled.length} files`} with ${pulled[0].on}.`,
       });
     }
-    if (suggestLock && selected && onlock) {
+    if (suggestLock && selected) {
       const path = selected.path;
       out.push({
         id: "lock",
@@ -354,8 +313,8 @@
         quiet: true,
         icon: "stash",
         actions: [
-          { label: "Show", run: () => onstashselect?.(index) },
-          { label: "Pop", run: () => onstashpop?.(index), disabled: busy },
+          { label: "Show", run: () => nav.selectStashFromDrawer(index) },
+          { label: "Pop", run: () => actions.stashPop(index), disabled: busy },
         ],
       });
     }
@@ -368,7 +327,7 @@
     const files = order.filter((f) => paths.includes(f.path)).sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
     const first = files[0];
     if (!first) {
-      onseechange?.(risky[0]);
+      nav.revealInGraph(risky[0].newestCommit);
       return;
     }
     backToFiles();
@@ -435,7 +394,7 @@
         const paths = stageable(
           status.entries,
           lists.filter((l) => l.title === "Changes" || l.title === "Untracked").flatMap((l) => l.paths),
-          pending,
+          actions.pending,
         );
         if (paths.length) {
           onstage(paths);
@@ -494,11 +453,11 @@
       {order}
       {locksSupported}
       {overlap}
-      {onlaunchfail}
+      onlaunchfail={session.reportError}
       {onstage}
       {onunstage}
-      {pending}
-      {landed}
+      pending={actions.pending}
+      landed={actions.landed}
       onselectfile={(path, side, mods) => {
         applySelection(applyFileClick(order, currentSelection(), { path, side }, mods));
         diffOpen = !mods?.ctrl && !mods?.shift;
@@ -525,11 +484,11 @@
       head={status.head}
       current={currentBranch}
       {hasRemote}
-      canPush={commands?.can.push}
-      canPull={commands?.can.pull}
+      canPush={commands.can.push}
+      canPull={commands.can.pull}
       {lastAction}
-      onpush={commands?.runPush}
-      onpull={commands?.runPull}
+      onpush={commands.runPush}
+      onpull={commands.runPull}
       onamend={() => commitBox?.amendLast()}
     />
   {:else}
@@ -588,10 +547,10 @@
           {revision}
           {perHunk}
           {busy}
-          onhunk={(action, hunk) => onhunk(file.path, action, hunk)}
-          onlines={onlines ? (action, select) => onlines(file.path, action, select) : undefined}
-          {onhistory}
-          {onblame}
+          onhunk={(action, hunk) => actions.hunk(file.path, action, hunk)}
+          onlines={(action, select) => actions.lines(file.path, action, select)}
+          onhistory={nav.openFileHistory}
+          onblame={nav.openFileBlame}
           onback={overLists ? backToFiles : undefined}
           onexpand={foldDiff || overLists || beside ? undefined : () => (reading = true)}
         />
@@ -608,12 +567,19 @@
       <span class="keys"
         ><Icon name="kUpDown" /> files · Space stage / unstage · A stage all · Shift+<Icon name="kBackspace" /> discard · C message</span
       >
-      {#if onstash}
-        <button class="stashbtn xxs" disabled={busy} onclick={onstash}>Stash…</button>
-      {/if}
+      <button class="stashbtn xxs" disabled={busy} onclick={nav.openStash}>Stash…</button>
     {/if}
   </StatusLane>
-  <CommitBox bind:this={commitBox} {repoId} root={status.root} staged={stagedCount} {branch} {busy} {oncommit} {ondraft} />
+  <CommitBox
+    bind:this={commitBox}
+    {repoId}
+    root={status.root}
+    staged={stagedCount}
+    {branch}
+    {busy}
+    oncommit={actions.commit}
+    ondraft={actions.draftCommitMessage}
+  />
 </div>
 
 <style>

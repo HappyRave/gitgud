@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Instant;
 
 use super::{Opened, Session};
 use crate::oplog::OpLog;
@@ -52,8 +51,7 @@ impl Session {
         message: Option<&str>,
         selected_paths: &[String],
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let label = self.exclusive(id, "Approve proposal", |open, git| {
+        self.write_with(id, "Approve proposal", |open, git| {
             let prop = proposals::get_proposal(&open.repo, proposal_id)?;
             let paths: Vec<String> = if selected_paths.is_empty() {
                 prop.files.clone()
@@ -78,9 +76,7 @@ impl Session {
                 },
             )?;
             Ok(label)
-        })?;
-        self.record_timing(&label, started);
-        self.refresh(id)
+        })
     }
 
     /// Requests changes on a proposal with a review comment and returns the updated summary.

@@ -1,0 +1,8 @@
+[
+  ["C:\\Work\\Repo", "c:/work/repo"],
+  ["c:/work/repo/", "c:/work/repo"],
+  ["  C:/Work/Repo//  ", "c:/work/repo"],
+  ["\\\\?\\C:\\Work\\Repo", "c:/work/repo"],
+  ["//?/C:/Work/Repo", "c:/work/repo"],
+  ["\\\\server\\share\\Repo", "//server/share/repo"]
+]

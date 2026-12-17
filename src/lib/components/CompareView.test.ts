@@ -45,11 +45,22 @@ const DIFF = {
 const diffShown = () =>
   vi.waitFor(() => expect(screen.getByRole("region", { name: "File" }).textContent).toContain("a by feature"));
 
+const REFS = {
+  branches: {
+    local: [
+      { name: "main", current: true, upstream: null, ahead: 0, behind: 0 },
+      { name: "Feature", current: false, upstream: null, ahead: 0, behind: 0 },
+    ],
+    remotes: [{ name: "origin", branches: ["origin/main"] }],
+    fetched: null,
+  },
+  tags: [{ name: "v1", target: "c".repeat(40), shortTarget: "ccccccc", annotated: false, message: null, time: 0 }],
+  stashes: [],
+  error: null,
+};
+
 function setup(handlers: Partial<{ [K in keyof Commands]: (args: Commands[K]["args"]) => Commands[K]["result"] }> = {}, props = {}) {
   const calls = mockCommands({
-    branches: () => ({ local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }, { name: "Feature", current: false, upstream: null, ahead: 0, behind: 0 }], remotes: [{ name: "origin", branches: ["origin/main"] }], fetched: null }),
-    tags: () => [{ name: "v1", target: "c".repeat(40), shortTarget: "ccccccc", annotated: false, message: null, time: 0 }],
-    stashes: () => [],
     compare: () => comparison(),
     compare_stats: () => [],
     compare_file_diff: () => DIFF,
@@ -63,6 +74,7 @@ function setup(handlers: Partial<{ [K in keyof Commands]: (args: Commands[K]["ar
     a: { kind: "rev", rev: "main" },
     b: { kind: "rev", rev: "Feature" },
     currentBranch: "main",
+    refs: REFS,
     ontake,
     onclose,
     ...props,
@@ -190,16 +202,10 @@ describe("CompareView", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "compare").at(-1)?.args).toMatchObject({ b: { kind: "rev", rev: "1a2b3c4" } }));
   });
 
-  it("reads the pickers again when one opens, and says what it couldn't read", async () => {
-    let names = ["main"];
-    setup({
-      branches: () => ({ local: names.map((name) => ({ name, current: false, upstream: null, ahead: 0, behind: 0 })), remotes: [], fetched: null }),
-      stashes: () => {
-        throw "bad stash ref";
-      },
-    });
+  it("lists the refs the tab read, and says what it couldn't read", async () => {
+    const branch = (name: string) => ({ name, current: false, upstream: null, ahead: 0, behind: 0 });
+    setup({}, { refs: { ...REFS, branches: { local: [branch("main"), branch("made-meanwhile")], remotes: [], fetched: null }, error: "bad stash ref" } });
     await screen.findByText("feature: a");
-    names = ["main", "made-meanwhile"];
 
     await fireEvent.click(screen.getByRole("button", { name: "A: main" }));
 
@@ -218,9 +224,6 @@ describe("CompareView", () => {
   it("a side that is the working copy is read again when it changes, keeping the folds", async () => {
     let files = comparison().files;
     const calls = mockCommands({
-      branches: () => ({ local: [], remotes: [], fetched: null }),
-      tags: () => [],
-      stashes: () => [],
       compare: () => ({ ...comparison(), files }),
       compare_stats: () => [],
       compare_file_diff: () => DIFF,

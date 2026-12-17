@@ -75,14 +75,14 @@ pub async fn notify<R: Runtime>(
     app: AppHandle<R>,
     title: String,
     body: String,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     use tauri_plugin_notification::NotificationExt;
     app.notification()
         .builder()
         .title(title)
         .body(body)
         .show()
-        .map_err(|e| e.to_string())
+        .map_err(|e| Error::Refused(format!("cannot show a notification: {e}")))
 }
 
 #[tauri::command]

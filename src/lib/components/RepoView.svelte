@@ -200,9 +200,7 @@
   const conflicted = $derived(conflicts.view);
   const planning = $derived(edits.planning);
   /** The job whose failure the banner tells. */
-  const failedJob = $derived(
-    session.error ? jobCenter.jobs.find((j) => j.state === "failed" && j.repo === opened?.id && j.error?.trim() === session.error?.message.trim()) : undefined,
-  );
+  const failedJob = $derived(jobCenter.get(session.error?.job ?? null));
   const tabSuspended = $derived(!active || suspended || nav.dialogOpen);
 
   morphOnChange(morph, () => (!active || conflicted || nav.comparing ? null : `${layout}|${layout === "switch" ? nav.shownPane : ""}`));
@@ -387,12 +385,13 @@
         <PaneGuard what="The sidebar" class="side">
           <Sidebar
             repoId={opened.id}
-            revision={extras.extrasRefsRevision}
-            {active}
             {busy}
             refreshingLocks={extras.refreshingLocks}
-            bind:data={extras.branchData}
-            bind:stashList={extras.stashList}
+            data={extras.branchData}
+            stashList={extras.stashList}
+            error={extras.branchError}
+            stashError={extras.stashError}
+            onretry={() => extras.refsRetries++}
             stopped={conflicted ? session.stopped : null}
             selectedStash={nav.detail?.kind === "stash" ? nav.detail.index : null}
             proposals={extras.activeProposals}
@@ -433,6 +432,7 @@
               {b}
               {file}
               currentBranch={extras.currentBranch?.name ?? null}
+              refs={{ branches: extras.branchData, tags: extras.tagList, stashes: extras.stashList, error: extras.branchError ?? extras.stashError }}
               root={opened.root}
               onlaunchfail={session.reportError}
               {busy}

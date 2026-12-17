@@ -247,7 +247,7 @@ pub fn taskbar<'a>(jobs: impl IntoIterator<Item = &'a Job>) -> Taskbar {
     }
 }
 
-type Listener = Arc<dyn Fn(&Job) + Send + Sync>;
+type Listener = Arc<dyn Fn(&Job, &[JobId]) + Send + Sync>;
 
 /// Every job gitgud runs, live and recently ended. Cheap to clone.
 #[derive(Clone, Default)]
@@ -284,8 +284,9 @@ struct Record {
 }
 
 impl Jobs {
-    /// Calls `listener` with the job each time one is added or changes.
-    pub fn set_listener(&self, listener: impl Fn(&Job) + Send + Sync + 'static) {
+    /// Calls `listener` with the job each time one is added or changes, and with the ended
+    /// jobs [`job_history::keep`] dropped when it ended.
+    pub fn set_listener(&self, listener: impl Fn(&Job, &[JobId]) + Send + Sync + 'static) {
         *self.0.listener.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(listener));
     }
 
@@ -493,11 +494,13 @@ impl Jobs {
             .cloned()
     }
 
-    fn retire(&self, id: JobId) {
+    /// Moves job `id` to the ended ones; returns the ended jobs that dropped out.
+    fn retire(&self, id: JobId) -> Vec<JobId> {
+        let mut dropped = Vec::new();
         {
             let mut reg = lock(&self.0.state);
             let Some(at) = reg.live.iter().position(|c| c.id == id) else {
-                return;
+                return dropped;
             };
             let cell = reg.live.remove(at);
             reg.ended.push_front(cell);
@@ -509,9 +512,16 @@ impl Jobs {
                 )
             };
             let mut kept = kept.into_iter();
-            reg.ended.retain(|_| kept.next().unwrap_or(true));
+            reg.ended.retain(|c| {
+                let keep = kept.next().unwrap_or(true);
+                if !keep {
+                    dropped.push(c.id);
+                }
+                keep
+            });
         }
         self.changed();
+        dropped
     }
 }
 
@@ -678,6 +688,10 @@ impl JobHandle {
     }
 
     fn notify(&self) {
+        self.notify_dropping(&[]);
+    }
+
+    fn notify_dropping(&self, dropped: &[JobId]) {
         let job = {
             let mut r = lock(&self.cell.record);
             r.notified = Some(Instant::now());
@@ -691,7 +705,7 @@ impl JobHandle {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         if let Some(listener) = listener {
-            listener(&job);
+            listener(&job, dropped);
         }
     }
 }
@@ -770,8 +784,11 @@ impl JobRun {
             r.job.waiting = None;
             r.job.ended_at = Some(unix_ms());
         }
-        self.handle.jobs.retire(self.handle.cell.id);
-        self.handle.notify();
+        if state == JobState::Failed {
+            FAILED.set(Some(self.handle.cell.id));
+        }
+        let dropped = self.handle.jobs.retire(self.handle.cell.id);
+        self.handle.notify_dropping(&dropped);
     }
 }
 
@@ -794,6 +811,13 @@ fn end_running_step(steps: &mut [Step], state: StepState) {
 
 thread_local! {
     static CURRENT: RefCell<Option<JobHandle>> = const { RefCell::new(None) };
+    static FAILED: std::cell::Cell<Option<JobId>> = const { std::cell::Cell::new(None) };
+}
+
+/// The last job that ended failed on this thread since the last call, so an error can
+/// name the job whose log tells it.
+pub fn take_failed() -> Option<JobId> {
+    FAILED.take()
 }
 
 /// The job this thread works for, if any.
@@ -1201,7 +1225,7 @@ mod tests {
         let jobs = Jobs::default();
         let heard = Arc::new(Mutex::new(Vec::new()));
         let h = heard.clone();
-        jobs.set_listener(move |job| lock(&h).push((job.state, job.progress.is_some())));
+        jobs.set_listener(move |job, _| lock(&h).push((job.state, job.progress.is_some())));
         let run = jobs.add(spec());
         run.start();
         run.step("Fetch");
@@ -1219,6 +1243,37 @@ mod tests {
             0,
             "progress right after a step change waits for the throttle"
         );
+    }
+
+    #[test]
+    fn a_failed_job_is_named_once_on_its_thread() {
+        let jobs = Jobs::default();
+        take_failed();
+        jobs.add(spec()).finish(&Ok::<(), Error>(()));
+        assert_eq!(take_failed(), None);
+        let run = jobs.add(spec());
+        let id = run.id();
+        run.finish(&Err::<(), _>(Error::Refused("rejected".into())));
+        assert_eq!(take_failed(), Some(id));
+        assert_eq!(take_failed(), None);
+    }
+
+    #[test]
+    fn the_listener_hears_which_ended_jobs_dropped_out() {
+        let jobs = Jobs::default();
+        let dropped = Arc::new(Mutex::new(Vec::new()));
+        let d = dropped.clone();
+        jobs.set_listener(move |_, gone| lock(&d).extend_from_slice(gone));
+        let mut ids = Vec::new();
+        for _ in 0..=job_history::KEEP_BACKGROUND {
+            let mut background = spec();
+            background.background = true;
+            let run = jobs.add(background);
+            ids.push(run.id());
+            run.finish(&Ok::<(), Error>(()));
+        }
+        assert_eq!(*lock(&dropped), [ids[0]], "the oldest background job");
+        assert!(jobs.list().iter().all(|j| j.id != ids[0]));
     }
 
     #[test]

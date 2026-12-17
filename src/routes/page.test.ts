@@ -53,6 +53,7 @@ afterEach(() => {
   for (const j of jobCenter.live) {
     jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
   }
+  jobCenter.forget();
 });
 
 function job(over: Partial<Job> & Pick<Job, "id" | "title">): Job {
@@ -1121,6 +1122,7 @@ describe("start page: fetch", () => {
 
   it("Cancel in the jobs drawer stops it and says so, without an error", async () => {
     let reject!: (e: WireFailure) => void;
+    const fetching = job({ id: 61, title: "Fetch" });
     const calls = app({
       launch_path: () => "C:/work/repo",
       fetch: () => new Promise((_, r) => (reject = r)),
@@ -1128,16 +1130,17 @@ describe("start page: fetch", () => {
         reject({ kind: "cancelled", message: "cancelled" });
         return true;
       },
+      job_detail: () => ({ job: fetching, files: [], log: [], logDropped: 0 }),
     });
     render(Page);
     await screen.findByText("first commit");
     await fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
-    await emit("job", job({ id: 61, title: "Fetch" }));
+    await emit("job", fetching);
 
     await fireEvent.click(await screen.findByRole("button", { name: /^Jobs:/ }));
     const drawer = await screen.findByRole("region", { name: "Jobs" });
     await fireEvent.click(within(drawer).getByRole("button", { name: "Cancel" }));
-    await emit("job", job({ id: 61, title: "Fetch", state: "cancelled", endedAt: 1 }));
+    await emit("job", { ...fetching, state: "cancelled", endedAt: Date.now() });
 
     expect(await screen.findByRole("status")).toHaveTextContent("Fetch cancelled");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

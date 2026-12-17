@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use serde::Serialize;
 
 use super::history::short_ref;
@@ -191,8 +189,7 @@ impl Session {
     /// # Errors
     /// See [`Repo::sequencer_step`].
     pub fn sequencer_step(&self, id: u32, step: SequencerStep) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let action = self.exclusive(id, "Continue", |open, git| {
+        self.write_with(id, "Continue", |open, git| {
             let (kind, oid) = open
                 .repo
                 .sequencer_head()?
@@ -212,9 +209,7 @@ impl Session {
                 || open.repo.sequencer_step(git, step),
             )?;
             Ok(action)
-        })?;
-        self.record_timing(action, started);
-        self.refresh(id)
+        })
     }
 
     /// Sets up Unity Smart Merge (with `tool_path`, else the one found), then runs it as
@@ -324,8 +319,7 @@ impl Session {
         path: &str,
         picks: &[RowPick],
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let action = self.exclusive(id, &format!("Merge {path} by property"), |open, git| {
+        self.write_with(id, &format!("Merge {path} by property"), |open, git| {
             let repo = &open.repo;
             let (merged, lfs) = unity_merge::conflict_merged(repo, path, picks)?;
             if merged.unresolved > 0 {
@@ -348,9 +342,7 @@ impl Session {
             })?;
             repo.set_draft(path, None);
             Ok(action)
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        })
     }
 
     /// Runs post-merge Unity YAML integrity verification over `paths` in repo `id`.

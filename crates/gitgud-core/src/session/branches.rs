@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use super::history::short_ref;
 use super::write::RefreshKind;
 use super::{Opened, Session};
@@ -38,10 +36,9 @@ impl Session {
         at: Option<&str>,
         checkout: bool,
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
         let trimmed = name.trim();
         let action = format!("Create branch {trimmed}");
-        self.exclusive(id, &action, |open, git| {
+        self.write_with(id, &action, |open, git| {
             let paths = if checkout {
                 match at {
                     Some(target) => open.repo.checkout_rev_paths(git, target)?,
@@ -54,15 +51,14 @@ impl Session {
             if paths.is_empty() {
                 log.record(&open.repo, git, &action, || {
                     open.repo.create_branch(git, trimmed, at, checkout)
-                })
+                })?;
             } else {
                 log.record_destructive(&open.repo, git, &action, &paths, || {
                     open.repo.create_branch(git, trimmed, at, checkout)
-                })
+                })?;
             }
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+            Ok(&action)
+        })
     }
 
     /// Renames local branch `old` to `new`; undoable with Ctrl+Z.
@@ -182,7 +178,8 @@ impl Session {
                         Err(pop) => Error::Refused(format!(
                             "{err}\nYour changes are still in stash@{{0}}, they couldn't be put back: {pop}"
                         )),
-                    })
+                    })?;
+                repo.note_left_stash(&name)
             },
         )
     }
@@ -245,19 +242,5 @@ impl Session {
             |repo, git| repo.restack_paths(git, top_branch, onto),
             |repo, git| repo.restack(git, top_branch, onto).map(drop),
         )
-    }
-
-    /// Returns the host PR / compare URL for `branch` targeting optional `base`.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`] or [`Error::Read`].
-    pub fn pr_url_with_base(
-        &self,
-        id: u32,
-        branch: &str,
-        base: Option<&str>,
-    ) -> Result<Option<String>, Error> {
-        let open = self.get(id)?;
-        open.repo.pr_url_with_base(branch, base)
     }
 }

@@ -16,6 +16,8 @@ use gitgud_core::stash::StashEntry;
 use gitgud_core::tags::TagInfo;
 use tauri::{AppHandle, Manager, Runtime, State};
 
+use crate::JobError;
+
 async fn remote_mutate<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
@@ -34,12 +36,9 @@ pub async fn fetch<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
     prune: Option<bool>,
-) -> Result<Opened, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .fetch(id, prune.unwrap_or(false), |progress| {
-                crate::emit_task_progress(app, id, "fetch", progress);
-            })
+) -> Result<Opened, JobError> {
+    crate::with_progress(app, id, "fetch", move |s, progress| {
+        s.fetch(id, prune.unwrap_or(false), progress)
     })
     .await
 }
@@ -56,12 +55,9 @@ pub async fn pull<R: Runtime>(
     id: u32,
     strategy: PullStrategy,
     remember: Option<bool>,
-) -> Result<PullResult, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .pull(id, strategy, remember.unwrap_or(false), |progress| {
-                crate::emit_task_progress(app, id, "pull", progress);
-            })
+) -> Result<PullResult, JobError> {
+    crate::with_progress(app, id, "pull", move |s, progress| {
+        s.pull(id, strategy, remember.unwrap_or(false), progress)
     })
     .await
 }
@@ -77,10 +73,10 @@ pub async fn push<R: Runtime>(
     set_upstream: bool,
     force_with_lease: bool,
     unlock: Vec<String>,
-) -> Result<PushResult, Error> {
-    crate::blocking(app, move |app| {
+) -> Result<PushResult, JobError> {
+    crate::with_progress(app, id, "push", move |s, progress| {
         let target = remote_branch.as_deref().unwrap_or(&branch);
-        app.state::<Session>().push(
+        s.push(
             id,
             &remote,
             &branch,
@@ -88,7 +84,7 @@ pub async fn push<R: Runtime>(
             set_upstream,
             force_with_lease,
             &unlock,
-            |progress| crate::emit_task_progress(app, id, "push", progress),
+            progress,
         )
     })
     .await
@@ -100,12 +96,9 @@ pub async fn push_tag<R: Runtime>(
     id: u32,
     remote: String,
     name: String,
-) -> Result<(), Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .push_tag_with_progress(id, &remote, &name, |progress| {
-                crate::emit_task_progress(app, id, "push", progress);
-            })
+) -> Result<(), JobError> {
+    crate::with_progress(app, id, "push", move |s, progress| {
+        s.push_tag_with_progress(id, &remote, &name, progress)
     })
     .await
 }
@@ -116,12 +109,9 @@ pub async fn delete_remote_tag<R: Runtime>(
     id: u32,
     remote: String,
     name: String,
-) -> Result<(), Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .delete_remote_tag_with_progress(id, &remote, &name, |progress| {
-                crate::emit_task_progress(app, id, "push", progress);
-            })
+) -> Result<(), JobError> {
+    crate::with_progress(app, id, "push", move |s, progress| {
+        s.delete_remote_tag_with_progress(id, &remote, &name, progress)
     })
     .await
 }
@@ -256,9 +246,6 @@ session_cmd!(delete_remote_branch(id: u32, remote: String, branch: String) -> Op
     s.delete_remote_branch(id, &remote, &branch)
 });
 session_cmd!(pr_url(id: u32, branch: String) -> Option<String> => |s| s.get(id)?.repo.pr_url(&branch));
-session_cmd!(pr_url_with_base(id: u32, branch: String, base: Option<String>) -> Option<String> => |s| {
-    s.pr_url_with_base(id, &branch, base.as_deref())
-});
 session_cmd!(remote_list(id: u32) -> Vec<RemoteInfo> => |s| s.remote_list(id));
 session_cmd!(config_get_identity(id: Option<u32>) -> IdentityConfig => |s| {
     let git = &*s.git()?;

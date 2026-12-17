@@ -1,4 +1,5 @@
 import {
+  branches,
   branchStacks,
   changeStats,
   lfsInfo,
@@ -7,6 +8,7 @@ import {
   proposalsList,
   type Inbox,
   staleOriginCommits,
+  stashes,
   tags,
   unityInfo,
   unityMetaIssues,
@@ -70,8 +72,12 @@ export class RepoExtras {
     };
   });
   stashList = $state.raw<StashEntry[]>([]);
+  branchError = $state<string | null>(null);
+  stashError = $state<string | null>(null);
   extrasRevision = $state(0);
   extrasRefsRevision = $state(0);
+  /** Bumped by Retry, to read the refs extras again. */
+  refsRetries = $state(0);
   /** Lines added / removed per changed file (R20 W2). */
   stats = $state.raw<ChangeStatsBySide>(NO_STATS);
 
@@ -120,6 +126,32 @@ export class RepoExtras {
         this.metaIssues = [];
       }
     });
+    branches(id).then(
+      (b) => {
+        if (!stale) {
+          this.branchData = b;
+          this.branchError = null;
+        }
+      },
+      (err) => {
+        if (!stale) {
+          this.branchError = String(err);
+        }
+      },
+    );
+    stashes(id).then(
+      (s) => {
+        if (!stale) {
+          this.stashList = s;
+          this.stashError = null;
+        }
+      },
+      (err) => {
+        if (!stale) {
+          this.stashError = String(err);
+        }
+      },
+    );
     void take("lfs info", lfsInfo(id), (info) => (this.lfs = info));
     void take("tags", tags(id), (list) => (this.tagList = list));
     void take("branch stacks", branchStacks(id), (list) => (this.stackList = list));
@@ -231,6 +263,7 @@ export function attachRepoEffects(deps: RepoEffectsDeps) {
 
   $effect(() => {
     const id = session.id;
+    void extras.refsRetries;
     if (id === null || extras.extrasRefsRevision === 0) {
       return;
     }

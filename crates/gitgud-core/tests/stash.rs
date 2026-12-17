@@ -132,6 +132,7 @@ fn stash_and_checkout_is_one_undo_and_puts_the_edits_back_when_the_switch_fails(
     assert_eq!(stashes.len(), 1);
     assert_eq!(stashes[0].branch, "main");
     assert_eq!(stashes[0].message, "before switching to topic");
+    assert_eq!(stashes[0].left_for.as_deref(), Some("topic"));
 
     let undone = session.undo(id).unwrap();
     assert_eq!(undone.action, "Stash changes and check out topic");
@@ -149,6 +150,21 @@ fn stash_and_checkout_is_one_undo_and_puts_the_edits_back_when_the_switch_fails(
     assert_eq!(repo.git(&["branch", "--show-current"]).trim(), "main");
     assert_eq!(repo.git(&["status", "--porcelain=v2"]), before);
     assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
+}
+
+#[test]
+fn a_stash_of_yours_worded_like_stash_and_switch_is_still_yours() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "base\n").commit_all("init");
+    repo.write("a.txt", "edited\n");
+    repo.git(&["stash", "push", "-q", "-m", "before switching to topic"]);
+
+    let stashes = gitgud_core::repo::open(repo.path())
+        .unwrap()
+        .stashes()
+        .unwrap();
+    assert_eq!(stashes[0].message, "before switching to topic");
+    assert_eq!(stashes[0].left_for, None);
 }
 
 /// Unity can write the `.meta` while the stash waits for another write to end.

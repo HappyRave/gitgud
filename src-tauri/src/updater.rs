@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use gitgud_core::jobs::{JobKind, JobSpec};
+use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::sync::lock;
 use semver::Version;
@@ -46,14 +47,28 @@ pub fn manifest_url(channel: Channel, endpoint: Option<&str>) -> String {
     }
 }
 
-fn endpoint(channel: Channel) -> Result<Url, String> {
+fn endpoint(channel: Channel) -> Result<Url, Error> {
     let custom = if cfg!(debug_assertions) {
         std::env::var(ENDPOINT_ENV).ok()
     } else {
         None
     };
     let url = manifest_url(channel, custom.as_deref());
-    Url::parse(&url).map_err(|e| format!("bad update URL {url}: {e}"))
+    Url::parse(&url).map_err(|e| Error::Refused(format!("bad update URL {url}: {e}")))
+}
+
+/// A failed check: no connection to the update server reads as unreachable.
+fn check_failed(e: &tauri_plugin_updater::Error, url: &Url) -> Error {
+    let offline =
+        matches!(e, tauri_plugin_updater::Error::Reqwest(r) if r.is_connect() || r.is_timeout());
+    check_error(offline, e, url)
+}
+
+fn check_error(offline: bool, e: &dyn std::fmt::Display, url: &Url) -> Error {
+    match (offline, url.host_str()) {
+        (true, Some(host)) => Error::Refused(format!("failed to connect to {host}: {e}")),
+        _ => Error::Refused(format!("cannot check for updates: {e}")),
+    }
 }
 
 /// Which builds a check may offer.
@@ -112,12 +127,12 @@ pub struct ChannelHeads {
     portable: bool,
 }
 
-fn exe_dir() -> Result<std::path::PathBuf, String> {
+fn exe_dir() -> Result<std::path::PathBuf, Error> {
     std::env::current_exe()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| Error::Refused(format!("gitgud's own folder is unknown: {e}")))?
         .parent()
         .map(Path::to_path_buf)
-        .ok_or_else(|| "gitgud's own folder is unknown".to_owned())
+        .ok_or_else(|| Error::Refused("gitgud's own folder is unknown".to_owned()))
 }
 
 #[derive(Serialize, Clone)]
@@ -148,17 +163,19 @@ async fn check<R: Runtime>(
     app: &AppHandle<R>,
     channel: Channel,
     want: Want,
-) -> Result<Option<Update>, String> {
+) -> Result<Option<Update>, Error> {
+    let url = endpoint(channel)?;
+    let refused = |e: tauri_plugin_updater::Error| Error::Refused(e.to_string());
     app.updater_builder()
-        .endpoints(vec![endpoint(channel)?])
-        .map_err(|e| e.to_string())?
+        .endpoints(vec![url.clone()])
+        .map_err(refused)?
         .version_comparator(move |current, remote| wanted(&current, &remote.version, want))
         .on_before_exit(gitgud_core::preview::clean_open_copies)
         .build()
-        .map_err(|e| e.to_string())?
+        .map_err(refused)?
         .check()
         .await
-        .map_err(|e| format!("cannot check for updates: {e}"))
+        .map_err(|e| check_failed(&e, &url))
 }
 
 /// The newer build on `channel`, if any, or with `older` the older one to go back to. Debug builds
@@ -170,7 +187,7 @@ pub async fn update_check<R: Runtime>(
     manual: bool,
     channel: Channel,
     older: bool,
-) -> Result<Option<UpdateInfo>, String> {
+) -> Result<Option<UpdateInfo>, Error> {
     if cfg!(debug_assertions) && !manual {
         return Ok(None);
     }
@@ -182,7 +199,7 @@ pub async fn update_check<R: Runtime>(
     Ok(found)
 }
 
-fn head(found: Result<Option<Update>, String>) -> ChannelHead {
+fn head(found: Result<Option<Update>, Error>) -> ChannelHead {
     match found {
         Ok(Some(u)) => ChannelHead {
             version: Some(u.version),
@@ -195,7 +212,7 @@ fn head(found: Result<Option<Update>, String>) -> ChannelHead {
             ..ChannelHead::default()
         },
         Err(e) => ChannelHead {
-            error: Some(e),
+            error: Some(e.to_string()),
             ..ChannelHead::default()
         },
     }
@@ -207,7 +224,7 @@ fn head(found: Result<Option<Update>, String>) -> ChannelHead {
 pub async fn update_channels<R: Runtime>(
     app: AppHandle<R>,
     manual: bool,
-) -> Result<Option<ChannelHeads>, String> {
+) -> Result<Option<ChannelHeads>, Error> {
     if cfg!(debug_assertions) && !manual {
         return Ok(None);
     }
@@ -217,7 +234,9 @@ pub async fn update_channels<R: Runtime>(
     });
     let dev = head(check(&app, Channel::Dev, Want::Any).await);
     Ok(Some(ChannelHeads {
-        release: release.await.map_err(|e| e.to_string())?,
+        release: release
+            .await
+            .map_err(|e| Error::Refused(format!("the Release check stopped: {e}")))?,
         dev,
         portable: is_portable(&exe_dir()?),
     }))
@@ -229,10 +248,10 @@ pub async fn update_channels<R: Runtime>(
 pub async fn update_install<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     let update = lock(&pending.0)
         .take()
-        .ok_or("no update to install; check again")?;
+        .ok_or_else(|| Error::Refused("no update to install; check again".into()))?;
     let job = app.state::<Session>().jobs().start(
         JobSpec::new(
             JobKind::Update,
@@ -262,12 +281,10 @@ pub async fn update_install<R: Runtime>(
             *slot = Some(update);
         }
         let message = format!("cannot install the update: {e}");
-        job.finish(&Err::<(), _>(gitgud_core::repo::Error::Read(
-            message.clone(),
-        )));
-        return Err(message);
+        job.finish(&Err::<(), _>(Error::Refused(message.clone())));
+        return Err(Error::Refused(message));
     }
-    job.finish(&Ok::<(), gitgud_core::repo::Error>(()));
+    job.finish(&Ok::<(), Error>(()));
     app.restart()
 }
 
@@ -357,9 +374,23 @@ mod tests {
             head(Ok(None)).error.as_deref(),
             Some("the channel has no build yet")
         );
-        let failed = head(Err("offline".to_owned()));
+        let failed = head(Err(Error::Refused("offline".to_owned())));
         assert_eq!(failed.error.as_deref(), Some("offline"));
         assert_eq!(failed.version, None);
+    }
+
+    #[test]
+    fn an_update_server_out_of_reach_reads_as_unreachable() {
+        let url = Url::parse("https://github.com/HappyRave/gitgud/latest.json").unwrap();
+        let e = check_error(true, &"error sending request", &url);
+        assert_eq!(
+            e.failure(),
+            gitgud_core::failure::Failure::Unreachable {
+                host: Some("github.com".into())
+            }
+        );
+        let other = check_failed(&tauri_plugin_updater::Error::ReleaseNotFound, &url);
+        assert_eq!(other.failure(), gitgud_core::failure::Failure::Other);
     }
 
     #[test]

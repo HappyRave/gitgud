@@ -1,14 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import {
-    branches as readBranches,
     compare,
     compareFileDiff,
     compareStats,
     compareUnityDiff,
     predictMerge,
-    stashes as readStashes,
-    tags as readTags,
     type Branches,
     type ComparePoint,
     type CompareMode,
@@ -47,6 +44,7 @@
     mode: initialMode = null,
     file: initialFile = null,
     currentBranch = null,
+    refs = { branches: null, tags: [], stashes: [], error: null },
     root = null,
     onlaunchfail,
     busy = false,
@@ -65,6 +63,8 @@
     file?: string | null;
     /** The checked-out branch: B is predicted as a merge into it when A is this branch. */
     currentBranch?: string | null;
+    /** The pickers' lists, as the tab last read them (`RepoExtras`). */
+    refs?: { branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[]; error: string | null };
     /** The work tree, for the file rows' Explorer / terminal / editor menu. */
     root?: string | null;
     onlaunchfail?: (err: unknown) => void;
@@ -94,38 +94,11 @@
   let loading = $state(false);
   let conflicts = $state<string[] | null>(null);
 
-  let refs = $state.raw<{ branches: Branches | null; tags: TagInfo[]; stashes: StashEntry[]; error: string | null }>({
-    branches: null,
-    tags: [],
-    stashes: [],
-    error: null,
-  });
   let stats = $state.raw<ReadonlyMap<string, FileStat>>(new Map());
   // svelte-ignore state_referenced_locally
   let file = $state<string | null>(initialFile);
   let split = $state(false);
   let text = $state(false);
-
-  /** Reads the pickers' lists: at first, and whenever one opens, since branches come and go meanwhile. */
-  async function readRefs() {
-    const id = repoId;
-    const [br, tg, st] = await Promise.allSettled([readBranches(id), readTags(id), readStashes(id)]);
-    if (repoId !== id) {
-      return;
-    }
-    const failed = [br, tg, st].find((r) => r.status === "rejected");
-    refs = {
-      branches: br.status === "fulfilled" ? br.value : refs.branches,
-      tags: tg.status === "fulfilled" ? tg.value : refs.tags,
-      stashes: st.status === "fulfilled" ? st.value : refs.stashes,
-      error: failed ? String(failed.reason) : null,
-    };
-  }
-
-  $effect(() => {
-    void repoId;
-    untrack(() => void readRefs());
-  });
 
   const repoProgress = getRepoProgress();
 
@@ -287,9 +260,9 @@
 
 <section class="compare" aria-label="Compare">
   <div class="bar">
-    <RefPicker side="A" value={a} {...refs} onopen={readRefs} onpick={(p) => (a = p)} />
+    <RefPicker side="A" value={a} {...refs} onpick={(p) => (a = p)} />
     <button type="button" class="sm" title="Swap A and B" aria-label="Swap A and B" onclick={swap}><Icon name="swap" /></button>
-    <RefPicker side="B" value={b} {...refs} onopen={readRefs} onpick={(p) => (b = p)} />
+    <RefPicker side="B" value={b} {...refs} onpick={(p) => (b = p)} />
     <span class="seg" role="radiogroup" aria-label="Compare mode">
       <button
         type="button"

@@ -68,3 +68,5 @@ export const dismissJobs = (ids?: number[]) => call("jobs_dismiss", ids ? { ids 
 
 /** Calls `handler` with a job each time one is added or changes. Resolves to an unsubscribe. */
 export const onJob = (handler: (job: Job) => void) => listen<Job>("job", (e) => handler(e.payload));
+/** Calls `handler` with the ended jobs the backend stopped keeping (`job_history::keep`). */
+export const onJobsDropped = (handler: (ids: number[]) => void) => listen<number[]>("jobs-dropped", (e) => handler(e.payload));

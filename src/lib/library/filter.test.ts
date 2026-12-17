@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryFolder, LibraryRepo } from "$lib/api";
+import cases from "./pathKey.cases.json";
 import {
   buildFolderTree,
   changesTitle,
@@ -8,6 +9,7 @@ import {
   folderChoices,
   folderLabels,
   folderPathLabel,
+  pathKey,
   scoreRepoMatch,
   smartCounts,
 } from "./filter";
@@ -144,6 +146,14 @@ describe("library filter & tree helpers", () => {
     const openBonus = scoreRepoMatch(REPOS[1], "Tools", "git", true)!;
     const closedScore = scoreRepoMatch(REPOS[1], "Tools", "git", false)!;
     expect(openBonus).toBeGreaterThan(closedScore);
+  });
+});
+
+describe("pathKey", () => {
+  it("keys a path as Rust's path_key does (the same cases are checked there)", () => {
+    for (const [path, key] of cases) {
+      expect(pathKey(path), path).toBe(key);
+    }
   });
 });
 

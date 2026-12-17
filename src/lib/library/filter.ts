@@ -23,9 +23,10 @@ export interface LibraryGroup {
   hiddenCount: number;
 }
 
-/** Case-insensitive normalized path comparison key matching gitgud-core. */
+/** Rust's `paths::path_key` (Windows); both are held to `pathKey.cases.json`. */
 export function pathKey(path: string): string {
-  return path.trim().replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+  const s = path.trim().replaceAll("\\", "/");
+  return (s.startsWith("//?/") ? s.slice(4) : s).replace(/\/+$/, "").toLowerCase();
 }
 
 export const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);

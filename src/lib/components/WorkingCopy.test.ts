@@ -6,6 +6,7 @@ import { paneLists } from "$lib/changes/rows";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
+import { fakeRepoTab } from "$lib/test/repoTab";
 import WorkingCopy from "./WorkingCopy.svelte";
 
 vi.mock("$lib/changes/rows", async (original) => {
@@ -49,17 +50,16 @@ const overlaps = (...paths: string[]): Overlap => ({
   })),
 });
 
+/** The working copy in a fake repo tab, whose actions the tests read. */
+function mount(props: Partial<ComponentProps<typeof WorkingCopy>> = {}) {
+  const { tab, context } = fakeRepoTab();
+  const view = render(WorkingCopy, { props: { repoId: 1, status: STATUS, revision: 0, branch: "main", ...props }, context });
+  return { view, nav: tab.nav, actions: tab.actions };
+}
+
 function setup() {
   mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-  const props = {
-    onstage: vi.fn(),
-    onunstage: vi.fn(),
-    ondiscard: vi.fn(),
-    onhunk: vi.fn(),
-    oncommit: vi.fn(async () => {}),
-  };
-  render(WorkingCopy, { repoId: 1, status: STATUS, revision: 0, branch: "main", ...props });
-  return props;
+  return mount().actions;
 }
 
 const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
@@ -89,18 +89,7 @@ it("switches views with the panes on screen", async () => {
 describe("WorkingCopy in a short window (foldDiff)", () => {
   function setupFolded() {
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    render(WorkingCopy, {
-      repoId: 1,
-      status: STATUS,
-      revision: 0,
-      branch: "main",
-      foldDiff: true,
-      onstage: vi.fn(),
-      onunstage: vi.fn(),
-      ondiscard: vi.fn(),
-      onhunk: vi.fn(),
-      oncommit: vi.fn(async () => {}),
-    });
+    mount({ foldDiff: true });
     return screen.getByRole("group", { name: "Working copy pane" });
   }
 
@@ -185,7 +174,7 @@ describe("WorkingCopy keys", () => {
   });
 
   it("Space stages or unstages the selected file; Shift+⌫ discards an unstaged one", async () => {
-    const { onstage, onunstage, ondiscard } = setup();
+    const { stage, unstage, discard } = setup();
 
     await key({ key: "ArrowDown" });
     await key({ key: " " });
@@ -194,15 +183,14 @@ describe("WorkingCopy keys", () => {
     await key({ key: " " });
     await key({ key: "Backspace", shiftKey: true });
 
-    expect(onunstage.mock.calls).toEqual([[["both.txt"]]]);
-    expect(onstage.mock.calls).toEqual([[["both.txt"]]]);
-    expect(ondiscard.mock.calls).toEqual([[["both.txt"]]]);
+    expect(unstage.mock.calls).toEqual([[["both.txt"]]]);
+    expect(stage.mock.calls).toEqual([[["both.txt"]]]);
+    expect(discard.mock.calls).toEqual([[["both.txt"]]]);
   });
 
   it("keeps the keyboard in the pane when the focused file leaves its list", async () => {
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    const props = { repoId: 1, revision: 0, branch: "main", onstage: vi.fn(), onunstage: vi.fn(), ondiscard: vi.fn(), onhunk: vi.fn(), oncommit: vi.fn() };
-    const view = render(WorkingCopy, { ...props, status: STATUS });
+    const { view } = mount();
     const row = screen.getByRole("button", { name: "stray.txt" });
     row.focus();
     await fireEvent.click(row);
@@ -213,19 +201,19 @@ describe("WorkingCopy keys", () => {
   });
 
   it("A stages every change and untracked file; C focuses the message", async () => {
-    const { onstage } = setup();
+    const { stage } = setup();
 
     await key({ key: "a" });
     await key({ key: "c" });
 
-    expect(onstage).toHaveBeenCalledWith(["both.txt", "stray.txt"]);
+    expect(stage).toHaveBeenCalledWith(["both.txt", "stray.txt"]);
     expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveFocus();
   });
 
   const diffLine = (text: string) => (_: string, el: Element | null) => el?.tagName === "TD" && el.textContent === text;
 
   it("Alt+↓ moves to the next hunk, S stages it, ⌫ discards it", async () => {
-    const { onhunk } = setup();
+    const { hunk } = setup();
     await key({ key: "ArrowDown" });
     await key({ key: "ArrowDown" });
     await screen.findByText(diffLine("+new 20"));
@@ -235,66 +223,53 @@ describe("WorkingCopy keys", () => {
     await key({ key: "Backspace" });
     await key({ key: "u" });
 
-    expect(onhunk.mock.calls.map(([path, action, h]) => [path, action, h.oldStart])).toEqual([
+    expect(hunk.mock.calls.map(([path, action, h]) => [path, action, h.oldStart])).toEqual([
       ["both.txt", "stage", 20],
       ["both.txt", "discard", 20],
     ]);
   });
 
   it("U unstages the hunk on the staged side", async () => {
-    const { onhunk } = setup();
+    const { hunk } = setup();
     await fireEvent.click(within(screen.getByRole("list", { name: "Staged" })).getByRole("button", { name: "both.txt" }));
     await screen.findByText(diffLine("+new 1"));
 
     await key({ key: "s" });
     await key({ key: "u" });
 
-    expect(onhunk.mock.calls.map(([, action, h]) => [action, h.oldStart])).toEqual([["unstage", 1]]);
+    expect(hunk.mock.calls.map(([, action, h]) => [action, h.oldStart])).toEqual([["unstage", 1]]);
   });
 
   it("Space on a focused button presses that button instead", async () => {
-    const { onstage, onunstage } = setup();
+    const { stage, unstage } = setup();
     await key({ key: "ArrowDown" });
 
     await fireEvent.keyDown(screen.getByRole("button", { name: "Stage all (Changes)" }), { key: " " });
 
-    expect(onstage).not.toHaveBeenCalled();
-    expect(onunstage).not.toHaveBeenCalled();
+    expect(stage).not.toHaveBeenCalled();
+    expect(unstage).not.toHaveBeenCalled();
   });
 
   it("stays off while suspended (a dialog is open)", async () => {
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    const onstage = vi.fn();
-    const ondiscard = vi.fn();
-    render(WorkingCopy, {
-      repoId: 1,
-      status: STATUS,
-      revision: 0,
-      branch: "main",
-      suspended: true,
-      onstage,
-      onunstage: vi.fn(),
-      ondiscard,
-      onhunk: vi.fn(),
-      oncommit: vi.fn(async () => {}),
-    });
+    const { stage, discard } = mount({ suspended: true }).actions;
 
     await fireEvent.click(within(screen.getByRole("list", { name: "Changes" })).getByRole("button", { name: "both.txt" }));
     await key({ key: "a" });
     await key({ key: "Backspace", shiftKey: true });
 
-    expect(onstage).not.toHaveBeenCalled();
-    expect(ondiscard).not.toHaveBeenCalled();
+    expect(stage).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
   });
 
   it("leaves keys alone when focus is somewhere else", async () => {
-    const { onstage } = setup();
+    const { stage } = setup();
     const outside = document.createElement("button");
     document.body.append(outside);
 
     await fireEvent.keyDown(outside, { key: "a" });
 
-    expect(onstage).not.toHaveBeenCalled();
+    expect(stage).not.toHaveBeenCalled();
     outside.remove();
   });
 
@@ -309,29 +284,17 @@ describe("WorkingCopy keys", () => {
       ],
     };
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    const onstage = vi.fn();
-    const ondiscard = vi.fn();
-    render(WorkingCopy, {
-      repoId: 1,
-      status: multiStatus,
-      revision: 0,
-      branch: "main",
-      onstage,
-      onunstage: vi.fn(),
-      ondiscard,
-      onhunk: vi.fn(),
-      oncommit: vi.fn(async () => {}),
-    });
+    const { stage, discard } = mount({ status: multiStatus }).actions;
 
     await fireEvent.click(screen.getByRole("button", { name: "a.txt" }));
     await fireEvent.click(screen.getByRole("button", { name: "u.txt" }), { shiftKey: true });
 
     expect(screen.getByRole("group", { name: "Selected files" })).toHaveTextContent("Stage 3");
     await fireEvent.keyDown(screen.getByRole("button", { name: "u.txt" }), { key: " " });
-    expect(onstage).toHaveBeenCalledWith(["a.txt", "b.txt", "u.txt"]);
+    expect(stage).toHaveBeenCalledWith(["a.txt", "b.txt", "u.txt"]);
 
     await key({ key: "Backspace", shiftKey: true });
-    expect(ondiscard).toHaveBeenCalledWith(["a.txt", "b.txt", "u.txt"]);
+    expect(discard).toHaveBeenCalledWith(["a.txt", "b.txt", "u.txt"]);
 
     await key({ key: "Escape" });
     expect(screen.queryByRole("group", { name: "Selected files" })).not.toBeInTheDocument();
@@ -339,7 +302,7 @@ describe("WorkingCopy keys", () => {
     // Ctrl+click adds b.txt alongside u.txt, then Stage 2 sends both in display order.
     await fireEvent.click(screen.getByRole("button", { name: "b.txt" }), { ctrlKey: true });
     await fireEvent.click(screen.getByRole("button", { name: "Stage 2" }));
-    expect(onstage).toHaveBeenLastCalledWith(["b.txt", "u.txt"]);
+    expect(stage).toHaveBeenLastCalledWith(["b.txt", "u.txt"]);
   });
 });
 
@@ -347,18 +310,8 @@ describe("WorkingCopy layout", () => {
   type Extra = Partial<ComponentProps<typeof WorkingCopy>>;
   function show(extra: Extra = {}, status: Status = STATUS) {
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    return render(WorkingCopy, {
-      repoId: 1,
-      status,
-      revision: 0,
-      branch: "main",
-      onstage: vi.fn(),
-      onunstage: vi.fn(),
-      ondiscard: vi.fn(),
-      onhunk: vi.fn(),
-      oncommit: vi.fn(async () => {}),
-      ...extra,
-    });
+    const { view, nav, actions } = mount({ ...extra, status });
+    return { ...view, nav, actions };
   }
 
   it("names the branch and the repo root in its header", () => {
@@ -379,7 +332,7 @@ describe("WorkingCopy layout", () => {
   });
 
   it("keeps the diff area with nothing selected, and the key hints in the lane", () => {
-    show({ onstash: vi.fn() });
+    show();
 
     expect(screen.getByText("No file selected")).toBeInTheDocument();
     expect(screen.getByText("Pick a file to see its diff.")).toBeInTheDocument();
@@ -400,18 +353,17 @@ describe("WorkingCopy layout", () => {
   });
 
   it("Show on the overlap line selects the files, or the remote's change when they're all committed", async () => {
-    const onseechange = vi.fn();
-    const { unmount } = show({ overlap: overlaps("both.txt", "gone.txt"), onseechange });
+    const first = show({ overlap: overlaps("both.txt", "gone.txt") });
     await fireEvent.click(screen.getByRole("button", { name: "Show" }));
     const current = () => [...document.querySelectorAll("[data-file-row].sel, [data-file-row].current")].map((r) => r.textContent);
     expect(current().join()).toContain("both.txt");
-    expect(onseechange).not.toHaveBeenCalled();
-    unmount();
+    expect(first.nav.revealInGraph).not.toHaveBeenCalled();
+    first.unmount();
 
     const committed = overlaps("pushed-later.txt");
-    show({ overlap: committed, onseechange });
+    const { nav } = show({ overlap: committed });
     await fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    expect(onseechange).toHaveBeenCalledWith(committed.files[0]);
+    expect(nav.revealInGraph).toHaveBeenCalledWith(committed.files[0].newestCommit);
   });
 
   describe("with nothing to commit", () => {
@@ -456,25 +408,32 @@ describe("WorkingCopy layout", () => {
   });
 
   it("points at what 'Stash and switch' left on this branch, never at other stashes", async () => {
-    const stash = (index: number, branch: string, message: string) => ({ index, id: `${index}`, shortId: `${index}`, message, branch, time: 0, parentId: "" });
-    const onstashselect = vi.fn();
-    const onstashpop = vi.fn();
-    const props = { repoId: 1, status: STATUS, revision: 0, branch: "main", onstashselect, onstashpop };
-    const { rerender } = render(WorkingCopy, { ...props, stashes: [stash(0, "main", "wip"), stash(1, "topic", "before switching to main")] });
+    const stash = (index: number, branch: string, message: string, leftFor?: string) => ({
+      index,
+      id: `${index}`,
+      shortId: `${index}`,
+      message,
+      branch,
+      time: 0,
+      parentId: "",
+      leftFor,
+    });
+    // Your own stash worded like gitgud's is still yours: only Rust's leftFor counts.
+    const yours = stash(0, "main", "before switching to topic");
+    const { view, nav, actions } = mount({ stashes: [yours, stash(1, "topic", "before switching to main", "main")] });
     expect(screen.queryByText(/Stashed here/)).toBeNull();
 
-    await rerender({ stashes: [stash(0, "main", "wip"), stash(2, "main", "before switching to topic")] });
+    await view.rerender({ stashes: [yours, stash(2, "main", "before switching to topic", "topic")] });
     expect(screen.getByText("Stashed here before switching to topic")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await fireEvent.click(screen.getByRole("button", { name: "Pop" }));
-    expect(onstashselect).toHaveBeenCalledWith(2);
-    expect(onstashpop).toHaveBeenCalledWith(2);
+    expect(nav.selectStashFromDrawer).toHaveBeenCalledWith(2);
+    expect(actions.stashPop).toHaveBeenCalledWith(2);
   });
 
   it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {
-    const onlock = vi.fn();
-    show(
-      { onlock, locksSupported: true },
+    const { actions } = show(
+      { locksSupported: true },
       { ...STATUS, entries: [{ path: "Hero.psd", kind: "tracked", index: null, worktree: "modified", lfs: true }] },
     );
     expect(screen.queryByText(/isn't locked yet/)).not.toBeInTheDocument();
@@ -482,7 +441,7 @@ describe("WorkingCopy layout", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Hero.psd" }));
     expect(screen.getByRole("status")).toHaveTextContent("This LFS asset isn't locked yet.");
     await fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Lock file" }));
-    expect(onlock).toHaveBeenCalledWith("Hero.psd");
+    expect(actions.lockFile).toHaveBeenCalledWith("Hero.psd");
   });
 });
 
@@ -500,7 +459,7 @@ describe("WorkingCopy views and filter (R20)", () => {
   ];
   const show = () => {
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries }, revision: 0, branch: "main", onstage: vi.fn(), oncommit: vi.fn(async () => {}) });
+    mount({ status: { ...STATUS, entries } });
   };
 
   it("switches List / Tree / Ticks for every repo and remembers it; Ticks has one pane", async () => {
@@ -561,8 +520,7 @@ describe("WorkingCopy views and filter (R20)", () => {
   it("in a tree, Ctrl / Shift on a folder picks every file inside like the list does, opening its folds", async () => {
     const tree: Status["entries"] = [...entries, { path: "zed.txt", kind: "tracked", index: null, worktree: "modified" }];
     mockCommands({ worktree_file_diff: ({ path }) => ({ ...DIFF, path }) });
-    const onstage = vi.fn();
-    render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries: tree }, revision: 0, branch: "main", onstage, oncommit: vi.fn(async () => {}) });
+    const { stage } = mount({ status: { ...STATUS, entries: tree } }).actions;
     await fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tests" }));
     expect(screen.queryByRole("button", { name: "Assets/Tests/A.cs" })).toBeNull();
@@ -572,7 +530,7 @@ describe("WorkingCopy views and filter (R20)", () => {
     expect(screen.getByRole("button", { name: "Tests" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Assets" })).toHaveAttribute("aria-expanded", "true");
     await fireEvent.click(screen.getByRole("button", { name: "Stage 3" }));
-    expect(onstage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs", "zed.txt"]);
+    expect(stage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs", "zed.txt"]);
 
     // Ctrl again takes the folder's files off; Shift picks the range from the anchor through the folder.
     await fireEvent.click(screen.getByRole("button", { name: "Assets" }), { ctrlKey: true });
@@ -580,7 +538,7 @@ describe("WorkingCopy views and filter (R20)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Assets/Boat.cs" }));
     await fireEvent.click(screen.getByRole("button", { name: "Tests" }), { shiftKey: true });
     await fireEvent.click(screen.getByRole("button", { name: "Stage 2" }));
-    expect(onstage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs"]);
+    expect(stage).toHaveBeenLastCalledWith(["Assets/Tests/A.cs", "Assets/Boat.cs"]);
   });
 });
 
@@ -592,7 +550,7 @@ describe("WorkingCopy compare", () => {
       { path: "UI/old.png", kind: "tracked", index: null, worktree: "deleted" },
       { path: "UI/hud.png", kind: "tracked", index: null, worktree: "modified" },
     ];
-    render(WorkingCopy, { repoId: 1, status: { ...STATUS, entries }, revision: 0, branch: "main", onstage: vi.fn(), oncommit: vi.fn(async () => {}) });
+    mount({ status: { ...STATUS, entries } });
 
     await fireEvent.click(screen.getByRole("button", { name: "UI/new.png" }));
     await fireEvent.click(screen.getByRole("button", { name: "UI/old.png" }), { ctrlKey: true });

@@ -147,12 +147,10 @@ impl Session {
         action: &str,
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        self.exclusive(id, action, |open, git| {
-            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))
-        })?;
-        self.record_timing(action, started);
-        self.refresh(id)
+        self.write_with(id, action, |open, git| {
+            OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
+            Ok(action)
+        })
     }
 
     pub(super) fn write_paths(
@@ -162,12 +160,33 @@ impl Session {
         paths: &[String],
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        self.exclusive_paths(id, action, |open, git| {
+        self.write_with_paths(id, action, |open, git| {
             OpLog::for_repo(&open.repo).record(&open.repo, git, action, || op(&open.repo, git))?;
-            Ok(((), paths.to_vec()))
-        })?;
-        self.record_timing(action, started);
+            Ok((action, paths.to_vec()))
+        })
+    }
+
+    /// Runs `f` as [`Session::exclusive`] does, records its time under the action it names,
+    /// then refreshes.
+    pub(super) fn write_with<A: AsRef<str>>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<A, Error>,
+    ) -> Result<Opened, Error> {
+        self.write_with_paths(id, title, |open, git| Ok((f(open, git)?, Vec::new())))
+    }
+
+    /// As [`Session::write_with`], `f` also naming the paths it wrote.
+    pub(super) fn write_with_paths<A: AsRef<str>>(
+        &self,
+        id: u32,
+        title: &str,
+        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(A, Vec<String>), Error>,
+    ) -> Result<Opened, Error> {
+        let started = Instant::now();
+        let action = self.exclusive_paths(id, title, f)?;
+        self.record_timing(action.as_ref(), started);
         self.refresh(id)
     }
 
@@ -183,8 +202,7 @@ impl Session {
         paths: &[String],
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        self.exclusive_paths(id, action, |open, git| {
+        self.write_with_paths(id, action, |open, git| {
             OpLog::for_repo(&open.repo).record_destructive(
                 &open.repo,
                 git,
@@ -192,10 +210,8 @@ impl Session {
                 paths,
                 || op(&open.repo, git),
             )?;
-            Ok(((), paths.to_vec()))
-        })?;
-        self.record_timing(action, started);
-        self.refresh(id)
+            Ok((action, paths.to_vec()))
+        })
     }
 
     /// As [`Session::write_destructive`], computing `paths` under the write lock
@@ -210,14 +226,17 @@ impl Session {
         prepare: impl FnOnce(&Repo, &GitCli) -> Result<Vec<String>, Error>,
         op: impl FnOnce(&Repo, &GitCli) -> Result<(), Error>,
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        self.exclusive(id, action, |open, git| {
+        self.write_with(id, action, |open, git| {
             let paths = prepare(&open.repo, git)?;
-            OpLog::for_repo(&open.repo)
-                .record_destructive(&open.repo, git, action, &paths, || op(&open.repo, git))
-        })?;
-        self.record_timing(action, started);
-        self.refresh(id)
+            OpLog::for_repo(&open.repo).record_destructive(
+                &open.repo,
+                git,
+                action,
+                &paths,
+                || op(&open.repo, git),
+            )?;
+            Ok(action)
+        })
     }
 
     /// Runs `f` as the only write on repo `id`, with its watcher paused, as a

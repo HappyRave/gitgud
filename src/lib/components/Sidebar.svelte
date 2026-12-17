@@ -3,14 +3,12 @@
   import { SvelteSet } from "svelte/reactivity";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { capFit, capFitRows } from "$lib/capFit";
-  import { getRepoTab } from "$lib/repo/context";
-  import type { RepoMenus } from "$lib/repo/menus";
+  import { repoTab } from "$lib/repo/context";
+  import { refActions } from "$lib/repo/menus";
   import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/sets";
   import { fileName, plural, repoName } from "$lib/text";
   import {
-    branches as loadBranches,
-    stashes as loadStashes,
     type Branch,
     type BranchStack,
     type Branches,
@@ -30,14 +28,12 @@
   import GlyphText from "./GlyphText.svelte";
   import LockIcon from "./LockIcon.svelte";
 
-  const { nav, actions, menus } = getRepoTab();
+  const { session, nav, actions, menus } = repoTab();
   // The small framed actions' height (CSS px), fitted to their labels at every screen scale.
   const SACT = 18;
 
   let {
     repoId,
-    revision,
-    active = true,
     busy = false,
     refreshingLocks = false,
     workingOpen = false,
@@ -47,54 +43,27 @@
     selectedStash = null,
     lfsInfo = null,
     locks = [],
-    data = $bindable(null),
-    stashList = $bindable([]),
-    oncheckout = actions?.guardedCheckout ?? (() => {}),
-    onmerge = nav?.openMerge ?? (() => {}),
-    onrebase = nav?.openRebase ?? (() => {}),
-    oncompare = nav?.compareBranch,
-    oncomparetag = nav?.compareTag,
-    onworking = nav?.openWorkingFromDrawer,
-    onoplog = nav?.toggleOpLogFromDrawer ?? (() => {}),
-    oncreatebranch = nav?.openBranchCreate,
-    onrenamebranch = nav?.openBranchRename,
-    ondeletebranch = actions?.deleteBranch,
-    onsetupstream = actions?.setBranchUpstream,
-    oncheckoutremote = nav?.openCheckoutRemote,
-    onopenpr = actions?.openPrForBranch,
-    onstashselect = nav?.selectStashFromDrawer,
-    onstashapply = actions?.stashApply,
-    onstashpop = actions?.stashPop,
-    onstashdrop = actions?.stashDrop,
-    onrefreshlocks = actions ? () => actions.refreshLocks() : undefined,
-    onunlock = actions?.unlockFile,
+    data = null,
+    stashList = [],
+    error = null,
+    stashError = null,
+    onretry,
     tags = [],
-    oncreatetag = nav?.openTagCreate,
-    onpushtag = actions?.pushTag,
-    ondeletetag = actions?.deleteTag,
-    ondeleteremotetag = nav?.openDeleteRemoteTag,
-    onselecttag = nav?.selectTagFromDrawer,
     proposals = [],
     unreadable = [],
     selectedProposal = null,
-    onselectproposal = nav?.selectProposalFromDrawer,
-    onrejectproposals = actions?.rejectProposals,
-    onremoveunreadable = actions?.removeUnreadableProposal,
     stacks = [],
-    onrestack = actions?.runRestack,
-    onopenstackpr = actions?.openStackPr,
     worktrees = [],
-    onproposeworktree = actions?.proposeWorktree,
   }: {
-    /** "Rebase current onto" from a branch's context menu. */
-    onrebase?: (branch: string) => void;
-    /** The loaded branches, bindable so the toolbar can show the current one's ahead / behind. */
+    /** The branches and stashes as the tab last read them (`RepoExtras`). */
     data?: Branches | null;
     stashList?: StashEntry[];
+    /** Why the branches / the stashes couldn't be read. */
+    error?: string | null;
+    stashError?: string | null;
+    /** Reads the lists again. */
+    onretry?: () => void;
     repoId: number;
-    /** Changes after every write or outside change, so the lists reload. */
-    revision: number;
-    active?: boolean;
     busy?: boolean;
     refreshingLocks?: boolean;
     workingOpen?: boolean;
@@ -105,51 +74,14 @@
     selectedStash?: number | null;
     lfsInfo?: LfsInfo | null;
     locks?: LfsLock[];
-    /** Double-click (or Enter) on a local branch. */
-    oncheckout?: (branch: string) => void;
-    /** "Merge into current" from a branch's context menu. */
-    onmerge?: (branch: string) => void;
-    /** "Compare with current": the current branch as A, this one as B (R12). */
-    oncompare?: (branch: string) => void;
-    /** "Compare with current" on a tag: the tag as A, the current branch as B, so B shows what changed since. */
-    oncomparetag?: (tag: string) => void;
-    onworking?: () => void;
-    onoplog?: () => void;
-    oncreatebranch?: (at?: string) => void;
-    onrenamebranch?: (branch: string) => void;
-    ondeletebranch?: (branch: string, remote?: string) => void;
-    onsetupstream?: (branch: string, upstream: string | null) => void;
-    oncheckoutremote?: (remoteBranch: string) => void;
-    onopenpr?: (branch: string) => void;
-    onstashselect?: (index: number) => void;
-    onstashapply?: (index: number) => void;
-    onstashpop?: (index: number) => void;
-    onstashdrop?: (index: number) => void;
-    onrefreshlocks?: () => void;
-    onunlock?: (path: string, force: boolean) => void;
     tags?: TagInfo[];
-    oncreatetag?: () => void;
-    onpushtag?: (remote: string, name: string) => void;
-    ondeletetag?: (name: string) => void;
-    ondeleteremotetag?: (remote: string, name: string) => void;
-    onselecttag?: (target: string) => void;
     proposals?: ProposalSummary[];
     unreadable?: UnreadableProposal[];
     selectedProposal?: string | null;
-    onselectproposal?: (id: string) => void;
-    onrejectproposals?: (ids: string[]) => void;
-    onremoveunreadable?: (id: string) => void;
     stacks?: BranchStack[];
-    onrestack?: (topBranch: string, onto: string) => void;
-    onopenstackpr?: (url: string) => void;
     worktrees?: WorktreeInfo[];
-    onproposeworktree?: (wt: WorktreeInfo) => void;
   } = $props();
 
-  let error = $state<string | null>(null);
-  let stashError = $state<string | null>(null);
-  /** Bumped by Retry, to read the lists again. */
-  let retries = $state(0);
   const collapsed = new SvelteSet<string>();
   const openRemotes = new SvelteSet<string>();
   const flippedFolders = new SvelteSet<string>();
@@ -179,24 +111,7 @@
     remotes: data?.remotes ?? [],
     waiting,
     blocked: waiting ?? stopped,
-    oncheckout,
-    oncheckoutremote,
-    onmerge,
-    onrebase,
-    oncompare,
-    oncomparetag,
-    oncreatebranch,
-    onrenamebranch,
-    ondeletebranch,
-    onsetupstream,
-    onopenpr,
-    onstashapply,
-    onstashpop,
-    onstashdrop,
-    onselecttag,
-    onpushtag,
-    ondeletetag,
-    ondeleteremotetag,
+    ...refActions(nav, actions),
   });
 
   function openMenu(event: MouseEvent, content: MenuContent | null) {
@@ -206,68 +121,29 @@
     }
   }
 
-  async function openRemoteMenu(event: MouseEvent, menus: RepoMenus, remote: string) {
+  async function openRemoteMenu(event: MouseEvent, remote: string) {
     event.preventDefault();
     const at = menuPosition(event);
     try {
       menu = { ...at, ...(await remoteMenu(menus, repoId, remote)) };
     } catch (err) {
-      menus.deps.session.reportError(err);
+      session.reportError(err);
     }
   }
 
   function onBranchKey(event: KeyboardEvent, branch: Branch) {
     if (event.key === "Enter" && !branch.current && !merging && !busy) {
-      oncheckout(branch.name);
-    } else if (event.key === "F2" && !busy && !merging && onrenamebranch) {
+      actions.guardedCheckout(branch.name);
+    } else if (event.key === "F2" && !busy && !merging) {
       event.preventDefault();
-      onrenamebranch(branch.name);
-    } else if (event.key === "Delete" && !busy && !merging && !branch.current && ondeletebranch) {
+      nav.openBranchRename(branch.name);
+    } else if (event.key === "Delete" && !busy && !merging && !branch.current) {
       event.preventDefault();
-      ondeletebranch(branch.name);
+      actions.deleteBranch(branch.name);
     }
   }
 
   const rows = $derived(data ? visibleRows(branchTree(data.local), collapsed) : []);
-
-  $effect(() => {
-    let stale = false;
-    const id = repoId;
-    const rev = revision;
-    void retries;
-    if (!active && rev === 0) {
-      return;
-    }
-    loadBranches(id).then(
-      (b) => {
-        if (!stale && repoId === id && revision === rev) {
-          data = b;
-          error = null;
-        }
-      },
-      (err) => {
-        if (!stale) {
-          error = String(err);
-        }
-      },
-    );
-    loadStashes(id).then(
-      (s) => {
-        if (!stale && repoId === id && revision === rev) {
-          stashList = s;
-          stashError = null;
-        }
-      },
-      (err) => {
-        if (!stale) {
-          stashError = String(err);
-        }
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  });
 
   const picked = new SvelteSet<string>();
   let pickAnchor: string | null = null;
@@ -295,7 +171,7 @@
     if (!ctrl && !event.shiftKey) {
       picked.clear();
       pickAnchor = id;
-      onselectproposal?.(id);
+      nav.selectProposalFromDrawer(id);
       return;
     }
     if (picked.size === 0 && selectedProposal) {
@@ -323,11 +199,11 @@
     }
     const ids = kind === "all" ? proposals.map((p) => p.id) : pickedIds;
     picked.clear();
-    onrejectproposals?.(ids);
+    actions.rejectProposals(ids);
   }
 
   function onProposalKey(event: KeyboardEvent, id: string) {
-    if (event.key === "Delete" && !busy && onrejectproposals) {
+    if (event.key === "Delete" && !busy) {
       event.preventDefault();
       if (pickedIds.length === 0) {
         picked.add(id);
@@ -345,15 +221,13 @@
   <section aria-label="History">
     <h3>Workspace</h3>
     <ul>
-      {#if onworking}
-        <li>
-          <button class="it" class:sel={workingOpen} aria-label="Working copy" aria-pressed={workingOpen} onclick={onworking}>
-            <span class="ic"><Icon name="edit" /></span>Working copy{#if changesCount > 0}<span class="wcount">{changesCount}</span>{/if}<span class="r">Ctrl+1</span>
-          </button>
-        </li>
-      {/if}
       <li>
-        <button class="it" class:sel={oplogOpen} aria-label="Op log" aria-pressed={oplogOpen} onclick={onoplog}>
+        <button class="it" class:sel={workingOpen} aria-label="Working copy" aria-pressed={workingOpen} onclick={nav.openWorkingFromDrawer}>
+          <span class="ic"><Icon name="edit" /></span>Working copy{#if changesCount > 0}<span class="wcount">{changesCount}</span>{/if}<span class="r">Ctrl+1</span>
+        </button>
+      </li>
+      <li>
+        <button class="it" class:sel={oplogOpen} aria-label="Op log" aria-pressed={oplogOpen} onclick={nav.toggleOpLogFromDrawer}>
           <span class="ic"><Icon name="undo" /></span>Op log<span class="r">Ctrl+3</span>
         </button>
       </li>
@@ -364,7 +238,7 @@
     <section aria-label="Inbox">
       <h3>
         Inbox <span class="ct">{proposals.length + unreadable.length}</span>
-        {#if onrejectproposals && proposals.length > 0}
+        {#if proposals.length > 0}
           {#if pickedIds.length > 0}
             <button
               type="button"
@@ -406,7 +280,7 @@
               }}
               onclick={(e) => pickProposal(e, proposal.id)}
               onkeydown={(e) => onProposalKey(e, proposal.id)}
-              oncontextmenu={menus &&((e) => openMenu(e, proposalMenu(menus,proposal, picked.has(proposal.id) ? pickedIds : undefined)))}
+              oncontextmenu={(e) => openMenu(e, proposalMenu(menus, proposal, picked.has(proposal.id) ? pickedIds : undefined))}
             >
               <span class="ic"><Icon name="sparkle" /></span>
               <span class="nm">{subject}</span>
@@ -419,21 +293,19 @@
           </li>
         {/each}
         {#each unreadable as u (u.id)}
-          <li oncontextmenu={menus &&((e) => openMenu(e, unreadableMenu(menus,u)))}>
+          <li oncontextmenu={(e) => openMenu(e, unreadableMenu(menus, u))}>
             <div class="it" title="Damaged, or written by a newer gitgud: {u.reason}">
               <span class="ic warn-ct"><Icon name="warning" /></span>
               <span class="nm">Unreadable proposal</span>
-              {#if onremoveunreadable}
-                <button
-                  type="button"
-                  class="sact"
-                  {@attach capFit(SACT)}
-                  class:armed={armed.isArmed(u.id)}
-                  disabled={busy}
-                  title={armed.isArmed(u.id) ? "Click again to delete it for good" : "Delete this proposal"}
-                  onclick={() => armed.confirm(u.id) && onremoveunreadable(u.id)}>{armed.isArmed(u.id) ? "Remove?" : "Remove"}</button
-                >
-              {/if}
+              <button
+                type="button"
+                class="sact"
+                {@attach capFit(SACT)}
+                class:armed={armed.isArmed(u.id)}
+                disabled={busy}
+                title={armed.isArmed(u.id) ? "Click again to delete it for good" : "Delete this proposal"}
+                onclick={() => armed.confirm(u.id) && actions.removeUnreadableProposal(u.id)}>{armed.isArmed(u.id) ? "Remove?" : "Remove"}</button
+              >
             </div>
           </li>
         {/each}
@@ -447,22 +319,20 @@
       <ul>
         {#each worktrees as wt (wt.path)}
           {@const label = wt.branch ?? repoName(wt.path)}
-          <li oncontextmenu={menus &&((e) => openMenu(e, worktreeMenu(menus,wt)))}>
+          <li oncontextmenu={(e) => openMenu(e, worktreeMenu(menus, wt))}>
             <div class="it" title={wt.path}>
               <span class="ic"><Icon name="worktree" /></span>
               <span class="nm">{label}</span>
               {#if wt.dirtyCount > 0}
                 <span class="r">{wt.dirtyCount}</span>
-                {#if onproposeworktree}
-                  <button
-                    type="button"
-                    class="sact"
-                    {@attach capFit(SACT)}
-                    disabled={busy || merging}
-                    title="Import dirty changes as a gitgud proposal"
-                    onclick={() => onproposeworktree(wt)}>Propose</button
-                  >
-                {/if}
+                <button
+                  type="button"
+                  class="sact"
+                  {@attach capFit(SACT)}
+                  disabled={busy || merging}
+                  title="Import dirty changes as a gitgud proposal"
+                  onclick={() => actions.proposeWorktree(wt)}>Propose</button
+                >
               {/if}
             </div>
           </li>
@@ -474,11 +344,9 @@
   <section aria-label="Branches">
     <h3>
       Branches <span class="ct">{data?.local.length ?? ""}</span>
-      {#if oncreatebranch}
-        <button class="add ghost icon xxs" title="New branch (Ctrl+B)" aria-label="New branch" disabled={busy || merging} onclick={() => oncreatebranch()}
-          ><Icon name="add" /></button
-        >
-      {/if}
+      <button class="add ghost icon xxs" title="New branch (Ctrl+B)" aria-label="New branch" disabled={busy || merging} onclick={() => nav.openBranchCreate()}
+        ><Icon name="add" /></button
+      >
     </h3>
     <ul>
       {#each rows as { node, depth } (node.kind === "folder" ? node.path : node.branch.name)}
@@ -489,8 +357,7 @@
               title={node.path}
               aria-expanded={!collapsed.has(node.path)}
               onclick={() => toggleSet(collapsed, node.path)}
-              oncontextmenu={menus &&
-                ((e) => openMenu(e, branchFolderMenu(menus,node.path, !collapsed.has(node.path), () => toggleSet(collapsed, node.path))))}
+              oncontextmenu={(e) => openMenu(e, branchFolderMenu(menus, node.path, !collapsed.has(node.path), () => toggleSet(collapsed, node.path)))}
             >
               <span class="ic"><Icon name={collapsed.has(node.path) ? "folder" : "folderOpen"} /></span><span class="nm">{node.name}/</span>
             </button>
@@ -502,7 +369,7 @@
               aria-current={branch.current ? "true" : undefined}
               title={branch.current ? `${branch.name} · current branch · right-click for more` : `Double-click to check out ${branch.name} · right-click for more`}
               aria-disabled={busy && !branch.current ? "true" : undefined}
-              ondblclick={() => !branch.current && !merging && !busy && oncheckout(branch.name)}
+              ondblclick={() => !branch.current && !merging && !busy && actions.guardedCheckout(branch.name)}
               onkeydown={(e) => onBranchKey(e, branch)}
               oncontextmenu={(e) => openMenu(e, branchMenu(refs(), branch))}
             >
@@ -524,34 +391,34 @@
         {@const stale = stack.levels.some((l) => l.needsRestack)}
         <div class="stack-grp">
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="stack-head" oncontextmenu={menus &&((e) => openMenu(e, stackMenu(menus,stack.root, stack.levels)))}>
+          <div class="stack-head" oncontextmenu={(e) => openMenu(e, stackMenu(menus, stack.root, stack.levels))}>
             <span class="nm">on {stack.root}</span>
-            {#if stale && onrestack && top}
+            {#if stale && top}
               <button
                 type="button"
                 class="sact"
                 {@attach capFit(SACT)}
                 disabled={busy || merging}
                 title="Rebase this entire stack onto {stack.root}"
-                onclick={() => onrestack(top.branch, stack.root)}>Restack</button
+                onclick={() => actions.runRestack(top.branch, stack.root)}>Restack</button
               >
             {/if}
           </div>
           <ul>
             {#each stack.levels as lvl (lvl.branch)}
-              <li oncontextmenu={menus &&((e) => openMenu(e, stackLevelMenu(menus,lvl)))}>
+              <li oncontextmenu={(e) => openMenu(e, stackLevelMenu(menus, lvl))}>
                 <div class="it" class:cur={lvl.current} title="{lvl.branch} → {lvl.base}">
                   <span class="ic"><Icon name={lvl.needsRestack ? "refresh" : lvl.current ? "check" : "stackChild"} /></span>
                   <span class="nm">{lvl.branch}</span>
                   <span class="r">{plural(lvl.commits, "commit")}</span>
-                  {#if lvl.prUrl && onopenstackpr}
+                  {#if lvl.prUrl}
                     <button
                       type="button"
                       class="sact"
                       {@attach capFit(SACT)}
                       aria-label="Open PR for {lvl.branch}"
                       title="Open PR: {lvl.branch} → {lvl.base}"
-                      onclick={() => lvl.prUrl && onopenstackpr(lvl.prUrl)}>PR <Icon name="external" /></button
+                      onclick={() => lvl.prUrl && actions.openStackPr(lvl.prUrl)}>PR <Icon name="external" /></button
                     >
                   {/if}
                 </div>
@@ -577,7 +444,7 @@
                   class="it"
                   aria-expanded={row.open}
                   onclick={() => toggleSet(openRemotes, row.remote)}
-                  oncontextmenu={menus &&((e) => openRemoteMenu(e, menus, row.remote))}
+                  oncontextmenu={(e) => openRemoteMenu(e, row.remote)}
                 >
                   <span class="ic"><Icon name={row.open ? "chevronDown" : "chevronRight"} /></span><span class="nm">{row.remote}</span><span class="r">{row.count}</span>
                 </button>
@@ -590,7 +457,7 @@
                   title="{row.remote}/{row.path}"
                   aria-expanded={row.open}
                   onclick={toggle}
-                  oncontextmenu={menus &&((e) => openMenu(e, branchFolderMenu(menus,row.path, row.open, toggle)))}
+                  oncontextmenu={(e) => openMenu(e, branchFolderMenu(menus, row.path, row.open, toggle))}
                 >
                   <span class="ic"><Icon name={row.open ? "folderOpen" : "folder"} /></span><span class="nm">{row.name}/</span><span class="r">{row.count}</span>
                 </button>
@@ -608,41 +475,37 @@
     </ul>
   </section>
 
-  {#if tags.length > 0 || oncreatetag}
-    <section aria-label="Tags">
-      <h3>
-        Tags <span class="ct">{tags.length || ""}</span>
-        {#if oncreatetag}
-          <button
-            type="button"
-            class="add ghost icon xxs"
-            title="New tag"
-            aria-label="New tag"
-            disabled={busy || merging}
-            onclick={() => oncreatetag()}><Icon name="add" /></button
-          >
-        {/if}
-      </h3>
-      {#if tags.length > 0}
-        <ul>
-          {#each tags as tag (tag.name)}
-            <li>
-              <button
-                type="button"
-                class="it"
-                title={tag.message ? `${tag.name} (${tag.shortTarget}) — ${tag.message}` : `${tag.name} (${tag.shortTarget})`}
-                onclick={() => onselecttag?.(tag.target)}
-                oncontextmenu={(e) => openMenu(e, tagMenu(refs(), tag))}
-              >
-                <span class="ic"><Icon name={tag.annotated ? "tag" : "tagOutline"} /></span><span class="nm">{tag.name}</span>
-                <span class="r">{tag.shortTarget}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-  {/if}
+  <section aria-label="Tags">
+    <h3>
+      Tags <span class="ct">{tags.length || ""}</span>
+      <button
+        type="button"
+        class="add ghost icon xxs"
+        title="New tag"
+        aria-label="New tag"
+        disabled={busy || merging}
+        onclick={() => nav.openTagCreate()}><Icon name="add" /></button
+      >
+    </h3>
+    {#if tags.length > 0}
+      <ul>
+        {#each tags as tag (tag.name)}
+          <li>
+            <button
+              type="button"
+              class="it"
+              title={tag.message ? `${tag.name} (${tag.shortTarget}) — ${tag.message}` : `${tag.name} (${tag.shortTarget})`}
+              onclick={() => nav.selectTagFromDrawer(tag.target)}
+              oncontextmenu={(e) => openMenu(e, tagMenu(refs(), tag))}
+            >
+              <span class="ic"><Icon name={tag.annotated ? "tag" : "tagOutline"} /></span><span class="nm">{tag.name}</span>
+              <span class="r">{tag.shortTarget}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
 
   {#if stashList.length > 0 || stashError}
     <section aria-label="Stashes">
@@ -650,7 +513,7 @@
       {#if stashError}
         <p class="err" role="alert">
           Can't read the stashes: {stashError}
-          <button type="button" class="link" onclick={() => (retries += 1)}>Retry</button>
+          <button type="button" class="link" onclick={() => onretry?.()}>Retry</button>
         </p>
       {/if}
       <ul>
@@ -660,7 +523,7 @@
               class="it"
               class:sel={selectedStash === s.index}
               title="stash@{`{${s.index}}`}: {s.message}"
-              onclick={() => onstashselect?.(s.index)}
+              onclick={() => nav.selectStashFromDrawer(s.index)}
               oncontextmenu={(e) => openMenu(e, stashMenu(refs(), s))}
             >
               <span class="ic"><Icon name="stash" /></span><span class="nm">{s.message}</span>
@@ -676,32 +539,33 @@
       <h3>
         Locks
         <span class="ct">{locks.length}</span>
-        {#if onrefreshlocks}
-          <button type="button" class="add ghost icon xxs" disabled={busy || refreshingLocks} aria-label="Refresh locks" title="Refresh LFS locks" onclick={onrefreshlocks}
-            ><Icon name="refresh" /></button
-          >
-        {/if}
+        <button
+          type="button"
+          class="add ghost icon xxs"
+          disabled={busy || refreshingLocks}
+          aria-label="Refresh locks"
+          title="Refresh LFS locks"
+          onclick={() => actions.refreshLocks()}><Icon name="refresh" /></button
+        >
       </h3>
       {#if locks.length === 0}
         <div class="it leaf">No files locked</div>
       {:else}
         <ul>
           {#each locks as lock (lock.id + lock.path)}
-            <li oncontextmenu={menus &&((e) => openMenu(e, lockMenu(menus,lock)))}>
+            <li oncontextmenu={(e) => openMenu(e, lockMenu(menus, lock))}>
               <div class="it" title="{lock.path} · {lock.owner}">
                 <span class="ic"><LockIcon size={10} /></span>
                 <span class="nm">{fileName(lock.path)}</span>
                 <span class="r">{lock.ours ? "you" : lock.owner}</span>
-                {#if onunlock}
-                  <button
-                    type="button"
-                    class="add ghost icon xxs"
-                    disabled={busy}
-                    aria-label="{lock.ours ? 'Unlock' : 'Force unlock'} {lock.path}"
-                    title={lock.ours ? `Unlock ${lock.path}` : `Force unlock… · held by ${lock.owner}`}
-                    onclick={() => onunlock(lock.path, !lock.ours)}><Icon name="close" /></button
-                  >
-                {/if}
+                <button
+                  type="button"
+                  class="add ghost icon xxs"
+                  disabled={busy}
+                  aria-label="{lock.ours ? 'Unlock' : 'Force unlock'} {lock.path}"
+                  title={lock.ours ? `Unlock ${lock.path}` : `Force unlock… · held by ${lock.owner}`}
+                  onclick={() => actions.unlockFile(lock.path, !lock.ours)}><Icon name="close" /></button
+                >
               </div>
             </li>
           {/each}

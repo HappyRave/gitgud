@@ -121,6 +121,17 @@ mod tests {
         assert_eq!(a == b, cfg!(windows));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn keys_match_the_ui_copy() {
+        let cases: Vec<(String, String)> =
+            serde_json::from_str(include_str!("../../../src/lib/library/pathKey.cases.json"))
+                .unwrap();
+        for (path, key) in cases {
+            assert_eq!(path_key(&path), key, "{path}");
+        }
+    }
+
     #[test]
     fn a_folder_has_one_key_however_it_is_written() {
         let dir = tempfile::tempdir().unwrap();

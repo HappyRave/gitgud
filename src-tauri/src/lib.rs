@@ -1,3 +1,4 @@
+use gitgud_core::jobs::{self, JobId};
 use gitgud_core::library::LibraryStore;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
@@ -41,6 +42,7 @@ pub(crate) const TASK_PROGRESS: &str = "task-progress";
 pub(crate) const CLONE_PROGRESS: &str = "clone-progress";
 /// Emitted with the job each time one is added or changes (`gitgud_core::jobs::Job`).
 pub(crate) const JOB: &str = "job";
+pub(crate) const JOBS_DROPPED: &str = "jobs-dropped";
 pub(crate) const FETCH_MANY_PROGRESS: &str = "fetch-many-progress";
 
 #[derive(Clone, serde::Serialize)]
@@ -60,13 +62,35 @@ pub(crate) fn emit<R: Runtime, T: serde::Serialize + Clone>(
     }
 }
 
-pub(crate) fn emit_task_progress<R: Runtime>(
-    app: &AppHandle<R>,
+/// An error with the job it failed in, so the UI can open that job's log.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct JobError {
+    #[serde(flatten)]
+    error: Error,
+    job: Option<JobId>,
+}
+
+/// As [`blocking`], for a long git run on repo `id`: its progress goes out as
+/// [`TASK_PROGRESS`] for `op`, and a failure names its job.
+pub(crate) async fn with_progress<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
     id: u32,
     op: &'static str,
-    progress: Progress,
-) {
-    emit(app, TASK_PROGRESS, TaskProgress { id, op, progress });
+    f: impl FnOnce(&Session, &mut dyn FnMut(Progress)) -> Result<T, Error> + Send + 'static,
+) -> Result<T, JobError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        jobs::take_failed();
+        let mut progress = |progress| emit(&app, TASK_PROGRESS, TaskProgress { id, op, progress });
+        f(&app.state::<Session>(), &mut progress).map_err(|error| JobError {
+            error,
+            job: jobs::take_failed(),
+        })
+    })
+    .await
+    .map_err(|e| JobError {
+        error: Error::Read(format!("a background task failed: {e}")),
+        job: None,
+    })?
 }
 
 fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStore>) -> Builder<R> {
@@ -303,7 +327,6 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::repo::proposal_remove,
             commands::git::branch_stacks,
             commands::git::restack,
-            commands::git::pr_url_with_base,
             commands::lfs::lfs_cache_stats,
             commands::lfs::lfs_prune,
             commands::lfs::lfs_partial_plan,

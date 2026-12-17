@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Instant;
 
 use serde::Serialize;
 
@@ -145,8 +144,7 @@ impl Session {
         steps: &[Step],
         update_refs: bool,
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let action = self.exclusive(id, "Edit history", |open, git| {
+        self.write_with(id, "Edit history", |open, git| {
             let branch = open.repo.ensure_can_edit()?;
             let moved = open.repo.resolves_to(git, onto, base)?;
             let paths = open.repo.rebase_paths(git, onto)?;
@@ -164,9 +162,7 @@ impl Session {
                 },
             )?;
             Ok(action)
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        })
     }
 
     /// Renames the tip `commit`, keeping its body; undoable.
@@ -185,8 +181,7 @@ impl Session {
     /// # Errors
     /// See [`Repo::quick_steps`] and [`Repo::run_plan`].
     pub fn quick_edit(&self, id: u32, commit: &str, action: Action) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let label = self.exclusive(id, "Edit history", |open, git| {
+        self.write_with(id, "Edit history", |open, git| {
             let (base, steps) = open.repo.quick_steps(git, commit, action)?;
             let subject = open.repo.subject(git, commit)?;
             let label = match action {
@@ -206,9 +201,7 @@ impl Session {
                 },
             )?;
             Ok(label)
-        })?;
-        self.record_timing(&label, started);
-        self.refresh(id)
+        })
     }
 
     /// The op log of repo `id`, newest first.
@@ -244,8 +237,7 @@ impl Session {
     /// # Errors
     /// [`Error::Refused`] when the entry changed no files, or a write error.
     pub fn restore_files(&self, id: u32, entry_id: u64) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let action = self.exclusive(id, "Restore files", |open, git| {
+        self.write_with(id, "Restore files", |open, git| {
             let log = OpLog::for_repo(&open.repo);
             let entry = log
                 .entry(entry_id)?
@@ -255,9 +247,7 @@ impl Session {
                 log.restore_entry_files(&open.repo, git, entry_id)
             })?;
             Ok(action)
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        })
     }
 
     /// Undoes the newest recorded action.

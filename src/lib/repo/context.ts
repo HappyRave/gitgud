@@ -24,3 +24,15 @@ export function setRepoTab(tab: RepoTab) {
 export function getRepoTab(): Partial<RepoTab> {
   return getContext<RepoTab | undefined>(KEY) ?? {};
 }
+
+/** The tab, for a component that only lives inside one. Throws outside a repo tab. */
+export function repoTab(): RepoTab {
+  const tab = getContext<RepoTab | undefined>(KEY);
+  if (!tab) {
+    throw new Error("this view needs a repo tab around it");
+  }
+  return tab;
+}
+
+/** The context that puts `tab` around a component (tests). */
+export const repoTabContext = (tab: RepoTab) => new Map<symbol, RepoTab>([[KEY, tab]]);

@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use super::{OpenRepo, Opened, Session};
 use crate::cli::GitCli;
 use crate::ignore::{GITIGNORE, IgnoreScope};
@@ -71,8 +69,7 @@ impl Session {
         message: Option<&str>,
         paths: &[String],
     ) -> Result<Opened, Error> {
-        let started = Instant::now();
-        let action = self.exclusive_paths(id, "Stash", |open, git| {
+        self.write_with_paths(id, "Stash", |open, git| {
             let status = open.repo.status_of(&with_meta_partners(paths))?;
             let (paths, _) = unity::expand_meta_pairs_for(&status, paths, unity::MetaPairMode::Any);
             let action = label_paths("Stash", &paths);
@@ -84,9 +81,7 @@ impl Session {
                 || open.repo.stash_files(git, message, &paths),
             )?;
             Ok((action, paths))
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        })
     }
 
     /// Adds the pattern covering `path` at `scope` to `.gitignore`; undoable with Ctrl+Z.
@@ -247,8 +242,7 @@ impl Session {
         if paths.is_empty() {
             return self.refresh(id);
         }
-        let started = Instant::now();
-        let action = self.exclusive_paths(id, verb, |open, git| {
+        self.write_with_paths(id, verb, |open, git| {
             let (expanded, action) = if unity::find_unity_root(open.repo.root()).is_some() {
                 let status = open.repo.status_of(&with_meta_partners(paths))?;
                 let (expanded, paired) = unity::expand_meta_pairs_for(&status, paths, mode);
@@ -259,9 +253,7 @@ impl Session {
             };
             write(open, git, &action, &expanded)?;
             Ok((action, expanded))
-        })?;
-        self.record_timing(&action, started);
-        self.refresh(id)
+        })
     }
 
     /// Unstages `paths`, auto-pairing matching `.meta` <-> asset changes present in status.

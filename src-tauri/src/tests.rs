@@ -911,6 +911,24 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
         let v: Value = serde_json::from_str(payload).unwrap();
         assert_eq!(v["op"], "push");
     }
+
+    let failed = ipc
+        .call(
+            "delete_remote_tag",
+            json!({ "id": id, "remote": "nowhere", "name": "v2" }),
+        )
+        .unwrap_err();
+    let job = ipc
+        .call("jobs_list", json!({}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["state"] == "failed")
+        .cloned()
+        .unwrap();
+    assert_eq!(failed["job"], job["id"], "the error names its job");
+    assert!(failed["message"].as_str().unwrap().contains("nowhere"));
 }
 
 #[test]
@@ -2677,17 +2695,6 @@ fn stacks_lfs_cache_ai_and_agent_setup_through_ipc() {
     assert_eq!(arr[0]["levels"][0]["needsRestack"], true);
     assert_eq!(
         arr[0]["levels"][1]["prUrl"],
-        "https://github.com/Max/boat/compare/stack/part1...stack/part2?expand=1"
-    );
-
-    let compare_url = ipc
-        .call(
-            "pr_url_with_base",
-            json!({ "id": id, "branch": "stack/part2", "base": "stack/part1" }),
-        )
-        .unwrap();
-    assert_eq!(
-        compare_url,
         "https://github.com/Max/boat/compare/stack/part1...stack/part2?expand=1"
     );
 

@@ -368,6 +368,8 @@ export interface StashEntry {
   branch: string;
   time: number;
   parentId: string;
+  /** The branch "Stash and switch" was switching to when it made this stash. */
+  leftFor?: string;
 }
 
 export interface CommitOptions {

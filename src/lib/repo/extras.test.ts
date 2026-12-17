@@ -26,6 +26,10 @@ describe("RepoExtras", () => {
       tags: () => [{ name: "v1.0", target: "abc", shortTarget: "abc", annotated: false, message: null, time: 1 }],
       branch_stacks: () => [],
       worktrees_list: () => [],
+      branches: () => ({ local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }], remotes: [], fetched: null }),
+      stashes: () => {
+        throw "bad reflog";
+      },
     });
 
     const extras = new RepoExtras();
@@ -36,6 +40,8 @@ describe("RepoExtras", () => {
     expect(extras.metaIssues).toEqual([]);
     expect(extras.locksSupported).toBe(true);
     expect(extras.tagList).toHaveLength(1);
+    await vi.waitFor(() => expect(extras.stashError).toBe("bad reflog"));
+    expect(extras.currentBranch?.name).toBe("main");
   });
 
   it("says why the faded still-on-origin rows went, rather than dropping them without a word", async () => {

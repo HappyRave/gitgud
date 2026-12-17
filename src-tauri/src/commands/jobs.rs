@@ -6,15 +6,18 @@ use gitgud_core::session::Session;
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Manager, Runtime, State};
 
-/// Sends every job change to the webview as [`crate::JOB`], and keeps the taskbar button's
-/// progress in step with the jobs.
+/// Sends every job change to the webview as [`crate::JOB`] (and the ended jobs that dropped
+/// out as [`crate::JOBS_DROPPED`]), and keeps the taskbar button's progress in step.
 pub(crate) fn forward<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let shown = Mutex::new(Taskbar::Idle);
     app.state::<Session>()
         .jobs()
-        .set_listener(move |job: &Job| {
+        .set_listener(move |job: &Job, dropped: &[JobId]| {
             crate::emit(&handle, crate::JOB, job.clone());
+            if !dropped.is_empty() {
+                crate::emit(&handle, crate::JOBS_DROPPED, dropped.to_vec());
+            }
             let now = handle.state::<Session>().jobs().taskbar();
             let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
             if *shown != now {

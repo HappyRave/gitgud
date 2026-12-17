@@ -382,26 +382,6 @@ impl Session {
             .ok_or_else(|| Error::NotInVersion(reference.to_owned()))
     }
 
-    /// The file model `near` refers to as `reference` at `version`, found by
-    /// [`Repo::model_reference`]: images decoded as [`Session::image_bytes`]
-    /// does, anything else (a glTF `.bin`) as [`Session::file_bytes`] reads it.
-    ///
-    /// # Errors
-    /// [`Error::Refused`] when no such file is in that version; as [`Session::image_bytes`] otherwise.
-    pub fn model_ref_bytes(
-        &self,
-        id: u32,
-        near: &str,
-        reference: &str,
-        version: &crate::image::Version,
-    ) -> Result<Vec<u8>, Error> {
-        let path = self.resolve_model_ref(id, near, reference, version)?;
-        if crate::image::image_type(&path).is_some() {
-            return self.image_bytes(id, &path, version);
-        }
-        self.file_bytes(id, &path, version)
-    }
-
     /// See [`Repo::model_info`]; without `fetch`, [`Repo::model_info_unfetched`].
     ///
     /// # Errors

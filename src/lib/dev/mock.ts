@@ -609,7 +609,7 @@ export function installMock(scenario: string) {
     },
     stashes: () =>
       stashed
-        ? [{ index: 0, id: "5".repeat(40), shortId: "5555555", message: "before switching to hotfix/buoyancy", branch: "master", time: now, parentId: ROWS[2].id }]
+        ? [{ index: 0, id: "5".repeat(40), shortId: "5555555", message: "before switching to hotfix/buoyancy", branch: "master", time: now, parentId: ROWS[2].id, leftFor: "hotfix/buoyancy" }]
         : [],
     stash_detail: () => ({
       id: "0".repeat(40),

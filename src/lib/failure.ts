@@ -37,6 +37,8 @@ export interface WireFailure {
   files?: string[];
   /** The host that couldn't be reached. */
   host?: string | null;
+  /** The job it failed in, whose log tells more. */
+  job?: number | null;
 }
 
 /** Any error the UI shows or acts on; as text it is its message alone. */
@@ -44,12 +46,14 @@ export class Failure extends Error {
   readonly kind: FailureKind;
   readonly files: string[];
   readonly host: string | null;
+  readonly job: number | null;
 
-  constructor(message: string, kind: FailureKind = "other", { files = [], host = null }: Pick<WireFailure, "files" | "host"> = {}) {
+  constructor(message: string, kind: FailureKind = "other", { files = [], host = null, job = null }: Pick<WireFailure, "files" | "host" | "job"> = {}) {
     super(message);
     this.kind = kind;
     this.files = files;
     this.host = host;
+    this.job = job;
   }
 
   override toString() {

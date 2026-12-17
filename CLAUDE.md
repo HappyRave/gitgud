@@ -95,14 +95,17 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
 `clock.rs`, `branches::{local_branches, ahead_behind}`, and `fileName` / `repoName` in `$lib/text.ts`.
 
 - **Writes** go through `Session::write(id, action, op)`: one writer per repo, watcher paused, the
-  op recorded in the op log as `action`, then `Session::refresh`. Ops use `cli::GitCli` (paths via
+  op recorded in the op log as `action`, then `Session::refresh` (`write_with` when the op names its
+  action itself). Ops use `cli::GitCli` (paths via
   `--pathspec-from-file` on stdin under `--literal-pathspecs`; git's own message is the error, with embedded HTTP(S) URL credentials redacted).
   Write commands return the refreshed `Opened`, its `state` (the `repo_state` read) included. User-facing
   refusals are `Error::Refused`.
 - **Errors** (`failure.rs`, `$lib/failure.ts`): `Error` crosses IPC as `{ kind, message, … }` (`Failure`:
   `notFullyMerged`, `editsInTheWay { files }`, `unreachable { host }`, `cancelled`, ...); git's words are
   read in one place, `of_text`. `call` rejects with the `Failure` class, and the UI goes by `kind`,
-  never by the text: `errors.ts` holds the plain-English explanations, keyed by it.
+  never by the text: `errors.ts` holds the plain-English explanations, keyed by it. A network command
+  runs through `with_progress` (`src-tauri/src/lib.rs`), whose `JobError` adds the failed job's id
+  (`Failure.job`), so Show log opens that job.
 - **Keeper** (`session/keeper.rs`, `commands/keeper.rs`): each open repo has one thread that works only
   while its tab is the one shown (`show_repo` / `hide_repo`): the background fetch every 2 min, then the
   LFS prefetch; the LFS locks; the overlap radar 1.5 s after refreshes settle; the partial-LFS follow
@@ -278,9 +281,9 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `RepoSession.network` no longer refuses a second run; the backend queues it. `?mock` fakes jobs
   (`$lib/dev/mockJobs.ts`). Ended jobs are saved to `jobs.json` beside `library.json`
   (`Jobs::keep_history`, `job_history.rs`: a writer thread, 300 ms after the last change, logs cut
-  to 500 lines; repo ids dropped on load). `job_history::keep` (mirrored by `keep` in
-  `$lib/jobs/center.svelte.ts`) keeps your failures until dismissed, then the newest 200 of your
-  jobs and 50 background ones within 7 days. The taskbar button follows `Jobs::taskbar()` (your
+  to 500 lines; repo ids dropped on load). `job_history::keep` keeps your failures until dismissed,
+  then the newest 200 of your jobs and 50 background ones within 7 days; the jobs it drops go out as
+  `jobs-dropped`, which `jobCenter` forgets. The taskbar button follows `Jobs::taskbar()` (your
   live transfers; writes and background jobs left out), set from the job listener in
   `commands/jobs.rs` only when it changes. A failure of yours seen live while the window isn't
   focused sends a Windows notification (`JobCenter.upsert`).
@@ -301,7 +304,9 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   (`$lib/repo/extras.svelte.ts`), `RepoNavigation` (`navigation.svelte.ts`: what's shown, selected or
   open, dialogs included), `RepoActions` (`actions.svelte.ts`: what runs git), `RepoCommands`
   (`commands.svelte.ts`: `can`, keys, Ctrl+K) and `RepoMenus` (`menus.ts`, `rowMenus.ts`), which
-  components reach through `getRepoTab()` (`$lib/repo/context.ts`), `Conflicts`
+  components reach through `getRepoTab()` (`$lib/repo/context.ts`; `repoTab()` for one that only lives in
+  a tab, as `Sidebar` and `WorkingCopy` do, which take no action callbacks; tests give them
+  `fakeRepoTab()` from `$lib/test/repoTab.ts`), `Conflicts`
   (`$lib/merge/conflicts.svelte.ts`), `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch`
   (`$lib/overlap/watch.svelte.ts`), `HistoryHeader`, `RepoBanners`, `RepoConflictPane`, `RepoInspector`,
   `RepoHeadsUp`, and `$lib/repo/paneSizing.ts`; the inspector shows one `Detail` (`DetailPane.svelte`);
@@ -316,7 +321,7 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   the one already shown is dropped. Ref-only operations (`fetch`, `push`, `delete_remote_branch`,
   `background_refresh`, up-to-date/diverged `pull`) use `refresh_refs` and `RepoSession.presentRefs`
   so the working tree is not re-scanned. The slower reads (Unity, LFS, tags, stacks, proposals,
-  worktrees, branches) follow `extrasRevision`: the visible tab's only, 250 ms after
+  worktrees, branches and stashes, which the sidebar and compare view take from `RepoExtras`) follow `extrasRevision`: the visible tab's only, 250 ms after
   status reads settle; a hidden tab catches up when shown. LFS locks (a server round-trip) are read by the
   keeper, once per repo and after lock / unlock / push / the background fetch.
 - **Live refresh**: a paused watcher (`exclusive*` writes) still notes work-tree edits as dirty: the write
@@ -557,7 +562,8 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `CrashPage` from `+layout.svelte` when the whole page breaks; `hooks.client.ts` keeps the real
   error). A switch git refuses because of edits offers "Stash and switch" (`stash_and_checkout`, one
   undo step; the edits come back if the switch fails), and `leftStash` (`$lib/refs/leftStash.ts`)
-  shows that stash on return to its branch, never applying it. **Text size** (`$lib/textSize.ts`,
+  shows that stash on return to its branch, never applying it (Rust marks it: `StashEntry.leftFor`, from
+  `.git/gitgud/left-stashes.json`). **Text size** (`$lib/textSize.ts`,
   `prefs.textSize`, 90–150 %, Ctrl + / − / 0): `set_text_size` sets WebView2's zoom, so
   `devicePixelRatio` changes and every fit follows through `screenScale`, and scales the window's
   minimum size; `+layout.ts` applies it before the first paint.

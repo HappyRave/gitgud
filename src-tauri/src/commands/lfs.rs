@@ -1,20 +1,17 @@
 use gitgud_core::lfs::{LfsCacheStats, LfsInfo, LfsLock};
 use gitgud_core::partial_lfs::{Followed, LfsPlan, PartialState};
-use gitgud_core::repo::Error;
-use gitgud_core::session::Session;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
+
+use crate::JobError;
 
 #[tauri::command]
 pub async fn lfs_partial_apply<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
     state: Option<PartialState>,
-) -> Result<LfsPlan, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .lfs_partial_apply(id, state, |progress| {
-                crate::emit_task_progress(app, id, "lfs", progress);
-            })
+) -> Result<LfsPlan, JobError> {
+    crate::with_progress(app, id, "lfs", move |s, progress| {
+        s.lfs_partial_apply(id, state, progress)
     })
     .await
 }
@@ -25,12 +22,9 @@ pub async fn lfs_partial_update<R: Runtime>(
     id: u32,
     state: Option<PartialState>,
     limit: Option<u64>,
-) -> Result<Followed, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .lfs_partial_update(id, state, limit, |progress| {
-                crate::emit_task_progress(app, id, "lfs", progress);
-            })
+) -> Result<Followed, JobError> {
+    crate::with_progress(app, id, "lfs", move |s, progress| {
+        s.lfs_partial_update(id, state, limit, progress)
     })
     .await
 }
@@ -40,12 +34,9 @@ pub async fn lfs_follow_scene<R: Runtime>(
     app: AppHandle<R>,
     id: u32,
     scene: String,
-) -> Result<Followed, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>()
-            .lfs_follow_scene(id, &scene, |progress| {
-                crate::emit_task_progress(app, id, "lfs", progress);
-            })
+) -> Result<Followed, JobError> {
+    crate::with_progress(app, id, "lfs", move |s, progress| {
+        s.lfs_follow_scene(id, &scene, progress)
     })
     .await
 }
@@ -57,17 +48,9 @@ pub async fn lfs_fetch_object<R: Runtime>(
     oid: String,
     size: u64,
     path: Option<String>,
-) -> Result<bool, Error> {
-    crate::blocking(app, move |app| {
-        app.state::<Session>().lfs_fetch_object_with_progress(
-            id,
-            &oid,
-            size,
-            path.as_deref(),
-            |progress| {
-                crate::emit_task_progress(app, id, "lfs", progress);
-            },
-        )
+) -> Result<bool, JobError> {
+    crate::with_progress(app, id, "lfs", move |s, progress| {
+        s.lfs_fetch_object_with_progress(id, &oid, size, path.as_deref(), progress)
     })
     .await
 }

@@ -21,6 +21,28 @@ export interface RepoMenusDeps {
   commands: RepoCommands;
 }
 
+/** What the menus of branches, tags and stashes run. */
+export const refActions = (nav: RepoNavigation, actions: RepoActions) => ({
+  oncheckout: actions.guardedCheckout,
+  oncheckoutremote: nav.openCheckoutRemote,
+  onmerge: nav.openMerge,
+  onrebase: nav.openRebase,
+  oncompare: nav.compareBranch,
+  oncomparetag: nav.compareTag,
+  oncreatebranch: nav.openBranchCreate,
+  onrenamebranch: nav.openBranchRename,
+  ondeletebranch: actions.deleteBranch,
+  onsetupstream: actions.setBranchUpstream,
+  onopenpr: actions.openPrForBranch,
+  onstashapply: actions.stashApply,
+  onstashpop: actions.stashPop,
+  onstashdrop: actions.stashDrop,
+  onselecttag: nav.selectTagFromDrawer,
+  onpushtag: actions.pushTag,
+  ondeletetag: actions.deleteTag,
+  ondeleteremotetag: nav.openDeleteRemoteTag,
+});
+
 /** The right-click menus of the history and of what it points at. */
 export class RepoMenus {
   constructor(readonly deps: RepoMenusDeps) {}
@@ -116,24 +138,7 @@ export class RepoMenus {
       remotes: extras.branchData?.remotes ?? [],
       waiting: this.waiting,
       blocked: this.blocked,
-      oncheckout: actions.guardedCheckout,
-      oncheckoutremote: nav.openCheckoutRemote,
-      onmerge: nav.openMerge,
-      onrebase: nav.openRebase,
-      oncompare: nav.compareBranch,
-      oncomparetag: nav.compareTag,
-      oncreatebranch: nav.openBranchCreate,
-      onrenamebranch: nav.openBranchRename,
-      ondeletebranch: actions.deleteBranch,
-      onsetupstream: actions.setBranchUpstream,
-      onopenpr: actions.openPrForBranch,
-      onstashapply: actions.stashApply,
-      onstashpop: actions.stashPop,
-      onstashdrop: actions.stashDrop,
-      onselecttag: nav.selectTagFromDrawer,
-      onpushtag: actions.pushTag,
-      ondeletetag: actions.deleteTag,
-      ondeleteremotetag: nav.openDeleteRemoteTag,
+      ...refActions(nav, actions),
     };
   };
 

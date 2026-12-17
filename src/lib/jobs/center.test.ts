@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Job } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
-import { JobCenter, KEEP_BACKGROUND, KEEP_MS, KEEP_USER, keep } from "./center.svelte";
+import { emit } from "@tauri-apps/api/event";
+import { JobCenter } from "./center.svelte";
 
 let next = 1;
 function job(over: Partial<Job> = {}): Job {
@@ -27,25 +28,19 @@ function job(over: Partial<Job> = {}): Job {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("keep", () => {
-  it("keeps your failures, then the newest of each kind within a week", () => {
-    const now = 10 * KEEP_MS;
-    const done = (background: boolean, ago = 1000) => job({ state: "done", background, endedAt: now - ago });
-    const ended = [
-      job({ state: "failed", endedAt: now - 3 * KEEP_MS }),
-      job({ state: "failed", background: true, endedAt: now - KEEP_MS - 1 }),
-      done(false, KEEP_MS + 1),
-      ...Array.from({ length: KEEP_USER + 1 }, () => done(false)),
-      ...Array.from({ length: KEEP_BACKGROUND + 1 }, () => done(true)),
-    ];
-    const kept = keep(ended, now);
-    expect(kept.slice(0, 3)).toEqual([true, false, false]);
-    expect(kept.filter((k, i) => k && !ended[i].background).length).toBe(KEEP_USER + 1);
-    expect(kept.filter((k, i) => k && ended[i].background).length).toBe(KEEP_BACKGROUND);
-  });
-});
-
 describe("JobCenter", () => {
+  it("forgets the ended jobs the backend drops, and only those", async () => {
+    const old = job({ state: "done", endedAt: 1 });
+    const kept = job({ state: "done", endedAt: 2 });
+    const live = job();
+    mockCommands({ jobs_list: () => [old, kept, live] });
+    const center = new JobCenter();
+    const stop = await center.follow();
+    await emit("jobs-dropped", [old.id, live.id]);
+    await vi.waitFor(() => expect(center.jobs.map((j) => j.id).sort()).toEqual([kept.id, live.id].sort()));
+    stop();
+  });
+
   it("notifies a failure of yours while the window isn't focused", async () => {
     const calls = mockCommands({ notify: () => null });
     const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);

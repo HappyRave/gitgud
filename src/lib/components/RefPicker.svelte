@@ -10,7 +10,6 @@
     tags,
     stashes,
     error = null,
-    onopen,
     onpick,
   }: {
     /** "A" or "B", for the tag and the labels. */
@@ -21,8 +20,6 @@
     stashes: StashEntry[];
     /** Why some of the lists are missing. */
     error?: string | null;
-    /** The list is about to show: a chance to read it again. */
-    onopen?: () => void;
     onpick: (p: ComparePoint) => void;
   } = $props();
 
@@ -72,7 +69,6 @@
     open = !open;
     if (open) {
       activeIdx = 0;
-      onopen?.();
       queueMicrotask(() => input?.focus());
     }
   }
