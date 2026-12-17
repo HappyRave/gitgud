@@ -83,12 +83,15 @@ describe("GitSettings", () => {
       git_set_choice: ({ choice }) => inventory(choice),
       "plugin:dialog|open": () => "D:\\tools\\git\\cmd\\git.exe",
     });
-    render(GitSettings, {});
+    const onchoice = vi.fn();
+    render(GitSettings, { onchoice });
     await screen.findByText("2.55.0.windows.2");
+    expect(onchoice).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByRole("button", { name: "Embedded" }));
     expect(await within(card("Embedded")).findByText("in use")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Embedded" })).toHaveAttribute("aria-pressed", "true");
+    expect(onchoice, "the page reads the git it now runs").toHaveBeenCalledOnce();
 
     await fireEvent.click(screen.getByRole("button", { name: "Custom…" }));
     expect(within(await screen.findByLabelText("Custom git")).getByText("in use")).toBeInTheDocument();

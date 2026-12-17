@@ -60,8 +60,6 @@ impl Session {
         let git = &self.git()?;
         let cancel = Cancel::default();
         open.slot.prediction.start(&cancel);
-        let prediction = open.repo.predict_plan(git, onto, base, steps, &cancel)?;
-        let ghosts = open.repo.plan_ghosts(steps, &prediction)?;
         // In-process: the plan editor asks again on every edit, one rev per step.
         let gix = open.repo.gix();
         let oid = |rev: &str| -> Result<gix::ObjectId, Error> {
@@ -78,9 +76,27 @@ impl Session {
             .iter()
             .map(|s| oid(&s.id))
             .collect::<Result<Vec<_>, _>>()?;
-        let graph = open
-            .graph
-            .preview(oid("HEAD")?, oid(onto)?, ghosts, &replaced)?;
+        let (head, onto_id) = (oid("HEAD")?, oid(onto)?);
+        let key = (
+            head,
+            onto_id,
+            base.to_owned(),
+            steps.iter().map(|s| (s.id.clone(), s.action)).collect(),
+        );
+        let kept = lock(&open.slot.predicted)
+            .as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, p)| p.clone());
+        let prediction = match kept {
+            Some(p) => p,
+            None => {
+                let p = open.repo.predict_plan(git, onto, base, steps, &cancel)?;
+                *lock(&open.slot.predicted) = Some((key, p.clone()));
+                p
+            }
+        };
+        let ghosts = open.repo.plan_ghosts(steps, &prediction)?;
+        let graph = open.graph.preview(head, onto_id, ghosts, &replaced)?;
         let rows = graph.len();
         let mut preview = lock(&open.slot.preview);
         // A newer plan's preview isn't replaced by an older one finishing late.
@@ -89,6 +105,19 @@ impl Session {
         }
         *preview = Some(Arc::new(graph));
         Ok(PlanPreview { prediction, rows })
+    }
+
+    /// Drops repo `id`'s plan preview, its graph included, and stops one under way: the
+    /// plan was closed.
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`].
+    pub fn plan_preview_end(&self, id: u32) -> Result<(), Error> {
+        let open = self.get(id)?;
+        open.slot.prediction.stop();
+        lock(&open.slot.preview).take();
+        lock(&open.slot.predicted).take();
+        Ok(())
     }
 
     /// Rows of the last [`Session::plan_preview`] of repo `id`.
@@ -219,9 +248,7 @@ impl Session {
         let action = self.exclusive(id, "Restore files", |open, git| {
             let log = OpLog::for_repo(&open.repo);
             let entry = log
-                .entries()?
-                .into_iter()
-                .find(|e| e.id == entry_id)
+                .entry(entry_id)?
                 .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
             let action = format!("Restore files from \"{}\"", entry.action);
             log.record_destructive(&open.repo, git, &action, &entry.paths, || {

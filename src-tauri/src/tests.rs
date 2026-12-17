@@ -205,7 +205,7 @@ fn model_info_reads_the_fbx_material_remaps() {
         .unwrap();
     ipc.call(
         "warm_textures",
-        json!({ "id": id, "version": "head", "paths": ["Assets/none.png"], "max": 1024, "bc": true }),
+        json!({ "id": id, "sides": [{ "version": "head", "paths": ["Assets/none.png"] }], "max": 1024, "bc": true }),
     )
     .unwrap();
     assert_eq!(previews["previewModels"], 0);
@@ -1041,7 +1041,7 @@ fn merge_with_conflicts_through_ipc() {
         ipc.call("repo_state", json!({ "id": id })).unwrap()["merge"],
         json!({
             "theirs": "other",
-            "message": "Merge branch 'other'",
+            "message": "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: resolved",
             "conflicts": [{ "path": "a.txt", "kind": "code", "lfs": false, "resolved": false }],
         })
     );
@@ -1649,20 +1649,38 @@ fn library_rescan_and_apply_through_ipc() {
 fn library_save_tabs_answers_at_once_and_saves_after_a_pause() {
     let ipc = Ipc::new();
     let file = ipc.library_dir.path().join("library.json");
-    let tabs = json!({ "openPaths": ["C:/one", "C:/two"], "activePath": "C:/two" });
-    let kept = ipc
-        .call("library_save_tabs", json!({ "tabs": tabs }))
-        .unwrap();
-    assert_eq!(kept["tabs"], tabs);
-    assert!(!file.exists(), "not while tabs are being switched");
-
-    let start = std::time::Instant::now();
-    while !file.exists() {
-        assert!(start.elapsed().as_secs() < 10, "never saved");
-        std::thread::sleep(std::time::Duration::from_millis(50));
+    use crate::commands::library::TABS_PAUSE;
+    use std::time::{Duration, Instant};
+    let switches = Instant::now();
+    let mut last = switches;
+    for active in ["C:/two", "C:/one", "C:/two", "C:/one", "C:/two"] {
+        let tabs = json!({ "openPaths": ["C:/one", "C:/two"], "activePath": active });
+        last = Instant::now();
+        let answer = ipc
+            .call("library_save_tabs", json!({ "tabs": tabs }))
+            .unwrap();
+        assert_eq!(answer, Value::Null, "the Library isn't sent back");
+        std::thread::sleep(Duration::from_millis(150));
     }
+    assert!(!file.exists(), "not while tabs are being switched");
+    assert!(
+        last - switches > TABS_PAUSE,
+        "the switches outlast one pause"
+    );
+
+    while !file.exists() {
+        assert!(last.elapsed().as_secs() < 10, "never saved");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        last.elapsed() >= TABS_PAUSE,
+        "a pause after the last switch"
+    );
     let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert_eq!(saved["tabs"], tabs);
+    assert_eq!(
+        saved["tabs"],
+        json!({ "openPaths": ["C:/one", "C:/two"], "activePath": "C:/two" })
+    );
 }
 
 #[test]

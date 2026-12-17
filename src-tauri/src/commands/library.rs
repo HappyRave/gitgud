@@ -15,7 +15,11 @@ use gitgud_core::sync::lock;
 use gitgud_core::task::{Cancel, Progress};
 use tauri::{AppHandle, Manager, Runtime, State};
 
-const TABS_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
+pub(crate) const TABS_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// When the open tabs are next written; set while a writer waits for it.
+#[derive(Default)]
+pub struct TabsDue(Mutex<Option<std::time::Instant>>);
 
 #[derive(Default)]
 pub struct ActiveClone(pub(crate) Mutex<Option<Cancel>>);
@@ -191,20 +195,40 @@ library_cmd!(library_delete_folder(id: String) -> LibrarySnapshot => |l| l.delet
 library_cmd!(library_move_folder(id: String, parent_id: Option<String>, order: usize) -> LibrarySnapshot => |l| {
     l.move_folder(&id, parent_id, order)
 });
-/// Keeps the tabs at once and writes them [`TABS_PAUSE`] later, so a run of switches is one save.
+/// Keeps the tabs at once and writes them [`TABS_PAUSE`] after the last change, so a run
+/// of switches is one save by one waiting thread.
 #[tauri::command]
 pub async fn library_save_tabs<R: Runtime>(
     app: AppHandle<R>,
     tabs: OpenTabState,
-) -> Result<LibrarySnapshot, Error> {
+) -> Result<(), Error> {
     crate::blocking(app, move |app| {
-        let kept = app.state::<LibraryStore>().save_tabs(tabs)?;
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(TABS_PAUSE);
-            flush_library(&app);
-        });
-        Ok(kept)
+        app.state::<LibraryStore>().save_tabs(tabs)?;
+        let waiting = lock(&app.state::<TabsDue>().0)
+            .replace(std::time::Instant::now() + TABS_PAUSE)
+            .is_some();
+        if !waiting {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let tabs_due = app.state::<TabsDue>();
+                loop {
+                    let wait = {
+                        let mut due = lock(&tabs_due.0);
+                        let left = due
+                            .map(|d| d.saturating_duration_since(std::time::Instant::now()))
+                            .filter(|l| !l.is_zero());
+                        let Some(left) = left else {
+                            *due = None;
+                            break;
+                        };
+                        left
+                    };
+                    std::thread::sleep(wait);
+                }
+                flush_library(&app);
+            });
+        }
+        Ok(())
     })
     .await
 }

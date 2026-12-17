@@ -23,10 +23,12 @@
     activeRepoId = null,
     initial = null,
     oninventory,
+    onchoice,
   }: {
     activeRepoId?: number | null;
     initial?: GitInventory | null;
     oninventory?: (inv: GitInventory) => void;
+    onchoice?: () => void;
   } = $props();
 
   type Mode = GitChoice["mode"];
@@ -92,6 +94,7 @@
     try {
       inv = await gitSetChoice(choice);
       oninventory?.(inv);
+      onchoice?.();
       remote = null;
     } catch (err) {
       error = String(err);

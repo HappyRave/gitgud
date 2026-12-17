@@ -8,11 +8,15 @@ use super::keeper::Wake;
 use super::lock;
 use super::status::CachedStatus;
 use crate::graph::Graph;
+use crate::history::{Action, PlanPrediction};
 use crate::partial_lfs::FollowCheck;
 use crate::repo::Repo;
 use crate::scene_watch::UnityScenesWatcher;
 use crate::task::Cancel;
 use crate::watch::{PausedRefs, RepoWatcher};
+
+/// What a plan prediction depends on: HEAD, onto, base and each step's (id, action).
+pub(super) type PlanKey = (gix::ObjectId, gix::ObjectId, String, Vec<(String, Action)>);
 
 /// A repository with its graph. Cheap to clone; a refresh swaps in a new graph
 /// while readers keep the old one.
@@ -39,6 +43,9 @@ pub(super) struct RepoSlot {
     pub keeper: Mutex<Option<Sender<Wake>>>,
     /// The graph with the history plan drawn in.
     pub preview: Mutex<Option<Arc<Graph>>>,
+    /// The last plan prediction, by HEAD, onto, base and each step's (id, action): a new
+    /// message changes no tree.
+    pub predicted: Mutex<Option<(PlanKey, PlanPrediction)>>,
     pub prediction: Newest,
     pub lfs_plan: Newest,
     pub warming: Newest,
@@ -72,7 +79,7 @@ impl Newest {
         }
     }
 
-    fn stop(&self) {
+    pub(super) fn stop(&self) {
         if let Some(running) = lock(&self.0).take() {
             running.cancel();
         }

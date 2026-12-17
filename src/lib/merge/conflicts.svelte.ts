@@ -1,4 +1,3 @@
-import { SvelteMap } from "svelte/reactivity";
 import {
   mergeAbort,
   mergeCommit,
@@ -18,16 +17,13 @@ import {
   type SequencerStep,
 } from "$lib/api";
 import type { RepoSession } from "$lib/repo/session.svelte";
-import { mergeMessage } from "./resolve";
 
 /**
  * A stopped merge, rebase step or cherry-pick / revert as the conflict view shows it: how each
  * file was resolved, the commit message, and the steps that resolve and finish it.
  */
 export class Conflicts {
-  /** How each resolved file was resolved, for the merge message's summary. */
-  readonly how = new SvelteMap<string, string>();
-  /** The message as the user edited it; `null` keeps the generated one. */
+  /** The message as the user edited it; `null` keeps the backend's prefilled one. */
   messageEdit = $state<string | null>(null);
   #session: RepoSession;
 
@@ -44,7 +40,7 @@ export class Conflicts {
   });
   readonly draft = $derived.by(() => {
     const merging = this.#session.merging;
-    return merging ? (this.messageEdit ?? mergeMessage(merging.message, merging.conflicts, this.how)) : "";
+    return merging ? (this.messageEdit ?? merging.message) : "";
   });
   /** Merge conflicts still unresolved. */
   readonly left = $derived.by(() => this.#session.merging?.conflicts.filter((c) => !c.resolved).length ?? 0);
@@ -63,7 +59,6 @@ export class Conflicts {
     const sameRebaseStep = !!state.rebase && state.rebase.step === s.rebasing?.step;
     const sameSequencer = !!state.sequencer && state.sequencer.commit === s.sequencer?.commit;
     if ((!state.merge && !sameRebaseStep && !sameSequencer) || next.id !== s.opened?.id) {
-      this.how.clear();
       this.messageEdit = null;
     }
     if (state.merge?.conflicts.some((c) => !c.resolved)) {
@@ -71,27 +66,14 @@ export class Conflicts {
     }
   }
 
-  async #resolve(path: string, how: string, run: (id: number) => Promise<Opened>): Promise<boolean> {
-    const before = this.how.get(path);
-    this.how.set(path, how);
-    const ok = await this.#session.write(run, undefined, `Resolving ${path}…`);
-    if (!ok) {
-      if (before === undefined) {
-        this.how.delete(path);
-      } else {
-        this.how.set(path, before);
-      }
-    }
-    return ok;
-  }
+  #resolve = (path: string, run: (id: number) => Promise<Opened>) => this.#session.write(run, undefined, `Resolving ${path}…`);
 
-  resolveText = (path: string, content: string, how: string) => this.#resolve(path, how, (id) => resolveWith(id, path, content, how));
+  /** `how` ("use both"...) is kept with the file in Rust, for the list and the merge message. */
+  resolveText = (path: string, content: string, how: string) => this.#resolve(path, (id) => resolveWith(id, path, content, how));
 
-  resolvePick = (path: string, side: MergeSide) =>
-    this.#resolve(path, side === "yours" ? "keep yours" : "take theirs", (id) => resolveSide(id, path, side));
+  resolvePick = (path: string, side: MergeSide) => this.#resolve(path, (id) => resolveSide(id, path, side));
 
-  resolveUnity = (path: string, picks: RowPick[]) =>
-    this.#resolve(path, "merged by property", (id) => resolvePropertyMerge(id, path, picks));
+  resolveUnity = (path: string, picks: RowPick[]) => this.#resolve(path, (id) => resolvePropertyMerge(id, path, picks));
 
   /** Commits the merge once every file is resolved and checked and the message isn't empty. */
   commit = () => {

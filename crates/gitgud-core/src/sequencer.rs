@@ -130,7 +130,7 @@ impl Repo {
     ///
     /// # Errors
     /// [`Error::Read`] when git's index or sequencer files can't be read.
-    pub fn sequencer_state(&self, git: &GitCli) -> Result<Option<SequencerState>, Error> {
+    pub fn sequencer_state(&self) -> Result<Option<SequencerState>, Error> {
         let Some((kind, head_oid)) = self.sequencer_head()? else {
             return Ok(None);
         };
@@ -144,7 +144,7 @@ impl Repo {
             Some(s) => (s.short_id, s.subject, s.conflicts),
             None => {
                 let (short, subj) = self.commit_summary(&head_oid)?;
-                (short, subj, self.classify(git, &now)?)
+                (short, subj, self.classify(&now)?)
             }
         };
         mark_resolved(&mut conflicts, &now);
@@ -194,7 +194,7 @@ impl Repo {
                                 head_oid: new_oid,
                                 short_id,
                                 subject,
-                                conflicts: self.classify(git, &paths)?,
+                                conflicts: self.classify(&paths)?,
                             };
                             self.sequencer_record().save(&started)?;
                             return Ok(());
@@ -254,7 +254,7 @@ impl Repo {
             head_oid,
             short_id,
             subject,
-            conflicts: self.classify(git, &paths)?,
+            conflicts: self.classify(&paths)?,
         };
         self.sequencer_record().save(&started)?;
         Ok(SequencerOutcome::Conflicts)

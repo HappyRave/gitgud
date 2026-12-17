@@ -270,23 +270,6 @@ impl Repo {
             .collect())
     }
 
-    /// Which of `paths` git stores through LFS (`filter=lfs`).
-    ///
-    /// # Errors
-    /// Git's error.
-    pub(crate) fn lfs_paths<P: AsRef<str>>(
-        &self,
-        git: &crate::cli::GitCli,
-        paths: &[P],
-    ) -> Result<std::collections::HashSet<String>, Error> {
-        Ok(self
-            .attributes(git, paths, &["filter"])?
-            .into_iter()
-            .filter(|(_, _, value)| value == "lfs")
-            .map(|(path, _, _)| path)
-            .collect())
-    }
-
     /// The contents of blob `id`.
     pub(crate) fn blob(&self, id: gix::ObjectId) -> Result<Vec<u8>, Error> {
         let repo = self.gix();
@@ -454,25 +437,47 @@ impl Repo {
     }
 
     fn mark_lfs(&self, entries: &mut [Entry]) -> Result<(), Error> {
-        if entries.is_empty() {
-            return Ok(());
+        let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+        let lfs = self.lfs_paths(&paths)?;
+        for e in entries {
+            e.lfs = lfs.contains(&e.path);
+        }
+        Ok(())
+    }
+
+    /// Which of `paths` git stores through LFS (`filter=lfs`), read in-process from the
+    /// attributes of the work tree, then the index, as `git check-attr` would.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the attributes or the index can't be read.
+    pub(crate) fn lfs_paths<P: AsRef<str>>(
+        &self,
+        paths: &[P],
+    ) -> Result<std::collections::HashSet<String>, Error> {
+        let mut out = std::collections::HashSet::new();
+        if paths.is_empty() {
+            return Ok(out);
         }
         let repo = self.gix();
-        let index = repo.index_or_empty().map_err(read_err)?;
+        let index = self.cached_index()?;
         let mut stack = repo
             .attributes_only(&index, Source::WorktreeThenIdMapping)
             .map_err(read_err)?;
         let mut found = stack.selected_attribute_matches(["filter"]);
-        for e in entries {
+        for path in paths {
+            let path = path.as_ref();
             stack
-                .at_entry(e.path.as_str(), None)
+                .at_entry(path, None)
                 .map_err(read_err)?
                 .matching_attributes(&mut found);
-            e.lfs = found
+            if found
                 .iter_selected()
-                .any(|m| matches!(m.assignment.state, StateRef::Value(v) if v.as_bstr() == "lfs"));
+                .any(|m| matches!(m.assignment.state, StateRef::Value(v) if v.as_bstr() == "lfs"))
+            {
+                out.insert(path.to_owned());
+            }
         }
-        Ok(())
+        Ok(out)
     }
 }
 

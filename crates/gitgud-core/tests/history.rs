@@ -618,4 +618,21 @@ fn the_preview_draws_dashed_after_rows_over_the_faded_commits() {
         4,
         "the real graph is untouched"
     );
+
+    steps[2].message = Some("Add camera, right".into());
+    let again = session
+        .plan_preview(id, &plan.base, &plan.base, &steps)
+        .unwrap();
+    assert_eq!(again.prediction, preview.prediction);
+    assert_eq!(
+        session.preview_rows(id, 1, 1).unwrap()[0].subject,
+        "Add camera, right",
+        "a kept prediction still draws the new message"
+    );
+
+    session.plan_preview_end(id).unwrap();
+    assert!(
+        session.preview_rows(id, 0, 10).is_err(),
+        "a closed plan's graph is dropped"
+    );
 }

@@ -29,6 +29,7 @@
     activeRepoName = null,
     section = null,
     onclose,
+    ongitchoice,
   }: {
     open?: boolean;
     activeRepoId?: number | null;
@@ -36,6 +37,8 @@
     /** The id of the section to open at. */
     section?: string | null;
     onclose: () => void;
+    /** Another git was chosen: every later command runs it. */
+    ongitchoice?: () => void;
   } = $props();
 
   let refreshNonce = $state(0);
@@ -259,7 +262,7 @@
             <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
           </section>
           <section id="sec-git" class="sec kit" aria-label="Git" hidden={out("sec-git")}>
-            <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} />
+            <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} onchoice={ongitchoice} />
           </section>
         <section id="sec-ssh" class="sec kit" aria-label="SSH" hidden={out("sec-ssh")}>
           <SshSection {activeRepoId} onerror={report} />

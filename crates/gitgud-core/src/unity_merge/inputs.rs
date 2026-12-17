@@ -78,7 +78,7 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
     let gix = repo.gix();
     let read_blob = |oid: Option<gix::ObjectId>| -> Result<Vec<u8>, Error> {
         match oid {
-            Some(id) => Ok(gix.find_blob(id).map_err(read_err)?.data.clone()),
+            Some(id) => Ok(gix.find_blob(id).map_err(read_err)?.take_data()),
             None => Ok(Vec::new()),
         }
     };

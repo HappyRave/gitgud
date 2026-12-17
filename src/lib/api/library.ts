@@ -106,7 +106,7 @@ export interface LibraryCommands {
   library_rename_folder: { args: { id: string; name: string }; result: LibrarySnapshot };
   library_delete_folder: { args: { id: string }; result: LibrarySnapshot };
   library_move_folder: { args: { id: string; parentId: string | null; order: number }; result: LibrarySnapshot };
-  library_save_tabs: { args: { tabs: OpenTabState }; result: LibrarySnapshot };
+  library_save_tabs: { args: { tabs: OpenTabState }; result: null };
   library_undo: { args: Record<string, never>; result: LibrarySnapshot };
   library_redo: { args: Record<string, never>; result: LibrarySnapshot };
   scan_folder: { args: { root: string }; result: ScanResult };

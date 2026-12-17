@@ -256,7 +256,7 @@ export class RepoActions {
   };
 
   lockFile = (filePath: string) => {
-    return this.deps.session.task(`Locking ${filePath}…`, async (id) => {
+    return this.deps.session.call(`Locking ${filePath}…`, async (id) => {
       await lfsLock(id, filePath);
       return `Locked ${filePath}`;
     });
@@ -273,7 +273,7 @@ export class RepoActions {
   };
 
   private unlock = (filePath: string, force: boolean) => {
-    return this.deps.session.task(`Unlocking ${filePath}…`, async (id) => {
+    return this.deps.session.call(`Unlocking ${filePath}…`, async (id) => {
       await lfsUnlock(id, filePath, force);
       return `Unlocked ${filePath}`;
     });
@@ -505,7 +505,7 @@ export class RepoActions {
 
   pruneOpLog = () => {
     const { session, extras } = this.deps;
-    return session.task("Pruning op log…", async (id) => {
+    return session.call("Pruning op log…", async (id) => {
       extras.opStats = await opLogPrune(id);
       extras.opLogBump++;
       return "Pruned old op-log entries";
@@ -513,7 +513,7 @@ export class RepoActions {
   };
 
   optimizeCommitGraph = () => {
-    return this.deps.session.task("Writing commit-graph cache…", async (id) => {
+    return this.deps.session.call("Writing commit-graph cache…", async (id) => {
       await writeCommitGraph(id);
       return "Commit-graph cache updated";
     });
@@ -537,7 +537,7 @@ export class RepoActions {
 
   requestProposalChanges = (proposalId: string, comment: string) => {
     const { session, extras } = this.deps;
-    return session.task("Requesting changes…", async (id) => {
+    return session.call("Requesting changes…", async (id) => {
       const updated = await proposalRequestChanges(id, proposalId, comment);
       extras.proposalList = extras.proposalList.map((p) => (p.id === updated.id ? updated : p));
       return "Requested changes on proposal";
@@ -593,7 +593,7 @@ export class RepoActions {
       return null;
     }
     let drafted: string | null = null;
-    await session.task("Drafting commit message…", async (id) => {
+    await session.call("Drafting commit message…", async (id) => {
       drafted = await aiDraftCommitMessage(id);
     });
     return drafted;
@@ -601,7 +601,7 @@ export class RepoActions {
 
   proposeWorktree = (wt: WorktreeInfo) => {
     const { session, extras } = this.deps;
-    return session.task(`Importing ${wt.branch ?? wt.path}…`, async (id) => {
+    return session.call(`Importing ${wt.branch ?? wt.path}…`, async (id) => {
       const created = await proposeFromWorktree(
         id,
         wt.path,
@@ -611,7 +611,8 @@ export class RepoActions {
       );
       extras.proposalList = [created, ...extras.proposalList.filter((p) => p.id !== created.id)];
       this.deps.nav.showProposal(created.id);
-      extras.worktreeList = await worktreesList(id).catch(() => extras.worktreeList);
+      // The proposal is made; a failed re-read is told and the old list stays.
+      worktreesList(id).then((list) => (extras.worktreeList = list), session.reportError);
       return `Proposed changes from ${wt.branch ?? wt.path}`;
     });
   };

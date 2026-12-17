@@ -334,6 +334,11 @@ impl OpLog {
         let mut before = before;
         let mut after = after;
         prune_unchanged_branches(&mut before.branches, &mut after.branches);
+        if before.stash_ref == after.stash_ref && before.stash_log == after.stash_log {
+            for s in [&mut before, &mut after] {
+                (s.stash_ref, s.stash_log) = (None, None);
+            }
+        }
         let mut entry = Entry {
             id,
             time: now_secs(),
@@ -395,6 +400,18 @@ impl OpLog {
         Ok(entries)
     }
 
+    /// The entry `id`, with its paths, or `None` when it is gone.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the log or the entry's paths can't be read.
+    pub fn entry(&self, id: u64) -> Result<Option<Entry>, Error> {
+        let Some(mut entry) = self.load()?.into_iter().find(|e| e.id == id) else {
+            return Ok(None);
+        };
+        entry.paths = self.paths_of(&entry)?;
+        Ok(Some(entry))
+    }
+
     /// Puts back the files a destructive entry changed, as they were just before
     /// it, without undoing anything recorded after it.
     ///
@@ -406,14 +423,11 @@ impl OpLog {
         git: &GitCli,
         entry_id: u64,
     ) -> Result<(), Error> {
-        let entries = self.load()?;
-        let entry = entries
-            .iter()
-            .find(|e| e.id == entry_id)
+        let entry = self
+            .entry(entry_id)?
             .ok_or_else(|| Error::Refused(format!("op-log entry {entry_id} is gone")))?;
-        let paths = self.paths_of(entry)?;
-        match (&entry.before.worktree, paths.is_empty()) {
-            (Some(tree), false) => restore_files(repo, git, tree, &paths),
+        match (&entry.before.worktree, entry.paths.is_empty()) {
+            (Some(tree), false) => restore_files(repo, git, tree, &entry.paths),
             _ => Err(Error::Refused(format!(
                 "\"{}\" changed no files to restore",
                 entry.action
@@ -2165,5 +2179,36 @@ mod tests {
             log.undo_redo_labels().unwrap(),
             (None, Some("Stage a.txt".into()))
         );
+    }
+
+    #[test]
+    fn keeps_the_stash_only_in_entries_that_moved_it() {
+        let repo = crate::testing::TestRepo::init();
+        repo.write("a.txt", "1").commit_all("init");
+        repo.write("a.txt", "2");
+        repo.git(&["stash"]);
+        let git = GitCli::new(&crate::git::locate().unwrap());
+        let opened = crate::repo::open(repo.path()).unwrap();
+        let log = OpLog::for_repo(&opened);
+
+        repo.write("b.txt", "1");
+        log.record(&opened, &git, "Stage b.txt", || {
+            opened.stage(&git, &["b.txt".into()])
+        })
+        .unwrap();
+        log.record(&opened, &git, "Drop stash", || {
+            git.run(opened.root(), &["stash", "drop"], None).map(|_| ())
+        })
+        .unwrap();
+
+        let entries = log.entries().unwrap();
+        let stash = |s: &State| (s.stash_ref.is_some(), s.stash_log.is_some());
+        assert_eq!(stash(&entries[0].before), (false, false), "unmoved");
+        assert_eq!(stash(&entries[0].after), (false, false));
+        assert_eq!(stash(&entries[1].before), (true, true), "dropped");
+        assert_eq!(stash(&entries[1].after), (false, false));
+
+        log.undo(&opened, &git).unwrap();
+        assert_eq!(repo.git(&["stash", "list"]).lines().count(), 1);
     }
 }

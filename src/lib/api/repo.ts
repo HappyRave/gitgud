@@ -221,6 +221,8 @@ export interface Conflict {
   lfs?: boolean;
   /** Staged since the merge stopped. */
   resolved: boolean;
+  /** How gitgud resolved it ("keep theirs", "use both"...); kept across reopens. */
+  how?: string | null;
 }
 
 export type MetaIssueKind = "missingMeta" | "orphanMeta" | "guidCollision" | "caseMismatch";

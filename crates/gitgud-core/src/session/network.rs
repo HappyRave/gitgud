@@ -730,9 +730,9 @@ impl Session {
         if open.repo.primary_remote_url().is_none() {
             return Ok(false);
         }
-        if open.repo.merge_state(git).ok().flatten().is_some()
-            || open.repo.rebase_state(git).ok().flatten().is_some()
-            || open.repo.sequencer_state(git).ok().flatten().is_some()
+        if open.repo.merge_state().ok().flatten().is_some()
+            || open.repo.rebase_state().ok().flatten().is_some()
+            || open.repo.sequencer_state().ok().flatten().is_some()
         {
             return Ok(false);
         }

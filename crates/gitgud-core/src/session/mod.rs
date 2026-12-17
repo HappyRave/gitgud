@@ -47,7 +47,7 @@ pub use keeper::{Keeper, News, Pace};
 pub use library::FetchManyUpdate;
 pub use merge::Remerged;
 pub use network::{PARALLEL_NETWORK, PullResult, PushResult};
-pub use previews::FileRange;
+pub use previews::{FileRange, WarmSide};
 pub use slot::OpenRepo;
 
 /// Local operation timing sample for diagnostics (no external telemetry).
@@ -235,6 +235,17 @@ impl Session {
         path: impl AsRef<Path>,
         match_config: bool,
     ) -> Result<(Arc<Repo>, bool), Error> {
+        if !match_config {
+            let key = folder_key(path.as_ref());
+            let open = self
+                .lock()
+                .values()
+                .find(|o| o.slot.root_key == key)
+                .map(|o| o.repo.clone());
+            if let Some(repo) = open {
+                return Ok((repo, true));
+            }
+        }
         let fresh = repo::open(path)?;
         let root_key = folder_key(fresh.root());
         let stamp = match_config.then(|| config_stamp(&fresh));

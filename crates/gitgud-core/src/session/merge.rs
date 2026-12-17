@@ -42,7 +42,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or a read error.
     pub fn merge_state(&self, id: u32) -> Result<Option<MergeState>, Error> {
-        self.get(id)?.repo.merge_state(&*self.git()?)
+        self.get(id)?.repo.merge_state()
     }
 
     /// Resolves conflicted `path` with `content`, recorded as `how` ("use both"...).
@@ -59,7 +59,8 @@ impl Session {
         let action = format!("Resolve {path} ({how})");
         let paths = [path.to_owned()];
         self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.resolve_with(git, path, content)
+            repo.resolve_with(git, path, content)?;
+            repo.note_resolved(path, how)
         })
     }
 
@@ -75,7 +76,8 @@ impl Session {
         let action = format!("Resolve {path} ({which})");
         let paths = [path.to_owned()];
         self.write_destructive(id, &action, &paths, |repo, git| {
-            repo.resolve_side(git, path, side)
+            repo.resolve_side(git, path, side)?;
+            repo.note_resolved(path, which)
         })
     }
 
@@ -121,7 +123,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or a read error.
     pub fn rebase_state(&self, id: u32) -> Result<Option<RebaseState>, Error> {
-        self.get(id)?.repo.rebase_state(&*self.git()?)
+        self.get(id)?.repo.rebase_state()
     }
 
     /// Continues, skips the current commit of, or aborts the rebase in progress.
@@ -181,7 +183,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or a read error.
     pub fn sequencer_state(&self, id: u32) -> Result<Option<SequencerState>, Error> {
-        self.get(id)?.repo.sequencer_state(&*self.git()?)
+        self.get(id)?.repo.sequencer_state()
     }
 
     /// Continues or aborts the cherry-pick or revert in progress. Undoable.
@@ -338,10 +340,11 @@ impl Session {
             let paths = [path.to_owned()];
             OpLog::for_repo(repo).record_destructive(repo, git, &action, &paths, || {
                 if lfs {
-                    repo.resolve_with_worktree(git, path, &merged.text)
+                    repo.resolve_with_worktree(git, path, &merged.text)?;
                 } else {
-                    repo.resolve_with(git, path, &merged.text)
+                    repo.resolve_with(git, path, &merged.text)?;
                 }
+                repo.note_resolved(path, "merged by property")
             })?;
             repo.set_draft(path, None);
             Ok(action)

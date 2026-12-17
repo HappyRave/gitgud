@@ -211,9 +211,14 @@ pub async fn update_channels<R: Runtime>(
     if cfg!(debug_assertions) && !manual {
         return Ok(None);
     }
+    let release_app = app.clone();
+    let release = tauri::async_runtime::spawn(async move {
+        head(check(&release_app, Channel::Release, Want::Any).await)
+    });
+    let dev = head(check(&app, Channel::Dev, Want::Any).await);
     Ok(Some(ChannelHeads {
-        release: head(check(&app, Channel::Release, Want::Any).await),
-        dev: head(check(&app, Channel::Dev, Want::Any).await),
+        release: release.await.map_err(|e| e.to_string())?,
+        dev,
         portable: is_portable(&exe_dir()?),
     }))
 }
@@ -236,12 +241,17 @@ pub async fn update_install<R: Runtime>(
         .uncancellable(),
     );
     let mut downloaded = 0u64;
+    let mut shown = None;
     if let Err(e) = update
         .download_and_install(
             |chunk, total| {
                 downloaded += chunk as u64;
-                job.progress(&download_progress(downloaded, total));
-                crate::emit(&app, UPDATE_PROGRESS, Progress { downloaded, total });
+                let step = download_step(downloaded, total);
+                if shown != Some(step) {
+                    shown = Some(step);
+                    job.progress(&download_progress(downloaded, total));
+                    crate::emit(&app, UPDATE_PROGRESS, Progress { downloaded, total });
+                }
             },
             || {},
         )
@@ -259,6 +269,15 @@ pub async fn update_install<R: Runtime>(
     }
     job.finish(&Ok::<(), gitgud_core::repo::Error>(()));
     app.restart()
+}
+
+/// What the dialog would show for `downloaded` bytes: the whole percent, or the MiB when
+/// the size isn't known. Progress goes out only when it moves.
+fn download_step(downloaded: u64, total: Option<u64>) -> u64 {
+    match total {
+        Some(total) if total > 0 => downloaded.min(total) * 100 / total,
+        _ => downloaded >> 20,
+    }
 }
 
 /// The job meter for `downloaded` bytes of the installer.
@@ -284,6 +303,16 @@ fn download_progress(downloaded: u64, total: Option<u64>) -> gitgud_core::task::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn download_progress_moves_by_whole_percents_or_mebibytes() {
+        let total = Some(10_000);
+        assert_eq!(download_step(99, total), 0);
+        assert_eq!(download_step(100, total), 1);
+        assert_eq!(download_step(12_000, total), 100);
+        assert_eq!(download_step(5 << 20, None), 5);
+        assert_eq!(download_step(5, Some(0)), 0);
+    }
 
     #[test]
     fn portable_without_the_uninstaller() {

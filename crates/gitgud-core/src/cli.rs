@@ -12,6 +12,7 @@ use crate::repo::Error;
 pub struct GitCli {
     path: PathBuf,
     version: GitVersion,
+    source: GitSource,
     extra_path: Option<PathBuf>,
     lfs_version: Arc<OnceLock<Option<String>>>,
 }
@@ -24,8 +25,19 @@ impl GitCli {
         Self {
             path: info.path.clone(),
             version: info.version,
+            source: info.source,
             extra_path,
             lfs_version: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// The git this runs, as it was found.
+    #[must_use]
+    pub fn info(&self) -> GitInfo {
+        GitInfo {
+            path: self.path.clone(),
+            version: self.version,
+            source: self.source,
         }
     }
 
@@ -379,6 +391,12 @@ pub(crate) fn no_console_window(_: &mut Command) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_which_git_it_runs() {
+        let info = crate::git::locate().unwrap();
+        assert_eq!(GitCli::new(&info).info(), info);
+    }
 
     #[test]
     fn redacts_embedded_url_credentials_in_command_errors() {

@@ -5,7 +5,6 @@ import {
   describePicks,
   foldSame,
   groupByKind,
-  mergeMessage,
   resultText,
   type Pick,
 } from "./resolve";
@@ -89,7 +88,7 @@ describe("conflictIndices", () => {
 describe("describePicks", () => {
   it("names a single kind of pick", () => {
     expect(describePicks([{ kind: "yours" }, { kind: "yours" }])).toBe("keep yours");
-    expect(describePicks([{ kind: "theirs" }])).toBe("take theirs");
+    expect(describePicks([{ kind: "theirs" }])).toBe("keep theirs");
     expect(describePicks([{ kind: "both" }])).toBe("use both");
     expect(describePicks([{ kind: "edited", lines: [] }])).toBe("edited");
   });
@@ -115,23 +114,5 @@ describe("groupByKind", () => {
       ["LFS", ["big.psd"]],
       ["Binary", ["b.png"]],
     ]);
-  });
-});
-
-describe("mergeMessage", () => {
-  it("adds what was picked per file to git's message", () => {
-    const message = mergeMessage(
-      "Merge branch 'other'",
-      [
-        { path: "a.cs", kind: "code", resolved: true },
-        { path: "t.png", kind: "binary", resolved: true },
-      ],
-      new Map([["a.cs", "use both"]]),
-    );
-    expect(message).toBe("Merge branch 'other'\n\nConflicts resolved:\n- a.cs: use both\n- t.png: resolved");
-  });
-
-  it("leaves a merge without conflicts alone", () => {
-    expect(mergeMessage("Merge", [], new Map())).toBe("Merge");
   });
 });

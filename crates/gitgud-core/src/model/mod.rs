@@ -123,7 +123,7 @@ pub struct ModelInfo {
     /// For a scene or prefab, the infos of the model files it draws, by path, so the
     /// viewer doesn't ask for each; a file that can't be read is left out.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub models: BTreeMap<String, ModelInfo>,
+    pub models: BTreeMap<String, Arc<ModelInfo>>,
 }
 
 /// How many files `Repo::inline_mesh` keeps however big: both sides of a compare.
@@ -659,7 +659,7 @@ impl Repo {
         scene: &ModelScene,
         version: &Version,
         metas: &HashMap<String, Arc<Meta>>,
-    ) -> BTreeMap<String, ModelInfo> {
+    ) -> BTreeMap<String, Arc<ModelInfo>> {
         let mut paths: Vec<&str> = scene
             .nodes
             .iter()
@@ -689,7 +689,7 @@ impl Repo {
                                 let arc = self
                                     .model_info_kept(git, p, version, true, metas.get(*p).cloned())
                                     .ok()?;
-                                Some(((*p).to_owned(), (*arc).clone()))
+                                Some(((*p).to_owned(), arc))
                             })
                             .collect::<Vec<_>>()
                     })
@@ -1003,6 +1003,13 @@ mod tests {
             .unwrap();
         assert_eq!(info.models.keys().collect::<Vec<_>>(), ["Assets/boat.fbx"]);
         assert_eq!(info.models["Assets/boat.fbx"].scale, 2.0);
+        let kept = r
+            .model_info_kept(None, "Assets/boat.fbx", &Version::Head, true, None)
+            .unwrap();
+        assert!(
+            Arc::ptr_eq(&info.models["Assets/boat.fbx"], &kept),
+            "shared with the cache, not copied"
+        );
         assert!(
             r.model_info(None, "Assets/boat.fbx", &Version::Head)
                 .unwrap()

@@ -76,17 +76,23 @@
   const predictionOf = (id: string) => prediction?.steps.find((s) => s.id === id) ?? null;
 
   let request = 0;
+  /** What the shown prediction was made from; a message changes no tree, so it is left out. */
+  let predictedShape = "";
   const repoProgress = getRepoProgress();
   $effect(() => {
     const ask = { onto, list: steps(rows) };
+    const shape = JSON.stringify([ask.onto, ask.list.map((s) => [s.id, s.action])]);
     const mine = ++request;
-    predicted = false;
+    if (shape !== predictedShape) {
+      predicted = false;
+    }
     const timer = setTimeout(() => {
       repoProgress.activity("Predicting history rewrite…", () => planPreview(repoId, ask.onto, plan.base, ask.list)).then(
         (p) => {
           if (mine === request) {
             prediction = p.prediction;
             predicted = true;
+            predictedShape = shape;
             error = null;
             onpreview(p.rows);
           }

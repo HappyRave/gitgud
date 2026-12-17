@@ -140,6 +140,37 @@ fn a_merged_pull_clears_the_overlap() {
 }
 
 #[test]
+fn saving_one_overlapping_file_merges_only_that_one_again() {
+    let (_dir, jg, max) = team();
+    jg.write("Assets/Code.cs", &CODE.replace("two", "TWO by JG"))
+        .write("Assets/Other.cs", &CODE.replace("one", "ONE by JG"))
+        .commit_all("JG - code");
+    jg.git(&["push", "-q", "origin", "main"]);
+    max.write("Assets/Code.cs", &CODE.replace("ten", "ten by Max"))
+        .write("Assets/Other.cs", &CODE.replace("ten", "ten by Max"));
+    max.git(&["fetch", "-q", "origin"]);
+    let session = Session::default();
+    let id = session.open(max.path()).unwrap().id;
+    let risk = |path: &str| {
+        let got = session.overlap(id).unwrap().unwrap();
+        got.files.iter().find(|f| f.path == path).unwrap().risk
+    };
+
+    let start = gitgud_core::overlap::merges_run();
+    assert_eq!(risk("Assets/Code.cs"), Risk::Merges);
+    assert_eq!(gitgud_core::overlap::merges_run() - start, 2, "both files");
+
+    max.write("Assets/Code.cs", &CODE.replace("two", "two, then Max's"));
+    assert_eq!(risk("Assets/Code.cs"), Risk::MayConflict);
+    assert_eq!(risk("Assets/Other.cs"), Risk::Merges);
+    assert_eq!(
+        gitgud_core::overlap::merges_run() - start,
+        3,
+        "only the saved file again"
+    );
+}
+
+#[test]
 fn a_feature_branch_also_hears_about_recent_main_changes() {
     let (_dir, jg, max) = team();
     max.git(&["checkout", "-q", "-b", "Feature"]);

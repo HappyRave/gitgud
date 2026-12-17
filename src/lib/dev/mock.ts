@@ -332,10 +332,13 @@ export function installMock(scenario: string) {
     { ...ROWS[6], layout: lane(0, [{ from: 0, to: 0, part: "top" }, ...dashed([{ from: 1, to: 0, part: "top" }]), { from: 2, to: 0, part: "top", stroke: "faded" }, { from: 0, to: 0, part: "bottom" }]) },
     ...ROWS.slice(7),
   ];
-  const resolve = (path: string) => {
-    const mark = (c: Conflict) => (c.path === path ? { ...c, resolved: true } : c);
+  const resolve = (path: string, how: string) => {
+    const mark = (c: Conflict) => (c.path === path ? { ...c, resolved: true, how } : c);
     if (merge) {
-      merge = { ...merge, conflicts: merge.conflicts.map(mark) };
+      const conflicts = merge.conflicts.map(mark);
+      const lines = conflicts.map((c) => `- ${c.path}: ${c.how ?? "resolved"}`).join("\n");
+      const git = merge.message.split("\n\nConflicts resolved:")[0];
+      merge = { ...merge, conflicts, message: `${git}\n\nConflicts resolved:\n${lines}` };
     }
     if (rebaseState) {
       rebaseState = { ...rebaseState, conflicts: rebaseState.conflicts.map(mark) };
@@ -424,6 +427,7 @@ export function installMock(scenario: string) {
       };
     },
     preview_rows: ({ start, count }) => previewRows().slice(start, start + count),
+    plan_preview_end: () => null,
     predicted_file: () => "public float thrust;\n<<<<<<< master\n    var thrust = torque.Lookup(rpm);\n=======\n    var thrust = power.Evaluate(rpm) * horsePower;\n>>>>>>> 4592a21 (WIP engine thrust tweak)\n}\n",
     run_plan: () => opened(),
     reword_tip: () => opened(),
@@ -515,8 +519,8 @@ export function installMock(scenario: string) {
       yours: { size: 2_034_112, lfs: true, oid: "a".repeat(64), hydrated: true },
       theirs: { size: 2_076_180, lfs: true, oid: "b".repeat(64), hydrated: true },
     }),
-    resolve_with: ({ path }) => resolve(path),
-    resolve_side: ({ path }) => resolve(path),
+    resolve_with: ({ path, how }) => resolve(path, how),
+    resolve_side: ({ path, side }) => resolve(path, `keep ${side}`),
     merge_commit: () => {
       merge = null;
       graphVersion++;
@@ -925,7 +929,7 @@ export function installMock(scenario: string) {
     }),
     property_merge_check: () => ({ unresolved: 0, issues: [] }),
     property_merge_draft: () => ({ unresolved: 0, issues: [] }),
-    resolve_property_merge: ({ path }) => resolve(path),
+    resolve_property_merge: ({ path }) => resolve(path, "merged by property"),
     unity_post_merge_check: () => [],
     unity_repo_setup_status: () => ({
       isUnity: true,
@@ -1240,7 +1244,7 @@ export function installMock(scenario: string) {
     },
     library_save_tabs: ({ tabs }) => {
       mockLib = { ...mockLib, tabs };
-      return mockLib;
+      return null;
     },
     library_undo: () => mockLib,
     library_redo: () => mockLib,

@@ -73,6 +73,33 @@ describe("RepoSession", () => {
     expect(session.busy).toBe(false);
   });
 
+  it("a call holds up no write: it shows on the strip and reports like a task", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+
+    const gate = deferred<void>();
+    const order: string[] = [];
+    const slow = session.call("Drafting commit message…", async () => {
+      await gate.promise;
+      order.push("draft");
+      return "Drafted";
+    });
+    expect(session.busy).toBe(false);
+    expect(session.activeActivity).toBe("Drafting commit message…");
+    await session.task("Staging…", async () => {
+      order.push("stage");
+    });
+    gate.resolve();
+
+    expect(await slow).toBe(true);
+    expect(order).toEqual(["stage", "draft"]);
+    expect(session.notice).toBe("Drafted");
+    expect(session.activeActivity).toBeNull();
+    expect(await session.call("Locking…", () => Promise.reject(new Error("locked by JG")))).toBe(false);
+    expect(session.error?.message).toBe("locked by JG");
+  });
+
   it("shows the repo after a write and clears the notice when the write names none", async () => {
     mockCommands({ open_repo: () => opened(), repo_state: () => state("main", "Stage a.txt") });
     const session = new RepoSession();

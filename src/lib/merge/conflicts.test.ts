@@ -32,20 +32,21 @@ async function setup(handlers: Parameters<typeof mockCommands>[0], first: MergeS
 }
 
 describe("Conflicts", () => {
-  it("shows a stopped merge, counts what is left and writes the summary into the message", async () => {
-    const { conflicts, set, session } = await setup({ resolve_side: () => opened }, merge([false, false]));
+  it("shows a stopped merge, counts what is left and drafts the backend's message", async () => {
+    const { conflicts, calls, set, session } = await setup({ resolve_side: () => opened }, merge([false, false]));
     expect(conflicts.view?.theirs).toBe("feature");
     expect(conflicts.left).toBe(2);
 
-    set(merge([true, false]));
+    set({ ...merge([true, false]), message: "Merge branch 'feature'\n\nConflicts resolved:\n- f0.txt: keep theirs\n- f1.txt: resolved" });
     expect(await conflicts.resolvePick("f0.txt", "theirs")).toBe(true);
-    expect(conflicts.how.get("f0.txt")).toBe("take theirs");
+    expect(calls.find((c) => c.cmd === "resolve_side")?.args).toEqual({ id: 1, path: "f0.txt", side: "theirs" });
     expect(session.merging?.conflicts[0].resolved).toBe(true);
     expect(conflicts.left).toBe(1);
+    expect(conflicts.draft).toContain("- f0.txt: keep theirs");
   });
 
-  it("takes the pick back when the resolve fails", async () => {
-    const { conflicts } = await setup(
+  it("reports a resolve that fails", async () => {
+    const { conflicts, session } = await setup(
       {
         resolve_side: () => {
           throw "index.lock exists";
@@ -53,9 +54,8 @@ describe("Conflicts", () => {
       },
       merge([false]),
     );
-    conflicts.how.set("f0.txt", "keep yours");
     expect(await conflicts.resolvePick("f0.txt", "theirs")).toBe(false);
-    expect(conflicts.how.get("f0.txt")).toBe("keep yours");
+    expect(session.error?.message).toContain("index.lock exists");
   });
 
   it("commits only once everything is resolved, with the edited message", async () => {
@@ -71,19 +71,18 @@ describe("Conflicts", () => {
     expect(calls.find((c) => c.cmd === "merge_commit")?.args).toEqual({ id: 1, message: "Merge feature, keeping ours" });
   });
 
-  it("starts a different stop, or another repo, with fresh picks", async () => {
+  it("keeps an edited message while the merge stays resolved, and drops it when a conflict comes back", async () => {
     const { conflicts } = await setup({}, merge([false]));
-    conflicts.how.set("f0.txt", "keep yours");
     conflicts.messageEdit = "edited";
 
     conflicts.beforeShow(opened, state(merge([true])));
-    expect(conflicts.how.size).toBe(1);
     expect(conflicts.messageEdit).toBe("edited");
 
     conflicts.beforeShow(opened, state(merge([false])));
     expect(conflicts.messageEdit).toBeNull();
 
+    conflicts.messageEdit = "edited";
     conflicts.beforeShow(opened, state(null));
-    expect(conflicts.how.size).toBe(0);
+    expect(conflicts.messageEdit).toBeNull();
   });
 });

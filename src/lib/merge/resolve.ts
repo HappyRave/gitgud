@@ -59,7 +59,7 @@ export function describePicks(picks: Iterable<Pick>): string {
   }
   if (counts.size === 1) {
     const [kind] = counts.keys();
-    return { yours: "keep yours", theirs: "take theirs", both: "use both", edited: "edited" }[kind];
+    return { yours: "keep yours", theirs: "keep theirs", both: "use both", edited: "edited" }[kind];
   }
   return (["yours", "theirs", "both", "edited"] as const)
     .filter((k) => counts.has(k))
@@ -100,13 +100,4 @@ export function groupByKind(conflicts: Conflict[]): { label: string; how: string
     how,
     conflicts: conflicts.filter((c) => c.kind === kind && (lfs === undefined || lfs === !!c.lfs)),
   })).filter((g) => g.conflicts.length > 0);
-}
-
-/** The prefilled merge message: git's subject, then what was picked per file. */
-export function mergeMessage(gitMessage: string, conflicts: Conflict[], how: ReadonlyMap<string, string>): string {
-  if (conflicts.length === 0) {
-    return gitMessage;
-  }
-  const lines = conflicts.map((c) => `- ${c.path}: ${how.get(c.path) ?? "resolved"}`);
-  return `${gitMessage}\n\nConflicts resolved:\n${lines.join("\n")}`;
 }

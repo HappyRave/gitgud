@@ -4,7 +4,7 @@ use gitgud_core::image::Version;
 use gitgud_core::launch::open_in_default_app;
 use gitgud_core::model::{ClipCurves, DataTables, MaterialView, ModelInfo, SpriteSheet};
 use gitgud_core::repo::Error;
-use gitgud_core::session::Session;
+use gitgud_core::session::{Session, WarmSide};
 use gitgud_core::video::VideoInfo;
 use tauri::State;
 
@@ -12,12 +12,11 @@ use tauri::State;
 pub async fn warm_textures(
     session: State<'_, Session>,
     id: u32,
-    version: Version,
-    paths: Vec<String>,
+    sides: Vec<WarmSide>,
     max: u32,
     bc: bool,
 ) -> Result<(), Error> {
-    session.warm_textures(id, version, paths, max, bc)
+    session.warm_textures(id, sides, max, bc)
 }
 
 session_cmd!(model_info(id: u32, path: String, version: Version, fetch: Option<bool>) -> std::sync::Arc<ModelInfo> => |s| {

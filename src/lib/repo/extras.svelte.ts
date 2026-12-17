@@ -182,9 +182,10 @@ export class RepoExtras {
           this.staleOriginIds = new Set(ids);
         }
       })
-      .catch(() => {
-        if (!stale) {
+      .catch((err) => {
+        if (!stale && session.current(id)) {
           this.staleOriginIds = new Set();
+          session.reportError(err);
         }
       });
     return () => {

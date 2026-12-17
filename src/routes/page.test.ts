@@ -136,7 +136,7 @@ function app(extra: Handlers & StateParts = {}) {
     library_rename_folder: () => EMPTY_LIB,
     library_delete_folder: () => EMPTY_LIB,
     library_move_folder: () => EMPTY_LIB,
-    library_save_tabs: () => EMPTY_LIB,
+    library_save_tabs: () => null,
     library_undo: () => EMPTY_LIB,
     library_redo: () => EMPTY_LIB,
     scan_folder: ({ root }) => ({ root, totalFound: 0, elapsedMs: 1, groups: [] }),
@@ -1693,8 +1693,11 @@ describe("start page: merge", () => {
   /** A repo where merging `other` stops on a.txt (code) and t.png (binary). */
   function merging(extra: Handlers = {}) {
     let state: MergeState | null = null;
-    const resolve = (path: string) => {
-      state = { ...state!, conflicts: state!.conflicts.map((c) => (c.path === path ? { ...c, resolved: true } : c)) };
+    // As merge_state does: each file's how, then git's message with them.
+    const resolve = (path: string, how: string) => {
+      const conflicts = state!.conflicts.map((c) => (c.path === path ? { ...c, resolved: true, how } : c));
+      const lines = conflicts.map((c) => `- ${c.path}: ${c.how ?? "resolved"}`).join("\n");
+      state = { ...state!, conflicts, message: `Merge branch 'other'\n\nConflicts resolved:\n${lines}` };
       return OPENED;
     };
     const calls = app({
@@ -1715,8 +1718,8 @@ describe("start page: merge", () => {
       },
       conflict_text: () => TEXT,
       conflict_sides: () => ({ yours: { size: 2048, lfs: true }, theirs: { size: 4096, lfs: true } }),
-      resolve_with: ({ path }) => resolve(path),
-      resolve_side: ({ path }) => resolve(path),
+      resolve_with: ({ path, how }) => resolve(path, how),
+      resolve_side: ({ path, side }) => resolve(path, `keep ${side}`),
       merge_commit: () => {
         state = null;
         return OPENED;
@@ -1780,7 +1783,7 @@ describe("start page: merge", () => {
 
     await vi.waitFor(() => expect(calls.find((c) => c.cmd === "resolve_side")?.args).toEqual({ id: 1, path: "t.png", side: "theirs" }));
     const message = await screen.findByRole("textbox", { name: "Merge commit message" });
-    expect(message).toHaveValue("Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: take theirs");
+    expect(message).toHaveValue("Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: keep theirs");
     expect(banner).toHaveTextContent("all 2 files resolved");
 
     await fireEvent.click(within(banner).getByRole("button", { name: "Commit merge" }));
@@ -1788,7 +1791,7 @@ describe("start page: merge", () => {
     await vi.waitFor(() =>
       expect(calls.find((c) => c.cmd === "merge_commit")?.args).toEqual({
         id: 1,
-        message: "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: take theirs",
+        message: "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: use both\n- t.png: keep theirs",
       }),
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Merge committed");

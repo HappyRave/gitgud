@@ -95,8 +95,8 @@ fn tabs_wait_for_a_flush_or_the_next_save() {
     };
     let store = LibraryStore::load(file.clone()).unwrap();
 
-    let answer = store.save_tabs(tabs(1)).unwrap();
-    assert_eq!(answer.state.tabs, tabs(1));
+    store.save_tabs(tabs(1)).unwrap();
+    assert_eq!(store.snapshot().unwrap().state.tabs, tabs(1));
     assert!(!file.exists(), "not yet on disk");
     store.flush().unwrap();
     assert_eq!(saved(), tabs(1));
@@ -149,8 +149,10 @@ fn a_library_file_left_broken_by_a_crash_loads_its_backup() {
 
     let store = LibraryStore::open(file.clone());
     let save = store.save_tabs(OpenTabState::default());
-    for answer in [store.snapshot(), save] {
-        let why = answer.unwrap_err().to_string();
+    for why in [
+        store.snapshot().unwrap_err().to_string(),
+        save.unwrap_err().to_string(),
+    ] {
         assert!(why.contains("corrupt library file"), "{why}");
     }
     assert_eq!(

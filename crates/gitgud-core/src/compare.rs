@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::change_stats::{FileStat, modified_in, side_stats, untracked_stat};
 use crate::cli::GitCli;
 use crate::diff::{FileChange, FileDiff, blob_at, file_change, file_diff_in_repo, find_commit};
-use crate::repo::{Change, EntryKind, Error, Repo, read_err};
+use crate::repo::{Change, Error, Repo, read_err};
 use crate::unity_yaml::{UnityYamlDiff, unity_diff_of};
 use crate::worktree::Versions;
 
@@ -69,7 +69,8 @@ pub struct Comparison {
     pub files: Vec<FileChange>,
 }
 
-/// Compares `a` with `b` in `mode`.
+/// Compares `a` with `b` in `mode`. `untracked` lists the work tree's untracked files,
+/// read only when a side is the working copy.
 ///
 /// # Errors
 /// [`Error::Refused`] for a side that isn't a commit here, else git / read failures.
@@ -79,6 +80,7 @@ pub fn compare(
     a: &Point,
     b: &Point,
     mode: Mode,
+    untracked: &[String],
 ) -> Result<Comparison, Error> {
     let a_id = commit_of(git, repo, a)?;
     let b_id = commit_of(git, repo, b)?;
@@ -91,7 +93,7 @@ pub fn compare(
         (Mode::Brings, Some(base)) => base.clone(),
         _ => a_id.clone(),
     };
-    let files = changes(git, repo, (a, &from), (b, &b_id))?;
+    let files = changes(git, repo, (a, &from), (b, &b_id), untracked)?;
     Ok(Comparison {
         only_a: commits(git, repo, &b_id, &a_id)?,
         only_b: commits(git, repo, &a_id, &b_id)?,
@@ -110,11 +112,12 @@ fn changes(
     repo: &Repo,
     (from, from_id): (&Point, &str),
     (to, to_id): (&Point, &str),
+    untracked: &[String],
 ) -> Result<Vec<FileChange>, Error> {
     match (from, to) {
         (Point::Worktree, Point::Worktree) => Ok(Vec::new()),
-        (_, Point::Worktree) => worktree_changes(git, repo, from_id),
-        (Point::Worktree, _) => Ok(worktree_changes(git, repo, to_id)?
+        (_, Point::Worktree) => worktree_changes(git, repo, from_id, untracked),
+        (Point::Worktree, _) => Ok(worktree_changes(git, repo, to_id, untracked)?
             .into_iter()
             .map(|f| FileChange {
                 change: reversed(f.change),
@@ -129,11 +132,17 @@ fn changes(
 ///
 /// # Errors
 /// [`Error::Refused`] for a side that isn't a commit here, else git's error.
-pub fn stats(git: &GitCli, repo: &Repo, from: &Point, to: &Point) -> Result<Vec<FileStat>, Error> {
+pub fn stats(
+    git: &GitCli,
+    repo: &Repo,
+    from: &Point,
+    to: &Point,
+    untracked: &[String],
+) -> Result<Vec<FileStat>, Error> {
     let from_id = commit_of(git, repo, from)?;
     let to_id = commit_of(git, repo, to)?;
-    let files = changes(git, repo, (from, &from_id), (to, &to_id))?;
-    let modified = modified_in(&files);
+    let files = changes(git, repo, (from, &from_id), (to, &to_id), untracked)?;
+    let modified = modified_in(repo, &files)?;
     let root = repo.root();
     let (worktree_side, reversed) = match (from, to) {
         (Point::Worktree, Point::Worktree) => return Ok(Vec::new()),
@@ -159,16 +168,10 @@ pub fn stats(git: &GitCli, repo: &Repo, from: &Point, to: &Point) -> Result<Vec<
     let mut stats = worktree_side;
     // git diff leaves untracked files out.
     let seen: HashSet<String> = stats.iter().map(|s| s.path.clone()).collect();
-    let untracked: HashSet<String> = repo
-        .status()?
-        .entries
-        .into_iter()
-        .filter(|e| e.kind == EntryKind::Untracked)
-        .map(|e| e.path)
-        .collect();
+    let untracked: HashSet<&str> = untracked.iter().map(String::as_str).collect();
     for f in files
         .iter()
-        .filter(|f| untracked.contains(&f.path) && !seen.contains(&f.path))
+        .filter(|f| untracked.contains(f.path.as_str()) && !seen.contains(&f.path))
     {
         if let Some(mut stat) = untracked_stat(root, &f.path) {
             if reversed {
@@ -381,7 +384,12 @@ fn tree_changes(repo: &Repo, from: &str, to: &str) -> Result<Vec<FileChange>, Er
 }
 
 /// The work tree (tracked changes and untracked files) against commit `from`.
-fn worktree_changes(git: &GitCli, repo: &Repo, from: &str) -> Result<Vec<FileChange>, Error> {
+fn worktree_changes(
+    git: &GitCli,
+    repo: &Repo,
+    from: &str,
+    untracked: &[String],
+) -> Result<Vec<FileChange>, Error> {
     let out = git.run(
         repo.root(),
         &["diff", "--no-renames", "--name-status", "-z", from, "--"],
@@ -408,22 +416,26 @@ fn worktree_changes(git: &GitCli, repo: &Repo, from: &str) -> Result<Vec<FileCha
     }
     let gix = repo.gix();
     let from_commit = find_commit(&gix, from)?;
-    for e in repo.status()?.entries {
-        if e.kind == crate::repo::EntryKind::Untracked {
-            files.retain(|f| f.path != e.path);
-            let old = blob_at(&gix, &from_commit, &e.path)?;
-            let wt = repo.worktree_as_git(&gix, &e.path)?;
-            match (old.as_ref(), wt.as_ref()) {
-                (None, _) => files.push(FileChange {
-                    path: e.path,
-                    change: Change::Added,
-                }),
-                (Some(old_b), Some(wt_b)) if old_b == wt_b => {}
-                (Some(_), _) => files.push(FileChange {
-                    path: e.path,
-                    change: Change::Modified,
-                }),
-            }
+    let untracked_set: HashSet<&str> = untracked.iter().map(String::as_str).collect();
+    files.retain(|f| !untracked_set.contains(f.path.as_str()));
+    let mut pipeline = None;
+    for path in untracked {
+        let Some(old) = blob_at(&gix, &from_commit, path)? else {
+            files.push(FileChange {
+                path: path.clone(),
+                change: Change::Added,
+            });
+            continue;
+        };
+        let (pipeline, index) = match &mut pipeline {
+            Some(p) => p,
+            None => pipeline.insert(gix.filter_pipeline(None).map_err(read_err)?),
+        };
+        if repo.worktree_as_git_with(pipeline, index, path)?.as_ref() != Some(&old) {
+            files.push(FileChange {
+                path: path.clone(),
+                change: Change::Modified,
+            });
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));

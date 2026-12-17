@@ -29,7 +29,6 @@
     merge,
     revision,
     branch,
-    how,
     message = $bindable(),
     busy = false,
     suspended = false,
@@ -52,7 +51,6 @@
     revision: number;
     /** The current branch: "yours". */
     branch: string;
-    how: ReadonlyMap<string, string>;
     message: string;
     busy?: boolean;
     suspended?: boolean;
@@ -238,7 +236,7 @@
   style:--cv-list-w={prefs.panes.conflictListWidth != null ? `${prefs.panes.conflictListWidth}px` : undefined}
 >
   <div class="contents" data-pane="conflicts" bind:this={listWrap}>
-    <ConflictList conflicts={ordered} selected={left.length ? (selected?.path ?? null) : null} {how} onselect={(p) => (chosen = p)} />
+    <ConflictList conflicts={ordered} selected={left.length ? (selected?.path ?? null) : null} onselect={(p) => (chosen = p)} />
   </div>
   <Splitter
     orientation="vertical"
@@ -332,11 +330,11 @@
       {#if left.length === 0 && whenResolved}
         {@render whenResolved()}
       {:else if left.length === 0}
-        <MergeSummary conflicts={ordered} {how} {unconfirmedCount} bind:message {busy} {oncommit} />
+        <MergeSummary conflicts={ordered} {unconfirmedCount} bind:message {busy} {oncommit} />
       {:else if selected?.resolved}
         <div class="ph"><span class="name">{selected.path}</span><span class="ct">· resolved</span></div>
         <div class="empty">
-          <b>Resolved: {how.get(selected.path) ?? "staged"}</b>
+          <b>Resolved: {selected.how ?? "staged"}</b>
           <span>Ctrl+Z undoes the last pick and brings its conflict back.</span>
           <span><button onclick={() => advance(selected.path)}>Next conflict</button></span>
         </div>

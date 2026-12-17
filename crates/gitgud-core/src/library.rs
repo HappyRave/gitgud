@@ -717,14 +717,14 @@ impl LibraryStore {
     ///
     /// # Errors
     /// [`Error::Read`] when the Library couldn't be read.
-    pub fn save_tabs(&self, tabs: OpenTabState) -> Result<LibrarySnapshot, Error> {
+    pub fn save_tabs(&self, tabs: OpenTabState) -> Result<(), Error> {
         let _writer = self.lock_write()?;
         let mut guard = self.lock()?;
         if guard.state.tabs != tabs {
             guard.state.tabs = tabs;
             guard.tabs_unsaved = true;
         }
-        Ok(make_snapshot(&guard))
+        Ok(())
     }
 
     /// Writes tabs that changed since the last save.

@@ -171,7 +171,7 @@ impl Repo {
             return Ok(());
         }
         let gix = self.gix();
-        let index = gix.index_or_empty().map_err(read_err)?;
+        let index = self.cached_index()?;
         let head_tree = gix.head_tree().ok();
         let mut tracked: Vec<&str> = Vec::new();
         let mut untracked: Vec<&str> = Vec::new();
@@ -303,7 +303,7 @@ impl Repo {
 
     pub(crate) fn versions(&self, path: &str, side: Side) -> Result<Versions, Error> {
         let repo = self.gix();
-        let index = repo.index_or_empty().map_err(read_err)?;
+        let index = self.cached_index()?;
         let entry = match index.entry_range(BStr::new(path)) {
             Some(range) => {
                 let entries = &index.entries()[range];
@@ -327,7 +327,7 @@ impl Repo {
             {
                 Some(
                     repo.find_blob(e.id)
-                        .map(|b| b.data.clone())
+                        .map(|mut b| b.take_data())
                         .map_err(read_err)?,
                 )
             }

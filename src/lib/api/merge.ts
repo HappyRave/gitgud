@@ -246,6 +246,7 @@ export interface MergeCommands {
   history_plan: { args: { id: number; from: string }; result: HistoryPlan };
   plan_preview: { args: { id: number; onto: string; base: string; steps: PlanStep[] }; result: PlanPreview };
   preview_rows: { args: { id: number; start: number; count: number }; result: Row[] };
+  plan_preview_end: { args: { id: number }; result: null };
   predicted_file: { args: { id: number; tree: string; path: string }; result: string };
   run_plan: { args: { id: number; onto: string; base: string; steps: PlanStep[]; updateRefs: boolean }; result: Opened };
   reword_tip: { args: { id: number; commit: string; subject: string }; result: Opened };
@@ -299,6 +300,8 @@ export const historyPlan = (id: number, from: string) => call("history_plan", { 
 export const planPreview = (id: number, onto: string, base: string, steps: PlanStep[]) =>
   call("plan_preview", { id, onto, base, steps });
 export const previewRows = (id: number, start: number, count: number) => call("preview_rows", { id, start, count });
+/** Drops the plan's preview graph and stops a prediction under way: the plan was closed. */
+export const planPreviewEnd = (id: number) => call("plan_preview_end", { id });
 /** A predicted file, conflict markers included. */
 export const predictedFile = (id: number, tree: string, path: string) => call("predicted_file", { id, tree, path });
 /** Runs the plan as one undoable rebase; stops on a conflict or an Edit step. */

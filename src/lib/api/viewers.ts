@@ -317,7 +317,7 @@ export interface FontInfo {
 }
 
 export interface ViewerCommands {
-  warm_textures: { args: { id: number; version: FileVersion; paths: string[]; max: number; bc: boolean }; result: null };
+  warm_textures: { args: { id: number; sides: WarmSide[]; max: number; bc: boolean }; result: null };
   worktree_unity_diff: { args: { id: number; path: string; side: Side }; result: UnityYamlDiff };
   commit_unity_diff: { args: { id: number; commit: string; path: string }; result: UnityYamlDiff };
   model_info: { args: { id: number; path: string; version: FileVersion; fetch?: boolean }; result: ModelInfo };
@@ -335,8 +335,13 @@ export interface ViewerCommands {
   font_info: { args: { id: number; path: string; version: FileVersion; face?: number }; result: FontInfo };
 }
 
-export const warmTextures = (id: number, version: FileVersion, paths: string[], max: number, bc: boolean) =>
-  call("warm_textures", { id, version, paths, max, bc });
+/** One side's images to prepare for 3D. */
+export interface WarmSide {
+  version: FileVersion;
+  paths: string[];
+}
+
+export const warmTextures = (id: number, sides: WarmSide[], max: number, bc: boolean) => call("warm_textures", { id, sides, max, bc });
 export const worktreeUnityDiff = (id: number, path: string, side: Side) => call("worktree_unity_diff", { id, path, side });
 export const commitUnityDiff = (id: number, commit: string, path: string) =>
   call("commit_unity_diff", { id, commit, path });

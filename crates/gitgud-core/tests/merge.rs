@@ -112,14 +112,18 @@ fn a_conflicted_merge_stops_with_its_files() {
     assert!(merging(&repo));
     let state = session.merge_state(id).unwrap().unwrap();
     assert_eq!(state.theirs.as_deref(), Some("other"));
-    assert_eq!(state.message, "Merge branch 'other'");
+    assert_eq!(
+        state.message,
+        "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: resolved"
+    );
     assert_eq!(
         state.conflicts,
         [Conflict {
             path: "a.txt".into(),
             kind: ConflictKind::Code,
             lfs: false,
-            resolved: false
+            resolved: false,
+            how: None,
         }]
     );
     assert_eq!(
@@ -574,6 +578,28 @@ fn commit_merge_waits_for_every_file_then_makes_a_merge_commit() {
 }
 
 #[test]
+fn the_merge_message_says_how_each_file_was_resolved_after_a_reopen_and_forgets_on_undo() {
+    let (repo, session, id) = diverged();
+    session.merge(id, "other").unwrap();
+    session.resolve_side(id, "a.txt", Side::Theirs).unwrap();
+    drop(session);
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    let state = session.merge_state(id).unwrap().unwrap();
+    assert_eq!(state.conflicts[0].how.as_deref(), Some("keep theirs"));
+    assert_eq!(
+        state.message,
+        "Merge branch 'other'\n\nConflicts resolved:\n- a.txt: keep theirs"
+    );
+
+    session.undo(id).unwrap();
+    let state = session.merge_state(id).unwrap().unwrap();
+    assert_eq!(state.conflicts[0].how, None);
+    assert!(state.message.ends_with("- a.txt: resolved"));
+}
+
+#[test]
 fn an_unreadable_merge_record_stops_the_commit_instead_of_skipping_its_checks() {
     let (repo, session, id) = diverged();
     session.merge(id, "other").unwrap();
@@ -664,7 +690,8 @@ fn a_merge_finished_in_a_terminal_leaves_no_stale_state_for_the_next_one() {
             path: "c.txt".into(),
             kind: ConflictKind::Code,
             lfs: false,
-            resolved: false
+            resolved: false,
+            how: None,
         }]
     );
 }

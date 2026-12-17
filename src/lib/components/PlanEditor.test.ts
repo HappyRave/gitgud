@@ -165,6 +165,17 @@ describe("PlanEditor", () => {
     await waitFor(() => expect(start()).toBeEnabled());
   });
 
+  it("typing a reword message keeps Start live: a message changes no tree", async () => {
+    setup();
+    press("r");
+    const box = await screen.findByRole("textbox", { name: "Message of 3493748" });
+    const start = () => screen.getByRole("button", { name: /^Start/ });
+    await waitFor(() => expect(start()).toBeEnabled());
+
+    await fireEvent.input(box, { target: { value: "Move blimp camera right" } });
+    expect(start()).toBeEnabled();
+  });
+
   it("a commit whose files can't be read doesn't block Start, and the next one clears the message", async () => {
     mockCommands({});
     const commitDetail = (id: string) => {

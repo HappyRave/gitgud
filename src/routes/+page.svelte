@@ -62,7 +62,8 @@
   import { folderChoices, folderPathLabel, pathKey } from "$lib/library/filter";
   import { applyDensity, applyTheme, prefs } from "$lib/prefs.svelte";
 
-  const git = gitInfo();
+  /** The git every command runs; Settings › Git replaces it. */
+  let git = $state(gitInfo());
 
   const EMPTY_LIBRARY: LibrarySnapshot = {
     version: 1,
@@ -240,6 +241,10 @@
 
   function updateTabDirty(path: string, dirtyCount: number) {
     const k = pathKey(path);
+    // A new array makes the title bar measure its tabs again.
+    if (!openTabs.some((t) => pathKey(t.path) === k && t.dirtyCount !== dirtyCount)) {
+      return;
+    }
     openTabs = openTabs.map((t) => (pathKey(t.path) === k ? { ...t, dirtyCount } : t));
   }
 
@@ -361,7 +366,11 @@
         return;
       }
       cloneOpen = false;
-      library = await libraryLoad().catch(() => library);
+      // The clone is done and opens either way; a Library that can't be read again is told.
+      library = await libraryLoad().catch((err) => {
+        showError(err);
+        return library;
+      });
       openRepoTab(cloned);
     } catch (err) {
       if (cloneOpen) {
@@ -701,6 +710,7 @@
         activeRepoName={settingsRepo.name}
         section={settingsSection}
         onclose={() => (settingsOpen = false)}
+        ongitchoice={() => (git = gitInfo())}
       />
     </PaneGuard>
   {/key}

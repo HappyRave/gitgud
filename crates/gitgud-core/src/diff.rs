@@ -336,8 +336,8 @@ pub(crate) fn blob_at(
     };
     let mode = entry.mode();
     if mode.is_blob_or_symlink() {
-        let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
-        return Ok(Some(blob.data.clone()));
+        let mut blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
+        return Ok(Some(blob.take_data()));
     }
     if mode.is_commit() {
         return Ok(Some(

@@ -83,7 +83,7 @@ describe("TextMerge", () => {
     await fireEvent.click(arrows[1]);
     await fireEvent.click(save());
 
-    expect(onsave).toHaveBeenCalledWith(`${long("top", 10).join("\n")}\nt1\nmid\n`, "take theirs");
+    expect(onsave).toHaveBeenCalledWith(`${long("top", 10).join("\n")}\nt1\nmid\n`, "keep theirs");
   });
 
   it("use both puts yours first; F7 / Shift+F7 move between hunks", async () => {

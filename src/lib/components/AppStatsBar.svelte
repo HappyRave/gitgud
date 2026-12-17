@@ -77,11 +77,15 @@
   $effect(() => {
     void roots;
     void loadCaches();
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") {
-        void loadCaches();
-      }
-    }, all ? 60_000 : 10_000);
+    // Caches grow while a repo tab shows; the Library's total walks every repo's folders,
+    // so it is read when shown and when the popover opens.
+    const timer = all
+      ? undefined
+      : setInterval(() => {
+          if (document.visibilityState !== "hidden") {
+            void loadCaches();
+          }
+        }, 10_000);
     return () => {
       cacheSeq++;
       clearInterval(timer);

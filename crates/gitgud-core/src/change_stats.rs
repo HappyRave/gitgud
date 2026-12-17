@@ -223,7 +223,7 @@ pub fn commit_stats(git: &GitCli, repo: &Repo, id: &str) -> Result<Vec<FileStat>
         repo.root(),
         detail.parents.first().map(String::as_str),
         &detail.id,
-        &modified_in(&detail.files),
+        &modified_in(repo, &detail.files)?,
     )
 }
 
@@ -238,7 +238,7 @@ pub fn stash_stats(git: &GitCli, repo: &Repo, index: usize) -> Result<Vec<FileSt
         repo.root(),
         detail.parents.first().map(String::as_str),
         &detail.id,
-        &modified_in(&detail.files),
+        &modified_in(repo, &detail.files)?,
     )?;
     let untracked = repo
         .stash_untracked_parent(&detail.id)?
@@ -250,12 +250,19 @@ pub fn stash_stats(git: &GitCli, repo: &Repo, index: usize) -> Result<Vec<FileSt
     Ok(stats)
 }
 
-pub(crate) fn modified_in(files: &[crate::diff::FileChange]) -> HashSet<&str> {
-    files
+/// The modified text files of `files`: LFS files are left out of every numstat, so one
+/// asked about would always look missing and cost a second run.
+pub(crate) fn modified_in<'f>(
+    repo: &Repo,
+    files: &'f [crate::diff::FileChange],
+) -> Result<HashSet<&'f str>, Error> {
+    let modified: Vec<&str> = files
         .iter()
         .filter(|f| f.change == Change::Modified)
         .map(|f| f.path.as_str())
-        .collect()
+        .collect();
+    let lfs = repo.lfs_paths(&modified)?;
+    Ok(modified.into_iter().filter(|p| !lfs.contains(*p)).collect())
 }
 
 /// `from` → `to` (commits); `None` diffs `to` against nothing, as for a root commit.
@@ -491,6 +498,30 @@ mod tests {
         );
         assert!(get(&s.unstaged, "blob.bin").binary);
         assert!(get(&s.unstaged, "new.bin").binary);
+    }
+
+    #[test]
+    fn an_lfs_file_is_never_asked_about_again_as_missing() {
+        let t = TestRepo::init();
+        t.write(
+            ".gitattributes",
+            "*.psd filter=lfs diff=lfs merge=lfs -text\n",
+        );
+        t.commit_all("attributes");
+        let (_, repo) = git_repo(&t);
+        let change = |path: &str, change| crate::diff::FileChange {
+            path: path.into(),
+            change,
+        };
+        let files = [
+            change("art.psd", Change::Modified),
+            change("code.cs", Change::Modified),
+            change("new.cs", Change::Added),
+        ];
+        assert_eq!(
+            modified_in(&repo, &files).unwrap(),
+            HashSet::from(["code.cs"])
+        );
     }
 
     fn git_repo(t: &TestRepo) -> (GitCli, Repo) {

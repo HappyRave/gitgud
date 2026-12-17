@@ -4,15 +4,13 @@
 
   let {
     conflicts,
-    how,
     message = $bindable(),
     busy = false,
     unconfirmedCount = 0,
     oncommit,
   }: {
     conflicts: Conflict[];
-    how: ReadonlyMap<string, string>;
-    /** The merge commit message, prefilled by the page. */
+    /** The merge commit message, prefilled by the backend. */
     message: string;
     busy?: boolean;
     unconfirmedCount?: number;
@@ -36,7 +34,7 @@
       </div>
       <ul>
         {#each conflicts as c (c.path)}
-          <li><span class="ok"><Icon name="check" /></span><span class="n">{c.path}</span><span class="p">{how.get(c.path) ?? "resolved"}</span></li>
+          <li><span class="ok"><Icon name="check" /></span><span class="n">{c.path}</span><span class="p">{c.how ?? "resolved"}</span></li>
         {/each}
       </ul>
     </div>

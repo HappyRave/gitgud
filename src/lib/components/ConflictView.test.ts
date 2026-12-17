@@ -32,7 +32,6 @@ function setup(merge: MergeState = STATE, sides = { yours: { size: 10, lfs: fals
     merge,
     revision: 0,
     branch: "main",
-    how: new Map([["a.cs", "use both"]]),
     message: "Merge branch 'other'",
     onresolvewith,
     onresolveside,
@@ -84,7 +83,7 @@ describe("ConflictView", () => {
   });
 
   it("a resolved file says how, and Next conflict moves on", async () => {
-    setup({ ...STATE, conflicts: STATE.conflicts.map((c) => (c.path === "a.cs" ? { ...c, resolved: true } : c)) });
+    setup({ ...STATE, conflicts: STATE.conflicts.map((c) => (c.path === "a.cs" ? { ...c, resolved: true, how: "use both" } : c)) });
     await fireEvent.click(screen.getByRole("button", { name: /a\.cs/ }));
 
     expect(screen.getByText("Resolved: use both")).toBeInTheDocument();
@@ -112,7 +111,6 @@ describe("ConflictView", () => {
       merge: STATE,
       revision: 0,
       branch: "main",
-      how: new Map(),
       message: "",
       unityInfo: { isUnity: true, smartMergeConfigured: false } as UnityInfo,
       onresolvewith: vi.fn(async () => true),
@@ -144,7 +142,6 @@ describe("ConflictView", () => {
       merge: { ...STATE, conflicts: STATE.conflicts.map((c) => ({ ...c, resolved: true })) },
       revision: 0,
       branch: "main",
-      how: new Map(),
       message: "",
       onresolvewith: vi.fn(async () => true),
       onresolveside: vi.fn(async () => true),
@@ -166,7 +163,6 @@ describe("ConflictView", () => {
       merge: { ...STATE, conflicts: STATE.conflicts.map((c) => ({ ...c, resolved: true })) },
       revision: 0,
       branch: "main",
-      how: new Map(),
       message: "Merge branch 'other'",
       onresolvewith: vi.fn(async () => true),
       onresolveside: vi.fn(async () => true),

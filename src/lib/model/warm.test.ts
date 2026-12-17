@@ -15,7 +15,7 @@ describe("warmScene", () => {
       model_info: () => scene([mat("Art/wall.png", "Art/wall_n.png"), mat("Art/wall.png", null), mat(null, null)]),
       warm_textures: () => null,
     });
-    warmScene(
+    await warmScene(
       4,
       "Scenes/Room.unity",
       [
@@ -24,20 +24,49 @@ describe("warmScene", () => {
       ],
       0,
     );
-    await new Promise((r) => setTimeout(r, 0));
     expect(calls.filter((c) => c.cmd === "model_info").map((c) => (c.args as { version: unknown }).version)).toEqual(["head", "worktree"]);
     const warmed = calls.filter((c) => c.cmd === "warm_textures").map((c) => c.args);
-    expect(warmed).toEqual([
-      { id: 4, version: "head", paths: ["Art/wall.png", "Art/wall_n.png"], max: prefs.textureMax, bc: false },
-      { id: 4, version: "worktree", paths: ["Art/wall.png", "Art/wall_n.png"], max: prefs.textureMax, bc: false },
+    const paths = ["Art/wall.png", "Art/wall_n.png"];
+    expect(warmed, "one warm-up, since a newer one stops the one under way").toEqual([
+      {
+        id: 4,
+        sides: [
+          { version: "head", paths },
+          { version: "worktree", paths },
+        ],
+        max: prefs.textureMax,
+        bc: false,
+      },
     ]);
+  });
+
+  it("warms the sides that load when one can't", async () => {
+    const calls = mockCommands({
+      model_info: ({ version }) => {
+        if (version === "head") {
+          throw new Error("gone");
+        }
+        return scene([mat("Art/wall.png", null)]);
+      },
+      warm_textures: () => null,
+    });
+    await warmScene(
+      5,
+      "Scenes/Hall.unity",
+      [
+        { label: "HEAD", at: { at: "head" } },
+        { label: "On disk", at: { at: "worktree" } },
+      ],
+      0,
+    );
+    const warmed = calls.filter((c) => c.cmd === "warm_textures").map((c) => (c.args as { sides: unknown }).sides);
+    expect(warmed).toEqual([[{ version: "worktree", paths: ["Art/wall.png"] }]]);
   });
 
   it("leaves native-size textures alone: those aren't prepared", async () => {
     setTextureMax(0);
     const calls = mockCommands({ model_info: () => scene([mat("Art/wall.png", null)]) });
-    warmScene(4, "Scenes/Room.unity", [{ label: "HEAD", at: { at: "head" } }], 0);
-    await new Promise((r) => setTimeout(r, 0));
+    await warmScene(4, "Scenes/Room.unity", [{ label: "HEAD", at: { at: "head" } }], 0);
     expect(calls.some((c) => c.cmd === "warm_textures")).toBe(false);
   });
 });

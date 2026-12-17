@@ -85,6 +85,25 @@ describe("AppStatsBar", () => {
     expect(await within(pop).findByRole("button", { name: /Clear all 2\.1 GB/ })).toBeEnabled();
   });
 
+  it("on the Library, reads every repo's caches when shown and when the popover opens, not on a timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = backend({ "C:/a": cache("C:/a", 100) });
+      render(AppStatsBar, { repos: [{ root: "C:/a", name: "a" }], all: true });
+      const reads = () => calls.filter((c) => c.cmd === "repo_caches").length;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(reads()).toBe(1);
+
+      await fireEvent.click(screen.getByRole("button", { name: /ALL REPOS/ }));
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says when CPU and RAM can't be read, and still offers the caches", async () => {
     mockCommands({
       app_stats: () => {

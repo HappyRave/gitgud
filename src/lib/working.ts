@@ -32,7 +32,8 @@ export function stageable(entries: Entry[], paths: string[], pending: ReadonlyMa
 /** Where an arrow key goes once `leaving` have left `current`'s list: the next file there, else the one before. */
 export function fileAfter(order: FileRef[], current: FileRef, leaving: readonly string[], anySide = false): FileRef | null {
   const at = order.findIndex((f) => f.path === current.path && f.side === current.side);
-  const stays = (f: FileRef) => (anySide || f.side === current.side) && !leaving.includes(f.path);
+  const gone = new Set(leaving);
+  const stays = (f: FileRef) => (anySide || f.side === current.side) && !gone.has(f.path);
   return order.slice(at + 1).find(stays) ?? order.slice(0, Math.max(0, at)).findLast(stays) ?? null;
 }
 
@@ -163,7 +164,8 @@ export function applyFolderClick(
     return { active: first, anchor: first, keys: new Set(keys) };
   }
   if (keys.every((k) => current.keys.has(k))) {
-    const next = new Set([...current.keys].filter((k) => !keys.includes(k)));
+    const clicked = new Set(keys);
+    const next = new Set([...current.keys].filter((k) => !clicked.has(k)));
     if (next.size === 0) {
       return { active: null, anchor: null, keys: next };
     }

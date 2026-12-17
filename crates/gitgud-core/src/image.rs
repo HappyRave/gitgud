@@ -422,9 +422,9 @@ impl Repo {
             return None;
         }
         let gix = self.gix();
-        let blob = gix.find_blob(entry.id).ok()?;
+        let mut blob = gix.find_blob(entry.id).ok()?;
         let (_, size) = parse_lfs_pointer(&blob.data)?;
-        (size == meta.len()).then(|| blob.data.clone())
+        (size == meta.len()).then(|| blob.take_data())
     }
 
     /// The raw bytes of any file `path` at `version` (LFS pointers are not resolved).
@@ -538,7 +538,7 @@ impl Repo {
             Version::Index => {
                 let index = self.cached_index()?;
                 match index.entry_by_path(BStr::new(path)) {
-                    Some(e) => Ok(self.gix().find_blob(e.id).map_err(read_err)?.data.clone()),
+                    Some(e) => Ok(self.gix().find_blob(e.id).map_err(read_err)?.take_data()),
                     None => Err(missing()),
                 }
             }

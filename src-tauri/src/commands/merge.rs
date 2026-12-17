@@ -38,6 +38,7 @@ session_cmd!(plan_preview(id: u32, onto: String, base: String, steps: Vec<Step>)
     s.plan_preview(id, &onto, &base, &steps)
 });
 session_cmd!(preview_rows(id: u32, start: usize, count: usize) -> Vec<Row> => |s| s.preview_rows(id, start, count));
+session_cmd!(plan_preview_end(id: u32) -> () => |s| s.plan_preview_end(id));
 session_cmd!(predicted_file(id: u32, tree: String, path: String) -> String => |s| {
     s.get(id)?.repo.predicted_file(&*s.git()?, &tree, &path)
 });

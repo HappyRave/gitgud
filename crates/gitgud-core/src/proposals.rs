@@ -398,11 +398,11 @@ fn staged_entry_state(
         return Err(Error::Read(format!("unexpected ls-files meta: {meta:?}")));
     };
     let oid = ObjectId::from_hex(oid_hex.as_bytes()).map_err(read_err)?;
-    let blob = gix_repo.find_blob(oid).map_err(read_err)?;
+    let mut blob = gix_repo.find_blob(oid).map_err(read_err)?;
     Ok(Some((
         mode.to_owned(),
         oid_hex.to_owned(),
-        blob.data.clone(),
+        blob.take_data(),
     )))
 }
 
@@ -1101,8 +1101,8 @@ fn blob_in_tree(
     };
     let mode = entry.mode();
     if mode.is_blob_or_symlink() {
-        let blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
-        return Ok(Some(blob.data.clone()));
+        let mut blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
+        return Ok(Some(blob.take_data()));
     }
     if mode.is_commit() {
         return Ok(Some(
@@ -1212,12 +1212,7 @@ pub fn approve_proposal(
                 ));
             }
         }
-    } else if !gix_repo
-        .index_or_empty()
-        .map_err(read_err)?
-        .entries()
-        .is_empty()
-    {
+    } else if !repo.cached_index()?.entries().is_empty() {
         return Err(Error::Refused(
             "Unstage your staged changes first: approving commits everything staged".into(),
         ));
@@ -1255,10 +1250,15 @@ pub fn approve_proposal(
     }
 
     let fresh_gix = gix::open(root).map_err(read_err)?;
+    let applied = fresh_gix.index_or_empty().map_err(read_err)?;
+    let (mut pipeline, wt_index) = fresh_gix.filter_pipeline(None).map_err(read_err)?;
     let mut sync_plan: Vec<(&str, WorktreeSync)> = Vec::with_capacity(paths.len());
     for (path, old_head) in paths.iter().zip(old_head_blobs.iter()) {
-        let new_index = staged_entry_state(git, root, &[], &fresh_gix, path)?.map(|(_, _, b)| b);
-        let worktree = repo.worktree_as_git(&fresh_gix, path)?;
+        let new_index = match applied.entry_by_path(path.as_str().into()) {
+            Some(e) => Some(fresh_gix.find_blob(e.id).map_err(read_err)?.take_data()),
+            None => None,
+        };
+        let worktree = repo.worktree_as_git_with(&mut pipeline, &wt_index, path)?;
         let action = if worktree == new_index {
             WorktreeSync::Keep
         } else if worktree == *old_head {
@@ -1297,15 +1297,13 @@ pub fn approve_proposal(
         return Err(e);
     }
 
+    let mut checkout = Vec::new();
     for (path, action) in sync_plan {
         match action {
             WorktreeSync::Keep => {}
             WorktreeSync::CheckoutIndex => {
-                git.run(
-                    root,
-                    &["--literal-pathspecs", "checkout-index", "-f", "--", path],
-                    None,
-                )?;
+                checkout.extend_from_slice(path.as_bytes());
+                checkout.push(0);
             }
             WorktreeSync::RemoveFile => {
                 remove_worktree_path(&root.join(path)).map_err(read_err)?;
@@ -1314,6 +1312,13 @@ pub fn approve_proposal(
                 write_worktree_filtered(root, &fresh_gix, path, &bytes)?;
             }
         }
+    }
+    if !checkout.is_empty() {
+        git.run(
+            root,
+            &["checkout-index", "-f", "-z", "--stdin"],
+            Some(&checkout),
+        )?;
     }
 
     prop.status = ProposalStatus::Approved;
@@ -1481,7 +1486,7 @@ fn compute_risk_flags(
         .filter(|e| in_scope(&e.path))
         .map(|e| e.path.clone())
         .collect();
-    let lfs_set = repo.lfs_paths(git, &scoped_paths).unwrap_or_default();
+    let lfs_set = repo.lfs_paths(&scoped_paths).unwrap_or_default();
     let lfs_info = if lfs_set.is_empty() {
         None
     } else {

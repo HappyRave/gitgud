@@ -137,7 +137,11 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `\r\n` line ends and, for a non-UTF-8 file (read one character per byte), its exact bytes
   (`merge::TextForm`), then writes through the to-worktree filters (autocrlf) and stages; start,
   picks and abort are destructive writes over the files the
-  merge can touch. The frontend keeps per-hunk picks locally until "Save and mark resolved".
+  merge can touch. The frontend keeps per-hunk picks locally until "Save and mark resolved". Each
+  resolve records how in the stop's record (`Conflict.how`, `Repo::note_resolved`: `merge.json`,
+  `rebase.json` or `sequencer.json`), and `merge_state` returns the message prefilled with it.
+  State reads (merge / rebase / sequencer) run no git: LFS is read from gix attributes
+  (`Repo::lfs_paths`).
 - **Rebase** (`rebase.rs`): prediction replays the commits `rebase` would pick (`rev-list
   --cherry-pick --right-only --no-merges`) over trees, so it names the first conflicting step without
   writing anything. `MergeChain` (`merge_chain.rs`) does it with one `merge-tree --stdin` for all steps
@@ -148,7 +152,9 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
 - **History edits** (`history.rs`): `history_plan(from)` lists `from^..HEAD` newest first with
   `fixup!` / `squash!` moved under their target (git's autosquash rules). Prediction replays the
   steps onto `onto` with the same `MergeChain`, keeping the conflicted tree so "Show the conflict"
-  reads the file with markers; a newer `plan_preview` cancels the one under way. A run is `git rebase -i --onto` with the todo written
+  reads the file with markers; a newer `plan_preview` cancels the one under way, the prediction
+  is reused while HEAD, onto and each step's (id, action) stay (a message changes no tree), and
+  closing the plan drops its graph (`plan_preview_end`). A run is `git rebase -i --onto` with the todo written
   through `GIT_SEQUENCE_EDITOR` (our own `update-ref` lines with `--update-refs`); every rebase's
   `GIT_EDITOR` is a plain-`sh` script that hands git `gitgud/messages/<id>` for the step it asks
   about (a reword, or the last step of a squash chain), else keeps git's message, so commit-msg
@@ -301,7 +307,9 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `RepoHeadsUp`, and `$lib/repo/paneSizing.ts`; the inspector shows one `Detail` (`DetailPane.svelte`);
   toolbar, keys and Ctrl+K share one `can` rule per command (the strictest; undo / redo queue while
   busy, Max 2026-11-30); `RepoSession.busy` (a write or a pull) is the one rule for what must wait, and
-  `writing` leaves the pull out, since network runs queue behind it.
+  `writing` leaves the pull out, since network runs queue behind it. Work that moves no file, index
+  or branch (AI drafts, LFS lock / unlock, commit-graph, op-log pruning, proposal requests) runs
+  through `RepoSession.call`, shown on the strip but never queued.
   After every open, write or outside change `RepoSession.present` (`$lib/repo/session.svelte.ts`,
   which also owns the write queue, `task()` and the network runs) shows the state the answer carries (`repo_state.rs`:
   status, stopped merge / rebase / cherry-pick, Undo / Redo labels; its `read` number); one older than
@@ -479,7 +487,8 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `meshBundle.ts`; `inlineBatch.ts` asks 32 at a time). A scene's or prefab's `model_info`
   carries its model files' infos (`models`), so the viewer doesn't ask for each. While a big
   scene's "Open in 3D" card shows, `warm.ts` starts both sides' `model_info` (`sceneInfo.ts`,
-  taken once by the opening) and then `warm_textures` for their materials' maps; a texture being
+  taken once by the opening) and then one `warm_textures` with every side's maps (a newer one
+  stops the one under way); a texture being
   prepared sits in the cache as an in-flight entry, so concurrent requests share one result.
   Unity Terrain (`model/terrain.rs`, `terrain_glb.rs`): a Terrain component (class 218) becomes
   `MeshRef::Terrain` naming its TerrainData asset, which Unity always writes as binary (usually LFS).
@@ -560,7 +569,8 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   40 s of CPU for the trace. The cache stat is `repo_caches(roots)` (3D previews + GUID index per
   repo, an open repo's shared `Repo` reused, missing folders left out) plus the viewers' in-memory
   model cache; its popover's Clear is `clear_repo_caches(root)` (`Repo::clear_caches`) and
-  `modelCache.clear()`, never LFS objects or the commit-graph. The Library tab totals every repo.
+  `modelCache.clear()`, never LFS objects or the commit-graph. A repo tab reads it every 10 s; the
+  Library tab totals every repo when shown and when the popover opens, never on a timer.
 - **Partial LFS** (R10-B; `partial_lfs.rs`, `LfsDownloadsDialog.svelte`, `$lib/lfs/partial.ts`): a
   repo downloads only the LFS files its chosen scenes use. `PartialState` (Build Settings' scenes on /
   off, more scenes, "kept by you" paths) lives in `.git/gitgud/lfs-partial.json`; `plan` lists HEAD's
@@ -619,7 +629,8 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   unset / binary, binary bytes, deleted on one side), else `git merge-file` over base / theirs / the work
   tree's file in git form, written to `.git/gitgud/overlap/`. Refs, the setting and the merge base are read
   with gix, and git runs only when there is something to compare; the answer is kept (`Repo::overlap`) until
-  HEAD, a target's tip, your changed paths, an overlapping file, the attributes or the day change. It looks at the
+  HEAD, a target's tip, your changed paths, an overlapping file, the attributes or the day change; each
+  text file's risk is kept by (base, tip, path) and its stamp on disk, so a save re-merges only that file. It looks at the
   remote-tracking refs, so it is only as fresh as the last fetch; the keeper runs both. Each won't-merge `path@newest commit` gets one heads-up (a
   toast over the history; `notify` → `tauri-plugin-notification` when the window isn't focused, off with
   `prefs.overlapNotify`). A dirty file offers "Commit, then pull" (git won't pull over it, and the conflict
@@ -632,7 +643,7 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   `Brings` diffs B against `merge-base A B`; it falls back to `Snapshot` (A against B) when there's no
   base or A is the working copy, and says so in `Comparison.mode`. Tree diffs are gix, no renames
   (hyperdash Prod → PartyGame: 80,199 entries in ~0.5 s debug); the working copy side is `git diff
-  --name-status <commit>` plus untracked files. Commit lists are `--no-merges`, counted in full, the
+  --name-status <commit>` plus the untracked files of the cached status. Commit lists are `--no-merges`, counted in full, the
   newest 500 listed. File views go through the usual viewers with `from` / `to` as protocol versions
   (`commit` or `worktree`); `compare_file_diff` / `compare_unity_diff` read the two blobs (the work tree
   in git form). `take_version` is a destructive write (`checkout <rev> -- path`, or `rm` when B lacks

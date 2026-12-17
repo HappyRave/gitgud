@@ -79,6 +79,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
         .manage(Session::default())
         .manage(commands::library::ActiveClone::default())
         .manage(commands::library::ActiveFetchMany::default())
+        .manage(commands::library::TabsDue::default())
         .manage(commands::tools::Monitor::default())
         .manage(commands::tools::ToolsCache::default())
         .manage(updater::PendingUpdate::default())
@@ -188,6 +189,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
             commands::merge::history_plan,
             commands::merge::plan_preview,
             commands::merge::preview_rows,
+            commands::merge::plan_preview_end,
             commands::merge::predicted_file,
             commands::merge::run_plan,
             commands::merge::reword_tip,

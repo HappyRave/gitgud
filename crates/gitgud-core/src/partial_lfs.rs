@@ -892,7 +892,6 @@ fn edited_paths(
     Ok(out)
 }
 
-const MAX_WALK_FILE_BYTES: usize = 64 * 1024 * 1024;
 const WALK_CHUNK_BYTES: usize = 64 * 1024;
 const WALK_OVERLAP_BYTES: usize = 64;
 
@@ -930,12 +929,12 @@ impl Walk<'_> {
             if m == 0 || !readable(&head[..m]) {
                 return Some(Vec::new());
             }
-            return Some(stream_guids(&head[..m], file));
+            return Some(stream_guids(path, &head[..m], file));
         }
         if !readable(&head[..n]) {
             return Some(Vec::new());
         }
-        Some(stream_guids(&head[..n], file))
+        Some(stream_guids(path, &head[..n], file))
     }
 
     /// Reads what `path` references into [`Self::edges`], or returns the LFS sources
@@ -1285,35 +1284,31 @@ fn spread(mut list: Vec<String>, n: usize) -> Vec<String> {
     (0..n).map(|i| list[i * last / (n - 1)].clone()).collect()
 }
 
-fn stream_guids(head: &[u8], mut file: std::fs::File) -> Vec<String> {
+/// Every GUID in `head` and the rest of `file`, read in chunks, each once and in order.
+fn stream_guids(path: &str, head: &[u8], mut file: std::fs::File) -> Vec<String> {
     use std::io::Read;
     let mut found = Vec::new();
+    let mut seen = HashSet::<String>::new();
     let mut buf = head.to_vec();
-    let mut total = head.len();
     loop {
         for g in guids(&buf) {
-            if !found.iter().any(|existing| existing == g) {
+            if !seen.contains(g) {
+                seen.insert(g.to_owned());
                 found.push(g.to_owned());
             }
-        }
-        if total >= MAX_WALK_FILE_BYTES {
-            break;
         }
         let overlap = buf.len().min(WALK_OVERLAP_BYTES);
         let tail_start = buf.len() - overlap;
         buf.copy_within(tail_start.., 0);
         buf.truncate(overlap);
         let old_len = buf.len();
-        let to_read = WALK_CHUNK_BYTES.min(MAX_WALK_FILE_BYTES - total);
-        buf.resize(old_len + to_read, 0);
+        buf.resize(old_len + WALK_CHUNK_BYTES, 0);
         match file.read(&mut buf[old_len..]) {
-            Ok(0) | Err(_) => {
-                buf.truncate(old_len);
+            Ok(0) => break,
+            Ok(n) => buf.truncate(old_len + n),
+            Err(e) => {
+                eprintln!("gitgud: partial LFS stopped reading {path}: {e}");
                 break;
-            }
-            Ok(n) => {
-                buf.truncate(old_len + n);
-                total += n;
             }
         }
     }
@@ -1858,7 +1853,7 @@ fn to_pointers(git: &GitCli, repo: &Repo, files: &[&PlanFile]) -> Result<(), Err
         let Some(entry) = index.entry_by_path(f.path.as_str().into()) else {
             continue;
         };
-        let pointer = gix.find_blob(entry.id).map_err(read_err)?.data.clone();
+        let pointer = gix.find_blob(entry.id).map_err(read_err)?.take_data();
         let Some((oid, _)) = parse_lfs_pointer(&pointer) else {
             continue;
         };
@@ -1910,6 +1905,23 @@ mod tests {
                 && readable(b"fileFormatVersion: 2")
         );
         assert!(!readable(b"\0\0\0\x16UnityFS"));
+    }
+
+    #[test]
+    fn reads_a_scene_to_its_end_and_lists_each_guid_once() {
+        use std::io::{Seek, SeekFrom, Write};
+        let a = "guid: 0123456789abcdef0123456789abcdef\n";
+        let b = "guid: fedcba9876543210fedcba9876543210\n";
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(format!("{a}{a}").as_bytes()).unwrap();
+        file.seek(SeekFrom::Start(70 << 20)).unwrap();
+        file.write_all(format!("{b}{a}").as_bytes()).unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        assert_eq!(
+            stream_guids("Big.unity", b"", file),
+            [&a[6..38], &b[6..38]],
+            "a reference past 64 MB is read too"
+        );
     }
 
     #[test]

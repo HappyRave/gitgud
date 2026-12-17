@@ -74,7 +74,6 @@
   {merge}
   {revision}
   branch={rebasing && !merging ? `${rebasing.onto} (rebased so far)` : session.branchName}
-  how={conflicts.how}
   bind:message={() => conflicts.draft, (v) => { conflicts.messageEdit = v; }}
   {busy}
   {suspended}

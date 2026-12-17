@@ -7,13 +7,10 @@
   let {
     conflicts,
     selected,
-    how,
     onselect,
   }: {
     conflicts: Conflict[];
     selected: string | null;
-    /** What each resolved file was resolved with, e.g. "use both". */
-    how: ReadonlyMap<string, string>;
     onselect: (path: string) => void;
   } = $props();
 
@@ -57,7 +54,7 @@
             <span class="n">{fileName(c.path)}</span>
             <span class="in">{c.path.split("/").at(-2)}</span>
             {#if c.resolved}
-              <span class="r ok">{how.get(c.path) ?? "resolved"}</span>
+              <span class="r ok">{c.how ?? "resolved"}</span>
             {/if}
           </button>
         </li>

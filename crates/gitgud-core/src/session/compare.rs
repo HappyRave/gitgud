@@ -1,10 +1,10 @@
 use super::write::RefreshKind;
-use super::{Opened, Session};
+use super::{OpenRepo, Opened, Session};
 use crate::change_stats::FileStat;
 use crate::compare::{self, Comparison, Mode as CompareMode, Point};
 use crate::diff::FileDiff;
 use crate::overlap::{self, Overlap};
-use crate::repo::Error;
+use crate::repo::{EntryKind, Error};
 use crate::unity_yaml::UnityYamlDiff;
 
 impl Session {
@@ -20,7 +20,8 @@ impl Session {
         mode: CompareMode,
     ) -> Result<Comparison, Error> {
         let open = self.get(id)?;
-        compare::compare(&*self.git()?, &open.repo, a, b, mode)
+        let untracked = self.untracked_for(&open, a, b)?;
+        compare::compare(&*self.git()?, &open.repo, a, b, mode, &untracked)
     }
 
     /// Line counts of the files changed between two points of repo `id`.
@@ -28,7 +29,23 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or as [`compare::stats`].
     pub fn compare_stats(&self, id: u32, from: &Point, to: &Point) -> Result<Vec<FileStat>, Error> {
-        compare::stats(&*self.git()?, &self.get(id)?.repo, from, to)
+        let open = self.get(id)?;
+        let untracked = self.untracked_for(&open, from, to)?;
+        compare::stats(&*self.git()?, &open.repo, from, to, &untracked)
+    }
+
+    /// The untracked files from the cached status, when `a` or `b` is the working copy.
+    fn untracked_for(&self, open: &OpenRepo, a: &Point, b: &Point) -> Result<Vec<String>, Error> {
+        if *a != Point::Worktree && *b != Point::Worktree {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .read_status_cached(open, &open.repo)?
+            .entries
+            .into_iter()
+            .filter(|e| e.kind == EntryKind::Untracked)
+            .map(|e| e.path)
+            .collect())
     }
 
     /// The text diff of `path` between two points of repo `id`.

@@ -253,27 +253,37 @@ export class RepoSession {
    * strip. Resolves whether it succeeded.
    */
   task(label: string, run: (id: number) => Promise<string | null | void>): Promise<boolean> {
-    return this.enqueue(async () => {
-      if (this.#destroyed || !this.opened) {
+    return this.enqueue(() => this.#report(run), label);
+  }
+
+  /**
+   * `task` for work that moves no file, index or branch (an AI draft, an LFS lock, a cache
+   * write): shown on the strip, never queued, so the tab's writes go on meanwhile.
+   */
+  call(label: string, run: (id: number) => Promise<string | null | void>): Promise<boolean> {
+    return this.activity(label, () => this.#report(run));
+  }
+
+  async #report(run: (id: number) => Promise<string | null | void>): Promise<boolean> {
+    if (this.#destroyed || !this.opened) {
+      return false;
+    }
+    this.error = null;
+    try {
+      const done = await run(this.opened.id);
+      if (this.#destroyed) {
         return false;
       }
-      this.error = null;
-      try {
-        const done = await run(this.opened.id);
-        if (this.#destroyed) {
-          return false;
-        }
-        if (done !== undefined) {
-          this.notice = done;
-        }
-        return true;
-      } catch (err) {
-        if (!this.#destroyed) {
-          this.error = failure(err);
-        }
-        return false;
+      if (done !== undefined) {
+        this.notice = done;
       }
-    }, label);
+      return true;
+    } catch (err) {
+      if (!this.#destroyed) {
+        this.error = failure(err);
+      }
+      return false;
+    }
   }
 
   /** A queued write: `run` returns the repo after it, which is then shown. */

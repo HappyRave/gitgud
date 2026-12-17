@@ -166,15 +166,7 @@ pub async fn remote_remove<R: Runtime>(
     remote_mutate(app, id, move |s| s.remote_remove(id, &name)).await
 }
 
-#[tauri::command]
-pub async fn git_info() -> Result<GitInfo, git::Error> {
-    tauri::async_runtime::spawn_blocking(git::locate)
-        .await
-        .map_err(|e| git::Error::Spawn {
-            path: "git".into(),
-            source: std::io::Error::other(e.to_string()),
-        })?
-}
+session_cmd!(git_info() -> GitInfo => |s| Ok(s.git()?.info()));
 
 #[tauri::command]
 pub async fn git_inventory<R: Runtime>(app: AppHandle<R>) -> Result<GitInventory, Error> {

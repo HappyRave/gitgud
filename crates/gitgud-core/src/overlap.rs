@@ -79,6 +79,9 @@ pub(crate) struct Kept {
     /// The overlapping files as they were on disk.
     files: Vec<(String, Stamp)>,
     overlap: Overlap,
+    /// Each text file's risk against (base, tip), with its stamp on disk then: a save
+    /// re-merges only the files it moved.
+    risks: HashMap<(ObjectId, ObjectId, String), (Stamp, Risk)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,6 +132,14 @@ pub(crate) fn overlap_with(
     {
         return Ok(Some(last.overlap.clone()));
     }
+    // The attributes decide how a file reads from disk: new ones re-merge everything.
+    let old_risks = kept()
+        .take()
+        .filter(|k| k.from.rules == from.rules)
+        .map(|k| k.risks)
+        .unwrap_or_default();
+    let mut risks = HashMap::new();
+    let mut pipeline = None;
     let dirty = &from.dirty;
     let mut compared = Vec::new();
     let mut seen = BTreeSet::new();
@@ -174,7 +185,14 @@ pub(crate) fn overlap_with(
             let risk = if attrs.contains(path) {
                 Risk::WontMerge
             } else {
-                text_risk(git, repo, base, *tip, path)?
+                let key = (base, *tip, path.clone());
+                let now = on_disk(path);
+                let risk = match old_risks.get(&key) {
+                    Some((was, risk)) if *was == now => *risk,
+                    _ => text_risk(git, repo, &gix, &mut pipeline, base, *tip, path)?,
+                };
+                risks.insert(key, (now, risk));
+                risk
             };
             let t = &theirs[path];
             let is_dirty = dirty.contains(path);
@@ -214,6 +232,7 @@ pub(crate) fn overlap_with(
         from,
         files: compared,
         overlap: overlap.clone(),
+        risks,
     });
     Ok(Some(overlap))
 }
@@ -389,21 +408,45 @@ fn merge_attrs(git: &GitCli, repo: &Repo, paths: &[&String]) -> Result<BTreeSet<
         .collect())
 }
 
+#[cfg(feature = "test-util")]
+thread_local! {
+    static MERGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many files this thread's overlap runs have merged with `git merge-file`.
+#[cfg(feature = "test-util")]
+#[must_use]
+pub fn merges_run() -> usize {
+    MERGES.get()
+}
+
+/// A run's filter pipeline, made at its first text file.
+type Pipeline<'r> = Option<(
+    gix::filter::Pipeline<'r>,
+    gix::worktree::IndexPersistedOrInMemory,
+)>;
+
 /// Merges base, `tip`'s version and the work tree's (all in git form) with `merge-file`,
 /// writing nothing to the work tree.
-fn text_risk(
+fn text_risk<'r>(
     git: &GitCli,
     repo: &Repo,
+    gix: &'r gix::Repository,
+    pipeline: &mut Pipeline<'r>,
     base: ObjectId,
     tip: ObjectId,
     path: &str,
 ) -> Result<Risk, Error> {
-    let gix = repo.gix();
     let blob = |id: ObjectId| -> Result<Option<Vec<u8>>, Error> {
         let commit = gix.find_commit(id).map_err(read_err)?;
-        crate::diff::blob_at(&gix, &commit, path)
+        crate::diff::blob_at(gix, &commit, path)
     };
-    let (theirs, mine) = match (blob(tip)?, repo.worktree_as_git(&gix, path)?) {
+    let (pipeline, index) = match pipeline {
+        Some(p) => p,
+        None => pipeline.insert(gix.filter_pipeline(None).map_err(read_err)?),
+    };
+    let mine = repo.worktree_as_git_with(pipeline, index, path)?;
+    let (theirs, mine) = match (blob(tip)?, mine) {
         (Some(t), Some(m)) => (t, m),
         (None, None) => return Ok(Risk::Merges),
         _ => return Ok(Risk::WontMerge),
@@ -412,6 +455,8 @@ fn text_risk(
     if is_binary(&old) || is_binary(&theirs) || is_binary(&mine) {
         return Ok(Risk::WontMerge);
     }
+    #[cfg(feature = "test-util")]
+    MERGES.set(MERGES.get() + 1);
     let dir = crate::repo::Scratch::new(repo, "overlap")?;
     let (m, b, t) = (
         dir.write("mine", &mine)?,

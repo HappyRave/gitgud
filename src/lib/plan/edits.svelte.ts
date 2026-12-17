@@ -1,6 +1,7 @@
 import {
   commitDetail,
   historyPlan,
+  planPreviewEnd,
   quickEdit,
   rewordTip,
   runPlan,
@@ -93,6 +94,11 @@ export class HistoryEdits {
 
   close() {
     this.#openSeq += 1;
+    const s = this.#session;
+    if (this.planning && s.opened) {
+      // The ghost graph is a second copy of the history in Rust.
+      planPreviewEnd(s.opened.id).catch(s.reportError);
+    }
     this.planning = null;
     this.preview = null;
     this.#hooks.focusGraph();

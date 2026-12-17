@@ -47,6 +47,9 @@ pub struct Conflict {
     pub lfs: bool,
     /// Staged since the merge stopped.
     pub resolved: bool,
+    /// How gitgud resolved it ("keep theirs", "use both"...), for the merge message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub how: Option<String>,
 }
 
 /// A merge that stopped on conflicts and waits to be committed or aborted.
@@ -55,7 +58,8 @@ pub struct Conflict {
 pub struct MergeState {
     /// The branch being merged in, when gitgud started the merge.
     pub theirs: Option<String>,
-    /// The prefilled commit message (git's `MERGE_MSG` without comment lines).
+    /// The prefilled commit message: git's `MERGE_MSG` without comment lines, then how
+    /// each conflict was resolved.
     pub message: String,
     /// Every file the merge stopped on, in list order (kind, then path).
     pub conflicts: Vec<Conflict>,
@@ -237,7 +241,7 @@ impl Repo {
             git.run(self.root(), &["merge", "--abort"], None)?;
             return Err(command_error(&args, failure_message(&out, &err)));
         }
-        let conflicts = self.classify(git, &paths)?;
+        let conflicts = self.classify(&paths)?;
         let started = Started {
             merge_head,
             theirs: branch.to_owned(),
@@ -252,7 +256,7 @@ impl Repo {
     ///
     /// # Errors
     /// [`Error::Read`] when the index or git's merge files can't be read.
-    pub fn merge_state(&self, git: &GitCli) -> Result<Option<MergeState>, Error> {
+    pub fn merge_state(&self) -> Result<Option<MergeState>, Error> {
         let Some(merge_head) = self.merge_head()? else {
             return Ok(None);
         };
@@ -260,14 +264,14 @@ impl Repo {
         let started = self.merge_started(&merge_head)?;
         let mut conflicts = match &started {
             Some(s) => s.conflicts.clone(),
-            None => self.classify(git, &now)?,
+            None => self.classify(&now)?,
         };
         mark_resolved(&mut conflicts, &now);
         let (theirs, unity_verify) = match started {
             Some(s) => (Some(s.theirs).filter(|t| !t.is_empty()), s.unity_verify),
             None => (None, Vec::new()),
         };
-        let message = self.read_merge_msg()?;
+        let message = merge_message(self.read_merge_msg()?, &conflicts);
         Ok(Some(MergeState {
             theirs,
             message,
@@ -327,7 +331,7 @@ impl Repo {
             None => Started {
                 merge_head: merge_head.clone(),
                 theirs: String::new(),
-                conflicts: self.classify(git, &now)?,
+                conflicts: self.classify(&now)?,
                 unity_verify: Vec::new(),
             },
         };
@@ -371,6 +375,29 @@ impl Repo {
             .merge_record()
             .load::<Started>()?
             .filter(|s| s.merge_head == merge_head))
+    }
+
+    /// Remembers how `path` was resolved in the record of the merge, rebase step or
+    /// cherry-pick / revert gitgud stopped on, for the conflict list and the merge message.
+    /// A record of an older stop is ignored when read, so writing to it does no harm.
+    ///
+    /// # Errors
+    /// A record can't be read or written.
+    pub(crate) fn note_resolved(&self, path: &str, how: &str) -> Result<(), Error> {
+        for name in ["merge.json", "rebase.json", "sequencer.json"] {
+            let record = StateFile::new(self, name);
+            let Some(mut started) = record.load::<serde_json::Value>()? else {
+                continue;
+            };
+            let conflict = started["conflicts"]
+                .as_array_mut()
+                .and_then(|list| list.iter_mut().find(|c| c["path"] == path));
+            if let Some(c) = conflict {
+                c["how"] = how.into();
+                record.save(&started)?;
+            }
+        }
+        Ok(())
     }
 
     /// Marks Smart Merge verification items confirmed or unconfirmed on `path`.
@@ -589,7 +616,7 @@ impl Repo {
 
     /// Paths with conflict stages in the index, sorted.
     pub(crate) fn conflicted_paths(&self) -> Result<Vec<String>, Error> {
-        let index = self.gix().index_or_empty().map_err(read_err)?;
+        let index = self.cached_index()?;
         let mut paths: Vec<String> = index
             .entries()
             .iter()
@@ -624,14 +651,14 @@ impl Repo {
         let mut out = [None, None, None];
         for (slot, oid) in out.iter_mut().zip(oids) {
             if let Some(id) = oid {
-                *slot = Some(repo.find_blob(id).map_err(read_err)?.data.clone());
+                *slot = Some(repo.find_blob(id).map_err(read_err)?.take_data());
             }
         }
         Ok(out)
     }
 
-    pub(crate) fn classify(&self, git: &GitCli, paths: &[String]) -> Result<Vec<Conflict>, Error> {
-        let lfs = self.lfs_paths(git, paths)?;
+    pub(crate) fn classify(&self, paths: &[String]) -> Result<Vec<Conflict>, Error> {
+        let lfs = self.lfs_paths(paths)?;
         let repo = self.gix();
         let index = self.cached_index()?;
         let mut stage_oids: HashMap<String, [Option<gix::ObjectId>; 3]> = HashMap::new();
@@ -680,6 +707,7 @@ impl Repo {
                 kind,
                 lfs,
                 resolved: false,
+                how: None,
             });
         }
         conflicts.sort_by(|a, b| {
@@ -741,7 +769,24 @@ pub(crate) fn mark_resolved(conflicts: &mut [Conflict], now: &[String]) {
     let now: HashSet<&String> = now.iter().collect();
     for c in conflicts {
         c.resolved = !now.contains(&c.path);
+        if !c.resolved {
+            c.how = None;
+        }
     }
+}
+
+/// git's merge message, then how each conflict was resolved.
+fn merge_message(git_message: String, conflicts: &[Conflict]) -> String {
+    if conflicts.is_empty() {
+        return git_message;
+    }
+    let mut out = git_message;
+    out.push_str("\n\nConflicts resolved:");
+    for c in conflicts {
+        let how = c.how.as_deref().unwrap_or("resolved");
+        out.push_str(&format!("\n- {}: {how}", c.path));
+    }
+    out
 }
 
 pub(crate) fn short_oid(oid: &str) -> String {

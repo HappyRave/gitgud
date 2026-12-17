@@ -11,6 +11,13 @@ fn extension(path: &str) -> &str {
     path.rsplit_once('.').map_or("", |(_, e)| e)
 }
 
+/// One side's images for [`Session::warm_textures`].
+#[derive(Debug, serde::Deserialize)]
+pub struct WarmSide {
+    pub version: crate::image::Version,
+    pub paths: Vec<String>,
+}
+
 /// Part of a file; see [`Session::file_range`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct FileRange {
@@ -76,7 +83,7 @@ impl Session {
         Ok(self.lookup_open_or_fresh(root, false)?.0)
     }
 
-    /// Prepares the images at `paths` (`version`) for 3D previews in the background, as
+    /// Prepares each side's images for 3D previews in the background, as
     /// the protocol will be asked for them (`max=…`, `gpu=bc`), so opening a scene finds
     /// them ready. Best effort: an image that can't be read now is left for that request
     /// to report; nothing is downloaded from LFS here.
@@ -86,8 +93,7 @@ impl Session {
     pub fn warm_textures(
         &self,
         id: u32,
-        version: crate::image::Version,
-        paths: Vec<String>,
+        sides: Vec<WarmSide>,
         max: u32,
         bc: bool,
     ) -> Result<(), Error> {
@@ -95,16 +101,20 @@ impl Session {
         let repo = open.repo;
         let cancel = Cancel::default();
         open.slot.warming.start(&cancel);
+        let items: Vec<(crate::image::Version, String)> = sides
+            .into_iter()
+            .flat_map(|s| s.paths.into_iter().map(move |p| (s.version.clone(), p)))
+            .collect();
         std::thread::spawn(move || {
             let threads = std::thread::available_parallelism()
                 .map_or(1, std::num::NonZero::get)
                 .min(2);
-            let chunk = paths.len().div_ceil(threads).max(1);
+            let chunk = items.len().div_ceil(threads).max(1);
             std::thread::scope(|s| {
-                for part in paths.chunks(chunk) {
-                    let (repo, version, cancel) = (&repo, &version, &cancel);
+                for part in items.chunks(chunk) {
+                    let (repo, cancel) = (&repo, &cancel);
                     s.spawn(move || {
-                        for p in part {
+                        for (version, p) in part {
                             if cancel.is_cancelled() {
                                 break;
                             }

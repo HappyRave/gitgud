@@ -5,6 +5,7 @@ import {
   applyFolderClick,
   extendFileSelection,
   fileAfter,
+  type FileRef,
   fileKey,
   fileOrder,
   pickedPaths,
@@ -152,5 +153,15 @@ describe("multi-select helpers", () => {
     expect(selectedPathsForSide(order, sel.keys, "unstaged")).toEqual(["a.txt", "b.txt", "u1.txt"]);
     sel = applyFolderClick(order, sel, [order[0]], { ctrl: true });
     expect([...sel.keys]).toEqual([fileKey("s1.txt", "staged")]);
+  });
+
+  it("takes a 9,000-file folder on and off, and steps past it, without freezing", () => {
+    const big: FileRef[] = Array.from({ length: 9000 }, (_, i) => ({ path: `Assets/f${i}.txt`, side: "unstaged" }));
+    const started = performance.now();
+    let sel = applyFolderClick(big, singleFileSelection(null), big, { ctrl: true });
+    expect(fileAfter(big, big[0], big.slice(0, 8999).map((f) => f.path))).toEqual(big[8999]);
+    sel = applyFolderClick(big, sel, big, { ctrl: true });
+    expect(sel.keys.size).toBe(0);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 });

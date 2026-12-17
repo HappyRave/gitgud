@@ -223,7 +223,7 @@ impl Repo {
     ///
     /// # Errors
     /// [`Error::Read`] when git's rebase files can't be read.
-    pub fn rebase_state(&self, git: &GitCli) -> Result<Option<RebaseState>, Error> {
+    pub fn rebase_state(&self) -> Result<Option<RebaseState>, Error> {
         let Some(dir) = self.rebase_dir() else {
             return Ok(None);
         };
@@ -255,7 +255,7 @@ impl Repo {
         let now = self.conflicted_paths()?;
         let mut conflicts = match &started {
             Some(s) if s.step == step => s.conflicts.clone(),
-            _ => self.classify(git, &now)?,
+            _ => self.classify(&now)?,
         };
         mark_resolved(&mut conflicts, &now);
         let editing = now.is_empty() && dir.join("amend").exists();
@@ -327,7 +327,7 @@ impl Repo {
                 .rebase_file_any(&["msgnum", "next"])?
                 .parse()
                 .map_err(read_err)?,
-            conflicts: self.classify(git, &paths)?,
+            conflicts: self.classify(&paths)?,
         };
         self.rebase_record().save(&started)?;
         Ok(RebaseOutcome::Stopped)

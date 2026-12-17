@@ -120,7 +120,8 @@ fn a_conflicted_rebase_stops_resolves_and_continues_and_every_step_undoes() {
             path: "a.txt".into(),
             kind: ConflictKind::Code,
             lfs: false,
-            resolved: false
+            resolved: false,
+            how: None,
         }]
     );
     assert!(
@@ -134,7 +135,9 @@ fn a_conflicted_rebase_stops_resolves_and_continues_and_every_step_undoes() {
     session
         .resolve_with(id, "a.txt", "1\nM\nF\n3\n", "use both")
         .unwrap();
-    assert!(session.rebase_state(id).unwrap().unwrap().conflicts[0].resolved);
+    let resolved = &session.rebase_state(id).unwrap().unwrap().conflicts[0];
+    assert!(resolved.resolved);
+    assert_eq!(resolved.how.as_deref(), Some("use both"));
     session.rebase_step(id, RebaseStep::Continue).unwrap();
 
     assert!(session.rebase_state(id).unwrap().is_none());

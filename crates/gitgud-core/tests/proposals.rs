@@ -400,6 +400,41 @@ fn approving_one_file_takes_its_name_literally() {
 }
 
 #[test]
+fn approve_writes_the_proposal_into_files_left_as_they_were_at_head() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n")
+        .write("dir/b c.txt", "b\n")
+        .commit_all("base");
+    repo.write("a.txt", "a agent\n")
+        .write("dir/b c.txt", "b agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = create_proposal(
+        &opened,
+        &git,
+        &CreateProposalInput {
+            message: "agent: both".into(),
+            why: None,
+            agent: Some("claude".into()),
+            paths: vec!["a.txt".into(), "dir/b c.txt".into()],
+            hunk_ids: vec![],
+        },
+    )
+    .unwrap()
+    .id;
+    repo.git(&["checkout", "--", "."]);
+
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    session.proposal_approve(sid, &id, None, &[]).unwrap();
+    for (path, text) in [("a.txt", "a agent\n"), ("dir/b c.txt", "b agent\n")] {
+        let disk = std::fs::read_to_string(repo.path().join(path)).unwrap();
+        assert_eq!(disk.replace("\r\n", "\n"), text, "{path}");
+    }
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
 fn approve_keeps_non_utf8_bytes() {
     let repo = TestRepo::init();
     repo.write("latin1.txt", "caf\n").commit_all("base");

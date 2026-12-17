@@ -20,9 +20,9 @@ const PREWARM_MAX_FILE: u64 = 32 << 20;
 /// left out (their clean filter would run twice). Returns how many blobs were written.
 ///
 /// # Errors
-/// Git's error from `check-attr` or `fast-import`, or a read failure.
+/// Git's error from `fast-import`, or a read failure.
 pub(crate) fn prewarm_blobs(git: &GitCli, repo: &Repo, paths: &[String]) -> Result<usize, Error> {
-    let lfs = repo.lfs_paths(git, paths)?;
+    let lfs = repo.lfs_paths(paths)?;
     let files: Vec<&str> = paths
         .iter()
         .map(String::as_str)

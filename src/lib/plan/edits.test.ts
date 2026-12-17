@@ -78,7 +78,7 @@ describe("HistoryEdits", () => {
   });
 
   it("opens a plan in place of the detail, previews it, and closes back to the graph", async () => {
-    const { edits, hooks } = await setup({ history_plan: () => plan });
+    const { edits, hooks, calls } = await setup({ history_plan: () => plan, plan_preview_end: () => null });
     await edits.open("c".repeat(40));
     expect(edits.planning?.plan.branch).toBe("main");
     expect(hooks.closeDetail).toHaveBeenCalled();
@@ -91,6 +91,7 @@ describe("HistoryEdits", () => {
     expect(edits.planning).toBeNull();
     expect(edits.preview).toBeNull();
     expect(hooks.focusGraph).toHaveBeenCalled();
+    expect(calls.filter((c) => c.cmd === "plan_preview_end")).toEqual([{ cmd: "plan_preview_end", args: { id: opened.id } }]);
   });
 
   it("rewords the tip inline, other commits through a plan", async () => {
