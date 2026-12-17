@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use serde::Serialize;
@@ -999,23 +998,31 @@ pub(crate) fn guid_index_file(repo: &Repo) -> std::path::PathBuf {
     repo.git_dir().join("gitgud").join("guid-index")
 }
 
+#[derive(Default)]
+pub(crate) struct GuidIndexCache {
+    pub index: Option<Arc<GuidIndex>>,
+    pub stale: bool,
+}
+
 /// The repo's GUID index: built once (from the saved one when there is one) and
 /// brought up to date after [`forget_guid_index`], saved whenever it changed.
 pub(crate) fn repo_guid_index(repo: &Repo) -> Arc<GuidIndex> {
-    let mut cached = lock(&repo.guid_index);
-    let stale = repo.guid_index_stale.swap(false, Ordering::AcqRel);
-    if let Some(index) = cached.as_ref()
+    let slot = repo.caches.get_unity::<GuidIndexCache>();
+    let mut cached = lock(&slot);
+    let stale = std::mem::take(&mut cached.stale);
+    if let Some(index) = cached.index.as_ref()
         && !stale
     {
         return index.clone();
     }
     let Some(project) = find_unity_root(repo.root()) else {
         let empty = Arc::new(GuidIndex::default());
-        *cached = Some(empty.clone());
+        cached.index = Some(empty.clone());
         return empty;
     };
     let file = guid_index_file(repo);
     let previous = cached
+        .index
         .clone()
         .or_else(|| GuidIndex::load(&file).map(Arc::new));
     let index = Arc::new(GuidIndex::update(&project, previous.as_deref()));
@@ -1026,13 +1033,15 @@ pub(crate) fn repo_guid_index(repo: &Repo) -> Arc<GuidIndex> {
             file.display()
         );
     }
-    *cached = Some(index.clone());
+    cached.index = Some(index.clone());
     index
 }
 
 /// Drops the GUID index from memory and disk; the next use rebuilds it from scratch.
 pub(crate) fn clear_guid_index(repo: &Repo) -> Result<(), Error> {
-    *lock(&repo.guid_index) = None;
+    if let Some(slot) = repo.caches.peek::<GuidIndexCache>() {
+        *lock(&slot) = GuidIndexCache::default();
+    }
     match fs::remove_file(guid_index_file(repo)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -1040,15 +1049,11 @@ pub(crate) fn clear_guid_index(repo: &Repo) -> Result<(), Error> {
     }
 }
 
-/// Marks the GUID index out of date, so its next use re-reads the `.meta` files that
-/// changed, and drops the model infos read from the index or work tree.
+/// Marks the GUID index out of date, so its next use re-reads the `.meta` files that changed.
 pub(crate) fn forget_guid_index(repo: &Repo) {
-    repo.guid_index_stale.store(true, Ordering::Release);
-    lock(&repo.model_infos).forget_live();
-    lock(&repo.ignored).clear();
-    lock(&repo.inline_sources).clear();
-    lock(&repo.listings)
-        .retain(|(origin, _)| matches!(origin, crate::model::cache::Origin::Tree(_)));
+    if let Some(slot) = repo.caches.peek::<GuidIndexCache>() {
+        lock(&slot).stale = true;
+    }
 }
 
 pub(crate) fn parse_doc_header(line: &str) -> Option<(u32, String, bool)> {

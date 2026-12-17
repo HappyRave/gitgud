@@ -105,7 +105,8 @@ pub(crate) fn stamp(path: &Path) -> Stamp {
 /// # Errors
 /// Git failures.
 pub fn change_stats(git: &GitCli, repo: &Repo, status: &Status) -> Result<ChangeStats, Error> {
-    let saved = || lock(&repo.counted);
+    let slot = repo.caches.get::<Counted>();
+    let saved = || lock(&slot);
     let rules = Rules::read(repo, status)?;
     let index = repo.cached_index()?;
     let mut last = std::mem::take(&mut *saved());

@@ -106,6 +106,9 @@ pub(crate) struct CachedMergeStages {
     pub theirs: String,
 }
 
+#[derive(Default)]
+pub(crate) struct MergeStagesCache(pub Vec<Arc<CachedMergeStages>>);
+
 pub(crate) fn parse(path: &str, base: &str, ours: &str, theirs: &str) -> Result<Parsed, Error> {
     let one = |text: &str, which: &str| {
         tree::parse_exact(text)

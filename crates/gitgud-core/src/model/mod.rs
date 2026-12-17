@@ -1,7 +1,7 @@
 mod anim;
 pub(crate) mod cache;
 mod curves;
-mod guids;
+pub(crate) mod guids;
 mod material;
 mod mesh_asset;
 mod meta;
@@ -135,6 +135,9 @@ const KEPT_INLINE_BYTES: usize = 128 << 20;
 /// on its slot, others go ahead.
 pub(crate) type InlineSlot = Arc<std::sync::Mutex<Option<Arc<InlineSource>>>>;
 
+#[derive(Default)]
+pub(crate) struct InlineSourcesCache(pub Vec<(String, InlineSlot)>);
+
 /// A scene, prefab or Mesh `.asset` read for its meshes, with where each Mesh document is.
 pub(crate) struct InlineSource {
     text: String,
@@ -247,13 +250,14 @@ impl Repo {
         version: &Version,
     ) -> Result<Arc<InlineSource>, Error> {
         let key = format!("{path}@{version:?}");
+        let cache = self.caches.get::<InlineSourcesCache>();
         let slot = {
-            let mut kept = lock(&self.inline_sources);
-            let slot = match kept.iter().position(|(k, _)| *k == key) {
-                Some(at) => kept.remove(at).1,
+            let mut kept = lock(&cache);
+            let slot = match kept.0.iter().position(|(k, _)| *k == key) {
+                Some(at) => kept.0.remove(at).1,
                 None => InlineSlot::default(),
             };
-            kept.push((key, slot.clone()));
+            kept.0.push((key, slot.clone()));
             slot
         };
         // Held while loading, so the burst of requests for this file reads it once.
@@ -268,8 +272,8 @@ impl Repo {
             Ok(bytes) => bytes,
             Err(e) => {
                 drop(source);
-                let mut kept = lock(&self.inline_sources);
-                kept.retain(|(_, s)| {
+                let mut kept = lock(&cache);
+                kept.0.retain(|(_, s)| {
                     !(Arc::ptr_eq(s, &slot) && s.try_lock().is_ok_and(|g| g.is_none()))
                 });
                 return Err(e);
@@ -282,17 +286,17 @@ impl Repo {
         *source = Some(s.clone());
         drop(source);
         {
-            let mut kept = lock(&self.inline_sources);
+            let mut kept = lock(&cache);
             let mut total = 0;
-            for at in (0..kept.len()).rev() {
-                total += kept[at]
+            for at in (0..kept.0.len()).rev() {
+                total += kept.0[at]
                     .1
                     .try_lock()
                     .ok()
                     .and_then(|g| g.as_ref().map(|g| g.text.len()))
                     .unwrap_or(0);
-                if at + KEPT_INLINE_SOURCES < kept.len() && total > KEPT_INLINE_BYTES {
-                    kept.drain(..=at);
+                if at + KEPT_INLINE_SOURCES < kept.0.len() && total > KEPT_INLINE_BYTES {
+                    kept.0.drain(..=at);
                     break;
                 }
             }
@@ -354,8 +358,9 @@ impl Repo {
         let kind =
             model_kind(path).ok_or_else(|| Error::Refused(format!("{path} is not a 3D model")))?;
         let origin = tree::origin(self, version)?;
+        let infos = self.caches.get_unity::<cache::InfoCache>();
         let generation = {
-            let mut kept = lock(&self.model_infos);
+            let mut kept = lock(&infos);
             if let Some(hit) = kept.get(path, &origin) {
                 return Ok(hit);
             }
@@ -385,7 +390,7 @@ impl Repo {
             }
         };
         let arc = Arc::new(info);
-        lock(&self.model_infos).put(path, origin, arc.clone(), generation);
+        lock(&infos).put(path, origin, arc.clone(), generation);
         Ok(arc)
     }
 
@@ -833,7 +838,7 @@ mod tests {
             "Assets/Packs/Crate.prefab",
             &crate_prefab.replace("m_Name: Crate", "m_Name: Barrel"),
         );
-        crate::unity_yaml::forget_guid_index(&r);
+        crate::caches::invalidate_worktree_caches(&r);
         let commit = Version::Commit(repo.git(&["rev-parse", "HEAD"]).trim().to_owned());
         let names = |r: &crate::repo::Repo| {
             let info = r.model_info(None, "Assets/Level.prefab", &commit).unwrap();
@@ -861,15 +866,24 @@ mod tests {
                 .is_some_and(|k| k.starts_with("wt:Assets/Packs/crate.fbx:"))
         );
         assert_eq!(key(Version::Head), disk, "one load serves both sides");
-        let listings = || r.listings.lock().unwrap().len();
+        let listings = || {
+            r.caches
+                .get::<tree::ListingsCache>()
+                .lock()
+                .unwrap()
+                .0
+                .len()
+        };
         let before = listings();
         tree::Files::new(&r, &Version::Head).unwrap();
         assert_eq!(listings(), before, "a version's listing is built once");
-        crate::unity_yaml::forget_guid_index(&r);
+        crate::caches::invalidate_worktree_caches(&r);
         assert!(
-            r.listings
+            r.caches
+                .get::<tree::ListingsCache>()
                 .lock()
                 .unwrap()
+                .0
                 .iter()
                 .all(|(o, _)| matches!(o, cache::Origin::Tree(_))),
             "the work tree's listing goes on refresh, commits' stay"
@@ -879,7 +893,12 @@ mod tests {
             b"fbx"
         );
         assert_eq!(
-            r.ignored.lock().unwrap().get("Assets/Packs/"),
+            r.caches
+                .get::<crate::repo::IgnoredCache>()
+                .lock()
+                .unwrap()
+                .0
+                .get("Assets/Packs/"),
             Some(&true),
             "the ignored folder answers for its other files"
         );
@@ -972,7 +991,7 @@ mod tests {
             );
         }
         assert_eq!(
-            r.inline_sources.lock().unwrap().len(),
+            r.caches.get::<InlineSourcesCache>().lock().unwrap().0.len(),
             2,
             "both sides of the compare are kept"
         );
@@ -1064,10 +1083,17 @@ mod tests {
 
         repo.write("Assets/boat.fbx.meta", &meta(3));
         assert_eq!(info(&Version::Worktree).scale, 2.0, "kept until a refresh");
-        crate::unity_yaml::forget_guid_index(&r);
+        crate::caches::invalidate_worktree_caches(&r);
         assert_eq!(info(&Version::Worktree).scale, 3.0);
         assert_eq!(info(&Version::Head).scale, 2.0);
-        assert_eq!(r.model_infos.lock().unwrap().len(), 2);
+        assert_eq!(
+            r.caches
+                .get_unity::<cache::InfoCache>()
+                .lock()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]

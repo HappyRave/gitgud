@@ -12,7 +12,6 @@ use crate::config;
 use crate::jobs::{self, JobKind, JobSpec};
 use crate::oplog::OpLog;
 use crate::repo::{self, Error, Repo};
-use crate::unity_yaml;
 use crate::watch::{self, RepoWatcher, WatchDelta};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,7 +61,7 @@ impl Session {
         let open = self.get(id)?;
         if kind == RefreshKind::Full {
             open.repo.invalidate_index_cache();
-            unity_yaml::forget_guid_index(&open.repo);
+            crate::caches::invalidate_worktree_caches(&open.repo);
         }
         let stamp = config_stamp(&open.repo);
         let stamp_changed = stamp != open.config_stamp;

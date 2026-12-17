@@ -12,7 +12,7 @@ use crate::cli::GitCli;
 use crate::diff::blob_at;
 use crate::lfs::{lfs_fetch_object, lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
 use crate::paths::is_git_dir;
-use crate::repo::{Error, Repo, parents_of, read_err};
+use crate::repo::{Error, IgnoredCache, Repo, parents_of, read_err};
 use crate::sync::lock;
 
 /// Which version of a file to read, as the image diff names it.
@@ -520,12 +520,13 @@ impl Repo {
             path.match_indices('/')
                 .map(|(i, _)| format!("{}/", &path[..i]))
         };
+        let ignored_cache = self.caches.get::<IgnoredCache>();
         {
-            let known = lock(&self.ignored);
-            if let Some(&k) = known.get(path) {
+            let known = lock(&ignored_cache);
+            if let Some(&k) = known.0.get(path) {
                 return k;
             }
-            if ancestors().any(|dir| known.get(&dir) == Some(&true)) {
+            if ancestors().any(|dir| known.0.get(&dir) == Some(&true)) {
                 let tracked = self
                     .cached_index()
                     .ok()
@@ -559,10 +560,10 @@ impl Repo {
                 true
             })
         };
-        let mut known = lock(&self.ignored);
-        known.insert(path.to_owned(), ignored);
+        let mut known = lock(&ignored_cache);
+        known.0.insert(path.to_owned(), ignored);
         if let Some(dir) = ignored_dir {
-            known.insert(dir, true);
+            known.0.insert(dir, true);
         }
         ignored
     }

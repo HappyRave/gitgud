@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use gix::attrs::StateRef;
@@ -13,53 +12,20 @@ use gix::status::{Item, UntrackedFiles};
 use gix::worktree::stack::state::attributes::Source;
 use serde::Serialize;
 
-use crate::model::cache::InfoCache;
+use crate::cache_bag::CacheBag;
 use crate::sync::lock;
-use crate::unity_yaml::GuidIndex;
+
+/// Gitignored disk files seen per repo path, cached until the next refresh.
+#[derive(Default)]
+pub(crate) struct IgnoredCache(pub HashMap<String, bool>);
 
 /// An open repository with a work tree. Cheap to share across threads.
 pub struct Repo {
     inner: gix::ThreadSafeRepository,
     root: PathBuf,
     lfs_objects: PathBuf,
-    /// Unity asset GUIDs -> paths, built on first use; see `unity_yaml::repo_guid_index`.
-    pub(crate) guid_index: Mutex<Option<Arc<GuidIndex>>>,
-    /// Set when files may have changed; the index is then refreshed on next use.
-    pub(crate) guid_index_stale: AtomicBool,
-    /// GUIDs -> paths from the `.meta` files of recently read commit trees, newest last.
-    pub(crate) tree_guids: Mutex<Vec<(gix::ObjectId, TreeGuids)>>,
-    /// The GUID of each `.meta` blob read so far: most are the same in every commit.
-    pub(crate) meta_blob_guids: Mutex<HashMap<gix::ObjectId, Option<String>>>,
-    /// Recent 3D model infos; see `Repo::model_info`.
-    pub(crate) model_infos: Mutex<InfoCache>,
-    /// Paths found gitignored on disk (or not); see `Repo::ignored_on_disk`.
-    pub(crate) ignored: Mutex<HashMap<String, bool>>,
-    /// The scenes or prefabs last read for their inline meshes (both sides of a
-    /// compare), so a scene's hundreds of meshes don't each re-read it; see
-    /// `Repo::inline_mesh`.
-    pub(crate) inline_sources: Mutex<Vec<(String, crate::model::InlineSlot)>>,
-    /// Recent versions' file listings; see `model::tree::Files::new`.
-    pub(crate) listings: Mutex<Vec<(crate::model::cache::Origin, Arc<crate::model::tree::Listed>)>>,
-    /// Property merge results not saved yet, by path; see `Version::Draft`.
-    pub(crate) drafts: Mutex<HashMap<String, Arc<Vec<u8>>>>,
-    /// The op log's LFS objects reachability from refs, keyed by non-gitgud ref tips.
-    pub(crate) oplog_only_lfs: Mutex<Option<(u64, HashMap<String, bool>)>>,
-    /// Stacked branches with the [`Repo::refs_key`] they were found for.
-    pub(crate) stacks: Mutex<Option<(u64, Vec<crate::stacks::BranchStack>)>>,
-    /// Each commit's changed paths, for find; see `Repo::changed_paths`.
-    pub(crate) changed_paths: Mutex<crate::changed_paths::ChangedPathsCache>,
-    /// `git lfs ls-files`' paths, oids, and sizes with the key of HEAD and staged LFS changes;
-    /// see `partial_lfs::lfs_files`.
-    pub(crate) lfs_listing: Mutex<Option<(u64, LfsListing)>>,
-    /// Paths of commits not pushed yet, with the [`Repo::refs_key`] they were found for; see
-    /// `partial_lfs::edited_paths`.
-    pub(crate) unpushed_paths: Mutex<Option<(u64, Arc<std::collections::BTreeSet<String>>)>>,
-    /// Parsed 3-way conflict stages for active property merges (LRU).
-    pub(crate) merge_stages: Mutex<Vec<Arc<crate::unity_merge::CachedMergeStages>>>,
-    /// The last line counts of the working copy; see `change_stats`.
-    pub(crate) counted: Mutex<crate::change_stats::Counted>,
-    /// The overlap radar's last answer; see `overlap`.
-    pub(crate) overlap: Mutex<Option<crate::overlap::Kept>>,
+    /// Per-feature lazy caches; see `cache_bag::CacheBag`.
+    pub(crate) caches: CacheBag,
     /// Parsed `.git/index` keyed by `(file_len, modified)`.
     index_cache: Mutex<Option<(IndexStamp, Arc<gix::index::File>)>>,
 }
@@ -87,23 +53,7 @@ pub fn open(path: impl AsRef<Path>) -> Result<Repo, Error> {
         lfs_objects: lfs_objects_dir(&repo),
         inner: repo.into_sync(),
         root,
-        guid_index: Mutex::new(None),
-        guid_index_stale: AtomicBool::new(false),
-        tree_guids: Mutex::new(Vec::new()),
-        meta_blob_guids: Mutex::new(HashMap::new()),
-        model_infos: Mutex::new(InfoCache::default()),
-        ignored: Mutex::new(HashMap::new()),
-        inline_sources: Mutex::new(Vec::new()),
-        listings: Mutex::new(Vec::new()),
-        drafts: Mutex::new(HashMap::new()),
-        oplog_only_lfs: Mutex::new(None),
-        stacks: Mutex::new(None),
-        changed_paths: Mutex::new(crate::changed_paths::ChangedPathsCache::default()),
-        lfs_listing: Mutex::new(None),
-        unpushed_paths: Mutex::new(None),
-        merge_stages: Mutex::new(Vec::new()),
-        counted: Mutex::new(crate::change_stats::Counted::default()),
-        overlap: Mutex::new(None),
+        caches: CacheBag::default(),
         index_cache: Mutex::new(None),
     })
 }
@@ -167,14 +117,7 @@ impl Repo {
     }
 
     pub(crate) fn carry_over_from(&self, old: &Repo) {
-        fn copy<T: Clone>(from: &Mutex<T>, to: &Mutex<T>) {
-            let kept = lock(from).clone();
-            *lock(to) = kept;
-        }
-        copy(&old.drafts, &self.drafts);
-        copy(&old.meta_blob_guids, &self.meta_blob_guids);
-        copy(&old.tree_guids, &self.tree_guids);
-        copy(&old.changed_paths, &self.changed_paths);
+        self.caches.carry_over_from(&old.caches);
     }
 
     /// A hash of every ref but gitgud's own and where it points, HEAD, and the config file's

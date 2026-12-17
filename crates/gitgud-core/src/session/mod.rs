@@ -33,7 +33,6 @@ use crate::paths::folder_key;
 use crate::repo::{self, Error, Repo};
 use crate::repo_state::RepoState;
 use crate::sync::lock;
-use crate::unity_yaml;
 use crate::watch::RepoWatcher;
 
 use keeper::Shown;
@@ -172,7 +171,7 @@ impl Session {
             };
             let watcher = RepoWatcher::start(repo.clone(), move || {
                 if let Some(current) = lock(&folder.live).upgrade() {
-                    unity_yaml::forget_guid_index(&current);
+                    crate::caches::invalidate_worktree_caches(&current);
                 }
                 on_change(id);
             })?;
@@ -225,7 +224,7 @@ impl Session {
     fn reuse_or_open(&self, path: impl AsRef<Path>) -> Result<Arc<Repo>, Error> {
         let (repo, reused) = self.lookup_open_or_fresh(path, true)?;
         if reused {
-            unity_yaml::forget_guid_index(&repo);
+            crate::caches::invalidate_worktree_caches(&repo);
         }
         Ok(repo)
     }

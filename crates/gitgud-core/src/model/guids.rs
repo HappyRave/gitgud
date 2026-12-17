@@ -13,6 +13,12 @@ use crate::sync::lock;
 use crate::unity::find_unity_root;
 use crate::unity_yaml::{GuidIndex, repo_guid_index};
 
+#[derive(Default, Clone)]
+pub(crate) struct TreeGuidsCache(pub Vec<(gix::ObjectId, TreeGuids)>);
+
+#[derive(Default, Clone)]
+pub(crate) struct MetaBlobGuidsCache(pub HashMap<gix::ObjectId, Option<String>>);
+
 /// Resolves Unity GUIDs to repo paths for one version: the working copy's
 /// index first, then the `.meta` files of that version when the GUID isn't
 /// there or points at a file the version doesn't have.
@@ -122,23 +128,23 @@ impl<'a> Guids<'a> {
             let built = Arc::new(self.scan_live()?);
             return Ok(live.get_or_init(|| built).clone());
         };
-        let cache = &self.files.repo.tree_guids;
+        let cache = self.files.repo.caches.get_carry::<TreeGuidsCache>(true);
         {
-            let mut kept = lock(cache);
-            if let Some(pos) = kept.iter().position(|(id, _)| *id == tree) {
-                let entry = kept.remove(pos);
+            let mut kept = lock(&cache);
+            if let Some(pos) = kept.0.iter().position(|(id, _)| *id == tree) {
+                let entry = kept.0.remove(pos);
                 let found = entry.1.clone();
-                kept.push(entry);
+                kept.0.push(entry);
                 return Ok(found);
             }
         }
         let built = Arc::new(self.scan()?);
-        let mut kept = lock(cache);
-        if !kept.iter().any(|(id, _)| *id == tree) {
-            if kept.len() == KEPT_TREES {
-                kept.remove(0);
+        let mut kept = lock(&cache);
+        if !kept.0.iter().any(|(id, _)| *id == tree) {
+            if kept.0.len() == KEPT_TREES {
+                kept.0.remove(0);
             }
-            kept.push((tree, built.clone()));
+            kept.0.push((tree, built.clone()));
         }
         Ok(built)
     }
@@ -156,30 +162,31 @@ impl<'a> Guids<'a> {
     fn scan(&self) -> Result<HashMap<String, String>, Error> {
         let mut out = HashMap::new();
         let repo = self.files.repo;
+        let blob_cache = repo.caches.get_carry::<MetaBlobGuidsCache>(true);
         let unread: Vec<gix::ObjectId> = {
-            let known = lock(&repo.meta_blob_guids);
+            let known = lock(&blob_cache);
             let mut seen = std::collections::HashSet::new();
             self.metas()
                 .filter_map(|(i, _)| self.files.blob(i))
-                .filter(|id| !known.contains_key(id) && seen.insert(*id))
+                .filter(|id| !known.0.contains_key(id) && seen.insert(*id))
                 .collect()
         };
         const MAX_META_BLOB_GUIDS: usize = 50_000;
 
         if !unread.is_empty() {
             let newly_read = read_guids(repo, &unread)?;
-            let mut cache = lock(&repo.meta_blob_guids);
-            if cache.len().saturating_add(newly_read.len()) > MAX_META_BLOB_GUIDS {
-                cache.clear();
+            let mut cache = lock(&blob_cache);
+            if cache.0.len().saturating_add(newly_read.len()) > MAX_META_BLOB_GUIDS {
+                cache.0.clear();
             }
-            cache.extend(newly_read);
+            cache.0.extend(newly_read);
         }
-        let known = lock(&repo.meta_blob_guids);
+        let known = lock(&blob_cache);
         for (i, p) in self.metas() {
             let guid = self
                 .files
                 .blob(i)
-                .and_then(|id| known.get(&id).cloned().flatten());
+                .and_then(|id| known.0.get(&id).cloned().flatten());
             if let Some(g) = guid {
                 out.entry(g)
                     .or_insert_with(|| p[..p.len() - ".meta".len()].to_owned());
@@ -286,9 +293,11 @@ mod tests {
         let head = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
         let r = crate::repo::open(repo.path()).unwrap();
         let scans = || {
-            r.tree_guids
+            r.caches
+                .get_carry::<TreeGuidsCache>(true)
                 .lock()
                 .unwrap()
+                .0
                 .iter()
                 .map(|(_, m)| m.clone())
                 .collect::<Vec<_>>()

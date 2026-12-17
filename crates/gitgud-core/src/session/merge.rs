@@ -105,7 +105,7 @@ impl Session {
         if res.is_ok()
             && let Ok(open) = self.get(id)
         {
-            crate::sync::lock(&open.repo.drafts).clear();
+            open.repo.clear_drafts();
         }
         res
     }

@@ -3,9 +3,13 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::disk_cache::DiskCache;
-use crate::repo::{Error, Repo};
+use crate::model::InlineSourcesCache;
+use crate::model::cache::{InfoCache, Origin};
+use crate::model::guids::{MetaBlobGuidsCache, TreeGuidsCache};
+use crate::model::tree::ListingsCache;
+use crate::repo::{Error, IgnoredCache, Repo};
 use crate::sync::lock;
-use crate::unity_yaml::{clear_guid_index, guid_index_file};
+use crate::unity_yaml::{GuidIndexCache, clear_guid_index, forget_guid_index, guid_index_file};
 
 /// What gitgud keeps for a repo to go faster, for Settings › Caches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -88,12 +92,23 @@ impl Repo {
             preview_bytes: preview_stats.bytes,
             guid_index_bytes: file_bytes(&index_file).unwrap_or(0),
             guid_index_file: index_file.to_string_lossy().into_owned(),
-            meta_files: lock(&self.guid_index)
-                .as_ref()
-                .map_or(0, |i| i.meta_count()),
-            commit_scans: lock(&self.tree_guids).len(),
-            meta_blobs: lock(&self.meta_blob_guids).len(),
-            model_infos: lock(&self.model_infos).len(),
+            meta_files: self
+                .caches
+                .peek::<GuidIndexCache>()
+                .and_then(|c| lock(&c).index.as_ref().map(|i| i.meta_count()))
+                .unwrap_or(0),
+            commit_scans: self
+                .caches
+                .peek::<TreeGuidsCache>()
+                .map_or(0, |c| lock(&c).0.len()),
+            meta_blobs: self
+                .caches
+                .peek::<MetaBlobGuidsCache>()
+                .map_or(0, |c| lock(&c).0.len()),
+            model_infos: self
+                .caches
+                .peek::<InfoCache>()
+                .map_or(0, |c| lock(&c).len()),
             commit_graph_path: graph_path.to_string_lossy().into_owned(),
             commit_graph_bytes: graph_bytes,
             lfs_objects_path: self.lfs_objects().to_string_lossy().into_owned(),
@@ -106,10 +121,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when the saved GUID index can't be deleted.
     pub fn clear_unity_caches(&self) -> Result<(), Error> {
-        lock(&self.tree_guids).clear();
-        lock(&self.meta_blob_guids).clear();
-        lock(&self.model_infos).clear();
-        lock(&self.merge_stages).clear();
+        self.caches.clear_unity();
         clear_guid_index(self)
     }
 
@@ -135,19 +147,9 @@ impl Repo {
     /// As [`Repo::clear_preview_cache`] and [`Repo::clear_unity_caches`].
     pub fn clear_caches(&self) -> Result<(), Error> {
         self.invalidate_index_cache();
-        lock(&self.changed_paths).clear();
-        lock(&self.drafts).clear();
-        lock(&self.inline_sources).clear();
-        lock(&self.listings).clear();
-        lock(&self.ignored).clear();
-        *lock(&self.counted) = Default::default();
-        *lock(&self.overlap) = None;
-        *lock(&self.stacks) = None;
-        *lock(&self.lfs_listing) = None;
-        *lock(&self.unpushed_paths) = None;
-        *lock(&self.oplog_only_lfs) = None;
+        self.caches.clear_all();
         self.clear_preview_cache()?;
-        self.clear_unity_caches()
+        clear_guid_index(self)
     }
 
     /// Drops the 3D preview cache on disk, and what memory holds of it.
@@ -155,11 +157,33 @@ impl Repo {
     /// # Errors
     /// [`Error::Read`] when the cache folder can't be deleted.
     pub fn clear_preview_cache(&self) -> Result<(), Error> {
-        lock(&self.model_infos).clear();
+        if let Some(infos) = self.caches.peek::<InfoCache>() {
+            lock(&infos).clear();
+        }
         crate::image::forget_shrunk();
         DiskCache::new(self)
             .clear()
             .map_err(|e| Error::Read(format!("cannot clear the preview cache: {e}")))
+    }
+}
+
+/// Invalidates live work-tree caches after edits or refreshes (GUID index, live model
+/// infos, ignored files, inline sources, and non-commit tree listings).
+pub(crate) fn invalidate_worktree_caches(repo: &Repo) {
+    forget_guid_index(repo);
+    if let Some(infos) = repo.caches.peek::<InfoCache>() {
+        lock(&infos).forget_live();
+    }
+    if let Some(ignored) = repo.caches.peek::<IgnoredCache>() {
+        lock(&ignored).0.clear();
+    }
+    if let Some(inline) = repo.caches.peek::<InlineSourcesCache>() {
+        lock(&inline).0.clear();
+    }
+    if let Some(listings) = repo.caches.peek::<ListingsCache>() {
+        lock(&listings)
+            .0
+            .retain(|(origin, _)| matches!(origin, Origin::Tree(_)));
     }
 }
 

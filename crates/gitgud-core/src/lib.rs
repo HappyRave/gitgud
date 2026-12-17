@@ -6,6 +6,7 @@ pub mod audio;
 mod bin_io;
 pub mod blame;
 pub mod branches;
+mod cache_bag;
 pub mod caches;
 pub mod change_stats;
 mod changed_paths;

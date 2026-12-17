@@ -1671,10 +1671,14 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
 
     // Walking history is the slow part; cache per-OID reachability by non-gitgud ref tips
     // (never invalidated on unrelated `.git/index` or `.git/config` mtime changes).
+    #[derive(Default)]
+    struct OplogOnlyLfsCache(Option<(u64, HashMap<String, bool>)>);
+
     let key = ref_tips_key(gix);
+    let cache_slot = repo.caches.get::<OplogOnlyLfsCache>();
     let mut cached_map = {
-        let kept = lock(&repo.oplog_only_lfs);
-        match kept.as_ref() {
+        let kept = lock(&cache_slot);
+        match kept.0.as_ref() {
             Some((k, map)) if *k == key => map.clone(),
             _ => HashMap::new(),
         }
@@ -1686,11 +1690,11 @@ fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: usize) -> (u6
         .collect();
     if !uncached.is_empty() {
         let still_unreachable = unreachable_lfs_refs(gix, uncached.clone(), &mut blob_cache);
-        let mut kept = lock(&repo.oplog_only_lfs);
-        if !matches!(kept.as_ref(), Some((k, _)) if *k == key) {
-            *kept = Some((key, HashMap::new()));
+        let mut kept = lock(&cache_slot);
+        if !matches!(kept.0.as_ref(), Some((k, _)) if *k == key) {
+            kept.0 = Some((key, HashMap::new()));
         }
-        let (_, map) = kept.as_mut().expect("just set");
+        let (_, map) = kept.0.as_mut().expect("just set");
         for oid in uncached {
             map.insert(oid.clone(), !still_unreachable.contains(&oid));
         }

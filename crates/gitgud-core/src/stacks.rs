@@ -32,6 +32,9 @@ pub struct BranchStack {
     pub levels: Vec<StackLevel>,
 }
 
+#[derive(Default)]
+struct StacksCache(Option<(u64, Vec<BranchStack>)>);
+
 impl Repo {
     /// Detects stacked local branch chains (depth >= 2) rooted on the trunk branch.
     ///
@@ -41,13 +44,14 @@ impl Repo {
         // Many history walks per pair of branches; asked after every refresh, while
         // the refs seldom move.
         let key = self.refs_key();
-        if let Some((k, stacks)) = lock(&self.stacks).as_ref()
+        let slot = self.caches.get::<StacksCache>();
+        if let Some((k, stacks)) = lock(&slot).0.as_ref()
             && *k == key
         {
             return Ok(stacks.clone());
         }
         let stacks = self.find_stacks()?;
-        *lock(&self.stacks) = Some((key, stacks.clone()));
+        lock(&slot).0 = Some((key, stacks.clone()));
         Ok(stacks)
     }
 

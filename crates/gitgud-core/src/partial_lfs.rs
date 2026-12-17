@@ -463,12 +463,19 @@ fn sanitize_state(state: &PartialState) -> Result<PartialState, Error> {
     })
 }
 
+#[derive(Default)]
+struct LfsListingCache(Option<(u64, crate::repo::LfsListing)>);
+
+#[derive(Default)]
+struct UnpushedPathsCache(Option<(u64, std::sync::Arc<BTreeSet<String>>)>);
+
 /// HEAD's and the staged LFS files. `git lfs ls-files` reads every blob (2.6 s on a
 /// 9,000-file project), so its list is kept until HEAD or the staged blobs change; whether
 /// each file's content is here is read from the work tree every time.
 fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
     let key = listing_key(repo)?;
-    let kept = match lock(&repo.lfs_listing).as_ref() {
+    let slot = repo.caches.get::<LfsListingCache>();
+    let kept = match lock(&slot).0.as_ref() {
         Some((k, list)) if *k == key => Some(list.clone()),
         _ => None,
     };
@@ -481,7 +488,7 @@ fn lfs_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
                     .map(|f| (f.name, f.oid, f.size))
                     .collect(),
             );
-            *lock(&repo.lfs_listing) = Some((key, list.clone()));
+            lock(&slot).0 = Some((key, list.clone()));
             list
         }
     };
@@ -856,7 +863,9 @@ fn edited_paths(
     let gix = repo.gix();
     if repo.primary_remote_url().is_some() && gix.head_commit().is_ok() {
         let key = repo.refs_key();
-        let cached = lock(&repo.unpushed_paths)
+        let slot = repo.caches.get::<UnpushedPathsCache>();
+        let cached = lock(&slot)
+            .0
             .as_ref()
             .and_then(|(k, paths)| (*k == key).then(|| paths.clone()));
         let unpushed = match cached {
@@ -883,7 +892,7 @@ fn edited_paths(
                         .map(str::to_owned)
                         .collect::<BTreeSet<_>>(),
                 );
-                *lock(&repo.unpushed_paths) = Some((key, set.clone()));
+                lock(&slot).0 = Some((key, set.clone()));
                 set
             }
         };
@@ -1618,12 +1627,15 @@ pub fn update(
             on_progress,
             cancel,
         )?;
-        let oid_map: HashMap<String, String> = lock(&repo.lfs_listing)
-            .as_ref()
-            .map(|(_, list)| {
-                list.iter()
-                    .map(|(n, oid, _)| (n.clone(), oid.clone()))
-                    .collect()
+        let oid_map: HashMap<String, String> = repo
+            .caches
+            .peek::<LfsListingCache>()
+            .and_then(|slot| {
+                lock(&slot).0.as_ref().map(|(_, list)| {
+                    list.iter()
+                        .map(|(n, oid, _)| (n.clone(), oid.clone()))
+                        .collect()
+                })
             })
             .unwrap_or_default();
         for f in &mut planned.files {

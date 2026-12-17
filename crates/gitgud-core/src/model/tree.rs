@@ -25,6 +25,9 @@ pub(crate) struct Files<'a> {
     prefetched: RefCell<HashMap<String, Vec<u8>>>,
 }
 
+#[derive(Default)]
+pub(crate) struct ListingsCache(pub Vec<(Origin, Arc<Listed>)>);
+
 /// A version's file list with a lookup by file name; built once per commit tree (and
 /// once for the index until the next refresh), since a scene asks for it per model.
 pub(crate) struct Listed {
@@ -337,12 +340,13 @@ pub(crate) fn origin(repo: &Repo, version: &Version) -> Result<Origin, Error> {
 /// work tree's until the next refresh.
 fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
     let key = origin(repo, version)?;
+    let cache = repo.caches.get::<ListingsCache>();
     {
-        let mut kept = lock(&repo.listings);
-        if let Some(pos) = kept.iter().position(|(k, _)| *k == key) {
-            let entry = kept.remove(pos);
+        let mut kept = lock(&cache);
+        if let Some(pos) = kept.0.iter().position(|(k, _)| *k == key) {
+            let entry = kept.0.remove(pos);
             let hit = entry.1.clone();
-            kept.push(entry);
+            kept.0.push(entry);
             return Ok(hit);
         }
     }
@@ -361,12 +365,12 @@ fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
         tree,
         live_guids: OnceLock::new(),
     });
-    let mut kept = lock(&repo.listings);
-    kept.retain(|(k, _)| *k != key);
-    if kept.len() >= KEPT_LISTINGS {
-        kept.remove(0);
+    let mut kept = lock(&cache);
+    kept.0.retain(|(k, _)| *k != key);
+    if kept.0.len() >= KEPT_LISTINGS {
+        kept.0.remove(0);
     }
-    kept.push((key, built.clone()));
+    kept.0.push((key, built.clone()));
     Ok(built)
 }
 

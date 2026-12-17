@@ -86,8 +86,9 @@ impl Repo {
         let mut out: Vec<Option<Arc<str>>> = vec![None; ids.len()];
         let mut missing_pos: Vec<(usize, ObjectId)> = Vec::new();
         let shallow = shallow_commits(&self.gix())?;
+        let cache_slot = self.caches.get_carry::<ChangedPathsCache>(false);
         {
-            let mut cache = lock(&self.changed_paths);
+            let mut cache = lock(&cache_slot);
             cache.cut_at(&shallow);
             let mut seen_missing = std::collections::HashSet::new();
             for (idx, &id) in ids.iter().enumerate() {
@@ -114,7 +115,7 @@ impl Repo {
                     )
                     .collect::<Result<Vec<_>, Error>>()?;
                 lookup.extend(computed.iter().cloned());
-                lock(&self.changed_paths).insert_batch(computed, ids.len());
+                lock(&cache_slot).insert_batch(computed, ids.len());
             }
             for (idx, &id) in ids.iter().enumerate() {
                 if out[idx].is_none()

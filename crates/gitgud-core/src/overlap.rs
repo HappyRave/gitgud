@@ -124,9 +124,13 @@ pub(crate) fn overlap_with(
         rules,
         day: now_secs() / 86_400,
     };
+    #[derive(Default)]
+    struct OverlapCache(Option<Kept>);
+
     let on_disk = |path: &str| stamp(&repo.root().join(path));
-    let kept = || lock(&repo.overlap);
-    if let Some(last) = kept().as_ref()
+    let slot = repo.caches.get::<OverlapCache>();
+    let kept = || lock(&slot);
+    if let Some(last) = kept().0.as_ref()
         && last.from == from
         && last.files.iter().all(|(p, s)| on_disk(p) == *s)
     {
@@ -134,6 +138,7 @@ pub(crate) fn overlap_with(
     }
     // The attributes decide how a file reads from disk: new ones re-merge everything.
     let old_risks = kept()
+        .0
         .take()
         .filter(|k| k.from.rules == from.rules)
         .map(|k| k.risks)
@@ -228,7 +233,7 @@ pub(crate) fn overlap_with(
         against: from.targets.iter().map(|t| t.name.clone()).collect(),
         files,
     };
-    *kept() = Some(Kept {
+    kept().0 = Some(Kept {
         from,
         files: compared,
         overlap: overlap.clone(),

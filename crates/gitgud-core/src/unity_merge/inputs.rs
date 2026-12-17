@@ -60,14 +60,16 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         )));
     }
     let stage_oids = repo.stage_oids(path)?;
+    let stages_slot = repo.caches.get_unity::<super::MergeStagesCache>();
     {
-        let mut cache = lock(&repo.merge_stages);
+        let mut cache = lock(&stages_slot);
         if let Some(pos) = cache
+            .0
             .iter()
             .position(|c| c.path == path && c.stage_oids == stage_oids)
         {
-            let entry = cache.remove(pos);
-            cache.push(entry.clone());
+            let entry = cache.0.remove(pos);
+            cache.0.push(entry.clone());
             return Ok(ReadStages::Ready(entry));
         }
     }
@@ -150,12 +152,14 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         ours,
         theirs,
     });
-    let mut cache = lock(&repo.merge_stages);
-    cache.retain(|c| !(c.path == path && c.stage_oids == stage_oids));
-    if cache.len() >= MERGED_CACHE_CAP {
-        cache.remove(0);
+    let mut cache = lock(&stages_slot);
+    cache
+        .0
+        .retain(|c| !(c.path == path && c.stage_oids == stage_oids));
+    if cache.0.len() >= MERGED_CACHE_CAP {
+        cache.0.remove(0);
     }
-    cache.push(cached.clone());
+    cache.0.push(cached.clone());
     Ok(ReadStages::Ready(cached))
 }
 
