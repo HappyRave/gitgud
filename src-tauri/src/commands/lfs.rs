@@ -1,4 +1,4 @@
-use gitgud_core::lfs::{LfsCacheStats, LfsInfo, LfsLock};
+use gitgud_core::lfs::{LfsCacheStats, LfsLock};
 use gitgud_core::partial_lfs::{Followed, LfsPlan, PartialState};
 use tauri::{AppHandle, Runtime};
 
@@ -46,7 +46,6 @@ pub async fn lfs_fetch_object<R: Runtime>(
     .await
 }
 
-session_cmd!(lfs_info(id: u32) -> LfsInfo => |s| s.lfs_info(id));
 session_cmd!(lfs_lock(id: u32, path: String) -> () => |s| s.lfs_lock(id, &path));
 session_cmd!(lfs_unlock(id: u32, path: String, force: Option<bool>) -> () => |s| {
     s.lfs_unlock(id, &path, force.unwrap_or(false))

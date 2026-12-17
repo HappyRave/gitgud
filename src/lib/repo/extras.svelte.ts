@@ -1,30 +1,23 @@
 import {
-  branches,
-  branchStacks,
-  changeStats,
-  lfsInfo,
   opLogStats,
   outsideReflog,
-  proposalsList,
-  type Inbox,
+  repoRefsExtras,
+  repoStatusExtras,
   staleOriginCommits,
-  stashes,
-  tags,
-  unityInfo,
   unityMetaIssues,
-  worktreesList,
   type Branches,
   type BranchStack,
+  type Inbox,
   type LfsInfo,
   type LfsLock,
   type MetaIssue,
   type OpLogStats,
   type ProposalSummary,
-  type UnreadableProposal,
   type ReflogEntry,
   type StashEntry,
   type TagInfo,
   type UnityInfo,
+  type UnreadableProposal,
   type WorktreeInfo,
 } from "$lib/api";
 import { NO_STATS, type ChangeStatsBySide } from "$lib/changes/rows";
@@ -111,51 +104,54 @@ export class RepoExtras {
 
   loadRefsExtras(id: number): () => void {
     let stale = false;
-    const take = <T,>(what: string, load: Promise<T>, apply: (value: T) => void) =>
-      load.then(
-        (value) => {
-          if (!stale) {
-            apply(value);
+    repoRefsExtras(id).then(
+      (res) => {
+        if (stale) {
+          return;
+        }
+        if (res.unity) {
+          this.unityState = res.unity;
+          if (!res.unity.isUnity) {
+            this.metaIssues = [];
           }
-        },
-        (err) => console.error(`${what}:`, err),
-      );
-    void take("unity info", unityInfo(id), (u) => {
-      this.unityState = u;
-      if (!u.isUnity) {
-        this.metaIssues = [];
-      }
-    });
-    branches(id).then(
-      (b) => {
-        if (!stale) {
-          this.branchData = b;
+        } else if (res.unityError) {
+          console.error("unity info:", res.unityError);
+        }
+        if (res.branches) {
+          this.branchData = res.branches;
           this.branchError = null;
+        } else {
+          this.branchError = res.branchError;
         }
-      },
-      (err) => {
-        if (!stale) {
-          this.branchError = String(err);
-        }
-      },
-    );
-    stashes(id).then(
-      (s) => {
-        if (!stale) {
-          this.stashList = s;
+        if (res.stashes) {
+          this.stashList = res.stashes;
           this.stashError = null;
+        } else {
+          this.stashError = res.stashError;
+        }
+        if (res.lfs) {
+          this.lfs = res.lfs;
+        } else if (res.lfsError) {
+          console.error("lfs info:", res.lfsError);
+        }
+        if (res.tags) {
+          this.tagList = res.tags;
+        } else if (res.tagsError) {
+          console.error("tags:", res.tagsError);
+        }
+        if (res.stacks) {
+          this.stackList = res.stacks;
+        } else if (res.stacksError) {
+          console.error("branch stacks:", res.stacksError);
+        }
+        if (res.worktrees) {
+          this.worktreeList = res.worktrees;
+        } else if (res.worktreesError) {
+          console.error("worktrees:", res.worktreesError);
         }
       },
-      (err) => {
-        if (!stale) {
-          this.stashError = String(err);
-        }
-      },
+      (err) => console.error("repo refs extras:", err),
     );
-    void take("lfs info", lfsInfo(id), (info) => (this.lfs = info));
-    void take("tags", tags(id), (list) => (this.tagList = list));
-    void take("branch stacks", branchStacks(id), (list) => (this.stackList = list));
-    void take("worktrees", worktreesList(id), (list) => (this.worktreeList = list));
     return () => {
       stale = true;
     };
@@ -168,24 +164,26 @@ export class RepoExtras {
 
   loadStatusExtras(id: number, _isUnity?: boolean): () => void {
     let stale = false;
-    changeStats(id).then(
-      (s) => {
-        if (!stale) {
+    repoStatusExtras(id).then(
+      (res) => {
+        if (stale) {
+          return;
+        }
+        if (res.changeStats) {
           this.stats = {
-            staged: new Map(s.staged.map((f) => [f.path, f])),
-            unstaged: new Map(s.unstaged.map((f) => [f.path, f])),
+            staged: new Map(res.changeStats.staged.map((f) => [f.path, f])),
+            unstaged: new Map(res.changeStats.unstaged.map((f) => [f.path, f])),
           };
+        } else if (res.changeStatsError) {
+          console.error("change stats:", res.changeStatsError);
+        }
+        if (res.proposals) {
+          this.showInbox(res.proposals);
+        } else if (res.proposalsError) {
+          console.error("proposals:", res.proposalsError);
         }
       },
-      (err) => console.error("change stats:", err),
-    );
-    proposalsList(id).then(
-      (inbox) => {
-        if (!stale) {
-          this.showInbox(inbox);
-        }
-      },
-      (err) => console.error("proposals:", err),
+      (err) => console.error("repo status extras:", err),
     );
     return () => {
       stale = true;

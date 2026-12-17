@@ -1,10 +1,12 @@
 use std::path::Path;
 
 use gitgud_core::blame::{BlameLine, FileCommit};
+use gitgud_core::branches::Branches;
 use gitgud_core::change_stats::{ChangeStats, FileStat};
 use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::graph::{GraphOrder, Row};
+use gitgud_core::lfs::LfsInfo;
 use gitgud_core::library::LibraryStore;
 use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
 use gitgud_core::ops::{CommitOptions, ResetMode};
@@ -12,8 +14,47 @@ use gitgud_core::proposals::{Inbox, ProposalSummary, WorktreeInfo};
 use gitgud_core::repo::Error;
 use gitgud_core::repo_state::RepoState;
 use gitgud_core::session::{Opened, Reverted, Session};
+use gitgud_core::stacks::BranchStack;
+use gitgud_core::stash::StashEntry;
+use gitgud_core::tags::TagInfo;
+use gitgud_core::unity::UnityInfo;
 use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
 use tauri::{AppHandle, Manager, Runtime, State};
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoRefsExtras {
+    pub unity: Option<UnityInfo>,
+    pub unity_error: Option<String>,
+    pub branches: Option<Branches>,
+    pub branch_error: Option<String>,
+    pub stashes: Option<Vec<StashEntry>>,
+    pub stash_error: Option<String>,
+    pub lfs: Option<LfsInfo>,
+    pub lfs_error: Option<String>,
+    pub tags: Option<Vec<TagInfo>>,
+    pub tags_error: Option<String>,
+    pub stacks: Option<Vec<BranchStack>>,
+    pub stacks_error: Option<String>,
+    pub worktrees: Option<Vec<WorktreeInfo>>,
+    pub worktrees_error: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoStatusExtras {
+    pub change_stats: Option<ChangeStats>,
+    pub change_stats_error: Option<String>,
+    pub proposals: Option<Inbox>,
+    pub proposals_error: Option<String>,
+}
+
+fn split_result<T>(r: Result<T, Error>) -> (Option<T>, Option<String>) {
+    match r {
+        Ok(v) => (Some(v), None),
+        Err(e) => (None, Some(e.to_string())),
+    }
+}
 
 #[tauri::command]
 pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, Error> {
@@ -147,13 +188,52 @@ session_cmd!(compare_file_diff(id: u32, from: Point, to: Point, path: String, ig
 session_cmd!(take_version(id: u32, rev: String, path: String) -> Opened => |s| s.take_version(id, &rev, &path));
 session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<FileCommit> => |s| s.file_history(id, &path, limit));
 session_cmd!(blame_file(id: u32, path: String, rev: Option<String>) -> Vec<BlameLine> => |s| s.blame_file(id, &path, rev.as_deref()));
-session_cmd!(change_stats(id: u32) -> ChangeStats => |s| s.change_stats(id));
+session_cmd!(repo_refs_extras(id: u32) -> RepoRefsExtras => |s| {
+    let open = s.get(id)?;
+    let (unity, unity_error) = split_result(s.unity_info(id));
+    let (branches, branch_error) = split_result(open.repo.branches());
+    let (stashes, stash_error) = split_result(open.repo.stashes());
+    let (lfs, lfs_error) = split_result(s.lfs_info(id));
+    let (tags, tags_error) = split_result(s.tags(id));
+    let (stacks, stacks_error) = split_result(s.branch_stacks(id));
+    let (worktrees, worktrees_error) = split_result(s.worktrees_list(id));
+    Ok(RepoRefsExtras {
+        unity,
+        unity_error,
+        branches,
+        branch_error,
+        stashes,
+        stash_error,
+        lfs,
+        lfs_error,
+        tags,
+        tags_error,
+        stacks,
+        stacks_error,
+        worktrees,
+        worktrees_error,
+    })
+});
+session_cmd!(repo_status_extras(id: u32, include_stats: Option<bool>) -> RepoStatusExtras => |s| {
+    let _ = s.get(id)?;
+    let (change_stats, change_stats_error) = if include_stats.unwrap_or(true) {
+        split_result(s.change_stats(id))
+    } else {
+        (None, None)
+    };
+    let (proposals, proposals_error) = split_result(s.proposals_list(id));
+    Ok(RepoStatusExtras {
+        change_stats,
+        change_stats_error,
+        proposals,
+        proposals_error,
+    })
+});
 session_cmd!(commit_stats(id: u32, commit: String) -> Vec<FileStat> => |s| s.commit_stats(id, &commit));
 session_cmd!(stash_stats(id: u32, index: usize) -> Vec<FileStat> => |s| s.stash_stats(id, index));
 session_cmd!(overlap_main_check(id: u32) -> bool => |s| s.overlap_main_check(id));
 session_cmd!(set_overlap_main_check(id: u32, on: bool) -> () => |s| s.set_overlap_main_check(id, on));
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
-session_cmd!(proposals_list(id: u32) -> Inbox => |s| s.proposals_list(id));
 session_cmd!(proposal_remove(id: u32, proposal_id: String) -> Opened => |s| s.proposal_remove(id, &proposal_id));
 session_cmd!(proposal_file_diff(id: u32, proposal_id: String, path: String) -> FileDiff => |s| s.proposal_file_diff(id, &proposal_id, &path));
 session_cmd!(proposal_approve(id: u32, proposal_id: String, message: Option<String>, selected_paths: Vec<String>) -> Opened => |s| {
@@ -165,7 +245,6 @@ session_cmd!(proposal_request_changes(id: u32, proposal_id: String, comment: Str
 session_cmd!(proposal_reject(id: u32, proposal_ids: Vec<String>, reason: Option<String>) -> Opened => |s| {
     s.proposal_reject(id, &proposal_ids, reason.as_deref())
 });
-session_cmd!(worktrees_list(id: u32) -> Vec<WorktreeInfo> => |s| s.worktrees_list(id));
 session_cmd!(propose_from_worktree(id: u32, worktree_path: String, message: String, why: Option<String>, agent: Option<String>) -> ProposalSummary => |s| {
     s.propose_from_worktree(id, Path::new(&worktree_path), &message, why.as_deref(), agent.as_deref())
 });

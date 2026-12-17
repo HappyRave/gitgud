@@ -653,6 +653,30 @@ export interface WorktreeInfo {
   isMain: boolean;
 }
 
+export interface RepoRefsExtras {
+  unity: UnityInfo | null;
+  unityError: string | null;
+  branches: Branches | null;
+  branchError: string | null;
+  stashes: StashEntry[] | null;
+  stashError: string | null;
+  lfs: LfsInfo | null;
+  lfsError: string | null;
+  tags: TagInfo[] | null;
+  tagsError: string | null;
+  stacks: BranchStack[] | null;
+  stacksError: string | null;
+  worktrees: WorktreeInfo[] | null;
+  worktreesError: string | null;
+}
+
+export interface RepoStatusExtras {
+  changeStats: ChangeStats | null;
+  changeStatsError: string | null;
+  proposals: Inbox | null;
+  proposalsError: string | null;
+}
+
 export interface RepoCommands {
   git_info: { args: Record<string, never>; result: GitInfo };
   launch_path: { args: Record<string, never>; result: string | null };
@@ -660,6 +684,8 @@ export interface RepoCommands {
   open_repo: { args: { path: string }; result: Opened };
   close_repo: { args: { id: number }; result: null };
   repo_state: { args: { id: number }; result: RepoState };
+  repo_refs_extras: { args: { id: number }; result: RepoRefsExtras };
+  repo_status_extras: { args: { id: number; includeStats?: boolean }; result: RepoStatusExtras };
   graph_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   graph_find: { args: { id: number; query: string }; result: number[] };
   graph_find_files: { args: { id: number; query: string }; result: number[] };
@@ -682,7 +708,6 @@ export interface RepoCommands {
   redo: { args: { id: number }; result: Reverted };
   fetch: { args: { id: number; prune?: boolean }; result: Opened };
   op_log: { args: { id: number }; result: OpEntry[] };
-  branches: { args: { id: number }; result: Branches };
   branch_times: { args: { id: number }; result: Record<string, number> };
   checkout: { args: { id: number; branch: string }; result: Opened };
   restore_to: { args: { id: number; entry: number }; result: Reverted };
@@ -716,7 +741,6 @@ export interface RepoCommands {
   commit: { args: { id: number; message: string; amend?: boolean; signoff?: boolean; noVerify?: boolean }; result: Opened };
   head_commit_message: { args: { id: number }; result: string | null };
   reset: { args: { id: number; target: string; mode: ResetMode }; result: Opened };
-  stashes: { args: { id: number }; result: StashEntry[] };
   stash_detail: { args: { id: number; index: number }; result: CommitDetail };
   stash_file_diff: { args: { id: number; index: number; path: string; ignoreWhitespace?: boolean }; result: FileDiff };
   stash_save: { args: { id: number; message?: string | null; includeUntracked: boolean }; result: Opened };
@@ -726,9 +750,7 @@ export interface RepoCommands {
   stash_pop: { args: { id: number; index: number }; result: Opened };
   stash_drop: { args: { id: number; index: number }; result: Opened };
   pr_url: { args: { id: number; branch: string }; result: string | null };
-  unity_info: { args: { id: number }; result: UnityInfo };
   unity_meta_issues: { args: { id: number }; result: MetaIssue[] };
-  change_stats: { args: { id: number }; result: ChangeStats };
   commit_stats: { args: { id: number; commit: string }; result: FileStat[] };
   stash_stats: { args: { id: number; index: number }; result: FileStat[] };
   unity_check_open_assets: { args: { id: number; range: string }; result: boolean };
@@ -737,7 +759,6 @@ export interface RepoCommands {
     args: { id: number; writeGitignore: boolean; writeGitattributes: boolean };
     result: UnityRepoSetupStatus;
   };
-  lfs_info: { args: { id: number }; result: LfsInfo };
   refresh_locks: { args: { id: number }; result: null };
   lfs_lock: { args: { id: number; path: string }; result: null };
   lfs_unlock: { args: { id: number; path: string; force?: boolean }; result: null };
@@ -745,7 +766,6 @@ export interface RepoCommands {
   lfs_fetch_object: { args: { id: number; oid: string; size: number; path?: string | null }; result: boolean };
   refresh_index: { args: { id: number }; result: Opened };
   stale_origin_commits: { args: { id: number; upstream: string }; result: string[] };
-  tags: { args: { id: number }; result: TagInfo[] };
   create_tag: { args: { id: number; name: string; target?: string | null; message?: string | null }; result: Opened };
   delete_tag: { args: { id: number; name: string }; result: Opened };
   push_tag: { args: { id: number; remote: string; name: string }; result: null };
@@ -755,7 +775,6 @@ export interface RepoCommands {
   op_log_stats: { args: { id: number }; result: OpLogStats };
   op_log_prune: { args: { id: number }; result: OpLogStats };
   outside_reflog: { args: { id: number; limit?: number }; result: ReflogEntry[] };
-  proposals_list: { args: { id: number }; result: Inbox };
   proposal_remove: { args: { id: number; proposalId: string }; result: Opened };
   proposal_file_diff: { args: { id: number; proposalId: string; path: string }; result: FileDiff };
   proposal_approve: {
@@ -767,7 +786,6 @@ export interface RepoCommands {
     result: ProposalSummary;
   };
   proposal_reject: { args: { id: number; proposalIds: string[]; reason?: string | null }; result: Opened };
-  branch_stacks: { args: { id: number }; result: BranchStack[] };
   restack: { args: { id: number; topBranch: string; onto: string }; result: Opened };
   lfs_partial_plan: { args: { id: number; state: PartialState | null }; result: LfsPlan };
   lfs_partial_apply: { args: { id: number; state: PartialState | null }; result: LfsPlan };
@@ -784,7 +802,6 @@ export interface RepoCommands {
   take_version: { args: { id: number; rev: string; path: string }; result: Opened };
   overlap_main_check: { args: { id: number }; result: boolean };
   set_overlap_main_check: { args: { id: number; on: boolean }; result: null };
-  worktrees_list: { args: { id: number }; result: WorktreeInfo[] };
   propose_from_worktree: {
     args: { id: number; worktreePath: string; message: string; why?: string | null; agent?: string | null };
     result: ProposalSummary;
@@ -796,6 +813,9 @@ export const launchPath = () => call("launch_path");
 export const openRepo = (path: string) => call("open_repo", { path });
 export const closeRepo = (id: number) => call("close_repo", { id });
 export const repoState = (id: number) => call("repo_state", { id });
+export const repoRefsExtras = (id: number) => call("repo_refs_extras", { id });
+export const repoStatusExtras = (id: number, includeStats = true) =>
+  call("repo_status_extras", includeStats ? { id } : { id, includeStats: false });
 export const graphRows = (id: number, start: number, count: number) => call("graph_rows", { id, start, count });
 /** Rows matching `query` (subject, author, hash prefix, ref name), in graph order. */
 export const graphFind = (id: number, query: string) => call("graph_find", { id, query });
@@ -826,7 +846,6 @@ export const redo = (id: number) => call("redo", { id });
 export const fetchRemotes = (id: number, prune = false) => call("fetch", prune ? { id, prune } : { id });
 /** Newest first. */
 export const opLog = (id: number) => call("op_log", { id });
-export const branches = (id: number) => call("branches", { id });
 /** Each branch's last commit time (Unix seconds), by full ref name. */
 export const branchTimes = (id: number) => call("branch_times", { id });
 /** Undoable with Ctrl+Z: switches back and restores the files it rewrote. */
@@ -865,7 +884,6 @@ export const commit = (id: number, message: string, options: CommitOptions = {})
   call("commit", { id, message, ...options });
 export const headCommitMessage = (id: number) => call("head_commit_message", { id });
 export const resetRepo = (id: number, target: string, mode: ResetMode) => call("reset", { id, target, mode });
-export const stashes = (id: number) => call("stashes", { id });
 export const stashDetail = (id: number, index: number) => call("stash_detail", { id, index });
 export const stashFileDiff = (id: number, index: number, path: string, ignoreWhitespace?: boolean) =>
   call("stash_file_diff", ignoreWhitespace ? { id, index, path, ignoreWhitespace: true } : { id, index, path });
@@ -877,16 +895,13 @@ export const stashApply =(id: number, index: number) => call("stash_apply", { id
 export const stashPop = (id: number, index: number) => call("stash_pop", { id, index });
 export const stashDrop = (id: number, index: number) => call("stash_drop", { id, index });
 export const prUrl = (id: number, branch: string) => call("pr_url", { id, branch });
-export const unityInfo = (id: number) => call("unity_info", { id });
 export const unityMetaIssues = (id: number) => call("unity_meta_issues", { id });
-export const changeStats = (id: number) => call("change_stats", { id });
 export const commitStats = (id: number, commit: string) => call("commit_stats", { id, commit });
 export const stashStats = (id: number, index: number) => call("stash_stats", { id, index });
 export const unityCheckOpenAssets = (id: number, range: string) => call("unity_check_open_assets", { id, range });
 export const unityRepoSetupStatus = (id: number) => call("unity_repo_setup_status", { id });
 export const unityApplyRepoSetup = (id: number, writeGitignore: boolean, writeGitattributes: boolean) =>
   call("unity_apply_repo_setup", { id, writeGitignore, writeGitattributes });
-export const lfsInfo = (id: number) => call("lfs_info", { id });
 /** The locks come as `repo-news`. */
 export const refreshLocks = (id: number) => call("refresh_locks", { id });
 export const lfsLock = (id: number, path: string) => call("lfs_lock", { id, path });
@@ -897,7 +912,6 @@ export const lfsFetchObject = (id: number, oid: string, size: number, path: stri
   call("lfs_fetch_object", { id, oid, size, path });
 export const refreshIndex = (id: number) => call("refresh_index", { id });
 export const staleOriginCommits = (id: number, upstream: string) => call("stale_origin_commits", { id, upstream });
-export const tags = (id: number) => call("tags", { id });
 export const createTag = (id: number, name: string, target: string | null = null, message: string | null = null) =>
   call("create_tag", { id, name, target, message });
 export const deleteTag = (id: number, name: string) => call("delete_tag", { id, name });
@@ -910,7 +924,6 @@ export const blameFile = (id: number, path: string, rev: string | null = null) =
 export const opLogStats = (id: number) => call("op_log_stats", { id });
 export const opLogPrune = (id: number) => call("op_log_prune", { id });
 export const outsideReflog = (id: number, limit = 100) => call("outside_reflog", { id, limit });
-export const proposalsList = (id: number) => call("proposals_list", { id });
 export const proposalFileDiff = (id: number, proposalId: string, path: string) =>
   call("proposal_file_diff", { id, proposalId, path });
 export const proposalApprove = (
@@ -929,7 +942,6 @@ export const proposalReject = (id: number, proposalIds: string[], reason: string
   call("proposal_reject", { id, proposalIds, reason });
 /** Deletes a proposal that can't be read. */
 export const proposalRemove = (id: number, proposalId: string) => call("proposal_remove", { id, proposalId });
-export const branchStacks = (id: number) => call("branch_stacks", { id });
 export const restack = (id: number, topBranch: string, onto: string) => call("restack", { id, topBranch, onto });
 /** What `state` (null: the saved one, else the build's scenes) would download. */
 export const lfsPartialPlan = (id: number, state: PartialState | null) => call("lfs_partial_plan", { id, state });
@@ -953,7 +965,6 @@ export const takeVersion = (id: number, rev: string, path: string) => call("take
 /** Whether the overlap radar also checks the main branch in this repo (default on). */
 export const overlapMainCheck = (id: number) => call("overlap_main_check", { id });
 export const setOverlapMainCheck = (id: number, on: boolean) => call("set_overlap_main_check", { id, on });
-export const worktreesList = (id: number) => call("worktrees_list", { id });
 export const proposeFromWorktree = (
   id: number,
   worktreePath: string,

@@ -99,7 +99,7 @@ fn change_stats_answer_over_ipc() {
     repo.write("a.txt", "b\nc\n").write("new.md", "1\n2\n");
     let id = open(&ipc, &repo)["id"].clone();
 
-    let stats = ipc.call("change_stats", json!({ "id": id })).unwrap();
+    let stats = ipc.call("repo_status_extras", json!({ "id": id })).unwrap()["changeStats"].take();
     let unstaged = stats["unstaged"].as_array().unwrap();
     let new = unstaged.iter().find(|s| s["path"] == "new.md").unwrap();
     assert_eq!(new["added"], 2);
@@ -1011,7 +1011,7 @@ fn branches_and_checkout_through_ipc() {
     repo.git(&["branch", "feature/x", "HEAD~1"]);
     let id = open(&ipc, &repo)["id"].clone();
 
-    let branches = ipc.call("branches", json!({ "id": id })).unwrap();
+    let branches = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["branches"].take();
     assert_eq!(
         branches["local"],
         json!([
@@ -1498,7 +1498,7 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         json!({ "id": id, "message": "wip", "includeUntracked": false }),
     )
     .unwrap();
-    let list = ipc.call("stashes", json!({ "id": id })).unwrap();
+    let list = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["stashes"].take();
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["message"], "wip");
     let detail = ipc
@@ -1990,7 +1990,7 @@ fn unity_lfs_and_tga_through_ipc() {
         let _lock = std::fs::File::open(repo.path().join("Temp/UnityLockfile")).unwrap();
         #[cfg(not(windows))]
         let _ = _lock.try_lock();
-        ipc.call("unity_info", json!({ "id": id })).unwrap()
+        ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["unity"].take()
     };
     assert_eq!(uinfo["isUnity"], true);
     assert_eq!(uinfo["editorOpen"], true);
@@ -2017,7 +2017,7 @@ fn unity_lfs_and_tga_through_ipc() {
             .any(|e| e["path"] == "Assets/Foo.cs.meta" && !e["index"].is_null())
     );
 
-    let lfs = ipc.call("lfs_info", json!({ "id": id })).unwrap();
+    let lfs = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["lfs"].take();
     assert_eq!(lfs["supportsLocks"], false);
     assert!(
         lfs["locksUnsupportedReason"]
@@ -2053,7 +2053,7 @@ fn tags_blame_reflog_and_commit_graph_through_ipc() {
         json!({ "id": id, "name": "v0.1.0", "message": "release 0.1" }),
     )
     .unwrap();
-    let listed = ipc.call("tags", json!({ "id": id })).unwrap();
+    let listed = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["tags"].take();
     let arr = listed.as_array().unwrap();
     assert_eq!(arr.len(), 1);
     assert_eq!(arr[0]["name"], "v0.1.0");
@@ -2090,8 +2090,7 @@ fn tags_blame_reflog_and_commit_graph_through_ipc() {
     ipc.call("delete_tag", json!({ "id": id, "name": "v0.1.0" }))
         .unwrap();
     assert_eq!(
-        ipc.call("tags", json!({ "id": id }))
-            .unwrap()
+        ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["tags"]
             .as_array()
             .unwrap()
             .len(),
@@ -2596,7 +2595,13 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
 
     let id = open(&ipc, &repo)["id"].clone();
 
-    let listed = ipc.call("proposals_list", json!({ "id": id })).unwrap()["proposals"].take();
+    let listed = ipc
+        .call(
+            "repo_status_extras",
+            json!({ "id": id, "includeStats": false }),
+        )
+        .unwrap()["proposals"]["proposals"]
+        .take();
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["id"], p1.id);
 
@@ -2662,7 +2667,13 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
         json!({ "id": id, "proposalIds": [p2.id, p3.id], "reason": "not needed" }),
     )
     .unwrap();
-    let after = ipc.call("proposals_list", json!({ "id": id })).unwrap()["proposals"].take();
+    let after = ipc
+        .call(
+            "repo_status_extras",
+            json!({ "id": id, "includeStats": false }),
+        )
+        .unwrap()["proposals"]["proposals"]
+        .take();
     for p in [&p2.id, &p3.id] {
         assert!(
             after
@@ -2677,7 +2688,13 @@ fn proposals_review_approve_request_changes_and_reject_through_ipc() {
         .path()
         .join(format!(".git/gitgud/proposals/{}.json", p3.id));
     std::fs::write(&damaged, "{").unwrap();
-    let inbox = ipc.call("proposals_list", json!({ "id": id })).unwrap();
+    let inbox = ipc
+        .call(
+            "repo_status_extras",
+            json!({ "id": id, "includeStats": false }),
+        )
+        .unwrap()["proposals"]
+        .take();
     assert_eq!(inbox["unreadable"][0]["id"], p3.id);
     ipc.call("proposal_remove", json!({ "id": id, "proposalId": p3.id }))
         .unwrap();
@@ -2701,7 +2718,7 @@ fn stacks_lfs_cache_ai_and_agent_setup_through_ipc() {
 
     let id = open(&ipc, &repo)["id"].clone();
 
-    let stacks = ipc.call("branch_stacks", json!({ "id": id })).unwrap();
+    let stacks = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["stacks"].take();
     let arr = stacks.as_array().unwrap();
     assert_eq!(arr.len(), 1);
     assert_eq!(arr[0]["levels"][0]["needsRestack"], true);
@@ -2715,7 +2732,7 @@ fn stacks_lfs_cache_ai_and_agent_setup_through_ipc() {
         json!({ "id": id, "topBranch": "stack/part2", "onto": "main" }),
     )
     .unwrap();
-    let after_restack = ipc.call("branch_stacks", json!({ "id": id })).unwrap();
+    let after_restack = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["stacks"].take();
     assert_eq!(after_restack[0]["levels"][0]["needsRestack"], false);
 
     let lfs_stats = ipc.call("lfs_cache_stats", json!({ "id": id })).unwrap();
@@ -2775,7 +2792,7 @@ fn stale_origin_timings_refresh_index_and_worktree_proposal_through_ipc() {
         .unwrap();
     assert_eq!(stale.as_array().unwrap().len(), 0);
 
-    let wts = ipc.call("worktrees_list", json!({ "id": id })).unwrap();
+    let wts = ipc.call("repo_refs_extras", json!({ "id": id })).unwrap()["worktrees"].take();
     assert!(
         wts.as_array()
             .unwrap()

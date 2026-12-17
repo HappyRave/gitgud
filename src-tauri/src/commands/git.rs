@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use gitgud_core::branches::{Branches, CheckoutOption};
+use gitgud_core::branches::CheckoutOption;
 use gitgud_core::config::{self, IdentityConfig};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::git::{self, GitInfo};
@@ -11,9 +11,6 @@ use gitgud_core::remote::{PullStrategy, PushInfo};
 use gitgud_core::remotes::RemoteInfo;
 use gitgud_core::repo::Error;
 use gitgud_core::session::{Opened, PullResult, PushResult, Session};
-use gitgud_core::stacks::BranchStack;
-use gitgud_core::stash::StashEntry;
-use gitgud_core::tags::TagInfo;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::JobError;
@@ -199,7 +196,6 @@ pub async fn git_config_compare<R: Runtime>(
     crate::blocking(app, |_| git_tools::compare_installed_config()).await
 }
 
-session_cmd!(branches(id: u32) -> Branches => |s| s.get(id)?.repo.branches());
 session_cmd!(branch_times(id: u32) -> HashMap<String, i64> => |s| s.get(id)?.repo.branch_times());
 session_cmd!(checkout(id: u32, branch: String) -> Opened => |s| s.checkout(id, &branch));
 session_cmd!(create_branch(id: u32, name: String, at: Option<String>, checkout: bool) -> Opened => |s| {
@@ -216,14 +212,11 @@ session_cmd!(checkout_remote(id: u32, remote_branch: String, local_name: String)
 session_cmd!(checkout_options(id: u32, commit: String) -> Vec<CheckoutOption> => |s| s.get(id)?.repo.checkout_options(&commit));
 session_cmd!(checkout_option(id: u32, option: CheckoutOption) -> Opened => |s| s.checkout_option(id, &option));
 session_cmd!(stash_and_checkout(id: u32, option: CheckoutOption) -> Opened => |s| s.stash_and_checkout(id, &option));
-session_cmd!(branch_stacks(id: u32) -> Vec<BranchStack> => |s| s.branch_stacks(id));
 session_cmd!(restack(id: u32, top_branch: String, onto: String) -> Opened => |s| s.restack(id, &top_branch, &onto));
-session_cmd!(tags(id: u32) -> Vec<TagInfo> => |s| s.tags(id));
 session_cmd!(create_tag(id: u32, name: String, target: Option<String>, message: Option<String>) -> Opened => |s| {
     s.create_tag(id, &name, target.as_deref(), message.as_deref())
 });
 session_cmd!(delete_tag(id: u32, name: String) -> Opened => |s| s.delete_tag(id, &name));
-session_cmd!(stashes(id: u32) -> Vec<StashEntry> => |s| s.get(id)?.repo.stashes());
 session_cmd!(stash_detail(id: u32, index: usize) -> CommitDetail => |s| s.get(id)?.repo.stash_detail(index));
 session_cmd!(stash_file_diff(id: u32, index: usize, path: String, ignore_whitespace: Option<bool>) -> FileDiff => |s| {
     s.get(id)?.repo.stash_file_diff_with(index, &path, ignore_whitespace.unwrap_or(false))

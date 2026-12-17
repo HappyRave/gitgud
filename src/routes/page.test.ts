@@ -46,6 +46,15 @@ interface StateParts {
   merge_state?: Answer<MergeState | null>;
   rebase_state?: Answer<RebaseState | null>;
   sequencer_state?: Answer<SequencerState | null>;
+  unity_info?: Answer<import("$lib/api").UnityInfo>;
+  branches?: Answer<import("$lib/api").Branches>;
+  stashes?: Answer<import("$lib/api").StashEntry[]>;
+  lfs_info?: Answer<import("$lib/api").LfsInfo>;
+  tags?: Answer<import("$lib/api").TagInfo[]>;
+  branch_stacks?: Answer<import("$lib/api").BranchStack[]>;
+  worktrees_list?: Answer<import("$lib/api").WorktreeInfo[]>;
+  change_stats?: Answer<import("$lib/api").ChangeStats>;
+  proposals_list?: Answer<import("$lib/api").Inbox>;
 }
 
 // The job store outlives each page: a job a failed test left running must not leak into the next.
@@ -120,12 +129,6 @@ function app(extra: Handlers & StateParts = {}) {
     close_repo: () => null,
     "plugin:window|set_title": () => null,
     "plugin:window|is_maximized": () => false,
-    branches: () => ({
-      local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }],
-      remotes: [],
-      fetched: null,
-    }),
-    stashes: () => [],
     library_load: () => EMPTY_LIB,
     library_summaries: () => [],
     library_add_repos: () => EMPTY_LIB,
@@ -152,32 +155,15 @@ function app(extra: Handlers & StateParts = {}) {
     discard_lines: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     config_get_identity: () => ({ userName: "Ada", userEmail: "ada@example.com" }),
     config_set_identity: () => null,
-    unity_info: () => ({
-      isUnity: false,
-      projectRoot: null,
-      editorOpen: false,
-      editorVersion: null,
-      smartMergeConfigured: false,
-      smartMergeToolPath: null,
-      detectedEditors: [],
-    }),
     unity_meta_issues: () => [],
     unity_confirm_verify: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     unity_check_open_assets: () => false,
-    lfs_info: () => ({
-      installed: false,
-      version: null,
-      tracked: false,
-      supportsLocks: false,
-      locksUnsupportedReason: null,
-    }),
     hide_repo: () => null,
     refresh_locks: () => null,
     lfs_lock: () => null,
     lfs_unlock: () => null,
     lfs_locks_in_push: () => [],
     notify: () => null,
-    tags: () => [],
     create_tag: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     delete_tag: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     push_tag: () => null,
@@ -216,7 +202,6 @@ function app(extra: Handlers & StateParts = {}) {
       forceTextOk: false,
       serializationMode: null,
     }),
-    proposals_list: () => ({ proposals: [], unreadable: [] }),
     proposal_file_diff: ({ path }) => ({ path, binary: false, hunks: [] }),
     proposal_approve: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     proposal_request_changes: ({ proposalId, comment, path }) => ({
@@ -236,7 +221,6 @@ function app(extra: Handlers & StateParts = {}) {
       headMoved: false,
     }),
     proposal_reject: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
-    branch_stacks: () => [],
     restack: () => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0 }),
     lfs_cache_stats: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
     lfs_prune: () => ({ objectCount: 0, totalBytes: 0, prunableCount: 0, prunableBytes: 0 }),
@@ -276,7 +260,6 @@ function app(extra: Handlers & StateParts = {}) {
       indexVersion: manyFiles ? 4 : 2,
     }),
     recent_timings: () => [],
-    worktrees_list: () => [],
     propose_from_worktree: ({ worktreePath, message, why, agent }) => ({
       id: "p-wt-1",
       commitId: "e".repeat(40),
@@ -299,14 +282,122 @@ function app(extra: Handlers & StateParts = {}) {
     merge_state: () => null,
     rebase_state: () => null,
     sequencer_state: () => null,
+    unity_info: () => ({
+      isUnity: false,
+      projectRoot: null,
+      editorOpen: false,
+      editorVersion: null,
+      smartMergeConfigured: false,
+      smartMergeToolPath: null,
+      detectedEditors: [],
+    }),
+    branches: () => ({
+      local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }],
+      remotes: [],
+      fetched: null,
+    }),
+    stashes: () => [],
+    lfs_info: () => ({
+      installed: false,
+      version: null,
+      tracked: false,
+      supportsLocks: false,
+      locksUnsupportedReason: null,
+    }),
+    tags: () => [],
+    branch_stacks: () => [],
+    worktrees_list: () => [],
+    change_stats: () => ({ staged: [], unstaged: [] }),
+    proposals_list: () => ({ proposals: [], unreadable: [] }),
   };
-  const { repo_status, merge_state, rebase_state, sequencer_state, news = [], ...rest } = extra;
+  const {
+    repo_status,
+    merge_state,
+    rebase_state,
+    sequencer_state,
+    unity_info,
+    branches,
+    stashes,
+    lfs_info,
+    tags,
+    branch_stacks,
+    worktrees_list,
+    change_stats,
+    proposals_list,
+    news = [],
+    ...rest
+  } = extra;
   handlers.show_repo = ({ id }) => {
     setTimeout(() => news.forEach((n) => void tell(n, id)));
     return null;
   };
   Object.assign(handlers, rest);
-  Object.assign(parts, Object.fromEntries(Object.entries({ repo_status, merge_state, rebase_state, sequencer_state }).filter(([, h]) => h)));
+  Object.assign(
+    parts,
+    Object.fromEntries(
+      Object.entries({
+        repo_status,
+        merge_state,
+        rebase_state,
+        sequencer_state,
+        unity_info,
+        branches,
+        stashes,
+        lfs_info,
+        tags,
+        branch_stacks,
+        worktrees_list,
+        change_stats,
+        proposals_list,
+      }).filter(([, h]) => h),
+    ),
+  );
+  const capture = async <T,>(fn: Answer<T>): Promise<{ v: T | null; err: string | null }> => {
+    try {
+      return { v: await fn(), err: null };
+    } catch (e) {
+      return { v: null, err: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+    }
+  };
+  handlers.repo_refs_extras ??= async () => {
+    const [u, b, st, l, t, sk, w] = await Promise.all([
+      capture(parts.unity_info),
+      capture(parts.branches),
+      capture(parts.stashes),
+      capture(parts.lfs_info),
+      capture(parts.tags),
+      capture(parts.branch_stacks),
+      capture(parts.worktrees_list),
+    ]);
+    return {
+      unity: u.v,
+      unityError: u.err,
+      branches: b.v,
+      branchError: b.err,
+      stashes: st.v,
+      stashError: st.err,
+      lfs: l.v,
+      lfsError: l.err,
+      tags: t.v,
+      tagsError: t.err,
+      stacks: sk.v,
+      stacksError: sk.err,
+      worktrees: w.v,
+      worktreesError: w.err,
+    };
+  };
+  handlers.repo_status_extras ??= async ({ includeStats }) => {
+    const [cs, pr] = await Promise.all([
+      includeStats === false ? Promise.resolve({ v: null, err: null }) : capture(parts.change_stats),
+      capture(parts.proposals_list),
+    ]);
+    return {
+      changeStats: cs.v,
+      changeStatsError: cs.err,
+      proposals: pr.v,
+      proposalsError: pr.err,
+    };
+  };
   // repo_state is built from its parts, so a test overrides just the status or the merge.
   handlers.repo_state ??= async (args) => {
     const log = await handlers.op_log!(args);
@@ -737,8 +828,8 @@ describe("start page: sidebar", () => {
     expect(within(branches).getByRole("button", { current: true })).toHaveTextContent("main1");
     await fireEvent.dblClick(within(branches).getByRole("button", { name: /login/ }));
 
-    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "checkout")?.args).toEqual({ id: 1, branch: "feature/login" }));
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "branches")).toHaveLength(2));
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "checkout")?.at(0)?.args).toEqual({ id: 1, branch: "feature/login" }));
+    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_refs_extras")).toHaveLength(2));
   });
 
   it("the toolbar's branch pill finds a branch to switch to, or names a new one", async () => {
@@ -2656,12 +2747,10 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
       refresh_repo: ({ id }) => ({ id, root: id === 1 ? "C:/work/alpha" : "C:/work/beta", rows: 1, graphVersion: 0 }),
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
-    const tagsFor = (id: number) => calls.filter((c) => c.cmd === "tags" && (c.args as { id: number }).id === id).length;
-    const branchesFor = (id: number) => calls.filter((c) => c.cmd === "branches" && (c.args as { id: number }).id === id).length;
-    const stashesFor = (id: number) => calls.filter((c) => c.cmd === "stashes" && (c.args as { id: number }).id === id).length;
+    const refsExtrasFor = (id: number) => calls.filter((c) => c.cmd === "repo_refs_extras" && (c.args as { id: number }).id === id).length;
     render(Page);
     await screen.findByText("beta commit");
-    await vi.waitFor(() => expect(tagsFor(2)).toBe(1));
+    await vi.waitFor(() => expect(refsExtrasFor(2)).toBe(1));
     // The hidden tab opens after the shown one; wait until it shows its graph.
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "graph_rows" && (c.args as { id: number }).id === 1)).toBe(true));
 
@@ -2670,14 +2759,11 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     expect(await screen.findByLabelText("7 uncommitted")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 300));
     expect(refreshesOf1()).toBe(0);
-    expect(tagsFor(1)).toBe(0);
-    expect(branchesFor(1)).toBe(0);
-    expect(stashesFor(1)).toBe(0);
+    expect(refsExtrasFor(1)).toBe(0);
 
     await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
     await vi.waitFor(() => expect(refreshesOf1()).toBe(1));
-    await vi.waitFor(() => expect(tagsFor(1)).toBe(1));
-    await vi.waitFor(() => expect(branchesFor(1)).toBe(1));
+    await vi.waitFor(() => expect(refsExtrasFor(1)).toBe(1));
   });
 
   it("supports Ctrl+P quick switch, Ctrl+Tab cycling, Ctrl+W close without closing Library, and Scan a folder", async () => {

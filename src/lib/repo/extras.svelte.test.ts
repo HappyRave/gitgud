@@ -1,35 +1,64 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Inbox } from "$lib/api";
+import type { Inbox, RepoRefsExtras, RepoStatusExtras } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import { RepoExtras } from "./extras.svelte";
 import type { RepoSession } from "./session.svelte";
 
+function refsExtras(over: Partial<RepoRefsExtras> = {}): RepoRefsExtras {
+  return {
+    unity: null,
+    unityError: null,
+    branches: null,
+    branchError: null,
+    stashes: null,
+    stashError: null,
+    lfs: null,
+    lfsError: null,
+    tags: [],
+    tagsError: null,
+    stacks: [],
+    stacksError: null,
+    worktrees: [],
+    worktreesError: null,
+    ...over,
+  };
+}
+
+function statusExtras(over: Partial<RepoStatusExtras> = {}): RepoStatusExtras {
+  return {
+    changeStats: { staged: [], unstaged: [] },
+    changeStatsError: null,
+    proposals: { proposals: [], unreadable: [] },
+    proposalsError: null,
+    ...over,
+  };
+}
+
 describe("RepoExtras", () => {
   it("loads refs extras and clears meta issues for non-Unity repos", async () => {
     mockCommands({
-      unity_info: () => ({
-        isUnity: false,
-        projectRoot: null,
-        editorOpen: false,
-        editorVersion: null,
-        smartMergeConfigured: false,
-        smartMergeToolPath: null,
-        detectedEditors: [],
-      }),
-      lfs_info: () => ({
-        installed: true,
-        version: "3.6.0",
-        tracked: true,
-        supportsLocks: true,
-        locksUnsupportedReason: null,
-      }),
-      tags: () => [{ name: "v1.0", target: "abc", shortTarget: "abc", annotated: false, message: null, time: 1 }],
-      branch_stacks: () => [],
-      worktrees_list: () => [],
-      branches: () => ({ local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }], remotes: [], fetched: null }),
-      stashes: () => {
-        throw "bad reflog";
-      },
+      repo_refs_extras: () =>
+        refsExtras({
+          unity: {
+            isUnity: false,
+            projectRoot: null,
+            editorOpen: false,
+            editorVersion: null,
+            smartMergeConfigured: false,
+            smartMergeToolPath: null,
+            detectedEditors: [],
+          },
+          lfs: {
+            installed: true,
+            version: "3.6.0",
+            tracked: true,
+            supportsLocks: true,
+            locksUnsupportedReason: null,
+          },
+          tags: [{ name: "v1.0", target: "abc", shortTarget: "abc", annotated: false, message: null, time: 1 }],
+          branches: { local: [{ name: "main", current: true, upstream: null, ahead: 0, behind: 0 }], remotes: [], fetched: null },
+          stashError: "bad reflog",
+        }),
     });
 
     const extras = new RepoExtras();
@@ -40,7 +69,7 @@ describe("RepoExtras", () => {
     expect(extras.metaIssues).toEqual([]);
     expect(extras.locksSupported).toBe(true);
     expect(extras.tagList).toHaveLength(1);
-    await vi.waitFor(() => expect(extras.stashError).toBe("bad reflog"));
+    expect(extras.stashError).toBe("bad reflog");
     expect(extras.currentBranch?.name).toBe("main");
   });
 
@@ -58,7 +87,9 @@ describe("RepoExtras", () => {
 
   it("drops stale proposals responses after cleanup", async () => {
     let resolveProposals!: (v: Inbox) => void;
-    mockCommands({ proposals_list: () => new Promise((r) => (resolveProposals = r)) });
+    mockCommands({
+      repo_status_extras: async () => statusExtras({ proposals: await new Promise((r) => (resolveProposals = r)) }),
+    });
 
     const extras = new RepoExtras();
     const stop = extras.loadStatusExtras(1, false);
@@ -68,21 +99,20 @@ describe("RepoExtras", () => {
     expect(extras.unreadableProposals).toEqual([]);
   });
 
-  it("loads unity meta issues separately so flipping isUnity does not re-fetch change_stats or proposals", async () => {
+  it("loads unity meta issues separately so flipping isUnity does not re-fetch status extras", async () => {
     const { flushSync } = await import("svelte");
     const { RepoSession } = await import("./session.svelte");
     const { attachRepoEffects } = await import("./extras.svelte");
     let resolveUnity!: (u: import("$lib/api").UnityInfo) => void;
     const calls = mockCommands({
-      unity_info: () => new Promise((r) => (resolveUnity = r)),
-      branches: () => ({ local: [], remotes: [], fetched: null }),
-      stashes: () => [],
-      lfs_info: () => ({ installed: true, version: "3.6.0", tracked: false, supportsLocks: false, locksUnsupportedReason: null }),
-      tags: () => [],
-      branch_stacks: () => [],
-      worktrees_list: () => [],
-      change_stats: () => ({ staged: [], unstaged: [] }),
-      proposals_list: () => ({ proposals: [], unreadable: [] }),
+      repo_refs_extras: async () =>
+        refsExtras({
+          unity: await new Promise((r) => (resolveUnity = r)),
+          branches: { local: [], remotes: [], fetched: null },
+          stashes: [],
+          lfs: { installed: true, version: "3.6.0", tracked: false, supportsLocks: false, locksUnsupportedReason: null },
+        }),
+      repo_status_extras: () => statusExtras(),
       unity_meta_issues: () => [{ kind: "missingMeta", path: "Assets/a.png", detail: "missing" }],
     });
 
@@ -107,8 +137,7 @@ describe("RepoExtras", () => {
         state: { read: 1, status: { root: "C:/work/unity", head: { kind: "branch", name: "main" }, entries: [] }, merge: null, rebase: null, sequencer: null, undo: null, redo: null },
       });
       flushSync();
-      await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "change_stats")).toHaveLength(1));
-      expect(calls.filter((c) => c.cmd === "proposals_list")).toHaveLength(1);
+      await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_status_extras")).toHaveLength(1));
       expect(calls.filter((c) => c.cmd === "unity_meta_issues")).toHaveLength(0);
 
       resolveUnity({
@@ -121,8 +150,7 @@ describe("RepoExtras", () => {
         detectedEditors: [],
       });
       await vi.waitFor(() => expect(extras.metaIssues).toHaveLength(1));
-      expect(calls.filter((c) => c.cmd === "change_stats")).toHaveLength(1);
-      expect(calls.filter((c) => c.cmd === "proposals_list")).toHaveLength(1);
+      expect(calls.filter((c) => c.cmd === "repo_status_extras")).toHaveLength(1);
     } finally {
       stopEffects();
     }

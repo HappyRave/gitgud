@@ -441,15 +441,82 @@ export function installMock(scenario: string) {
       const i = ROWS.findIndex((r) => r.id === commit);
       return i < 0 ? null : i;
     },
-    branches: () => ({
-      local: [
-        { name: merge ? "conflict/ours" : "master", current: true, upstream: "origin/master", ahead: 1, behind: 0 },
-        { name: "conflict/theirs", current: false, upstream: null, ahead: 0, behind: 0 },
-        { name: "feature/stack", current: false, upstream: "origin/feature/stack", ahead: 3, behind: 0 },
-        { name: "hotfix/buoyancy", current: false, upstream: null, ahead: 0, behind: 0 },
+    repo_refs_extras: () => ({
+      unity: {
+        isUnity: true,
+        projectRoot: opened().root,
+        editorOpen: false,
+        editorVersion: "6000.0.12f1",
+        smartMergeConfigured: false,
+        smartMergeToolPath: "C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe",
+        detectedEditors: ["C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe"],
+      },
+      unityError: null,
+      branches: {
+        local: [
+          { name: merge ? "conflict/ours" : "master", current: true, upstream: "origin/master", ahead: 1, behind: 0 },
+          { name: "conflict/theirs", current: false, upstream: null, ahead: 0, behind: 0 },
+          { name: "feature/stack", current: false, upstream: "origin/feature/stack", ahead: 3, behind: 0 },
+          { name: "hotfix/buoyancy", current: false, upstream: null, ahead: 0, behind: 0 },
+        ],
+        remotes: [{ name: "origin", branches: ["origin/master", "origin/feature/stack"] }],
+        fetched: now - 720,
+      },
+      branchError: null,
+      stashes: stashed
+        ? [{ index: 0, id: "5".repeat(40), shortId: "5555555", message: "before switching to hotfix/buoyancy", branch: "master", time: now, parentId: ROWS[2].id, leftFor: "hotfix/buoyancy" }]
+        : [],
+      stashError: null,
+      lfs: {
+        installed: true,
+        version: "git-lfs/3.6.0",
+        tracked: true,
+        supportsLocks: true,
+        locksUnsupportedReason: null,
+      },
+      lfsError: null,
+      tags: [...mockTags],
+      tagsError: null,
+      stacks: [
+        {
+          root: "master",
+          levels: [
+            {
+              branch: "feature/camera-rig",
+              base: "master",
+              commits: 1,
+              current: false,
+              needsRestack: true,
+              prUrl: "https://github.com/Max/boat/compare/master...feature/camera-rig?expand=1",
+            },
+            {
+              branch: "feature/stack",
+              base: "feature/camera-rig",
+              commits: 2,
+              current: false,
+              needsRestack: true,
+              prUrl: "https://github.com/Max/boat/compare/feature/camera-rig...feature/stack?expand=1",
+            },
+          ],
+        },
       ],
-      remotes: [{ name: "origin", branches: ["origin/master", "origin/feature/stack"] }],
-      fetched: now - 720,
+      stacksError: null,
+      worktrees: [
+        {
+          path: "C:/Users/Max/Documents/Projects/boat-agent",
+          branch: "agent/steering",
+          head: "95e25c8000000000000000000000000000000000",
+          dirtyCount: 2,
+          isMain: false,
+        },
+      ],
+      worktreesError: null,
+    }),
+    repo_status_extras: ({ includeStats }) => ({
+      changeStats: includeStats === false ? null : mockChangeStats(status.entries),
+      changeStatsError: null,
+      proposals: { proposals: mockProposals.map((p) => ({ ...p, comments: [...p.comments] })), unreadable: mockUnreadable },
+      proposalsError: null,
     }),
     branch_times: () => ({
       "refs/heads/conflict/theirs": now - 9000,
@@ -607,10 +674,6 @@ export function installMock(scenario: string) {
       stashed = true;
       return opened();
     },
-    stashes: () =>
-      stashed
-        ? [{ index: 0, id: "5".repeat(40), shortId: "5555555", message: "before switching to hotfix/buoyancy", branch: "master", time: now, parentId: ROWS[2].id, leftFor: "hotfix/buoyancy" }]
-        : [],
     stash_detail: () => ({
       id: "0".repeat(40),
       shortId: "0000000",
@@ -722,17 +785,7 @@ export function installMock(scenario: string) {
       mockCaches.set(root, mockCache(root, 0));
       return mockCaches.get(root)!;
     },
-    unity_info: () => ({
-      isUnity: true,
-      projectRoot: opened().root,
-      editorOpen: false,
-      editorVersion: "6000.0.12f1",
-      smartMergeConfigured: false,
-      smartMergeToolPath: "C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe",
-      detectedEditors: ["C:/Program Files/Unity/Hub/Editor/6000.0.12f1/Editor/Data/Tools/UnityYAMLMerge.exe"],
-    }),
     unity_meta_issues: () => [],
-    change_stats: () => mockChangeStats(status.entries),
     unity_remerge_conflicts: () => opened(),
     unity_setup_and_remerge: () => ({
       opened: opened(),
@@ -749,17 +802,9 @@ export function installMock(scenario: string) {
     unity_confirm_verify: () => opened(),
     unity_check_open_assets: () => false,
     file_stamp: () => "same",
-    lfs_info: () => ({
-      installed: true,
-      version: "git-lfs/3.6.0",
-      tracked: true,
-      supportsLocks: true,
-      locksUnsupportedReason: null,
-    }),
     lfs_lock: () => null,
     lfs_unlock: () => null,
     lfs_locks_in_push: () => MOCK_LOCKS,
-    tags: () => [...mockTags],
     create_tag: ({ name, target, message }) => {
       const hex = (target ?? "c000000000000000000000000000000000000000").padEnd(40, "0");
       mockTags = [
@@ -949,7 +994,6 @@ export function installMock(scenario: string) {
       forceTextOk: true,
       serializationMode: 2,
     }),
-    proposals_list: () => ({ proposals: mockProposals.map((p) => ({ ...p, comments: [...p.comments] })), unreadable: mockUnreadable }),
     proposal_remove: ({ proposalId }) => {
       mockUnreadable = mockUnreadable.filter((u) => u.id !== proposalId);
       return opened();
@@ -1006,29 +1050,6 @@ export function installMock(scenario: string) {
       return opened();
     },
     pr_url: ({ branch }) => `https://github.com/Max/boat/pull/new/${branch}`,
-    branch_stacks: () => [
-      {
-        root: "master",
-        levels: [
-          {
-            branch: "feature/camera-rig",
-            base: "master",
-            commits: 1,
-            current: false,
-            needsRestack: true,
-            prUrl: "https://github.com/Max/boat/compare/master...feature/camera-rig?expand=1",
-          },
-          {
-            branch: "feature/stack",
-            base: "feature/camera-rig",
-            commits: 2,
-            current: false,
-            needsRestack: true,
-            prUrl: "https://github.com/Max/boat/compare/feature/camera-rig...feature/stack?expand=1",
-          },
-        ],
-      },
-    ],
     restack: () => {
       graphVersion += 1;
       return opened();
@@ -1101,15 +1122,6 @@ export function installMock(scenario: string) {
       { op: "status", elapsedMs: 14, at: now - 10 },
       { op: "graph_rows", elapsedMs: 6, at: now - 20 },
       { op: "open", elapsedMs: 42, at: now - 60 },
-    ],
-    worktrees_list: () => [
-      {
-        path: "C:/Users/Max/Documents/Projects/boat-agent",
-        branch: "agent/steering",
-        head: "95e25c8000000000000000000000000000000000",
-        dirtyCount: 2,
-        isMain: false,
-      },
     ],
     propose_from_worktree: ({ worktreePath, message, why, agent }) => {
       const created: ProposalSummary = {

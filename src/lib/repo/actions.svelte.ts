@@ -31,7 +31,6 @@ import {
   proposalReject,
   proposalRemove,
   proposalRequestChanges,
-  proposalsList,
   proposeFromWorktree,
   pull,
   push,
@@ -40,6 +39,8 @@ import {
   redo,
   refreshLocks,
   renameBranch,
+  repoRefsExtras,
+  repoStatusExtras,
   resetRepo,
   restack,
   restoreFiles,
@@ -62,7 +63,6 @@ import {
   unstage,
   unstageHunk,
   unstageLines,
-  worktreesList,
   writeCommitGraph,
   type CheckoutOption,
   type CommitOptions,
@@ -556,9 +556,11 @@ export class RepoActions {
     if (!ok && id !== null && session.current(id)) {
       // The ones before a failure are rejected already.
       try {
-        const inbox = await proposalsList(id);
-        if (session.current(id)) {
-          extras.showInbox(inbox);
+        const res = await repoStatusExtras(id, false);
+        if (session.current(id) && res.proposals) {
+          extras.showInbox(res.proposals);
+        } else if (res.proposalsError) {
+          console.error("proposals refresh:", res.proposalsError);
         }
       } catch (err) {
         console.error("proposals refresh:", err);
@@ -612,7 +614,13 @@ export class RepoActions {
       extras.proposalList = [created, ...extras.proposalList.filter((p) => p.id !== created.id)];
       this.deps.nav.showProposal(created.id);
       // The proposal is made; a failed re-read is told and the old list stays.
-      worktreesList(id).then((list) => (extras.worktreeList = list), session.reportError);
+      repoRefsExtras(id).then((res) => {
+        if (res.worktrees) {
+          extras.worktreeList = res.worktrees;
+        } else if (res.worktreesError) {
+          session.reportError(res.worktreesError);
+        }
+      }, session.reportError);
       return `Proposed changes from ${wt.branch ?? wt.path}`;
     });
   };
