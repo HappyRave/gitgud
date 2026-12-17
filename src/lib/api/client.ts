@@ -83,11 +83,6 @@ export const openExternalUrl = (url: string) => call("open_external_url", { url 
 /** A Windows notification. */
 export const notify = (title: string, body: string) => call("notify", { title, body });
 
-/** Calls `handler` with each progress line of a running fetch, pull or push. */
-export const onTaskProgress = (handler: (id: number, op: TaskOp, progress: Progress) => void) =>
-  listen<{ id: number; op: TaskOp; progress: Progress }>("task-progress", (e) =>
-    handler(e.payload.id, e.payload.op, e.payload.progress),
-  );
 /**
  * Calls `handler` with a repo id when its files or refs change outside gitgud, and the working
  * copy's changed-file count when the backend read it. Resolves to an unsubscribe.
@@ -96,7 +91,5 @@ export const onRepoChanged = (handler: (id: number, changes: number | null) => v
   listen<{ id: number; changes: number | null }>("repo-changed", (e) => handler(e.payload.id, e.payload.changes));
 /** Calls `handler` with what the backend's work on the shown repo found. Resolves to an unsubscribe. */
 export const onRepoNews = (handler: (news: RepoNews) => void) => listen<RepoNews>("repo-news", (e) => handler(e.payload));
-export const onCloneProgress = (handler: (progress: Progress) => void) =>
-  listen<Progress>("clone-progress", (e) => handler(e.payload));
 export const onFetchManyProgress = (handler: (progress: FetchManyProgress) => void) =>
   listen<FetchManyProgress>("fetch-many-progress", (e) => handler(e.payload));

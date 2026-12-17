@@ -1,5 +1,6 @@
-import { cancelClone, cloneRepo, onCloneProgress, type Progress } from "$lib/api";
+import { cancelClone, cloneRepo, type Progress } from "$lib/api";
 import { failure } from "$lib/failure";
+import { jobCenter } from "$lib/jobs/center.svelte";
 
 export interface CloneRequest {
   url: string;
@@ -12,7 +13,11 @@ export interface CloneRequest {
 /** The one clone that can run at a time; it outlives the dialog that started it. */
 class CloneTask {
   running = $state<CloneRequest | null>(null);
-  progress = $state<Progress | null>(null);
+  #progress = $derived(this.running ? (jobCenter.live.find((j) => j.kind === "clone")?.progress ?? null) : null);
+
+  get progress(): Progress | null {
+    return this.#progress;
+  }
 
   /** The cloned path, or `null` when cancelled. Throws git's message on failure. */
   async run(request: CloneRequest): Promise<string | null> {
@@ -20,10 +25,7 @@ class CloneTask {
       throw new Error("a clone is already in progress");
     }
     this.running = request;
-    this.progress = null;
-    let stop: (() => void) | undefined;
     try {
-      stop = await onCloneProgress((p) => (this.progress = p));
       return await cloneRepo(request.url, request.dest, request.folderPath, request.longPaths, request.lfsPartial);
     } catch (err) {
       if (failure(err).kind === "cancelled") {
@@ -31,9 +33,7 @@ class CloneTask {
       }
       throw err;
     } finally {
-      stop?.();
       this.running = null;
-      this.progress = null;
     }
   }
 

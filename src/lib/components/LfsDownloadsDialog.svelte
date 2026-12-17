@@ -1,19 +1,17 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { failure } from "$lib/failure";
-  import { listenWhileMounted } from "$lib/listen";
+  import { jobCenter } from "$lib/jobs/center.svelte";
   import {
     cancelTask,
     lfsPartialApply,
     lfsPartialPlan,
     lfsPartialSaveSeen,
     lfsPartialUpdate,
-    onTaskProgress,
     type Level,
     type LfsPlan,
     type Pack,
     type PartialState,
-    type Progress,
     type SceneShare,
   } from "$lib/api";
   import { formatBytes } from "$lib/text";
@@ -59,7 +57,9 @@
   let planning = $state(true);
   /** The download under way, and the pack it's for (null: the whole dialog's). */
   let working = $state<{ label: string; pack: string | null } | null>(null);
-  let progress = $state<Progress | null>(null);
+  const progress = $derived(
+    working ? (jobCenter.live.find((j) => j.repo === repoId && j.kind === "lfs")?.progress ?? null) : null,
+  );
   let cancelling = $state(false);
   let error = $state<string | null>(null);
   let filter = $state<Filter>("all");
@@ -119,14 +119,6 @@
   }
   replan(null);
 
-  listenWhileMounted(
-    onTaskProgress((id, op, p) => {
-      if (id === repoId && op === "lfs" && working) {
-        progress = p;
-      }
-    }),
-  );
-
   /** A partial repo gets a change at once (downloading what it adds); a whole one previews it. */
   function choose(next: PartialState, label: string, pack: string | null = null) {
     if (working && working.pack === null) {
@@ -162,7 +154,6 @@
   async function withBusy(label: string, pack: string | null, task: (mine: number) => Promise<void>): Promise<number> {
     const mine = ++seq;
     working = { label, pack };
-    progress = null;
     cancelling = false;
     error = null;
     try {

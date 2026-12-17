@@ -5,9 +5,9 @@ import { cloneTask } from "./clone.svelte";
 describe("CloneTask", () => {
   afterEach(clearMocks);
 
-  it("cleans up running state when listener registration fails", async () => {
+  it("cleans up running state when clone rejects", async () => {
     mockIPC(() => {
-      throw new Error("listener setup failed");
+      throw new Error("clone failed");
     });
     await expect(
       cloneTask.run({
@@ -17,7 +17,7 @@ describe("CloneTask", () => {
         longPaths: false,
         lfsPartial: false,
       }),
-    ).rejects.toThrow("listener setup failed");
+    ).rejects.toThrow("clone failed");
     expect(cloneTask.running).toBeNull();
     expect(cloneTask.progress).toBeNull();
   });

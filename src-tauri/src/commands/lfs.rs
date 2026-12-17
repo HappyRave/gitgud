@@ -10,10 +10,7 @@ pub async fn lfs_partial_apply<R: Runtime>(
     id: u32,
     state: Option<PartialState>,
 ) -> Result<LfsPlan, JobError> {
-    crate::with_progress(app, id, "lfs", move |s, progress| {
-        s.lfs_partial_apply(id, state, progress)
-    })
-    .await
+    crate::with_job_error(app, move |s| s.lfs_partial_apply(id, state, |_| {})).await
 }
 
 #[tauri::command]
@@ -23,10 +20,7 @@ pub async fn lfs_partial_update<R: Runtime>(
     state: Option<PartialState>,
     limit: Option<u64>,
 ) -> Result<Followed, JobError> {
-    crate::with_progress(app, id, "lfs", move |s, progress| {
-        s.lfs_partial_update(id, state, limit, progress)
-    })
-    .await
+    crate::with_job_error(app, move |s| s.lfs_partial_update(id, state, limit, |_| {})).await
 }
 
 #[tauri::command]
@@ -35,10 +29,7 @@ pub async fn lfs_follow_scene<R: Runtime>(
     id: u32,
     scene: String,
 ) -> Result<Followed, JobError> {
-    crate::with_progress(app, id, "lfs", move |s, progress| {
-        s.lfs_follow_scene(id, &scene, progress)
-    })
-    .await
+    crate::with_job_error(app, move |s| s.lfs_follow_scene(id, &scene, |_| {})).await
 }
 
 #[tauri::command]
@@ -49,8 +40,8 @@ pub async fn lfs_fetch_object<R: Runtime>(
     size: u64,
     path: Option<String>,
 ) -> Result<bool, JobError> {
-    crate::with_progress(app, id, "lfs", move |s, progress| {
-        s.lfs_fetch_object_with_progress(id, &oid, size, path.as_deref(), progress)
+    crate::with_job_error(app, move |s| {
+        s.lfs_fetch_object_with_progress(id, &oid, size, path.as_deref(), |_| {})
     })
     .await
 }

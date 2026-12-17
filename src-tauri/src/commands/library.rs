@@ -91,10 +91,7 @@ pub async fn clone_repo<R: Runtime>(
                 long_paths,
                 lfs_partial.unwrap_or(false),
                 &cancel,
-                &mut |p: Progress| {
-                    job.progress(&p);
-                    crate::emit(app, crate::CLONE_PROGRESS, p);
-                },
+                &mut |p: Progress| job.progress(&p),
             )
         })
     })

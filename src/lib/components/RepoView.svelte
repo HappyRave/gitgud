@@ -4,9 +4,6 @@
   import {
     gitInfo,
     hideRepo,
-    onRepoChanged,
-    onRepoNews,
-    onTaskProgress,
     previewRows,
     setWindowTitle,
     showRepo,
@@ -35,7 +32,6 @@
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { LfsFollow } from "$lib/lfs/follow.svelte";
-  import { listenWhileMounted } from "$lib/listen";
   import { Conflicts } from "$lib/merge/conflicts.svelte";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { FOLD_MS, foldEase, reducedMotion } from "$lib/motion";
@@ -46,6 +42,7 @@
   import { setRepoProgress } from "$lib/repo/activity";
   import { RepoCommands } from "$lib/repo/commands.svelte";
   import { setRepoTab } from "$lib/repo/context";
+  import { acquireRepoEvents, registerRepo } from "$lib/repo/events";
   import { attachRepoEffects, RepoExtras } from "$lib/repo/extras.svelte";
   import { RepoMenus } from "$lib/repo/menus";
   import { RepoNavigation } from "$lib/repo/navigation.svelte";
@@ -230,6 +227,26 @@
 
   $effect(() => {
     const id = repoId;
+    if (id === null) {
+      return;
+    }
+    return registerRepo(id, {
+      onChanged: (changes) => {
+        if (active) {
+          void session.outsideChange(id);
+        } else {
+          session.changedWhileHidden(id);
+          if (changes !== null) {
+            onstatuschange?.(changes);
+          }
+        }
+      },
+      onNews: (news) => showNews(news, { session, extras, watch, follow, download: actions.downloadForScenes }),
+    });
+  });
+
+  $effect(() => {
+    const id = repoId;
     if (!active || id === null) {
       return;
     }
@@ -279,31 +296,16 @@
     }
   });
 
-  // A hidden tab only keeps its count current, and reads the rest once shown.
-  listenWhileMounted(
-    onRepoChanged((id, changes) => {
-      if (active) {
-        void session.outsideChange(id);
-      } else if (session.current(id)) {
-        session.changedWhileHidden(id);
-        if (changes !== null) {
-          onstatuschange?.(changes);
-        }
-      }
-    }),
-  );
   $effect(() => {
     if (active) {
       untrack(() => session.shown());
     }
   });
-  listenWhileMounted(
-    onRepoNews((news) => showNews(news, { session, extras, watch, follow, download: actions.downloadForScenes })),
-  );
-  listenWhileMounted(onTaskProgress((id, op, progress) => session.progress(id, op, progress)));
 
   let openTicket: OpenTicket | null = null;
+  let releaseRepoEvents: (() => void) | null = null;
   onMount(() => {
+    releaseRepoEvents = acquireRepoEvents();
     openTicket = openQueue.open(active, () => session.load(path, onopenfail));
   });
   $effect(() => {
@@ -312,6 +314,8 @@
     }
   });
   onDestroy(() => {
+    releaseRepoEvents?.();
+    releaseRepoEvents = null;
     openTicket?.cancel();
     session.destroy();
   });

@@ -2,7 +2,6 @@ use gitgud_core::jobs::{self, JobId};
 use gitgud_core::library::LibraryStore;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
-use gitgud_core::task::Progress;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime};
 
 mod commands;
@@ -37,20 +36,10 @@ pub(crate) fn emit_repo_changed<R: Runtime>(app: &AppHandle<R>, id: u32, changes
 }
 /// Emitted with what the shown repo's background work found (`gitgud_core::session::News` and its `id`).
 pub(crate) const REPO_NEWS: &str = "repo-news";
-/// Emitted while fetch, pull, push, tag, or partial-LFS runs: `{ id, op, progress }`.
-pub(crate) const TASK_PROGRESS: &str = "task-progress";
-pub(crate) const CLONE_PROGRESS: &str = "clone-progress";
 /// Emitted with the job each time one is added or changes (`gitgud_core::jobs::Job`).
 pub(crate) const JOB: &str = "job";
 pub(crate) const JOBS_DROPPED: &str = "jobs-dropped";
 pub(crate) const FETCH_MANY_PROGRESS: &str = "fetch-many-progress";
-
-#[derive(Clone, serde::Serialize)]
-struct TaskProgress {
-    id: u32,
-    op: &'static str,
-    progress: Progress,
-}
 
 pub(crate) fn emit<R: Runtime, T: serde::Serialize + Clone>(
     app: &AppHandle<R>,
@@ -70,18 +59,14 @@ pub(crate) struct JobError {
     job: Option<JobId>,
 }
 
-/// As [`blocking`], for a long git run on repo `id`: its progress goes out as
-/// [`TASK_PROGRESS`] for `op`, and a failure names its job.
-pub(crate) async fn with_progress<R: Runtime, T: Send + 'static>(
+/// As [`blocking`], for a long git run whose failure names the failing job.
+pub(crate) async fn with_job_error<R: Runtime, T: Send + 'static>(
     app: AppHandle<R>,
-    id: u32,
-    op: &'static str,
-    f: impl FnOnce(&Session, &mut dyn FnMut(Progress)) -> Result<T, Error> + Send + 'static,
+    f: impl FnOnce(&Session) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, JobError> {
     tauri::async_runtime::spawn_blocking(move || {
         jobs::take_failed();
-        let mut progress = |progress| emit(&app, TASK_PROGRESS, TaskProgress { id, op, progress });
-        f(&app.state::<Session>(), &mut progress).map_err(|error| JobError {
+        f(&app.state::<Session>()).map_err(|error| JobError {
             error,
             job: jobs::take_failed(),
         })

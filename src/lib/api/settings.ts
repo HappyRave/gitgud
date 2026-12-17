@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import { call } from "./client";
 
 export interface GitInfo {
@@ -247,11 +246,6 @@ export interface ChannelHeads {
   portable: boolean;
 }
 
-export interface UpdateProgress {
-  downloaded: number;
-  total: number | null;
-}
-
 export interface SettingsCommands {
   config_get_identity: { args: { id?: number | null }; result: IdentityConfig };
   config_set_identity: { args: { id?: number | null; name: string; email: string }; result: null };
@@ -367,5 +361,3 @@ export const updateCheck = (manual: boolean, channel: UpdateChannel, older = fal
   call("update_check", { manual, channel, older });
 export const updateChannels = (manual: boolean) => call("update_channels", { manual });
 export const updateInstall = () => call("update_install", {});
-export const onUpdateProgress = (handler: (p: UpdateProgress) => void) =>
-  listen<UpdateProgress>("update-progress", (e) => handler(e.payload));

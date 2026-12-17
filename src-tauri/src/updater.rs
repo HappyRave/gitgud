@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-pub const UPDATE_PROGRESS: &str = "update-progress";
 const RELEASES: &str = "https://github.com/HappyRave/gitgud/releases/tag/v";
 /// Every installed copy since 0.1 asks this URL; the release channel must keep serving it.
 const RELEASE_MANIFEST: &str =
@@ -133,13 +132,6 @@ fn exe_dir() -> Result<std::path::PathBuf, Error> {
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| Error::Refused("gitgud's own folder is unknown".to_owned()))
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct Progress {
-    downloaded: u64,
-    total: Option<u64>,
 }
 
 /// An installed gitgud has the NSIS uninstaller next to it; a portable copy doesn't.
@@ -269,7 +261,6 @@ pub async fn update_install<R: Runtime>(
                 if shown != Some(step) {
                     shown = Some(step);
                     job.progress(&download_progress(downloaded, total));
-                    crate::emit(&app, UPDATE_PROGRESS, Progress { downloaded, total });
                 }
             },
             || {},

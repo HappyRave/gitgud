@@ -1,11 +1,18 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { emit } from "@tauri-apps/api/event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "$lib/test/ipc";
 import type { HostRepos, RepoHost } from "$lib/api";
 import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
 import type { WireFailure } from "$lib/failure";
+import { jobCenter } from "$lib/jobs/center.svelte";
 import CloneDialog from "./CloneDialog.svelte";
+
+afterEach(() => {
+  for (const j of jobCenter.live) {
+    jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
+  }
+  jobCenter.forget();
+});
 
 const signedOut = ({ host }: { host: RepoHost }): HostRepos => ({ host, access: "signedOut", account: null, repos: [] });
 
@@ -63,12 +70,28 @@ describe("CloneDialog", () => {
       }),
     );
 
-    await emit("clone-progress", {
-      phase: "Downloading LFS files",
-      percent: 50,
-      done: 1,
-      total: 2,
-      bytes: { done: 2_097_152, total: 4_194_304, perSec: 0, etaSecs: null },
+    jobCenter.upsert({
+      id: 99,
+      repo: null,
+      root: "D:/Work/boat",
+      kind: "clone",
+      title: "Clone boat",
+      background: false,
+      cancellable: true,
+      state: "running",
+      waiting: null,
+      steps: [],
+      progress: {
+        phase: "Downloading LFS files",
+        percent: 50,
+        done: 1,
+        total: 2,
+        bytes: { done: 2_097_152, total: 4_194_304, perSec: 0, etaSecs: null },
+      },
+      error: null,
+      queuedAt: 0,
+      startedAt: 0,
+      endedAt: null,
     });
     expect(await screen.findByRole("status", { name: "Clone progress" })).toHaveTextContent(
       "Cloning · Downloading LFS files · 2.0 MB / 4.0 MB · 1 / 2 files",

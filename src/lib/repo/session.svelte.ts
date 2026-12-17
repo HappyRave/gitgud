@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import { clearDraft } from "$lib/commitMessages";
 import { type Failure, failure } from "$lib/failure";
+import { jobCenter } from "$lib/jobs/center.svelte";
 import {
   closeRepo,
   openRepo,
@@ -62,7 +63,18 @@ export class RepoSession {
   #networks = $state<{ key: number; op: TaskOp; progress: Progress | null }[]>([]);
   #networkSeq = 0;
   /** The first of them, with its last progress line. */
-  fetching = $derived(this.#networks[0] ?? null);
+  fetching = $derived.by(() => {
+    const head = this.#networks[0];
+    if (!head) {
+      return null;
+    }
+    if (head.progress) {
+      return head;
+    }
+    const repo = this.opened?.id;
+    const job = repo != null ? jobCenter.live.find((j) => j.repo === repo && j.kind === head.op) : undefined;
+    return job?.progress ? { ...head, progress: job.progress } : head;
+  });
   /** What the queue is doing, for the status strip. */
   working = $state("Working…");
   /** What the strip shows a bar for until the graph is rebuilt, set by `awaitRebuild`. */

@@ -864,7 +864,7 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
     local.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
-    ipc.app.listen_any(TASK_PROGRESS, move |e| {
+    ipc.app.listen_any(JOB, move |e| {
         sink.lock().unwrap().push(e.payload().to_owned());
     });
     let id = open(&ipc, &local)["id"].clone();
@@ -874,11 +874,19 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
 
     assert_eq!(opened["graphVersion"], 1, "origin/main appeared");
     assert!(local.git_ok(&["rev-parse", "--verify", "-q", "origin/main"]));
-    for payload in events.lock().unwrap().iter() {
-        let v: Value = serde_json::from_str(payload).unwrap();
-        assert_eq!(v["id"], id);
-        assert_eq!(v["op"], "fetch");
-        assert!(v["progress"]["percent"].as_u64().unwrap() <= 100);
+    let fetch_jobs: Vec<Value> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|p| serde_json::from_str::<Value>(p).unwrap())
+        .filter(|v| v["kind"] == "fetch")
+        .collect();
+    assert!(!fetch_jobs.is_empty());
+    for v in &fetch_jobs {
+        assert_eq!(v["repo"], id);
+        if let Some(p) = v["progress"].as_object() {
+            assert!(p["percent"].as_u64().unwrap() <= 100);
+        }
     }
 
     events.lock().unwrap().clear();
@@ -907,10 +915,14 @@ fn fetch_and_tag_ops_through_ipc_move_refs_and_report_task_progress() {
             .git(&["ls-remote", "--tags", "origin"])
             .contains("refs/tags/v2")
     );
-    for payload in events.lock().unwrap().iter() {
-        let v: Value = serde_json::from_str(payload).unwrap();
-        assert_eq!(v["op"], "push");
-    }
+    let push_jobs: Vec<Value> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|p| serde_json::from_str::<Value>(p).unwrap())
+        .filter(|v| v["kind"] == "push")
+        .collect();
+    assert!(!push_jobs.is_empty());
 
     let failed = ipc
         .call(

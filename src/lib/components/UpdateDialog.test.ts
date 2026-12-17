@@ -1,9 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { emit } from "@tauri-apps/api/event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UpdateInfo } from "$lib/api";
+import { jobCenter } from "$lib/jobs/center.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import UpdateDialog from "./UpdateDialog.svelte";
+
+afterEach(() => {
+  for (const j of jobCenter.live) {
+    jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
+  }
+  jobCenter.forget();
+});
 
 const OFFER: UpdateInfo = {
   version: "0.2.0",
@@ -29,7 +36,29 @@ describe("UpdateDialog", () => {
     // No size yet: a sweeping bar, never a full one.
     const bar = screen.getByRole("progressbar", { name: "Downloading gitgud 0.2.0" });
     expect(bar).not.toHaveAttribute("aria-valuenow");
-    await emit("update-progress", { downloaded: 50, total: 200 });
+    jobCenter.upsert({
+      id: 77,
+      repo: null,
+      root: null,
+      kind: "update",
+      title: "Update gitgud to 0.2.0",
+      background: false,
+      cancellable: false,
+      state: "running",
+      waiting: null,
+      steps: [],
+      progress: {
+        phase: "Downloading the installer",
+        percent: 25,
+        done: 0,
+        total: 0,
+        bytes: { done: 50, total: 200, perSec: 0, etaSecs: null },
+      },
+      error: null,
+      queuedAt: 0,
+      startedAt: 0,
+      endedAt: null,
+    });
     expect(await screen.findByRole("button", { name: "Installing… 25%" })).toBeDisabled();
     expect(bar).toHaveAttribute("aria-valuenow", "25");
     expect(screen.getByRole("button", { name: "Skip this version" })).toBeDisabled();

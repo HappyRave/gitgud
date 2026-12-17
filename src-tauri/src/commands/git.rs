@@ -37,10 +37,7 @@ pub async fn fetch<R: Runtime>(
     id: u32,
     prune: Option<bool>,
 ) -> Result<Opened, JobError> {
-    crate::with_progress(app, id, "fetch", move |s, progress| {
-        s.fetch(id, prune.unwrap_or(false), progress)
-    })
-    .await
+    crate::with_job_error(app, move |s| s.fetch(id, prune.unwrap_or(false), |_| {})).await
 }
 
 /// Cancels any running remote task (fetch, pull, push, tag push/delete) on repo `id`.
@@ -56,8 +53,8 @@ pub async fn pull<R: Runtime>(
     strategy: PullStrategy,
     remember: Option<bool>,
 ) -> Result<PullResult, JobError> {
-    crate::with_progress(app, id, "pull", move |s, progress| {
-        s.pull(id, strategy, remember.unwrap_or(false), progress)
+    crate::with_job_error(app, move |s| {
+        s.pull(id, strategy, remember.unwrap_or(false), |_| {})
     })
     .await
 }
@@ -74,7 +71,7 @@ pub async fn push<R: Runtime>(
     force_with_lease: bool,
     unlock: Vec<String>,
 ) -> Result<PushResult, JobError> {
-    crate::with_progress(app, id, "push", move |s, progress| {
+    crate::with_job_error(app, move |s| {
         let target = remote_branch.as_deref().unwrap_or(&branch);
         s.push(
             id,
@@ -84,7 +81,7 @@ pub async fn push<R: Runtime>(
             set_upstream,
             force_with_lease,
             &unlock,
-            progress,
+            |_| {},
         )
     })
     .await
@@ -97,8 +94,8 @@ pub async fn push_tag<R: Runtime>(
     remote: String,
     name: String,
 ) -> Result<(), JobError> {
-    crate::with_progress(app, id, "push", move |s, progress| {
-        s.push_tag_with_progress(id, &remote, &name, progress)
+    crate::with_job_error(app, move |s| {
+        s.push_tag_with_progress(id, &remote, &name, |_| {})
     })
     .await
 }
@@ -110,8 +107,8 @@ pub async fn delete_remote_tag<R: Runtime>(
     remote: String,
     name: String,
 ) -> Result<(), JobError> {
-    crate::with_progress(app, id, "push", move |s, progress| {
-        s.delete_remote_tag_with_progress(id, &remote, &name, progress)
+    crate::with_job_error(app, move |s| {
+        s.delete_remote_tag_with_progress(id, &remote, &name, |_| {})
     })
     .await
 }

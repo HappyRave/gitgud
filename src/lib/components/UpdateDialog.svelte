@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { onUpdateProgress, openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
-  import { listenWhileMounted } from "$lib/listen";
+  import { openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
+  import { jobCenter } from "$lib/jobs/center.svelte";
   import { lostGoingBack, openWhatsNew } from "$lib/whatsNew.svelte";
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
@@ -20,14 +20,15 @@
   } = $props();
 
   let installing = $state(false);
-  let percent = $state<number | null>(null);
+  const percent = $derived.by(() => {
+    if (!installing) {
+      return null;
+    }
+    const b = jobCenter.live.find((j) => j.kind === "update")?.progress?.bytes;
+    return b && b.total ? Math.min(100, Math.round((b.done / b.total) * 100)) : null;
+  });
   let error = $state<string | null>(null);
   let goButton = $state<HTMLButtonElement | null>(null);
-  listenWhileMounted(
-    onUpdateProgress((p) => {
-      percent = p.total ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : null;
-    }),
-  );
 
   /** What going back takes away until the next release: the dev builds' items, newest first. */
   const lost = $derived(offer.older ? lostGoingBack(offer.version).flatMap((n) => n.items) : []);
