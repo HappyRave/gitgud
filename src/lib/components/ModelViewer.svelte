@@ -334,8 +334,13 @@
   });
 
   function resize() {
-    if (stage && viewport) {
-      stage.resize(viewport.clientWidth, viewport.clientHeight);
+    if (!stage || !viewport) {
+      return;
+    }
+    const w = viewport.clientWidth;
+    const h = viewport.clientHeight;
+    if (w > 0 && h > 0) {
+      stage.resize(w, h);
     }
   }
 

@@ -149,7 +149,12 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       clearTimeout(timer);
-      timer = setTimeout(() => (width = stage?.clientWidth ?? 0), 80);
+      timer = setTimeout(() => {
+        const w = stage?.clientWidth ?? 0;
+        if (w > 0) {
+          width = w;
+        }
+      }, 80);
     });
     ro.observe(stage);
     width = stage.clientWidth;

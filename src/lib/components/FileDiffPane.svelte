@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { fileStamp, lfsFetchObject, type BinarySide, type FileDiff, type Hunk, type UnityYamlDiff } from "$lib/api";
+  import { getRepoTab } from "$lib/repo/context";
   import { getRepoProgress } from "$lib/repo/activity";
   import { imageUrl, isImage } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
@@ -13,6 +14,7 @@
   import LoadingBar from "./LoadingBar.svelte";
   import UnityDiffView from "./UnityDiffView.svelte";
 
+  const tab = getRepoTab();
   const repoProgress = getRepoProgress();
 
   let {
@@ -67,6 +69,7 @@
   let width = $state(0);
   let pane = $state<HTMLElement | null>(null);
 
+  const tabActive = $derived(tab.getActive ? tab.getActive() : true);
   const TEXT_VISUAL_KINDS = new Set(["scene", "material", "curves", "table"]);
   const mode = $derived(viewModeFor(path));
   const viewerKind = $derived(viewerFor(path));
@@ -149,7 +152,12 @@
       return;
     }
     width = pane.clientWidth;
-    const ro = new ResizeObserver((entries) => (width = entries[0].contentRect.width));
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w > 0) {
+        width = w;
+      }
+    });
     ro.observe(pane);
     return () => ro.disconnect();
   });
@@ -238,7 +246,9 @@
 
 <div class="pane" bind:this={pane}>
   {#if showVisual && after}
-    <FilePreview {repoId} {path} {before} {after} bust={viewerBust} meta={diff?.binaryMeta ?? null} onfetch={fetchLfs} />
+    {#if tabActive}
+      <FilePreview {repoId} {path} {before} {after} bust={viewerBust} meta={diff?.binaryMeta ?? null} onfetch={fetchLfs} />
+    {/if}
   {:else if error}
     <p role="alert" class="note">{error}</p>
   {:else if structural && unityDiff}
@@ -247,7 +257,7 @@
     {#if structureError}
       <p class="note why" title={structureError}>Structure can't be shown: {structureError}</p>
     {/if}
-    <DiffView {diff} {busy} {hunkActions} {lineActions} {focused} {images} {split} onfetchlfs={fetchLfs} />
+    <DiffView {diff} {busy} {hunkActions} {lineActions} {focused} {images} {split} active={tabActive} onfetchlfs={fetchLfs} />
   {:else}
     <p class="note"><LoadingBar label={structural ? "Loading structural diff…" : "Loading diff…"} /></p>
   {/if}

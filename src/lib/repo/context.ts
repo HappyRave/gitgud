@@ -12,6 +12,7 @@ export interface RepoTab {
   actions: RepoActions;
   commands: RepoCommands;
   menus: RepoMenus;
+  getActive?: () => boolean;
 }
 
 const KEY = Symbol("repo-tab");

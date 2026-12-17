@@ -23,6 +23,7 @@
     type ScanResult,
   } from "$lib/api";
   import { type Failure, failure } from "$lib/failure";
+  import { LazyComponent } from "$lib/lazy.svelte";
   import { listenWhileMounted } from "$lib/listen";
   import CloneDialog from "$lib/components/CloneDialog.svelte";
   import CommandPalette from "$lib/components/CommandPalette.svelte";
@@ -33,7 +34,6 @@
   import QuickSwitch from "$lib/components/QuickSwitch.svelte";
   import RepoView from "$lib/components/RepoView.svelte";
   import ScanFolderDialog from "$lib/components/ScanFolderDialog.svelte";
-  import SettingsModal from "$lib/components/SettingsModal.svelte";
   import ShortcutSheet from "$lib/components/ShortcutSheet.svelte";
   import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
   import UpdateDialog from "$lib/components/UpdateDialog.svelte";
@@ -129,6 +129,12 @@
 
   // Settings stays mounted once opened, so reopening reruns none of its reads; opened on another repo, it remounts.
   let settingsRepo = $state<{ id: number | null; name: string | null } | null>(null);
+  const settingsModal = new LazyComponent("SettingsModal", () => import("$lib/components/SettingsModal.svelte"));
+  $effect(() => {
+    if (settingsRepo) {
+      settingsModal.load();
+    }
+  });
   $effect(() => {
     if (!settingsOpen) {
       return;
@@ -701,10 +707,11 @@
   />
 {/if}
 
-{#if settingsRepo}
+{#if settingsRepo && settingsModal.current}
+  {@const Settings = settingsModal.current}
   {#key settingsRepo.id}
     <PaneGuard what="This settings page" onclose={() => (settingsOpen = false)}>
-      <SettingsModal
+      <Settings
         open={settingsOpen}
         activeRepoId={settingsRepo.id}
         activeRepoName={settingsRepo.name}

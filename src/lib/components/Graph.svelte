@@ -248,8 +248,11 @@
     if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver((entries) => {
         const entry = entries[0];
-        const measured = entry ? Math.round(entry.contentRect.height) : 0;
-        height = measured > 0 ? measured : viewport.clientHeight;
+        const measured = entry ? Math.round(entry.contentRect.height) : viewport.clientHeight;
+        if (measured <= 0) {
+          return;
+        }
+        height = measured;
         scrollbarW = viewport.offsetWidth - viewport.clientWidth;
       });
       observer.observe(viewport);

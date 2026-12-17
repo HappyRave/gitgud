@@ -1756,7 +1756,7 @@ describe("start page: merge", () => {
     expect(banner).toHaveTextContent("Merging other into main · 2 of 2 files left");
     expect(within(banner).getByRole("button", { name: "Commit merge" })).toBeDisabled();
     expect(screen.queryByText("first commit")).not.toBeInTheDocument();
-    const list = screen.getByRole("navigation", { name: "Conflicts" });
+    const list = await screen.findByRole("navigation", { name: "Conflicts" });
     expect(within(list).getAllByRole("button").map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual([
       "U a.txt",
       "U t.png",

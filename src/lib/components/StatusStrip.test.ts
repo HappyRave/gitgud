@@ -29,7 +29,7 @@ function job(over: Partial<Job>): Job {
   };
 }
 
-function strip(notice: string | null = null) {
+function strip(notice: string | null = null, active = true) {
   return render(StatusStrip, {
     repoId: 1,
     root: "C:/work/repo",
@@ -38,7 +38,7 @@ function strip(notice: string | null = null) {
     notice,
     upstreamLine: null,
     radar: null,
-    active: false,
+    active,
     git: new Promise<GitInfo>(() => {}),
   });
 }
@@ -46,7 +46,11 @@ function strip(notice: string | null = null) {
 describe("StatusStrip jobs", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    mockCommands({ jobs_dismiss: () => null });
+    mockCommands({
+      jobs_dismiss: () => null,
+      app_stats: () => ({ cpu: 0, appBytes: 0, viewBytes: 0, gitBytes: 0 }),
+      repo_caches: () => [],
+    });
   });
   afterEach(async () => {
     vi.useRealTimers();
@@ -129,5 +133,12 @@ describe("StatusStrip jobs", () => {
     expect(screen.getByTitle("Up to date with origin/main · fetched 2 min ago")).toBeInTheDocument();
     await fireEvent.click(ind);
     expect(jobCenter.open).toBe(true);
+  });
+
+  it("hides the job indicator while the tab is inactive", async () => {
+    strip(null, false);
+    jobCenter.upsert(job({ kind: "fetch", title: "Fetch" }));
+    await vi.advanceTimersByTimeAsync(SHOW_AFTER_MS);
+    expect(screen.queryByRole("button", { name: /^Jobs:/ })).toBeNull();
   });
 });

@@ -14,8 +14,8 @@
     type RepoState,
   } from "$lib/api";
   import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
+  import { LazyComponent } from "$lib/lazy.svelte";
   import BranchPicker from "$lib/components/BranchPicker.svelte";
-  import CompareView from "$lib/components/CompareView.svelte";
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import ErrorBanner from "$lib/components/ErrorBanner.svelte";
   import type { FindHits } from "$lib/components/FindBar.svelte";
@@ -23,7 +23,6 @@
   import HistoryHeader from "$lib/components/HistoryHeader.svelte";
   import RepoBanners from "$lib/components/RepoBanners.svelte";
   import PaneGuard from "$lib/components/PaneGuard.svelte";
-  import RepoConflictPane from "$lib/components/RepoConflictPane.svelte";
   import RepoDialogs from "$lib/components/RepoDialogs.svelte";
   import RepoHeadsUp from "$lib/components/RepoHeadsUp.svelte";
   import RepoInspector from "$lib/components/RepoInspector.svelte";
@@ -171,7 +170,7 @@
     activity: (label, run) => session.activity(label, run),
     runLfs: (run) => session.runNetwork("lfs", run),
   });
-  setRepoTab({ session, nav, actions, commands, menus });
+  setRepoTab({ session, nav, actions, commands, menus, getActive: () => active });
 
   const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
@@ -202,6 +201,16 @@
   /** The job whose failure the banner tells. */
   const failedJob = $derived(jobCenter.get(session.error?.job ?? null));
   const tabSuspended = $derived(!active || suspended || nav.dialogOpen);
+
+  const comparePane = new LazyComponent("CompareView", () => import("$lib/components/CompareView.svelte"));
+  const conflictPane = new LazyComponent("RepoConflictPane", () => import("$lib/components/RepoConflictPane.svelte"));
+  $effect(() => {
+    if (conflicted) {
+      conflictPane.load();
+    } else if (nav.comparing) {
+      comparePane.load();
+    }
+  });
 
   morphOnChange(morph, () => (!active || conflicted || nav.comparing ? null : `${layout}|${layout === "switch" ? nav.shownPane : ""}`));
 
@@ -419,30 +428,40 @@
       />
       {#if conflicted}
         <PaneGuard what="The conflicts">
-          <RepoConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {conflicts} {extras} {busy} suspended={tabSuspended} />
+          {#if conflictPane.current}
+            {@const ConflictPane = conflictPane.current}
+            <ConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {conflicts} {extras} {busy} suspended={tabSuspended} />
+          {:else if conflictPane.error}
+            <p class="note" role="alert">{conflictPane.error.message}</p>
+          {/if}
         </PaneGuard>
       {:else if nav.comparing}
         {@const { a, b, file, key } = nav.comparing}
         {#key key}
           <PaneGuard what="The comparison">
-            <CompareView
-              repoId={opened.id}
-              {revision}
-              {a}
-              {b}
-              {file}
-              currentBranch={extras.currentBranch?.name ?? null}
-              refs={{ branches: extras.branchData, tags: extras.tagList, stashes: extras.stashList, error: extras.branchError ?? extras.stashError }}
-              root={opened.root}
-              onlaunchfail={session.reportError}
-              {busy}
-              suspended={tabSuspended}
-              ontake={actions.takeFromCompare}
-              onclose={() => {
-                nav.comparing = null;
-                void tick().then(() => graph?.focus());
-              }}
-            />
+            {#if comparePane.current}
+              {@const Compare = comparePane.current}
+              <Compare
+                repoId={opened.id}
+                {revision}
+                {a}
+                {b}
+                {file}
+                currentBranch={extras.currentBranch?.name ?? null}
+                refs={{ branches: extras.branchData, tags: extras.tagList, stashes: extras.stashList, error: extras.branchError ?? extras.stashError }}
+                root={opened.root}
+                onlaunchfail={session.reportError}
+                {busy}
+                suspended={tabSuspended}
+                ontake={actions.takeFromCompare}
+                onclose={() => {
+                  nav.comparing = null;
+                  void tick().then(() => graph?.focus());
+                }}
+              />
+            {:else if comparePane.error}
+              <p class="note" role="alert">{comparePane.error.message}</p>
+            {/if}
           </PaneGuard>
         {/key}
       {:else}

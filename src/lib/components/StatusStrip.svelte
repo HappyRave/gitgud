@@ -42,7 +42,7 @@
   } = $props();
 
   const radarLabel = $derived(stripLabel(radar));
-  const jobs = new Shown(() => stripView(jobCenter.jobs, repoId));
+  const jobs = new Shown(() => (active ? stripView(jobCenter.jobs, repoId) : null));
 
   // R14: a short window gives the strip's row back; a running task or a notice floats over the
   // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.

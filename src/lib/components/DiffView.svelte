@@ -30,10 +30,12 @@
     focused = null,
     images = null,
     split = false,
+    active = true,
     onfetchlfs,
   }: {
     /** Side by side instead of unified (Ctrl+D). */
     split?: boolean;
+    active?: boolean;
     /** For a binary image: its two versions, shown as an image diff. */
     images?: { before: ImageSide; after: ImageSide } | null;
     diff: FileDiff;
@@ -204,14 +206,16 @@
 
 <section class="diff" class:fill={diff.binary && images} bind:this={scroller} aria-label="Diff of {diff.path}">
   {#if diff.binary && images}
-    <ImageDiff
-      before={images.before}
-      after={images.after}
-      path={diff.path}
-      beforeMeta={diff.binaryMeta?.before ?? null}
-      afterMeta={diff.binaryMeta?.after ?? null}
-      onfetch={onfetchlfs}
-    />
+    {#if active}
+      <ImageDiff
+        before={images.before}
+        after={images.after}
+        path={diff.path}
+        beforeMeta={diff.binaryMeta?.before ?? null}
+        afterMeta={diff.binaryMeta?.after ?? null}
+        onfetch={onfetchlfs}
+      />
+    {/if}
   {:else if diff.binary}
     <LfsBinaryCard path={diff.path} meta={diff.binaryMeta ?? null} {busy} onfetch={onfetchlfs} />
   {:else if diff.hunks.length === 0}

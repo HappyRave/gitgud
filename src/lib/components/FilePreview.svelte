@@ -8,18 +8,10 @@
   import { fileName, formatBytes, plural } from "$lib/text";
   import { prefs, setViewMode } from "$lib/prefs.svelte";
   import { metaTarget, type ViewerKind, viewerFor } from "$lib/viewers/route";
-  import AudioViewer from "./AudioViewer.svelte";
-  import CurveViewer from "./CurveViewer.svelte";
-  import DataViewer from "./DataViewer.svelte";
-  import FontViewer from "./FontViewer.svelte";
+  import { type AnyComponent, loadLazyComponent, peekLazyComponent } from "$lib/lazy.svelte";
   import LoadingBar from "./LoadingBar.svelte";
-  import MaterialViewer from "./MaterialViewer.svelte";
-  import PdfViewer from "./PdfViewer.svelte";
-  import ModelViewer from "./ModelViewer.svelte";
   import PreviewCard from "./PreviewCard.svelte";
   import SideError from "./SideError.svelte";
-  import SpriteViewer from "./SpriteViewer.svelte";
-  import VideoViewer from "./VideoViewer.svelte";
 
   let {
     repoId,
@@ -126,6 +118,46 @@
       return () => clearTimeout(timer);
     }
   });
+
+  const VIEWERS: Record<string, { key: string; load: () => Promise<{ default: AnyComponent }> }> = {
+    scene: { key: "viewer:ModelViewer", load: () => import("./ModelViewer.svelte") },
+    model: { key: "viewer:ModelViewer", load: () => import("./ModelViewer.svelte") },
+    material: { key: "viewer:MaterialViewer", load: () => import("./MaterialViewer.svelte") },
+    curves: { key: "viewer:CurveViewer", load: () => import("./CurveViewer.svelte") },
+    atlas: { key: "viewer:SpriteViewer", load: () => import("./SpriteViewer.svelte") },
+    video: { key: "viewer:VideoViewer", load: () => import("./VideoViewer.svelte") },
+    pdf: { key: "viewer:PdfViewer", load: () => import("./PdfViewer.svelte") },
+    table: { key: "viewer:DataViewer", load: () => import("./DataViewer.svelte") },
+    audio: { key: "viewer:AudioViewer", load: () => import("./AudioViewer.svelte") },
+    font: { key: "viewer:FontViewer", load: () => import("./FontViewer.svelte") },
+  };
+
+  const viewerSpec = $derived(!probeError && !(probes && !info) && !binary && !heavy && shown ? (VIEWERS[shown] ?? null) : null);
+  let asyncViewer = $state.raw<{ key: string; comp: AnyComponent } | null>(null);
+  let viewerError = $state.raw<Failure | null>(null);
+  const ActiveViewer = $derived(
+    viewerSpec
+      ? (peekLazyComponent(viewerSpec.key) ?? (asyncViewer?.key === viewerSpec.key ? asyncViewer.comp : null))
+      : null,
+  );
+
+  $effect(() => {
+    const spec = viewerSpec;
+    viewerError = null;
+    if (!spec || peekLazyComponent(spec.key)) {
+      return;
+    }
+    loadLazyComponent(spec.key, spec.load).then(
+      (comp) => {
+        asyncViewer = { key: spec.key, comp };
+      },
+      (err) => {
+        if (viewerSpec?.key === spec.key) {
+          viewerError = failure(err);
+        }
+      },
+    );
+  });
 </script>
 
 <div class="preview">
@@ -161,26 +193,18 @@
         <button type="button" onclick={() => setViewMode(path, "structure")}>Show Structure</button>
       </span>
     </div>
-  {:else if shown === "scene"}
-    <ModelViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} merged />
-  {:else if shown === "model"}
-    <ModelViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
-  {:else if shown === "material"}
-    <MaterialViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
-  {:else if shown === "curves"}
-    <CurveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} />
-  {:else if shown === "atlas"}
-    <SpriteViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
-  {:else if shown === "video"}
-    <VideoViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
-  {:else if shown === "pdf"}
-    <PdfViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
-  {:else if shown === "table"}
-    <DataViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} />
-  {:else if shown === "audio"}
-    <AudioViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
-  {:else if shown === "font"}
-    <FontViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
+  {:else if viewerSpec}
+    {#if viewerError}
+      <p class="loading" role="alert">{viewerError.message}</p>
+    {:else if !ActiveViewer}
+      <p class="loading"><LoadingBar label="Loading viewer…" /></p>
+    {:else if shown === "scene"}
+      <ActiveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} merged />
+    {:else if shown === "curves" || shown === "table"}
+      <ActiveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} />
+    {:else}
+      <ActiveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
+    {/if}
   {:else}
     <div class="none">
       <p>No visual view for this kind of asset.</p>

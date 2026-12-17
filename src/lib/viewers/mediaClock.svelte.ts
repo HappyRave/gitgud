@@ -25,6 +25,12 @@ export class MediaClock {
     this.#opts = opts;
   }
 
+  #onVisibility = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      this.stop();
+    }
+  };
+
   start() {
     const list = this.#opts.players();
     if (list.length === 0) {
@@ -50,12 +56,19 @@ export class MediaClock {
       });
     }
     this.playing = true;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.#onVisibility);
+      document.addEventListener("visibilitychange", this.#onVisibility);
+    }
     this.#frame = requestAnimationFrame(this.#tick);
   }
 
   stop() {
     this.playing = false;
     cancelAnimationFrame(this.#frame);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.#onVisibility);
+    }
     for (const el of this.#opts.players()) {
       el.pause();
     }

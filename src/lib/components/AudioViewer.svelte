@@ -163,13 +163,16 @@
   function wave(node: HTMLCanvasElement, args: { peaks: [number, number][]; duration: number; span: number }) {
     let current = args;
     const draw = () => {
-      const dpr = window.devicePixelRatio || 1;
       const w = node.clientWidth;
       const h = node.clientHeight;
+      if (w === 0 || h === 0) {
+        return;
+      }
+      const dpr = window.devicePixelRatio || 1;
       node.width = Math.round(w * dpr);
       node.height = Math.round(h * dpr);
       const g = node.getContext("2d");
-      if (!g || w === 0) {
+      if (!g) {
         return;
       }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
