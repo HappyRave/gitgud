@@ -3,6 +3,7 @@
   import { headCommitMessage, type CommitOptions } from "$lib/api";
   import { draftOf, keepDraft, rememberSent, sentMessages } from "$lib/commitMessages";
   import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/commitText";
+  import { dismissOnOutside } from "$lib/dismiss";
   import { clampCommit, commitHeight } from "$lib/inspector";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import Icon from "./Icon.svelte";
@@ -268,17 +269,10 @@
   }
 </script>
 
-<svelte:window
-  onpointerdown={(e) => {
-    if (showOptions && form && e.target instanceof Node && !form.contains(e.target)) {
-      showOptions = false;
-    }
-  }}
-/>
-
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form
   bind:this={form}
+  {@attach dismissOnOutside(() => (showOptions = false), { active: () => showOptions, escape: false })}
   class:compact
   style:--commit-h="{commitHeight()}px"
   aria-label="Commit"

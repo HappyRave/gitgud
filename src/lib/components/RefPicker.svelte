@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Branches, ComparePoint, StashEntry, TagInfo } from "$lib/api";
   import { pointLabel, rev, WORKING_COPY } from "$lib/compare/points";
+  import { dismissOnOutside } from "$lib/dismiss";
   import Icon from "./Icon.svelte";
 
   let {
@@ -26,7 +27,6 @@
   let open = $state(false);
   let query = $state("");
   let activeIdx = $state(0);
-  let pickerEl = $state<HTMLSpanElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
 
   type Item = { group: string; label: string; point: ComparePoint; note?: string };
@@ -98,15 +98,7 @@
   }
 </script>
 
-<svelte:window
-  onpointerdown={(e) => {
-    if (open && pickerEl && e.target instanceof Node && !pickerEl.contains(e.target)) {
-      open = false;
-    }
-  }}
-/>
-
-<span class="picker" bind:this={pickerEl}>
+<span class="picker" {@attach dismissOnOutside(() => (open = false), { active: () => open, escape: false })}>
   <button type="button" class="cur" aria-haspopup="listbox" aria-expanded={open} aria-label="{side}: {pointLabel(value)}" onclick={toggle}>
     <span class="ab {side.toLowerCase()}">{side}</span>
     <span class="lbl">{pointLabel(value)}</span>

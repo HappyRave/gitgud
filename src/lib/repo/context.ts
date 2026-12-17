@@ -1,6 +1,10 @@
 import { getContext, setContext } from "svelte";
+import type { Conflicts } from "$lib/merge/conflicts.svelte";
+import type { OverlapWatch } from "$lib/overlap/watch.svelte";
+import type { HistoryEdits } from "$lib/plan/edits.svelte";
 import type { RepoActions } from "./actions.svelte";
 import type { RepoCommands } from "./commands.svelte";
+import type { RepoExtras } from "./extras.svelte";
 import type { RepoMenus } from "./menus";
 import type { RepoNavigation } from "./navigation.svelte";
 import type { RepoSession } from "./session.svelte";
@@ -12,6 +16,10 @@ export interface RepoTab {
   actions: RepoActions;
   commands: RepoCommands;
   menus: RepoMenus;
+  extras: RepoExtras;
+  edits: HistoryEdits;
+  conflicts: Conflicts;
+  watch: OverlapWatch;
   getActive?: () => boolean;
 }
 

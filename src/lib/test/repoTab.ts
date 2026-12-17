@@ -26,6 +26,10 @@ export function fakeRepoTab(parts: Parts = {}): { tab: FakeTab; context: Map<sym
     actions: part({ pending: new Map(), landed: new Set(), ...parts.actions }),
     commands: part({ can: {}, ...parts.commands }),
     menus: part(parts.menus),
+    extras: part(parts.extras),
+    edits: part(parts.edits),
+    conflicts: part(parts.conflicts),
+    watch: part(parts.watch),
   } as unknown as FakeTab;
   return { tab, context: repoTabContext(tab as unknown as RepoTab) };
 }

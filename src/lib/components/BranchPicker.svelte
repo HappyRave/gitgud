@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { branchTimes, type Branches } from "$lib/api";
   import { markRuns } from "$lib/changes/filter";
+  import { dismissOnOutside } from "$lib/dismiss";
   import { pickRows, type PickRow } from "$lib/refs/pickBranch";
   import { age } from "$lib/time";
   import Icon from "./Icon.svelte";
@@ -89,18 +90,20 @@
   }
 </script>
 
-<svelte:window
-  onblur={onclose}
-  onresize={onclose}
-  onpointerdown={(e) => {
-    const to = e.target as Node;
-    if (!card?.contains(to) && !anchor.contains(to)) {
-      onclose();
-    }
-  }}
-/>
+<svelte:window onblur={onclose} onresize={onclose} />
 
-<div class="picker" role="dialog" aria-label="Switch branch" tabindex="-1" bind:this={card} style:left="{at.x}px" style:top="{at.y}px" style:--w="{WIDTH}px" onkeydown={onKeydown}>
+<div
+  class="picker"
+  role="dialog"
+  aria-label="Switch branch"
+  tabindex="-1"
+  bind:this={card}
+  {@attach dismissOnOutside(onclose, { inside: () => [anchor], escape: false })}
+  style:left="{at.x}px"
+  style:top="{at.y}px"
+  style:--w="{WIDTH}px"
+  onkeydown={onKeydown}
+>
   <div class="search search-box">
     <Icon name="search" />
     <input bind:this={input} type="text" bind:value={query} oninput={() => (activeIdx = 0)} placeholder="Switch to a branch, or name a new one" aria-label="Find a branch" />

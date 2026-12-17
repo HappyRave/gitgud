@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { clearRepoCaches, repoCaches, type RepoCache } from "$lib/api";
   import { HISTORY, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
+  import { dismissOnOutside } from "$lib/dismiss";
   import { getRepoProgress } from "$lib/repo/activity";
   import { formatBytes } from "$lib/text";
   import { modelCache } from "$lib/model/cache";
@@ -34,7 +35,6 @@
   let open = $state(false);
   let clearing = $state<string | null>(null);
   let freed = $state<number | null>(null);
-  let wrap = $state<HTMLElement | null>(null);
 
   // Callers pass a fresh array on every render: keyed on the joined roots, the cache read and its
   // timer only restart when the repos really change.
@@ -115,22 +115,7 @@
       await loadCaches();
     }
   }
-
-  function onWindowKey(e: KeyboardEvent) {
-    if (open && e.key === "Escape") {
-      e.stopPropagation();
-      open = false;
-    }
-  }
-
-  function onWindowPointer(e: PointerEvent) {
-    if (open && wrap && !wrap.contains(e.target as Node)) {
-      open = false;
-    }
-  }
 </script>
-
-<svelte:window onkeydown={onWindowKey} onpointerdown={onWindowPointer} />
 
 <div class="stats" data-testid="app-stats">
   {#if statsFeed.latest}
@@ -159,7 +144,7 @@
     <span class="bad" role="alert" title={statsFeed.error}>CPU / RAM unavailable</span>
   {/if}
 
-  <span class="cachewrap" bind:this={wrap}>
+  <span class="cachewrap" {@attach dismissOnOutside(() => (open = false), { active: () => open, stopEscape: true })}>
     <button
       type="button"
       class="cache"

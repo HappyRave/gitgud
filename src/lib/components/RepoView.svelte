@@ -148,7 +148,7 @@
     activity: (label, run) => session.activity(label, run),
     runLfs: (run) => session.runNetwork("lfs", run),
   });
-  setRepoTab({ session, nav, actions, commands, menus, getActive: () => active });
+  setRepoTab({ session, nav, actions, commands, menus, extras, edits, conflicts, watch, getActive: () => active });
 
   const opened = $derived(session.opened);
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
@@ -413,7 +413,7 @@
         <PaneGuard what="The conflicts">
           {#if conflictPane.current}
             {@const ConflictPane = conflictPane.current}
-            <ConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {conflicts} {extras} {busy} suspended={tabSuspended} />
+            <ConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {busy} suspended={tabSuspended} />
           {:else if conflictPane.error}
             <p class="note" role="alert">{conflictPane.error.message}</p>
           {/if}
@@ -521,10 +521,6 @@
             suspended={tabSuspended}
             {finding}
             findQuery={findHits?.query ?? null}
-            {session}
-            {edits}
-            {extras}
-            {watch}
           />
         </aside>
       {/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { dismissOnOutside } from "$lib/dismiss";
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
   import { fitTabs, type TabFit } from "$lib/tabFit";
@@ -73,23 +74,9 @@
   }
 
   let overflowOpen = $state(false);
-  let overflowWrap = $state<HTMLDivElement | null>(null);
   let area = $state<HTMLDivElement | null>(null);
   let hints = $state<HTMLSpanElement | null>(null);
   let fit = $state<TabFit>({ compact: false, folded: [] });
-
-  function onWindowPointerDown(event: PointerEvent) {
-    if (overflowOpen && overflowWrap && !overflowWrap.contains(event.target as Node)) {
-      overflowOpen = false;
-    }
-  }
-
-  function onWindowKeydown(event: KeyboardEvent) {
-    if (overflowOpen && event.key === "Escape") {
-      event.preventDefault();
-      overflowOpen = false;
-    }
-  }
 
   let hintWidths = $state<{ wide: number; compact: number } | null>(null);
 
@@ -240,8 +227,6 @@
   });
 </script>
 
-<svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} />
-
 <nav class="tabs" aria-label="Workspace tabs" data-tauri-drag-region>
   <span class="brand" class:narrow data-tauri-drag-region>
     <svg width="16" height="16" viewBox="0 0 1024 1024" aria-hidden="true">
@@ -376,7 +361,7 @@
       class:out={overflowTabs.length === 0}
       inert={overflowTabs.length === 0}
       aria-hidden={overflowTabs.length === 0 || undefined}
-      bind:this={overflowWrap}
+      {@attach dismissOnOutside(() => (overflowOpen = false), { active: () => overflowOpen, preventEscape: true })}
     >
       <span class="ovclip">
         <button

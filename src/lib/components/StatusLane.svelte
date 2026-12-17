@@ -24,6 +24,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { dismissOnOutside } from "$lib/dismiss";
   import Icon from "./Icon.svelte";
 
   let {
@@ -37,26 +38,10 @@
   } = $props();
 
   let open = $state(false);
-  let laneEl = $state<HTMLDivElement | null>(null);
   const top = $derived(notices[0] ?? null);
   const rest = $derived(notices.slice(1));
   const showList = $derived(open && rest.length > 0);
 </script>
-
-<svelte:window
-  onpointerdown={(e) => {
-    if (open && laneEl && e.target instanceof Node && !laneEl.contains(e.target)) {
-      open = false;
-    }
-  }}
-  onkeydown={(e) => {
-    if (open && e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      open = false;
-    }
-  }}
-/>
 
 {#snippet notice(n: LaneNotice)}
   <span class="n" role="status" aria-label={n.label}>
@@ -71,7 +56,7 @@
   </span>
 {/snippet}
 
-<div class="lane" class:note={!!top} class:quiet={top?.quiet} bind:this={laneEl}>
+<div class="lane" class:note={!!top} class:quiet={top?.quiet} {@attach dismissOnOutside(() => (open = false), { active: () => open, preventEscape: true, stopEscape: true })}>
   {#if top}
     {@render notice(top)}
     {#if rest.length}

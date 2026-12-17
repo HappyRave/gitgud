@@ -1,10 +1,6 @@
 <script lang="ts">
   import type { Opened, Status } from "$lib/api";
-  import type { OverlapWatch } from "$lib/overlap/watch.svelte";
-  import type { HistoryEdits } from "$lib/plan/edits.svelte";
-  import { getRepoTab, type RepoTab } from "$lib/repo/context";
-  import type { RepoExtras } from "$lib/repo/extras.svelte";
-  import type { RepoSession } from "$lib/repo/session.svelte";
+  import { repoTab } from "$lib/repo/context";
   import { foldsDiff, type BodyLayout } from "$lib/windowFit";
   import { windowSize } from "$lib/windowSize.svelte";
   import DetailPane from "./DetailPane.svelte";
@@ -14,7 +10,7 @@
   import PlanEditor from "./PlanEditor.svelte";
   import WorkingCopy from "./WorkingCopy.svelte";
 
-  const { nav, actions, commands } = getRepoTab() as RepoTab;
+  const { session, nav, actions, commands, edits, extras, watch } = repoTab();
 
   let {
     opened,
@@ -25,10 +21,6 @@
     suspended,
     finding,
     findQuery,
-    session,
-    edits,
-    extras,
-    watch,
   }: {
     opened: Opened;
     status: Status;
@@ -38,10 +30,6 @@
     suspended: boolean;
     finding: boolean;
     findQuery: string | null;
-    session: RepoSession;
-    edits: HistoryEdits;
-    extras: RepoExtras;
-    watch: OverlapWatch;
   } = $props();
 
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
