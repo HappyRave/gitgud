@@ -81,7 +81,7 @@ export async function readScene(
   try {
     switch (format) {
       case "fbx": {
-        const { FBXLoader } = await import("./vendor/FBXLoader.js");
+        const { FBXLoader } = await import("three/examples/jsm/loaders/FBXLoader.js");
         const loader = new FBXLoader(manager) as InstanceType<typeof FBXLoader> & {
           textureLoader: TextureRecorder;
           _createdBlobs?: string[];

@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  three@0.187.0: 758fb5131661182df4a616d1f2e17678fcea057d7656622b3ac9782b72bce2ca
+
 importers:
 
   .:
@@ -19,7 +22,7 @@ importers:
         version: 6.5.438
       three:
         specifier: 0.187.0
-        version: 0.187.0
+        version: 0.187.0(patch_hash=758fb5131661182df4a616d1f2e17678fcea057d7656622b3ac9782b72bce2ca)
     devDependencies:
       '@sveltejs/adapter-static':
         specifier: ^4.0.1
@@ -1672,7 +1675,7 @@ snapshots:
     transitivePeerDependencies:
       - '@typescript-eslint/types'
 
-  three@0.187.0: {}
+  three@0.187.0(patch_hash=758fb5131661182df4a616d1f2e17678fcea057d7656622b3ac9782b72bce2ca): {}
 
   tinybench@6.2.4: {}
 

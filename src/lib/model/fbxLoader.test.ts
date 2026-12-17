@@ -1,6 +1,6 @@
 import type { Mesh } from "three";
+import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { describe, expect, it } from "vitest";
-import { FBXLoader } from "./FBXLoader.js";
 
 /** One triangle used by a model, plus an unused geometry and an empty normals layer: both legal FBX. */
 const fbx = `; FBX 7.3.0 project file
@@ -41,7 +41,7 @@ Connections:  {
 }
 `;
 
-describe("vendored FBXLoader", () => {
+describe("patched FBXLoader", () => {
   it("reads a file with a camera where there is no window (a worker)", () => {
     const withCamera = fbx
       .replace(/\t\tLayerElementNormal: 0 \{[\s\S]*?\n\t\t\}\n/, "")
