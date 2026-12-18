@@ -128,3 +128,30 @@ pub(crate) fn still_open(text: &str, quote: char, inside: bool) -> bool {
     }
     inside
 }
+
+pub(crate) fn class_name(id: u32) -> &'static str {
+    match id {
+        1 => "GameObject",
+        4 => "Transform",
+        20 => "Camera",
+        21 => "Material",
+        23 => "MeshRenderer",
+        33 => "MeshFilter",
+        54 => "Rigidbody",
+        64 => "MeshCollider",
+        65 => "BoxCollider",
+        82 => "AudioSource",
+        95 => "Animator",
+        108 => "Light",
+        114 => "MonoBehaviour",
+        135 => "SphereCollider",
+        136 => "CapsuleCollider",
+        212 => "SpriteRenderer",
+        222 => "CanvasRenderer",
+        223 => "Canvas",
+        224 => "RectTransform",
+        225 => "CanvasGroup",
+        1001 => "PrefabInstance",
+        _ => "Object",
+    }
+}

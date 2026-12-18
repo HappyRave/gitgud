@@ -432,6 +432,43 @@ fn keeps_crlf_line_ends() {
 }
 
 #[test]
+fn names_prefab_overrides_deleted_group_details_and_compact_refs() {
+    let ours = edit(PREFAB_INSTANCE, "value: 1", "value: 2");
+    let theirs = edit(
+        PREFAB_INSTANCE,
+        "    m_RemovedComponents: []\n",
+        "    m_RemovedComponents: []\n",
+    );
+    let m = analyzed(PREFAB_INSTANCE, &ours, &theirs);
+    assert_eq!(m.rows[0].object_path, "Crate");
+
+    let base_del = SCENE;
+    let ours_del = without_old_pier(SCENE);
+    let theirs_del = format!(
+        "{}--- !u!65 &203\nBoxCollider:\n  m_GameObject: {{fileID: 200}}\n",
+        edit(SCENE, "m_Range: 12", "m_Range: 18")
+    )
+    .replace(
+        "  - component: {fileID: 202}\n",
+        "  - component: {fileID: 202}\n  - component: {fileID: 203}\n",
+    );
+    let dm = analyzed(base_del, &ours_del, &theirs_del);
+    assert_eq!(dm.rows.len(), 1);
+    assert_eq!(
+        dm.rows[0].theirs_detail,
+        [
+            "GameObject › m_Component[2].component: — → Lighthouse / OldPier (BoxCollider)",
+            "Light › m_Range: 12 → 18",
+            "+ Lighthouse / OldPier › BoxCollider",
+        ]
+    );
+
+    let compact = "%YAML 1.1\n--- !u!1 &10\nGameObject:\n  m_Component:\n  - component: {fileID:11}\n--- !u!4 &11\nTransform:\n  m_GameObject: {fileID:10}\n  m_Father: {fileID:0}\n";
+    let cm = analyzed(compact, "", compact);
+    assert_eq!(cm.objects, 1);
+}
+
+#[test]
 fn rejects_cr_custom_value_quotes_concat_scalars_and_bounds_depth() {
     let theirs = edit(SCENE, "m_Range: 24", "m_Range: 30");
     let err = merge(

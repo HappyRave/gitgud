@@ -35,15 +35,10 @@ pub(crate) fn ref_id(v: Option<&Val>) -> Option<String> {
 }
 
 pub(crate) fn ref_in(text: &str) -> Option<String> {
-    if text.contains("guid:") {
-        return None;
-    }
-    let at = text.find("fileID: ")? + "fileID: ".len();
-    let id: String = text[at..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '-')
-        .collect();
-    (!id.is_empty() && id != "0").then_some(id)
+    let start = text.find('{')?;
+    let end = start + text[start..].find('}')?;
+    let (fid, guid) = crate::unity_scan::parse_inline_ref(&text[start..=end])?;
+    (guid.is_none() && fid != "0").then_some(fid)
 }
 
 /// Which object node (GameObject or prefab instance) each doc belongs to, and each node's parent.

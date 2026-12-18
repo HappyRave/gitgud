@@ -148,9 +148,6 @@ fn cached_stages(repo: &Repo, path: &str) -> Result<ReadStages, Error> {
         stage_oids,
         lfs,
         parsed,
-        base,
-        ours,
-        theirs,
     });
     let mut cache = lock(&stages_slot);
     cache
@@ -198,14 +195,7 @@ pub fn offer(repo: &Repo, path: &str) -> Result<MergeOffer, Error> {
 /// [`Error::Refused`] when it can't be merged by property.
 pub fn conflict_merge(repo: &Repo, path: &str) -> Result<PropertyMerge, Error> {
     let v = ready(repo, path)?;
-    Ok(analyze_parsed(
-        path,
-        &v.parsed,
-        &v.base,
-        &v.ours,
-        &v.theirs,
-        &repo_guid_index(repo),
-    ))
+    Ok(analyze_parsed(&v.parsed, path, &repo_guid_index(repo)))
 }
 
 /// Conflicted `path` merged with `picks`, and whether it's stored in LFS (then the text
