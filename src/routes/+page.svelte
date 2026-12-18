@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import {
     gitInfo,
     launchPath,
@@ -77,8 +78,15 @@
   let library = $state<LibrarySnapshot>(EMPTY_LIBRARY);
   let openTabs = $state<RepoTabInfo[]>([]);
   let activePath = $state<string | null>(null);
+  const mountedTabs = new SvelteSet<string>();
   const libShown = $derived(activePath === null && !whatsNew.shown);
   let prevTabOnOpen = $state<string | null>(null);
+  $effect(() => {
+    if (!whatsNew.shown && activePath !== null) {
+      const k = pathKey(activePath);
+      untrack(() => mountedTabs.add(k));
+    }
+  });
   let booted = $state(false);
   let globalError = $state.raw<Failure | null>(null);
   /** Why the Library couldn't be read; its file stays as it is until the app restarts. */
@@ -211,6 +219,9 @@
 
   function selectTab(path: string | null) {
     whatsNew.shown = false;
+    if (path !== null) {
+      prevTabOnOpen = activePath;
+    }
     activePath = path;
     persistTabs();
   }
@@ -221,6 +232,7 @@
     if (idx < 0) {
       return;
     }
+    mountedTabs.delete(k);
     const next = openTabs.filter((_, i) => i !== idx);
     openTabs = next;
     if (activePath !== null && pathKey(activePath) === k) {
@@ -236,6 +248,7 @@
 
   function onTabOpenFailed(path: string, error: Failure) {
     const k = pathKey(path);
+    mountedTabs.delete(k);
     openTabs = openTabs.filter((t) => pathKey(t.path) !== k);
     if (activePath !== null && pathKey(activePath) === k) {
       activePath =
@@ -612,25 +625,28 @@
     </div>
 
     {#each openTabs as tab (pathKey(tab.path))}
-      {@const isTabActive = !whatsNew.shown && activePath !== null && pathKey(activePath) === pathKey(tab.path)}
-      <div class="view" class:off={!isTabActive} hidden={!isTabActive}>
-        <PaneGuard what="This repository" text="Something in its tab broke. Nothing in the repository changed, and your other tabs still work.">
-          <RepoView
-            bind:this={repoViews[pathKey(tab.path)]}
-            path={tab.path}
-            active={isTabActive}
-            suspended={appModalOpen}
-            {git}
-            onopenother={() => chooseAndOpenRepo()}
-            onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
-            onopenfail={(error) => onTabOpenFailed(tab.path, error)}
-            onopensettings={(section) => {
-              settingsSection = section ?? null;
-              settingsOpen = true;
-            }}
-          />
-        </PaneGuard>
-      </div>
+      {@const tabKey = pathKey(tab.path)}
+      {@const isTabActive = !whatsNew.shown && activePath !== null && pathKey(activePath) === tabKey}
+      {#if isTabActive || mountedTabs.has(tabKey)}
+        <div class="view" class:off={!isTabActive} hidden={!isTabActive}>
+          <PaneGuard what="This repository" text="Something in its tab broke. Nothing in the repository changed, and your other tabs still work.">
+            <RepoView
+              bind:this={repoViews[tabKey]}
+              path={tab.path}
+              active={isTabActive}
+              suspended={appModalOpen}
+              {git}
+              onopenother={() => chooseAndOpenRepo()}
+              onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
+              onopenfail={(error) => onTabOpenFailed(tab.path, error)}
+              onopensettings={(section) => {
+                settingsSection = section ?? null;
+                settingsOpen = true;
+              }}
+            />
+          </PaneGuard>
+        </div>
+      {/if}
     {/each}
   </div>
 </div>

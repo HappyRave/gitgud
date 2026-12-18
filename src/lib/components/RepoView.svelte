@@ -47,7 +47,6 @@
   import { RepoMenus } from "$lib/repo/menus";
   import { RepoNavigation } from "$lib/repo/navigation.svelte";
   import { showNews } from "$lib/repo/news";
-  import { openQueue, type OpenTicket } from "$lib/repo/openQueue";
   import { clampHistory, clampInspector, clampSidebar, measuredHistoryH, measuredInspectorW, measuredSidebarW } from "$lib/repo/paneSizing";
   import { RepoSession } from "$lib/repo/session.svelte";
   import { repoName } from "$lib/text";
@@ -299,21 +298,14 @@
     }
   });
 
-  let openTicket: OpenTicket | null = null;
   let releaseRepoEvents: (() => void) | null = null;
   onMount(() => {
     releaseRepoEvents = acquireRepoEvents();
-    openTicket = openQueue.open(active, () => session.load(path, onopenfail));
-  });
-  $effect(() => {
-    if (active) {
-      openTicket?.promote();
-    }
+    void session.load(path, onopenfail);
   });
   onDestroy(() => {
     releaseRepoEvents?.();
     releaseRepoEvents = null;
-    openTicket?.cancel();
     session.destroy();
   });
 </script>

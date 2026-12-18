@@ -2706,7 +2706,23 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
           pinned: false,
           order: 0,
           lastOpened: 100,
-          cached: null,
+          cached: {
+            path: "C:/work/alpha",
+            missing: false,
+            branch: "main",
+            detached: false,
+            dirtyCount: 4,
+            untrackedCount: 0,
+            ahead: 0,
+            behind: 0,
+            fetchedAt: null,
+            locksHeld: 0,
+            locksCheckedAt: null,
+            lastActivity: 100,
+            host: "gitHub" as const,
+            isUnity: false,
+            checkedAt: 100,
+          },
         },
         {
           id: "r-2",
@@ -2733,14 +2749,55 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
     expect(await screen.findByText("beta commit")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Library" })).toHaveAttribute("aria-selected", "false");
     expect(screen.getByRole("tab", { name: /beta/ })).toHaveAttribute("aria-selected", "true");
-    // The shown tab opens first; the hidden one waits until it is done.
-    await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "open_repo")).toHaveLength(2));
+    expect(screen.getByLabelText("4 uncommitted")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    // Only the active tab opens on launch; restored background tabs wait until shown.
     expect(calls.filter((c) => c.cmd === "open_repo" || c.cmd === "repo_state").map((c) => [c.cmd, c.args])).toEqual([
       ["open_repo", { path: "C:/work/beta" }],
       ["repo_state", { id: 2 }],
-      ["open_repo", { path: "C:/work/alpha" }],
-      ["repo_state", { id: 1 }],
     ]);
+
+    await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
+    expect(await screen.findByText("alpha commit")).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "open_repo").map((c) => c.args)).toEqual([
+      { path: "C:/work/beta" },
+      { path: "C:/work/alpha" },
+    ]);
+
+    await fireEvent.click(screen.getByRole("tab", { name: /beta/ }));
+    expect(calls.filter((c) => c.cmd === "open_repo")).toHaveLength(2);
+  });
+
+  it("closing an unopened background tab skips open_repo and close_repo", async () => {
+    const repo = (id: string, name: string, order: number) => ({
+      id,
+      name,
+      path: `C:/work/${name}`,
+      folderId: null,
+      pinned: false,
+      order,
+      lastOpened: 100,
+      cached: null,
+    });
+    const calls = app({
+      library_load: () => ({
+        version: 1,
+        folders: [],
+        repos: [repo("r-1", "alpha", 0), repo("r-2", "beta", 1)],
+        tabs: { openPaths: ["C:/work/alpha", "C:/work/beta"], activePath: "C:/work/beta" },
+        undoAction: null,
+        redoAction: null,
+      }),
+      open_repo: ({ path }) => mkOpened({ id: path.endsWith("alpha") ? 1 : 2, root: path }),
+      graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
+    });
+    render(Page);
+    await screen.findByText("beta commit");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close alpha" }));
+    expect(screen.queryByRole("tab", { name: /alpha/ })).toBeNull();
+    expect(calls.filter((c) => c.cmd === "open_repo")).toHaveLength(1);
+    expect(calls.filter((c) => c.cmd === "close_repo")).toHaveLength(0);
   });
 
   it("a hidden tab keeps its count current but reads only once shown", async () => {
@@ -2767,23 +2824,27 @@ describe("start page: Milestone 2 Library & multi-tab workspace", () => {
       refresh_repo: ({ id }) => mkOpened({ id, root: id === 1 ? "C:/work/alpha" : "C:/work/beta" }),
       graph_rows: ({ id }) => [{ ...ROW, subject: id === 1 ? "alpha commit" : "beta commit" }],
     });
-    const refsExtrasFor = (id: number) => calls.filter((c) => c.cmd === "repo_refs_extras" && (c.args as { id: number }).id === id).length;
+    const statusExtrasFor = (id: number) => calls.filter((c) => c.cmd === "repo_status_extras" && (c.args as { id: number }).id === id).length;
     render(Page);
     await screen.findByText("beta commit");
-    await vi.waitFor(() => expect(refsExtrasFor(2)).toBe(1));
-    // The hidden tab opens after the shown one; wait until it shows its graph.
-    await vi.waitFor(() => expect(calls.some((c) => c.cmd === "graph_rows" && (c.args as { id: number }).id === 1)).toBe(true));
+    await vi.waitFor(() => expect(statusExtrasFor(2)).toBe(1));
+
+    // Open alpha once, then hide it back under beta so it stays mounted in the background.
+    await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
+    await screen.findByText("alpha commit");
+    await vi.waitFor(() => expect(statusExtrasFor(1)).toBe(1));
+    await fireEvent.click(screen.getByRole("tab", { name: /beta/ }));
 
     const refreshesOf1 = () => calls.filter((c) => c.cmd === "refresh_repo" && (c.args as { id: number }).id === 1).length;
     await emit("repo-changed", { id: 1, changes: 7 });
     expect(await screen.findByLabelText("7 uncommitted")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 300));
     expect(refreshesOf1()).toBe(0);
-    expect(refsExtrasFor(1)).toBe(0);
+    expect(statusExtrasFor(1)).toBe(1);
 
     await fireEvent.click(screen.getByRole("tab", { name: /alpha/ }));
     await vi.waitFor(() => expect(refreshesOf1()).toBe(1));
-    await vi.waitFor(() => expect(refsExtrasFor(1)).toBe(1));
+    await vi.waitFor(() => expect(statusExtrasFor(1)).toBe(2));
   });
 
   it("supports Ctrl+P quick switch, Ctrl+Tab cycling, Ctrl+W close without closing Library, and Scan a folder", async () => {
