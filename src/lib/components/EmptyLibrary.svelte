@@ -95,7 +95,7 @@
       {/if}
     </p>
     <div class="acts">
-      <button type="button" class="pri" onclick={onopen}><Icon name="add" />Open repository…</button>
+      <button type="button" class="pri" onclick={onopen}><Icon name="add" /><span>Open repository…</span></button>
       {#if !unreadable}
         <button type="button" disabled={scanning} onclick={onscan}>{scanning ? "Scanning…" : "Scan a folder…"}</button>
         <button type="button" onclick={onclone}>Clone…</button>

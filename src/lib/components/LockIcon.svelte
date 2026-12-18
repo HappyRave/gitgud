@@ -6,6 +6,7 @@
   class="lock-icon"
   width={size}
   height={size}
+  style:--icon-s="{size}px"
   viewBox="0 0 16 16"
   role={title ? "img" : undefined}
   aria-label={title}
@@ -19,6 +20,6 @@
 <style>
   .lock-icon {
     flex: none;
-    vertical-align: -1px;
+    vertical-align: calc(0.5cap - var(--icon-s) / 2);
   }
 </style>

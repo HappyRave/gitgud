@@ -33,9 +33,10 @@
   import { Shown } from "$lib/jobs/shown.svelte";
   import { stripView } from "$lib/jobs/strip";
   import { libraryKey } from "$lib/library/keys";
+  import { LayoutMorph } from "$lib/layoutMorph";
+  import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
-  import { ReactiveHold } from "$lib/hold.svelte";
-  import { FOLD_MS, foldX, reducedMotion } from "$lib/motion";
+  import { FOLD_MS, reducedMotion } from "$lib/motion";
   import { fade } from "svelte/transition";
   import { plural } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -274,25 +275,20 @@
   let libSideEl = $state<HTMLElement | null>(null);
   let mainEl = $state<HTMLElement | null>(null);
 
-  // R14: a narrow window opens folders and filters as a drawer and folds the header's words; columns
-  // give way as the list narrows. R15: with hysteresis, all of it eased.
-  let mainW = $state(1000);
-  const holds = {
-    narrow: new ReactiveHold(640, () => windowSize.width),
-    cols1: new ReactiveHold(760, () => mainW),
-    cols2: new ReactiveHold(620, () => mainW),
-    cols3: new ReactiveHold(460, () => mainW),
-  };
-  const narrow = $derived(holds.narrow.value);
-  const fold1 = $derived(holds.cols1.value);
-  const fold2 = $derived(holds.cols2.value);
-  const fold3 = $derived(holds.cols3.value);
-  const cols = $derived(fold3 ? 3 : fold2 ? 2 : fold1 ? 1 : 0);
+  const narrow = $derived(windowSize.width < 640);
   $effect(() => {
     if (!narrow) {
       sideOpen = false;
     }
   });
+  morphOnChange(
+    new LayoutMorph({
+      container: () => libBody,
+      items: () => [...(libSideEl ? [{ el: libSideEl, off: "left" as const }] : []), ...(mainEl ? [{ el: mainEl }] : [])],
+      hide: () => [...(libBody?.querySelectorAll<HTMLElement>(":scope > .splitter") ?? [])],
+    }),
+    () => narrow,
+  );
   let dragStartSideW = 230;
 
   function measuredLibSideW(): number {
@@ -307,11 +303,10 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<main class="app lib">
+<main class="app lib" class:narrow>
   <div
     class="body"
     bind:this={libBody}
-    class:narrow
     class:side-open={sideOpen}
     style:--lib-side-w={prefs.panes.librarySidebarWidth != null ? `${prefs.panes.librarySidebarWidth}px` : undefined}
   >
@@ -360,19 +355,16 @@
         />
       </section>
     {:else}
-      <section class="main cols{cols}" aria-label="Repositories" bind:this={mainEl} bind:clientWidth={() => mainW, (w) => w > 0 && (mainW = w)}>
+      <section class="main" aria-label="Repositories" bind:this={mainEl}>
         <header class="top">
-          {#if narrow}
-            <button
-              type="button"
-              class="sidebtn"
-              class:on={sideOpen}
-              aria-label="Folders and filters"
-              aria-expanded={sideOpen}
-              onclick={() => (sideOpen = !sideOpen)}
-              transition:foldX><Icon name="sidebar" /></button
-            >
-          {/if}
+          <button
+            type="button"
+            class="sidebtn"
+            class:on={sideOpen}
+            aria-label="Folders and filters"
+            aria-expanded={sideOpen}
+            onclick={() => (sideOpen = !sideOpen)}><Icon name="sidebar" /></button
+          >
           <div class="search">
             <Icon name="search" />
             <input
@@ -384,8 +376,8 @@
             />
             {#if query}
               <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
-            {:else if grouped.flat.length > 0 && !narrow}
-              <span class="ab" transition:foldX>Enter opens in a tab</span>
+            {:else if grouped.flat.length > 0}
+              <span class="ab hint">Enter opens in a tab</span>
             {/if}
           </div>
           <button
@@ -394,17 +386,14 @@
             title="Fetch all currently shown repositories"
             onclick={() => onfetchvisible(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
           >
-            <Icon name="kDown" />{#if !narrow}<span class="lbl" transition:foldX>Fetch visible</span>{/if}
+            <Icon name="kDown" /><span class="lbl">Fetch visible</span>
           </button>
           <button type="button" aria-label="Open repository…" title="Add a repository" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
-            <Icon name="add" />{#if !narrow}<span class="lbl" transition:foldX>Add repo</span>{/if}
+            <Icon name="add" /><span class="lbl">Add repo</span>
           </button>
-          {#if !narrow}
-            <button type="button" disabled={scanning} onclick={onscan} transition:foldX>{scanning ? "Scanning…" : "Scan a folder…"}</button>
-            <button type="button" onclick={onclone} transition:foldX>Clone…</button>
-          {:else}
-            <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore} transition:foldX><Icon name="more" /></button>
-          {/if}
+          <button type="button" class="wide-act" disabled={scanning} onclick={onscan}>{scanning ? "Scanning…" : "Scan a folder…"}</button>
+          <button type="button" class="wide-act" onclick={onclone}>Clone…</button>
+          <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore}><Icon name="more" /></button>
           <button
             type="button"
             disabled={!library.undoAction}
@@ -469,7 +458,7 @@
   {#if active && jobCenter.open}
     <JobsDrawer />
   {/if}
-  <footer class="strip" class:narrow>
+  <footer class="strip">
     {#if !jobs.value}
       <JobsButton />
     {/if}
@@ -535,6 +524,7 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    container-type: inline-size;
     background: var(--panel);
   }
   .top {
@@ -635,19 +625,145 @@
   .main :global(:is(.hd, .lr) > * + *) {
     padding-left: 8px;
   }
-  .main.cols1 {
-    --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 158px 93px 104px 68px 88px 46px;
-  }
-  .main.cols2 {
-    --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 138px 93px 104px 0px 0px 0px;
-  }
-  .main.cols3 {
-    --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 0px 78px 88px 0px 0px 0px;
-  }
-  .main:not(.cols0) :global(:is(.hd, .lr) > .col-loc),
-  .main:is(.cols2, .cols3) :global(:is(.hd, .lr) > .col-meta),
-  .main.cols3 :global(:is(.hd, .lr) > .col-branch) {
+  .sidebtn,
+  .top .more {
+    overflow-x: clip;
+    width: 0;
+    min-width: 0;
+    padding-inline: 0;
+    border-inline-width: 0;
+    margin-right: -6px;
     opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      border-width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold),
+      translate 0.16s ease-out,
+      background-color 80ms,
+      color 80ms,
+      border-color 80ms;
+  }
+  .narrow .sidebtn,
+  .narrow .top .more {
+    width: auto;
+    padding-inline: 9px;
+    border-inline-width: 1px;
+    margin-right: 0;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      border-width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s,
+      translate 0.16s ease-out,
+      background-color 80ms,
+      color 80ms,
+      border-color 80ms;
+  }
+  .search > .hint,
+  .top .lbl {
+    width: auto;
+    overflow-x: clip;
+    white-space: nowrap;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
+  }
+  .narrow .search > .hint {
+    width: 0;
+    margin-left: -6px;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold);
+  }
+  .narrow .top .lbl {
+    width: 0;
+    margin-left: -5px;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold);
+  }
+  .top .wide-act {
+    width: auto;
+    overflow-x: clip;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      border-width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s,
+      translate 0.16s ease-out,
+      background-color 80ms,
+      color 80ms,
+      border-color 80ms;
+  }
+  .narrow .top .wide-act {
+    width: 0;
+    min-width: 0;
+    padding-inline: 0;
+    border-inline-width: 0;
+    margin-right: -6px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      border-width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold),
+      translate 0.16s ease-out,
+      background-color 80ms,
+      color 80ms,
+      border-color 80ms;
+  }
+  .strip > :global(.stats) {
+    width: auto;
+    overflow-x: clip;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
+  }
+  .narrow .strip > :global(.stats) {
+    width: 0;
+    margin-left: -14px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold);
   }
   .sidebtn.on {
     background: var(--sel);
@@ -658,14 +774,43 @@
     z-index: var(--z-drawer-scrim);
     background: var(--scrim-soft);
   }
-  /* R14: a narrow window opens folders and filters as a drawer over the list; R15 glides between the two. */
-  .body.narrow {
+  @container (max-width: 759px) {
+    .hd,
+    .rows :global(.lr) {
+      --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 158px 93px 104px 68px 88px 46px;
+    }
+    .hd > .col-loc,
+    .rows :global(.lr > .col-loc) {
+      opacity: 0;
+    }
+  }
+  @container (max-width: 619px) {
+    .hd,
+    .rows :global(.lr) {
+      --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 138px 93px 104px 0px 0px 0px;
+    }
+    .hd > .col-meta,
+    .rows :global(.lr > .col-meta) {
+      opacity: 0;
+    }
+  }
+  @container (max-width: 459px) {
+    .hd,
+    .rows :global(.lr) {
+      --lib-cols: 20px minmax(0px, 1fr) minmax(0px, 0fr) 0px 78px 88px 0px 0px 0px;
+    }
+    .hd > .col-branch,
+    .rows :global(.lr > .col-branch) {
+      opacity: 0;
+    }
+  }
+  .narrow .body {
     grid-template-columns: minmax(0, 1fr);
   }
-  .body.narrow > :global(.side-split) {
+  .narrow .body > :global(.side-split) {
     display: none;
   }
-  .body.narrow > :global(.side) {
+  .narrow .body > :global(.side) {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -679,20 +824,9 @@
       transform var(--fold),
       visibility 0s var(--fold);
   }
-  .body.narrow.side-open > :global(.side) {
+  .narrow .body.side-open > :global(.side) {
     transform: none;
     visibility: visible;
     transition: transform var(--fold);
-  }
-  .strip > :global(.stats) {
-    width: auto;
-    overflow: hidden;
-    transition:
-      width var(--fold),
-      opacity var(--fold);
-  }
-  .strip.narrow > :global(.stats) {
-    width: 0;
-    opacity: 0;
   }
 </style>

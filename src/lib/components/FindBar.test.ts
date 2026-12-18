@@ -58,16 +58,15 @@ describe("FindBar", () => {
     expect(width).toBe("8ch");
   });
 
-  it("compact: the arrows fold and the count shortens", async () => {
-    const { view } = setup();
+  it("renders previous/next match buttons inside .navs alongside close", async () => {
+    setup();
     await fireEvent.input(field(), { target: { value: "x" } });
     await countSays("1 of 3");
+    const navs = document.querySelector<HTMLElement>(".navs")!;
+    expect(navs).toBeInTheDocument();
+    expect(navs.querySelectorAll("button")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Previous match" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next match" })).toBeInTheDocument();
-
-    await view.rerender({ compact: true });
-
-    await countSays("1/3");
-    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Next match" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Close find" })).toBeInTheDocument();
   });
 

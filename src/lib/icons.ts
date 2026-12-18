@@ -21,9 +21,9 @@ const solid = (d: string, evenodd = false): IconPart => ({ d, fill: true, evenod
 const icon = (...parts: IconPart[]): IconDef => ({ box: 11, parts });
 
 const STAR = "M5.5 0.7L6.79 4.12L10.45 4.29L7.59 6.58L8.56 10.11L5.5 8.1L2.44 10.11L3.41 6.58L0.55 4.29L4.21 4.12Z";
-const TAG = "M1.5 1.5H5.5L10 6L6 10L1.5 5.5Z";
+const TAG = "M1.5 1.5H5.25L9.5 5.75L5.75 9.5L1.5 5.25Z";
 const SPEAKER = "M0.5 4H2.5L5.5 1.5V9.5L2.5 7H0.5Z";
-const FOLDER = "M1.5 2.5H4.5L5.5 3.5H9.5V9.5H1.5Z";
+const FOLDER = "M1.5 2.5H4.5L5.5 3.5H9.5V8.5H1.5Z";
 const BOX = "M2 0.5H9A1.5 1.5 0 0 1 10.5 2V9A1.5 1.5 0 0 1 9 10.5H2A1.5 1.5 0 0 1 0.5 9V2A1.5 1.5 0 0 1 2 0.5Z";
 const BOX_FILL = "M2 0H9A2 2 0 0 1 11 2V9A2 2 0 0 1 9 11H2A2 2 0 0 1 0 9V2A2 2 0 0 1 2 0Z";
 
@@ -58,14 +58,14 @@ export const ICONS = {
     ],
   },
   closeWindow: { box: 10, parts: [line("M0.35 0.35L9.65 9.65M9.65 0.35L0.35 9.65")] },
-  caret: icon(solid("M2 4H9L5.5 7.5Z")),
-  chevronRight: icon(line("M4 2L7.5 5.5L4 9")),
-  chevronDown: icon(line("M2 4L5.5 7.5L9 4")),
+  caret: icon(solid("M2 4H9L5.5 7Z")),
+  chevronRight: icon(line("M3.5 1.5L7.5 5.5L3.5 9.5")),
+  chevronDown: icon(line("M1.5 3.5L5.5 7.5L9.5 3.5")),
   folder: icon(line(FOLDER)),
-  folderOpen: icon(line("M1.5 9.5V2.5H4.5L5.5 3.5H8.5V5.5M1.5 9.5L3 5.5H10.5L8.5 9.5Z")),
+  folderOpen: icon(line("M1.5 8.5V2.5H4.5L5.5 3.5H8.5V5.5M1.5 8.5L3 5.5H9.5L8 8.5Z")),
   file: icon(line("M2.5 1.5H6.5L8.5 3.5V9.5H2.5Z")),
   search: icon(line(circle(4.5, 4.5, 3)), line("M6.8 6.8L9.5 9.5")),
-  palette: icon(line("M2 3L5 5.5L2 8M6 8.5H9.5")),
+  palette: icon(line("M1.5 2.5L4.5 5.5L1.5 8.5M5.5 8.5H9.5")),
   external: icon(line("M4 2.5H8.5V7M8.5 2.5L2.5 8.5")),
   more: icon(solid(circle(2, 5.5, 1) + circle(5.5, 5.5, 1) + circle(9, 5.5, 1))),
   grip: icon(solid([3, 6].flatMap((x) => [1, 4.5, 8].map((y) => rect(x, y, 2, 2))).join(""))),
@@ -75,16 +75,16 @@ export const ICONS = {
   },
   // Two sliders with ring knobs (docs/lab/gear.html S4, Max 2026-12-11).
   settings: icon(line("M1 3H5.5M9.5 3H10M1 8H1.5M5.5 8H10"), line(circle(7.5, 3, 2)), line(circle(3.5, 8, 2))),
-  check: icon(line("M1.5 6L4.2 8.7L9.5 2.8")),
+  check: icon(line("M1.5 5.75L4.2 8.45L9.5 2.55")),
   warning: icon(solid("M5.5 0.8L10.6 10H0.4Z" + rect(5, 4, 1, 3) + rect(5, 8, 1, 1), true)),
   dot: icon(solid(circle(5.5, 5.5, 2.5))),
   cloud: icon(line("M3 8.5H8.5A2 2 0 0 0 8.7 4.5A3 3 0 0 0 3 4A2.25 2.25 0 0 0 3 8.5Z")),
   pull: icon(line("M5.5 1.5V7.5M3 5L5.5 7.5L8 5M1.5 9.5H9.5")),
   push: icon(line("M5.5 7.5V1.5M3 4L5.5 1.5L8 4M1.5 9.5H9.5")),
-  undo: icon(line("M2.5 4.5H7A2.5 2.5 0 0 1 7 9.5H4M4.5 2.5L2.5 4.5L4.5 6.5")),
-  redo: icon(line("M8.5 4.5H4A2.5 2.5 0 0 0 4 9.5H7M6.5 2.5L8.5 4.5L6.5 6.5")),
-  branch: icon(line("M3.5 1V10"), line(circle(8, 3, 1.5)), line("M8 4.5C8 7 3.5 6.5 3.5 9")),
-  repo: icon(line("M2.5 8.5V2.5A1 1 0 0 1 3.5 1.5H9.5V7.5H3.5A1 1 0 0 0 3.5 9.5H9.5M5 4H7.5")),
+  undo: icon(line("M2.5 4.5H6.5A2 2 0 0 1 6.5 8.5H3.5M4.5 2.5L2.5 4.5L4.5 6.5")),
+  redo: icon(line("M8.5 4.5H4.5A2 2 0 0 0 4.5 8.5H7.5M6.5 2.5L8.5 4.5L6.5 6.5")),
+  branch: icon(line("M2.5 1V10"), line(circle(7, 3, 1.5)), line("M7 4.5C7 7 2.5 6.5 2.5 9")),
+  repo: icon(line("M1.5 8.5V2.5A1 1 0 0 1 2.5 1.5H9.5V7.5H2.5A1 1 0 0 0 2.5 9.5H9.5M4.5 4H7.5")),
   openTab: icon(line("M1.5 5.5H7.5M5 3L7.5 5.5L5 8M9.5 1.5V9.5")),
   merge: icon(line("M2.5 1.5V3.5L5.5 6.5V9.5M8.5 1.5V3.5L5.5 6.5")),
   commit: icon(line(circle(5.5, 5.5, 2)), line("M0.5 5.5H3.5M7.5 5.5H10.5")),
@@ -101,7 +101,7 @@ export const ICONS = {
   list: icon(line("M1.5 2.5H9.5M1.5 5.5H9.5M1.5 8.5H9.5")),
   tree: icon(line("M1.5 2.5H9.5M1.5 4.5V8.5M4.5 5.5H9.5M4.5 8.5H9.5")),
   ticks: icon(line(rect(1.5, 1.5, 8, 8)), line("M3.3 5.6L4.8 7.1L7.7 4")),
-  // A tick box's three states, fitted as one so the mark stays centred in its box at every scale.
+  // A tick box's three states.
   boxOff: icon(line(BOX)),
   boxOn: icon(solid(BOX_FILL), { ...line("M3 5.5L4.8 7.3L8 3.7"), tone: "on" }),
   boxPart: icon(line(BOX), solid(rect(3, 5, 5, 1))),
@@ -117,12 +117,12 @@ export const ICONS = {
   mute: icon(solid(SPEAKER), line("M7.5 4L10 6.5M10 4L7.5 6.5")),
   expand: icon(line("M6.5 1.5H9.5V4.5M9.5 1.5L6.5 4.5M4.5 9.5H1.5V6.5M1.5 9.5L4.5 6.5")),
   swipe: icon(line("M1 5.5H10M3 3.5L1 5.5L3 7.5M8 3.5L10 5.5L8 7.5")),
-  kEnter: icon(line("M8.5 2V6H2.5M4.5 4L2.5 6L4.5 8")),
-  kBackspace: icon(line("M3.5 2.5H9.5V8.5H3.5L0.5 5.5ZM5 4L7.5 7M7.5 4L5 7")),
-  kUp: icon(line("M5.5 9V2.5M2.5 5.5L5.5 2.5L8.5 5.5")),
-  kDown: icon(line("M5.5 2V8.5M2.5 5.5L5.5 8.5L8.5 5.5")),
-  kLeft: icon(line("M9 5.5H2.5M5.5 2.5L2.5 5.5L5.5 8.5")),
-  kRight: icon(line("M2 5.5H8.5M5.5 2.5L8.5 5.5L5.5 8.5")),
+  kEnter: icon(line("M8.5 2.5V6.5H2.5M4.5 4.5L2.5 6.5L4.5 8.5")),
+  kBackspace: icon(line("M3.5 2.5H10.5V8.5H3.5L0.5 5.5ZM5.5 4L8.5 7M8.5 4L5.5 7")),
+  kUp: icon(line("M5.5 9.5V1.5M2.5 4.5L5.5 1.5L8.5 4.5")),
+  kDown: icon(line("M5.5 1.5V9.5M2.5 6.5L5.5 9.5L8.5 6.5")),
+  kLeft: icon(line("M9.5 5.5H1.5M4.5 2.5L1.5 5.5L4.5 8.5")),
+  kRight: icon(line("M1.5 5.5H9.5M6.5 2.5L9.5 5.5L6.5 8.5")),
   kUpDown: icon(line("M3.5 9V2M1.5 4L3.5 2L5.5 4M7.5 2V9M5.5 7L7.5 9L9.5 7")),
 } satisfies Record<string, IconDef>;
 

@@ -231,7 +231,7 @@
   <div class="ph">
     {kind} <span class="ct">· {tag}</span>
     <span class="r">
-      <button class="xs" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> Close</button>
+      <button class="xs" onclick={onclose} aria-label="Back to working copy" title="Esc in the graph"><Icon name="close" /> <span>Close</span></button>
     </span>
   </div>
 

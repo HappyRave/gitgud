@@ -16,7 +16,7 @@
   title={row.path}
   onmousedown={(e) => e.shiftKey && e.preventDefault()}
   {onclick}
-  ><span class="chev"><Icon name="chevronRight" size={9} free /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
+  ><span class="chev"><Icon name="chevronRight" size={9} /></span><Icon name="folder" size={11} /><span class="dname">{row.name}</span></button
 >
 {#if row.hasMeta}
   <RowTag text="+meta" title="The folder's .meta changed too" />

@@ -17,10 +17,6 @@ export const NARROW_BELOW = 600;
 export const STACK_MIN_HEIGHT = 400;
 /** Below this height the working copy's diff opens over its lists instead of under them. */
 export const FOLD_DIFF_BELOW = 560;
-/** A stacked window shorter than this keeps three rows of history and drops the pane's extras. */
-export const TIGHT_STACK_BELOW = 560;
-/** Below this height the strip floats instead of taking a row. */
-export const FLOAT_STRIP_BELOW = 480;
 
 export function bodyLayout(width: number, height: number): BodyLayout {
   if (width >= DRAWER_BELOW) {

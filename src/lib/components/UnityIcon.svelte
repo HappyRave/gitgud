@@ -6,6 +6,7 @@
   class="unity-icon"
   width={size}
   height={size}
+  style:--icon-s="{size}px"
   viewBox="0 0 24 24"
   fill="currentColor"
   role={title ? "img" : undefined}
@@ -21,6 +22,6 @@
 <style>
   .unity-icon {
     flex: none;
-    vertical-align: -1px;
+    vertical-align: calc(0.5cap - var(--icon-s) / 2);
   }
 </style>

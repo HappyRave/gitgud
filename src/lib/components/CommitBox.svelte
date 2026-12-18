@@ -5,12 +5,12 @@
   import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/commitText";
   import { dismissOnOutside } from "$lib/dismiss";
   import { clampCommit, commitHeight } from "$lib/inspector";
+  import { LayoutMorph } from "$lib/layoutMorph";
+  import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
+  import { windowSize } from "$lib/windowSize.svelte";
   import Icon from "./Icon.svelte";
   import Splitter from "./Splitter.svelte";
-  import { ReactiveHold } from "$lib/hold.svelte";
-  import { foldX } from "$lib/motion";
-  import { windowSize } from "$lib/windowSize.svelte";
 
   let {
     repoId,
@@ -55,12 +55,22 @@
   let readyDraft = $state<string | null>(null);
   let box = $state<HTMLTextAreaElement | null>(null);
   let bodyBox = $state<HTMLTextAreaElement | null>(null);
+  let text = $state<HTMLDivElement | null>(null);
   let form = $state<HTMLFormElement | null>(null);
+  let row = $state<HTMLDivElement | null>(null);
 
-  // R14: a short window keeps the message on one line next to Commit until it is typed in.
+  // R14: a short window keeps the message on one line next to Commit until it is typed in. R15: the
+  // message and the buttons glide between the two layouts, and the box's height eases.
   let typing = $state(false);
-  const shortHold = new ReactiveHold(440, () => windowSize.height);
-  const compact = $derived(shortHold.value && !typing);
+  const compact = $derived(windowSize.height < 440 && !typing);
+  morphOnChange(
+    new LayoutMorph({
+      container: () => form,
+      items: () => [text, row].filter((el): el is HTMLDivElement => !!el).map((el) => ({ el })),
+      sizeContainer: true,
+    }),
+    () => compact,
+  );
 
   let dragStart = 0;
   function resize(h: number) {
@@ -293,17 +303,15 @@
     submit();
   }}
 >
-  {#if !compact}
-    <Splitter
-      orientation="horizontal"
-      label="Resize commit box"
-      class="commit-split"
-      onstart={() => (dragStart = commitHeight())}
-      ondrag={(d) => resize(dragStart - d)}
-      onstep={(d) => resize(commitHeight() - d)}
-      onreset={() => setPaneSize("commitHeight", null)}
-    />
-  {/if}
+  <Splitter
+    orientation="horizontal"
+    label="Resize commit box"
+    class="commit-split"
+    onstart={() => (dragStart = commitHeight())}
+    ondrag={(d) => resize(dragStart - d)}
+    onstep={(d) => resize(commitHeight() - d)}
+    onreset={() => setPaneSize("commitHeight", null)}
+  />
   {#if showOptions}
     <div class="opts" role="group" aria-label="Commit options">
       <label>
@@ -320,7 +328,7 @@
       </label>
     </div>
   {/if}
-  <div class="text">
+  <div class="text" bind:this={text}>
     <div class="summary">
       <div class="grow">
         <!-- Sizes the field to its text, and tints what's past the limit behind it. -->
@@ -353,23 +361,21 @@
       aria-label="Commit details"
     ></textarea>
   </div>
-  <div class="bt">
-    {#if !compact}
-      <span class="ab" transition:foldX>{hint}</span>
-      {#if signoff}<span class="badge" transition:foldX>sign-off</span>{/if}
-      {#if noVerify}<span class="badge warn" transition:foldX>no-verify</span>{/if}
-    {/if}
+  <div class="bt" bind:this={row}>
+    <span class="ab">{hint}</span>
+    {#if signoff}<span class="badge">sign-off</span>{/if}
+    {#if noVerify}<span class="badge warn">no-verify</span>{/if}
     <span class="sp"></span>
     {#if readyDraft !== null}
       <button type="button" title={`Replaces what you typed with:\n\n${readyDraft}`} onclick={() => useDraft(readyDraft!)}
-        ><Icon name="sparkle" /> Use draft</button
+        ><Icon name="sparkle" /> <span>Use draft</span></button
       >
     {:else if ondraft}
       <button
         type="button"
         disabled={busy || drafting || staged === 0}
         title="Draft commit message from staged diff"
-        onclick={runDraft}>{#if drafting}Drafting…{:else}<Icon name="sparkle" /> Draft{/if}</button
+        onclick={runDraft}>{#if drafting}Drafting…{:else}<Icon name="sparkle" /> <span>Draft</span>{/if}</button
       >
     {/if}
     <button
@@ -497,22 +503,50 @@
     align-items: center;
     gap: 6px;
   }
+  .ab,
+  .badge {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bt > .ab,
+  .bt > .badge {
+    width: auto;
+    min-width: 0;
+    white-space: nowrap;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
+  }
   form.compact {
     height: auto;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto;
   }
+  form.compact > :global(.commit-split),
+  form.compact .body,
+  form.compact .bt > .sp {
+    display: none;
+  }
+  form.compact .bt > .ab,
+  form.compact .bt > .badge {
+    width: 0;
+    margin-right: -6px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold);
+  }
   form.compact .text {
     height: 26px;
     padding: 3px 8px;
     overflow: hidden;
-  }
-  form.compact .body {
-    display: none;
-  }
-  .ab,
-  .badge {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 </style>

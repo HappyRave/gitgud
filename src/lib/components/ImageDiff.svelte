@@ -357,7 +357,7 @@
     onclick={(e) => {
       const box = e.currentTarget.getBoundingClientRect();
       menu = { which, x: box.right, y: box.bottom + 4 };
-    }}>{label} <Icon name="caret" /></button
+    }}><span>{label}</span> <Icon name="caret" /></button
   >
 {/snippet}
 

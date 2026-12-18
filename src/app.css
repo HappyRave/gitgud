@@ -51,7 +51,6 @@
   --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
   interpolate-size: allow-keywords;
   --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
-  --fold-back: cubic-bezier(0.8, 0, 0.8, 0.3);
   --z-sticky: 1;
   --z-local-pop: 5;
   --z-drawer-scrim: 19;
@@ -126,6 +125,35 @@ body {
   font: 12.5px/1.4 var(--body);
 }
 
+/* LayoutMorph ($lib/layoutMorph.ts): a pane gliding between two layouts sits on its box of the moment. */
+[data-morph] {
+  position: absolute !important;
+  inset: auto !important;
+  left: var(--morph-x) !important;
+  top: var(--morph-y) !important;
+  width: var(--morph-w) !important;
+  height: var(--morph-h) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  transform: none !important;
+  visibility: visible !important;
+}
+[data-morph="shown"] {
+  display: flex !important;
+}
+[data-morph-clip] {
+  overflow: clip !important;
+}
+[data-morph-size] {
+  height: var(--morph-ch) !important;
+}
+[data-morph-hide] {
+  visibility: hidden !important;
+}
+
 code,
 kbd,
 pre {
@@ -168,7 +196,7 @@ button.tbtn.on {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 25px;
   padding: 0 9px;
   border-radius: 5px;
   border: 1px solid var(--line);
@@ -180,6 +208,14 @@ button.tbtn.on {
   cursor: default;
   /* Not on the baseline: a button that starts with an icon would take the icon's bottom as its baseline. */
   vertical-align: top;
+}
+:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)):not(:has(> :not(.ripple))) {
+  display: inline-block;
+  align-content: center;
+  text-box: trim-both cap alphabetic;
+}
+:where(.btn, button:not(.it, .handle, .play, .v-play, .v-swipe-handle)) > :not(.icon, .ripple, svg, .run, .dot) {
+  text-box: trim-both cap alphabetic;
 }
 /* Hover never applies to a selected toggle (.on): it would outweigh the :where()'d selected look, so a
    toggle just clicked would look unselected until the pointer left it. */
@@ -205,7 +241,7 @@ button.tbtn.on {
   padding: 0;
 }
 :where(button.chip) {
-  height: 20px;
+  height: 21px;
   padding: 0 8px;
   border-radius: 999px;
   background: transparent;
@@ -242,17 +278,17 @@ button.tbtn.on {
 }
 
 :where(button.sm) {
-  height: 22px;
+  height: 23px;
   padding: 0 8px;
   font-size: 11.5px;
 }
 :where(button.xs) {
-  height: 20px;
+  height: 21px;
   padding: 0 6px;
   font-size: 11px;
 }
 :where(button.xxs) {
-  height: 18px;
+  height: 19px;
   padding: 0 6px;
   font-size: 11px;
 }
@@ -377,6 +413,16 @@ button.pri > .ripple {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
+}
+:where(.run:not(:has(> .lbl))) {
+  display: inline-block;
+  text-box: trim-both cap alphabetic;
+}
+:where(.run:not(:has(> .lbl)) > :is(.k, .ab):not(:first-child)) {
+  margin-left: 4px;
+}
+:where(.run > *) {
+  text-box: trim-both cap alphabetic;
 }
 
 :where(input[type="text"], input[type="search"], input[type="email"], input[type="number"], select, textarea) {
@@ -909,7 +955,7 @@ button.pri > .ripple {
 }
 .skel.btn,
 .skel.field {
-  height: 24px;
+  height: 25px;
   border-radius: 5px;
 }
 .skel.field {

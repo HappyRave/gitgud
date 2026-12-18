@@ -13,9 +13,9 @@ describe("Icon", () => {
     expect(svg.querySelectorAll("path[stroke='currentColor']")).toHaveLength(ICONS.pull.parts.length);
   });
 
-  it("renders a free icon at the requested size", () => {
-    const { container } = render(Icon, { name: "chevronRight", size: 9, free: true });
-    const icon = container.querySelector<HTMLElement>(".icon.free")!;
+  it("renders an icon at the requested size", () => {
+    const { container } = render(Icon, { name: "chevronRight", size: 9 });
+    const icon = container.querySelector<HTMLElement>(".icon")!;
     expect([icon.style.width, icon.style.height]).toEqual(["9px", "9px"]);
     const svg = icon.querySelector("svg")!;
     expect(svg.getAttribute("width")).toBe("9");

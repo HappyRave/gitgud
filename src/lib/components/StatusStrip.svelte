@@ -9,12 +9,8 @@
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { Shown } from "$lib/jobs/shown.svelte";
   import { isLive, stripView } from "$lib/jobs/strip";
-  import { fitPieces } from "$lib/fitPieces";
   import { stripLabel } from "$lib/overlap/radar";
   import { repoName } from "$lib/text";
-  import { ReactiveHold } from "$lib/hold.svelte";
-  import { FLOAT_STRIP_BELOW } from "$lib/windowFit";
-  import { windowSize } from "$lib/windowSize.svelte";
 
   let {
     repoId,
@@ -45,16 +41,14 @@
   const jobs = new Shown(() => (active ? stripView(jobCenter.jobs, repoId) : null));
 
   // R14: a short window gives the strip's row back; a running task or a notice floats over the
-  // bottom-left. R15: the row closes, the bar shrinks into the pill and slides away while idle.
-  const float = new ReactiveHold(FLOAT_STRIP_BELOW, () => windowSize.height);
-  const floating = $derived(float.value);
-  // Floating, a pinned failure would cover the pane for good: the toolbar holds it instead.
-  const idle = $derived((!jobs.value || (floating && jobs.value.lead.state === "failed")) && !busy && !notice);
+  // bottom-left, while an idle strip or pinned failure (shown in the toolbar) slides away.
+  const idle = $derived(!jobs.value && !busy && !notice);
+  const failedOnly = $derived(jobs.value?.lead.state === "failed" && !busy && !notice);
 </script>
 
-<div class="slot" class:floating>
+<div class="slot">
 <!-- Too narrow, it first drops the radar's branches, then the fetch time, the upstream's name, the app stats, the rest of that line. -->
-<footer class="strip" class:idle class:no-stats={floating} {@attach fitPieces(5, 16)}>
+<footer class="strip" class:idle class:failed-only={failedOnly}>
   {#if jobs.value}
     <JobIndicator view={jobs.value} />
   {:else}
@@ -101,10 +95,8 @@
     flex: none;
     height: 24px;
     z-index: var(--z-strip);
+    container-type: inline-size;
     transition: height var(--fold);
-  }
-  .slot.floating {
-    height: 0;
   }
   .strip {
     position: absolute;
@@ -133,49 +125,53 @@
       box-shadow var(--fold),
       transform var(--fold);
   }
-  .floating .strip {
-    left: 8px;
-    bottom: 8px;
-    width: fit-content;
-    max-width: calc(100% - 16px);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    box-shadow: var(--shadow-pop);
-  }
-  .floating .strip.idle {
-    transform: translateY(calc(100% + 12px));
-    box-shadow: none;
-  }
-  .floating .sp {
-    flex: 0;
-  }
-  .strip > :global(.stats) {
-    width: auto;
-    overflow: hidden;
-    transition:
-      width var(--fold),
-      opacity var(--fold);
-  }
-  .strip.no-stats > :global(.stats),
-  .strip:global([data-fit~="4"]) > :global(.stats) {
-    --gone: 1;
-    width: 0;
-    opacity: 0;
-  }
-  .strip:global([data-fit~="1"]) .on,
-  .strip:global([data-fit~="2"]) .fetched,
-  .strip:global([data-fit~="3"]) .upstream,
-  .strip:global([data-fit~="5"]) .muted {
-    display: none;
-  }
   .strip [role="status"] {
     color: var(--fg);
-  }
-  .strip .muted {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .strip .muted {
+    width: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
+  }
+  .on,
+  .fetched,
+  .upstream {
+    display: inline-block;
+    vertical-align: bottom;
+    white-space: pre;
+    overflow-x: clip;
+    width: auto;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      opacity var(--fold),
+      visibility 0s;
+  }
+  .strip > :global(.stats) {
+    width: auto;
+    overflow-x: clip;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
+  }
   .radar {
+    flex: none;
     font: 600 10.5px var(--mono);
     padding: 1px 7px;
     border-radius: 9px;
@@ -188,7 +184,103 @@
   }
   .chip-busy {
     color: var(--muted);
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  @container (max-width: 860px) {
+    .on {
+      width: 0;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        width var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+  }
+  @container (max-width: 760px) {
+    .fetched {
+      width: 0;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        width var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+  }
+  @container (max-width: 640px) {
+    .upstream {
+      width: 0;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        width var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+  }
+  @container (max-width: 540px) {
+    .strip > :global(.stats) {
+      width: 0;
+      margin-left: -14px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        width var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+  }
+  @container (max-width: 380px) {
+    .strip .muted {
+      width: 0;
+      margin-right: -14px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        width var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+  }
+  @media (max-height: 479px) {
+    .slot {
+      height: 0;
+    }
+    .strip {
+      left: 8px;
+      bottom: 8px;
+      width: fit-content;
+      max-width: calc(100% - 16px);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      box-shadow: var(--shadow-pop);
+    }
+    .strip.idle,
+    .strip.failed-only {
+      transform: translateY(calc(100% + 12px));
+      box-shadow: none;
+    }
+    .sp {
+      display: none;
+    }
+    .strip > :global(.stats) {
+      width: 0;
+      margin-left: -14px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        width var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
   }
 </style>

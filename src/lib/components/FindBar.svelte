@@ -6,21 +6,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { graphFind, graphFindFiles } from "$lib/api";
-  import { foldX } from "$lib/motion";
   import { getRepoProgress } from "$lib/repo/activity";
   import Icon from "./Icon.svelte";
 
   let {
     repoId,
     graphVersion,
-    compact = false,
     hits = $bindable(null),
     onreveal,
     onclose,
   }: {
     repoId: number;
-    /** A narrow header: the arrows fold (Enter / Shift+Enter still step) and the count reads `1/3`. */
-    compact?: boolean;
     /** A rebuilt graph means new row numbers: search again. */
     graphVersion: number;
     hits?: FindHits | null;
@@ -56,15 +52,15 @@
       return { cur: null, rest: "error", bad: true, chars: 5 };
     }
     if (!matches.length) {
-      const rest = scanning ? "" : compact ? "none" : "no match";
+      const rest = scanning ? "" : "no match";
       return { cur: null, rest, bad: false, chars: rest.length + dots };
     }
     const total = String(matches.length);
     if (at < 0) {
-      const rest = compact ? total : `${total} found`;
+      const rest = `${total} found`;
       return { cur: null, rest, bad: false, chars: rest.length + dots };
     }
-    const rest = `${compact ? "/" : " of "}${total}`;
+    const rest = ` of ${total}`;
     return { cur: String(at + 1), rest, bad: false, chars: total.length + rest.length + dots };
   });
 
@@ -189,7 +185,7 @@
       bind:this={input}
       type="text"
       aria-label="Find commits"
-      placeholder={compact ? "Find commits" : "Message, file, author, hash or branch"}
+      placeholder="Message, file, author, hash or branch"
       bind:value={query}
       onkeydown={onKeydown}
     />
@@ -199,12 +195,10 @@
         >{/if}</span
     >
   </span>
-  {#if !compact}
-    <span class="navs" transition:foldX>
-      <button class="ghost icon xs" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}><Icon name="kUp" /></button>
-      <button class="ghost icon xs" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}><Icon name="kDown" /></button>
-    </span>
-  {/if}
+  <span class="navs">
+    <button class="ghost icon xs" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}><Icon name="kUp" /></button>
+    <button class="ghost icon xs" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}><Icon name="kDown" /></button>
+  </span>
   <button class="ghost icon xs" aria-label="Close find" title="Esc" onclick={close}><Icon name="close" /></button>
 </div>
 
@@ -291,6 +285,15 @@
   .navs {
     display: inline-flex;
     gap: 4px;
+    width: auto;
+    overflow-x: clip;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
   }
   .bad {
     color: var(--bad-ink);

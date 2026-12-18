@@ -50,8 +50,10 @@
     flex: none;
   }
   .tbtn {
+    display: inline-block;
+    align-content: center;
     height: 18px;
     padding: 0 6px;
-    line-height: 16px;
+    text-box: trim-both cap alphabetic;
   }
 </style>

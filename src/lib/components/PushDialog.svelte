@@ -199,7 +199,7 @@
 
   {#snippet footer()}
     {#if info?.prUrl}
-      <button type="button" onclick={() => info?.prUrl && openExternalUrl(info.prUrl).catch((err) => (error = String(err)))}>Open pull request <Icon name="external" /></button>
+      <button type="button" onclick={() => info?.prUrl && openExternalUrl(info.prUrl).catch((err) => (error = String(err)))}><span>Open pull request</span> <Icon name="external" /></button>
     {:else}
       <span class="ab">Can't be undone remotely</span>
     {/if}

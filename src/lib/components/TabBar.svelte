@@ -4,12 +4,9 @@
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
   import { fitTabs, type TabFit } from "$lib/tabFit";
-  import { ReactiveHold } from "$lib/hold.svelte";
   import { FOLD_MS, reducedMotion } from "$lib/motion";
-  import { foldX, Hold } from "$lib/motion";
   import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
   import { chipDot, openWhatsNew } from "$lib/whatsNew.svelte";
-  import { windowSize } from "$lib/windowSize.svelte";
   import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
@@ -101,12 +98,13 @@
     if (wide !== hintWidths?.wide || compact !== hintWidths?.compact) {
       hintWidths = { wide, compact };
     }
+    const hintsHidden = typeof matchMedia === "function" && matchMedia("(max-width: 559px)").matches;
     const next = fitTabs(
       {
         // The gap before the drag spacer is always there.
         room: area.clientWidth + hints.offsetWidth - TAB_GAP,
-        hintsWide: wide,
-        hintsCompact: compact,
+        hintsWide: hintsHidden ? 0 : wide,
+        hintsCompact: hintsHidden ? 0 : compact,
         library: width(".tab.lib") + (whatsNew === "closed" ? 0 : width(".tabwrap.wn") + TAB_GAP),
         add: width(".add"),
         chip: width(".chip") + giveBack(".chip .shed"),
@@ -190,45 +188,15 @@
   const isSelected = (path: string) =>
     whatsNew !== "shown" && activePath !== null && pathKey(activePath) === pathKey(path);
 
-  // R14: a narrow window keeps the logo, the tabs and the window buttons; Ctrl+P, Ctrl+K, ? and
-  // Ctrl+, still reach what folds away. R15: with hysteresis, each piece closing up as it goes.
-  const holds = {
-    narrow: new ReactiveHold(560, () => windowSize.width),
-    tiny: new ReactiveHold(420, () => windowSize.width),
-  };
-  const narrow = $derived(holds.narrow.value);
-  const tiny = $derived(holds.tiny.value);
-  const hintsGone = $derived(narrow || !!fit.hidden);
-  // Coming back, the hints open from 0 even when they come back as icons (which otherwise narrow at once).
-  let hintsBack = $state(false);
-  let hintsWereGone = false;
   $effect(() => {
     if (overflowTabs.length === 0) {
       overflowOpen = false;
     }
   });
-
-  // Before the DOM update, so the transition is on when `gone` comes off.
-  $effect.pre(() => {
-    const gone = hintsGone;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    untrack(() => {
-      if (hintsWereGone && !gone && !reducedMotion()) {
-        hintsBack = true;
-        timer = setTimeout(() => (hintsBack = false), FOLD_MS + 40);
-      }
-      hintsWereGone = gone;
-    });
-    return () => {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-    };
-  });
 </script>
 
 <nav class="tabs" aria-label="Workspace tabs" data-tauri-drag-region>
-  <span class="brand" class:narrow data-tauri-drag-region>
+  <span class="brand" data-tauri-drag-region>
     <svg width="16" height="16" viewBox="0 0 1024 1024" aria-hidden="true">
       <rect x="44" y="44" width="936" height="936" rx="224" fill="#14181f" stroke="#2a313c" stroke-width="40" />
       <path d="M350 748 V276" stroke="#56b4e9" stroke-width="88" stroke-linecap="round" />
@@ -240,7 +208,7 @@
       <circle cx="674" cy="276" r="108" fill="#14181f" />
       <circle cx="674" cy="276" r="74" fill="#ff8c42" />
     </svg>
-    {#if !narrow}<span class="bt" transition:foldX>gitgud</span>{/if}
+    <span class="bt">gitgud</span>
     {#if BUILD_CHANNEL === "dev"}
       <button
         type="button"
@@ -276,7 +244,7 @@
           <rect x="6" y="4.5" width="3" height="9" />
           <rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)" />
         </svg>
-        {#if !narrow}<span class="lt" transition:foldX>Library</span>{/if}
+        <span class="lt">Library</span>
       </button>
       {#if whatsNew !== "closed"}
         <div class="tabwrap wn" class:on={whatsNew === "shown"}>
@@ -408,10 +376,9 @@
   <span
     class="hints"
     class:icons={fit.compact}
-    class:gone={hintsGone}
-    class:back={hintsBack}
-    inert={hintsGone}
-    aria-hidden={hintsGone || undefined}
+    class:gone={!!fit.hidden}
+    inert={!!fit.hidden}
+    aria-hidden={!!fit.hidden || undefined}
     bind:this={hints} style:width={hintWidths ? `${fit.compact ? hintWidths.compact : hintWidths.wide}px` : null}>
     {#each [false, true] as compact (compact)}
       <span class={compact ? "compact" : "wide"} class:idle={compact !== fit.compact} inert={compact !== fit.compact} aria-hidden={compact !== fit.compact || undefined}>
@@ -426,13 +393,13 @@
       </span>
     {/each}
   </span>
-  {#if onshortcuts && !narrow}
-    <button type="button" class="bare quick help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts} transition:foldX
+  {#if onshortcuts}
+    <button type="button" class="bare quick help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts}
       >?</button
     >
   {/if}
-  {#if onsettings && !tiny}
-    <button type="button" class="bare quick" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings} transition:foldX
+  {#if onsettings}
+    <button type="button" class="bare quick settings" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings}
       ><Icon name="settings" /></button
     >
   {/if}
@@ -624,11 +591,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    padding-block: 4px;
+    margin-block: -4px;
   }
-  /* Segoe UI's letters sit low in its line box: 1 px down puts the dot on the letters' centre. */
   .dot {
-    position: relative;
-    top: 1px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -655,7 +621,7 @@
     color: var(--muted);
     border-radius: 4px;
     align-self: center;
-    height: 22px;
+    height: 23px;
   }
   .add:hover {
     background: var(--hover);
@@ -686,7 +652,7 @@
   .chip {
     display: inline-flex;
     align-items: center;
-    height: 22px;
+    height: 23px;
     padding: 0 7px;
     border-radius: 5px;
     background: var(--hover);
@@ -779,22 +745,33 @@
      Ctrl+, still reach what folds away. */
   .tabs .hints.gone {
     width: 0 !important;
+    margin-right: -2px;
     opacity: 0;
-  }
-  .tabs .hints.gone,
-  .tabs .hints.back {
+    visibility: hidden;
+    pointer-events: none;
     transition:
       width var(--fold),
-      opacity var(--fold);
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s var(--fold);
   }
   .tabs .brand {
     transition:
       padding var(--fold),
       margin var(--fold);
   }
-  .tabs .brand.narrow {
-    padding-right: 8px;
-    margin-right: 2px;
+  .bt,
+  .lt {
+    width: auto;
+    overflow-x: clip;
+    text-box: trim-both cap alphabetic;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
   }
   @media (prefers-reduced-motion: reduce) {
     .digits.roll {
@@ -843,6 +820,23 @@
     font: 11.5px var(--mono);
     white-space: nowrap;
   }
+  .help,
+  .settings {
+    width: auto;
+    overflow-x: clip;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      width var(--fold),
+      padding var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s,
+      translate 0.16s ease-out,
+      background-color 80ms,
+      color 80ms,
+      border-color 80ms;
+  }
   .quick:hover {
     background: var(--hover);
     color: var(--fg);
@@ -854,15 +848,17 @@
     align-items: center;
     gap: 2px;
   }
-  /* Words and icons cross-fade; the idle form is out of flow, right-aligned, still measurable. The
-     box eases out to the words' width, but narrows at once: the tabs were fitted to the icons. */
+  /* Words and icons cross-fade; the idle form is out of flow, right-aligned, still measurable. */
   .hints {
     position: relative;
     justify-content: flex-end;
     overflow-x: clip;
-  }
-  .hints:not(.icons) {
-    transition: width var(--fold);
+    visibility: visible;
+    transition:
+      width var(--fold),
+      margin var(--fold),
+      opacity var(--fold),
+      visibility 0s;
   }
   .hints > span {
     flex: none;
@@ -880,7 +876,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 24px;
+    height: 25px;
     padding: 0 6px;
     border-radius: 5px;
     color: var(--muted);
@@ -892,20 +888,96 @@
     color: var(--fg);
   }
   .kc {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
+    align-content: center;
+    box-sizing: border-box;
     height: 16px;
-    padding: 0 4px;
+    padding: 1px 4px 0;
     border: 1px solid var(--line);
     border-bottom-width: 2px;
     border-radius: 4px;
-    font: 10.5px var(--mono);
-    line-height: 1;
+    font: 10.5px/1 var(--mono);
     color: var(--muted);
+    text-box: trim-both cap alphabetic;
   }
-  /* Segoe UI's caps sit low in its line box: a key after a word drops 2 px to share its cap centre. */
-  .lbl + .kc {
-    position: relative;
-    top: 2px;
+  @media (max-width: 559px) {
+    .tabs .brand {
+      padding-right: 8px;
+      margin-right: 2px;
+    }
+    .bt {
+      width: 0;
+      margin-left: -7px;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        width var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+    .lt {
+      width: 0;
+      margin-left: -6px;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        width var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+    .hints {
+      width: 0 !important;
+      margin-right: -2px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        width var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold);
+    }
+    .help {
+      width: 0;
+      min-width: 0;
+      padding-inline: 0;
+      margin-right: -2px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        width var(--fold),
+        padding var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold),
+        translate 0.16s ease-out,
+        background-color 80ms,
+        color 80ms,
+        border-color 80ms;
+    }
+  }
+  @media (max-width: 419px) {
+    .settings {
+      width: 0;
+      min-width: 0;
+      padding-inline: 0;
+      margin-right: -2px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        width var(--fold),
+        padding var(--fold),
+        margin var(--fold),
+        opacity var(--fold),
+        visibility 0s var(--fold),
+        translate 0.16s ease-out,
+        background-color 80ms,
+        color 80ms,
+        border-color 80ms;
+    }
   }
 </style>

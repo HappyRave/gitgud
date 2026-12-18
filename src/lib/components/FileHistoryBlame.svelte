@@ -191,7 +191,7 @@
         aria-pressed={mode === "blame"}
         onclick={() => (mode = "blame")}>Blame</button
       >
-      <button type="button" class="xs" aria-label="Close file inspector" onclick={onclose}><Icon name="close" /> Close</button>
+      <button type="button" class="xs" aria-label="Close file inspector" onclick={onclose}><Icon name="close" /> <span>Close</span></button>
     </span>
   </div>
 

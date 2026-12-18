@@ -12,7 +12,6 @@
   import { graphEditKey } from "$lib/keys";
   import { prefs } from "$lib/prefs.svelte";
   import { age, fullDate, tinyAge } from "$lib/time";
-  import { ReactiveHold } from "$lib/hold.svelte";
   import GlyphText from "./GlyphText.svelte";
 
   let {
@@ -453,17 +452,11 @@
     scrollTop = viewport.scrollTop;
   }
 
-  // R14: columns give way as the history narrows: hash, then author, then long dates. R15: with
-  // hysteresis, each column closing up as it goes.
+  // R14: columns give way as the history narrows: hash, then author, then long dates.
   let paneWidth = $state(1000);
-  const colHolds = {
-    id: new ReactiveHold(560, () => paneWidth),
-    author: new ReactiveHold(440, () => paneWidth),
-    tiny: new ReactiveHold(340, () => paneWidth),
-  };
-  const noId = $derived(colHolds.id.value);
-  const noAuthor = $derived(colHolds.author.value);
-  const tiny = $derived(colHolds.tiny.value);
+  const noId = $derived(paneWidth < 560);
+  const noAuthor = $derived(paneWidth < 440);
+  const tiny = $derived(paneWidth < 340);
   /** What the columns (as in `.row`'s tracks) leave for the labels and the message. */
   const subjectWidth = $derived(
     paneWidth - graphWidth - 10 - (noId ? 0 : COL) - (noAuthor ? 0 : 8 * REM + 10) - (tiny ? 2.2 * REM + 10 : COL),
@@ -472,9 +465,6 @@
 
 <div
   class="graph"
-  class:no-id={noId}
-  class:no-author={noAuthor}
-  class:tiny
   style:--row-h="{rowHeight}px"
   bind:clientWidth={() => paneWidth, (w) => w > 0 && (paneWidth = w)}
 >
@@ -590,21 +580,7 @@
     position: relative;
     height: 100%;
     min-height: 0;
-  }
-  /* Every row keeps four tracks; a folded column's track closes to 0 (the 10 px before each column is
-     its own padding, so nothing is left behind) and the long date cross-fades into the short one. */
-  .no-id .row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, calc(8rem + 10px)) calc(4.5rem + 10px) 0px;
-  }
-  .no-author .row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0px) calc(4.5rem + 10px) 0px;
-  }
-  .no-author.tiny .row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0px) calc(2.2rem + 10px) 0px;
-  }
-  .no-id .id,
-  .no-author .author {
-    opacity: 0;
+    container-type: inline-size;
   }
   /* Over the rows: in the flow it would push them off their lanes. */
   .failed {
@@ -629,12 +605,6 @@
   .short {
     justify-self: end;
     opacity: 0;
-  }
-  .tiny .long {
-    opacity: 0;
-  }
-  .tiny .short {
-    opacity: 1;
   }
   canvas {
     position: absolute;
@@ -805,7 +775,6 @@
     width: 11px;
     height: 11px;
     margin-right: 3px;
-    vertical-align: -1.5px;
     background: currentColor;
     /* the check icon of $lib/icons */
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M1.5 6L4.2 8.7L9.5 2.8' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
@@ -840,5 +809,32 @@
   .label.proposal {
     border-style: dashed;
     color: var(--l0);
+  }
+  @container (max-width: 559px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, calc(8rem + 10px)) calc(4.5rem + 10px) 0px;
+    }
+    .id {
+      opacity: 0;
+    }
+  }
+  @container (max-width: 439px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0px) calc(4.5rem + 10px) 0px;
+    }
+    .author {
+      opacity: 0;
+    }
+  }
+  @container (max-width: 339px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0px) calc(2.2rem + 10px) 0px;
+    }
+    .long {
+      opacity: 0;
+    }
+    .short {
+      opacity: 1;
+    }
   }
 </style>

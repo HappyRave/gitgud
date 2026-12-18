@@ -73,7 +73,7 @@
       <span>Ctrl+3</span>
       {#if onclose}
         <button type="button" class="xs" onclick={onclose} aria-label="Back to working copy" title="Back to working copy (Esc)"
-          ><Icon name="close" /> Close</button
+          ><Icon name="close" /> <span>Close</span></button
         >
       {/if}
     </span>

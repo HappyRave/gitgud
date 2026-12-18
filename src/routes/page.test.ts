@@ -576,6 +576,32 @@ describe("narrow windows (R14 Reflow)", () => {
     }
   });
 
+  it("glides the panes into the stacked layout while the op log fills the inspector", async () => {
+    const { body, restore } = await openAt(1280, 800, { op_log: () => [] });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const stacked = body.dataset.layout === "stack";
+      const y = this.classList.contains("inspector") && stacked ? 400 : 0;
+      return new DOMRect(0, y, stacked ? 500 : 400, 400);
+    });
+    const shown = vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (this: HTMLElement) {
+      return [this.getBoundingClientRect()] as unknown as DOMRectList;
+    });
+    try {
+      await fireEvent.keyDown(window, { key: "3", ctrlKey: true });
+      expect(await screen.findByRole("region", { name: "Op log" })).toBeInTheDocument();
+
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
+      await fireEvent(window, new Event("resize"));
+
+      expect(body.dataset.layout).toBe("stack");
+      expect(body).toHaveAttribute("data-morph-clip");
+    } finally {
+      rect.mockRestore();
+      shown.mockRestore();
+      restore();
+    }
+  });
+
   it("shows one pane on a narrow, short window: a clicked commit opens its details, Esc goes back", async () => {
     const { body, restore } = await openAt(500, 300);
     try {
