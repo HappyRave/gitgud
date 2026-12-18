@@ -27,57 +27,28 @@
   import GlyphText from "./GlyphText.svelte";
   import LockIcon from "./LockIcon.svelte";
 
-  const { session, nav, actions, menus } = repoTab();
+  const { session, nav, actions, menus, extras, edits, conflicts } = repoTab();
 
-  let {
-    repoId,
-    busy = false,
-    refreshingLocks = false,
-    workingOpen = false,
-    changesCount = 0,
-    oplogOpen = false,
-    stopped = null,
-    selectedStash = null,
-    lfsInfo = null,
-    locks = [],
-    data = null,
-    stashList = [],
-    error = null,
-    stashError = null,
-    onretry,
-    tags = [],
-    proposals = [],
-    unreadable = [],
-    selectedProposal = null,
-    stacks = [],
-    worktrees = [],
-  }: {
-    /** The branches and stashes as the tab last read them (`RepoExtras`). */
-    data?: Branches | null;
-    stashList?: StashEntry[];
-    /** Why the branches / the stashes couldn't be read. */
-    error?: string | null;
-    stashError?: string | null;
-    /** Reads the lists again. */
-    onretry?: () => void;
-    repoId: number;
-    busy?: boolean;
-    refreshingLocks?: boolean;
-    workingOpen?: boolean;
-    changesCount?: number;
-    oplogOpen?: boolean;
-    /** The merge or rebase in progress, as a menu's reason: no checkout, merge or rebase. */
-    stopped?: string | null;
-    selectedStash?: number | null;
-    lfsInfo?: LfsInfo | null;
-    locks?: LfsLock[];
-    tags?: TagInfo[];
-    proposals?: ProposalSummary[];
-    unreadable?: UnreadableProposal[];
-    selectedProposal?: string | null;
-    stacks?: BranchStack[];
-    worktrees?: WorktreeInfo[];
-  } = $props();
+  const repoId = $derived(session.id ?? 0);
+  const busy = $derived(session.busy);
+  const refreshingLocks = $derived(extras.refreshingLocks);
+  const workingOpen = $derived(nav.inspector === "working" && !nav.detail && !edits.planning && !edits.done);
+  const changesCount = $derived(session.status?.entries.length ?? 0);
+  const oplogOpen = $derived(nav.inspector === "oplog" && !nav.detail);
+  const stopped = $derived(conflicts.view ? session.stopped : null);
+  const selectedStash = $derived(nav.detail?.kind === "stash" ? nav.detail.index : null);
+  const lfsInfo = $derived(extras.lfs);
+  const locks = $derived(extras.locks);
+  const data = $derived(extras.branchData);
+  const stashList = $derived(extras.stashList);
+  const error = $derived(extras.branchError);
+  const stashError = $derived(extras.stashError);
+  const tags = $derived(extras.tagList);
+  const proposals = $derived(extras.activeProposals);
+  const unreadable = $derived(extras.unreadableProposals);
+  const selectedProposal = $derived(nav.detail?.kind === "proposal" ? nav.detail.id : null);
+  const stacks = $derived(extras.stackList);
+  const worktrees = $derived(extras.linkedWorktrees);
 
   const collapsed = new SvelteSet<string>();
   const openRemotes = new SvelteSet<string>();
@@ -504,7 +475,7 @@
       {#if stashError}
         <p class="err" role="alert">
           Can't read the stashes: {stashError}
-          <button type="button" class="link" onclick={() => onretry?.()}>Retry</button>
+          <button type="button" class="link" onclick={() => extras.refsRetries++}>Retry</button>
         </p>
       {/if}
       <ul>

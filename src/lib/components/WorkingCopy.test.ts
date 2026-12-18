@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { tick, type ComponentProps } from "svelte";
+import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Branch, FileDiff, Overlap, Status } from "$lib/api";
+import type { Branch, FileDiff, LfsLock, MetaIssue, Overlap, StashEntry, Status } from "$lib/api";
 import { paneLists } from "$lib/changes/rows";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
-import { fakeRepoTab } from "$lib/test/repoTab";
+import { fakeRepoTab } from "$lib/test/repoTab.svelte";
 import WorkingCopy from "./WorkingCopy.svelte";
 
 vi.mock("$lib/changes/rows", async (original) => {
@@ -50,11 +50,57 @@ const overlaps = (...paths: string[]): Overlap => ({
   })),
 });
 
+interface WorkingCopyOpts {
+  repoId?: number;
+  status?: Status;
+  revision?: number;
+  branch?: string;
+  lastAction?: string | null;
+  metaIssues?: MetaIssue[];
+  locks?: LfsLock[];
+  locksSupported?: boolean;
+  overlap?: Overlap | null;
+  pullAfterCommit?: boolean;
+  currentBranch?: Branch | null;
+  hasRemote?: boolean;
+  stashes?: StashEntry[];
+  foldDiff?: boolean;
+  suspended?: boolean;
+}
+
 /** The working copy in a fake repo tab, whose actions the tests read. */
-function mount(props: Partial<ComponentProps<typeof WorkingCopy>> = {}) {
-  const { tab, context } = fakeRepoTab();
-  const view = render(WorkingCopy, { props: { repoId: 1, status: STATUS, revision: 0, branch: "main", ...props }, context });
-  return { view, nav: tab.nav, actions: tab.actions };
+function mount(opts: WorkingCopyOpts = {}) {
+  const repoId = opts.repoId ?? 1;
+  const hasRemote = opts.hasRemote ?? false;
+  const currentBranch = opts.currentBranch ?? null;
+  const { tab, context } = fakeRepoTab({
+    session: {
+      id: repoId,
+      opened: { id: repoId, root: (opts.status ?? STATUS).root } as never,
+      status: opts.status ?? STATUS,
+      revision: opts.revision ?? 0,
+      branchName: opts.branch ?? "main",
+      lastAction: opts.lastAction ?? null,
+    },
+    extras: {
+      metaIssues: opts.metaIssues ?? [],
+      locks: opts.locks ?? [],
+      locksSupported: opts.locksSupported ?? false,
+      currentBranch,
+      branchData: hasRemote
+        ? { local: currentBranch ? [currentBranch] : [], remotes: [{ name: "origin", branches: [] }], fetched: null }
+        : null,
+      stashList: opts.stashes ?? [],
+    },
+    actions: {
+      pullAfterCommit: opts.pullAfterCommit ?? false,
+    },
+    watch: {
+      radar: opts.overlap ?? null,
+    },
+  });
+  const view = render(WorkingCopy, { props: { foldDiff: opts.foldDiff, suspended: opts.suspended }, context });
+  return { view, tab, nav: tab.nav, actions: tab.actions };
 }
 
 function setup() {
@@ -190,12 +236,13 @@ describe("WorkingCopy keys", () => {
 
   it("keeps the keyboard in the pane when the focused file leaves its list", async () => {
     mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
-    const { view } = mount();
+    const { tab } = mount();
     const row = screen.getByRole("button", { name: "stray.txt" });
     row.focus();
     await fireEvent.click(row);
 
-    await view.rerender({ status: { ...STATUS, entries: [STATUS.entries[0]] } });
+    tab.session.status = { ...STATUS, entries: [STATUS.entries[0]] };
+    await tick();
 
     await vi.waitFor(() => expect(screen.getByRole("group", { name: "Working copy pane" })).toContainElement(document.activeElement as HTMLElement));
   });
@@ -307,7 +354,7 @@ describe("WorkingCopy keys", () => {
 });
 
 describe("WorkingCopy layout", () => {
-  type Extra = Partial<ComponentProps<typeof WorkingCopy>>;
+  type Extra = WorkingCopyOpts;
   function show(extra: Extra = {}, status: Status = STATUS) {
     mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
     const { view, nav, actions } = mount({ ...extra, status });
@@ -420,10 +467,11 @@ describe("WorkingCopy layout", () => {
     });
     // Your own stash worded like gitgud's is still yours: only Rust's leftFor counts.
     const yours = stash(0, "main", "before switching to topic");
-    const { view, nav, actions } = mount({ stashes: [yours, stash(1, "topic", "before switching to main", "main")] });
+    const { tab, nav, actions } = mount({ stashes: [yours, stash(1, "topic", "before switching to main", "main")] });
     expect(screen.queryByText(/Stashed here/)).toBeNull();
 
-    await view.rerender({ stashes: [yours, stash(2, "main", "before switching to topic", "topic")] });
+    tab.extras.stashList = [yours, stash(2, "main", "before switching to topic", "topic")];
+    await tick();
     expect(screen.getByText("Stashed here before switching to topic")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await fireEvent.click(screen.getByRole("button", { name: "Pop" }));

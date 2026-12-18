@@ -105,26 +105,6 @@
   </PaneGuard>
 {:else}
   <PaneGuard what="The working copy" of={revision}>
-    <WorkingCopy
-      bind:this={workingCopy}
-      repoId={opened.id}
-      stats={extras.stats}
-      {status}
-      foldDiff={foldsDiff(layout, windowSize.height)}
-      {revision}
-      branch={session.branchName}
-      {busy}
-      {suspended}
-      lastAction={session.lastAction}
-      metaIssues={extras.metaIssues}
-      locks={extras.locks}
-      locksSupported={extras.locksSupported}
-      overlap={session.merging || session.rebasing || session.sequencer ? null : watch.radar}
-      stashes={extras.stashList}
-      currentBranch={extras.currentBranch}
-      hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
-      pullAfterCommit={actions.pullAfterCommit}
-      bind:selected={nav.selectedFile}
-    />
+    <WorkingCopy bind:this={workingCopy} foldDiff={foldsDiff(layout, windowSize.height)} {suspended} />
   </PaneGuard>
 {/if}

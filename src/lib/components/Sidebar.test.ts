@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
-import type { ComponentProps } from "svelte";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
-import type { Branches, ProposalSummary } from "$lib/api";
+import type { Branches, ProposalSummary, StashEntry } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
-import { fakeRepoTab } from "$lib/test/repoTab";
+import { fakeRepoTab } from "$lib/test/repoTab.svelte";
 import Sidebar from "./Sidebar.svelte";
 
 const DATA: Branches = {
@@ -16,12 +16,54 @@ const DATA: Branches = {
   fetched: null,
 };
 
+interface SidebarOpts {
+  data?: Branches | null;
+  stashList?: StashEntry[];
+  stashError?: string | null;
+  stopped?: string | null;
+  workingOpen?: boolean;
+  changesCount?: number;
+  oplogOpen?: boolean;
+  proposals?: ProposalSummary[];
+  unreadable?: { id: string; reason: string }[];
+  selectedProposal?: string | null;
+}
+
 /** The sidebar in a fake repo tab, whose actions the tests read. */
-function mount(props: Partial<ComponentProps<typeof Sidebar>> = {}) {
+function mount(opts: SidebarOpts = {}) {
   const calls = mockCommands({});
-  const { tab, context } = fakeRepoTab();
-  const view = render(Sidebar, { props: { repoId: 4, data: DATA, ...props }, context });
-  return { calls, view, nav: tab.nav, actions: tab.actions };
+  const stopped = opts.stopped ?? null;
+  const changesCount = opts.changesCount ?? 0;
+  const workingOpen = opts.workingOpen ?? true;
+  const oplogOpen = opts.oplogOpen ?? false;
+  const selectedProposal = opts.selectedProposal ?? null;
+  const { tab, context } = fakeRepoTab({
+    session: {
+      id: 4,
+      opened: { id: 4, root: "C:/r" } as never,
+      stopped,
+      status: { root: "C:/r", head: { kind: "branch", name: "master" }, entries: Array.from({ length: changesCount }) as never },
+    },
+    nav: {
+      inspector: oplogOpen ? "oplog" : "working",
+      detail: selectedProposal ? ({ kind: "proposal", id: selectedProposal } as never) : null,
+    },
+    edits: {
+      planning: workingOpen ? null : ({} as never),
+    },
+    conflicts: {
+      view: stopped ? ({} as never) : null,
+    },
+    extras: {
+      branchData: opts.data === undefined ? DATA : opts.data,
+      stashList: opts.stashList ?? [],
+      stashError: opts.stashError ?? null,
+      activeProposals: opts.proposals ?? [],
+      unreadableProposals: opts.unreadable ?? [],
+    },
+  });
+  const view = render(Sidebar, { context });
+  return { calls, view, tab, nav: tab.nav, actions: tab.actions };
 }
 
 const branchRows = () =>
@@ -94,10 +136,11 @@ describe("Sidebar", () => {
   });
 
   it("shows the lists it is given", async () => {
-    const { view } = mount();
+    const { tab } = mount();
     await screen.findByText("stack");
 
-    await view.rerender({ data: { ...DATA, local: DATA.local.slice(0, 1) } });
+    tab.extras.branchData = { ...DATA, local: DATA.local.slice(0, 1) };
+    await tick();
 
     expect(screen.queryByText("stack")).toBeNull();
   });
@@ -224,13 +267,12 @@ describe("Sidebar", () => {
   });
 
   it("says when the stashes can't be read, and asks for them again on Retry", async () => {
-    const onretry = vi.fn();
-    mount({ stashError: "bad reflog", onretry });
+    const { tab } = mount({ stashError: "bad reflog" });
 
     const section = await screen.findByRole("region", { name: "Stashes" });
     expect(within(section).getByRole("alert")).toHaveTextContent("bad reflog");
     await fireEvent.click(within(section).getByRole("button", { name: "Retry" }));
-    expect(onretry).toHaveBeenCalledOnce();
+    expect(tab.extras.refsRetries).toBe(1);
   });
 
   it("shows stashes section and handles select, pop, apply and drop", async () => {

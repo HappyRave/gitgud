@@ -1,27 +1,42 @@
 import { render, screen } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import type { Branch } from "$lib/api";
+import { fakeRepoTab } from "$lib/test/repoTab.svelte";
 import RepoToolbar from "./RepoToolbar.svelte";
 
 const can = { fetch: true, pull: true, push: true, stash: true, undo: false, redo: false };
 
 function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, hasRemote = true) {
   const currentBranch: Branch = { name: "DevMax", current: true, upstream: "origin/DevMax", ahead: 0, behind: 0, ...branch };
+  const { context } = fakeRepoTab({
+    session: {
+      opened: { id: 1, root: "C:/work/playfield" } as never,
+      status: { root: "C:/work/playfield", head: { kind: "branch", name: "DevMax" }, entries: [] },
+      branchName: "DevMax",
+      rebasing: null,
+      merging: null,
+      busy: false,
+      lastAction: null,
+      nextRedo: null,
+    },
+    extras: {
+      currentBranch: branchesLoaded ? currentBranch : null,
+      branchData: branchesLoaded
+        ? {
+            local: [currentBranch],
+            remotes: hasRemote ? [{ name: "origin", branches: [] }] : [],
+            fetched: null,
+          }
+        : null,
+    },
+    commands: { can: allowed as never },
+  });
   render(RepoToolbar, {
-    path: "C:/work/playfield",
-    root: "C:/work/playfield",
-    status: { root: "C:/work/playfield", head: { kind: "branch", name: "DevMax" }, entries: [] },
-    branchName: "DevMax",
-    currentBranch: branchesLoaded ? currentBranch : null,
-    branchesLoaded,
-    hasRemote,
-    rebasing: null,
-    merging: false,
-    can: allowed,
-    busy: false,
-    lastAction: null,
-    nextRedo: null,
-    onopenother: () => {},
+    props: {
+      path: "C:/work/playfield",
+      onopenother: () => {},
+    },
+    context,
   });
   if (!branchesLoaded) {
     return null;

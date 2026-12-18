@@ -313,25 +313,7 @@
 <svelte:window onkeydown={commands.handleKeydown} />
 
 <main class="app" bind:this={rootEl}>
-  <RepoToolbar
-    {path}
-    root={opened?.root ?? null}
-    {status}
-    branchName={session.branchName}
-    currentBranch={extras.currentBranch}
-    branchesLoaded={extras.branchData !== null}
-    hasRemote={(extras.branchData?.remotes.length ?? 0) > 0}
-    {rebasing}
-    merging={!!merging}
-    can={commands.can}
-    {busy}
-    sideOpen={nav.sideOpen}
-    picking={nav.pickingBranch}
-    bind:branchPill
-    lastAction={session.lastAction}
-    nextRedo={session.nextRedo}
-    {onopenother}
-  />
+  <RepoToolbar {path} bind:branchPill {onopenother} />
 
   {#if nav.pickingBranch && opened && extras.branchData && branchPill}
     <BranchPicker
@@ -384,29 +366,7 @@
       {/if}
       <div class="contents" data-pane="sidebar">
         <PaneGuard what="The sidebar" class="side">
-          <Sidebar
-            repoId={opened.id}
-            {busy}
-            refreshingLocks={extras.refreshingLocks}
-            data={extras.branchData}
-            stashList={extras.stashList}
-            error={extras.branchError}
-            stashError={extras.stashError}
-            onretry={() => extras.refsRetries++}
-            stopped={conflicted ? session.stopped : null}
-            selectedStash={nav.detail?.kind === "stash" ? nav.detail.index : null}
-            proposals={extras.activeProposals}
-            unreadable={extras.unreadableProposals}
-            worktrees={extras.linkedWorktrees}
-            stacks={extras.stackList}
-            selectedProposal={nav.detail?.kind === "proposal" ? nav.detail.id : null}
-            workingOpen={nav.inspector === "working" && !nav.detail && !planning && !edits.done}
-            changesCount={status.entries.length}
-            oplogOpen={nav.inspector === "oplog" && !nav.detail}
-            lfsInfo={extras.lfs}
-            locks={extras.locks}
-            tags={extras.tagList}
-          />
+          <Sidebar />
         </PaneGuard>
       </div>
       <Splitter

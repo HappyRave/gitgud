@@ -1,14 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Branch, CommitOptions, Head, Hunk, LfsLock, LineSelect, MetaIssue, Overlap, OverlapFile, Side, StashEntry, Status } from "$lib/api";
+  import type { Head, Side, Status } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
-  import { chipCounts, NO_STATS, paneLists, visibleFiles, type ChangeStatsBySide, type PaneKind, type PaneOptions } from "$lib/changes/rows";
+  import { chipCounts, paneLists, visibleFiles, type PaneKind, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
   import { laneLine } from "$lib/overlap/radar";
   import { leftStash } from "$lib/refs/leftStash";
-  import type { Pending } from "$lib/repo/actions.svelte";
   import { repoTab } from "$lib/repo/context";
   import { fileName } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -37,7 +36,7 @@
   import Icon from "./Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
-  const { session, nav, actions, commands } = repoTab();
+  const { session, nav, actions, commands, extras, watch } = repoTab();
   const { stage: onstage, unstage: onunstage, discard: ondiscard, lockFile: onlock, unlockFile: onunlock } = actions;
   const fileActions: FileActions = {
     history: nav.openFileHistory,
@@ -48,51 +47,32 @@
   };
 
   let {
-    repoId,
-    status,
-    revision,
-    branch,
-    busy = false,
-    suspended = false,
-    lastAction = null,
-    metaIssues = [],
-    locks = [],
-    locksSupported = false,
-    overlap = null,
-    pullAfterCommit = false,
-    currentBranch = null,
-    hasRemote = false,
-    selected = $bindable(null),
-    stashes = [],
     foldDiff = false,
-    stats = NO_STATS,
+    suspended = false,
   }: {
-    /** Lines added / removed per changed file (R20 W2). */
-    stats?: ChangeStatsBySide;
     /** A short or stacked window (R14): the diff opens over the lists on a file click instead of under them. */
     foldDiff?: boolean;
-    repoId: number;
-    status: Status;
-    revision: number;
-    branch: string;
-    busy?: boolean;
     /** A dialog is open over the page: the single-key shortcuts stay off. */
     suspended?: boolean;
-    lastAction?: string | null;
-    metaIssues?: MetaIssue[];
-    locks?: LfsLock[];
-    locksSupported?: boolean;
-    /** Files also changed on the upstream (R11 overlap radar). */
-    overlap?: Overlap | null;
-    /** "Commit, then pull" is armed: the next commit pulls. */
-    pullAfterCommit?: boolean;
-    /** For the clean panel: what's left to push or pull. */
-    currentBranch?: Branch | null;
-    hasRemote?: boolean;
-    stashes?: StashEntry[];
-    /** The file whose diff is shown. */
-    selected?: FileRef | null;
   } = $props();
+
+  const EMPTY_STATUS: Status = { root: "", head: { kind: "unborn", name: "" }, entries: [] };
+  const repoId = $derived(session.id ?? 0);
+  const status = $derived(session.status ?? EMPTY_STATUS);
+  const revision = $derived(session.revision);
+  const branch = $derived(session.branchName);
+  const busy = $derived(session.busy);
+  const lastAction = $derived(session.lastAction);
+  const stats = $derived(extras.stats);
+  const metaIssues = $derived(extras.metaIssues);
+  const locks = $derived(extras.locks);
+  const locksSupported = $derived(extras.locksSupported);
+  const overlap = $derived(session.merging || session.rebasing || session.sequencer ? null : watch.radar);
+  const pullAfterCommit = $derived(actions.pullAfterCommit);
+  const currentBranch = $derived(extras.currentBranch);
+  const hasRemote = $derived((extras.branchData?.remotes.length ?? 0) > 0);
+  const stashes = $derived(extras.stashList);
+  const selected = $derived(nav.selectedFile);
 
   const filter = $derived(changesFilterFor(status.root));
   const view = $derived(prefs.changesView);
@@ -202,7 +182,7 @@
 
   function applySelection(next: FileSelection) {
     resume = null;
-    selected = next.active;
+    nav.selectedFile = next.active;
     anchor = next.anchor;
     multiSide = next.active?.side ?? null;
     multiKeys = next.keys;

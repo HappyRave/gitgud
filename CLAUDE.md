@@ -304,7 +304,7 @@ replaying at most 255 rows (spike 4.3). `Session`'s methods live in `session/`, 
   (`commands.svelte.ts`: `can`, keys, Ctrl+K) and `RepoMenus` (`menus.ts`, `rowMenus.ts`), which
   components reach through `getRepoTab()` (`$lib/repo/context.ts`; `repoTab()` for one that only lives in
   a tab, as `Sidebar` and `WorkingCopy` do, which take no action callbacks; tests give them
-  `fakeRepoTab()` from `$lib/test/repoTab.ts`), `Conflicts`
+  `fakeRepoTab()` from `$lib/test/repoTab.svelte`), `Conflicts`
   (`$lib/merge/conflicts.svelte.ts`), `HistoryEdits` (`$lib/plan/edits.svelte.ts`), `OverlapWatch`
   (`$lib/overlap/watch.svelte.ts`), `HistoryHeader`, `RepoBanners`, `RepoConflictPane`, `RepoInspector`,
   `RepoHeadsUp`, and `$lib/repo/paneSizing.ts`; the inspector shows one `Detail` (`DetailPane.svelte`);

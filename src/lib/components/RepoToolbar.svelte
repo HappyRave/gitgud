@@ -1,76 +1,38 @@
 <script lang="ts">
-  import type { Branch, RebaseState, Status } from "$lib/api";
   import { middleTruncate, repoName } from "$lib/text";
-  import { getRepoTab } from "$lib/repo/context";
+  import { repoTab } from "$lib/repo/context";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { jobLine, stripView } from "$lib/jobs/strip";
   import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
 
-  const { nav, commands } = getRepoTab();
+  const { session, nav, extras, commands } = repoTab();
 
   let {
     path,
-    root,
-    status,
-    branchName,
-    currentBranch,
-    branchesLoaded,
-    hasRemote = true,
-    rebasing,
-    merging,
-    can,
-    busy,
-    sideOpen = false,
-    picking = false,
     branchPill = $bindable(),
-    onsidebar = commands?.toggleSidebar,
-    lastAction,
-    nextRedo,
     onopenother,
-    onnewbranch = nav?.newBranchFromDetached ?? (() => {}),
-    onpickbranch = commands?.pickBranch ?? (() => {}),
-    onfetch = commands?.runFetch ?? (() => {}),
-    onpull = commands?.runPull ?? (() => {}),
-    onpush = commands?.runPush ?? (() => {}),
-    onstash = commands?.runStash ?? (() => {}),
-    onundo = commands?.runUndo ?? (() => {}),
-    onredo = commands?.runRedo ?? (() => {}),
   }: {
     /** The path the tab opened, named while the repo isn't open yet. */
     path: string;
-    root: string | null;
-    status: Status | null;
-    branchName: string;
-    currentBranch: Branch | null;
-    /** The branch list has been read: until then the pill's and the buttons' counts aren't known, and
-     *  drawing them without would move every button when the counts arrive. */
-    branchesLoaded: boolean;
-    hasRemote?: boolean;
-    rebasing: RebaseState | null;
-    merging: boolean;
-    /** Which of the toolbar's commands can run now (the same rules as their keys and the palette). */
-    can: { fetch: boolean; pull: boolean; push: boolean; stash: boolean; undo: boolean; redo: boolean; switchBranch?: boolean; sidebar?: boolean };
-    busy: boolean;
-    /** The sidebar drawer of a narrow window is open. */
-    sideOpen?: boolean;
-    /** The branch picker is open, under `branchPill`. */
-    picking?: boolean;
     branchPill?: HTMLElement;
-    onsidebar?: () => void;
-    lastAction: string | null;
-    nextRedo: string | null;
     onopenother: () => void;
-    /** "Create branch…" on a detached HEAD. */
-    onnewbranch?: () => void;
-    onpickbranch?: () => void;
-    onfetch?: () => void;
-    onpull?: () => void;
-    onpush?: () => void;
-    onstash?: () => void;
-    onundo?: () => void;
-    onredo?: () => void;
   } = $props();
+
+  const root = $derived(session.opened?.root ?? null);
+  const status = $derived(session.status);
+  const branchName = $derived(session.branchName);
+  const currentBranch = $derived(extras.currentBranch);
+  const branchesLoaded = $derived(extras.branchData !== null);
+  const hasRemote = $derived((extras.branchData?.remotes.length ?? 0) > 0);
+  const rebasing = $derived(session.rebasing);
+  const merging = $derived(!!session.merging);
+  const can = $derived(commands.can);
+  const busy = $derived(session.busy);
+  const sideOpen = $derived(nav.sideOpen);
+  const picking = $derived(nav.pickingBranch);
+  const lastAction = $derived(session.lastAction);
+  const nextRedo = $derived(session.nextRedo);
 
   let more = $state<{ x: number; y: number } | null>(null);
 
@@ -93,14 +55,14 @@
 </script>
 
 <header class="tb">
-  {#if can.sidebar && onsidebar}
+  {#if can.sidebar}
     <button
       class="pill side"
       class:on={sideOpen}
       aria-label="Sidebar"
       aria-expanded={sideOpen}
       title="Branches, remotes, stashes (Ctrl+Shift+B)"
-      onclick={onsidebar}><Icon name="sidebar" /></button
+      onclick={commands.toggleSidebar}><Icon name="sidebar" /></button
     >
   {/if}
   <button class="pill repo" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother}>
@@ -118,7 +80,7 @@
     {:else if status.head.kind === "detached"}
       <span class="pill warn" bind:this={branchPill} title="Commits made here belong to no branch">
         <Icon name="warning" /> Detached HEAD at {branchName}
-        <button class="bare link" disabled={busy} onclick={onnewbranch}>Create branch…</button>
+        <button class="bare link" disabled={busy} onclick={nav.newBranchFromDetached}>Create branch…</button>
       </span>
     {:else}
       <button
@@ -130,7 +92,7 @@
         aria-expanded={picking}
         title="Current branch: {branchName}{currentBranch?.upstream ? ` · tracks ${currentBranch.upstream}` : ' · not published'} · switch branch (Ctrl+Shift+K)"
         disabled={!can.switchBranch}
-        onclick={onpickbranch}
+        onclick={commands.pickBranch}
       >
         <Icon name="branch" />
         <span class="nm">{middleTruncate(branchName, 44)}</span>
@@ -144,14 +106,14 @@
         <span class="ab"><Icon name="caret" /></span>
       </button>
     {/if}
-    <button class="tuckable" disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={onfetch}
+    <button class="tuckable" disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={commands.runFetch}
       ><Icon name="kDown" /><span class="lbl">Fetch</span></button
     >
     <button
       class:pri={behind > 0}
       disabled={!can.pull}
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
-      onclick={onpull}
+      onclick={commands.runPull}
     >
       <Icon name="pull" /><span class="run"
         ><span class="lbl">Pull</span>{#if behind}<span class="ab"><Icon name="kDown" />{behind}</span>{/if}</span
@@ -165,7 +127,7 @@
         : pushLit === "outline"
           ? "Push (Ctrl+Shift+P) · pull first: the remote has commits you don't"
           : "Push (Ctrl+Shift+P)"}
-      onclick={onpush}
+      onclick={commands.runPush}
     >
       <Icon name="push" /><span class="run"
         ><span class="lbl">{publish ? "Publish" : "Push"}</span>{#if ahead}<span class="ab"
@@ -173,7 +135,7 @@
           >{/if}</span
       >
     </button>
-    <button class="tuckable" disabled={!can.stash} title="Stash uncommitted changes" onclick={onstash}
+    <button class="tuckable" disabled={!can.stash} title="Stash uncommitted changes" onclick={commands.runStash}
       ><Icon name="stash" /><span class="lbl">Stash…</span></button
     >
     <span class="sp"></span>
@@ -183,12 +145,12 @@
       >
     {/if}
     <button class="pill more" aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore}><Icon name="more" /></button>
-    <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={onundo}>
+    <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={commands.runUndo}>
       <Icon name="undo" /><span class="run"
         ><span class="lbl">Undo{lastAction ? `: ${lastAction}` : ""}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
       >
     </button>
-    <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={onredo}><Icon name="redo" /></button>
+    <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={commands.runRedo}><Icon name="redo" /></button>
   {/if}
 </header>
 
@@ -198,8 +160,8 @@
     y={more.y}
     items={[
       { label: "Open another repository…", run: onopenother },
-      { label: "Fetch all remotes", hint: "Ctrl+Shift+F", disabled: !can.fetch, run: onfetch },
-      { label: "Stash uncommitted changes…", disabled: !can.stash, run: onstash },
+      { label: "Fetch all remotes", hint: "Ctrl+Shift+F", disabled: !can.fetch, run: commands.runFetch },
+      { label: "Stash uncommitted changes…", disabled: !can.stash, run: commands.runStash },
     ]}
     onclose={() => (more = null)}
   />
