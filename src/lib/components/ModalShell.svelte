@@ -4,38 +4,47 @@
 
   let {
     open = true,
+    suspended = false,
     label,
+    labelledBy,
+    layer,
     closeOnEscape = true,
     overlayClass = "",
     cardClass = "",
+    cardStyle,
     cardEl = $bindable<HTMLElement | null>(null),
     onclose,
     onkeydown,
     children,
   }: {
     open?: boolean;
-    label: string;
+    suspended?: boolean;
+    label?: string;
+    labelledBy?: string;
+    layer?: number;
     closeOnEscape?: boolean;
     overlayClass?: string;
     cardClass?: string;
+    cardStyle?: string;
     cardEl?: HTMLElement | null;
     onclose: () => void;
     onkeydown?: (event: KeyboardEvent) => void;
     children: Snippet;
   } = $props();
 
-  const modal = registerModal(() => open);
-  useFocusTrap(
-    () => cardEl,
-    () => open && modal.isTop,
-  );
+  const active = () => open && !suspended;
+  const visible = () => active() && !cardEl?.closest("[hidden], .off");
+  const modal = registerModal(active);
+  useFocusTrap(() => cardEl, () => visible() && modal.isTop);
 
-  function handleKeydown(event: KeyboardEvent) {
-    if (!modal.isTop) {
-      return;
+  function handleCardKeydown(event: KeyboardEvent) {
+    if (modal.isTop && visible()) {
+      onkeydown?.(event);
     }
-    onkeydown?.(event);
-    if (!event.defaultPrevented && closeOnEscape && event.key === "Escape") {
+  }
+
+  function handleWindowKeydown(event: KeyboardEvent) {
+    if (!event.defaultPrevented && closeOnEscape && event.key === "Escape" && modal.isTop && visible()) {
       event.preventDefault();
       event.stopPropagation();
       onclose();
@@ -43,15 +52,25 @@
   }
 </script>
 
-<div class="overlay {overlayClass}" class:shut={!open} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<svelte:window onkeydown={handleWindowKeydown} />
+
+<div
+  class="overlay {overlayClass}"
+  class:shut={!open}
+  style:z-index={layer}
+  role="presentation"
+  onclick={(e) => e.target === e.currentTarget && active() && modal.isTop && onclose()}
+>
   <div
     bind:this={cardEl}
     class="modal-card {cardClass}"
+    style={cardStyle}
     role="dialog"
     aria-modal="true"
-    aria-label={label}
+    aria-label={labelledBy ? undefined : label}
+    aria-labelledby={labelledBy}
     tabindex="-1"
-    onkeydown={handleKeydown}
+    onkeydown={handleCardKeydown}
   >
     {@render children()}
   </div>

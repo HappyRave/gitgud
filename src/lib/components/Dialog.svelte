@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { registerModal, useFocusTrap } from "$lib/modal.svelte";
+  import ModalShell from "./ModalShell.svelte";
 
   let {
     title,
@@ -35,57 +35,35 @@
   } = $props();
 
   const headingId = `dlg-${Math.random().toString(36).slice(2, 8)}`;
-  let dlgEl = $state<HTMLElement | null>(null);
-  const visible = () => !suspended && !dlgEl?.closest("[hidden], .off");
-  const modal = registerModal(() => !suspended);
-  useFocusTrap(() => dlgEl, () => visible());
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
     onsubmit?.();
   }
-
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && modal.isTop && visible()) {
-      event.preventDefault();
-      oncancel();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-<div class="overlay" style:z-index={layer} role="presentation" onclick={(e) => e.target === e.currentTarget && oncancel()}>
-  <div class="dlg" bind:this={dlgEl} style:--w="{width}px" role="dialog" aria-modal="true" aria-labelledby={headingId} tabindex="-1">
-    <h2 id={headingId} class:rich={!!heading}>
-      {#if heading}{@render heading()}{:else}{title}{/if}
-    </h2>
-    <svelte:element this={onsubmit ? "form" : "div"} class="inner" onsubmit={submit}>
-      <div class="body">{@render children()}</div>
-      {#if actions}
-        <div class="bt">
-          {#if hint}<span class="ab">{hint}</span>{/if}
-          <span class="sp"></span>
-          <button type="button" onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
-          {@render actions()}
-        </div>
-      {:else if footer}
-        <div class="bt">{@render footer()}</div>
-      {/if}
-    </svelte:element>
-  </div>
-</div>
+<ModalShell {suspended} labelledBy={headingId} {layer} cardClass="dlg" cardStyle="--w: {width}px" onclose={oncancel}>
+  <h2 id={headingId} class:rich={!!heading}>
+    {#if heading}{@render heading()}{:else}{title}{/if}
+  </h2>
+  <svelte:element this={onsubmit ? "form" : "div"} class="inner" onsubmit={submit}>
+    <div class="body">{@render children()}</div>
+    {#if actions}
+      <div class="bt">
+        {#if hint}<span class="ab">{hint}</span>{/if}
+        <span class="sp"></span>
+        <button type="button" onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
+        {@render actions()}
+      </div>
+    {:else if footer}
+      <div class="bt">{@render footer()}</div>
+    {/if}
+  </svelte:element>
+</ModalShell>
 
 <style>
-  .overlay {
-    padding-top: 12vh;
-  }
-  .dlg {
+  :global(.modal-card.dlg) {
     width: min(var(--w, 460px), 92vw);
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: var(--shadow-modal);
     padding: 14px 16px 12px;
     display: grid;
     gap: 10px;
