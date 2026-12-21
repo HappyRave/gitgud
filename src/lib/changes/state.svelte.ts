@@ -54,3 +54,7 @@ export const changesFilterFor = (root: string) => filterIn(byRoot, root);
 
 /** Commit and stash details' own filter and folds, kept across the revisions shown until cleared (Max 2026-12-10). */
 export const revisionFilterFor = (repoId: number) => filterIn(byRepo, repoId);
+
+export const forgetRevisionFilter = (repoId: number) => {
+  byRepo.delete(repoId);
+};

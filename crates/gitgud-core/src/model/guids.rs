@@ -44,6 +44,8 @@ pub(crate) fn short(guid: &str) -> String {
 
 /// How many commit trees' `.meta` scans a repo keeps.
 const KEPT_TREES: usize = 8;
+/// Cap on cached `.meta` blob GUID lookups per repo.
+const MAX_META_BLOB_GUIDS: usize = 50_000;
 
 impl<'a> Guids<'a> {
     pub fn new(files: &'a Files<'a>) -> Self {
@@ -160,37 +162,52 @@ impl<'a> Guids<'a> {
 
     /// A commit's `.meta` GUIDs, each blob read once per repo.
     fn scan(&self) -> Result<HashMap<String, String>, Error> {
+        self.scan_with_cap(MAX_META_BLOB_GUIDS)
+    }
+
+    fn scan_with_cap(&self, limit: usize) -> Result<HashMap<String, String>, Error> {
         let mut out = HashMap::new();
         let repo = self.files.repo;
         let blob_cache = repo.caches.get_carry::<MetaBlobGuidsCache>(true);
-        let unread: Vec<gix::ObjectId> = {
+        let mut pending: Vec<(gix::ObjectId, &str)> = Vec::new();
+        let mut unread: Vec<gix::ObjectId> = Vec::new();
+        let mut commit_ids = std::collections::HashSet::new();
+        {
             let known = lock(&blob_cache);
-            let mut seen = std::collections::HashSet::new();
-            self.metas()
-                .filter_map(|(i, _)| self.files.blob(i))
-                .filter(|id| !known.0.contains_key(id) && seen.insert(*id))
-                .collect()
-        };
-        const MAX_META_BLOB_GUIDS: usize = 50_000;
+            let mut seen_unread = std::collections::HashSet::new();
+            for (i, p) in self.metas() {
+                let Some(id) = self.files.blob(i) else {
+                    continue;
+                };
+                commit_ids.insert(id);
+                if let Some(guid) = known.0.get(&id) {
+                    if let Some(g) = guid {
+                        out.entry(g.clone())
+                            .or_insert_with(|| p[..p.len() - ".meta".len()].to_owned());
+                    }
+                } else {
+                    pending.push((id, p));
+                    if seen_unread.insert(id) {
+                        unread.push(id);
+                    }
+                }
+            }
+        }
 
         if !unread.is_empty() {
             let newly_read = read_guids(repo, &unread)?;
+            let read_map: HashMap<gix::ObjectId, Option<&str>> = newly_read
+                .iter()
+                .map(|(id, g)| (*id, g.as_deref()))
+                .collect();
+            for (id, p) in pending {
+                if let Some(Some(g)) = read_map.get(&id) {
+                    out.entry((*g).to_owned())
+                        .or_insert_with(|| p[..p.len() - ".meta".len()].to_owned());
+                }
+            }
             let mut cache = lock(&blob_cache);
-            if cache.0.len().saturating_add(newly_read.len()) > MAX_META_BLOB_GUIDS {
-                cache.0.clear();
-            }
-            cache.0.extend(newly_read);
-        }
-        let known = lock(&blob_cache);
-        for (i, p) in self.metas() {
-            let guid = self
-                .files
-                .blob(i)
-                .and_then(|id| known.0.get(&id).cloned().flatten());
-            if let Some(g) = guid {
-                out.entry(g)
-                    .or_insert_with(|| p[..p.len() - ".meta".len()].to_owned());
-            }
+            insert_meta_blob_guids(&mut cache.0, newly_read, &commit_ids, limit);
         }
         Ok(out)
     }
@@ -207,6 +224,25 @@ impl<'a> Guids<'a> {
             }
         }
         Ok(out)
+    }
+}
+
+fn insert_meta_blob_guids(
+    cache: &mut HashMap<gix::ObjectId, Option<String>>,
+    newly_read: Vec<(gix::ObjectId, Option<String>)>,
+    keep_ids: &std::collections::HashSet<gix::ObjectId>,
+    limit: usize,
+) {
+    cache.extend(newly_read);
+    if cache.len() > limit {
+        cache.retain(|id, _| keep_ids.contains(id));
+    }
+    if cache.len() > limit {
+        let excess = cache.len() - limit;
+        let drop_ids: Vec<gix::ObjectId> = cache.keys().take(excess).copied().collect();
+        for id in drop_ids {
+            cache.remove(&id);
+        }
     }
 }
 
@@ -324,5 +360,52 @@ mod tests {
         let again = scans();
         assert_eq!(again.len(), 1);
         assert!(Arc::ptr_eq(&first[0], &again[0]));
+    }
+
+    #[test]
+    fn meta_blob_guids_cache_evicts_older_entries_and_enforces_cap() {
+        let id = |n: u8| gix::ObjectId::from_bytes_or_panic(&[n; 20]);
+        let mut cache = HashMap::new();
+        cache.insert(id(1), Some("old1".into()));
+        cache.insert(id(2), Some("old2".into()));
+        let keep: std::collections::HashSet<_> = [id(3), id(4)].into_iter().collect();
+        insert_meta_blob_guids(
+            &mut cache,
+            vec![(id(3), Some("new3".into())), (id(4), Some("new4".into()))],
+            &keep,
+            2,
+        );
+        assert_eq!(cache.len(), 2);
+        assert!(cache.contains_key(&id(3)) && cache.contains_key(&id(4)));
+
+        // Even when the active commit exceeds the limit, the cap is still enforced.
+        let keep_all: std::collections::HashSet<_> = [id(3), id(4), id(5)].into_iter().collect();
+        insert_meta_blob_guids(&mut cache, vec![(id(5), Some("new5".into()))], &keep_all, 2);
+        assert_eq!(cache.len(), 2);
+    }
+
+    #[test]
+    fn scan_with_cap_returns_all_commit_guids_even_when_evicting() {
+        let repo = TestRepo::init();
+        let c = "cccc3333000000000000000000000000";
+        repo.write("Assets/a.png.meta", &format!("guid: {A}\n"))
+            .write("Assets/b.png.meta", &format!("guid: {B}\n"))
+            .write("Assets/c.png.meta", &format!("guid: {c}\n"))
+            .commit_all("three metas");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let files = Files::new(&r, &Version::Head).unwrap();
+        let guids = Guids::new(&files).scan_with_cap(2).unwrap();
+        assert_eq!(guids.get(A).map(String::as_str), Some("Assets/a.png"));
+        assert_eq!(guids.get(B).map(String::as_str), Some("Assets/b.png"));
+        assert_eq!(guids.get(c).map(String::as_str), Some("Assets/c.png"));
+        assert!(
+            r.caches
+                .get_carry::<MetaBlobGuidsCache>(true)
+                .lock()
+                .unwrap()
+                .0
+                .len()
+                <= 2
+        );
     }
 }

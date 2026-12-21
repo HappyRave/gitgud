@@ -134,6 +134,14 @@ fn split_result<T>(r: Result<T, Error>) -> (Option<T>, Option<String>) {
     }
 }
 
+fn join_split<T>(
+    handle: std::thread::ScopedJoinHandle<'_, (Option<T>, Option<String>)>,
+) -> (Option<T>, Option<String>) {
+    handle
+        .join()
+        .unwrap_or_else(|_| (None, Some("background read panicked".into())))
+}
+
 #[tauri::command]
 pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, Error> {
     crate::blocking(app, move |app| {
@@ -285,13 +293,32 @@ session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<Fi
 session_cmd!(blame_file(id: u32, path: String, rev: Option<String>) -> Vec<BlameLine> => |s| s.blame_file(id, &path, rev.as_deref()));
 session_cmd!(repo_refs_extras(id: u32) -> RepoRefsExtras => |s| {
     let open = s.get(id)?;
-    let (unity, unity_error) = split_result(s.unity_info(id));
-    let (branches, branch_error) = split_result(open.repo.branches());
-    let (stashes, stash_error) = split_result(open.repo.stashes());
-    let (lfs, lfs_error) = split_result(s.lfs_info(id));
-    let (tags, tags_error) = split_result(s.tags(id));
-    let (stacks, stacks_error) = split_result(s.branch_stacks(id));
-    let (worktrees, worktrees_error) = split_result(s.worktrees_list(id));
+    let (
+        (unity, unity_error),
+        (branches, branch_error),
+        (stashes, stash_error),
+        (lfs, lfs_error),
+        (tags, tags_error),
+        (stacks, stacks_error),
+        (worktrees, worktrees_error),
+    ) = std::thread::scope(|scope| {
+        let unity = scope.spawn(|| split_result(s.unity_info(id)));
+        let branches = scope.spawn(|| split_result(open.repo.branches()));
+        let stashes = scope.spawn(|| split_result(open.repo.stashes()));
+        let lfs = scope.spawn(|| split_result(s.lfs_info(id)));
+        let tags = scope.spawn(|| split_result(s.tags(id)));
+        let stacks = scope.spawn(|| split_result(s.branch_stacks(id)));
+        let worktrees = split_result(s.worktrees_list(id));
+        (
+            join_split(unity),
+            join_split(branches),
+            join_split(stashes),
+            join_split(lfs),
+            join_split(tags),
+            join_split(stacks),
+            worktrees,
+        )
+    });
     Ok(RepoRefsExtras {
         unity,
         unity_error,
@@ -311,12 +338,16 @@ session_cmd!(repo_refs_extras(id: u32) -> RepoRefsExtras => |s| {
 });
 session_cmd!(repo_status_extras(id: u32, include_stats: Option<bool>) -> RepoStatusExtras => |s| {
     let _ = s.get(id)?;
-    let (change_stats, change_stats_error) = if include_stats.unwrap_or(true) {
-        split_result(s.change_stats(id))
-    } else {
-        (None, None)
-    };
-    let (proposals, proposals_error) = split_result(s.proposals_list(id));
+    let ((change_stats, change_stats_error), (proposals, proposals_error)) =
+        if include_stats.unwrap_or(true) {
+            std::thread::scope(|scope| {
+                let proposals = scope.spawn(|| split_result(s.proposals_list(id)));
+                let stats = split_result(s.change_stats(id));
+                (stats, join_split(proposals))
+            })
+        } else {
+            ((None, None), split_result(s.proposals_list(id)))
+        };
     Ok(RepoStatusExtras {
         change_stats,
         change_stats_error,

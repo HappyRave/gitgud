@@ -5,7 +5,7 @@ use gitgud_core::session::Session;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime};
 
 mod commands;
-mod images;
+mod protocol;
 mod updater;
 
 /// Runs `f` on tauri's blocking pool. Network and other long git work goes here,
@@ -242,6 +242,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
     } else {
         builder
     };
+    let protocol_pool = std::sync::Arc::new(protocol::ProtocolPool::new());
     builder
         .manage(Session::default())
         .manage(commands::library::ActiveClone::default())
@@ -250,7 +251,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
         .manage(commands::tools::Monitor::default())
         .manage(commands::tools::ToolsCache::default())
         .manage(updater::PendingUpdate::default())
-        .register_asynchronous_uri_scheme_protocol("gitgud", |ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("gitgud", move |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let uri = request.uri().to_string();
             let method = request.method().to_string();
@@ -261,8 +262,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
                 .map(str::to_owned);
             let body = request.into_body();
             let arrived = std::time::Instant::now();
-            tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(images::respond_timed(
+            protocol_pool.spawn(move || {
+                responder.respond(protocol::respond_timed(
                     &app.state::<Session>(),
                     &method,
                     &uri,

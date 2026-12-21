@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { forgetRevisionFilter } from "$lib/changes/state.svelte";
 import { clearDraft } from "$lib/commitMessages";
 import { type Failure, failure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
@@ -487,19 +488,23 @@ export class RepoSession {
       const next = await openRepo(path);
       openedNext = next;
       if (this.#destroyed) {
+        forgetRevisionFilter(next.id);
         closeRepo(next.id).catch((err) => console.error("close repo:", err));
         return;
       }
       await this.present(next);
       if (this.#destroyed) {
+        forgetRevisionFilter(next.id);
         closeRepo(next.id).catch((err) => console.error("close repo:", err));
         return;
       }
       if (prevId !== null && prevId !== next.id) {
+        forgetRevisionFilter(prevId);
         closeRepo(prevId).catch((err) => console.error("close repo:", err));
       }
     } catch (err) {
       if (openedNext && this.opened?.id !== openedNext.id) {
+        forgetRevisionFilter(openedNext.id);
         closeRepo(openedNext.id).catch((err) => console.error("close repo:", err));
       }
       if (!this.#destroyed) {
@@ -526,6 +531,7 @@ export class RepoSession {
     this.rebuilding = null;
     if (this.opened) {
       clearDraft(this.opened.id);
+      forgetRevisionFilter(this.opened.id);
       closeRepo(this.opened.id).catch((err) => console.error("close repo:", err));
     }
   }

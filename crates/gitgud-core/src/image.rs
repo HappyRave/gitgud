@@ -57,8 +57,11 @@ pub fn image_type(path: &str) -> Option<&'static str> {
 /// same texture (both sides of a compare, a warm-up) wait for one result.
 type Slot = std::sync::Arc<std::sync::Mutex<Option<Option<Vec<u8>>>>>;
 
-/// Bytes held, insertion order for eviction, and each texture's slot by content hash, size limit and kind.
-type ShrunkCache = (usize, VecDeque<u64>, HashMap<u64, Slot>);
+/// `(repo_key, texture_key)` so clearing one repo's cache leaves other repos warm.
+type CacheKey = (u64, u64);
+
+/// Bytes held, insertion order for eviction, and each texture's slot by repo, content hash, size limit and kind.
+type ShrunkCache = (usize, VecDeque<CacheKey>, HashMap<CacheKey, Slot>);
 
 /// How many times each texture was actually prepared (not found in a cache), for tests.
 #[cfg(test)]
@@ -133,8 +136,13 @@ fn texture_key_from_hash(content_hash: u64, max: u32, kind: Prepared) -> u64 {
     xxhash_rust::xxh64::xxh64(&key_bytes, 0)
 }
 
+fn repo_cache_key(repo: &Repo) -> u64 {
+    let key = crate::paths::folder_key(repo.root());
+    xxhash_rust::xxh64::xxh64(key.as_os_str().as_encoded_bytes(), 0)
+}
+
 /// The memory cache's slot for `key`, made when there is none.
-fn slot(key: u64) -> Slot {
+fn slot(key: CacheKey) -> Slot {
     let mut cache = lock(&SHRUNK);
     if let Some(s) = cache.2.get(&key) {
         return s.clone();
@@ -181,7 +189,7 @@ fn account(out: Option<&Vec<u8>>) {
 }
 
 /// Removes an empty slot after a failed load so future calls retry cleanly.
-fn drop_empty_slot(key: u64, slot: &Slot) {
+fn drop_empty_slot(key: CacheKey, slot: &Slot) {
     let mut cache = lock(&SHRUNK);
     if cache
         .2
@@ -194,7 +202,7 @@ fn drop_empty_slot(key: u64, slot: &Slot) {
 }
 
 struct EmptySlotGuard<'a> {
-    key: u64,
+    key: CacheKey,
     slot: &'a Slot,
     filled: bool,
 }
@@ -268,19 +276,21 @@ impl Texture {
 /// anything. The decode and the work after it hold a [`preview_permit`]; reading the
 /// file (an LFS download included) doesn't.
 fn prepare_keyed<'t>(
+    repo_key: u64,
     key: u64,
     max: u32,
     kind: Prepared,
     disk: Option<&crate::disk_cache::DiskCache>,
     texture: &mut dyn FnMut() -> Result<&'t Texture, Error>,
 ) -> Result<Option<Vec<u8>>, Error> {
-    let slot = slot(key);
+    let cache_key = (repo_key, key);
+    let slot = slot(cache_key);
     let mut held = lock(&slot);
     if let Some(out) = held.as_ref() {
         return Ok(out.clone());
     }
     let mut guard = EmptySlotGuard {
-        key,
+        key: cache_key,
         slot: &slot,
         filled: false,
     };
@@ -311,7 +321,23 @@ fn prepare_keyed<'t>(
     Ok(out)
 }
 
-/// Drops the shrunk textures kept in memory.
+/// Drops shrunk textures kept in memory for `repo` without evicting other repos.
+pub(crate) fn forget_shrunk_for(repo: &Repo) {
+    let target = repo_cache_key(repo);
+    let mut cache = lock(&SHRUNK);
+    let keys: Vec<CacheKey> = cache.2.keys().copied().filter(|k| k.0 == target).collect();
+    for key in keys {
+        if let Some(slot) = cache.2.remove(&key)
+            && let Ok(guard) = slot.try_lock()
+            && let Some(Some(bytes)) = guard.as_ref()
+        {
+            cache.0 = cache.0.saturating_sub(bytes.len());
+        }
+    }
+    cache.1.retain(|k| k.0 != target);
+}
+
+#[cfg(test)]
 pub(crate) fn forget_shrunk() {
     *lock(&SHRUNK) = Default::default();
 }
@@ -393,8 +419,9 @@ impl Repo {
             }
             Ok(texture.get().expect("just read"))
         };
+        let repo_key = repo_cache_key(self);
         for &(kind, key) in &keys {
-            if let Some(out) = prepare_keyed(key, max, kind, Some(&disk), &mut read)? {
+            if let Some(out) = prepare_keyed(repo_key, key, max, kind, Some(&disk), &mut read)? {
                 return Ok(wrap(kind, out));
             }
         }
@@ -438,10 +465,15 @@ impl Repo {
             }
             Ok(texture.get().expect("just read"))
         };
-        Ok(
-            prepare_keyed(key, 0, Prepared::Shown, Some(&disk), &mut read)?
-                .expect("Prepared::Shown always returns bytes"),
-        )
+        Ok(prepare_keyed(
+            repo_cache_key(self),
+            key,
+            0,
+            Prepared::Shown,
+            Some(&disk),
+            &mut read,
+        )?
+        .expect("Prepared::Shown always returns bytes"))
     }
 
     pub(crate) fn image_rgba(&self, path: &str, version: &Version) -> Result<RgbaImage, Error> {
@@ -1659,7 +1691,7 @@ mod tests {
         forget_shrunk();
         let key = 0xDEAD_BEEF_CAFE_0001u64;
         let panicked = std::panic::catch_unwind(|| {
-            let _ = prepare_keyed(key, 64, Prepared::Png, None, &mut || {
+            let _ = prepare_keyed(0, key, 64, Prepared::Png, None, &mut || {
                 panic!("simulated decoder panic")
             });
         });
@@ -1667,7 +1699,7 @@ mod tests {
 
         let img = encoded(&RgbaImage::new(16, 16), ImageFormat::Png);
         let tex = Texture::new("ok.png", img);
-        let res = prepare_keyed(key, 64, Prepared::Png, None, &mut || Ok(&tex));
+        let res = prepare_keyed(0, key, 64, Prepared::Png, None, &mut || Ok(&tex));
         assert!(res.is_ok(), "slot must not stay poisoned after panic");
         forget_shrunk();
     }

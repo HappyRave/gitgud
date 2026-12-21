@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Opened, RepoState } from "$lib/api";
+import { revisionFilterFor } from "$lib/changes/state.svelte";
 import { Failure } from "$lib/failure";
 import { RepoSession } from "$lib/repo/session.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -435,5 +436,23 @@ describe("RepoSession", () => {
 
     gate.resolve();
     await net;
+  });
+
+  it("forgets revision filters when the session is destroyed", async () => {
+    mockCommands({
+      open_repo: () => opened(0),
+      close_repo: () => null,
+      repo_state: () => state("main"),
+    });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    const filter = revisionFilterFor(1);
+    filter.text = "player";
+
+    session.destroy();
+
+    const next = revisionFilterFor(1);
+    expect(next).not.toBe(filter);
+    expect(next.text).toBe("");
   });
 });

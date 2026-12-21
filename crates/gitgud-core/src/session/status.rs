@@ -86,22 +86,24 @@ impl StatusScan {
     }
 }
 
-fn path_matches_scope(entry_path: &str, scope: &str) -> bool {
-    if cfg!(windows) {
-        if entry_path.is_ascii() && scope.is_ascii() {
-            return entry_path.eq_ignore_ascii_case(scope)
-                || (entry_path.len() > scope.len()
-                    && entry_path.as_bytes()[scope.len()] == b'/'
-                    && entry_path[..scope.len()].eq_ignore_ascii_case(scope));
-        }
-        let e = entry_path.to_lowercase();
-        let s = scope.to_lowercase();
-        return e == s || e.strip_prefix(&s).is_some_and(|rest| rest.starts_with('/'));
+fn normalize_scope_path(path: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) && path.chars().any(|c| c.is_uppercase()) {
+        std::borrow::Cow::Owned(path.to_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(path)
     }
-    entry_path == scope
-        || entry_path
-            .strip_prefix(scope)
-            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn matches_any_scope(path: &str, scope_set: &HashSet<std::borrow::Cow<'_, str>>) -> bool {
+    if scope_set.is_empty() {
+        return false;
+    }
+    let norm = normalize_scope_path(path);
+    if scope_set.contains(norm.as_ref()) {
+        return true;
+    }
+    norm.match_indices('/')
+        .any(|(i, _)| scope_set.contains(&norm[..i]))
 }
 
 pub(super) fn patch_status_entries(
@@ -109,9 +111,11 @@ pub(super) fn patch_status_entries(
     scopes: &[String],
     fresh: Vec<crate::repo::Entry>,
 ) {
+    let fresh_paths: HashSet<&str> = fresh.iter().map(|f| f.path.as_str()).collect();
+    let scope_set: HashSet<std::borrow::Cow<'_, str>> =
+        scopes.iter().map(|s| normalize_scope_path(s)).collect();
     entries.retain(|e| {
-        !scopes.iter().any(|s| path_matches_scope(&e.path, s))
-            && !fresh.iter().any(|f| f.path == e.path)
+        !fresh_paths.contains(e.path.as_str()) && !matches_any_scope(&e.path, &scope_set)
     });
     entries.extend(fresh);
     entries.sort_by(|a, b| a.path.cmp(&b.path));
@@ -512,11 +516,45 @@ mod tests {
         let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, vec!["dir/new.txt", "other/b.txt"]);
 
+        let mut scoped = vec![
+            entry("Assets/Sub/File.cs", Change::Modified),
+            entry("Assets/File.cs", Change::Modified),
+            entry("assets2/File.cs", Change::Modified),
+        ];
+        patch_status_entries(
+            &mut scoped,
+            &["assets/sub".into(), "assets/file.cs".into()],
+            Vec::new(),
+        );
+        let remaining: Vec<&str> = scoped.iter().map(|e| e.path.as_str()).collect();
         if cfg!(windows) {
-            assert!(path_matches_scope("Assets/Sub/File.cs", "assets/sub"));
-            assert!(path_matches_scope("Assets/File.cs", "assets/file.cs"));
+            assert_eq!(remaining, vec!["assets2/File.cs"]);
+        } else {
+            assert_eq!(
+                remaining,
+                vec!["Assets/File.cs", "Assets/Sub/File.cs", "assets2/File.cs"]
+            );
         }
-        assert!(!path_matches_scope("assets2/File.cs", "assets"));
+
+        // Non-prefix boundary: scoping "assets" must not remove "assets2/File.cs".
+        let mut boundary = vec![
+            entry("assets/Sub/File.cs", Change::Modified),
+            entry("assets2/File.cs", Change::Modified),
+        ];
+        patch_status_entries(&mut boundary, &["assets".into()], Vec::new());
+        let boundary_paths: Vec<&str> = boundary.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(boundary_paths, vec!["assets2/File.cs"]);
+
+        // Large batch exercises linear set-based matching across hundreds of entries and scopes.
+        let mut big: Vec<Entry> = (0..500)
+            .map(|i| entry(&format!("dir/{i}/file.txt"), Change::Modified))
+            .collect();
+        let big_scopes: Vec<String> = (0..250).map(|i| format!("dir/{}", i * 2)).collect();
+        let big_fresh: Vec<Entry> = (0..100)
+            .map(|i| entry(&format!("dir/{}/new.txt", i * 2), Change::Added))
+            .collect();
+        patch_status_entries(&mut big, &big_scopes, big_fresh);
+        assert_eq!(big.len(), 350);
     }
 
     #[test]

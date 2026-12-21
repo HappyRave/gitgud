@@ -160,7 +160,7 @@ impl Repo {
         if let Some(infos) = self.caches.peek::<InfoCache>() {
             lock(&infos).clear();
         }
-        crate::image::forget_shrunk();
+        crate::image::forget_shrunk_for(self);
         DiskCache::new(self)
             .clear()
             .map_err(|e| Error::Read(format!("cannot clear the preview cache: {e}")))
@@ -308,5 +308,47 @@ mod tests {
             ),
             (0, 0, 0)
         );
+    }
+
+    #[test]
+    fn clear_preview_cache_leaves_other_repos_in_memory_textures_warm() {
+        let repo_a = TestRepo::init();
+        let repo_b = TestRepo::init();
+        let a = crate::repo::open(repo_a.path()).unwrap();
+        let b = crate::repo::open(repo_b.path()).unwrap();
+        let img =
+            image::RgbaImage::from_fn(256, 64, |x, y| image::Rgba([x as u8, y as u8, 42, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let bytes = png.into_inner();
+        let key_bytes = b"shared-content-for-isolation-test".to_vec();
+
+        let from_a = a
+            .preview_texture("t.png", key_bytes.clone(), 64, false, |_| Ok(bytes.clone()))
+            .unwrap();
+        let from_b = b
+            .preview_texture("t.png", key_bytes.clone(), 64, false, |_| Ok(bytes.clone()))
+            .unwrap();
+        assert_eq!(from_a, from_b);
+
+        a.clear_preview_cache().unwrap();
+
+        let never = |_| -> Result<Vec<u8>, crate::repo::Error> {
+            panic!("other repo's in-memory texture was evicted")
+        };
+        assert_eq!(
+            b.preview_texture("t.png", key_bytes.clone(), 64, false, never)
+                .unwrap(),
+            from_b
+        );
+
+        let mut reloaded = false;
+        let _ = a
+            .preview_texture("t.png", key_bytes, 64, false, |_| {
+                reloaded = true;
+                Ok(bytes.clone())
+            })
+            .unwrap();
+        assert!(reloaded, "cleared repo must reload its texture");
     }
 }

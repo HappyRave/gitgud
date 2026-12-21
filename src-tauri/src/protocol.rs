@@ -3,9 +3,76 @@ use gitgud_core::model::{model_kind, model_mime};
 use gitgud_core::preview::file_mime;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 use tauri::Url;
 use tauri::http::{Response, StatusCode, header};
+
+type Task = Box<dyn FnOnce() + Send + 'static>;
+
+enum PoolState {
+    Idle,
+    Running(mpsc::Sender<Task>),
+    Closed,
+}
+
+/// Bounded, lazily started worker pool for `gitgud://` requests, keeping heavy
+/// decodes and LFS waits off Tokio's shared blocking pool.
+pub(crate) struct ProtocolPool {
+    workers: usize,
+    state: Mutex<PoolState>,
+}
+
+impl ProtocolPool {
+    pub(crate) fn new() -> Self {
+        let workers =
+            std::thread::available_parallelism().map_or(8, |n| (n.get() * 2).clamp(8, 16));
+        Self {
+            workers,
+            state: Mutex::new(PoolState::Idle),
+        }
+    }
+
+    pub(crate) fn spawn(&self, task: impl FnOnce() + Send + 'static) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*state {
+            PoolState::Running(tx) => {
+                let _ = tx.send(Box::new(task));
+            }
+            PoolState::Closed => {}
+            PoolState::Idle => {
+                let (tx, rx) = mpsc::channel::<Task>();
+                let rx = Arc::new(Mutex::new(rx));
+                for i in 0..self.workers {
+                    let rx = rx.clone();
+                    let _ = std::thread::Builder::new()
+                        .name(format!("gitgud-protocol-{i}"))
+                        .spawn(move || {
+                            loop {
+                                let next = {
+                                    let rx = rx.lock().unwrap_or_else(PoisonError::into_inner);
+                                    rx.recv().ok()
+                                };
+                                match next {
+                                    Some(job) => job(),
+                                    None => break,
+                                }
+                            }
+                        });
+                }
+                let _ = tx.send(Box::new(task));
+                *state = PoolState::Running(tx);
+            }
+        }
+    }
+}
+
+impl Drop for ProtocolPool {
+    fn drop(&mut self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        *state = PoolState::Closed;
+    }
+}
 
 const MAX_UPLOAD_BYTES: usize = 128 * 1024 * 1024;
 /// The most a range answer holds: a player asks `bytes=0-` first and goes on from there.
@@ -954,5 +1021,31 @@ mod tests {
             Instant::now(),
         );
         assert_eq!(max_end.status(), StatusCode::PARTIAL_CONTENT);
+    }
+
+    #[test]
+    fn protocol_pool_starts_lazily_and_runs_jobs_on_named_workers() {
+        let pool = ProtocolPool::new();
+        assert!(matches!(
+            *pool.state.lock().unwrap_or_else(PoisonError::into_inner),
+            PoolState::Idle
+        ));
+
+        let (tx, rx) = mpsc::channel();
+        for _ in 0..4 {
+            let tx = tx.clone();
+            pool.spawn(move || {
+                let name = std::thread::current().name().unwrap_or("").to_owned();
+                tx.send(name).unwrap();
+            });
+        }
+        drop(tx);
+
+        let names: Vec<String> = rx.iter().collect();
+        assert_eq!(names.len(), 4);
+        assert!(
+            names.iter().all(|n| n.starts_with("gitgud-protocol-")),
+            "{names:?}"
+        );
     }
 }
