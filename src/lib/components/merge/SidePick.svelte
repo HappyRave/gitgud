@@ -13,11 +13,11 @@
   import { formatSizeDelta, imageFormatLabel, imageUrl, isImage } from "$lib/images";
   import { sideKey } from "$lib/keys";
   import { SideFetches } from "$lib/lfsFetch.svelte";
-  import { plural } from "$lib/text";
-  import { formatBytes } from "$lib/text";
+  import { formatBytes, plural } from "$lib/text";
   import { viewerFor } from "$lib/viewers/route";
   import { getRepoProgress } from "$lib/repo/activity";
   import FileName from "$lib/components/chrome/FileName.svelte";
+  import FetchLfsButton from "$lib/components/lfs/FetchLfsButton.svelte";
   import FilePreview from "$lib/components/viewers/FilePreview.svelte";
   import LockIcon from "$lib/components/chrome/LockIcon.svelte";
   import ImageDiff from "$lib/components/viewers/ImageDiff.svelte";
@@ -90,18 +90,11 @@
     fetchingOffer = true;
     offerError = null;
     try {
-      if (repoProgress.runLfs) {
-        await repoProgress.runLfs(async (id) => {
-          for (const m of missing) {
-            await lfsFetchObject(id, m.oid, m.size, currentPath);
-          }
-          return { value: null, notice: null };
-        });
-      } else {
+      await repoProgress.runLfs(async () => {
         for (const m of missing) {
           await lfsFetchObject(currentRepo, m.oid, m.size, currentPath);
         }
-      }
+      });
       if (key !== `${repoId}:${path}:${revision}`) {
         return;
       }
@@ -196,14 +189,7 @@
     const key = `${repoId}:${path}:${revision}`;
     const currentRepo = repoId;
     const currentPath = path;
-    if (repoProgress.runLfs) {
-      await repoProgress.runLfs(async (id) => ({
-        value: await lfsFetchObject(id, oid, info.size, currentPath),
-        notice: null,
-      }));
-    } else {
-      await lfsFetchObject(currentRepo, oid, info.size, currentPath);
-    }
+    await repoProgress.runLfs(() => lfsFetchObject(currentRepo, oid, info.size, currentPath));
     if (key !== `${repoId}:${path}:${revision}`) {
       return;
     }
@@ -215,13 +201,6 @@
         loadOffer();
       }
     }
-  }
-
-  function runInlineFetch(side: MergeSide, info: BinarySide) {
-    if (busy) {
-      return;
-    }
-    void fetches.run(side, () => fetchSide(info));
   }
 </script>
 
@@ -327,17 +306,7 @@
               {/if}
             </span>
             {#if info.lfs && info.hydrated === false && info.oid}
-              <button
-                type="button"
-                class="fetchbtn"
-                disabled={busy || fetches.running[card.side]}
-                onclick={() => runInlineFetch(card.side, info)}
-              >
-                {fetches.running[card.side] ? "Fetching…" : `Fetch LFS object (${formatBytes(info.size)})`}
-              </button>
-              {#if fetches.error[card.side]}
-                <span class="ferr" role="alert">{fetches.error[card.side]}</span>
-              {/if}
+              <FetchLfsButton {fetches} side={card.side} size={info.size} disabled={busy} fetch={() => fetchSide(info)} />
             {/if}
           {:else}
             <span class="what gone">Deleted on this side</span>
@@ -462,9 +431,5 @@
   .delta {
     font: 600 11px var(--mono);
     color: var(--muted);
-  }
-  .ferr {
-    color: var(--bad-ink);
-    font-size: 11px;
   }
 </style>

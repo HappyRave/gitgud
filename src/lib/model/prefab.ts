@@ -280,14 +280,18 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
     return p;
   };
 
+  /** The material `desc` describes, shared with every viewer when its content is named. */
+  const makeMaterial = (desc: ModelMaterial): Material => {
+    approximated.note(desc);
+    const key = materialKey(desc);
+    const make = () => materialFrom(desc, ctx.imageUrl, loadTexture);
+    return key ? modelCache.material(key, make) : make();
+  };
+
   const material = (ix: number): Material => {
     let m = made.get(ix);
     if (!m) {
-      const desc = materials[ix];
-      const key = materialKey(desc);
-      const make = () => materialFrom(desc, ctx.imageUrl, loadTexture);
-      m = key ? modelCache.material(key, make) : make();
-      approximated.note(desc);
+      m = makeMaterial(materials[ix]);
       made.set(ix, m);
     }
     return m;
@@ -298,11 +302,7 @@ export function buildPrefab(scene: ModelScene, materials: ModelMaterial[], ctx: 
     const id = `${path}|${ix}`;
     let m = imported.get(id);
     if (!m) {
-      const desc = info.materials[ix];
-      const key = materialKey(desc);
-      const make = () => materialFrom(desc, ctx.imageUrl, loadTexture);
-      m = key ? modelCache.material(key, make) : make();
-      approximated.note(desc);
+      m = makeMaterial(info.materials[ix]);
       imported.set(id, m);
     }
     return m;

@@ -8,6 +8,7 @@
   import { plural } from "$lib/text";
   import { ROW_FILTERS, type RowFilter, tableCaption } from "$lib/viewers/table";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -79,13 +80,12 @@
       </div>
     {/if}
     {#if compare}
-      <div class="seg" role="radiogroup" aria-label="Rows">
-        {#each ROW_FILTERS as f (f)}
-          <button type="button" class="tbtn" class:on={filter === f} role="radio" aria-checked={filter === f} onclick={() => pick(f)}
-            >{f === "changed" ? "Changed rows" : "All rows"}</button
-          >
-        {/each}
-      </div>
+      <Seg
+        label="Rows"
+        options={ROW_FILTERS.map((value) => ({ value, label: value === "changed" ? "Changed rows" : "All rows" }))}
+        value={filter}
+        onpick={pick}
+      />
     {/if}
   {/snippet}
 
@@ -149,13 +149,6 @@
 </ViewerFrame>
 
 <style>
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
-  }
   .grid {
     overflow: auto;
     min-height: 0;

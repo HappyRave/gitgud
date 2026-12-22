@@ -24,7 +24,6 @@
   const branchName = $derived(session.branchName);
   const currentBranch = $derived(extras.currentBranch);
   const branchesLoaded = $derived(extras.branchData !== null);
-  const hasRemote = $derived((extras.branchData?.remotes.length ?? 0) > 0);
   const rebasing = $derived(session.rebasing);
   const merging = $derived(!!session.merging);
   const can = $derived(commands.can);
@@ -46,7 +45,7 @@
   const behind = $derived(currentBranch?.upstream ? currentBranch.behind : 0);
   const ahead = $derived(currentBranch?.upstream ? currentBranch.ahead : 0);
   const publish = $derived(!!currentBranch && !currentBranch.upstream);
-  const pushLit = $derived(publish ? (can.push && hasRemote ? "pri" : "") : ahead ? (behind ? "outline" : "pri") : "");
+  const pushLit = $derived(publish ? (can.push && extras.hasRemote ? "pri" : "") : ahead ? (behind ? "outline" : "pri") : "");
 
   function openMore(event: MouseEvent) {
     const r = (event.currentTarget as HTMLElement).getBoundingClientRect();

@@ -1,5 +1,4 @@
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
-import type { PaletteRepoActions } from "$lib/components/chrome/CommandPalette.svelte";
 import type { FixId } from "$lib/errors";
 import {
   inTextField,
@@ -22,6 +21,7 @@ import { repoName } from "$lib/text";
 import type { RepoActions } from "./actions.svelte";
 import type { RepoExtras } from "./extras.svelte";
 import type { RepoNavigation } from "./navigation.svelte";
+import type { PaletteRepoActions } from "./palette";
 import type { RepoSession } from "./session.svelte";
 
 export interface RepoCommandsDeps {

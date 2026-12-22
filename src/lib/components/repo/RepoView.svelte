@@ -10,7 +10,7 @@
     type Opened,
     type RepoState,
   } from "$lib/api";
-  import type { PaletteRepoActions } from "$lib/components/chrome/CommandPalette.svelte";
+  import type { PaletteRepoActions } from "$lib/repo/palette";
   import { LazyComponent } from "$lib/lazy.svelte";
   import BranchPicker from "$lib/components/repo/BranchPicker.svelte";
   import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
@@ -37,7 +37,8 @@
   import { FOLD_MS, foldEase, reducedMotion } from "$lib/motion";
   import { OverlapWatch } from "$lib/overlap/watch.svelte";
   import { HistoryEdits } from "$lib/plan/edits.svelte";
-  import { graphOrderOp, prefs, setPaneSize } from "$lib/prefs.svelte";
+  import { graphOrderOp } from "$lib/graph/order.svelte";
+  import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { createRepoActions } from "$lib/repo/actions.svelte";
   import { setRepoProgress } from "$lib/repo/activity";
   import { RepoCommands } from "$lib/repo/commands.svelte";
@@ -77,9 +78,6 @@
   let rootEl = $state<HTMLElement | null>(null);
   let bodyEl = $state<HTMLElement | null>(null);
   let inspEl = $state<HTMLElement | null>(null);
-  let dragStartSidebar = 210;
-  let dragStartInspector = 420;
-  let dragStartHistory = 300;
 
   // Derived, not written from an effect: a write mid-flush reaches clean branches (`data-layout`) only
   // after the morph's `$effect` has measured, so the panes would jump instead of gliding.
@@ -161,7 +159,7 @@
 
   setRepoProgress({
     activity: (label, run) => session.activity(label, run),
-    runLfs: (run) => session.runNetwork("lfs", run),
+    runLfs: (run) => session.runLfs(run),
   });
   setRepoTab({ session, nav, actions, commands, menus, extras, edits, conflicts, watch, follow, getActive: () => active });
 
@@ -169,14 +167,7 @@
   /** The open repo's id: a primitive, so effects keyed on it don't re-run on every status read. */
   const repoId = $derived(session.id);
   const status = $derived(session.status);
-  const merging = $derived(session.merging);
-  const rebasing = $derived(session.rebasing);
   let branchPill = $state<HTMLElement>();
-  const sequencer = $derived(session.sequencer);
-  /** Bumped on every status read, so the shown diff reloads with it. */
-  const revision = $derived(session.revision);
-  const fetching = $derived(session.fetching);
-  const busy = $derived(session.busy);
   // Writes and network runs are jobs, shown by the strip's job indicator.
   const stripBusy = $derived(session.loading || !!session.rebuilding || session.refreshing || !!session.activeActivity);
   const stripWorking = $derived(
@@ -341,7 +332,7 @@
   {/snippet}
 
   {#if opened && status}
-    <RepoBanners {merging} {planning} {rebasing} {sequencer} branchName={session.branchName} {conflicts} {busy} />
+    <RepoBanners />
     {#if layout === "switch" && !conflicted && !nav.comparing}
       <div class="switchbar" role="tablist" aria-label="Pane" transition:slide={{ duration: slideMs(), easing: foldEase }}>
         <button role="tab" class="ghost" class:on={nav.shownPane === "history"} aria-selected={nav.shownPane === "history"} onclick={() => (nav.shownPane = "history")}>History</button>
@@ -373,16 +364,15 @@
         orientation="vertical"
         label="Resize sidebar"
         class="side-split"
-        onstart={() => (dragStartSidebar = measuredSidebarW(bodyEl))}
-        ondrag={(d) => setPaneSize("sidebarWidth", clampSidebar(bodyEl, inspEl, !!conflicted, dragStartSidebar + d))}
-        onstep={(d) => setPaneSize("sidebarWidth", clampSidebar(bodyEl, inspEl, !!conflicted, measuredSidebarW(bodyEl) + d))}
+        measure={() => measuredSidebarW(bodyEl)}
+        onmove={(from, d) => setPaneSize("sidebarWidth", clampSidebar(bodyEl, inspEl, !!conflicted, from + d))}
         onreset={() => setPaneSize("sidebarWidth", null)}
       />
       {#if conflicted}
         <PaneGuard what="The conflicts">
           {#if conflictPane.current}
             {@const ConflictPane = conflictPane.current}
-            <ConflictPane repoId={opened.id} merge={conflicted} {revision} {merging} {rebasing} {sequencer} {busy} suspended={tabSuspended} />
+            <ConflictPane repoId={opened.id} merge={conflicted} suspended={tabSuspended} />
           {:else if conflictPane.error}
             <p class="note" role="alert">{conflictPane.error.message}</p>
           {/if}
@@ -395,7 +385,7 @@
               {@const Compare = comparePane.current}
               <Compare
                 repoId={opened.id}
-                {revision}
+                revision={session.revision}
                 {a}
                 {b}
                 {file}
@@ -403,7 +393,7 @@
                 refs={{ branches: extras.branchData, tags: extras.tagList, stashes: extras.stashList, error: extras.branchError ?? extras.stashError }}
                 root={opened.root}
                 onlaunchfail={session.reportError}
-                {busy}
+                busy={session.busy}
                 suspended={tabSuspended}
                 ontake={actions.takeFromCompare}
                 onclose={() => {
@@ -462,9 +452,8 @@
           <Splitter
             orientation="horizontal"
             label="Resize history"
-            onstart={() => (dragStartHistory = measuredHistoryH(bodyEl))}
-            ondrag={(d) => setPaneSize("stackHistoryHeight", clampHistory(bodyEl, dragStartHistory + d))}
-            onstep={(d) => setPaneSize("stackHistoryHeight", clampHistory(bodyEl, measuredHistoryH(bodyEl) + d))}
+            measure={() => measuredHistoryH(bodyEl)}
+            onmove={(from, d) => setPaneSize("stackHistoryHeight", clampHistory(bodyEl, from + d))}
             onreset={() => setPaneSize("stackHistoryHeight", null)}
           />
         {:else}
@@ -472,28 +461,23 @@
             orientation="vertical"
             label="Resize inspector"
             class="insp-split"
-            onstart={() => (dragStartInspector = measuredInspectorW(inspEl))}
-            ondrag={(d) => setPaneSize("inspectorWidth", clampInspector(bodyEl, layout, dragStartInspector - d))}
-            onstep={(d) => setPaneSize("inspectorWidth", clampInspector(bodyEl, layout, measuredInspectorW(inspEl) - d))}
+            measure={() => measuredInspectorW(inspEl)}
+            onmove={(from, d) => setPaneSize("inspectorWidth", clampInspector(bodyEl, layout, from - d))}
             onreset={() => setPaneSize("inspectorWidth", null)}
           />
         {/if}
         <aside class="pane inspector" bind:this={inspEl} data-pane="inspector">
           <RepoInspector
             bind:this={inspectorRef}
-            {opened}
-            {status}
+            repoId={opened.id}
             {layout}
-            {revision}
-            {busy}
             suspended={tabSuspended}
-            {finding}
-            findQuery={findHits?.query ?? null}
+            findQuery={finding ? (findHits?.query ?? null) : null}
           />
         </aside>
       {/if}
       {#if !conflicted && !nav.comparing}
-        <RepoHeadsUp midway={!!(planning || merging || rebasing || sequencer)} busy={busy || !!fetching} />
+        <RepoHeadsUp />
       {/if}
       {#if session.error}
         <div class="errslot">{@render errorBanner()}</div>
@@ -520,16 +504,7 @@
     <!-- A hidden tab's dialog waits for its tab: it would hold the app's keys unseen. -->
     {#if active}
       <PaneGuard what="This dialog" onclose={() => (nav.ask = null)}>
-        <RepoDialogs
-          bind:ask={nav.ask}
-          repoId={opened.id}
-          repoName={repoName(opened.root)}
-          branchName={session.branchName}
-          {status}
-          {busy}
-          locksSupported={extras.locksSupported}
-          on={actions.dialogActions}
-        />
+        <RepoDialogs repoId={opened.id} />
       </PaneGuard>
     {/if}
   {:else}

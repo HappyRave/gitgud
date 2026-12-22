@@ -502,6 +502,48 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
   }
+  .kit :global(.sec-h) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .kit :global(.sec-h h3) {
+    margin: 0;
+  }
+  .kit :global(.running) {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 8px;
+    font-size: 12px;
+  }
+  .kit :global(.cards) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  :global(.kit .card) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--bg);
+  }
+  .kit :global(.card-h) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .kit :global(.card-t) {
+    font: 600 12px var(--body);
+    margin-right: auto;
+  }
   .kit :global(p.err) {
     margin: 0 0 8px;
     padding: 6px 8px;

@@ -4,19 +4,22 @@ import Splitter from "./Splitter.svelte";
 
 describe("Splitter", () => {
   it("tracks vertical pointer drags and cleans up body styles", async () => {
-    const onstart = vi.fn();
-    const ondrag = vi.fn();
+    let width = 210;
+    const onmove = vi.fn((from: number, d: number) => (width = from + d));
     const onreset = vi.fn();
-    render(Splitter, { orientation: "vertical", label: "Resize sidebar", onstart, ondrag, onreset });
+    render(Splitter<number>, { orientation: "vertical", label: "Resize sidebar", measure: () => width, onmove, onreset });
 
     const sep = screen.getByRole("separator", { name: "Resize sidebar" });
     await fireEvent.pointerDown(sep, { button: 0, clientX: 200, pointerId: 1 });
-    expect(onstart).toHaveBeenCalledTimes(1);
     expect(sep).toHaveClass("dragging");
     expect(document.body.style.cursor).toBe("col-resize");
 
     await fireEvent.pointerMove(window, { clientX: 245, pointerId: 1 });
-    expect(ondrag).toHaveBeenCalledWith(45);
+    await fireEvent.pointerMove(window, { clientX: 250, pointerId: 1 });
+    expect(onmove.mock.calls).toEqual([
+      [210, 45],
+      [210, 50],
+    ]);
 
     await fireEvent.pointerUp(window, { pointerId: 1 });
     expect(sep).not.toHaveClass("dragging");
@@ -27,16 +30,20 @@ describe("Splitter", () => {
   });
 
   it("supports keyboard stepping and Home reset for horizontal separators", async () => {
-    const onstep = vi.fn();
+    let height = 100;
+    const onmove = vi.fn((from: number, d: number) => (height = from + d));
     const onreset = vi.fn();
-    render(Splitter, { orientation: "horizontal", label: "Resize file list", ondrag: vi.fn(), onstep, onreset });
+    render(Splitter<number>, { orientation: "horizontal", label: "Resize file list", measure: () => height, onmove, onreset });
 
     const sep = screen.getByRole("separator", { name: "Resize file list" });
     await fireEvent.keyDown(sep, { key: "ArrowDown" });
     await fireEvent.keyDown(sep, { key: "ArrowUp" });
     await fireEvent.keyDown(sep, { key: "Home" });
 
-    expect(onstep.mock.calls).toEqual([[16], [-16]]);
+    expect(onmove.mock.calls).toEqual([
+      [100, 16],
+      [116, -16],
+    ]);
     expect(onreset).toHaveBeenCalledTimes(1);
   });
 });

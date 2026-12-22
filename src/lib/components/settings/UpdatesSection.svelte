@@ -159,23 +159,6 @@
 </div>
 
 <style>
-  .sec-h {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-  }
-  .sec-h h3 {
-    margin: 0;
-  }
-  .running {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0 0 8px;
-    font-size: 12px;
-  }
   .notice {
     margin: 0 0 8px;
     padding: 8px 10px;
@@ -199,36 +182,16 @@
     margin-top: 6px;
   }
   .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 8px;
     margin-bottom: 10px;
   }
-  .card {
-    display: flex;
-    flex-direction: column;
+  .cards .card {
     gap: 2px;
-    min-width: 0;
-    margin: 0;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--bg);
   }
   .card.active.release {
     border-color: var(--l0);
   }
   .card.active.dev {
     border-color: var(--l4);
-  }
-  .card-h {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .card-t {
-    font: 600 12px var(--body);
-    margin-right: auto;
   }
   .ver {
     margin: 2px 0 0;

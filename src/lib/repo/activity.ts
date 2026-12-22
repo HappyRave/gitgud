@@ -2,12 +2,14 @@ import { getContext, setContext } from "svelte";
 
 export interface RepoProgressContext {
   activity: <T>(label: string, run: () => Promise<T>) => Promise<T>;
-  runLfs?: <T>(run: (id: number) => Promise<{ value: T; notice: string | null }>) => Promise<T>;
+  /** Runs an LFS download shown on the tab, which can cancel it. */
+  runLfs: <T>(run: () => Promise<T>) => Promise<T>;
 }
 
 const KEY = Symbol("repo-progress");
 const FALLBACK: RepoProgressContext = {
   activity: (_label, run) => run(),
+  runLfs: (run) => run(),
 };
 
 export function setRepoProgress(ctx: RepoProgressContext) {

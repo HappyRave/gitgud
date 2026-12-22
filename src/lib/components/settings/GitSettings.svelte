@@ -367,50 +367,8 @@
 {/if}
 
 <style>
-  .sec-h {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-  }
-  .sec-h h3 {
-    margin: 0;
-  }
-  .running {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0 0 8px;
-    font-size: 12px;
-  }
-  .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 8px;
-  }
-  .card {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-    margin: 0;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--bg);
-  }
   .card.active {
     border-color: var(--l0);
-  }
-  .card-h {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .card-t {
-    font: 600 12px var(--body);
-    margin-right: auto;
   }
   .card p.ver {
     margin: 0;

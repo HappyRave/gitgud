@@ -1,41 +1,16 @@
-<script lang="ts" module>
-  /** A file menu's entries beyond staging and locks; one left out isn't offered. */
-  export interface FileActions {
-    history?: (path: string) => void;
-    blame?: (path: string) => void;
-    compareHead?: (path: string) => void;
-    stash?: (paths: string[]) => void;
-    /** Untracked files only. */
-    ignore?: (path: string) => void;
-  }
-</script>
-
 <script lang="ts">
   import { onDestroy, tick as settled, untrack } from "svelte";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
-  import type { Entry, LfsLock, Overlap, Side, Status } from "$lib/api";
-  import type { Pending } from "$lib/repo/actions.svelte";
+  import type { Entry, Side } from "$lib/api";
   import { parseFilter, type FilterQuery } from "$lib/changes/filter";
-  import {
-    CHANGE_LETTER,
-    itemPaths,
-    NO_STATS,
-    sideIn,
-    statOf,
-    type ChangeStatsBySide,
-    type Item,
-    type ListTitle,
-    type PaneKind,
-    type PaneList,
-    type Row,
-  } from "$lib/changes/rows";
-  import { launchItems } from "$lib/launch";
+  import { fileMenu, folderMenu, VERBS } from "$lib/changes/menus";
+  import { CHANGE_LETTER, itemPaths, sideIn, statOf, type Item, type ListTitle, type PaneKind, type PaneList, type Row } from "$lib/changes/rows";
   import { overlapLookup } from "$lib/overlap/radar";
-  import { getRepoTab } from "$lib/repo/context";
-  import { fileName, plural } from "$lib/text";
-  import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "$lib/components/chrome/ContextMenu.svelte";
-  import { canCompare } from "$lib/viewers/route";
-  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable } from "$lib/working";
+  import { repoTab } from "$lib/repo/context";
+  import { EMPTY_STATUS } from "$lib/repo/session.svelte";
+  import { menuPosition, type OpenMenu } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
+  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable, type FileRef } from "$lib/working";
   import ChangeBadge from "$lib/components/chrome/ChangeBadge.svelte";
   import FolderRow from "$lib/components/chrome/FolderRow.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
@@ -46,43 +21,25 @@
   import RowTag from "$lib/components/chrome/RowTag.svelte";
 
   const EMPTY_QUERY = parseFilter("");
-  const EMPTY_STATUS: Status = { root: "", head: { kind: "unborn", name: "" }, entries: [] };
-  const EMPTY_PENDING = new Map<string, Pending>();
-  const EMPTY_LANDED = new Set<string>();
-  const tab = getRepoTab();
+  const tab = repoTab();
+  const { session, actions, extras, watch } = tab;
 
   let {
-    status: givenStatus,
     pane = "changes",
     lists,
     query = EMPTY_QUERY,
     exts = new Set(),
-    stats: givenStats,
-    busy: givenBusy,
     selected = null,
     selectedKeys = null,
-    locks: givenLocks,
-    order: givenOrder,
-    locksSupported: givenLocksSupported,
-    overlap: givenOverlap,
-    onlaunchfail: givenOnlaunchfail,
-    onstage: givenOnstage,
-    onunstage: givenOnunstage,
-    pending: givenPending,
-    landed: givenLanded,
+    order,
     onselectfile,
     onselectfolder,
     onclearselection,
-    ondiscard: givenOndiscard,
-    onlock: givenOnlock,
-    onunlock: givenOnunlock,
     oncompare,
     onopenfile,
-    fileActions: givenFileActions,
     onfold,
     onclearfilter,
   }: {
-    status?: Status;
     /** Changes (with untracked files and conflicts), Staged, or the Ticks view's one pane. */
     pane?: PaneKind;
     /** The pane's lists, from `paneLists`. */
@@ -90,79 +47,35 @@
     /** The filter field, read; `exts` are the picked type chips. */
     query?: FilterQuery;
     exts?: ReadonlySet<string>;
-    stats?: ChangeStatsBySide;
-    busy?: boolean;
     /** The file whose diff is shown, and on which side. */
-    selected?: { path: string; side: Side } | null;
+    selected?: FileRef | null;
     /** All selected rows (`${side}:${path}`) when multi-selecting. */
     selectedKeys?: ReadonlySet<string> | null;
-    locks?: LfsLock[];
-    order?: { path: string; side: Side }[];
-    locksSupported?: boolean;
-    /** Files also changed on the upstream (R11 overlap radar), marked on their rows. */
-    overlap?: Overlap | null;
-    /** A file menu's Explorer / terminal / editor action failed. */
-    onlaunchfail?: (err: unknown) => void;
-    onstage?: (paths: string[]) => void;
-    onunstage?: (paths: string[]) => void;
-    /** Files with a stage / unstage on its way: their boxes show where they're going, their rows that
-     *  something runs. Stage and unstage stay live meanwhile; each click queues. */
-    pending?: ReadonlyMap<string, Pending>;
-    /** Files whose stage / unstage just landed: their boxes settle in. */
-    landed?: ReadonlySet<string>;
+    /** The files in the order they're drawn, for a selection of several; every file of the status by default. */
+    order?: FileRef[];
     onselectfile?: (path: string, side: Side, mods?: { ctrl: boolean; shift: boolean }) => void;
     /** Ctrl / Shift on a folder: its files on `side` (any side in the Ticks pane), after opening `openKeys`' folds. */
     onselectfolder?: (paths: string[], side: Side | null, openKeys: string[], mods: { ctrl: boolean; shift: boolean }) => void;
     onclearselection?: () => void;
-    /** Throws away unstaged changes; undoable with Ctrl+Z. */
-    ondiscard?: (paths: string[]) => void;
-    onlock?: (path: string) => void;
-    onunlock?: (path: string, force: boolean) => void;
     /** Opens the selected files side by side, the first picked against the others. */
     oncompare?: (paths: string[], side: Side) => void;
     /** Double-click: the file's diff takes the lists' room. */
     onopenfile?: () => void;
-    /** What else a file's menu offers. */
-    fileActions?: FileActions;
     onfold?: (key: string, open: boolean) => void;
     /** "Clear filter" on a pane the filter emptied. */
     onclearfilter?: () => void;
   } = $props();
 
-  const status = $derived(givenStatus ?? tab.session?.status ?? EMPTY_STATUS);
-  const stats = $derived(givenStats ?? tab.extras?.stats ?? NO_STATS);
-  const busy = $derived(givenBusy ?? tab.session?.busy ?? false);
-  const locks = $derived(givenLocks ?? tab.extras?.locks ?? []);
-  const locksSupported = $derived(givenLocksSupported ?? tab.extras?.locksSupported ?? false);
-  const overlap = $derived(
-    givenOverlap !== undefined
-      ? givenOverlap
-      : tab.session?.merging || tab.session?.rebasing || tab.session?.sequencer
-        ? null
-        : (tab.watch?.radar ?? null),
-  );
-  const pending = $derived(givenPending ?? tab.actions?.pending ?? EMPTY_PENDING);
-  const landed = $derived(givenLanded ?? tab.actions?.landed ?? EMPTY_LANDED);
-  const onlaunchfail = $derived(givenOnlaunchfail ?? tab.session?.reportError);
-  const onstage = $derived(givenOnstage ?? tab.actions?.stage ?? (() => {}));
-  const onunstage = $derived(givenOnunstage ?? tab.actions?.unstage ?? (() => {}));
-  const ondiscard = $derived(givenOndiscard ?? tab.actions?.discard);
-  const onlock = $derived(givenOnlock ?? tab.actions?.lockFile);
-  const onunlock = $derived(givenOnunlock ?? tab.actions?.unlockFile);
-  const fileActions = $derived<FileActions>(
-    givenFileActions ??
-      (tab.nav
-        ? {
-            history: tab.nav.openFileHistory,
-            blame: tab.nav.openFileBlame,
-            compareHead: tab.nav.compareWithHead,
-            stash: tab.nav.openStashFiles,
-            ignore: tab.nav.openIgnore,
-          }
-        : {}),
-  );
+  const status = $derived(session.status ?? EMPTY_STATUS);
+  const busy = $derived(session.busy);
+  const locksSupported = $derived(extras.locksSupported);
+  /** Files with a stage / unstage on its way: their boxes show where they're going, their rows that
+   *  something runs. Stage and unstage stay live meanwhile; each click queues. */
+  const pending = $derived(actions.pending);
+  /** Files whose stage / unstage just landed: their boxes settle in. */
+  const landed = $derived(actions.landed);
 
-  const lockByPath = $derived(new Map(locks.map((l) => [l.path, l])));
+  const lockByPath = $derived(new Map(extras.locks.map((l) => [l.path, l])));
 
   const main = $derived(lists[0]);
   const filtered = $derived(lists.some((l) => l.paths.length !== l.total) || exts.size > 0);
@@ -229,101 +142,38 @@
   }
 
   let menu = $state<OpenMenu | null>(null);
-  const waiting = $derived(busy ? "another action is running" : null);
 
   function openFolderMenu(event: MouseEvent, row: Extract<Row, { kind: "dir" }>, title: ListTitle) {
     event.preventDefault();
     const { paths } = row;
-    const side = pane === "all" ? null : VERBS[title].side;
     const ticked = pane === "all" ? tickState(entriesOf(paths)) : null;
-    const verb = ticked ? (ticked === "on" ? "Unstage" : "Stage") : VERBS[title].verb;
-    const { stash } = fileActions;
-    const n = plural(paths.length, "file");
     menu = {
       ...menuPosition(event),
-      title: `${fileName(row.path)}/`,
-      detail: n,
-      items: grouped(
-        [
-          { label: `${verb} ${n}`, why: title === "Conflicts" ? waiting : null, run: () => (ticked ? tick(paths, ticked) : act(title, paths)) },
-          ...(side && stash ? [{ label: `Stash only ${paths.length === 1 ? "this file" : `these ${paths.length} files`}…`, why: waiting, run: () => stash(paths) }] : []),
-        ],
-        [{ label: row.open ? "Fold" : "Unfold", run: () => onfold?.(row.key, !row.open) }],
-        launchItems(status.root, row.path, onlaunchfail ?? console.error),
-        side === "unstaged" && ondiscard ? [{ label: `Discard ${n}…`, danger: true, why: waiting, run: () => ondiscard(paths) }] : [],
-      ),
+      ...folderMenu(tab, row, {
+        title,
+        side: ticked ? null : VERBS[title].side,
+        verb: ticked ? (ticked === "on" ? "Unstage" : "Stage") : VERBS[title].verb,
+        run: () => (ticked ? tick(paths, ticked) : act(title, paths)),
+        onfold,
+      }),
     };
   }
 
   function openFileMenu(event: MouseEvent, row: Extract<Row, { kind: "file" }>, title: ListTitle) {
     event.preventDefault();
-    const { item, side } = row;
-    const { entry } = item;
-    const { path } = entry;
-    const onDisk = entry.worktree !== "deleted" && !(entry.index === "deleted" && entry.worktree === null);
-    const untracked = entry.kind === "untracked";
+    const { side } = row;
+    const { path } = row.item.entry;
     const many = side ? pickedPaths(selectedKeys ?? new Set(), side) : [];
-    const picked = many.length > 1 && many.includes(path) ? many : null;
-    const batch = picked ?? itemPaths(item);
-    const count = picked ? ` ${picked.length}` : "";
-    const { history, blame, compareHead, stash, ignore } = fileActions;
-
-    const work: MenuItem[] = [
-      {
-        label: `${side === "staged" ? "Unstage" : VERBS[title].verb}${count}`,
-        hint: side ? "Space" : undefined,
-        why: side ? null : waiting,
-        run: () => act(side === "staged" ? "Staged" : title, batch),
-      },
-    ];
-    if (side && stash) {
-      work.push({
-        label: picked ? `Stash only these ${picked.length} files…` : "Stash only this file…",
-        why: waiting,
-        run: () => stash(picked ?? [path]),
-      });
-    }
-
-    const look: MenuItem[] = side && picked ? compareItems(picked, side) : [];
-    if (!untracked && history) {
-      look.push({ label: "File history", run: () => history(path) });
-    }
-    if (!untracked && blame) {
-      look.push({ label: "Blame", run: () => blame(path) });
-    }
-    if (!untracked && side && compareHead && status.head.kind !== "unborn") {
-      look.push({ label: "Compare with HEAD", run: () => compareHead(path) });
-    }
-
-    const guard: MenuItem[] = [];
-    const lock = lockByPath.get(path);
-    if (locksSupported && lock && onunlock) {
-      guard.push({ label: lock.ours ? "Unlock file" : "Force unlock…", danger: !lock.ours, why: waiting, run: () => onunlock(path, !lock.ours) });
-    } else if (locksSupported && !lock && onlock && entry.lfs) {
-      guard.push({ label: "Lock file", why: waiting, run: () => onlock(path) });
-    }
-    if (untracked && ignore) {
-      guard.push({ label: "Ignore…", why: waiting, run: () => ignore(path) });
-    }
-
-    const away: MenuItem[] =
-      side === "unstaged" && ondiscard
-        ? [{ label: picked ? `Discard${count}…` : "Discard changes…", hint: "Shift+⌫", danger: true, why: waiting, run: () => ondiscard(batch) }]
-        : [];
-
     menu = {
       ...menuPosition(event),
-      title: picked ? plural(picked.length, "file") : fileName(path),
-      items: grouped(work, look, guard, launchItems(status.root, path, onlaunchfail ?? console.error, { onDisk }), away),
+      ...fileMenu(tab, row, {
+        title,
+        picked: many.length > 1 && many.includes(path) ? many : null,
+        lock: lockByPath.get(path),
+        act: (paths) => act(side === "staged" ? "Staged" : title, paths),
+        oncompare,
+      }),
     };
-  }
-
-  function compareItems(picked: string[], side: Side): MenuItem[] {
-    if (!oncompare) {
-      return [];
-    }
-    const ok = canCompare(picked);
-    return [{ label: `Compare ${picked.length} files`, why: ok ? null : "not one kind", run: () => oncompare(picked, side) }];
   }
 
   function isRowSelected(path: string, side: Side | null): boolean {
@@ -336,8 +186,9 @@
     return selected?.path === path && selected.side === side;
   }
 
-  const overlapOf = $derived(overlapLookup(overlap));
-  const ownOrder = $derived(givenOrder ?? fileOrder(status));
+  /** Files also changed on the upstream (R11 overlap radar), marked on their rows. */
+  const overlapOf = $derived(overlapLookup(session.midway ? null : watch.radar));
+  const ownOrder = $derived(order ?? fileOrder(status));
   /** The side the header's actions work on; the Ticks pane has none. */
   const paneSide: Side | null = $derived(pane === "staged" ? "staged" : pane === "changes" ? "unstaged" : null);
 
@@ -354,15 +205,8 @@
     return itemPaths(item);
   }
 
-  const VERBS: Record<ListTitle, { verb: string; all: string | null; side: Side | null }> = {
-    Staged: { verb: "Unstage", all: "Unstage", side: "staged" },
-    Changes: { verb: "Stage", all: "Stage", side: "unstaged" },
-    Untracked: { verb: "Stage", all: "Stage", side: "unstaged" },
-    Conflicts: { verb: "Mark resolved", all: null, side: null },
-  };
-
   function act(title: ListTitle, paths: string[]) {
-    (title === "Staged" ? onunstage : onstage)(paths);
+    (title === "Staged" ? actions.unstage : actions.stage)(paths);
   }
 
   function letter(entry: Entry, title: ListTitle): string {
@@ -396,9 +240,9 @@
 
   function tick(paths: string[], state: "on" | "off" | "part") {
     if (state === "on") {
-      onunstage(paths);
+      actions.unstage(paths);
     } else {
-      onstage(stageable(status.entries, paths, pending));
+      actions.stage(stageable(status.entries, paths, pending));
     }
   }
 
@@ -409,10 +253,9 @@
   onDestroy(() => discardArmed.clear());
 
   function discardAllClick() {
-    if (!discardArmed.confirm(true)) {
-      return;
+    if (discardArmed.confirm(true)) {
+      actions.discard(main.paths);
     }
-    ondiscard?.(main.paths);
   }
 
   const countText = (l: PaneList) => (filtered ? `${l.paths.length} / ${l.total}` : `${l.total}`);
@@ -445,19 +288,17 @@
     {:else if multiPaths.length > 1}
       <span class="sel-acts" role="group" aria-label="Selected files">
         {#if paneSide === "unstaged"}
-          <button type="button" class="pri xxs" onclick={() => onstage(multiPaths)}>Stage {multiPaths.length}</button>
-          {#if ondiscard}
-            <button type="button" class="xxs" disabled={busy} onclick={() => ondiscard(multiPaths)}>Discard {multiPaths.length}</button>
-          {/if}
+          <button type="button" class="pri xxs" onclick={() => actions.stage(multiPaths)}>Stage {multiPaths.length}</button>
+          <button type="button" class="xxs" disabled={busy} onclick={() => actions.discard(multiPaths)}>Discard {multiPaths.length}</button>
         {:else}
-          <button type="button" class="pri xxs" onclick={() => onunstage(multiPaths)}>Unstage {multiPaths.length}</button>
+          <button type="button" class="pri xxs" onclick={() => actions.unstage(multiPaths)}>Unstage {multiPaths.length}</button>
         {/if}
         {#if onclearselection}
           <button type="button" class="xxs" disabled={busy} onclick={onclearselection}>Clear</button>
         {/if}
       </span>
     {:else if main.paths.length}
-      {#if paneSide === "unstaged" && ondiscard}
+      {#if paneSide === "unstaged"}
         <button
           class="bare all discard"
           class:armed={discardArmed.value}
@@ -538,7 +379,7 @@
   {@const lfs = entry.lfs}
   {@const rowSelected = isRowSelected(path, side)}
   {@const theirs = overlapOf(path)}
-  {@const s = statOf(stats, entry, pane)}
+  {@const s = statOf(extras.stats, entry, pane)}
   {@const verbs = VERBS[group.title]}
   <li
     class:selected={rowSelected}
@@ -599,22 +440,20 @@
     {#if s && !lfs && !s.binary && !s.eolOnly}
       <LineStat added={s.added} removed={s.removed} />
     {/if}
-    {#if locksSupported && (lock || lfs) && (onlock || onunlock)}
-      {#if lock && onunlock}
-        <button
-          type="button"
-          class="act"
-          disabled={busy}
-          aria-label="{lock.ours ? 'Unlock' : 'Force unlock'} {path}"
-          title={lock.ours ? undefined : `Force unlock · held by ${lock.owner}`}
-          onclick={() => onunlock(path, !lock.ours)}>{lock.ours ? "Unlock" : "Unlock…"}</button
-        >
-      {:else if !lock && onlock}
-        <button type="button" class="act" disabled={busy} aria-label="Lock {path}" onclick={() => onlock(path)}>Lock</button>
-      {/if}
+    {#if locksSupported && lock}
+      <button
+        type="button"
+        class="act"
+        disabled={busy}
+        aria-label="{lock.ours ? 'Unlock' : 'Force unlock'} {path}"
+        title={lock.ours ? undefined : `Force unlock · held by ${lock.owner}`}
+        onclick={() => actions.unlockFile(path, !lock.ours)}>{lock.ours ? "Unlock" : "Unlock…"}</button
+      >
+    {:else if locksSupported && lfs}
+      <button type="button" class="act" disabled={busy} aria-label="Lock {path}" onclick={() => actions.lockFile(path)}>Lock</button>
     {/if}
-    {#if side === "unstaged" && ondiscard}
-      <button class="act" disabled={busy} aria-label="Discard {path}" onclick={() => ondiscard(batchFor(row.item, side))}>Discard</button>
+    {#if side === "unstaged"}
+      <button class="act" disabled={busy} aria-label="Discard {path}" onclick={() => actions.discard(batchFor(row.item, side))}>Discard</button>
     {/if}
     {#if pane !== "all" || group.title === "Conflicts"}
       <button

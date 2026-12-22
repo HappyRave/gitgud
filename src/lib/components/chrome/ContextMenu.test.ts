@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import ContextMenu, { grouped } from "./ContextMenu.svelte";
+import { grouped } from "$lib/menu";
+import ContextMenu from "./ContextMenu.svelte";
 
 describe("grouped", () => {
   const item = (label: string) => ({ label, run: () => {} });

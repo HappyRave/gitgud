@@ -23,6 +23,7 @@
   import TextMerge from "./TextMerge.svelte";
   import UnityMergeTable from "./UnityMergeTable.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
 
   let {
     repoId,
@@ -179,7 +180,6 @@
 
   let cvEl = $state<HTMLElement | null>(null);
   let listWrap = $state<HTMLElement | null>(null);
-  let dragStartListW = 272;
 
   function measuredConflictListW(): number {
     return prefs.panes.conflictListWidth ?? (Math.round(listWrap?.getBoundingClientRect().width || 0) || 272);
@@ -195,19 +195,16 @@
   {#if selected && onresolveunity}
     {@const path = selected.path}
     {@const asText = textMode.has(path) || !!refusal}
-    <span class="seg" role="radiogroup" aria-label="Merge">
-      <button
-        type="button"
-        class="xs"
-        class:on={!asText}
-        role="radio"
-        aria-checked={!asText}
-        disabled={!!refusal}
-        title={refusal ?? undefined}
-        onclick={() => textMode.delete(path)}>By property</button
-      >
-      <button type="button" class="xs" class:on={asText} role="radio" aria-checked={asText} onclick={() => textMode.add(path)}>Text</button>
-    </span>
+    <Seg
+      label="Merge"
+      size="xs"
+      options={[
+        { value: "property", label: "By property", disabled: !!refusal, title: refusal ?? undefined },
+        { value: "text", label: "Text" },
+      ]}
+      value={asText ? "text" : "property"}
+      onpick={(how) => (how === "text" ? textMode.add(path) : textMode.delete(path))}
+    />
   {/if}
   {#if unityInfo?.isUnity}
     {#if !unityInfo.smartMergeConfigured && onsetupSmartMerge}
@@ -241,9 +238,8 @@
   <Splitter
     orientation="vertical"
     label="Resize conflicts list"
-    onstart={() => (dragStartListW = measuredConflictListW())}
-    ondrag={(d) => setPaneSize("conflictListWidth", clampConflictList(dragStartListW + d))}
-    onstep={(d) => setPaneSize("conflictListWidth", clampConflictList(measuredConflictListW() + d))}
+    measure={measuredConflictListW}
+    onmove={(from, d) => setPaneSize("conflictListWidth", clampConflictList(from + d))}
     onreset={() => setPaneSize("conflictListWidth", null)}
   />
   <div class="res" data-pane="resolver">

@@ -1,6 +1,6 @@
 import { openExternalUrl, remoteList, type LfsLock, type ProposalSummary, type StackLevel, type Status, type UnreadableProposal, type WorktreeInfo } from "$lib/api";
-import { grouped, type MenuContent, type MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
 import { launchItems } from "$lib/launch";
+import { grouped, type MenuContent, type MenuItem } from "$lib/menu";
 import { branchMenu } from "$lib/refs/menus";
 import { fileName, plural, repoName } from "$lib/text";
 import type { RepoMenus } from "./menus";

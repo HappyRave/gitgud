@@ -16,8 +16,11 @@
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatBytes } from "$lib/text";
   import { type FetchLfs, SideFetches } from "$lib/lfsFetch.svelte";
-  import ContextMenu, { grouped } from "$lib/components/chrome/ContextMenu.svelte";
+  import { grouped } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
+  import FetchLfsButton from "$lib/components/lfs/FetchLfsButton.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -259,13 +262,6 @@
     };
   }
 
-  function runFetch(which: "before" | "after", meta: BinarySide) {
-    const fetch = onfetch;
-    if (fetch) {
-      fetches.run(which, () => fetch(which, meta));
-    }
-  }
-
   // Off Diff mode the worker and its pixels go.
   $effect(() => {
     if (mode !== "diff") {
@@ -363,19 +359,17 @@
 
 <ViewerFrame kind="image" rows="minmax(0, 1fr)" {facts} bind:expanded>
   {#snippet bar()}
-    <div class="seg" role="radiogroup" aria-label="Compare">
-      {#each [["side", "Side by side"], ["swipe", "Swipe"], ["onion", "Onion"], ["diff", "Diff"]] as [m, label] (m)}
-        <button
-          type="button"
-          class="tbtn"
-          class:on={mode === m}
-          role="radio"
-          aria-checked={mode === m}
-          disabled={m !== "side" && !both}
-          onclick={() => (chosenMode = m as Mode)}>{label}</button
-        >
-      {/each}
-    </div>
+    <Seg
+      label="Compare"
+      options={[
+        { value: "side", label: "Side by side" },
+        { value: "swipe", label: "Swipe", disabled: !both },
+        { value: "onion", label: "Onion", disabled: !both },
+        { value: "diff", label: "Diff", disabled: !both },
+      ]}
+      value={mode}
+      onpick={(m) => (chosenMode = m)}
+    />
     <div class="seg" role="group" aria-label="Zoom">
       <button type="button" class="tbtn" aria-label="Zoom out" onclick={() => stepZoom(-1)}><Icon name="remove" /></button>
       <button type="button" class="tbtn" aria-label="Toggle fit zoom" onclick={toggleFitZoom}>{zoomLabel}</button>
@@ -414,17 +408,7 @@
                   <div class="gate">
                     <span>LFS object not downloaded ({formatBytes(item.meta.size)})</span>
                     {#if onfetch}
-                      <button
-                        type="button"
-                        class="fetchbtn"
-                        disabled={fetches.running[item.which]}
-                        onclick={() => item.meta && runFetch(item.which, item.meta)}
-                      >
-                        {fetches.running[item.which] ? "Fetching…" : `Fetch LFS object (${formatBytes(item.meta.size)})`}
-                      </button>
-                    {/if}
-                    {#if fetches.error[item.which]}
-                      <span class="ferr" role="alert">{fetches.error[item.which]}</span>
+                      <FetchLfsButton {fetches} side={item.which} size={item.meta.size} fetch={() => onfetch(item.which, item.meta)} />
                     {/if}
                   </div>
                 {:else if !(loadState && "error" in loadState)}
@@ -440,17 +424,7 @@
                 {:else if item.meta?.lfs && onfetch}
                   <div class="gate">
                     <span>{loadState.error}</span>
-                    <button
-                      type="button"
-                      class="fetchbtn"
-                      disabled={fetches.running[item.which]}
-                      onclick={() => item.meta && runFetch(item.which, item.meta)}
-                    >
-                      {fetches.running[item.which] ? "Fetching…" : "Fetch LFS object"}
-                    </button>
-                    {#if fetches.error[item.which]}
-                      <span class="ferr" role="alert">{fetches.error[item.which]}</span>
-                    {/if}
+                    <FetchLfsButton {fetches} side={item.which} fetch={() => onfetch(item.which, item.meta)} />
                   </div>
                 {/if}
               </div>
@@ -468,18 +442,12 @@
         </div>
       {:else if mode === "diff"}
         <div class="diffbar">
-          <div class="seg" role="radiogroup" aria-label="Diff gain">
-            {#each [1, 4, 16] as g (g)}
-              <button
-                type="button"
-                class="tbtn"
-                class:on={diffGain === g}
-                role="radio"
-                aria-checked={diffGain === g}
-                onclick={() => (diffGain = g as 1 | 4 | 16)}>{g}×</button
-              >
-            {/each}
-          </div>
+          <Seg
+            label="Diff gain"
+            options={([1, 4, 16] as const).map((value) => ({ value, label: `${value}×` }))}
+            value={diffGain}
+            onpick={(g) => (diffGain = g)}
+          />
           {#if diffStats}
             <span class="ab">{diffStats.changedPct}% changed · max Δ {diffStats.maxDelta}/255</span>
             {#if diffStats.sizeDiff}
@@ -665,10 +633,6 @@
     text-align: center;
     color: var(--muted);
     font-size: 11.5px;
-  }
-  .ferr {
-    color: var(--bad-ink);
-    font-size: 11px;
   }
   .meta {
     display: flex;

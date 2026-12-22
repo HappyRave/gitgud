@@ -11,7 +11,8 @@
   import type { ViewerProps } from "$lib/viewers/props";
   import { fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
+  import SideError from "./SideError.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
@@ -223,10 +224,15 @@
     <div class="transport">
       <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={togglePlay}><Icon name={media.playing ? "pause" : "play"} /></button>
       {#if compare}
-        <div class="seg" role="radiogroup" aria-label="Version heard">
-          <button type="button" class="tbtn" class:on={ab === "a"} role="radio" aria-checked={ab === "a"} title="Hear {sides[0].side.label} (A)" onclick={() => hear("a")}>A</button>
-          <button type="button" class="tbtn" class:on={ab === "b"} role="radio" aria-checked={ab === "b"} title="Hear {sides[1].side.label} (B)" onclick={() => hear("b")}>B</button>
-        </div>
+        <Seg
+          label="Version heard"
+          options={[
+            { value: "a", label: "A", title: `Hear ${sides[0].side.label} (A)` },
+            { value: "b", label: "B", title: `Hear ${sides[1].side.label} (B)` },
+          ]}
+          value={ab}
+          onpick={hear}
+        />
       {/if}
       <input
         type="range"
@@ -268,14 +274,6 @@
   /* The facts beside the name say the essential. */
   :global(.viewer.short) > .cap {
     display: none;
-  }
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
-    font-size: 11.5px;
   }
   .lanes {
     position: relative;

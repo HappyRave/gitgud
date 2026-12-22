@@ -3,10 +3,10 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial } from 
 import { describe, expect, it, vi } from "vitest";
 import type { CacheStats } from "$lib/api";
 import { modelCache } from "$lib/model/cache";
+import { previewTexture } from "$lib/model/previewTexture";
 import {
   AUTO_3D_DEFAULT,
   prefs,
-  previewTexture,
   setAuto3dLimit,
   setEditor,
   setTerminal,

@@ -72,7 +72,6 @@
     () => compact,
   );
 
-  let dragStart = 0;
   function resize(h: number) {
     setPaneSize("commitHeight", clampCommit(h, form?.parentElement?.clientHeight || 800));
   }
@@ -307,9 +306,8 @@
     orientation="horizontal"
     label="Resize commit box"
     class="commit-split"
-    onstart={() => (dragStart = commitHeight())}
-    ondrag={(d) => resize(dragStart - d)}
-    onstep={(d) => resize(commitHeight() - d)}
+    measure={commitHeight}
+    onmove={(from, d) => resize(from - d)}
     onreset={() => setPaneSize("commitHeight", null)}
   />
   {#if showOptions}

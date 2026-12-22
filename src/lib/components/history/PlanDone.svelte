@@ -1,22 +1,6 @@
-<script module lang="ts">
-  /** What a finished history plan did, for the Done panel (R2 state 3). */
-  export interface PlanResult {
-    branch: string;
-    /** Seconds since the Unix epoch. */
-    time: number;
-    before: number;
-    after: number;
-    /** Files the result differs in from before; null when unknown (a conflict was resolved). */
-    changed: number | null;
-    /** "Reworded 3493748 → "…" · folded 6bb2f7d into 4592a21". */
-    summary: string;
-    /** The upstream that still has the old commits. */
-    pushed: string | null;
-  }
-</script>
-
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { PlanResult } from "$lib/plan/plan";
   import { clock } from "$lib/time";
   import Icon from "$lib/components/chrome/Icon.svelte";
 

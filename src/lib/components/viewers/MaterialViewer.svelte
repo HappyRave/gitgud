@@ -7,12 +7,14 @@
   import type { ModelSide, Opened } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
-  import { previewTexture, setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
+  import { previewTexture } from "$lib/model/previewTexture";
+  import { setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
   import { fileName, plural } from "$lib/text";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
+  import SideError from "./SideError.svelte";
   import ModelViewer from "./ModelViewer.svelte";
 
   let {
@@ -102,20 +104,20 @@
 </script>
 
 {#snippet shapes()}
-  <div class="seg" role="radiogroup" aria-label="Preview shape">
-    {#each SHAPES as s (s)}
-      <button
-        type="button"
-        class="tbtn"
-        class:on={shown === s}
-        role="radio"
-        aria-checked={shown === s}
-        disabled={s === "mesh" && users.length === 0}
-        title={s === "mesh" && users.length === 0 ? (usersError ?? "No prefab or model in the repo uses this material") : undefined}
-        onclick={() => pick(s)}>{SHAPE_LABEL[s]}</button
-      >
-    {/each}
-  </div>
+  <Seg
+    label="Preview shape"
+    options={SHAPES.map((value) => {
+      const unused = value === "mesh" && users.length === 0;
+      return {
+        value,
+        label: SHAPE_LABEL[value],
+        disabled: unused,
+        title: unused ? (usersError ?? "No prefab or model in the repo uses this material") : undefined,
+      };
+    })}
+    value={shown}
+    onpick={pick}
+  />
   {#if baseSlots.length}
     <label class="base"
       >Base map
@@ -226,10 +228,6 @@
     flex: 1;
     min-height: 0;
   }
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
   .table {
     max-height: 40vh;
     overflow: auto;
@@ -281,16 +279,6 @@
     border-radius: 2px;
     border: 1px solid var(--line);
     vertical-align: -1px;
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
   }
   .users {
     font-size: 10.5px;

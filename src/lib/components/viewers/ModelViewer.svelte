@@ -17,7 +17,8 @@
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
+  import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
@@ -425,25 +426,15 @@
     {#if chrome}
       {@render chrome()}
     {:else if !errors.after}
-      <div class="seg" role="radiogroup" aria-label="Shading">
-        <button
-          type="button"
-          class="tbtn"
-          class:on={shown === "textured"}
-          role="radio"
-          aria-checked={shown === "textured"}
-          onclick={() => setModelShading("textured")}>Textured</button
-        >
-        <button
-          type="button"
-          class="tbtn"
-          class:on={shown === "changes"}
-          role="radio"
-          aria-checked={shown === "changes"}
-          disabled={single && !sources}
-          onclick={() => setModelShading("changes")}>Changes</button
-        >
-      </div>
+      <Seg
+        label="Shading"
+        options={[
+          { value: "textured", label: "Textured" },
+          { value: "changes", label: "Changes", disabled: single && !sources },
+        ]}
+        value={shown}
+        onpick={setModelShading}
+      />
       <button
         type="button"
         class="tbtn solo"

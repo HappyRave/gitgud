@@ -1,22 +1,22 @@
-<script lang="ts">
+<script lang="ts" generics="S">
   import { onDestroy } from "svelte";
 
   let {
     orientation,
     label,
     class: className = "",
-    onstart,
-    ondrag,
-    onstep,
+    measure,
+    onmove,
     onreset,
   }: {
     orientation: "vertical" | "horizontal";
     label: string;
     class?: string;
-    onstart?: () => void;
-    ondrag: (totalDeltaPx: number) => void;
-    onstep?: (deltaPx: number) => void;
-    onreset?: () => void;
+    /** The size it moves, read when a drag starts and at each arrow key. */
+    measure: () => S;
+    /** `deltaPx` right or down of where the size was `from`. */
+    onmove: (from: S, deltaPx: number) => void;
+    onreset: () => void;
   } = $props();
 
   let dragging = $state(false);
@@ -42,8 +42,9 @@
     const prevCursor = document.body.style.cursor;
     const prevUserSelect = document.body.style.userSelect;
 
+    const from = measure();
+
     dragging = true;
-    onstart?.();
     try {
       target.setPointerCapture?.(pointerId);
     } catch {
@@ -54,7 +55,7 @@
 
     const onMove = (e: PointerEvent) => {
       const pos = orientation === "vertical" ? e.clientX : e.clientY;
-      ondrag(pos - startPos);
+      onmove(from, pos - startPos);
     };
     const onEnd = () => stopDrag();
 
@@ -78,28 +79,13 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    const [less, more] = orientation === "vertical" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
     if (event.key === "Home") {
       event.preventDefault();
-      onreset?.();
-      return;
-    }
-    if (!onstep) {
-      return;
-    }
-    if (orientation === "vertical") {
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        onstep(-16);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        onstep(16);
-      }
-    } else if (event.key === "ArrowUp") {
+      onreset();
+    } else if (event.key === less || event.key === more) {
       event.preventDefault();
-      onstep(-16);
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      onstep(16);
+      onmove(measure(), event.key === less ? -16 : 16);
     }
   }
 </script>
@@ -115,7 +101,7 @@
   tabindex="0"
   title="Drag to resize · Double-click to reset"
   onpointerdown={onPointerDown}
-  ondblclick={() => onreset?.()}
+  ondblclick={() => onreset()}
   onkeydown={onKeydown}
 ></div>
 

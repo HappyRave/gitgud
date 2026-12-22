@@ -2,7 +2,7 @@
   import type { BinarySide } from "$lib/api";
   import type { Failure } from "$lib/failure";
   import { type FetchLfs, type FetchSide, SideFetches } from "$lib/lfsFetch.svelte";
-  import { formatBytes } from "$lib/text";
+  import FetchLfsButton from "$lib/components/lfs/FetchLfsButton.svelte";
 
   let {
     label,
@@ -20,24 +20,13 @@
 
   const fetches = new SideFetches();
   const missing = $derived(meta?.lfs !== false && typeof error !== "string" && error.kind === "notDownloaded");
-
-  function run() {
-    const fetch = onfetch;
-    const m = meta;
-    if (fetch) {
-      fetches.run(which, () => fetch(which, m));
-    }
-  }
 </script>
 
 <div class="gate" role="alert">
   <span><b>{label}</b> can't load: {error}</span>
   {#if missing && onfetch}
-    <button type="button" class="fetchbtn" disabled={fetches.running[which]} onclick={run}>
-      {fetches.running[which] ? "Fetching…" : `Fetch LFS object${meta ? ` (${formatBytes(meta.size)})` : ""}`}
-    </button>
+    <FetchLfsButton {fetches} side={which} size={meta?.size} fetch={() => onfetch(which, meta)} />
   {/if}
-  {#if fetches.error[which]}<span class="ferr">{fetches.error[which]}</span>{/if}
 </div>
 
 <style>
@@ -49,9 +38,5 @@
     text-align: center;
     color: var(--muted);
     font-size: 11.5px;
-  }
-  .ferr {
-    color: var(--bad-ink);
-    font-size: 11px;
   }
 </style>

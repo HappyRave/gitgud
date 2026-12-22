@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpEntry } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
+import { fakeRepoTab, type FakeTabParts } from "$lib/test/repoTab.svelte";
 import OpLogPanel from "./OpLogPanel.svelte";
 
 const at = (h: number, m: number) => new Date(2026, 10, 22, h, m).getTime() / 1000;
@@ -13,11 +14,16 @@ const ENTRIES: OpEntry[] = [
   { id: 1, time: at(13, 20), action: "Stage hunk in Engine.cs", undone: false, paths: [] },
 ];
 
+function show(parts: FakeTabParts = {}, onclose?: () => void) {
+  const { tab, context } = fakeRepoTab({ ...parts, session: { id: 2, ...parts.session } });
+  render(OpLogPanel, { props: { onclose }, context });
+  return tab;
+}
+
 function setup(entries = ENTRIES) {
   const calls = mockCommands({ op_log: () => entries });
-  const handlers = { onundo: vi.fn(), onrestoreto: vi.fn(), onrestorefiles: vi.fn() };
-  const view = render(OpLogPanel, { repoId: 2, revision: 0, ...handlers });
-  return { calls, view, ...handlers };
+  const { commands, actions } = show();
+  return { calls, onundo: commands.runUndo, onrestoreto: actions.restoreToEntry, onrestorefiles: actions.restoreEntryFiles };
 }
 
 const rows = () => within(screen.getByRole("list", { name: "Actions" })).getAllByRole("listitem");
@@ -91,13 +97,13 @@ describe("OpLogPanel", () => {
   it("shows two reflog moves made on one commit in the same second, as a rebase leaves", async () => {
     mockCommands({ op_log: () => [] });
     const move = { id: "c7f7d4c0", shortId: "c7f7d4c", selector: "HEAD@{1797329606}", time: 1797329606 };
-    render(OpLogPanel, {
-      repoId: 2,
-      revision: 0,
-      reflog: [
-        { ...move, action: "rebase (finish): returning to refs/heads/main" },
-        { ...move, action: "rebase (pick): Tune the jump" },
-      ],
+    show({
+      extras: {
+        reflogEntries: [
+          { ...move, action: "rebase (finish): returning to refs/heads/main" },
+          { ...move, action: "rebase (pick): Tune the jump" },
+        ],
+      },
     });
 
     expect(within(screen.getByRole("list", { name: "Git reflog", hidden: true })).getAllByRole("listitem", { hidden: true })).toHaveLength(2);
@@ -111,55 +117,39 @@ describe("OpLogPanel", () => {
   it("reloads when the revision moves", async () => {
     let list = ENTRIES.slice(1);
     mockCommands({ op_log: () => list });
-    const view = render(OpLogPanel, { repoId: 2, revision: 0, onundo: vi.fn(), onrestoreto: vi.fn(), onrestorefiles: vi.fn() });
+    const { session } = show();
     await screen.findByText("Discard Engine.cs");
 
     list = [{ id: 5, time: at(14, 0), action: "Stage a.txt", undone: false, paths: [] }, ...list];
-    await view.rerender({ repoId: 2, revision: 1, onundo: vi.fn(), onrestoreto: vi.fn(), onrestorefiles: vi.fn() });
+    session.revision = 1;
 
     expect(await screen.findByText("Stage a.txt")).toBeInTheDocument();
   });
 
   it("disables restores while busy", async () => {
     mockCommands({ op_log: () => ENTRIES });
-    render(OpLogPanel, { repoId: 2, revision: 0, busy: true, onundo: vi.fn(), onrestoreto: vi.fn(), onrestorefiles: vi.fn() });
+    show({ session: { busy: true } });
     await screen.findByText("Discard Engine.cs");
 
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     expect(screen.getAllByRole("button", { name: "Restore" }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
   });
 
-  it("shows reclaimable storage on the prune button and triggers onprune", async () => {
+  it("shows reclaimable storage on the prune button, which prunes", async () => {
     mockCommands({ op_log: () => ENTRIES });
-    const onprune = vi.fn();
-    render(OpLogPanel, {
-      repoId: 2,
-      revision: 0,
-      stats: { entryCount: 12, totalBytes: 8192, prunableCount: 5, reclaimableBytes: 3584 },
-      onundo: vi.fn(),
-      onrestoreto: vi.fn(),
-      onrestorefiles: vi.fn(),
-      onprune,
-    });
+    const { actions } = show({ extras: { opStats: { entryCount: 12, totalBytes: 8192, prunableCount: 5, reclaimableBytes: 3584 } } });
     await screen.findByText("Discard Engine.cs");
 
     expect(screen.getByRole("region", { name: "Op log" })).toHaveTextContent("12 entries · 8.0 KB");
     const btn = screen.getByRole("button", { name: "Prune old (5 · 3.5 KB)" });
     await fireEvent.click(btn);
-    expect(onprune).toHaveBeenCalledTimes(1);
+    expect(actions.pruneOpLog).toHaveBeenCalledTimes(1);
   });
 
   it("renders a Close button when onclose is provided", async () => {
     mockCommands({ op_log: () => ENTRIES });
     const onclose = vi.fn();
-    render(OpLogPanel, {
-      repoId: 2,
-      revision: 0,
-      onundo: vi.fn(),
-      onrestoreto: vi.fn(),
-      onrestorefiles: vi.fn(),
-      onclose,
-    });
+    show({}, onclose);
     await screen.findByText("Discard Engine.cs");
 
     await fireEvent.click(screen.getByRole("button", { name: "Back to working copy" }));

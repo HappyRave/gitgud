@@ -7,7 +7,8 @@
   import { FOLD_MS, reducedMotion } from "$lib/motion";
   import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
   import { chipDot, openWhatsNew } from "$lib/whatsNew.svelte";
-  import ContextMenu, { grouped, menuPosition, type MenuItem, type OpenMenu } from "./ContextMenu.svelte";
+  import { grouped, menuPosition, type MenuItem, type OpenMenu } from "$lib/menu";
+  import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import LockIcon from "./LockIcon.svelte";
   import WindowControls from "./WindowControls.svelte";

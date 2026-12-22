@@ -21,7 +21,7 @@
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import PreviewCard from "./PreviewCard.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
@@ -353,13 +353,6 @@
   /* The picture needs the room more. */
   :global(.viewer.short) > .cap {
     display: none;
-  }
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
   }
   .stage {
     position: relative;

@@ -83,15 +83,6 @@
 </form>
 
 <style>
-  .sec-h {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-  }
-  .sec-h h3 {
-    margin: 0;
-  }
   .idact {
     display: flex;
     align-items: center;

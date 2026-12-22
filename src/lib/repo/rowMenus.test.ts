@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Branch, LfsLock, ProposalSummary, RemoteInfo, StackLevel, Status, WorktreeInfo } from "$lib/api";
-import type { MenuContent } from "$lib/components/chrome/ContextMenu.svelte";
+import type { MenuContent } from "$lib/menu";
 import { mockCommands } from "$lib/test/ipc";
 import type { RepoMenus } from "./menus";
 import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, workingMenu, worktreeMenu } from "./rowMenus";

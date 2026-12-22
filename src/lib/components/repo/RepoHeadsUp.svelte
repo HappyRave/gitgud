@@ -3,16 +3,11 @@
   import LfsHeadsUp from "$lib/components/lfs/LfsHeadsUp.svelte";
   import OverlapHeadsUp from "./OverlapHeadsUp.svelte";
 
-  const { nav, actions, watch, follow } = repoTab();
+  const { session, nav, actions, edits, watch, follow } = repoTab();
 
-  let {
-    midway = false,
-    busy,
-  }: {
-    /** A plan, merge, rebase or cherry-pick is under way: pulling isn't possible, so overlaps wait. */
-    midway?: boolean;
-    busy: boolean;
-  } = $props();
+  /** A plan, merge, rebase or cherry-pick is under way: pulling isn't possible, so overlaps wait. */
+  const midway = $derived(!!edits.planning || session.midway);
+  const busy = $derived(session.busy || !!session.fetching);
 </script>
 
 {#if watch.headsUp.length && !midway}

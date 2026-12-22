@@ -24,12 +24,14 @@
   import { getRepoProgress } from "$lib/repo/activity";
   import { plural } from "$lib/text";
   import ChangesBar from "$lib/components/working/ChangesBar.svelte";
-  import ContextMenu, { type MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
+  import type { MenuItem } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import DiffBar from "$lib/components/working/DiffBar.svelte";
   import FileDiffPane from "$lib/components/working/FileDiffPane.svelte";
   import LineStat from "$lib/components/chrome/LineStat.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
   import RefPicker from "$lib/components/repo/RefPicker.svelte";
   import { provideViewerSlot } from "$lib/viewers/slot.svelte";
   import RevisionFiles from "$lib/components/history/RevisionFiles.svelte";
@@ -264,26 +266,16 @@
     <RefPicker side="A" value={a} {...refs} onpick={(p) => (a = p)} />
     <button type="button" class="sm" title="Swap A and B" aria-label="Swap A and B" onclick={swap}><Icon name="swap" /></button>
     <RefPicker side="B" value={b} {...refs} onpick={(p) => (b = p)} />
-    <span class="seg" role="radiogroup" aria-label="Compare mode">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={mode === "brings"}
-        class="xs"
-        class:on={mode === "brings"}
-        title="B against where A and B split: what merging B would bring"
-        onclick={() => (mode = "brings")}>What B brings</button
-      >
-      <button
-        type="button"
-        role="radio"
-        aria-checked={mode === "snapshot"}
-        class="xs"
-        class:on={mode === "snapshot"}
-        title="The two snapshots against each other, changes on both sides included"
-        onclick={() => (mode = "snapshot")}>Snapshot difference</button
-      >
-    </span>
+    <Seg
+      label="Compare mode"
+      size="xs"
+      options={[
+        { value: "brings", label: "What B brings", title: "B against where A and B split: what merging B would bring" },
+        { value: "snapshot", label: "Snapshot difference", title: "The two snapshots against each other, changes on both sides included" },
+      ]}
+      value={mode}
+      onpick={(m) => (mode = m)}
+    />
     {#if conflicts}
       <span class="pred" class:bad={conflicts.length > 0} role="status">
         {#if conflicts.length}

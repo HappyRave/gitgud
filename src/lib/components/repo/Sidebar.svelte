@@ -22,7 +22,8 @@
   import { aheadBehind, branchTree, remoteTreeRows, visibleRows } from "$lib/sidebar/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { branchMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "$lib/refs/menus";
-  import ContextMenu, { menuPosition, type MenuContent, type OpenMenu } from "$lib/components/chrome/ContextMenu.svelte";
+  import { menuPosition, type MenuContent, type OpenMenu } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import GlyphText from "$lib/components/chrome/GlyphText.svelte";
   import LockIcon from "$lib/components/chrome/LockIcon.svelte";

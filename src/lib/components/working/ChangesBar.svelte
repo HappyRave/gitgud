@@ -3,6 +3,7 @@
   import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
   import type { ChangesFilter } from "$lib/changes/state.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
 
   let {
     filter,
@@ -39,19 +40,7 @@
 
 <div class="cbar">
   <div class="top">
-    <div class="seg" role="radiogroup" aria-label={label}>
-      {#each views as v (v)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={view === v}
-          class="xs"
-          class:on={view === v}
-          title={LABELS[v].title}
-          onclick={() => onview(v)}><Icon name={LABELS[v].icon} /><span>{LABELS[v].label}</span></button
-        >
-      {/each}
-    </div>
+    <Seg {label} size="xs" options={views.map((value) => ({ value, ...LABELS[value] }))} value={view} onpick={onview} />
     <label class="field" class:active={filter.text}>
       <Icon name="search" />
       <input
@@ -104,7 +93,7 @@
     height: 30px;
     padding: 0 8px;
   }
-  .seg {
+  .top > :global(.seg) {
     flex: none;
   }
   .field {

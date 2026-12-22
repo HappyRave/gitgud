@@ -49,6 +49,7 @@ export class RepoExtras {
   reflogEntries = $state.raw<ReflogEntry[]>([]);
   staleOriginIds = $state.raw<ReadonlySet<string>>(new Set());
   branchData = $state.raw<Branches | null>(null);
+  hasRemote = $derived((this.branchData?.remotes.length ?? 0) > 0);
   currentBranch = $derived(this.branchData?.local.find((b) => b.current) ?? null);
   upstreamLine = $derived.by(() => {
     const branch = this.currentBranch;
@@ -78,27 +79,16 @@ export class RepoExtras {
     return this.branchData?.local.find((b) => b.name === name) ?? null;
   }
 
-  syncRevision(active: boolean, rev: number): (() => void) | undefined {
-    if (!active || this.extrasRevision === rev) {
+  /** Follows the session's revision on the active tab: the first at once, the next ones once they settle. */
+  syncRevision(key: "extrasRevision" | "extrasRefsRevision", active: boolean, rev: number): (() => void) | undefined {
+    if (!active || this[key] === rev) {
       return;
     }
-    if (this.extrasRevision === 0) {
-      this.extrasRevision = rev;
+    if (this[key] === 0) {
+      this[key] = rev;
       return;
     }
-    const timer = setTimeout(() => (this.extrasRevision = rev), 250);
-    return () => clearTimeout(timer);
-  }
-
-  syncRefsRevision(active: boolean, rev: number): (() => void) | undefined {
-    if (!active || this.extrasRefsRevision === rev) {
-      return;
-    }
-    if (this.extrasRefsRevision === 0) {
-      this.extrasRefsRevision = rev;
-      return;
-    }
-    const timer = setTimeout(() => (this.extrasRefsRevision = rev), 250);
+    const timer = setTimeout(() => (this[key] = rev), 250);
     return () => clearTimeout(timer);
   }
 
@@ -261,8 +251,8 @@ export interface RepoEffectsDeps {
 export function attachRepoEffects(deps: RepoEffectsDeps) {
   const { session, extras } = deps;
 
-  $effect.pre(() => extras.syncRevision(deps.getActive(), session.revision));
-  $effect.pre(() => extras.syncRefsRevision(deps.getActive(), session.refsRevision));
+  $effect.pre(() => extras.syncRevision("extrasRevision", deps.getActive(), session.revision));
+  $effect.pre(() => extras.syncRevision("extrasRefsRevision", deps.getActive(), session.refsRevision));
 
   $effect(() => {
     const id = session.id;

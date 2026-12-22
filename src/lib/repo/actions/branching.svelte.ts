@@ -27,11 +27,11 @@ import {
   type Opened,
   type Row,
 } from "$lib/api";
-import type { AskOf } from "$lib/components/repo/RepoDialogs.svelte";
 import type { Failure } from "$lib/failure";
 import { checkoutLabel, checkoutTarget } from "$lib/graph/checkout";
 import { fileName, plural } from "$lib/text";
 import type { RepoActionsDeps } from "../actions.svelte";
+import type { AskOf } from "../dialogs";
 
 export function createBranchingActions(
   deps: RepoActionsDeps,

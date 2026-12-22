@@ -11,10 +11,9 @@ import {
   type PlanPrediction,
   type Row,
 } from "$lib/api";
-import type { PlanResult } from "$lib/components/history/PlanDone.svelte";
 import { failure } from "$lib/failure";
 import type { RepoSession } from "$lib/repo/session.svelte";
-import { describe, steps, type PlanRow } from "./plan";
+import { describe, steps, type PlanResult, type PlanRow } from "./plan";
 
 export interface EditHooks {
   /** The checked-out branch, for the Done panel after a quick edit. */

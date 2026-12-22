@@ -7,7 +7,6 @@ import {
   type Opened,
   type ResetMode,
 } from "$lib/api";
-import type { DialogActions } from "$lib/components/repo/RepoDialogs.svelte";
 import type { LfsFollow } from "$lib/lfs/follow.svelte";
 import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
@@ -17,6 +16,7 @@ import { createBranchingActions } from "./actions/branching.svelte";
 import { createProposalActions } from "./actions/proposals.svelte";
 import { createStagingActions, LANDED_MS, type Pending } from "./actions/staging.svelte";
 import { createSyncActions } from "./actions/sync.svelte";
+import type { DialogActions } from "./dialogs";
 import type { RepoExtras } from "./extras.svelte";
 import type { RepoNavigation } from "./navigation.svelte";
 import type { RepoSession } from "./session.svelte";

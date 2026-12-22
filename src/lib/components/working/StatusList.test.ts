@@ -1,10 +1,12 @@
 import { fireEvent, render as renderComponent, screen, within } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
-import { describe, expect, it, vi } from "vitest";
+import { SvelteMap } from "svelte/reactivity";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import type { Entry, Status } from "$lib/api";
 import { parseFilter } from "$lib/changes/filter";
 import { NO_STATS, paneLists, type PaneOptions } from "$lib/changes/rows";
 import { mockCommands } from "$lib/test/ipc";
+import { fakeRepoTab, type FakeTabParts } from "$lib/test/repoTab.svelte";
 import StatusList from "./StatusList.svelte";
 
 const status = (entries: Entry[], head: Status["head"] = { kind: "branch", name: "main" }): Status => ({
@@ -13,14 +15,43 @@ const status = (entries: Entry[], head: Status["head"] = { kind: "branch", name:
   entries,
 });
 
-type Props = Omit<ComponentProps<typeof StatusList>, "lists" | "status"> & { status: Status } & Partial<Pick<PaneOptions, "view" | "folds">>;
+/** What the tab around the lists holds, and does. */
+interface Tab {
+  status: Status;
+  busy?: boolean;
+  stats?: PaneOptions["stats"];
+  pending?: Map<string, { staged: boolean }>;
+  locksSupported?: boolean;
+  onstage?: Mock;
+  onunstage?: Mock;
+  ondiscard?: Mock;
+  onlock?: Mock;
+  fileActions?: Record<"history" | "blame" | "compareHead" | "stash" | "ignore", Mock>;
+}
+type Props = Tab & Omit<ComponentProps<typeof StatusList>, "lists"> & Partial<Pick<PaneOptions, "view" | "folds">>;
 
-const withLists = ({ view = "list", folds = new Map(), ...props }: Props): ComponentProps<typeof StatusList> => {
-  const { status, pane = "changes", query = parseFilter(""), exts = new Set(), stats = NO_STATS } = props;
-  return { ...props, lists: paneLists(status, pane, { view, query, exts, stats, folds, foldMeta: true }) };
-};
+function split({ view = "list", folds = new Map(), ...given }: Props) {
+  const { status, busy = false, stats = NO_STATS, pending = new Map(), locksSupported = false, onstage, onunstage, ondiscard, onlock, fileActions, ...own } = given;
+  const { pane = "changes", query = parseFilter(""), exts = new Set() } = own;
+  const parts: FakeTabParts = {
+    session: { status, root: status.root, busy },
+    extras: { stats, locksSupported },
+    actions: { pending: new SvelteMap(pending), stage: onstage ?? vi.fn(), unstage: onunstage ?? vi.fn(), discard: ondiscard ?? vi.fn(), lockFile: onlock ?? vi.fn() },
+    nav: {
+      openFileHistory: fileActions?.history ?? vi.fn(),
+      openFileBlame: fileActions?.blame ?? vi.fn(),
+      compareWithHead: fileActions?.compareHead ?? vi.fn(),
+      openStashFiles: fileActions?.stash ?? vi.fn(),
+      openIgnore: fileActions?.ignore ?? vi.fn(),
+    },
+  };
+  return { parts, props: { ...own, lists: paneLists(status, pane, { view, query, exts, stats, folds, foldMeta: true }) } };
+}
 
-const renderList = (props: Props) => renderComponent(StatusList, withLists(props));
+function renderList(given: Props) {
+  const { parts, props } = split(given);
+  return renderComponent(StatusList, { props, context: fakeRepoTab(parts).context });
+}
 
 /** Both panes, as the working copy draws them. */
 function both(props: Omit<Props, "pane">) {
@@ -258,7 +289,7 @@ describe("StatusList actions", () => {
     await fireEvent.click(within(list()).getByRole("button", { name: "700 more…" }));
     expect(within(list()).getAllByRole("listitem")).toHaveLength(601);
 
-    await view.rerender(withLists({ status: status(many), onstage, onunstage: vi.fn(), selected: { path: "f0950.cs", side: "unstaged" } }));
+    await view.rerender({ selected: { path: "f0950.cs", side: "unstaged" } });
     expect(within(list()).getByText("f0950.cs")).toBeInTheDocument();
     expect(within(list()).queryByRole("button", { name: /more…/ })).toBeNull();
 

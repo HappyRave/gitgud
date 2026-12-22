@@ -18,7 +18,8 @@
     type LibraryRepo,
     type LibrarySnapshot,
   } from "$lib/api";
-  import ContextMenu, { grouped as groupedMenu, menuPosition, type OpenMenu } from "$lib/components/chrome/ContextMenu.svelte";
+  import { grouped as groupedMenu, menuPosition, type OpenMenu } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import EmptyLibrary from "$lib/components/library/EmptyLibrary.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import LibraryRow from "$lib/components/library/LibraryRow.svelte";
@@ -289,7 +290,6 @@
     }),
     () => narrow,
   );
-  let dragStartSideW = 230;
 
   function measuredLibSideW(): number {
     return prefs.panes.librarySidebarWidth ?? (Math.round(libSideEl?.getBoundingClientRect().width || 0) || 230);
@@ -335,9 +335,8 @@
       orientation="vertical"
       label="Resize library sidebar"
       class="side-split"
-      onstart={() => (dragStartSideW = measuredLibSideW())}
-      ondrag={(d) => setPaneSize("librarySidebarWidth", clampLibSidebar(dragStartSideW + d))}
-      onstep={(d) => setPaneSize("librarySidebarWidth", clampLibSidebar(measuredLibSideW() + d))}
+      measure={measuredLibSideW}
+      onmove={(from, d) => setPaneSize("librarySidebarWidth", clampLibSidebar(from + d))}
       onreset={() => setPaneSize("librarySidebarWidth", null)}
     />
 

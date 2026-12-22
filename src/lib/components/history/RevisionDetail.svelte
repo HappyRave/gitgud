@@ -9,7 +9,8 @@
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import ChangesBar from "$lib/components/working/ChangesBar.svelte";
-  import ContextMenu, { grouped, type MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
+  import { grouped, type MenuItem } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import DiffBar from "$lib/components/working/DiffBar.svelte";
   import type { PickedFile } from "$lib/compare/files";
   import { canCompare } from "$lib/viewers/route";
@@ -218,7 +219,6 @@
   }
 
   let detailEl = $state<HTMLElement | null>(null);
-  let dragStart = 0;
 
   /** Header, splitter, the smallest diff and the actions row. */
   const REST_PX = 28 + SPLIT_PX + 120 + 34;
@@ -270,9 +270,8 @@
       orientation="horizontal"
       label="Resize changed files list"
       class="cd-split"
-      onstart={() => (dragStart = commitListsHeight())}
-      ondrag={(d) => resizeLists(dragStart + d)}
-      onstep={(d) => resizeLists(commitListsHeight() + d)}
+      measure={commitListsHeight}
+      onmove={(from, d) => resizeLists(from + d)}
       onreset={() => setPaneSize("commitListsHeight", null)}
     />
 

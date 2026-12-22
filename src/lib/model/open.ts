@@ -1,13 +1,14 @@
 import { modelInfo } from "$lib/api";
 import { type Failure, failure } from "$lib/failure";
 import { type ImageAt, imageUrl, protocolUrl } from "$lib/images";
-import { prefs, previewTexture } from "$lib/prefs.svelte";
+import { prefs } from "$lib/prefs.svelte";
 import { fileName } from "$lib/text";
 import type { Object3D } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loadShared } from "./shared";
 import type { LoadedModel } from "./load";
 import { buildPrefab } from "./prefab";
+import { previewTexture } from "./previewTexture";
 import { sceneInfo } from "./sceneInfo";
 import { LoadProgress } from "./progress";
 import { meshFileKind, modelUrl, refUrl, toVersion } from "./source";

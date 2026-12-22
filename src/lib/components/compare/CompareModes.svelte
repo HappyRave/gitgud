@@ -1,4 +1,6 @@
 <script lang="ts" generics="M extends string">
+  import Seg from "$lib/components/chrome/Seg.svelte";
+
   let {
     mode = $bindable(),
     onion = $bindable(),
@@ -21,19 +23,12 @@
   } = $props();
 </script>
 
-<div class="seg" role="radiogroup" aria-label="Compare mode">
-  {#each modes as [m, label] (m)}
-    <button
-      type="button"
-      class="tbtn"
-      class:on={enabled && mode === m}
-      role="radio"
-      aria-checked={enabled && mode === m}
-      disabled={!enabled}
-      onclick={() => (mode = m)}>{label}</button
-    >
-  {/each}
-</div>
+<Seg
+  label="Compare mode"
+  options={modes.map(([value, label]) => ({ value, label, disabled: !enabled }))}
+  value={enabled ? mode : null}
+  onpick={(m) => (mode = m)}
+/>
 {#if enabled && mode === "onion"}
   <label class="onion"
     >{onionLabel}

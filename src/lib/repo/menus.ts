@@ -1,6 +1,6 @@
 import type { Row } from "$lib/api";
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
-import { grouped, type MenuContent, type MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
+import { grouped, type MenuContent, type MenuItem } from "$lib/menu";
 import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import { isTip, type HistoryEdits, type RowEdit } from "$lib/plan/edits.svelte";
 import { refsMenu, stashMenu, type RefMenuContext } from "$lib/refs/menus";

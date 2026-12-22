@@ -8,6 +8,21 @@ export interface PlanRow {
   message: string | null;
 }
 
+/** What a finished history plan did, for the Done panel (R2 state 3). */
+export interface PlanResult {
+  branch: string;
+  /** Seconds since the Unix epoch. */
+  time: number;
+  before: number;
+  after: number;
+  /** Files the result differs in from before; null when unknown (a conflict was resolved). */
+  changed: number | null;
+  /** "Reworded 3493748 → "…" · folded 6bb2f7d into 4592a21". */
+  summary: string;
+  /** The upstream that still has the old commits. */
+  pushed: string | null;
+}
+
 export const ACTIONS: { key: string; action: PlanAction; label: string }[] = [
   { key: "P", action: "pick", label: "Pick" },
   { key: "R", action: "reword", label: "Reword" },

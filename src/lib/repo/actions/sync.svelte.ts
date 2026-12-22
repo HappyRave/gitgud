@@ -23,9 +23,9 @@ import {
   type Row,
   type SceneShare,
 } from "$lib/api";
-import type { PushOptions } from "$lib/components/repo/RepoDialogs.svelte";
 import { followedNotice } from "$lib/lfs/follow.svelte";
 import type { RepoActionsDeps } from "../actions.svelte";
+import type { PushOptions } from "../dialogs";
 
 const PULLED_NOTICE = {
   upToDate: "Already up to date",

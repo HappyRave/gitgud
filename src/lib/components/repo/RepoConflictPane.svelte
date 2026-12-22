@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { MergeState, RebaseState, SequencerState } from "$lib/api";
+  import type { MergeState } from "$lib/api";
   import { repoTab } from "$lib/repo/context";
   import ConflictView from "$lib/components/merge/ConflictView.svelte";
   import OpLogPanel from "$lib/components/history/OpLogPanel.svelte";
@@ -9,35 +9,22 @@
   let {
     repoId,
     merge,
-    revision,
-    merging,
-    rebasing,
-    sequencer,
-    busy,
     suspended,
   }: {
     repoId: number;
+    /** The stopped merge, rebase step or cherry-pick. */
     merge: MergeState;
-    revision: number;
-    merging: MergeState | null;
-    rebasing: RebaseState | null;
-    sequencer: SequencerState | null;
-    busy: boolean;
     suspended: boolean;
   } = $props();
+
+  const merging = $derived(session.merging);
+  const rebasing = $derived(session.rebasing);
+  const sequencer = $derived(session.sequencer);
+  const busy = $derived(session.busy);
 </script>
 
 {#snippet opLogView()}
-  <OpLogPanel
-    {repoId}
-    revision={revision + extras.opLogBump}
-    {busy}
-    stats={extras.opStats}
-    reflog={extras.reflogEntries}
-    onclose={() => {
-      nav.inspector = "working";
-    }}
-  />
+  <OpLogPanel onclose={() => (nav.inspector = "working")} />
 {/snippet}
 
 {#snippet continueOp()}
@@ -66,7 +53,7 @@
 <ConflictView
   {repoId}
   {merge}
-  {revision}
+  revision={session.revision}
   branch={rebasing && !merging ? `${rebasing.onto} (rebased so far)` : session.branchName}
   bind:message={() => conflicts.draft, (v) => { conflicts.messageEdit = v; }}
   {busy}

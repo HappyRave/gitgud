@@ -28,6 +28,7 @@ function show(branch: Partial<Branch>, allowed = can, branchesLoaded = true, has
             fetched: null,
           }
         : null,
+      hasRemote,
     },
     commands: { can: allowed as never },
   });

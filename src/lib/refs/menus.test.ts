@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Branch } from "$lib/api";
-import type { MenuContent } from "$lib/components/chrome/ContextMenu.svelte";
+import type { MenuContent } from "$lib/menu";
 import { branchMenu, refsMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "./menus";
 
 const context = (over: Partial<RefMenuContext> = {}): RefMenuContext => ({

@@ -33,6 +33,8 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
       {
         id: 1,
         opened: { id: 1, root: "C:/r" },
+        root: "C:/r",
+        midway: false,
         status: null,
         branchName: "",
         rebasing: null,
@@ -74,6 +76,7 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
     extras: part(
       {
         branchData: null,
+        hasRemote: false,
         currentBranch: null,
         stashList: [],
         branchError: null,
@@ -90,6 +93,9 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
         stackList: [],
         metaIssues: [],
         stats: NO_STATS,
+        opLogBump: 0,
+        opStats: null,
+        reflogEntries: [],
       },
       parts.extras,
     ),

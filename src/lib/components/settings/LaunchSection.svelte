@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { launchTools, type LaunchTools } from "$lib/api";
+  import { launchTools, type LaunchTools, type Terminal } from "$lib/api";
   import { EDITOR_NAME, TERMINAL_NAME } from "$lib/launch";
-  import { EDITORS, prefs, setEditor, setTerminal, TERMINALS, type EditorChoice, type TerminalChoice } from "$lib/prefs.svelte";
+  import { EDITORS, prefs, setEditor, setTerminal, TERMINALS, type EditorChoice } from "$lib/prefs.svelte";
 
   let tools = $state<LaunchTools | null>(null);
 
   /** " (not found)" after a terminal or editor this machine doesn't have. */
-  function installedNote(choice: TerminalChoice | EditorChoice): string {
+  function installedNote(choice: Terminal | EditorChoice): string {
     if (!tools) {
       return "";
     }
-    const found: Partial<Record<TerminalChoice | EditorChoice, boolean>> = {
+    const found: Partial<Record<Terminal | EditorChoice, boolean>> = {
       windowsTerminal: tools.windowsTerminal,
       gitBash: tools.gitBash,
       vsCode: tools.vsCode,
@@ -36,7 +36,7 @@
 <div class="prefs">
   <label>
     <span>Open terminal with</span>
-    <select value={prefs.terminal} onchange={(e) => setTerminal(e.currentTarget.value as TerminalChoice)}>
+    <select value={prefs.terminal} onchange={(e) => setTerminal(e.currentTarget.value as Terminal)}>
       {#each TERMINALS as t (t)}
         <option value={t}>{TERMINAL_NAME[t]}{installedNote(t)}</option>
       {/each}

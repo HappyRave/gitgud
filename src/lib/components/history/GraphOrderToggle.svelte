@@ -1,6 +1,7 @@
 <script lang="ts">
   import { setGraphOrder, type GraphOrder } from "$lib/api";
-  import { graphOrderOp, prefs, setGraphOrderPref } from "$lib/prefs.svelte";
+  import { graphOrderOp } from "$lib/graph/order.svelte";
+  import { prefs, setGraphOrderPref } from "$lib/prefs.svelte";
 
   let { onerror }: { onerror: (err: unknown) => void } = $props();
 

@@ -155,7 +155,6 @@
   }
 
   let el = $state<HTMLElement | null>(null);
-  let dragStart = 0;
   /** Header, splitter, the version's line and the smallest diff. */
   const REST_PX = 28 + SPLIT_PX + 34 + 120;
   const listHeight = () => histEl?.offsetHeight ?? commitListsHeight();
@@ -237,9 +236,8 @@
       <Splitter
         orientation="horizontal"
         label="Resize the version list"
-        onstart={() => (dragStart = listHeight())}
-        ondrag={(d) => resizeList(dragStart + d)}
-        onstep={(d) => resizeList(listHeight() + d)}
+        measure={listHeight}
+        onmove={(from, d) => resizeList(from + d)}
         onreset={() => setPaneSize("commitListsHeight", null)}
       />
       {#if shown}

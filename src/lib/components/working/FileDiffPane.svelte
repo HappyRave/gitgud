@@ -227,15 +227,7 @@
     if (!meta || !oid) {
       throw new Error(`${path} has no LFS object to fetch`);
     }
-    const { runLfs } = repoProgress;
-    if (runLfs) {
-      await runLfs(async (id) => ({
-        value: await lfsFetchObject(id, oid, meta.size, path),
-        notice: null,
-      }));
-    } else {
-      await lfsFetchObject(repoId, oid, meta.size, path);
-    }
+    await repoProgress.runLfs(() => lfsFetchObject(repoId, oid, meta.size, path));
     fetchRev += 1;
   }
 </script>

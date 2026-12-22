@@ -256,8 +256,8 @@
     font: 11px var(--mono);
     font-variant-numeric: tabular-nums;
     transition:
-      width 0.26s cubic-bezier(0.2, 0.7, 0.2, 1),
-      padding 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+      width var(--fold),
+      padding var(--fold);
   }
   .count.shown {
     width: calc(var(--cw) + 8px);
@@ -265,7 +265,7 @@
   }
   .roll {
     display: inline-block;
-    animation: roll 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+    animation: roll var(--fold);
   }
   @keyframes roll {
     from {

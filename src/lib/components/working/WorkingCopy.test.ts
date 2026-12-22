@@ -90,6 +90,7 @@ function mount(opts: WorkingCopyOpts = {}) {
       branchData: hasRemote
         ? { local: currentBranch ? [currentBranch] : [], remotes: [{ name: "origin", branches: [] }], fetched: null }
         : null,
+      hasRemote,
       stashList: opts.stashes ?? [],
     },
     actions: {

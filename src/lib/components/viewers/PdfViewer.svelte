@@ -11,7 +11,7 @@
   import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Opened, Status } from "$lib/api";
   import { repoTab } from "$lib/repo/context";
   import { foldsDiff, type BodyLayout } from "$lib/windowFit";
   import { windowSize } from "$lib/windowSize.svelte";
@@ -10,30 +9,24 @@
   import PlanEditor from "$lib/components/history/PlanEditor.svelte";
   import WorkingCopy from "$lib/components/working/WorkingCopy.svelte";
 
-  const { session, nav, actions, commands, edits, extras, watch } = repoTab();
+  const { session, nav, actions, commands, edits, extras } = repoTab();
 
   let {
-    opened,
-    status,
+    repoId,
     layout,
-    revision,
-    busy,
     suspended,
-    finding,
     findQuery,
   }: {
-    opened: Opened;
-    status: Status;
+    repoId: number;
     layout: BodyLayout;
-    revision: number;
-    busy: boolean;
     suspended: boolean;
-    finding: boolean;
+    /** The history's find query while it is open. */
     findQuery: string | null;
   } = $props();
 
   let workingCopy = $state<ReturnType<typeof WorkingCopy> | null>(null);
   const planning = $derived(edits.planning);
+  const busy = $derived(session.busy);
 
   export function focusWorking() {
     workingCopy?.focus();
@@ -48,7 +41,7 @@
   {#key planning}
     <PaneGuard what="The plan">
       <PlanEditor
-        repoId={opened.id}
+        {repoId}
         plan={planning.plan}
         preset={planning.preset}
         branches={extras.branchData?.local.filter((b) => !b.current).map((b) => b.name) ?? []}
@@ -61,15 +54,7 @@
   {/key}
 {:else if nav.detail && (nav.detail.kind !== "proposal" || nav.currentProposal)}
   <PaneGuard what={`The ${nav.detail.kind}`} of={nav.detail}>
-    <DetailPane
-      bind:detail={nav.detail}
-      repoId={opened.id}
-      root={opened.root}
-      findQuery={finding ? findQuery : null}
-      proposal={nav.currentProposal}
-      {busy}
-      {suspended}
-    />
+    <DetailPane {repoId} {findQuery} {suspended} />
   </PaneGuard>
 {:else if edits.done}
   {@const done = edits.done}
@@ -81,30 +66,15 @@
     onopenpr={() => actions.openPrForBranch(done.branch)}
   >
     <PaneGuard what="The op log">
-      <OpLogPanel
-        repoId={opened.id}
-        revision={revision + extras.opLogBump}
-        {busy}
-        stats={extras.opStats}
-        reflog={extras.reflogEntries}
-      />
+      <OpLogPanel />
     </PaneGuard>
   </PlanDone>
 {:else if nav.inspector === "oplog"}
   <PaneGuard what="The op log">
-    <OpLogPanel
-      repoId={opened.id}
-      revision={revision + extras.opLogBump}
-      {busy}
-      stats={extras.opStats}
-      reflog={extras.reflogEntries}
-      onclose={() => {
-        nav.inspector = "working";
-      }}
-    />
+    <OpLogPanel onclose={() => (nav.inspector = "working")} />
   </PaneGuard>
 {:else}
-  <PaneGuard what="The working copy" of={revision}>
+  <PaneGuard what="The working copy" of={session.revision}>
     <WorkingCopy bind:this={workingCopy} foldDiff={foldsDiff(layout, windowSize.height)} {suspended} />
   </PaneGuard>
 {/if}

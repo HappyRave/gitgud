@@ -9,6 +9,12 @@
   color: var(--muted);
 }
 
+/* What a viewer shows until its file is read, or instead of it. */
+:where(.viewer .state) {
+  margin: 12px 10px;
+  font-size: 11.5px;
+}
+
 :where(.transport .play) {
   width: 25px;
   height: 25px;

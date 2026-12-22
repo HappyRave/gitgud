@@ -3,7 +3,7 @@
   import type { Failure } from "$lib/failure";
   import type { FetchLfs } from "$lib/lfsFetch.svelte";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import SideError from "./SideError.svelte";
 
   let {
     message,

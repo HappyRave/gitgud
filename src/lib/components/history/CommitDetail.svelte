@@ -1,7 +1,7 @@
 <script lang="ts">
   import { commitDetail, commitFileDiff, commitStats, commitUnityDiff, type CommitDetail } from "$lib/api";
   import { fullDate, longDate } from "$lib/time";
-  import type { MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
+  import type { MenuItem } from "$lib/menu";
   import RevisionDetail from "./RevisionDetail.svelte";
 
   let {

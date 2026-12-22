@@ -1,40 +1,20 @@
 <script lang="ts">
-  import { opLog, type OpEntry, type OpLogStats, type ReflogEntry } from "$lib/api";
-  import { getRepoTab } from "$lib/repo/context";
+  import { opLog, type OpEntry } from "$lib/api";
+  import { repoTab } from "$lib/repo/context";
   import { formatBytes } from "$lib/text";
   import { clock, dayClock, dayName } from "$lib/time";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
-  const { nav, actions, commands } = getRepoTab();
+  const { session, nav, actions, commands, extras } = repoTab();
 
-  let {
-    repoId,
-    revision,
-    busy = false,
-    stats = null,
-    reflog = [],
-    onundo = commands?.runUndo ?? (() => {}),
-    onrestoreto = actions?.restoreToEntry ?? (() => {}),
-    onrestorefiles = actions?.restoreEntryFiles ?? (() => {}),
-    onprune = actions?.pruneOpLog,
-    onrestorereflog = nav ? (entry) => nav.inspectCommit(entry.id) : undefined,
-    onclose,
-  }: {
-    repoId: number;
-    /** Changes after every write, so the list reloads. */
-    revision: number;
-    busy?: boolean;
-    stats?: OpLogStats | null;
-    reflog?: ReflogEntry[];
-    onundo?: () => void;
-    /** Undo everything back to before this entry. */
-    onrestoreto?: (entry: OpEntry) => void;
-    /** Put back the files a discard changed, as a new action. */
-    onrestorefiles?: (entry: OpEntry) => void;
-    onprune?: () => void;
-    onrestorereflog?: (entry: ReflogEntry) => void;
-    onclose?: () => void;
-  } = $props();
+  let { onclose }: { onclose?: () => void } = $props();
+
+  const repoId = $derived(session.id);
+  /** Changes after every write, so the list reloads. */
+  const revision = $derived(session.revision + extras.opLogBump);
+  const busy = $derived(session.busy);
+  const stats = $derived(extras.opStats);
+  const reflog = $derived(extras.reflogEntries);
 
   let entries = $state.raw<OpEntry[] | null>(null);
   let error = $state<string | null>(null);
@@ -46,6 +26,9 @@
   $effect(() => {
     const id = repoId;
     void revision;
+    if (id === null) {
+      return;
+    }
     let stale = false;
     opLog(id).then(
       (list) => {
@@ -98,9 +81,9 @@
           {#if entry.undone}
             <span class="state">undone</span>
           {:else if entry.id === newest?.id}
-            <button class="lk" disabled={busy} onclick={onundo}>Undo</button>
+            <button class="lk" disabled={busy} onclick={commands.runUndo}>Undo</button>
           {:else}
-            <button class="lk" disabled={busy} onclick={() => onrestoreto(entry)}>Restore</button>
+            <button class="lk" disabled={busy} onclick={() => actions.restoreToEntry(entry)}>Restore</button>
           {/if}
         </li>
       {/each}
@@ -115,9 +98,9 @@
         {#if !selected.undone}
           <div class="buttons">
             {#if selected.paths.length > 0}
-              <button class="pri" disabled={busy} onclick={() => onrestorefiles(selected)}>Restore these files</button>
+              <button class="pri" disabled={busy} onclick={() => actions.restoreEntryFiles(selected)}>Restore these files</button>
             {/if}
-            <button disabled={busy} onclick={() => onrestoreto(selected)}>Restore whole repo to {dayClock(selected.time)}</button>
+            <button disabled={busy} onclick={() => actions.restoreToEntry(selected)}>Restore whole repo to {dayClock(selected.time)}</button>
           </div>
         {/if}
       </div>
@@ -127,8 +110,8 @@
   {#if stats}
     <div class="statsbar" aria-label="Op log storage">
       <span>{stats.entryCount} {stats.entryCount === 1 ? "entry" : "entries"} · {formatBytes(stats.totalBytes)}</span>
-      {#if stats.prunableCount > 0 && onprune}
-        <button type="button" class="lk" disabled={busy} onclick={onprune}>
+      {#if stats.prunableCount > 0}
+        <button type="button" class="lk" disabled={busy} onclick={actions.pruneOpLog}>
           Prune old ({stats.prunableCount} · {formatBytes(stats.reclaimableBytes)})
         </button>
       {/if}
@@ -144,9 +127,7 @@
             <span class="selid mono" title={r.selector}>{dayClock(r.time)}</span>
             <span class="rsha mono">{r.shortId}</span>
             <span class="raction" title={r.action}>{r.action}</span>
-            {#if onrestorereflog}
-              <button type="button" class="lk" disabled={busy} onclick={() => onrestorereflog(r)}>Inspect</button>
-            {/if}
+            <button type="button" class="lk" disabled={busy} onclick={() => nav.inspectCommit(r.id)}>Inspect</button>
           </li>
         {/each}
       </ul>

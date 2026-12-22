@@ -9,8 +9,9 @@
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { byObject, CURVE_MODES, type CurveMode, curveCaption, curvePath, initialSelection, range, trackId } from "$lib/viewers/curves";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
   import ModelViewer from "./ModelViewer.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import SideError from "./SideError.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -129,20 +130,17 @@
 </script>
 
 {#snippet modes()}
-  <div class="seg" role="radiogroup" aria-label="Show">
-    {#each CURVE_MODES as m (m)}
-      <button
-        type="button"
-        class="tbtn"
-        class:on={effectiveMode === m}
-        role="radio"
-        aria-checked={effectiveMode === m}
-        disabled={m === "3d" && users !== null && users.length === 0}
-        title={m === "3d" && users?.length === 0 ? (usersError ?? "No prefab's Animator plays this clip") : undefined}
-        onclick={() => pick(m)}>{m === "3d" ? "3D" : "Curves"}</button
-      >
-    {/each}
-  </div>
+  {@const unused = users?.length === 0}
+  <Seg
+    label="Show"
+    options={CURVE_MODES.map((m) =>
+      m === "3d"
+        ? { value: m, label: "3D", disabled: unused, title: unused ? (usersError ?? "No prefab's Animator plays this clip") : undefined }
+        : { value: m, label: "Curves" },
+    )}
+    value={effectiveMode}
+    onpick={pick}
+  />
   {#if effectiveMode === "3d" && users && users.length > 1}
     <select aria-label="Prefab that plays this clip" bind:value={user}>
       {#each users as u (u)}<option value={u}>{fileName(u)}</option>{/each}

@@ -13,7 +13,8 @@
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
+  import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
@@ -106,11 +107,7 @@
   {#snippet bar()}
     <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
     {#if sheet && sheet.mode !== "none"}
-      <div class="seg" role="radiogroup" aria-label="Show">
-        {#each SPRITE_LAYERS as l (l)}
-          <button type="button" class="tbtn" class:on={layer === l} role="radio" aria-checked={layer === l} onclick={() => pick(l)}>{LABEL[l]}</button>
-        {/each}
-      </div>
+      <Seg label="Show" options={SPRITE_LAYERS.map((value) => ({ value, label: LABEL[value] }))} value={layer} onpick={pick} />
     {/if}
   {/snippet}
 
@@ -199,13 +196,6 @@
 </ViewerFrame>
 
 <style>
-  .state {
-    margin: 12px 10px;
-    font-size: 11.5px;
-  }
-  .err {
-    color: var(--bad-ink);
-  }
   .view {
     position: relative;
     overflow: auto;

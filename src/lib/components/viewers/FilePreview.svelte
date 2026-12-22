@@ -12,7 +12,7 @@
   import { type AnyComponent, loadLazyComponent, peekLazyComponent } from "$lib/lazy.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import PreviewCard from "./PreviewCard.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import SideError from "./SideError.svelte";
 
   let {
     repoId,

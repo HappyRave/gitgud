@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Head, Side, Status } from "$lib/api";
+  import type { Head, Side } from "$lib/api";
   import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
@@ -8,6 +8,7 @@
   import { changesFilterFor } from "$lib/changes/state.svelte";
   import { laneLine } from "$lib/overlap/radar";
   import { repoTab } from "$lib/repo/context";
+  import { EMPTY_STATUS } from "$lib/repo/session.svelte";
   import { fileName } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
   import {
@@ -49,7 +50,6 @@
     suspended?: boolean;
   } = $props();
 
-  const EMPTY_STATUS: Status = { root: "", head: { kind: "unborn", name: "" }, entries: [] };
   const repoId = $derived(session.id ?? 0);
   const status = $derived(session.status ?? EMPTY_STATUS);
   const revision = $derived(session.revision);
@@ -60,10 +60,9 @@
   const metaIssues = $derived(extras.metaIssues);
   const locks = $derived(extras.locks);
   const locksSupported = $derived(extras.locksSupported);
-  const overlap = $derived(session.merging || session.rebasing || session.sequencer ? null : watch.radar);
+  const overlap = $derived(session.midway ? null : watch.radar);
   const pullAfterCommit = $derived(actions.pullAfterCommit);
   const currentBranch = $derived(extras.currentBranch);
-  const hasRemote = $derived((extras.branchData?.remotes.length ?? 0) > 0);
   const stashes = $derived(extras.stashList);
   const selected = $derived(nav.selectedFile);
 
@@ -105,8 +104,6 @@
   }
 
   let pane = $state<HTMLElement | null>(null);
-  let dragStart = 0;
-  let lineStart = { staged: 0, changes: 0 };
   /** Everything but the pane being resized: header, view / filter bar, the other list, splitters, the smallest diff, lane and commit box. */
   const fixedRest = (other: number) => 28 + BAR_PX + other + 2 * SPLIT_PX + 140 + 26 + commitHeight();
   const BAR_PX = 55;
@@ -441,7 +438,7 @@
     <CleanPanel
       head={status.head}
       current={currentBranch}
-      {hasRemote}
+      hasRemote={extras.hasRemote}
       canPush={commands.can.push}
       canPull={commands.can.pull}
       {lastAction}
@@ -468,9 +465,8 @@
         orientation="horizontal"
         label="Resize staged list"
         class="wc-split1"
-        onstart={() => (lineStart = currentLists())}
-        ondrag={(d) => moveStaged(lineStart, d)}
-        onstep={(d) => moveStaged(currentLists(), d)}
+        measure={currentLists}
+        onmove={moveStaged}
         onreset={() => setPaneSize("workingStagedHeight", null)}
       />
       <div class="slot changes" style:--h="{changesHeight()}px">{@render list("changes")}</div>
@@ -479,9 +475,8 @@
       orientation="horizontal"
       label="Resize changes list"
       class="wc-split2"
-      onstart={() => (dragStart = changesHeight())}
-      ondrag={(d) => resizeChanges(dragStart + d)}
-      onstep={(d) => resizeChanges(changesHeight() + d)}
+      measure={changesHeight}
+      onmove={(from, d) => resizeChanges(from + d)}
       onreset={() => setPaneSize("workingChangesHeight", null)}
     />
     <div class="diffbox">

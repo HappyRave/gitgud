@@ -13,7 +13,8 @@
   import type { ViewerProps } from "$lib/viewers/props";
   import { fileUrl } from "$lib/viewers/route";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import SideError from "$lib/components/merge/SideError.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
+  import SideError from "./SideError.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -129,11 +130,7 @@
 <ViewerFrame kind="font" facts={aInfo ?? bInfo ? [{ text: fontPill(path, bInfo, aInfo) }] : []} bind:expanded>
   {#snippet bar()}
     {#if aInfo ?? bInfo}
-      <div class="seg" role="radiogroup" aria-label="Font view">
-        {#each TABS as t (t)}
-          <button type="button" class="tbtn" class:on={tab === t} role="radio" aria-checked={tab === t} onclick={() => pick(t)}>{TAB_LABEL[t]}</button>
-        {/each}
-      </div>
+      <Seg label="Font view" options={TABS.map((value) => ({ value, label: TAB_LABEL[value] }))} value={tab} onpick={pick} />
     {/if}
   {/snippet}
 
@@ -242,9 +239,6 @@
     overflow: auto;
     padding: 8px 0 10px;
   }
-  .err {
-    font-size: 11.5px;
-  }
   .sample-input {
     display: flex;
     align-items: center;
@@ -349,16 +343,6 @@
   .metrics tr.changed td {
     background: var(--warn);
     color: var(--warn-ink);
-  }
-  .cap {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-    color: var(--muted);
   }
   .d-add {
     color: var(--add-ink);

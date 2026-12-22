@@ -177,12 +177,7 @@
     let sent = false;
     const mine = await withBusy(label, pack, async (idMine) => {
       const nextDraft = draft;
-      const followed = repoProgress.runLfs
-        ? await repoProgress.runLfs(async (id) => ({
-            value: await lfsPartialUpdate(id, nextDraft, null),
-            notice: null,
-          }))
-        : await lfsPartialUpdate(repoId, nextDraft, null);
+      const followed = await repoProgress.runLfs(() => lfsPartialUpdate(repoId, nextDraft, null));
       sent = true;
       if (mounted && idMine === seq && followed.plan) {
         plan = followed.plan;
@@ -215,16 +210,14 @@
     }
   }
 
-  async function run(label: string, job: (id: number) => Promise<LfsPlan>) {
+  async function run(label: string, state: PartialState | null) {
     if (working && working.pack === null) {
       return;
     }
     queued = null;
     clearTimeout(editTimer);
     await withBusy(label, null, async (idMine) => {
-      const nextPlan = repoProgress.runLfs
-        ? await repoProgress.runLfs(async (id) => ({ value: await job(id), notice: null }))
-        : await job(repoId);
+      const nextPlan = await repoProgress.runLfs(() => lfsPartialApply(repoId, state));
       if (mounted && idMine === seq) {
         plan = nextPlan;
         draft = nextPlan.state;
@@ -245,9 +238,9 @@
   const removeScene = (path: string) => draft && choose(withoutScene(draft, path), "Saving…");
   const addScene = (path: string) => draft && choose(withScene(draft, path, true), `Downloading what ${stem(path)} uses…`);
   const keep = (path: string) => draft && choose(withKept(draft, path), `Downloading ${path}…`, opened);
-  const free = () => draft && run("Freeing space…", (id) => lfsPartialApply(id, draft));
-  const makePartial = () => draft && run("Keeping only what you use…", (id) => lfsPartialApply(id, draft));
-  const whole = () => run("Downloading every LFS file…", (id) => lfsPartialApply(id, null));
+  const free = () => draft && run("Freeing space…", draft);
+  const makePartial = () => draft && run("Keeping only what you use…", draft);
+  const whole = () => run("Downloading every LFS file…", null);
 
   function close() {
     // Packs shown now are no longer new next time.

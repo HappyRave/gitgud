@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { BinaryMeta, BinarySide } from "$lib/api";
+  import type { BinaryMeta } from "$lib/api";
   import { formatSizeDelta } from "$lib/images";
   import { untrack } from "svelte";
   import { type FetchLfs, SideFetches } from "$lib/lfsFetch.svelte";
   import { formatBytes } from "$lib/text";
+  import FetchLfsButton from "./FetchLfsButton.svelte";
 
   let {
     path,
@@ -38,13 +39,6 @@
     if (meta.before && !meta.after) return `Removed · ${formatBytes(meta.before.size)}`;
     return formatSizeDelta(meta.before?.size, meta.after?.size);
   });
-
-  function runFetch(which: "before" | "after", side: BinarySide) {
-    const fetch = onfetch;
-    if (fetch && !busy) {
-      fetches.run(which, () => fetch(which, side));
-    }
-  }
 </script>
 
 {#if !meta}
@@ -82,17 +76,7 @@
               <div class="oid mono" title="sha256:{s.oid}">OID {s.oid.slice(0, 12)}</div>
             {/if}
             {#if s.lfs && !hydrated && onfetch}
-              <button
-                type="button"
-                class="fetchbtn"
-                disabled={busy || fetches.running[col.key]}
-                onclick={() => runFetch(col.key, s)}
-              >
-                {fetches.running[col.key] ? "Fetching…" : `Fetch LFS object (${formatBytes(s.size)})`}
-              </button>
-            {/if}
-            {#if fetches.error[col.key]}
-              <p class="ferr" role="alert">{fetches.error[col.key]}</p>
+              <FetchLfsButton {fetches} side={col.key} size={s.size} disabled={busy} fetch={() => onfetch(col.key, s)} />
             {/if}
           {:else}
             <div class="cempty">{col.empty}</div>
@@ -179,12 +163,7 @@
     color: var(--muted);
     font-size: 12px;
   }
-  .fetchbtn {
+  .col :global(.fetchbtn) {
     justify-self: start;
-  }
-  .ferr {
-    margin: 0;
-    color: var(--bad-ink);
-    font-size: 11px;
   }
 </style>

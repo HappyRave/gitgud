@@ -1,62 +1,8 @@
-<script lang="ts" module>
-  import type { IgnoreScope, PullStrategy, ResetMode, Status } from "$lib/api";
-
-  /** The one dialog a repo tab shows at a time. */
-  export type Ask =
-    | { kind: "merge"; rev: string; label: string }
-    | { kind: "rebase"; onto: string }
-    | { kind: "pull"; ahead: number; behind: number; upstream: string }
-    | { kind: "push"; initialForce: boolean }
-    | {
-        kind: "branch";
-        mode: "create" | "rename" | "checkoutRemote";
-        currentName?: string;
-        at?: string | null;
-        atLabel?: string | null;
-        remoteBranch?: string | null;
-        name?: string;
-      }
-    | { kind: "deleteBranch"; type: "remote" | "forceLocal"; branch: string; remote?: string | null }
-    | { kind: "deleteRemoteTag"; remote: string; tag: string }
-    | { kind: "forceUnlock"; path: string; owner: string }
-    | { kind: "reset"; id: string; shortId: string; subject: string }
-    | { kind: "sequencer"; op: "cherryPick" | "revert"; id: string; shortId: string; subject: string }
-    | { kind: "stash"; paths?: string[] }
-    | { kind: "ignore"; path: string }
-    | { kind: "tag"; target: string | null; targetLabel: string | null }
-    | { kind: "lfs" }
-    | { kind: "openAssets"; label: string; run: () => void };
-
-  export type AskOf<K extends Ask["kind"]> = Extract<Ask, { kind: K }>;
-
-  export interface PushOptions {
-    remote: string;
-    branch: string;
-    remoteBranch: string;
-    setUpstream: boolean;
-    forceWithLease: boolean;
-    unlockPaths: string[];
-  }
-
-  /** What each dialog's confirm runs, after the dialog has closed. */
-  export interface DialogActions {
-    merge: (ask: AskOf<"merge">) => void;
-    rebase: (ask: AskOf<"rebase">) => void;
-    pull: (ask: AskOf<"pull">, strategy: PullStrategy, remember: boolean) => void;
-    push: (ask: AskOf<"push">, opts: PushOptions) => void;
-    branch: (ask: AskOf<"branch">, name: string, checkout: boolean) => void;
-    deleteBranch: (ask: AskOf<"deleteBranch">) => void;
-    deleteRemoteTag: (ask: AskOf<"deleteRemoteTag">) => void;
-    forceUnlock: (ask: AskOf<"forceUnlock">) => void;
-    reset: (ask: AskOf<"reset">, mode: ResetMode) => void;
-    sequencer: (ask: AskOf<"sequencer">) => void;
-    stash: (ask: AskOf<"stash">, message: string | null, includeUntracked: boolean) => void;
-    ignore: (ask: AskOf<"ignore">, scope: IgnoreScope) => void;
-    tag: (ask: AskOf<"tag">, name: string, message: string | null) => void;
-  }
-</script>
-
 <script lang="ts">
+  import { repoTab } from "$lib/repo/context";
+  import type { Ask, AskOf } from "$lib/repo/dialogs";
+  import { EMPTY_STATUS } from "$lib/repo/session.svelte";
+  import { repoName } from "$lib/text";
   import BranchDialog from "$lib/components/dialogs/BranchDialog.svelte";
   import CherryPickDialog from "$lib/components/dialogs/CherryPickDialog.svelte";
   import ConfirmDialog from "$lib/components/dialogs/ConfirmDialog.svelte";
@@ -71,28 +17,17 @@
   import StashDialog from "$lib/components/dialogs/StashDialog.svelte";
   import TagDialog from "$lib/components/dialogs/TagDialog.svelte";
 
-  let {
-    ask = $bindable(),
-    repoId,
-    repoName,
-    branchName,
-    status,
-    busy,
-    locksSupported,
-    on,
-  }: {
-    ask: Ask | null;
-    repoId: number;
-    repoName: string;
-    branchName: string;
-    status: Status;
-    busy: boolean;
-    locksSupported: boolean;
-    on: DialogActions;
-  } = $props();
+  const { session, nav, actions, extras } = repoTab();
+  const on = actions.dialogActions;
 
+  let { repoId }: { repoId: number } = $props();
+
+  const ask = $derived(nav.ask);
+  const branchName = $derived(session.branchName);
+  const status = $derived(session.status ?? EMPTY_STATUS);
+  const busy = $derived(session.busy);
   const dirty = $derived(status.entries.length > 0);
-  const close = () => (ask = null);
+  const close = () => (nav.ask = null);
 
   /** Closes the `kind` dialog, then runs what it asked for with the ask as it was. */
   function then<K extends Ask["kind"], A extends unknown[]>(kind: K, run: (ask: AskOf<K>, ...args: A) => void) {
@@ -114,7 +49,7 @@
 {:else if ask?.kind === "pull"}
   <PullStrategyDialog ahead={ask.ahead} behind={ask.behind} upstream={ask.upstream} {busy} onpull={then("pull", on.pull)} oncancel={close} />
 {:else if ask?.kind === "push"}
-  <PushDialog {repoId} initialForce={ask.initialForce} {locksSupported} {busy} onpush={then("push", on.push)} oncancel={close} />
+  <PushDialog {repoId} initialForce={ask.initialForce} locksSupported={extras.locksSupported} {busy} onpush={then("push", on.push)} oncancel={close} />
 {:else if ask?.kind === "branch"}
   <BranchDialog
     mode={ask.mode}
@@ -200,7 +135,7 @@
 {:else if ask?.kind === "ignore"}
   <IgnoreDialog path={ask.path} {busy} onignore={then("ignore", on.ignore)} oncancel={close} />
 {:else if ask?.kind === "lfs"}
-  <LfsDownloadsDialog {repoId} {repoName} oncancel={close} />
+  <LfsDownloadsDialog {repoId} repoName={repoName(session.root)} oncancel={close} />
 {:else if ask?.kind === "tag"}
   <TagDialog targetLabel={ask.targetLabel} {busy} onsubmit={then("tag", on.tag)} oncancel={close} />
 {:else if ask?.kind === "openAssets"}

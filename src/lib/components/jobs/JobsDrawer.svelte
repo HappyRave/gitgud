@@ -23,7 +23,6 @@
   let now = $state(Date.now());
   let logEl = $state<HTMLElement | null>(null);
   let follow = $state(true);
-  let dragStart = 0;
   let drawerEl = $state<HTMLElement | null>(null);
   let cancelling = $state<number | null>(null);
 
@@ -146,9 +145,8 @@
     orientation="horizontal"
     label="Resize jobs"
     class="jobs-split"
-    onstart={() => (dragStart = drawerEl?.offsetHeight ?? height)}
-    ondrag={(d) => setPaneSize("jobsHeight", clamp(dragStart - d))}
-    onstep={(d) => setPaneSize("jobsHeight", clamp(height - d))}
+    measure={() => drawerEl?.offsetHeight || height}
+    onmove={(from, d) => setPaneSize("jobsHeight", clamp(from - d))}
     onreset={() => setPaneSize("jobsHeight", null)}
   />
   <div class="list">

@@ -1,35 +1,23 @@
 <script lang="ts">
-  import type { MergeState, RebaseState, SequencerState } from "$lib/api";
-  import type { Conflicts } from "$lib/merge/conflicts.svelte";
-  import type { HistoryEdits } from "$lib/plan/edits.svelte";
+  import { repoTab } from "$lib/repo/context";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import MergeBanner from "$lib/components/merge/MergeBanner.svelte";
   import RebaseBanner from "$lib/components/merge/RebaseBanner.svelte";
   import SequencerBanner from "$lib/components/merge/SequencerBanner.svelte";
 
-  let {
-    merging,
-    planning,
-    rebasing,
-    sequencer,
-    branchName,
-    conflicts,
-    busy,
-  }: {
-    merging: MergeState | null;
-    planning: HistoryEdits["planning"];
-    rebasing: RebaseState | null;
-    sequencer: SequencerState | null;
-    branchName: string;
-    conflicts: Conflicts;
-    busy: boolean;
-  } = $props();
+  const { session, edits, conflicts } = repoTab();
+
+  const merging = $derived(session.merging);
+  const planning = $derived(edits.planning);
+  const rebasing = $derived(session.rebasing);
+  const sequencer = $derived(session.sequencer);
+  const busy = $derived(session.busy);
 </script>
 
 {#if merging}
   <MergeBanner
     theirs={merging.theirs}
-    branch={branchName}
+    branch={session.branchName}
     left={conflicts.left}
     total={merging.conflicts.length}
     unconfirmed={conflicts.unconfirmed}

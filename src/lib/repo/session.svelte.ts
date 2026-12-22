@@ -31,6 +31,9 @@ interface Retry {
   run: () => void;
 }
 
+/** What a pane shows of a repo whose status isn't read yet. */
+export const EMPTY_STATUS: Status = { root: "", head: { kind: "unborn", name: "" }, entries: [] };
+
 const opLabel: Record<TaskOp, string> = { fetch: "Fetch", pull: "Pull", push: "Push", lfs: "LFS download" };
 const NOTICE_MS = 6000;
 
@@ -44,6 +47,8 @@ export class RepoSession {
   merging = $state.raw<MergeState | null>(null);
   rebasing = $state.raw<RebaseState | null>(null);
   sequencer = $state.raw<SequencerState | null>(null);
+  /** A merge, rebase or cherry-pick is under way. */
+  readonly midway = $derived(!!(this.merging || this.rebasing || this.sequencer));
   /** What stands in the way of a checkout, merge or history edit, as a menu's reason. */
   readonly stopped = $derived.by(() => {
     const op = this.merging ? "merge" : this.rebasing ? "rebase" : this.sequencer ? (this.sequencer.kind === "revert" ? "revert" : "cherry-pick") : null;
@@ -179,13 +184,7 @@ export class RepoSession {
     if (!statusOnly) {
       this.refsRevision++;
     }
-    if (
-      next.graphVersion > this.#rebuildFrom ||
-      (this.#rebuildTarget !== null && next.graphOrder === this.#rebuildTarget)
-    ) {
-      this.rebuilding = null;
-      this.#rebuildTarget = null;
-    }
+    this.#endRebuild(next);
     this.#hooks.after?.(next, state);
   }
 
@@ -212,14 +211,15 @@ export class RepoSession {
     this.#hooks.before?.(next, state);
     this.opened = next;
     this.refsRevision++;
-    if (
-      next.graphVersion > this.#rebuildFrom ||
-      (this.#rebuildTarget !== null && next.graphOrder === this.#rebuildTarget)
-    ) {
-      this.rebuilding = null;
-      this.#rebuildTarget = null;
-    }
+    this.#endRebuild(next);
     this.#hooks.after?.(next, state);
+  }
+
+  /** The rebuild waited for ends once `next` holds its graph. */
+  #endRebuild(next: Opened) {
+    if (next.graphVersion > this.#rebuildFrom || (this.#rebuildTarget !== null && next.graphOrder === this.#rebuildTarget)) {
+      this.clearRebuild();
+    }
   }
 
   /** The backend rebuilds the graph (a new order): the strip shows `label` until a rebuilt graph is shown. */
@@ -355,16 +355,24 @@ export class RepoSession {
 
   /** Shows a network run's error with a way to `retry` it; a cancelled one only says so. */
   failed(op: TaskOp, err: unknown, retry: () => void) {
+    const error = this.#showStopped(op, err);
+    if (error) {
+      this.#failed = { error, retry: { label: op === "lfs" ? "Retry download" : `Retry ${op}`, run: retry } };
+    }
+  }
+
+  /** The error now in the banner; null when the run was cancelled, or the tab is gone. */
+  #showStopped(op: TaskOp, err: unknown): Failure | null {
     if (this.#destroyed) {
-      return;
+      return null;
     }
     const error = failure(err);
     if (error.kind === "cancelled") {
       this.notice = `${opLabel[op]} cancelled`;
-    } else {
-      this.error = error;
-      this.#failed = { error,retry: { label: op === "lfs" ? "Retry download" : `Retry ${op}`, run: retry } };
+      return null;
     }
+    this.error = error;
+    return error;
   }
 
   /** Runs the network action behind the shown error again; null when it came from something else. */
@@ -372,28 +380,16 @@ export class RepoSession {
     return this.#failed && this.#failed.error === this.error ? this.#failed.retry : null;
   }
 
-  /** Runs a typed network task (such as LFS download) under `fetching` and rethrows failures. */
-  async runNetwork<T>(op: TaskOp, run: (id: number) => Promise<{ value: T; notice: string | null }>): Promise<T> {
+  /** Runs an LFS download a pane waits for under `fetching`, and rethrows its failure to the pane. */
+  async runLfs<T>(run: () => Promise<T>): Promise<T> {
     if (this.#destroyed || !this.opened) {
       throw new Error("no repository open");
     }
-    const id = this.opened.id;
     this.error = null;
     try {
-      const { value, notice } = await this.#network(op, () => run(id));
-      if (!this.#destroyed && notice !== null) {
-        this.notice = notice;
-      }
-      return value;
+      return await this.#network("lfs", run);
     } catch (err) {
-      if (!this.#destroyed) {
-        const error = failure(err);
-        if (error.kind === "cancelled") {
-          this.notice = `${opLabel[op]} cancelled`;
-        } else {
-          this.error = error;
-        }
-      }
+      this.#showStopped("lfs", err);
       throw err;
     } finally {
       this.#drainDeferredRefresh();

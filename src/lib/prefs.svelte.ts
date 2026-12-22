@@ -1,6 +1,5 @@
-import type { GraphOrder } from "$lib/api";
+import type { Editor, GraphOrder, Terminal } from "$lib/api";
 import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
-import { supportsBc } from "$lib/model/runtime";
 import { BUILD_CHANNEL, type Channel } from "$lib/version";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 
@@ -36,9 +35,8 @@ const CHANGES_VIEW_KEY = "gitgud.changes.view";
 /** Sizes the interface is drawn at, in percent. */
 export const TEXT_SIZES: readonly number[] = [90, 100, 110, 120, 130, 140, 150];
 
-export type TerminalChoice = "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
-export const TERMINALS: readonly TerminalChoice[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
-export type EditorChoice = "vsCode" | "rider" | "visualStudio" | "custom";
+export const TERMINALS: readonly Terminal[] = ["windowsTerminal", "powerShell", "gitBash", "cmd"];
+export type EditorChoice = Editor["kind"];
 export const EDITORS: readonly EditorChoice[] = ["vsCode", "rider", "visualStudio", "custom"];
 
 /** How often gitgud looks for a new release by itself. */
@@ -112,31 +110,19 @@ function writeStorage(key: string, value: string) {
 }
 
 function readPanes(): PaneSizes {
-  const raw = readStorage(PANES_KEY);
-  if (!raw) {
-    return { ...DEFAULT_PANES };
-  }
+  const panes = { ...DEFAULT_PANES };
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const pick = (k: keyof PaneSizes) => {
-      const v = parsed?.[k];
-      return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : null;
-    };
-    return {
-      sidebarWidth: pick("sidebarWidth"),
-      inspectorWidth: pick("inspectorWidth"),
-      librarySidebarWidth: pick("librarySidebarWidth"),
-      workingChangesHeight: pick("workingChangesHeight"),
-      workingStagedHeight: pick("workingStagedHeight"),
-      commitHeight: pick("commitHeight"),
-      commitListsHeight: pick("commitListsHeight"),
-      conflictListWidth: pick("conflictListWidth"),
-      stackHistoryHeight: pick("stackHistoryHeight"),
-      jobsHeight: pick("jobsHeight"),
-    };
+    const parsed = JSON.parse(readStorage(PANES_KEY) ?? "{}") as Record<string, unknown> | null;
+    for (const key of Object.keys(panes) as (keyof PaneSizes)[]) {
+      const v = parsed?.[key];
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+        panes[key] = Math.round(v);
+      }
+    }
   } catch {
-    return { ...DEFAULT_PANES };
+    // A broken value starts over with every pane at its own size.
   }
+  return panes;
 }
 
 function readViews(): Record<string, ViewMode> {
@@ -252,18 +238,12 @@ export function setCommitHistory(scope: CommitHistory) {
   writeStorage(COMMIT_HISTORY_KEY, scope);
 }
 
-export const graphOrderOp = $state<{ order: GraphOrder; seq: number; status: "idle" | "running" | "failed" }>({
-  order: prefs.graphOrder,
-  seq: 0,
-  status: "idle",
-});
-
 export function setGraphOrderPref(order: GraphOrder) {
   prefs.graphOrder = order;
   writeStorage(GRAPH_ORDER_KEY, order);
 }
 
-export function setTerminal(t: TerminalChoice) {
+export function setTerminal(t: Terminal) {
   prefs.terminal = t;
   writeStorage(TERMINAL_KEY, t);
 }
@@ -348,18 +328,6 @@ export function setShaderBase(shader: string, property: string) {
 export function setTextureMax(max: TextureMax) {
   prefs.textureMax = TEXTURE_MAXES.includes(max) ? max : TEXTURE_MAX_DEFAULT;
   writeStorage(TEXTURE_MAX_KEY, String(prefs.textureMax));
-}
-
-/**
- * `url` of a texture for a 3D preview, asking the backend to shrink it per the setting,
- * and, when `compressed`, to GPU-compress it when the GPU takes that (only our own
- * loader reads the DDS that comes back, not three's loaders).
- */
-export function previewTexture(url: string, compressed = true): string {
-  if (!prefs.textureMax) {
-    return url;
-  }
-  return `${url}&max=${prefs.textureMax}${compressed && supportsBc() ? "&gpu=bc" : ""}`;
 }
 
 export function setAuto3dLimit(limit: number) {

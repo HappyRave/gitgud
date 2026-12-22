@@ -1,33 +1,7 @@
+import type { Wire } from "$lib/api/bindings";
+
 /** What kind of error it is, as Rust sorts them (`failure.rs`); `other` when its message says it all. */
-export type FailureKind =
-  | "cancelled"
-  | "notDownloaded"
-  | "notInVersion"
-  | "notText"
-  | "libraryDamaged"
-  | "remoteAhead"
-  | "pushRejected"
-  | "signIn"
-  | "sshAccess"
-  | "indexLocked"
-  | "refLocked"
-  | "editsInTheWay"
-  | "newFilesInTheWay"
-  | "noIdentity"
-  | "notARepo"
-  | "detached"
-  | "conflicts"
-  | "noUpstream"
-  | "unreachable"
-  | "notFullyMerged"
-  | "fileGone"
-  | "unknownRevision"
-  | "submoduleChanged"
-  | "lfs"
-  | "inProgress"
-  | "nothingStaged"
-  | "ownership"
-  | "other";
+export type FailureKind = Wire["kind"];
 
 /** An error as a command answers it. */
 export interface WireFailure {

@@ -2,7 +2,8 @@
   import type { Snippet } from "svelte";
   import { prefs, setDiffLayout, toggleIgnoreWhitespace } from "$lib/prefs.svelte";
   import { getViewerSlot } from "$lib/viewers/slot.svelte";
-  import ContextMenu, { type MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
+  import type { MenuItem } from "$lib/menu";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import FileName from "$lib/components/chrome/FileName.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import RowTag from "$lib/components/chrome/RowTag.svelte";
