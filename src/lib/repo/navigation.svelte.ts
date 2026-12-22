@@ -1,9 +1,9 @@
 import { tick } from "svelte";
 import { graphRowOf, type ComparePoint, type Opened, type RepoState, type Row, type Side, type Status } from "$lib/api";
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
-import type { OpenMenu } from "$lib/components/ContextMenu.svelte";
-import { detailCommit, type Detail, type ProposalFocus } from "$lib/components/DetailPane.svelte";
-import type { Ask } from "$lib/components/RepoDialogs.svelte";
+import type { OpenMenu } from "$lib/components/chrome/ContextMenu.svelte";
+import { detailCommit, type Detail, type ProposalFocus } from "$lib/components/working/DetailPane.svelte";
+import type { Ask } from "$lib/components/repo/RepoDialogs.svelte";
 import type { paneKey } from "$lib/keys";
 import type { HistoryEdits } from "$lib/plan/edits.svelte";
 import type { BodyLayout } from "$lib/windowFit";

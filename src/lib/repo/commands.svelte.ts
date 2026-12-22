@@ -1,5 +1,5 @@
 import { rev as compareRev, WORKING_COPY } from "$lib/compare/points";
-import type { PaletteRepoActions } from "$lib/components/CommandPalette.svelte";
+import type { PaletteRepoActions } from "$lib/components/chrome/CommandPalette.svelte";
 import type { FixId } from "$lib/errors";
 import {
   inTextField,

@@ -1,5 +1,5 @@
 import type { Branch, RefLabel, Remote, StashEntry, TagInfo } from "$lib/api";
-import { grouped, type MenuContent, type MenuItem } from "$lib/components/ContextMenu.svelte";
+import { grouped, type MenuContent, type MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
 import { midCut } from "$lib/graph/labels";
 
 /** What the menus of branches, tags and stashes can do; an action left out leaves its entry out. */

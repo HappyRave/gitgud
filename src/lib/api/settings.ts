@@ -3,7 +3,7 @@ import type {
   GitChoice,
   Host,
   Login,
-  SshTarget_Deserialize,
+  SshTarget,
   Terminal,
   UpdateChannel,
 } from "./bindings";
@@ -13,43 +13,43 @@ export type {
   AiProviderStatus,
   AppStats,
   CacheKind,
-  CacheStats_Serialize as CacheStats,
-  ChannelHead_Serialize as ChannelHead,
-  ChannelHeads_Serialize as ChannelHeads,
-  ConfigFix_Deserialize as ConfigFix,
+  CacheStats,
+  ChannelHead,
+  ChannelHeads,
+  ConfigFix,
   ConfigRow,
   Editor,
   GitChoice,
   GitInfo,
-  GitInstall_Serialize as GitInstall,
-  GitInventory_Serialize as GitInventory,
+  GitInstall,
+  GitInventory,
   GitSource,
   HostKey,
-  HostRepos_Serialize as HostRepos,
-  IdentityConfig_Serialize as IdentityConfig,
+  HostRepos,
+  IdentityConfig,
   LatestGit,
   LaunchTarget,
   LaunchTools,
   LfsCacheStats,
   Login as HostLogin,
   Host as RepoHost,
-  RemoteCheck_Serialize as RemoteCheck,
-  RemoteInfo_Serialize as RemoteInfo,
+  RemoteCheck,
+  RemoteInfo,
   RemoteOp,
   RemoteRepo,
   RepoCache,
-  RepoConfigHealth_Serialize as RepoConfigHealth,
-  SshConfigOp_Deserialize as SshConfigOp,
-  SshHost_Serialize as SshHost,
+  RepoConfigHealth,
+  SshConfigOp,
+  SshHost,
   SshKey,
-  SshOverview_Serialize as SshOverview,
-  SshTarget_Deserialize as SshTarget,
+  SshOverview,
+  SshTarget,
   SshTest,
   SystemUpdate,
   Terminal,
   TimingSample,
   UpdateChannel,
-  UpdateInfo_Serialize as UpdateInfo,
+  UpdateInfo,
 } from "./bindings";
 
 export const configGetIdentity = (id: number | null = null) => call("config_get_identity", { id });
@@ -73,7 +73,7 @@ export const remoteRename = (id: number, from: string, to: string) =>
 export const remoteRemove = (id: number, name: string) =>
   call("remote_mutate", { id, op: { kind: "remove", name } });
 export const sshOverview = (id: number | null) => call("ssh_overview", { id });
-export const sshTest = (target: SshTarget_Deserialize, key: string | null = null) => call("ssh_test", { target, key });
+export const sshTest = (target: SshTarget, key: string | null = null) => call("ssh_test", { target, key });
 export const sshScanHost = (host: string, port: number | null) => call("ssh_scan_host", { host, port });
 export const sshTrustHost = (host: string, port: number | null, lines: string[]) =>
   call("ssh_configure", { op: { kind: "trustHost", host, port, lines } });

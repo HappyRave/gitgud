@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
   import { jobIcon, jobLine, percentText, type StripView } from "$lib/jobs/strip";
 

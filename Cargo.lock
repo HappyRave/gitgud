@@ -1923,7 +1923,7 @@ dependencies = [
 name = "gitgud-cli"
 version = "0.9.1"
 dependencies = [
- "gitgud-core",
+ "gitgud-git",
  "serde",
  "serde_json",
  "tempfile",
@@ -1934,14 +1934,33 @@ name = "gitgud-core"
 version = "0.9.1"
 dependencies = [
  "base64 0.23.1",
- "csv",
- "ebur128",
- "filetime",
- "flate2",
  "gitgud-core",
+ "gitgud-git",
+ "gitgud-media",
+ "gitgud-unity",
  "gix",
  "image",
- "image_dds",
+ "proptest",
+ "rayon",
+ "serde",
+ "serde_json",
+ "specta",
+ "sysinfo",
+ "tempfile",
+ "ureq",
+ "which",
+ "windows-sys 0.101.0",
+ "zstd",
+]
+
+[[package]]
+name = "gitgud-git"
+version = "0.9.1"
+dependencies = [
+ "base64 0.23.1",
+ "filetime",
+ "gitgud-git",
+ "gix",
  "memchr",
  "notify",
  "proptest",
@@ -1949,18 +1968,54 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
- "symphonia",
- "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
- "ttf-parser",
- "ureq",
  "which",
  "windows-sys 0.101.0",
+ "xxhash-rust",
+ "zstd",
+]
+
+[[package]]
+name = "gitgud-media"
+version = "0.9.1"
+dependencies = [
+ "csv",
+ "ebur128",
+ "flate2",
+ "gitgud-git",
+ "image",
+ "image_dds",
+ "memchr",
+ "rayon",
+ "serde",
+ "serde_json",
+ "specta",
+ "symphonia",
+ "tempfile",
+ "ttf-parser",
  "woff2-patched",
  "xxhash-rust",
+]
+
+[[package]]
+name = "gitgud-unity"
+version = "0.9.1"
+dependencies = [
+ "gitgud-git",
+ "gitgud-media",
+ "gix",
+ "image",
+ "memchr",
+ "notify",
+ "rayon",
+ "serde",
+ "serde_json",
+ "specta",
+ "sysinfo",
+ "tempfile",
+ "xxhash-rust",
  "yaml-rust2",
- "zstd",
 ]
 
 [[package]]

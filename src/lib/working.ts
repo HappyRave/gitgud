@@ -1,4 +1,4 @@
-import type { Entry, Side, Status } from "$lib/api";
+import type { Entry, Side, StashEntry, Status } from "$lib/api";
 
 export interface FileRef {
   path: string;
@@ -203,4 +203,10 @@ export function extendFileSelection(order: FileRef[], current: FileSelection, de
     keys.add(fileKey(sideOrder[i].path, side));
   }
   return { active: target, anchor, keys };
+}
+
+/** The newest stash "Stash and switch" made on `branch`, and where it was switching to. */
+export function leftStash(stashes: StashEntry[], branch: string): { index: number; to: string } | null {
+  const left = stashes.find((s) => s.branch === branch && s.leftFor);
+  return left?.leftFor ? { index: left.index, to: left.leftFor } : null;
 }

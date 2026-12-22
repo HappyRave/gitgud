@@ -1,5 +1,5 @@
 import type { LibraryFolder, LibraryRepo, RepoSummary } from "$lib/api";
-import { pushTo } from "$lib/map";
+import { pushTo } from "$lib/util";
 import { byName, flattenTree } from "$lib/tree";
 
 export type SmartFilter = "all" | "recent" | "pinned" | "uncommitted" | "notPushed" | "locks" | "unity" | "missing";

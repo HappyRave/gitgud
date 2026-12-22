@@ -1,19 +1,19 @@
-import type { AddRepoEntry_Deserialize, OpenTabState_Serialize } from "./bindings";
+import type { AddRepoEntry, OpenTabState } from "./bindings";
 import { call } from "./client";
 
 export type {
-  AddRepoEntry_Deserialize as AddRepoEntry,
+  AddRepoEntry,
   FoundRepos,
   GoneRepo,
   HostKind,
-  LibraryFolder_Serialize as LibraryFolder,
-  LibraryOp_Deserialize as LibraryOp,
-  LibraryRepo_Serialize as LibraryRepo,
-  LibrarySnapshot_Serialize as LibrarySnapshot,
-  OpenTabState_Serialize as OpenTabState,
-  RepoSummary_Serialize as RepoSummary,
+  LibraryFolder,
+  LibraryOp,
+  LibraryRepo,
+  LibrarySnapshot,
+  OpenTabState,
+  RepoSummary,
   ScanGroup,
-  ScanResult_Serialize as ScanResult,
+  ScanResult,
   ScanTarget,
   ScannedRepo,
 } from "./bindings";
@@ -24,7 +24,7 @@ export const libraryReveal = () => call("library_reveal", {});
 /** The repositories already on this PC, for an empty Library. */
 export const libraryFindRepos = () => call("library_find_repos", {});
 export const librarySummaries = (paths: string[]) => call("library_summaries", { paths });
-export const libraryAddRepos = (entries: AddRepoEntry_Deserialize[]) =>
+export const libraryAddRepos = (entries: AddRepoEntry[]) =>
   call("library_mutate", { op: { kind: "addRepos", entries } });
 export const libraryRemoveRepo = (id: string) =>
   call("library_mutate", { op: { kind: "removeRepo", id } });
@@ -42,13 +42,13 @@ export const libraryDeleteFolder = (id: string) =>
   call("library_mutate", { op: { kind: "deleteFolder", id } });
 export const libraryMoveFolder = (id: string, parentId: string | null, order: number) =>
   call("library_mutate", { op: { kind: "moveFolder", id, parentId, order } });
-export const librarySaveTabs = (tabs: OpenTabState_Serialize) => call("library_save_tabs", { tabs });
+export const librarySaveTabs = (tabs: OpenTabState) => call("library_save_tabs", { tabs });
 export const libraryUndo = () => call("library_mutate", { op: { kind: "undo" } });
 export const libraryRedo = () => call("library_mutate", { op: { kind: "redo" } });
 export const scanFolder = (root: string) => call("library_scan", { target: { kind: "folder", root } });
 export const libraryRescanFolder = (folderId: string) =>
   call("library_scan", { target: { kind: "rescan", folderId } });
-export const libraryApplyScan = (entries: AddRepoEntry_Deserialize[], removeIds: string[]) =>
+export const libraryApplyScan = (entries: AddRepoEntry[], removeIds: string[]) =>
   call("library_mutate", { op: { kind: "applyScan", entries, removeIds } });
 export const cloneRepo = (url: string, dest: string, folderPath: string | null, longPaths: boolean, lfsPartial = false) =>
   call("clone_repo", { url, dest, folderPath, longPaths, lfsPartial });

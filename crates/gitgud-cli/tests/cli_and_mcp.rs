@@ -1,7 +1,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
-use gitgud_core::testing::TestRepo;
+use gitgud_git::testing::TestRepo;
 use serde_json::{Value, json};
 
 fn bin() -> &'static str {
@@ -474,7 +474,7 @@ fn cli_flags_preserve_flag_values_and_mcp_enforces_security_and_cancel() {
 
     // Dropping stdin while a long `proposal_wait` is running exits promptly (doesn't hang 3600s).
     let list_out =
-        gitgud_core::proposals::list_proposals(&gitgud_core::repo::open(repo.path()).unwrap())
+        gitgud_git::proposals::list_proposals(&gitgud_git::repo::open(repo.path()).unwrap())
             .unwrap();
     let pid = &list_out[0].id;
     send_raw(

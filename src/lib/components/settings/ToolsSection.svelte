@@ -13,7 +13,7 @@
   } from "$lib/api";
   import { formatBytes } from "$lib/text";
   import { APP_VERSION } from "$lib/version";
-  import LoadingBar from "../LoadingBar.svelte";
+  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
   let {

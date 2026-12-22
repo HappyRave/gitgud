@@ -2,10 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { failure } from "$lib/failure";
-import type { BackendCommands, ByteProgress_Serialize, FetchManyProgress_Serialize, Progress_Serialize } from "./bindings";
+import type { BackendCommands, ByteProgress, FetchManyProgress, Progress } from "./bindings";
 import type { RepoNews } from "./repo";
 
-export type { ByteProgress_Serialize as ByteProgress, FetchManyProgress_Serialize as FetchManyProgress, Progress_Serialize as Progress } from "./bindings";
+export type { ByteProgress, FetchManyProgress, Progress } from "./bindings";
 
 export type TaskOp = "fetch" | "pull" | "push" | "lfs";
 
@@ -56,7 +56,7 @@ export const onRepoChanged = (handler: (id: number, changes: number | null) => v
   listen<{ id: number; changes: number | null }>("repo-changed", (e) => handler(e.payload.id, e.payload.changes));
 /** Calls `handler` with what the backend's work on the shown repo found. Resolves to an unsubscribe. */
 export const onRepoNews = (handler: (news: RepoNews) => void) => listen<RepoNews>("repo-news", (e) => handler(e.payload));
-export const onFetchManyProgress = (handler: (progress: FetchManyProgress_Serialize) => void) =>
-  listen<FetchManyProgress_Serialize>("fetch-many-progress", (e) => handler(e.payload));
+export const onFetchManyProgress = (handler: (progress: FetchManyProgress) => void) =>
+  listen<FetchManyProgress>("fetch-many-progress", (e) => handler(e.payload));
 
-type _CheckProgressTypes = [ByteProgress_Serialize, Progress_Serialize];
+type _CheckProgressTypes = [ByteProgress, Progress];

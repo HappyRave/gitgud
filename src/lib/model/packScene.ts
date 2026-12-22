@@ -31,14 +31,7 @@ import {
   Texture,
   Vector2,
 } from "three";
-
-type Typed = Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array | Int32Array;
-
-interface PackedAttribute {
-  array: Typed;
-  itemSize: number;
-  normalized: boolean;
-}
+import { packAttribute, type PackedAttribute, unpackAttribute } from "./packFbx";
 
 interface PackedGeometry {
   attributes: Record<string, PackedAttribute>;
@@ -188,27 +181,6 @@ function apply(o: object, props: Record<string, Value>) {
   }
 }
 
-function attribute(a: BufferAttribute, transfer: Set<ArrayBuffer>): PackedAttribute {
-  let array = a.array as Typed;
-  if ((a as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) {
-    // A glTF interleaved view: copied out, so each attribute stands alone.
-    const Ctor = array.constructor as new (n: number) => Typed;
-    const out = new Ctor(a.count * a.itemSize);
-    for (let i = 0; i < a.count; i++) {
-      for (let k = 0; k < a.itemSize; k++) {
-        out[i * a.itemSize + k] = a.getComponent(i, k);
-      }
-    }
-    array = out;
-  }
-  transfer.add(array.buffer as ArrayBuffer);
-  return { array, itemSize: a.itemSize, normalized: a.normalized };
-}
-
-function unattribute(a: PackedAttribute) {
-  return new BufferAttribute(a.array, a.itemSize, a.normalized);
-}
-
 /**
  * Packs `root` (a loader's result) and `clips` for the main thread, listing the buffers to
  * transfer. `recorded` says what each texture is to load (see `readScene`).
@@ -254,11 +226,11 @@ export function packScene(
     if (at === undefined) {
       const attributes: Record<string, PackedAttribute> = {};
       for (const [name, a] of Object.entries(g.attributes)) {
-        attributes[name] = attribute(a as BufferAttribute, transfer);
+        attributes[name] = packAttribute(a as BufferAttribute, transfer);
       }
       const morph: Record<string, PackedAttribute[]> = {};
       for (const [name, list] of Object.entries(g.morphAttributes)) {
-        morph[name] = list.map((a) => attribute(a as BufferAttribute, transfer));
+        morph[name] = list.map((a) => packAttribute(a as BufferAttribute, transfer));
       }
       const ix = (g.index?.array as Uint32Array | Uint16Array | undefined) ?? null;
       if (ix) {
@@ -401,10 +373,10 @@ export function unpackScene(
   const geometries = p.geometries.map((pg) => {
     const g = new BufferGeometry();
     for (const [name, a] of Object.entries(pg.attributes)) {
-      g.setAttribute(name, unattribute(a));
+      g.setAttribute(name, unpackAttribute(a));
     }
     for (const [name, list] of Object.entries(pg.morph)) {
-      (g.morphAttributes as Record<string, BufferAttribute[]>)[name] = list.map(unattribute);
+      (g.morphAttributes as Record<string, BufferAttribute[]>)[name] = list.map(unpackAttribute);
     }
     g.morphTargetsRelative = pg.morphRelative;
     if (pg.index) {

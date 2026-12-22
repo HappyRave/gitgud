@@ -112,6 +112,13 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
       },
       parts.watch,
     ),
+    follow: part(
+      {
+        waiting: null,
+        offers: [],
+      },
+      parts.follow,
+    ),
   } as unknown as FakeTab;
   return { tab, context: repoTabContext(tab as unknown as RepoTab) };
 }

@@ -1,4 +1,4 @@
-import { pushTo } from "$lib/map";
+import { pushTo } from "$lib/util";
 import { loadMeshBundle } from "./fbxPool";
 import { Failure } from "$lib/failure";
 import type { LoadedModel } from "./load";

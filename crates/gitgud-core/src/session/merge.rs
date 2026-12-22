@@ -63,7 +63,7 @@ impl Session {
         if res.is_ok()
             && let Ok(open) = self.get(id)
         {
-            open.repo.set_draft(path, None);
+            unity_merge::set_draft(&open.repo, path, None);
         }
         res
     }
@@ -86,7 +86,7 @@ impl Session {
         if res.is_ok()
             && let Ok(open) = self.get(id)
         {
-            open.repo.set_draft(path, None);
+            unity_merge::set_draft(&open.repo, path, None);
         }
         res
     }
@@ -254,7 +254,7 @@ impl Session {
             id,
             "Run Unity Smart Merge",
             |repo, _| repo.conflicted_paths(),
-            |repo, git| repo.remerge_unity_files(git).map(drop),
+            |repo, git| crate::unity::remerge_unity_files(repo, git).map(drop),
         )
     }
 
@@ -358,7 +358,7 @@ impl Session {
                 }
                 repo.note_resolved(path, "merged by property")
             })?;
-            repo.set_draft(path, None);
+            unity_merge::set_draft(repo, path, None);
             Ok(action)
         })
     }

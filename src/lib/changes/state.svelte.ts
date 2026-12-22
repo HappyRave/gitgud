@@ -1,4 +1,4 @@
-import { toggledSet } from "$lib/sets";
+import { toggledSet } from "$lib/util";
 import { isEmptyQuery, parseFilter } from "./filter";
 
 /** A repo's working-copy filter and folds: kept until cleared, for as long as the app runs (R20, Max 2026-12-09). */

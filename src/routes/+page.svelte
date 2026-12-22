@@ -26,19 +26,19 @@
   import { type Failure, failure } from "$lib/failure";
   import { LazyComponent } from "$lib/lazy.svelte";
   import { listenWhileMounted } from "$lib/listen";
-  import CloneDialog from "$lib/components/CloneDialog.svelte";
-  import CommandPalette from "$lib/components/CommandPalette.svelte";
-  import ContextMenu from "$lib/components/ContextMenu.svelte";
-  import ErrorBanner from "$lib/components/ErrorBanner.svelte";
-  import LibraryView from "$lib/components/LibraryView.svelte";
-  import PaneGuard from "$lib/components/PaneGuard.svelte";
-  import QuickSwitch from "$lib/components/QuickSwitch.svelte";
-  import RepoView from "$lib/components/RepoView.svelte";
-  import ScanFolderDialog from "$lib/components/ScanFolderDialog.svelte";
-  import ShortcutSheet from "$lib/components/ShortcutSheet.svelte";
-  import TabBar, { type RepoTabInfo } from "$lib/components/TabBar.svelte";
-  import UpdateDialog from "$lib/components/UpdateDialog.svelte";
-  import WhatsNewView from "$lib/components/WhatsNewView.svelte";
+  import CloneDialog from "$lib/components/dialogs/CloneDialog.svelte";
+  import CommandPalette from "$lib/components/chrome/CommandPalette.svelte";
+  import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
+  import ErrorBanner from "$lib/components/chrome/ErrorBanner.svelte";
+  import LibraryView from "$lib/components/library/LibraryView.svelte";
+  import PaneGuard from "$lib/components/chrome/PaneGuard.svelte";
+  import QuickSwitch from "$lib/components/chrome/QuickSwitch.svelte";
+  import RepoView from "$lib/components/repo/RepoView.svelte";
+  import ScanFolderDialog from "$lib/components/dialogs/ScanFolderDialog.svelte";
+  import ShortcutSheet from "$lib/components/chrome/ShortcutSheet.svelte";
+  import TabBar, { type RepoTabInfo } from "$lib/components/chrome/TabBar.svelte";
+  import UpdateDialog from "$lib/components/dialogs/UpdateDialog.svelte";
+  import WhatsNewView from "$lib/components/chrome/WhatsNewView.svelte";
   import { closeWhatsNew, onLaunch, showWhatsNew, whatsNew, whatsNewTab } from "$lib/whatsNew.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
   import { installPress } from "$lib/press";
@@ -137,7 +137,7 @@
 
   // Settings stays mounted once opened, so reopening reruns none of its reads; opened on another repo, it remounts.
   let settingsRepo = $state<{ id: number | null; name: string | null } | null>(null);
-  const settingsModal = new LazyComponent("SettingsModal", () => import("$lib/components/SettingsModal.svelte"));
+  const settingsModal = new LazyComponent("SettingsModal", () => import("$lib/components/settings/SettingsModal.svelte"));
   $effect(() => {
     if (settingsRepo) {
       settingsModal.load();

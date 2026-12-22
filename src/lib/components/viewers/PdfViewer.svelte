@@ -1,0 +1,429 @@
+<script lang="ts">
+  import { onDestroy, tick, untrack } from "svelte";
+  import type { PDFDocumentProxy } from "pdfjs-dist";
+  import type { BinaryMeta, BinarySide } from "$lib/api";
+  import type { ModelSide } from "$lib/model/open";
+  import { changedRuns, matchPages, type PageMatch, pageLabel, pdfCaption } from "$lib/viewers/pdf";
+  import type { Box, PdfPageText } from "$lib/viewers/pdfdoc";
+  import { fileUrl } from "$lib/viewers/route";
+  import { type Failure, failure, refusal } from "$lib/failure";
+  import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
+  import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
+  import CompareModes from "$lib/components/compare/CompareModes.svelte";
+  import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
+  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import SideError from "$lib/components/merge/SideError.svelte";
+  import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
+  import ViewerError from "./ViewerError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
+
+  let {
+    repoId,
+    path,
+    before = null,
+    after,
+    bust = 0,
+    meta = null,
+    onfetch,
+  }: {
+    repoId: number;
+    path: string;
+    before?: ModelSide | null;
+    after: ModelSide;
+    bust?: number;
+    meta?: BinaryMeta | null;
+    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
+  } = $props();
+
+  const SIDES = ["before", "after"] as const;
+  type Loaded = { doc: PDFDocumentProxy; pages: PdfPageText[] };
+
+  let progress = $state<{ done: number; total: number }>({ done: 0, total: 0 });
+  let pages = $state<PageMatch[]>([]);
+  let sel = $state(0);
+  let mode = $state<FlatMode>("side");
+  let split = $state(0.5);
+  let onion = $state(0.5);
+  let expanded = $state(false);
+  let stage = $state<HTMLDivElement>();
+  let canvases = $state<{ before?: HTMLCanvasElement; after?: HTMLCanvasElement }>({});
+  let boxes = $state<{ before: Box[]; after: Box[] }>({ before: [], after: [] });
+  let width = $state(0);
+  let drawSeq = 0;
+  let destroyed = false;
+  /** Pages read per side, for the progress bar. */
+  const read = { before: 0, after: 0 };
+
+  async function load(side: ModelSide, key: "before" | "after", signal: AbortSignal): Promise<Loaded> {
+    const { openPdf, readPages } = await import("$lib/viewers/pdfdoc");
+    const res = await fetch(fileUrl(repoId, side.path ?? path, side.at, bust), { signal });
+    if (!res.ok) {
+      throw await refusal(res);
+    }
+    const doc = await openPdf(await res.arrayBuffer());
+    try {
+      if (!signal.aborted) {
+        progress = { ...progress, total: progress.total + doc.numPages };
+      }
+      const count = (n: number) => {
+        if (signal.aborted) {
+          return;
+        }
+        read[key] = n;
+        progress = { ...progress, done: read.before + read.after };
+      };
+      return { doc, pages: await readPages(doc, count, () => !signal.aborted) };
+    } catch (err) {
+      void doc.loadingTask.destroy();
+      throw err;
+    }
+  }
+
+  const pair = new VersionPair<Loaded>(load, (d) => void d.doc.loadingTask.destroy());
+  const docs = $derived(pair.after ? { before: pair.before, after: pair.after } : null);
+  /** Why the shown page can't be drawn; the others still can. */
+  let drawError = $state.raw<Failure | null>(null);
+  const error = $derived(pair.error);
+  const beforeError = $derived(pair.beforeError);
+
+  $effect(() => {
+    void versionKey(repoId, path, bust, before, after);
+    untrack(() => {
+      progress = { done: 0, total: 0 };
+      read.before = 0;
+      read.after = 0;
+      pages = [];
+      pair.load(before, after);
+    });
+  });
+
+  // Pages paired up by their text once both versions are read.
+  $effect(() => {
+    const d = docs;
+    if (!d) {
+      return;
+    }
+    const matched: PageMatch[] = d.before
+      ? matchPages(
+          d.before.pages.map((p) => p.text),
+          d.after.pages.map((p) => p.text),
+        )
+      : d.after.pages.map((_, i) => ({ before: null, after: i, state: "same", noText: false }));
+    // Unchanged pages never highlight runs: drop them to avoid retaining all page run arrays.
+    for (const m of matched) {
+      if (m.state === "same") {
+        if (m.before !== null && d.before?.pages[m.before]) {
+          d.before.pages[m.before].runs = [];
+        }
+        if (m.after !== null && d.after.pages[m.after]) {
+          d.after.pages[m.after].runs = [];
+        }
+      }
+    }
+    pages = matched;
+    sel = Math.max(0, matched.findIndex((p) => p.state !== "same"));
+  });
+
+  onDestroy(() => {
+    destroyed = true;
+    drawSeq++;
+    const beforeCanvas = canvases.before;
+    const afterCanvas = canvases.after;
+    void import("$lib/viewers/pdfdoc")
+      .then(({ cancelRender }) => {
+        void cancelRender(beforeCanvas);
+        void cancelRender(afterCanvas);
+      })
+      .catch(() => {});
+    pair.clear();
+  });
+
+  const compare = $derived(!!docs?.before);
+  const current = $derived(pages[sel] ?? null);
+  const both = $derived(!!current && current.before !== null && current.after !== null);
+
+  $effect(() => {
+    if (!stage) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ro = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const w = stage?.clientWidth ?? 0;
+        if (w > 0) {
+          width = w;
+        }
+      }, 80);
+    });
+    ro.observe(stage);
+    width = stage.clientWidth;
+    return () => {
+      clearTimeout(timer);
+      ro.disconnect();
+    };
+  });
+
+  async function draw(token: number) {
+    boxes = { before: [], after: [] };
+    const d = docs;
+    const p = current;
+    await tick();
+    if (destroyed || token !== drawSeq || !d || !p || width === 0) {
+      return;
+    }
+    const { renderPage } = await import("$lib/viewers/pdfdoc");
+    if (destroyed || token !== drawSeq) {
+      return;
+    }
+    const cols = mode === "side" && both ? 2 : 1;
+    const w = Math.max(120, Math.floor((width - 24 - (cols - 1) * 12) / cols));
+    const runs = (k: "before" | "after") => {
+      const i = p[k];
+      const loaded = k === "before" ? d.before : d.after;
+      return i === null || !loaded ? [] : loaded.pages[i].runs;
+    };
+    const mark = (k: "before" | "after") => {
+      if (p.state !== "changed" || p.noText) {
+        return new Set<number>();
+      }
+      const other = k === "before" ? "after" : "before";
+      return changedRuns(
+        runs(k).map((r) => r.str),
+        runs(other).map((r) => r.str),
+      );
+    };
+    const next = { before: [] as Box[], after: [] as Box[] };
+    for (const k of ["before", "after"] as const) {
+      const i = p[k];
+      const loaded = k === "before" ? d.before : d.after;
+      const canvas = canvases[k];
+      if (i === null || !loaded || !canvas) {
+        continue;
+      }
+      const r = await renderPage(loaded.doc, i, canvas, w, runs(k));
+      if (!r || destroyed || token !== drawSeq) {
+        return;
+      }
+      const hit = mark(k);
+      next[k] = r.boxes.filter((_, n) => hit.has(n));
+    }
+    if (!destroyed && token === drawSeq) {
+      boxes = next;
+    }
+  }
+
+  $effect(() => {
+    void [docs, current, width, mode];
+    const token = ++drawSeq;
+    drawError = null;
+    draw(token).catch((e) => {
+      if (!destroyed && token === drawSeq) {
+        drawError = failure(e);
+      }
+    });
+  });
+
+  function onkey(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "PageDown") {
+      e.preventDefault();
+      sel = Math.min(pages.length - 1, sel + 1);
+    } else if (e.key === "ArrowUp" || e.key === "PageUp") {
+      e.preventDefault();
+      sel = Math.max(0, sel - 1);
+    }
+  }
+
+  const sideLabel = (k: "before" | "after", p: PageMatch) => {
+    const s = k === "before" ? before : after;
+    const i = p[k];
+    return `${s?.label ?? ""}${i === null ? "" : ` · p.${i + 1}`}`;
+  };
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<ViewerFrame kind="pdf" label="PDF preview of {path}" bind:expanded {onkey}>
+  {#snippet bar()}
+    <CompareModes bind:mode bind:onion enabled={both} modes={FLAT_MODES} onionLabel={before?.label ?? ""} />
+  {/snippet}
+
+  {#if error}
+    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
+      <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
+    {:else}
+      <ViewerError message={error} />
+    {/if}
+  {:else if !docs}
+    <p class="state">
+      <LoadingBar
+        label={progress.total ? `Reading pages… ${progress.done} / ${progress.total}` : "Opening the PDF…"}
+        value={progress.total ? progress.done / progress.total : null}
+      />
+    </p>
+  {:else}
+    <div class="body">
+      <nav class="rail" aria-label="Pages">
+        {#each pages as p, i (i)}
+          <button
+            type="button"
+            class="page {p.state}"
+            class:scan={p.noText}
+            class:on={i === sel}
+            aria-current={i === sel ? "page" : undefined}
+            title={p.noText ? "No text on this page: paired by position" : p.state}
+            onclick={() => (sel = i)}>{pageLabel(p)}</button
+          >
+        {/each}
+      </nav>
+      <div class="stage" bind:this={stage}>
+        {#if drawError}
+          <p class="bad-page" role="alert">This page can't be drawn: {drawError}</p>
+        {/if}
+        {#if current}
+          <div class="pages {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
+            {#each SIDES as k (k)}
+              {#if k === "before" && beforeError && before}
+                <div class="sheet failed"><SideError label={before.label} error={beforeError} meta={meta?.before} {onfetch} /></div>
+              {:else if current[k] !== null}
+                <div class="sheet {k}">
+                  <span class="lbl">{sideLabel(k, current)}</span>
+                  <canvas bind:this={canvases[k]} aria-label="{sideLabel(k, current)}"></canvas>
+                  {#each boxes[k] as b, n (n)}
+                    <span class="hl" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px"></span>
+                  {/each}
+                </div>
+              {/if}
+            {/each}
+            {#if both && mode === "swipe"}
+              <SwipeDivider value={split} onchange={(v) => (split = v)} />
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+    <div class="cap">
+      {#each pdfCaption(pages, docs.after.pages.length, compare) as t, i (i)}
+        {#if i > 0}<span>·</span>{/if}
+        {#if i === 0}<b>{t}</b>{:else}<span>{t}</span>{/if}
+      {/each}
+    </div>
+  {/if}
+</ViewerFrame>
+
+<style>
+  .body {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr);
+    min-height: 0;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 6px;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+  }
+  .page {
+    flex: none;
+    height: 40px;
+    display: grid;
+    place-items: end center;
+    padding: 0 0 2px;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font: 9.5px var(--mono);
+    color: var(--muted);
+    cursor: default;
+  }
+  .page.changed {
+    border: 2px solid var(--warn-ink);
+  }
+  .page.added {
+    border: 2px solid var(--add-ink);
+    background: var(--add);
+  }
+  .page.removed {
+    border: 2px solid var(--bad-ink);
+    background: var(--del);
+    text-decoration: line-through;
+  }
+  .page.scan {
+    border-style: dashed;
+  }
+  .page.on {
+    outline: 2px solid var(--l0);
+    outline-offset: 1px;
+    color: var(--fg);
+  }
+  .stage {
+    overflow: auto;
+    min-height: 0;
+    /* Room on top for the version labels, which sit above the pages. */
+    padding: 26px 12px 12px;
+    background: var(--bg);
+  }
+  .pages {
+    position: relative;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .pages.swipe,
+  .pages.onion {
+    display: grid;
+  }
+  .pages.swipe > .sheet,
+  .pages.onion > .sheet {
+    grid-area: 1 / 1;
+  }
+  .pages.swipe > .sheet.after {
+    clip-path: inset(0 0 0 calc(var(--split) * 100%));
+  }
+  .pages.onion > .sheet.before {
+    z-index: 1;
+    opacity: var(--onion);
+  }
+  .sheet {
+    position: relative;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+    background: #fff;
+  }
+  .sheet.failed {
+    align-self: start;
+    max-width: 260px;
+    background: var(--panel);
+  }
+  canvas {
+    display: block;
+  }
+  .lbl {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    transform: translateY(-100%);
+    font: 10px var(--mono);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pages.swipe .lbl,
+  .pages.onion .lbl {
+    display: none;
+  }
+  .hl {
+    position: absolute;
+    background: rgb(255 176 32 / 0.35);
+    outline: 1px solid rgb(214 140 0 / 0.7);
+    pointer-events: none;
+  }
+  .pages > :global(.swipe-line .handle) {
+    top: 40px;
+    margin-top: 0;
+  }
+  .bad-page {
+    margin: 0 0 12px;
+    color: var(--bad-ink);
+    font-size: 11.5px;
+  }
+</style>

@@ -4,6 +4,9 @@ import { byName } from "$lib/tree";
 import type { FileRef } from "$lib/working";
 import { extCounts, matchesFilter, type FilterQuery } from "./filter";
 
+/** The one-letter mark of a file change, as git prints it. */
+export const CHANGE_LETTER: Record<Change, string> = { added: "A", modified: "M", deleted: "D", typeChange: "T" };
+
 /** The working copy's views (R20, Max 2026-12-09): today's list, a folder tree, one tree where ticked = staged. */
 export type ChangesView = "list" | "tree" | "ticks";
 export const CHANGES_VIEWS: readonly ChangesView[] = ["list", "tree", "ticks"];

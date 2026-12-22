@@ -1,5 +1,5 @@
 import type { Branch, Remote } from "$lib/api";
-import { pushTo } from "$lib/map";
+import { pushTo } from "$lib/util";
 import { byName, flattenTree } from "$lib/tree";
 
 export type Node<B = Branch> =

@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use gitgud_core::image::Version;
+use gitgud_core::image::{Version, image_bytes, preview_texture, stored_image};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::{Session, WarmSide};
 use gitgud_core::testing::TestRepo;
@@ -31,15 +31,14 @@ fn reads_each_version_of_an_image() {
     let id = head(&repo);
 
     assert_eq!(
-        r.image_bytes("t.png", &Version::Commit(id.clone()))
-            .unwrap(),
+        image_bytes(&r, "t.png", &Version::Commit(id.clone())).unwrap(),
         V2
     );
-    assert_eq!(r.image_bytes("t.png", &Version::Parent(id)).unwrap(), V1);
-    assert_eq!(r.image_bytes("t.png", &Version::Head).unwrap(), V2);
-    assert_eq!(r.image_bytes("t.png", &Version::Index).unwrap(), V3);
+    assert_eq!(image_bytes(&r, "t.png", &Version::Parent(id)).unwrap(), V1);
+    assert_eq!(image_bytes(&r, "t.png", &Version::Head).unwrap(), V2);
+    assert_eq!(image_bytes(&r, "t.png", &Version::Index).unwrap(), V3);
     assert_eq!(
-        r.image_bytes("t.png", &Version::Worktree).unwrap(),
+        image_bytes(&r, "t.png", &Version::Worktree).unwrap(),
         b"\x89PNG\0disk"
     );
 }
@@ -53,24 +52,24 @@ fn refuses_non_images_and_missing_versions() {
     let id = head(&repo);
 
     assert!(matches!(
-        r.image_bytes("a.txt", &Version::Head),
+        image_bytes(&r, "a.txt", &Version::Head),
         Err(Error::Refused(_))
     ));
     assert!(matches!(
-        r.image_bytes("new.png", &Version::Head),
+        image_bytes(&r, "new.png", &Version::Head),
         Err(Error::NotInVersion(_))
     ));
     assert!(matches!(
-        r.image_bytes("new.png", &Version::Parent(id)),
+        image_bytes(&r, "new.png", &Version::Parent(id)),
         Err(Error::NotInVersion(_))
     ));
-    assert_eq!(r.image_bytes("new.png", &Version::Worktree).unwrap(), V1);
+    assert_eq!(image_bytes(&r, "new.png", &Version::Worktree).unwrap(), V1);
 
     std::fs::write(repo.path().join("../outside.png"), V2).unwrap();
     for path in ["../outside.png", "C:/Windows/outside.png", "/etc/x.png"] {
         assert!(
             matches!(
-                r.image_bytes(path, &Version::Worktree),
+                image_bytes(&r, path, &Version::Worktree),
                 Err(Error::Refused(_))
             ),
             "{path}"
@@ -109,14 +108,14 @@ fn lfs_pointers_resolve_to_the_local_object() {
     let r = repo::open(repo.path()).unwrap();
 
     assert!(matches!(
-        r.image_bytes("t.png", &Version::Head),
+        image_bytes(&r, "t.png", &Version::Head),
         Err(Error::NotDownloaded(_))
     ));
 
     let dir = repo.path().join(".git/lfs/objects/ab/ab");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(&oid), V1).unwrap();
-    assert_eq!(r.image_bytes("t.png", &Version::Head).unwrap(), V1);
+    assert_eq!(image_bytes(&r, "t.png", &Version::Head).unwrap(), V1);
 }
 
 #[test]
@@ -139,18 +138,18 @@ fn an_unchanged_lfs_file_in_the_working_copy_is_stored_as_its_pointer() {
     let r = repo::open(repo.path()).unwrap();
 
     assert_eq!(
-        r.stored_image("t.png", &Version::Worktree).unwrap(),
+        stored_image(&r, "t.png", &Version::Worktree).unwrap(),
         pointer.as_bytes(),
         "shares HEAD's key"
     );
     assert_eq!(
-        r.stored_image("t.png", &Version::Head).unwrap(),
+        stored_image(&r, "t.png", &Version::Head).unwrap(),
         pointer.as_bytes()
     );
 
     put(&repo, "t.png", b"\x89PNG\0two");
     assert_eq!(
-        r.stored_image("t.png", &Version::Worktree).unwrap(),
+        stored_image(&r, "t.png", &Version::Worktree).unwrap(),
         b"\x89PNG\0two",
         "an edited file is keyed by its content"
     );
@@ -244,11 +243,15 @@ fn warms_textures_in_the_background() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let r = session.get(id).unwrap().repo.clone();
-    let kept = r
-        .preview_texture("Assets/wall.png", png.get_ref().clone(), 512, true, |_| {
-            panic!("warmed, so kept")
-        })
-        .unwrap();
+    let kept = preview_texture(
+        &r,
+        "Assets/wall.png",
+        png.get_ref().clone(),
+        512,
+        true,
+        |_| panic!("warmed, so kept"),
+    )
+    .unwrap();
     assert!(matches!(kept, gitgud_core::image::PreviewTexture::Dds(_)));
     assert!(matches!(
         session.warm_textures(99, vec![], 512, true),
@@ -272,8 +275,8 @@ fn reads_both_sides_of_a_conflict() {
     session.merge(id, "other").unwrap();
     let r = session.get(id).unwrap().repo.clone();
 
-    assert_eq!(r.image_bytes("t.png", &Version::Yours).unwrap(), V2);
-    assert_eq!(r.image_bytes("t.png", &Version::Theirs).unwrap(), V3);
+    assert_eq!(image_bytes(&r, "t.png", &Version::Yours).unwrap(), V2);
+    assert_eq!(image_bytes(&r, "t.png", &Version::Theirs).unwrap(), V3);
 }
 
 #[test]
@@ -309,12 +312,12 @@ fn decodes_2048px_tga_and_large_flat_psd_within_spec_targets() {
     let r = repo::open(repo.path()).unwrap();
 
     let t0 = Instant::now();
-    let tga_png = r.image_bytes("big.tga", &Version::Worktree).unwrap();
+    let tga_png = image_bytes(&r, "big.tga", &Version::Worktree).unwrap();
     let tga_ms = t0.elapsed().as_secs_f64() * 1000.0;
     assert!(tga_png.starts_with(b"\x89PNG\r\n\x1a\n"));
 
     let t1 = Instant::now();
-    let psd_png = r.image_bytes("big.psd", &Version::Worktree).unwrap();
+    let psd_png = image_bytes(&r, "big.psd", &Version::Worktree).unwrap();
     let psd_ms = t1.elapsed().as_secs_f64() * 1000.0;
     assert!(psd_png.starts_with(b"\x89PNG\r\n\x1a\n"));
 

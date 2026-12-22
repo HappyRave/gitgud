@@ -3,13 +3,13 @@ mod mcp;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use gitgud_core::agent_setup::{
+use gitgud_git::agent_setup::{
     agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
     write_agent_setup, write_claude_stop_hook,
 };
-use gitgud_core::cli::GitCli;
-use gitgud_core::git;
-use gitgud_core::repo;
+use gitgud_git::cli::GitCli;
+use gitgud_git::git;
+use gitgud_git::repo;
 use serde_json::{Value, json};
 
 fn main() -> ExitCode {

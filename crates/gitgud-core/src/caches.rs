@@ -39,7 +39,7 @@ pub struct CacheStats {
     pub preview_bytes: u64,
 }
 
-/// What [`Repo::clear_caches`] would free in one repo, for the strip's cache stat.
+/// What [`clear_caches`] would free in one repo, for the strip's cache stat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoCache {
@@ -58,113 +58,111 @@ fn file_bytes(path: &Path) -> Option<u64> {
     std::fs::metadata(path).ok().map(|m| m.len())
 }
 
-impl Repo {
-    /// Sizes of the caches kept for this repo; builds nothing.
-    #[must_use]
-    pub fn cache_stats(&self) -> CacheStats {
-        let index_file = guid_index_file(self);
-        let common = self.gix().common_dir().to_owned();
-        let info = common.join("objects").join("info");
-        let single = info.join("commit-graph");
-        let chain = info.join("commit-graphs");
-        let (graph_path, graph_bytes) = if single.is_file() {
-            let bytes = file_bytes(&single);
-            (single, bytes)
-        } else if chain.is_dir() {
-            let bytes = std::fs::read_dir(&chain).ok().map(|entries| {
-                entries
-                    .flatten()
-                    .filter_map(|e| e.metadata().ok())
-                    .map(|m| m.len())
-                    .sum()
-            });
-            (chain, bytes)
-        } else {
-            (single, None)
-        };
-        let preview = DiskCache::new(self);
-        let preview_stats = preview.stats();
-        CacheStats {
-            preview_cache_path: preview.root().to_string_lossy().into_owned(),
-            preview_models: preview_stats.models,
-            preview_textures: preview_stats.textures,
-            preview_geometry: preview_stats.geometry,
-            preview_bytes: preview_stats.bytes,
-            guid_index_bytes: file_bytes(&index_file).unwrap_or(0),
-            guid_index_file: index_file.to_string_lossy().into_owned(),
-            meta_files: self
-                .caches
-                .peek::<GuidIndexCache>()
-                .and_then(|c| lock(&c).index.as_ref().map(|i| i.meta_count()))
-                .unwrap_or(0),
-            commit_scans: self
-                .caches
-                .peek::<TreeGuidsCache>()
-                .map_or(0, |c| lock(&c).0.len()),
-            meta_blobs: self
-                .caches
-                .peek::<MetaBlobGuidsCache>()
-                .map_or(0, |c| lock(&c).0.len()),
-            model_infos: self
-                .caches
-                .peek::<InfoCache>()
-                .map_or(0, |c| lock(&c).len()),
-            commit_graph_path: graph_path.to_string_lossy().into_owned(),
-            commit_graph_bytes: graph_bytes,
-            lfs_objects_path: self.lfs_objects().to_string_lossy().into_owned(),
-        }
+/// Sizes of the caches kept for `repo`; builds nothing.
+#[must_use]
+pub fn cache_stats(repo: &Repo) -> CacheStats {
+    let index_file = guid_index_file(repo);
+    let common = repo.gix().common_dir().to_owned();
+    let info = common.join("objects").join("info");
+    let single = info.join("commit-graph");
+    let chain = info.join("commit-graphs");
+    let (graph_path, graph_bytes) = if single.is_file() {
+        let bytes = file_bytes(&single);
+        (single, bytes)
+    } else if chain.is_dir() {
+        let bytes = std::fs::read_dir(&chain).ok().map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| e.metadata().ok())
+                .map(|m| m.len())
+                .sum()
+        });
+        (chain, bytes)
+    } else {
+        (single, None)
+    };
+    let preview = DiskCache::new(repo);
+    let preview_stats = preview.stats();
+    CacheStats {
+        preview_cache_path: preview.root().to_string_lossy().into_owned(),
+        preview_models: preview_stats.models,
+        preview_textures: preview_stats.textures,
+        preview_geometry: preview_stats.geometry,
+        preview_bytes: preview_stats.bytes,
+        guid_index_bytes: file_bytes(&index_file).unwrap_or(0),
+        guid_index_file: index_file.to_string_lossy().into_owned(),
+        meta_files: repo
+            .caches
+            .peek::<GuidIndexCache>()
+            .and_then(|c| lock(&c).index.as_ref().map(|i| i.meta_count()))
+            .unwrap_or(0),
+        commit_scans: repo
+            .caches
+            .peek::<TreeGuidsCache>()
+            .map_or(0, |c| lock(&c).0.len()),
+        meta_blobs: repo
+            .caches
+            .peek::<MetaBlobGuidsCache>()
+            .map_or(0, |c| lock(&c).0.len()),
+        model_infos: repo
+            .caches
+            .peek::<InfoCache>()
+            .map_or(0, |c| lock(&c).count()),
+        commit_graph_path: graph_path.to_string_lossy().into_owned(),
+        commit_graph_bytes: graph_bytes,
+        lfs_objects_path: repo.lfs_objects().to_string_lossy().into_owned(),
     }
+}
 
-    /// Drops the Unity reference caches: the GUID index (in memory and on disk),
-    /// the commit `.meta` scans and the 3D model infos. They rebuild on next use.
-    ///
-    /// # Errors
-    /// [`Error::Read`] when the saved GUID index can't be deleted.
-    pub fn clear_unity_caches(&self) -> Result<(), Error> {
-        self.caches.clear_unity();
-        clear_guid_index(self)
-    }
+/// Drops the Unity reference caches: the GUID index (in memory and on disk),
+/// the commit `.meta` scans and the 3D model infos. They rebuild on next use.
+///
+/// # Errors
+/// [`Error::Read`] when the saved GUID index can't be deleted.
+pub fn clear_unity_caches(repo: &Repo) -> Result<(), Error> {
+    repo.caches.clear_unity();
+    clear_guid_index(repo)
+}
 
-    /// The caches [`Repo::clear_caches`] drops, sized.
-    #[must_use]
-    pub fn repo_cache(&self) -> RepoCache {
-        let stats = self.cache_stats();
-        RepoCache {
-            root: self.root().to_string_lossy().into_owned(),
-            preview_bytes: stats.preview_bytes,
-            preview_models: stats.preview_models,
-            preview_textures: stats.preview_textures,
-            preview_geometry: stats.preview_geometry,
-            unity_bytes: stats.guid_index_bytes,
-            meta_files: stats.meta_files,
-        }
+/// The caches [`clear_caches`] drops, sized.
+#[must_use]
+pub fn repo_cache(repo: &Repo) -> RepoCache {
+    let stats = cache_stats(repo);
+    RepoCache {
+        root: repo.root().to_string_lossy().into_owned(),
+        preview_bytes: stats.preview_bytes,
+        preview_models: stats.preview_models,
+        preview_textures: stats.preview_textures,
+        preview_geometry: stats.preview_geometry,
+        unity_bytes: stats.guid_index_bytes,
+        meta_files: stats.meta_files,
     }
+}
 
-    /// Drops every cache gitgud keeps for this repo: the 3D previews and the Unity
-    /// references. Never git's own data (LFS objects, the commit-graph).
-    ///
-    /// # Errors
-    /// As [`Repo::clear_preview_cache`] and [`Repo::clear_unity_caches`].
-    pub fn clear_caches(&self) -> Result<(), Error> {
-        self.invalidate_index_cache();
-        self.caches.clear_all();
-        self.clear_preview_cache()?;
-        clear_guid_index(self)
-    }
+/// Drops every cache gitgud keeps for `repo`: the 3D previews and the Unity
+/// references. Never git's own data (LFS objects, the commit-graph).
+///
+/// # Errors
+/// As [`clear_preview_cache`] and [`clear_unity_caches`].
+pub fn clear_caches(repo: &Repo) -> Result<(), Error> {
+    repo.invalidate_index_cache();
+    repo.caches.clear_all();
+    clear_preview_cache(repo)?;
+    clear_guid_index(repo)
+}
 
-    /// Drops the 3D preview cache on disk, and what memory holds of it.
-    ///
-    /// # Errors
-    /// [`Error::Read`] when the cache folder can't be deleted.
-    pub fn clear_preview_cache(&self) -> Result<(), Error> {
-        if let Some(infos) = self.caches.peek::<InfoCache>() {
-            lock(&infos).clear();
-        }
-        crate::image::forget_shrunk_for(self);
-        DiskCache::new(self)
-            .clear()
-            .map_err(|e| Error::Read(format!("cannot clear the preview cache: {e}")))
+/// Drops the 3D preview cache on disk, and what memory holds of it.
+///
+/// # Errors
+/// [`Error::Read`] when the cache folder can't be deleted.
+pub fn clear_preview_cache(repo: &Repo) -> Result<(), Error> {
+    if let Some(infos) = repo.caches.peek::<InfoCache>() {
+        lock(&infos).clear();
     }
+    crate::image::forget_shrunk_for(repo);
+    DiskCache::new(repo)
+        .clear()
+        .map_err(|e| Error::Read(format!("cannot clear the preview cache: {e}")))
 }
 
 /// Invalidates live work-tree caches after edits or refreshes (GUID index, live model
@@ -206,7 +204,7 @@ mod tests {
         )
         .commit_all("one");
         let r = crate::repo::open(repo.path()).unwrap();
-        let empty = r.cache_stats();
+        let empty = super::cache_stats(&r);
         assert_eq!(
             (empty.meta_files, empty.model_infos, empty.guid_index_bytes),
             (0, 0, 0)
@@ -214,18 +212,17 @@ mod tests {
         assert!(empty.guid_index_file.ends_with("guid-index"));
         assert_eq!(empty.commit_graph_bytes, None);
 
-        r.model_info(None, "Assets/boat.fbx", &Version::Head)
-            .unwrap();
+        crate::model::model_info(&r, None, "Assets/boat.fbx", &Version::Head).unwrap();
         crate::unity_yaml::repo_guid_index(&r);
         repo.git(&["commit-graph", "write", "--reachable"]);
-        let used = r.cache_stats();
+        let used = super::cache_stats(&r);
         assert_eq!(used.meta_files, 1);
         assert_eq!(used.model_infos, 1);
         assert!(used.guid_index_bytes > 0);
         assert!(used.commit_graph_bytes.is_some_and(|b| b > 0));
 
-        r.clear_unity_caches().unwrap();
-        let cleared = r.cache_stats();
+        super::clear_unity_caches(&r).unwrap();
+        let cleared = super::cache_stats(&r);
         assert_eq!(
             (
                 cleared.meta_files,
@@ -256,17 +253,20 @@ mod tests {
         .commit_all("one");
         repo.git(&["commit-graph", "write", "--reachable"]);
         let r = crate::repo::open(repo.path()).unwrap();
-        r.model_info(None, "Assets/Room.unity", &Version::Head)
-            .unwrap();
+        crate::model::model_info(&r, None, "Assets/Room.unity", &Version::Head).unwrap();
         crate::unity_yaml::repo_guid_index(&r);
-        let used = r.repo_cache();
+        let used = super::repo_cache(&r);
         assert!(used.preview_bytes > 0 && used.unity_bytes > 0, "{used:?}");
         assert_eq!((used.preview_models, used.meta_files), (1, 1));
 
-        r.clear_caches().unwrap();
-        let cleared = r.repo_cache();
+        super::clear_caches(&r).unwrap();
+        let cleared = super::repo_cache(&r);
         assert_eq!((cleared.preview_bytes, cleared.unity_bytes), (0, 0));
-        assert!(r.cache_stats().commit_graph_bytes.is_some_and(|b| b > 0));
+        assert!(
+            super::cache_stats(&r)
+                .commit_graph_bytes
+                .is_some_and(|b| b > 0)
+        );
     }
 
     #[test]
@@ -278,28 +278,28 @@ mod tests {
         )
         .commit_all("one");
         let first = crate::repo::open(repo.path()).unwrap();
-        let built = first
-            .model_info(None, "Assets/Room.unity", &Version::Head)
-            .unwrap();
-        first
-            .model_info(None, "Assets/Room.unity", &Version::Worktree)
-            .unwrap();
-        assert_eq!(first.cache_stats().preview_models, 1, "only the commit's");
+        let built =
+            crate::model::model_info(&first, None, "Assets/Room.unity", &Version::Head).unwrap();
+        crate::model::model_info(&first, None, "Assets/Room.unity", &Version::Worktree).unwrap();
+        assert_eq!(
+            super::cache_stats(&first).preview_models,
+            1,
+            "only the commit's"
+        );
 
         let restarted = crate::repo::open(repo.path()).unwrap();
-        let stats = restarted.cache_stats();
+        let stats = super::cache_stats(&restarted);
         assert_eq!(stats.preview_models, 1);
         assert!(stats.preview_bytes > 0);
         assert!(stats.preview_cache_path.ends_with("cache"));
         assert_eq!(
-            restarted
-                .model_info(None, "Assets/Room.unity", &Version::Head)
+            crate::model::model_info(&restarted, None, "Assets/Room.unity", &Version::Head)
                 .unwrap(),
             built
         );
 
-        restarted.clear_preview_cache().unwrap();
-        let cleared = restarted.cache_stats();
+        super::clear_preview_cache(&restarted).unwrap();
+        let cleared = super::cache_stats(&restarted);
         assert_eq!(
             (
                 cleared.preview_models,
@@ -323,32 +323,35 @@ mod tests {
         let bytes = png.into_inner();
         let key_bytes = b"shared-content-for-isolation-test".to_vec();
 
-        let from_a = a
-            .preview_texture("t.png", key_bytes.clone(), 64, false, |_| Ok(bytes.clone()))
+        let from_a =
+            crate::image::preview_texture(&a, "t.png", key_bytes.clone(), 64, false, |_| {
+                Ok(bytes.clone())
+            })
             .unwrap();
-        let from_b = b
-            .preview_texture("t.png", key_bytes.clone(), 64, false, |_| Ok(bytes.clone()))
+        let from_b =
+            crate::image::preview_texture(&b, "t.png", key_bytes.clone(), 64, false, |_| {
+                Ok(bytes.clone())
+            })
             .unwrap();
         assert_eq!(from_a, from_b);
 
-        a.clear_preview_cache().unwrap();
+        super::clear_preview_cache(&a).unwrap();
 
         let never = |_| -> Result<Vec<u8>, crate::repo::Error> {
             panic!("other repo's in-memory texture was evicted")
         };
         assert_eq!(
-            b.preview_texture("t.png", key_bytes.clone(), 64, false, never)
+            crate::image::preview_texture(&b, "t.png", key_bytes.clone(), 64, false, never)
                 .unwrap(),
             from_b
         );
 
         let mut reloaded = false;
-        let _ = a
-            .preview_texture("t.png", key_bytes, 64, false, |_| {
-                reloaded = true;
-                Ok(bytes.clone())
-            })
-            .unwrap();
+        let _ = crate::image::preview_texture(&a, "t.png", key_bytes, 64, false, |_| {
+            reloaded = true;
+            Ok(bytes.clone())
+        })
+        .unwrap();
         assert!(reloaded, "cleared repo must reload its texture");
     }
 }

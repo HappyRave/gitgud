@@ -11,7 +11,7 @@ import {
   type PlanPrediction,
   type Row,
 } from "$lib/api";
-import type { PlanResult } from "$lib/components/PlanDone.svelte";
+import type { PlanResult } from "$lib/components/history/PlanDone.svelte";
 import { failure } from "$lib/failure";
 import type { RepoSession } from "$lib/repo/session.svelte";
 import { describe, steps, type PlanRow } from "./plan";

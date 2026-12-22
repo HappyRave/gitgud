@@ -52,16 +52,16 @@ R17 and R18 (both 2026-12-05) made this something you can live with day to day.
 
 | Piece | Files |
 |---|---|
-| Plan, parts, packs, levels, `update` (add-only), `apply` (Free), `adopt`, `follow_key` | `crates/gitgud-core/src/partial_lfs.rs` |
-| Pull follows with `ASK_ABOVE` and returns `PullResult.lfs`; `lfs_partial_update`; `lfs_follow_check` (cached per repo by `follow_key`) | `crates/gitgud-core/src/session.rs` |
+| Plan, parts, packs, levels, `update` (add-only), `apply` (Free), `adopt`, `follow_key` | `crates/gitgud-unity/src/partial_lfs/` |
+| Pull follows with `ASK_ABOVE` and returns `PullResult.lfs`; `lfs_partial_update`; `lfs_follow_check` (cached per repo by `follow_key`) | `crates/gitgud-core/src/session/lfs.rs`, `keeper.rs` |
 | Integration tests (18 + the ignored corpus test) | `crates/gitgud-core/tests/partial_lfs.rs` |
 | Tauri commands `lfs_partial_plan` / `_apply` / `_update`, `lfs_follow_check` | `src-tauri/src/lib.rs` |
 | Types and wrappers (`LfsPlan`, `Pack`, `Followed`, `FollowCheck`, `LFS_ASK_ABOVE`) | `src/lib/api.ts` |
 | Dialog logic (levels, gauges, why line, shelf filter, tree, scene chips) | `src/lib/lfs/partial.ts` (+ test) |
 | Tab follow: check after each settled status read and on the 2-min tick, auto download under the limit, heads-up otherwise | `src/lib/lfs/follow.svelte.ts` (+ test), `LfsHeadsUp.svelte`, wired in `RepoView.svelte` |
-| Dialog | `src/lib/components/LfsDownloadsDialog.svelte` (+ test) |
+| Dialog | `src/lib/components/lfs/LfsDownloadsDialog.svelte` (+ test) |
 | Clay pictures | `src/lib/lfs/clay.ts`, `ClayPicture.svelte` |
-| Browser mock (file-level mission-z-2: packs, scenes, follow) | `src/lib/dev/mock.ts` (`MOCK_PACKS`, `mockLfsPlan`) |
+| Browser mock (file-level mission-z-2: packs, scenes, follow) | `src/lib/dev/mockData.ts` (`MOCK_PACKS`, `mockLfsPlan`) |
 
 ## Where it stands
 

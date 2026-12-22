@@ -11,20 +11,10 @@ export type Access = "listed" |
 export type Action = "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
 
 /**  Input entry for [`LibraryStore::add_repos`]. */
-export type AddRepoEntry = AddRepoEntry_Serialize | AddRepoEntry_Deserialize;
-
-/**  Input entry for [`LibraryStore::add_repos`]. */
-export type AddRepoEntry_Deserialize = {
+export type AddRepoEntry = {
 	path: string,
 	folderPath?: string | null,
 	name?: string | null,
-};
-
-/**  Input entry for [`LibraryStore::add_repos`]. */
-export type AddRepoEntry_Serialize = {
-	path: string,
-	folderPath: string | null,
-	name: string | null,
 };
 
 /**  Availability of non-interactive coding CLIs and API key env vars (boolean only; keys are never read or exposed). */
@@ -48,29 +38,7 @@ export type AppStats = {
 export type AssetKind = "clip" | "material";
 
 /**  What the audio viewer shows about one version of a sound file. */
-export type AudioInfo = AudioInfo_Serialize | AudioInfo_Deserialize;
-
-/**  What the audio viewer shows about one version of a sound file. */
-export type AudioInfo_Deserialize = {
-	/**  The container, in the decoder's words ("Waveform Audio File Format"). */
-	format: string,
-	codec: string,
-	/**  The file's own rate, not the webview's playback rate. */
-	sampleRate: number,
-	channels: number,
-	bitsPerSample?: number | null,
-	frames: number,
-	duration: number,
-	/**  Highest sample in dBFS; `None` for silence. */
-	peakDbfs?: number | null,
-	/**  Integrated loudness (EBU R128) in LUFS; `None` when too short or silent. */
-	loudnessLufs?: number | null,
-	/**  Per channel, [`WAVE_BUCKETS`] (or fewer) `[min, max]` pairs. */
-	peaks: (([number, number])[])[],
-};
-
-/**  What the audio viewer shows about one version of a sound file. */
-export type AudioInfo_Serialize = {
+export type AudioInfo = {
 	/**  The container, in the decoder's words ("Waveform Audio File Format"). */
 	format: string,
 	codec: string,
@@ -89,19 +57,7 @@ export type AudioInfo_Serialize = {
 };
 
 /**  A property modified on only one side and cleanly kept by Smart Merge. */
-export type AutoMergedItem = AutoMergedItem_Serialize | AutoMergedItem_Deserialize;
-
-/**  A property modified on only one side and cleanly kept by Smart Merge. */
-export type AutoMergedItem_Deserialize = {
-	fileId: string,
-	objectName: string,
-	property: string,
-	side: string,
-	value?: string | null,
-};
-
-/**  A property modified on only one side and cleanly kept by Smart Merge. */
-export type AutoMergedItem_Serialize = {
+export type AutoMergedItem = {
 	fileId: string,
 	objectName: string,
 	property: string,
@@ -109,29 +65,12 @@ export type AutoMergedItem_Serialize = {
 	value: string | null,
 };
 
-export type BinaryMeta = BinaryMeta_Serialize | BinaryMeta_Deserialize;
-
-export type BinaryMeta_Deserialize = {
-	before?: BinarySide_Deserialize | null,
-	after?: BinarySide_Deserialize | null,
+export type BinaryMeta = {
+	before: BinarySide | null,
+	after: BinarySide | null,
 };
 
-export type BinaryMeta_Serialize = {
-	before: BinarySide_Serialize | null,
-	after: BinarySide_Serialize | null,
-};
-
-export type BinarySide = BinarySide_Serialize | BinarySide_Deserialize;
-
-export type BinarySide_Deserialize = {
-	/**  Content size in bytes (the LFS pointer's `size`, or raw blob length). */
-	size: number,
-	lfs: boolean,
-	oid?: string | null,
-	hydrated: boolean,
-};
-
-export type BinarySide_Serialize = {
+export type BinarySide = {
 	/**  Content size in bytes (the LFS pointer's `size`, or raw blob length). */
 	size: number,
 	lfs: boolean,
@@ -150,42 +89,15 @@ export type BlameLine = {
 	text: string,
 };
 
-export type Branch = Branch_Serialize | Branch_Deserialize;
-
-export type BranchOp = BranchOp_Serialize | BranchOp_Deserialize;
-
-export type BranchOp_Deserialize = { kind: "checkout"; branch: string } | { kind: "create"; name: string; at?: string | null; checkout: boolean } | { kind: "rename"; old: string; new: string } | { kind: "delete"; name: string; force: boolean } | { kind: "deleteRemote"; remote: string; branch: string } | { kind: "setUpstream"; branch: string; upstream?: string | null } | { kind: "checkoutRemote"; remoteBranch: string; localName: string } | { kind: "checkoutOption"; option: CheckoutOption } | { kind: "stashAndCheckout"; option: CheckoutOption } | { kind: "restack"; topBranch: string; onto: string };
-
-export type BranchOp_Serialize = { kind: "checkout"; branch: string } | { kind: "create"; name: string; at: string | null; checkout: boolean } | { kind: "rename"; old: string; new: string } | { kind: "delete"; name: string; force: boolean } | { kind: "deleteRemote"; remote: string; branch: string } | { kind: "setUpstream"; branch: string; upstream: string | null } | { kind: "checkoutRemote"; remoteBranch: string; localName: string } | { kind: "checkoutOption"; option: CheckoutOption } | { kind: "stashAndCheckout"; option: CheckoutOption } | { kind: "restack"; topBranch: string; onto: string };
+export type BranchOp = { kind: "checkout"; branch: string } | { kind: "create"; name: string; at?: string | null; checkout: boolean } | { kind: "rename"; old: string; new: string } | { kind: "delete"; name: string; force: boolean } | { kind: "deleteRemote"; remote: string; branch: string } | { kind: "setUpstream"; branch: string; upstream?: string | null } | { kind: "checkoutRemote"; remoteBranch: string; localName: string } | { kind: "checkoutOption"; option: CheckoutOption } | { kind: "stashAndCheckout"; option: CheckoutOption } | { kind: "restack"; topBranch: string; onto: string };
 
 /**  A chain of dependent branches rooted on the repository trunk branch (depth >= 2). */
-export type BranchStack = BranchStack_Serialize | BranchStack_Deserialize;
-
-/**  A chain of dependent branches rooted on the repository trunk branch (depth >= 2). */
-export type BranchStack_Deserialize = {
+export type BranchStack = {
 	root: string,
-	levels: StackLevel_Deserialize[],
+	levels: StackLevel[],
 };
 
-/**  A chain of dependent branches rooted on the repository trunk branch (depth >= 2). */
-export type BranchStack_Serialize = {
-	root: string,
-	levels: StackLevel_Serialize[],
-};
-
-export type Branch_Deserialize = {
-	/**  Short name, e.g. `feature/login`. */
-	name: string,
-	current: boolean,
-	/**  Short name of the remote-tracking branch, e.g. `origin/main`. */
-	upstream?: string | null,
-	/**  Commits on this branch not on its upstream. */
-	ahead: number,
-	/**  Commits on its upstream not on this branch. */
-	behind: number,
-};
-
-export type Branch_Serialize = {
+export type Branch = {
 	/**  Short name, e.g. `feature/login`. */
 	name: string,
 	current: boolean,
@@ -198,21 +110,9 @@ export type Branch_Serialize = {
 };
 
 /**  The sidebar's branch lists (R1-A). */
-export type Branches = Branches_Serialize | Branches_Deserialize;
-
-/**  The sidebar's branch lists (R1-A). */
-export type Branches_Deserialize = {
+export type Branches = {
 	/**  Sorted by name; folder grouping (`feature/…`) is the view's job. */
-	local: Branch_Deserialize[],
-	remotes: Remote[],
-	/**  When the repo last fetched (`FETCH_HEAD`'s mtime), seconds since the Unix epoch. */
-	fetched?: number | null,
-};
-
-/**  The sidebar's branch lists (R1-A). */
-export type Branches_Serialize = {
-	/**  Sorted by name; folder grouping (`feature/…`) is the view's job. */
-	local: Branch_Serialize[],
+	local: Branch[],
 	remotes: Remote[],
 	/**  When the repo last fetched (`FETCH_HEAD`'s mtime), seconds since the Unix epoch. */
 	fetched: number | null,
@@ -222,24 +122,7 @@ export type Branches_Serialize = {
  *  Bytes downloaded out of `total` (0 when unknown), with the recent speed and
  *  the time left at that speed.
  */
-export type ByteProgress = ByteProgress_Serialize | ByteProgress_Deserialize;
-
-/**
- *  Bytes downloaded out of `total` (0 when unknown), with the recent speed and
- *  the time left at that speed.
- */
-export type ByteProgress_Deserialize = {
-	done: number,
-	total: number,
-	perSec: number,
-	etaSecs?: number | null,
-};
-
-/**
- *  Bytes downloaded out of `total` (0 when unknown), with the recent speed and
- *  the time left at that speed.
- */
-export type ByteProgress_Serialize = {
+export type ByteProgress = {
 	done: number,
 	total: number,
 	perSec: number,
@@ -249,38 +132,7 @@ export type ByteProgress_Serialize = {
 export type CacheKind = "unity" | "preview";
 
 /**  What gitgud keeps for a repo to go faster, for Settings › Caches. */
-export type CacheStats = CacheStats_Serialize | CacheStats_Deserialize;
-
-/**  What gitgud keeps for a repo to go faster, for Settings › Caches. */
-export type CacheStats_Deserialize = {
-	/**  Where the GUID index is saved, and its size (0 until it is written). */
-	guidIndexFile: string,
-	guidIndexBytes: number,
-	/**  `.meta` files the GUID index in memory knows. */
-	metaFiles: number,
-	/**  Commits whose `.meta` files were scanned, and `.meta` blobs read. */
-	commitScans: number,
-	metaBlobs: number,
-	/**  3D model infos kept in memory. */
-	modelInfos: number,
-	/**  The commit-graph file (or chain folder) and its size; `None` when there is none. */
-	commitGraphPath: string,
-	commitGraphBytes?: number | null,
-	/**  Where Git LFS keeps downloaded objects (sizes come from `lfs_cache_stats`). */
-	lfsObjectsPath: string,
-	/**
-	 *  The 3D preview cache on disk: scene and prefab infos at commits, shrunk textures,
-	 *  and model files' parsed meshes (counted in `preview_bytes`).
-	 */
-	previewCachePath: string,
-	previewModels: number,
-	previewTextures: number,
-	previewGeometry: number,
-	previewBytes: number,
-};
-
-/**  What gitgud keeps for a repo to go faster, for Settings › Caches. */
-export type CacheStats_Serialize = {
+export type CacheStats = {
 	/**  Where the GUID index is saved, and its size (0 until it is written). */
 	guidIndexFile: string,
 	guidIndexBytes: number,
@@ -318,19 +170,7 @@ export type ChangeStats = {
 };
 
 /**  What a channel serves now, for Settings › Updates. */
-export type ChannelHead = ChannelHead_Serialize | ChannelHead_Deserialize;
-
-/**  What a channel serves now, for Settings › Updates. */
-export type ChannelHead_Deserialize = {
-	version?: string | null,
-	/**  Seconds since the Unix epoch. */
-	date?: number | null,
-	notes?: string | null,
-	error?: string | null,
-};
-
-/**  What a channel serves now, for Settings › Updates. */
-export type ChannelHead_Serialize = {
+export type ChannelHead = {
 	version: string | null,
 	/**  Seconds since the Unix epoch. */
 	date: number | null,
@@ -338,17 +178,9 @@ export type ChannelHead_Serialize = {
 	error: string | null,
 };
 
-export type ChannelHeads = ChannelHeads_Serialize | ChannelHeads_Deserialize;
-
-export type ChannelHeads_Deserialize = {
-	release: ChannelHead_Deserialize,
-	dev: ChannelHead_Deserialize,
-	portable: boolean,
-};
-
-export type ChannelHeads_Serialize = {
-	release: ChannelHead_Serialize,
-	dev: ChannelHead_Serialize,
+export type ChannelHeads = {
+	release: ChannelHead,
+	dev: ChannelHead,
 	portable: boolean,
 };
 
@@ -371,30 +203,13 @@ export type Chunk =
 { kind: "same"; lines: string[] } | { kind: "conflict"; yours: string[]; base: string[]; theirs: string[] };
 
 /**  A `.anim` clip's curves compared across two versions. */
-export type ClipCurves = ClipCurves_Serialize | ClipCurves_Deserialize;
-
-/**  A `.anim` clip's curves compared across two versions. */
-export type ClipCurves_Deserialize = {
+export type ClipCurves = {
 	name: string,
 	duration: number,
 	looping: boolean,
 	sampleRate: number,
-	tracks: CurveTrack_Deserialize[],
-	flipbooks: FlipbookTrack_Deserialize[],
-	keysBefore?: number | null,
-	keysAfter: number,
-	/**  Why the earlier version couldn't be read; its curves are left out. */
-	beforeError?: string | null,
-};
-
-/**  A `.anim` clip's curves compared across two versions. */
-export type ClipCurves_Serialize = {
-	name: string,
-	duration: number,
-	looping: boolean,
-	sampleRate: number,
-	tracks: CurveTrack_Serialize[],
-	flipbooks: FlipbookTrack_Serialize[],
+	tracks: CurveTrack[],
+	flipbooks: FlipbookTrack[],
 	keysBefore: number | null,
 	keysAfter: number,
 	/**  Why the earlier version couldn't be read; its curves are left out. */
@@ -432,20 +247,10 @@ export type CommitList = {
 };
 
 /**  Options for creating or amending a commit (spec §3.2). */
-export type CommitOptions = CommitOptions_Serialize | CommitOptions_Deserialize;
-
-/**  Options for creating or amending a commit (spec §3.2). */
-export type CommitOptions_Deserialize = {
+export type CommitOptions = {
 	amend?: boolean,
 	signoff?: boolean,
 	noVerify?: boolean,
-};
-
-/**  Options for creating or amending a commit (spec §3.2). */
-export type CommitOptions_Serialize = {
-	amend: boolean,
-	signoff: boolean,
-	noVerify: boolean,
 };
 
 export type CompareCommit = {
@@ -456,28 +261,7 @@ export type CompareCommit = {
 	time: number,
 };
 
-export type Comparison = Comparison_Serialize | Comparison_Deserialize;
-
-export type Comparison_Deserialize = {
-	/**  A's commit (HEAD's for the working copy). */
-	a: string,
-	b: string,
-	/**  Where A and B split; `None` when they share no history. */
-	base?: string | null,
-	/**
-	 *  The mode used: `Snapshot` when `Brings` can't apply (no shared history, or a working
-	 *  copy on the A side).
-	 */
-	mode: Mode,
-	/**  The commit the "before" versions come from: the base (brings) or A (snapshot). */
-	from: string,
-	onlyA: CommitList,
-	onlyB: CommitList,
-	/**  Sorted by path, no rename detection. */
-	files: FileChange[],
-};
-
-export type Comparison_Serialize = {
+export type Comparison = {
 	/**  A's commit (HEAD's for the working copy). */
 	a: string,
 	b: string,
@@ -496,11 +280,7 @@ export type Comparison_Serialize = {
 	files: FileChange[],
 };
 
-export type ConfigFix = ConfigFix_Serialize | ConfigFix_Deserialize;
-
-export type ConfigFix_Deserialize = { kind: "clean"; setBitbucketAccess?: boolean | null } | { kind: "optimize"; manyFiles?: boolean | null; fsmonitor?: boolean | null };
-
-export type ConfigFix_Serialize = { kind: "clean"; setBitbucketAccess: boolean | null } | { kind: "optimize"; manyFiles: boolean | null; fsmonitor: boolean | null };
+export type ConfigFix = { kind: "clean"; setBitbucketAccess?: boolean | null } | { kind: "optimize"; manyFiles?: boolean | null; fsmonitor?: boolean | null };
 
 /**  One config key as the system and the embedded git see it outside any repository. */
 export type ConfigRow = {
@@ -511,28 +291,15 @@ export type ConfigRow = {
 	differs: boolean,
 };
 
-export type Conflict = Conflict_Serialize | Conflict_Deserialize;
-
 export type ConflictKind = "unityYaml" | "code" | 
 /**  LFS or other binary content, or one side deleted the file: pick a side. */
 "binary";
 
-export type ConflictResolution = ConflictResolution_Serialize | ConflictResolution_Deserialize;
+export type ConflictResolution = { kind: "with"; content: string; how: string } | { kind: "side"; side: MergeSide } | { kind: "propertyMerge"; picks: RowPick[] };
 
-export type ConflictResolution_Deserialize = { kind: "with"; content: string; how: string } | { kind: "side"; side: MergeSide } | { kind: "propertyMerge"; picks: RowPick_Deserialize[] };
-
-export type ConflictResolution_Serialize = { kind: "with"; content: string; how: string } | { kind: "side"; side: MergeSide } | { kind: "propertyMerge"; picks: RowPick_Serialize[] };
-
-export type ConflictSides = ConflictSides_Serialize | ConflictSides_Deserialize;
-
-export type ConflictSides_Deserialize = {
-	yours?: SideInfo_Deserialize | null,
-	theirs?: SideInfo_Deserialize | null,
-};
-
-export type ConflictSides_Serialize = {
-	yours: SideInfo_Serialize | null,
-	theirs: SideInfo_Serialize | null,
+export type ConflictSides = {
+	yours: SideInfo | null,
+	theirs: SideInfo | null,
 };
 
 /**  The three versions of a conflicted text file, as git's merge chunks them. */
@@ -542,18 +309,7 @@ export type ConflictText = {
 	finalNewline: boolean,
 };
 
-export type Conflict_Deserialize = {
-	path: string,
-	kind: ConflictKind,
-	/**  Stored in git LFS. */
-	lfs?: boolean,
-	/**  Staged since the merge stopped. */
-	resolved: boolean,
-	/**  How gitgud resolved it ("keep theirs", "use both"...), for the merge message. */
-	how?: string | null,
-};
-
-export type Conflict_Serialize = {
+export type Conflict = {
 	path: string,
 	kind: ConflictKind,
 	/**  Stored in git LFS. */
@@ -565,19 +321,7 @@ export type Conflict_Serialize = {
 };
 
 /**  One key of a curve as Unity's Curve Editor shows it. */
-export type CurveKey = CurveKey_Serialize | CurveKey_Deserialize;
-
-/**  One key of a curve as Unity's Curve Editor shows it. */
-export type CurveKey_Deserialize = {
-	time: number,
-	value: number,
-	/**  `None` for an infinite slope: the curve holds, then steps. */
-	inSlope?: number | null,
-	outSlope?: number | null,
-};
-
-/**  One key of a curve as Unity's Curve Editor shows it. */
-export type CurveKey_Serialize = {
+export type CurveKey = {
 	time: number,
 	value: number,
 	/**  `None` for an infinite slope: the curve holds, then steps. */
@@ -586,30 +330,13 @@ export type CurveKey_Serialize = {
 };
 
 /**  One animated property of one object, at both versions. */
-export type CurveTrack = CurveTrack_Serialize | CurveTrack_Deserialize;
-
-/**  One animated property of one object, at both versions. */
-export type CurveTrack_Deserialize = {
+export type CurveTrack = {
 	/**  Object path relative to the Animator (`""` for the root). */
 	path: string,
 	/**  "Position.y", "Rotation.x", "material._BaseColor.r"... */
 	label: string,
-	before?: CurveKey_Deserialize[] | null,
-	after?: CurveKey_Deserialize[] | null,
-	/**  "same", "changed", "added" or "removed". */
-	state: string,
-	/**  Rotation stored as quaternions, shown as Euler angles at its keys joined by lines. */
-	approximated: boolean,
-};
-
-/**  One animated property of one object, at both versions. */
-export type CurveTrack_Serialize = {
-	/**  Object path relative to the Animator (`""` for the root). */
-	path: string,
-	/**  "Position.y", "Rotation.x", "material._BaseColor.r"... */
-	label: string,
-	before: CurveKey_Serialize[] | null,
-	after: CurveKey_Serialize[] | null,
+	before: CurveKey[] | null,
+	after: CurveKey[] | null,
 	/**  "same", "changed", "added" or "removed". */
 	state: string,
 	/**  Rotation stored as quaternions, shown as Euler angles at its keys joined by lines. */
@@ -617,24 +344,12 @@ export type CurveTrack_Serialize = {
 };
 
 /**  The tables of a data file, compared across two versions. */
-export type DataTables = DataTables_Serialize | DataTables_Deserialize;
-
-/**  The tables of a data file, compared across two versions. */
-export type DataTables_Deserialize = {
+export type DataTables = {
 	/**  "CSV", "JSON", "ScriptableObject · BoatDatabase"... */
 	kind: string,
 	/**  The earlier version had the file, so rows carry changes. */
 	compared: boolean,
-	tables: TableDiff_Deserialize[],
-};
-
-/**  The tables of a data file, compared across two versions. */
-export type DataTables_Serialize = {
-	/**  "CSV", "JSON", "ScriptableObject · BoatDatabase"... */
-	kind: string,
-	/**  The earlier version had the file, so rows carry changes. */
-	compared: boolean,
-	tables: TableDiff_Serialize[],
+	tables: TableDiff[],
 };
 
 export type DiffTarget = { kind: "commit"; commit: string } | { kind: "worktree"; side: Side } | { kind: "stash"; index: number } | { kind: "compare"; from: Point; to: Point } | { kind: "proposal"; proposalId: string };
@@ -644,25 +359,10 @@ export type Editor = { kind: "vsCode" } | { kind: "rider" } | { kind: "visualStu
 /**  Any program, given the file (or the folder) as its one argument. */
 { kind: "custom"; program: string };
 
-/**  One changed path, relative to the work tree root with `/` separators. */
-export type Entry = Entry_Serialize | Entry_Deserialize;
-
 export type EntryKind = "tracked" | "untracked" | "conflicted";
 
 /**  One changed path, relative to the work tree root with `/` separators. */
-export type Entry_Deserialize = {
-	path: string,
-	kind: EntryKind,
-	/**  HEAD to index. Always `None` for untracked and conflicted entries. */
-	index?: Change | null,
-	/**  Index to work tree. Always `None` for untracked and conflicted entries. */
-	worktree?: Change | null,
-	/**  Stored through LFS (`filter=lfs`). */
-	lfs: boolean,
-};
-
-/**  One changed path, relative to the work tree root with `/` separators. */
-export type Entry_Serialize = {
+export type Entry = {
 	path: string,
 	kind: EntryKind,
 	/**  HEAD to index. Always `None` for untracked and conflicted entries. */
@@ -677,38 +377,13 @@ export type Entry_Serialize = {
  *  What kind of error this is, so the UI can explain it or act on it without reading its
  *  text. `Other`: its message says it all.
  */
-export type Failure = Failure_Serialize | Failure_Deserialize;
-
-/**
- *  What kind of error this is, so the UI can explain it or act on it without reading its
- *  text. `Other`: its message says it all.
- */
-export type Failure_Deserialize = { kind: "cancelled" } | { kind: "notDownloaded" } | { kind: "notInVersion" } | { kind: "notText" } | { kind: "libraryDamaged" } | { kind: "remoteAhead" } | { kind: "pushRejected" } | { kind: "signIn" } | { kind: "sshAccess" } | { kind: "indexLocked" } | { kind: "refLocked" } | 
-/**  Edited `files` a switch would overwrite (not listed when a merge would). */
-{ kind: "editsInTheWay"; files: string[] } | 
-/**  New `files` a switch would overwrite (not listed when a merge would). */
-{ kind: "newFilesInTheWay"; files: string[] } | { kind: "noIdentity" } | { kind: "notARepo" } | { kind: "detached" } | { kind: "conflicts" } | { kind: "noUpstream" } | { kind: "unreachable"; host?: string | null } | { kind: "notFullyMerged" } | { kind: "fileGone" } | { kind: "unknownRevision" } | { kind: "submoduleChanged" } | { kind: "lfs" } | { kind: "inProgress" } | { kind: "nothingStaged" } | { kind: "ownership" } | { kind: "other" };
-
-/**
- *  What kind of error this is, so the UI can explain it or act on it without reading its
- *  text. `Other`: its message says it all.
- */
-export type Failure_Serialize = { kind: "cancelled" } | { kind: "notDownloaded" } | { kind: "notInVersion" } | { kind: "notText" } | { kind: "libraryDamaged" } | { kind: "remoteAhead" } | { kind: "pushRejected" } | { kind: "signIn" } | { kind: "sshAccess" } | { kind: "indexLocked" } | { kind: "refLocked" } | 
+export type Failure = { kind: "cancelled" } | { kind: "notDownloaded" } | { kind: "notInVersion" } | { kind: "notText" } | { kind: "libraryDamaged" } | { kind: "remoteAhead" } | { kind: "pushRejected" } | { kind: "signIn" } | { kind: "sshAccess" } | { kind: "indexLocked" } | { kind: "refLocked" } | 
 /**  Edited `files` a switch would overwrite (not listed when a merge would). */
 { kind: "editsInTheWay"; files: string[] } | 
 /**  New `files` a switch would overwrite (not listed when a merge would). */
 { kind: "newFilesInTheWay"; files: string[] } | { kind: "noIdentity" } | { kind: "notARepo" } | { kind: "detached" } | { kind: "conflicts" } | { kind: "noUpstream" } | { kind: "unreachable"; host: string | null } | { kind: "notFullyMerged" } | { kind: "fileGone" } | { kind: "unknownRevision" } | { kind: "submoduleChanged" } | { kind: "lfs" } | { kind: "inProgress" } | { kind: "nothingStaged" } | { kind: "ownership" } | { kind: "other" };
 
-export type FetchManyProgress = FetchManyProgress_Serialize | FetchManyProgress_Deserialize;
-
-export type FetchManyProgress_Deserialize = {
-	done: number,
-	total: number,
-	path: string,
-	error?: string | null,
-};
-
-export type FetchManyProgress_Serialize = {
+export type FetchManyProgress = {
 	done: number,
 	total: number,
 	path: string,
@@ -732,20 +407,11 @@ export type FileCommit = {
 	path: string,
 };
 
-export type FileDiff = FileDiff_Serialize | FileDiff_Deserialize;
-
-export type FileDiff_Deserialize = {
+export type FileDiff = {
 	path: string,
 	binary: boolean,
-	hunks: Hunk_Deserialize[],
-	binaryMeta?: BinaryMeta_Deserialize | null,
-};
-
-export type FileDiff_Serialize = {
-	path: string,
-	binary: boolean,
-	hunks: Hunk_Serialize[],
-	binaryMeta?: BinaryMeta_Serialize,
+	hunks: Hunk[],
+	binaryMeta?: BinaryMeta,
 };
 
 /**  Lines added and removed in one changed file, as `git diff --numstat --ignore-cr-at-eol` counts them. */
@@ -760,19 +426,7 @@ export type FileStat = {
 };
 
 /**  A sprite (or other object) swap track: which asset shows from which time. */
-export type FlipbookTrack = FlipbookTrack_Serialize | FlipbookTrack_Deserialize;
-
-/**  A sprite (or other object) swap track: which asset shows from which time. */
-export type FlipbookTrack_Deserialize = {
-	path: string,
-	label: string,
-	before?: ([number, string])[] | null,
-	after?: ([number, string])[] | null,
-	state: string,
-};
-
-/**  A sprite (or other object) swap track: which asset shows from which time. */
-export type FlipbookTrack_Serialize = {
+export type FlipbookTrack = {
 	path: string,
 	label: string,
 	before: ([number, string])[] | null,
@@ -781,41 +435,17 @@ export type FlipbookTrack_Serialize = {
 };
 
 /**  What [`update`] did. */
-export type Followed = Followed_Serialize | Followed_Deserialize;
-
-/**  What [`update`] did. */
-export type Followed_Deserialize = {
+export type Followed = {
 	downloaded: Share,
 	/**  Wanted but left for the user to confirm: above the limit. */
 	waiting: Share,
 	/**  Packs new since the dialog last showed them. */
 	newPacks: string[],
 	/**  `None` for a repo that isn't partial. */
-	plan?: LfsPlan_Deserialize | null,
+	plan: LfsPlan | null,
 };
 
-/**  What [`update`] did. */
-export type Followed_Serialize = {
-	downloaded: Share,
-	/**  Wanted but left for the user to confirm: above the limit. */
-	waiting: Share,
-	/**  Packs new since the dialog last showed them. */
-	newPacks: string[],
-	/**  `None` for a repo that isn't partial. */
-	plan: LfsPlan_Serialize | null,
-};
-
-export type FontAxis = FontAxis_Serialize | FontAxis_Deserialize;
-
-export type FontAxis_Deserialize = {
-	tag: string,
-	name?: string | null,
-	min: number,
-	default: number,
-	max: number,
-};
-
-export type FontAxis_Serialize = {
+export type FontAxis = {
 	tag: string,
 	name: string | null,
 	min: number,
@@ -824,36 +454,7 @@ export type FontAxis_Serialize = {
 };
 
 /**  What the font viewer compares between two versions of a font file. */
-export type FontInfo = FontInfo_Serialize | FontInfo_Deserialize;
-
-/**  What the font viewer compares between two versions of a font file. */
-export type FontInfo_Deserialize = {
-	/**  "TrueType", "OpenType (CFF)", with "WOFF" / "WOFF2" / "collection" when it applies. */
-	format: string,
-	/**  Faces in the file: more than one for a `.ttc` collection. */
-	faces: number,
-	family?: string | null,
-	style?: string | null,
-	version?: string | null,
-	weight: number,
-	italic: boolean,
-	unitsPerEm: number,
-	ascender: number,
-	descender: number,
-	lineGap: number,
-	xHeight?: number | null,
-	capHeight?: number | null,
-	glyphCount: number,
-	/**  Variation axes of a variable font. */
-	axes: FontAxis_Deserialize[],
-	/**  Every Unicode code point the font maps, ascending. */
-	codepoints: number[],
-	/**  A hash of each code point's outline (same order), so redrawn glyphs can be found; 0 for none. */
-	outlines: number[],
-};
-
-/**  What the font viewer compares between two versions of a font file. */
-export type FontInfo_Serialize = {
+export type FontInfo = {
 	/**  "TrueType", "OpenType (CFF)", with "WOFF" / "WOFF2" / "collection" when it applies. */
 	format: string,
 	/**  Faces in the file: more than one for a `.ttc` collection. */
@@ -871,7 +472,7 @@ export type FontInfo_Serialize = {
 	capHeight: number | null,
 	glyphCount: number,
 	/**  Variation axes of a variable font. */
-	axes: FontAxis_Serialize[],
+	axes: FontAxis[],
 	/**  Every Unicode code point the font maps, ascending. */
 	codepoints: number[],
 	/**  A hash of each code point's outline (same order), so redrawn glyphs can be found; 0 for none. */
@@ -905,25 +506,7 @@ export type GitInfo = {
 };
 
 /**  One git executable as Settings shows it. */
-export type GitInstall = GitInstall_Serialize | GitInstall_Deserialize;
-
-/**  One git executable as Settings shows it. */
-export type GitInstall_Deserialize = {
-	path: string,
-	/**  The full release, `2.56.1.windows.1`. */
-	version?: string | null,
-	/**  Why it can't be used: it doesn't run, or is older than [`MIN_GIT`]. */
-	error?: string | null,
-	lfsVersion?: string | null,
-	lfsOk: boolean,
-	/**  Every `credential.helper` it sees, in order (the last one asked first). */
-	credentialHelpers: string[],
-	/**  Git Credential Manager's version, when this git can run it. */
-	credentialManager?: string | null,
-};
-
-/**  One git executable as Settings shows it. */
-export type GitInstall_Serialize = {
+export type GitInstall = {
 	path: string,
 	/**  The full release, `2.56.1.windows.1`. */
 	version: string | null,
@@ -938,28 +521,13 @@ export type GitInstall_Serialize = {
 };
 
 /**  The gits on this machine, which one is chosen, and which one runs. */
-export type GitInventory = GitInventory_Serialize | GitInventory_Deserialize;
-
-/**  The gits on this machine, which one is chosen, and which one runs. */
-export type GitInventory_Deserialize = {
-	choice: GitChoice,
-	active?: GitInfo | null,
-	activeError?: string | null,
-	system?: GitInstall_Deserialize | null,
-	embedded?: GitInstall_Deserialize | null,
-	custom?: GitInstall_Deserialize | null,
-	minGit: string,
-	settingsPath?: string | null,
-};
-
-/**  The gits on this machine, which one is chosen, and which one runs. */
-export type GitInventory_Serialize = {
+export type GitInventory = {
 	choice: GitChoice,
 	active: GitInfo | null,
 	activeError: string | null,
-	system: GitInstall_Serialize | null,
-	embedded: GitInstall_Serialize | null,
-	custom: GitInstall_Serialize | null,
+	system: GitInstall | null,
+	embedded: GitInstall | null,
+	custom: GitInstall | null,
 	minGit: string,
 	settingsPath: string | null,
 };
@@ -988,36 +556,10 @@ export type Head = { kind: "branch"; name: string } |
 /**  A commit, by its 7-character id. */
 { kind: "detached"; id: string };
 
-export type HistoryEditOp = HistoryEditOp_Serialize | HistoryEditOp_Deserialize;
-
-export type HistoryEditOp_Deserialize = { kind: "runPlan"; onto: string; base: string; steps: PlanStep_Deserialize[]; updateRefs: boolean } | { kind: "rewordTip"; commit: string; subject: string } | { kind: "quickEdit"; commit: string; action: Action };
-
-export type HistoryEditOp_Serialize = { kind: "runPlan"; onto: string; base: string; steps: PlanStep_Serialize[]; updateRefs: boolean } | { kind: "rewordTip"; commit: string; subject: string } | { kind: "quickEdit"; commit: string; action: Action };
+export type HistoryEditOp = { kind: "runPlan"; onto: string; base: string; steps: PlanStep[]; updateRefs: boolean } | { kind: "rewordTip"; commit: string; subject: string } | { kind: "quickEdit"; commit: string; action: Action };
 
 /**  A history plan as it opens: the commits from one up to HEAD. */
-export type HistoryPlan = HistoryPlan_Serialize | HistoryPlan_Deserialize;
-
-/**  A history plan as it opens: the commits from one up to HEAD. */
-export type HistoryPlan_Deserialize = {
-	/**  The current branch, short name. */
-	branch: string,
-	/**  The parent of the oldest commit: the plan replays onto it unless moved. */
-	base: string,
-	baseShort: string,
-	baseSubject: string,
-	/**  Newest first, `fixup!` / `squash!` commits already moved under their target. */
-	commits: PlanCommit[],
-	/**  Other local branches pointing at one of the commits (`--update-refs`). */
-	dependents: string[],
-	/**
-	 *  The branch's upstream when it has some of these commits: rewriting them
-	 *  means a force-push.
-	 */
-	pushed?: string | null,
-};
-
-/**  A history plan as it opens: the commits from one up to HEAD. */
-export type HistoryPlan_Serialize = {
+export type HistoryPlan = {
 	/**  The current branch, short name. */
 	branch: string,
 	/**  The parent of the oldest commit: the plan replays onto it unless moved. */
@@ -1047,26 +589,13 @@ export type HostKey = {
 /**  Hosting provider inferred from a remote URL. */
 export type HostKind = "gitHub" | "bitbucket" | "gitLab" | "azureDevOps" | "codeberg" | "other" | "none";
 
-export type HostRepos = HostRepos_Serialize | HostRepos_Deserialize;
-
-export type HostRepos_Deserialize = {
-	host: Host,
-	access: Access,
-	account?: string | null,
-	/**  Most recently updated first. */
-	repos: RemoteRepo[],
-};
-
-export type HostRepos_Serialize = {
+export type HostRepos = {
 	host: Host,
 	access: Access,
 	account: string | null,
 	/**  Most recently updated first. */
 	repos: RemoteRepo[],
 };
-
-/**  A unified-diff hunk; starts are 1-based like `git diff`'s `@@` header. */
-export type Hunk = Hunk_Serialize | Hunk_Deserialize;
 
 /**  Identifies a hunk by its `@@` header, so a stale view can't stage the wrong lines. */
 export type HunkHeader = {
@@ -1077,34 +606,16 @@ export type HunkHeader = {
 };
 
 /**  A unified-diff hunk; starts are 1-based like `git diff`'s `@@` header. */
-export type Hunk_Deserialize = {
+export type Hunk = {
 	oldStart: number,
 	oldLines: number,
 	newStart: number,
 	newLines: number,
-	lines: Line_Deserialize[],
-};
-
-/**  A unified-diff hunk; starts are 1-based like `git diff`'s `@@` header. */
-export type Hunk_Serialize = {
-	oldStart: number,
-	oldLines: number,
-	newStart: number,
-	newLines: number,
-	lines: Line_Serialize[],
+	lines: Line[],
 };
 
 /**  Git `user.name` and `user.email` configured at a scope. */
-export type IdentityConfig = IdentityConfig_Serialize | IdentityConfig_Deserialize;
-
-/**  Git `user.name` and `user.email` configured at a scope. */
-export type IdentityConfig_Deserialize = {
-	userName?: string | null,
-	userEmail?: string | null,
-};
-
-/**  Git `user.name` and `user.email` configured at a scope. */
-export type IdentityConfig_Serialize = {
+export type IdentityConfig = {
 	userName: string | null,
 	userEmail: string | null,
 };
@@ -1113,38 +624,14 @@ export type IdentityConfig_Serialize = {
 export type IgnoreScope = "file" | "folder" | "extension";
 
 /**  Every stored proposal, newest first, with the ones that don't read apart. */
-export type Inbox = Inbox_Serialize | Inbox_Deserialize;
-
-/**  Every stored proposal, newest first, with the ones that don't read apart. */
-export type Inbox_Deserialize = {
-	proposals: ProposalSummary_Deserialize[],
+export type Inbox = {
+	proposals: ProposalSummary[],
 	unreadable: UnreadableProposal[],
 };
 
-/**  Every stored proposal, newest first, with the ones that don't read apart. */
-export type Inbox_Serialize = {
-	proposals: ProposalSummary_Serialize[],
-	unreadable: UnreadableProposal[],
-};
-
-/**  A job as the strip and the drawer's list show it. */
-export type Job = Job_Serialize | Job_Deserialize;
-
 /**  A job with its files and log, for the drawer's detail. */
-export type JobDetail = JobDetail_Serialize | JobDetail_Deserialize;
-
-/**  A job with its files and log, for the drawer's detail. */
-export type JobDetail_Deserialize = {
-	job: Job_Deserialize,
-	files: JobFile[],
-	log: LogLine[],
-	/**  Log lines dropped past [`LOG_LINES`]. */
-	logDropped: number,
-};
-
-/**  A job with its files and log, for the drawer's detail. */
-export type JobDetail_Serialize = {
-	job: Job_Serialize,
+export type JobDetail = {
+	job: Job,
 	files: JobFile[],
 	log: LogLine[],
 	/**  Log lines dropped past [`LOG_LINES`]. */
@@ -1152,17 +639,9 @@ export type JobDetail_Serialize = {
 };
 
 /**  An error with the job it failed in, so the UI can open that job's log. */
-export type JobError = JobError_Serialize | JobError_Deserialize;
-
-/**  An error with the job it failed in, so the UI can open that job's log. */
-export type JobError_Deserialize = {
-	job?: number | null,
-} & Wire_Deserialize;
-
-/**  An error with the job it failed in, so the UI can open that job's log. */
-export type JobError_Serialize = {
+export type JobError = {
 	job: number | null,
-} & Wire_Serialize;
+} & Wire;
 
 /**  A file an LFS transfer moves: bytes so far of `total`. */
 export type JobFile = {
@@ -1176,16 +655,7 @@ export type JobKind = "fetch" | "pull" | "push" | "lfs" | "clone" | "write" | "m
 
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
 
-export type JobStep = JobStep_Serialize | JobStep_Deserialize;
-
-export type JobStep_Deserialize = {
-	name: string,
-	state: StepState,
-	/**  How long it ran, once it ended. */
-	ms?: number | null,
-};
-
-export type JobStep_Serialize = {
+export type JobStep = {
 	name: string,
 	state: StepState,
 	/**  How long it ran, once it ended. */
@@ -1193,30 +663,7 @@ export type JobStep_Serialize = {
 };
 
 /**  A job as the strip and the drawer's list show it. */
-export type Job_Deserialize = {
-	id: number,
-	/**  The open repo it runs on, if any. */
-	repo?: number | null,
-	/**  The folder it works in (a clone's destination, a repo's root). */
-	root?: string | null,
-	kind: JobKind,
-	title: string,
-	background: boolean,
-	cancellable: boolean,
-	state: JobState,
-	/**  Why a queued job waits: "after Pull origin/main", "waiting for a slot". */
-	waiting?: string | null,
-	steps: JobStep_Deserialize[],
-	/**  The failure, or why it was skipped. */
-	error?: string | null,
-	/**  Unix milliseconds. */
-	queuedAt: number,
-	startedAt?: number | null,
-	endedAt?: number | null,
-};
-
-/**  A job as the strip and the drawer's list show it. */
-export type Job_Serialize = {
+export type Job = {
 	id: number,
 	/**  The open repo it runs on, if any. */
 	repo: number | null,
@@ -1229,8 +676,8 @@ export type Job_Serialize = {
 	state: JobState,
 	/**  Why a queued job waits: "after Pull origin/main", "waiting for a slot". */
 	waiting: string | null,
-	steps: JobStep_Serialize[],
-	progress: Progress_Serialize | null,
+	steps: JobStep[],
+	progress: Progress | null,
 	/**  The failure, or why it was skipped. */
 	error: string | null,
 	/**  Unix milliseconds. */
@@ -1277,20 +724,7 @@ export type LfsCacheStats = {
 };
 
 /**  Git LFS status and host lock support for a repo. */
-export type LfsInfo = LfsInfo_Serialize | LfsInfo_Deserialize;
-
-/**  Git LFS status and host lock support for a repo. */
-export type LfsInfo_Deserialize = {
-	installed: boolean,
-	version?: string | null,
-	/**  Whether any attributes file sends files through LFS. */
-	tracked: boolean,
-	supportsLocks: boolean,
-	locksUnsupportedReason?: string | null,
-};
-
-/**  Git LFS status and host lock support for a repo. */
-export type LfsInfo_Serialize = {
+export type LfsInfo = {
 	installed: boolean,
 	version: string | null,
 	/**  Whether any attributes file sends files through LFS. */
@@ -1309,43 +743,10 @@ export type LfsLock = {
 };
 
 /**  What a [`PartialState`] downloads in a repo, and what it leaves out. */
-export type LfsPlan = LfsPlan_Serialize | LfsPlan_Deserialize;
-
-/**  What a [`PartialState`] downloads in a repo, and what it leaves out. */
-export type LfsPlan_Deserialize = {
+export type LfsPlan = {
 	/**  Whether the repo is partial now (a state is saved). */
 	partial: boolean,
-	state: PartialState_Deserialize,
-	/**  The scenes enabled in Build Settings. */
-	buildScenes: string[],
-	/**  Every scene in the repo, to pick more from. */
-	allScenes: string[],
-	/**  LFS files at HEAD. */
-	total: Share,
-	parts: Parts,
-	/**  Downloaded in the work tree now. */
-	onDisk: Share,
-	/**  Downloaded but not wanted: what "Free" gives back. */
-	freeable: Share,
-	/**  Wanted but not downloaded yet. */
-	toDownload: Share,
-	scenes: SceneShare[],
-	/**  Largest first. */
-	packs: Pack[],
-	files: PlanFile[],
-	/**  Chosen scenes or kept paths that aren't in the repo. */
-	missing: string[],
-	/**  LFS-stored scenes and prefabs downloaded to follow their references. */
-	fetchedToRead: number,
-	/**  Unity has the project open: "Free" waits until it closes. */
-	unityOpen: boolean,
-};
-
-/**  What a [`PartialState`] downloads in a repo, and what it leaves out. */
-export type LfsPlan_Serialize = {
-	/**  Whether the repo is partial now (a state is saved). */
-	partial: boolean,
-	state: PartialState_Serialize,
+	state: PartialState,
 	/**  The scenes enabled in Build Settings. */
 	buildScenes: string[],
 	/**  Every scene in the repo, to pick more from. */
@@ -1372,47 +773,17 @@ export type LfsPlan_Serialize = {
 };
 
 /**  Folder in the Library sidebar tree (R3-A, nested freely, one folder per repo). */
-export type LibraryFolder = LibraryFolder_Serialize | LibraryFolder_Deserialize;
-
-/**  Folder in the Library sidebar tree (R3-A, nested freely, one folder per repo). */
-export type LibraryFolder_Deserialize = {
-	id: string,
-	name: string,
-	parentId?: string | null,
-	order: number,
-};
-
-/**  Folder in the Library sidebar tree (R3-A, nested freely, one folder per repo). */
-export type LibraryFolder_Serialize = {
+export type LibraryFolder = {
 	id: string,
 	name: string,
 	parentId: string | null,
 	order: number,
 };
 
-export type LibraryOp = LibraryOp_Serialize | LibraryOp_Deserialize;
-
-export type LibraryOp_Deserialize = { kind: "addRepos"; entries: AddRepoEntry_Deserialize[] } | { kind: "removeRepo"; id: string } | { kind: "locateRepo"; id: string; newPath: string } | { kind: "moveRepo"; id: string; folderId?: string | null; order: number } | { kind: "pinRepo"; id: string; pinned: boolean } | { kind: "createFolder"; name: string; parentId?: string | null } | { kind: "renameFolder"; id: string; name: string } | { kind: "deleteFolder"; id: string } | { kind: "moveFolder"; id: string; parentId?: string | null; order: number } | { kind: "undo" } | { kind: "redo" } | { kind: "applyScan"; entries: AddRepoEntry_Deserialize[]; removeIds: string[] };
-
-export type LibraryOp_Serialize = { kind: "addRepos"; entries: AddRepoEntry_Serialize[] } | { kind: "removeRepo"; id: string } | { kind: "locateRepo"; id: string; newPath: string } | { kind: "moveRepo"; id: string; folderId: string | null; order: number } | { kind: "pinRepo"; id: string; pinned: boolean } | { kind: "createFolder"; name: string; parentId: string | null } | { kind: "renameFolder"; id: string; name: string } | { kind: "deleteFolder"; id: string } | { kind: "moveFolder"; id: string; parentId: string | null; order: number } | { kind: "undo" } | { kind: "redo" } | { kind: "applyScan"; entries: AddRepoEntry_Serialize[]; removeIds: string[] };
+export type LibraryOp = { kind: "addRepos"; entries: AddRepoEntry[] } | { kind: "removeRepo"; id: string } | { kind: "locateRepo"; id: string; newPath: string } | { kind: "moveRepo"; id: string; folderId?: string | null; order: number } | { kind: "pinRepo"; id: string; pinned: boolean } | { kind: "createFolder"; name: string; parentId?: string | null } | { kind: "renameFolder"; id: string; name: string } | { kind: "deleteFolder"; id: string } | { kind: "moveFolder"; id: string; parentId?: string | null; order: number } | { kind: "undo" } | { kind: "redo" } | { kind: "applyScan"; entries: AddRepoEntry[]; removeIds: string[] };
 
 /**  A repository registered in gitgud's Library. */
-export type LibraryRepo = LibraryRepo_Serialize | LibraryRepo_Deserialize;
-
-/**  A repository registered in gitgud's Library. */
-export type LibraryRepo_Deserialize = {
-	id: string,
-	name: string,
-	path: string,
-	folderId?: string | null,
-	pinned: boolean,
-	order: number,
-	lastOpened?: number | null,
-	cached?: RepoSummary_Deserialize | null,
-};
-
-/**  A repository registered in gitgud's Library. */
-export type LibraryRepo_Serialize = {
+export type LibraryRepo = {
 	id: string,
 	name: string,
 	path: string,
@@ -1420,44 +791,22 @@ export type LibraryRepo_Serialize = {
 	pinned: boolean,
 	order: number,
 	lastOpened: number | null,
-	cached: RepoSummary_Serialize | null,
+	cached: RepoSummary | null,
 };
 
 /**  Library state returned to the frontend together with undo/redo labels. */
-export type LibrarySnapshot = LibrarySnapshot_Serialize | LibrarySnapshot_Deserialize;
-
-/**  Library state returned to the frontend together with undo/redo labels. */
-export type LibrarySnapshot_Deserialize = {
-	undoAction?: string | null,
-	redoAction?: string | null,
-} & LibraryState_Deserialize;
-
-/**  Library state returned to the frontend together with undo/redo labels. */
-export type LibrarySnapshot_Serialize = {
+export type LibrarySnapshot = {
 	undoAction: string | null,
 	redoAction: string | null,
-} & LibraryState_Serialize;
+} & LibraryState;
 
 /**  Persistent Library configuration stored as JSON. */
-export type LibraryState = LibraryState_Serialize | LibraryState_Deserialize;
-
-/**  Persistent Library configuration stored as JSON. */
-export type LibraryState_Deserialize = {
+export type LibraryState = {
 	version: number,
-	folders: LibraryFolder_Deserialize[],
-	repos: LibraryRepo_Deserialize[],
-	tabs: OpenTabState_Deserialize,
+	folders: LibraryFolder[],
+	repos: LibraryRepo[],
+	tabs: OpenTabState,
 };
-
-/**  Persistent Library configuration stored as JSON. */
-export type LibraryState_Serialize = {
-	version: number,
-	folders: LibraryFolder_Serialize[],
-	repos: LibraryRepo_Serialize[],
-	tabs: OpenTabState_Serialize,
-};
-
-export type Line = Line_Serialize | Line_Deserialize;
 
 export type LineKind = "context" | "added" | "removed";
 
@@ -1467,17 +816,7 @@ export type LineSelect = {
 	lines: number[],
 };
 
-export type Line_Deserialize = {
-	kind: LineKind,
-	/**  1-based line number in the old file; `None` for added lines. */
-	old?: number | null,
-	/**  1-based line number in the new file; `None` for removed lines. */
-	new?: number | null,
-	/**  Without the line ending. */
-	text: string,
-};
-
-export type Line_Serialize = {
+export type Line = {
 	kind: LineKind,
 	/**  1-based line number in the old file; `None` for added lines. */
 	old: number | null,
@@ -1511,24 +850,7 @@ export type Login =
 /**  Forget the saved one (the host refused it), then sign in. */
 "replace";
 
-/**  A Unity material reduced to what a standard PBR material can show. */
-export type Material = Material_Serialize | Material_Deserialize;
-
-export type MaterialProperty = MaterialProperty_Serialize | MaterialProperty_Deserialize;
-
-export type MaterialProperty_Deserialize = {
-	/**  The shader's name for it (`_BaseMap`). */
-	key: string,
-	/**  The Inspector's label for known shaders, else `key`. */
-	label: string,
-	value: string,
-	/**  The colour of a colour property, for a swatch. */
-	color?: [number, number, number, number] | null,
-	/**  Left over from an earlier shader: the current shader doesn't declare it. */
-	stale: boolean,
-};
-
-export type MaterialProperty_Serialize = {
+export type MaterialProperty = {
 	/**  The shader's name for it (`_BaseMap`). */
 	key: string,
 	/**  The Inspector's label for known shaders, else `key`. */
@@ -1541,67 +863,17 @@ export type MaterialProperty_Serialize = {
 };
 
 /**  Everything a `.mat` sets, for the material viewer's table. */
-export type MaterialView = MaterialView_Serialize | MaterialView_Deserialize;
-
-/**  Everything a `.mat` sets, for the material viewer's table. */
-export type MaterialView_Deserialize = {
+export type MaterialView = {
 	/**  What the 3D stage renders. */
-	material: Material_Deserialize,
-	properties: MaterialProperty_Deserialize[],
-	keywords: string[],
-	/**  `m_CustomRenderQueue`; -1 means the shader's own. */
-	renderQueue?: number | null,
-};
-
-/**  Everything a `.mat` sets, for the material viewer's table. */
-export type MaterialView_Serialize = {
-	/**  What the 3D stage renders. */
-	material: Material_Serialize,
-	properties: MaterialProperty_Serialize[],
+	material: Material,
+	properties: MaterialProperty[],
 	keywords: string[],
 	/**  `m_CustomRenderQueue`; -1 means the shader's own. */
 	renderQueue: number | null,
 };
 
 /**  A Unity material reduced to what a standard PBR material can show. */
-export type Material_Deserialize = {
-	name: string,
-	/**  Repo path of the `.mat`, if it came from one. */
-	path?: string | null,
-	shader: string,
-	/**  The shader isn't one the viewer renders faithfully. */
-	approximated: boolean,
-	unlit: boolean,
-	/**  Drawn in Unity's transparent queue (above 2500); only then does the colour's alpha show. */
-	transparent?: boolean,
-	color: [number, number, number, number],
-	baseMap?: string | null,
-	normalMap?: string | null,
-	/**  Names for the maps' contents at this version (see `Files::key`), for reusing loaded textures. */
-	baseMapKey?: string | null,
-	normalMapKey?: string | null,
-	tiling: [number, number],
-	offset: [number, number],
-	metallic: number,
-	smoothness: number,
-	/**  The referenced `.mat` or its shader couldn't be found. */
-	missing: boolean,
-	/**
-	 *  For an approximated shader, every texture it assigns, so the viewer can
-	 *  offer which one to show as the base map.
-	 */
-	textures: TextureSlot_Deserialize[],
-	/**  The property `base_map` came from. */
-	baseProperty?: string | null,
-	/**
-	 *  For an approximated shader, the texture properties that look like a colour
-	 *  (likeliest first, the base map's included), for the viewer's base map choice.
-	 */
-	baseCandidates: string[],
-};
-
-/**  A Unity material reduced to what a standard PBR material can show. */
-export type Material_Serialize = {
+export type Material = {
 	name: string,
 	/**  Repo path of the `.mat`, if it came from one. */
 	path: string | null,
@@ -1627,7 +899,7 @@ export type Material_Serialize = {
 	 *  For an approximated shader, every texture it assigns, so the viewer can
 	 *  offer which one to show as the base map.
 	 */
-	textures: TextureSlot_Serialize[],
+	textures: TextureSlot[],
 	/**  The property `base_map` came from. */
 	baseProperty: string | null,
 	/**
@@ -1638,18 +910,9 @@ export type Material_Serialize = {
 };
 
 /**  A merge's state without its text: what's left to pick, what the check found. */
-export type MergeCheck = MergeCheck_Serialize | MergeCheck_Deserialize;
-
-/**  A merge's state without its text: what's left to pick, what the check found. */
-export type MergeCheck_Deserialize = {
+export type MergeCheck = {
 	unresolved: number,
-	issues: UnityIntegrityIssue_Deserialize[],
-};
-
-/**  A merge's state without its text: what's left to pick, what the check found. */
-export type MergeCheck_Serialize = {
-	unresolved: number,
-	issues: UnityIntegrityIssue_Serialize[],
+	issues: UnityIntegrityIssue[],
 };
 
 /**  Whether a conflicted file can be merged by property, and what that would do (R9's offer). */
@@ -1658,31 +921,7 @@ export type MergeOffer = { kind: "ready"; yours: number; theirs: number; clashes
 export type MergeOp = { kind: "merge"; branch: string } | { kind: "mergeAbort" } | { kind: "mergeCommit"; message: string } | { kind: "rebase"; onto: string } | { kind: "rebaseStep"; step: RebaseStep } | { kind: "cherryPick"; commit: string } | { kind: "revertCommit"; commit: string } | { kind: "sequencerStep"; step: SequencerStep };
 
 /**  One change in a property merge (R9): a value, an object added or deleted, or a list order. */
-export type MergeRow = MergeRow_Serialize | MergeRow_Deserialize;
-
-/**  One change in a property merge (R9): a value, an object added or deleted, or a list order. */
-export type MergeRow_Deserialize = {
-	id: string,
-	kind: RowKind,
-	source: Source,
-	fileId: string,
-	objectPath: string,
-	component: string,
-	property: string,
-	base?: string | null,
-	yours?: string | null,
-	theirs?: string | null,
-	/**  The values as written in the file, for editing (E). */
-	yoursRaw?: string | null,
-	theirsRaw?: string | null,
-	editable: boolean,
-	/**  Object rows: what each side did to it. Order rows: the list read each way. */
-	yoursDetail: string[],
-	theirsDetail: string[],
-};
-
-/**  One change in a property merge (R9): a value, an object added or deleted, or a list order. */
-export type MergeRow_Serialize = {
+export type MergeRow = {
 	id: string,
 	kind: RowKind,
 	source: Source,
@@ -1706,25 +945,7 @@ export type MergeRow_Serialize = {
 export type MergeSide = "yours" | "theirs";
 
 /**  A merge that stopped on conflicts and waits to be committed or aborted. */
-export type MergeState = MergeState_Serialize | MergeState_Deserialize;
-
-/**  A merge that stopped on conflicts and waits to be committed or aborted. */
-export type MergeState_Deserialize = {
-	/**  The branch being merged in, when gitgud started the merge. */
-	theirs?: string | null,
-	/**
-	 *  The prefilled commit message: git's `MERGE_MSG` without comment lines, then how
-	 *  each conflict was resolved.
-	 */
-	message: string,
-	/**  Every file the merge stopped on, in list order (kind, then path). */
-	conflicts: Conflict_Deserialize[],
-	/**  Unity Smart Merge per-property verification summary (v1.0). */
-	unityVerify?: UnityMergeFile_Deserialize[],
-};
-
-/**  A merge that stopped on conflicts and waits to be committed or aborted. */
-export type MergeState_Serialize = {
+export type MergeState = {
 	/**  The branch being merged in, when gitgud started the merge. */
 	theirs: string | null,
 	/**
@@ -1733,41 +954,13 @@ export type MergeState_Serialize = {
 	 */
 	message: string,
 	/**  Every file the merge stopped on, in list order (kind, then path). */
-	conflicts: Conflict_Serialize[],
+	conflicts: Conflict[],
 	/**  Unity Smart Merge per-property verification summary (v1.0). */
-	unityVerify?: UnityMergeFile_Serialize[],
+	unityVerify?: UnityMergeFile[],
 };
 
 /**  The mesh a node draws. */
-export type MeshRef = MeshRef_Serialize | MeshRef_Deserialize;
-
-/**  The mesh a node draws. */
-export type MeshRef_Deserialize = 
-/**
- *  A mesh inside a model file, by `name` when the importer's table has it,
- *  else by Unity's hashed `id`; the whole model when both are `None`.
- */
-{ type: "asset"; path: string; name?: string | null; id?: string | null; 
-/**  The model importer's scale on top of the file's own units. */
-scale: number } | 
-/**  One of Unity's built-in primitives: Cube, Sphere, Capsule, Cylinder, Plane, Quad. */
-{ type: "builtin"; name: string } | 
-/**
- *  A Mesh stored inside the scene or prefab file itself (ProBuilder, combined
- *  meshes), served as GLB by its `fileID`; `key` names its content, the same in
- *  every version that has the same mesh.
- */
-{ type: "inline"; path: string; id: string; key: string } | 
-/**
- *  A Unity Terrain: its TerrainData asset (binary), served as GLB with its painted
- *  layers baked; `key` names the asset's content.
- */
-{ type: "terrain"; path: string; key?: string | null } | 
-/**  The referenced mesh isn't in this version. */
-{ type: "missing" };
-
-/**  The mesh a node draws. */
-export type MeshRef_Serialize = 
+export type MeshRef = 
 /**
  *  A mesh inside a model file, by `name` when the importer's table has it,
  *  else by Unity's hashed `id`; the whole model when both are `None`.
@@ -1816,44 +1009,14 @@ export type Mode =
 "snapshot";
 
 /**  What the viewer needs besides the model file itself. */
-export type ModelInfo = ModelInfo_Serialize | ModelInfo_Deserialize;
-
-/**  What the viewer needs besides the model file itself. */
-export type ModelInfo_Deserialize = {
-	kind: ModelKind,
-	/**
-	 *  A name for the model file's content at this version, for reusing what the
-	 *  viewer loaded: a blob id, or the size and time of a work-tree file.
-	 */
-	key?: string | null,
-	materials: Material_Deserialize[],
-	/**
-	 *  Material name inside the model → index in `materials`, from the
-	 *  importer's material remapping.
-	 */
-	remaps: { [key in string]: number },
-	/**  The importer's scale on top of the file's own units. */
-	scale: number,
-	/**  A prefab's GameObjects, nested prefabs and variants applied. */
-	scene?: ModelScene_Deserialize | null,
-	/**  Gitignored files used from disk (asset packs kept out of git): the same in every version. */
-	fromDisk: number,
-	/**
-	 *  For a scene or prefab, the infos of the model files it draws, by path, so the
-	 *  viewer doesn't ask for each; a file that can't be read is left out.
-	 */
-	models?: { [key in string]: ModelInfo_Deserialize },
-};
-
-/**  What the viewer needs besides the model file itself. */
-export type ModelInfo_Serialize = {
+export type ModelInfo = {
 	kind: ModelKind,
 	/**
 	 *  A name for the model file's content at this version, for reusing what the
 	 *  viewer loaded: a blob id, or the size and time of a work-tree file.
 	 */
 	key: string | null,
-	materials: Material_Serialize[],
+	materials: Material[],
 	/**
 	 *  Material name inside the model → index in `materials`, from the
 	 *  importer's material remapping.
@@ -1862,14 +1025,14 @@ export type ModelInfo_Serialize = {
 	/**  The importer's scale on top of the file's own units. */
 	scale: number,
 	/**  A prefab's GameObjects, nested prefabs and variants applied. */
-	scene: ModelScene_Serialize | null,
+	scene: ModelScene | null,
 	/**  Gitignored files used from disk (asset packs kept out of git): the same in every version. */
 	fromDisk: number,
 	/**
 	 *  For a scene or prefab, the infos of the model files it draws, by path, so the
 	 *  viewer doesn't ask for each; a file that can't be read is left out.
 	 */
-	models?: { [key in string]: ModelInfo_Serialize },
+	models?: { [key in string]: ModelInfo },
 };
 
 /**  The kinds of 3D asset the viewer opens. */
@@ -1878,27 +1041,7 @@ export type ModelKind = "fbx" | "obj" | "gltf" | "glb" | "prefab" |
 "asset";
 
 /**  One GameObject of an assembled prefab, in three.js's right-handed space. */
-export type ModelNode = ModelNode_Serialize | ModelNode_Deserialize;
-
-/**  One GameObject of an assembled prefab, in three.js's right-handed space. */
-export type ModelNode_Deserialize = {
-	name: string,
-	parent?: number | null,
-	position: [number, number, number],
-	/**  Quaternion `[x, y, z, w]`. */
-	rotation: [number, number, number, number],
-	scale: [number, number, number],
-	active: boolean,
-	mesh?: MeshRef_Deserialize | null,
-	/**  Indices into [`super::ModelInfo::materials`], one per sub-mesh. */
-	materials: number[],
-	skinned: boolean,
-	/**  Repo path of the Animator Controller on this object. */
-	controller?: string | null,
-};
-
-/**  One GameObject of an assembled prefab, in three.js's right-handed space. */
-export type ModelNode_Serialize = {
+export type ModelNode = {
 	name: string,
 	parent: number | null,
 	position: [number, number, number],
@@ -1906,7 +1049,7 @@ export type ModelNode_Serialize = {
 	rotation: [number, number, number, number],
 	scale: [number, number, number],
 	active: boolean,
-	mesh: MeshRef_Serialize | null,
+	mesh: MeshRef | null,
 	/**  Indices into [`super::ModelInfo::materials`], one per sub-mesh. */
 	materials: number[],
 	skinned: boolean,
@@ -1915,20 +1058,8 @@ export type ModelNode_Serialize = {
 };
 
 /**  A prefab flattened into nodes, nested prefabs and variants applied. */
-export type ModelScene = ModelScene_Serialize | ModelScene_Deserialize;
-
-/**  A prefab flattened into nodes, nested prefabs and variants applied. */
-export type ModelScene_Deserialize = {
-	nodes: ModelNode_Deserialize[],
-	/**  References that couldn't be found, as "Cargo › MeshFilter.m_Mesh → guid 3f9a…". */
-	missing: string[],
-	/**  Clips the prefab's Animators can play. */
-	clips: SceneClip[],
-};
-
-/**  A prefab flattened into nodes, nested prefabs and variants applied. */
-export type ModelScene_Serialize = {
-	nodes: ModelNode_Serialize[],
+export type ModelScene = {
+	nodes: ModelNode[],
 	/**  References that couldn't be found, as "Cargo › MeshFilter.m_Mesh → guid 3f9a…". */
 	missing: string[],
 	/**  Clips the prefab's Animators can play. */
@@ -1936,29 +1067,9 @@ export type ModelScene_Serialize = {
 };
 
 /**  What the repo's view shows of the keeper's work. */
-export type News = News_Serialize | News_Deserialize;
-
-/**  What the repo's view shows of the keeper's work. */
-export type News_Deserialize = 
+export type News = 
 /**  The background fetch is in. */
-{ kind: "refs"; opened: Opened_Deserialize } | 
-/**  The overlap radar's reading; `fresh` holds the won't-merge files not told before. */
-{ kind: "overlap"; overlap?: Overlap | null; fresh: OverlapFile[] } | 
-/**  What the followed scenes miss. */
-{ kind: "follow"; toDownload: Share; 
-/**  It is above the limit and wasn't told before: ask. */
-ask: boolean; 
-/**  Scenes open in Unity that aren't followed, and the ones not offered before. */
-offers: SceneShare[]; fresh: SceneShare[] } | 
-/**  A download the scenes asked for ended. */
-{ kind: "followed"; followed: Followed_Deserialize } | { kind: "followFailed"; error: Wire_Deserialize } | { kind: "checkingLocks" } | 
-/**  `None` when the server couldn't be asked: the last ones stand. */
-{ kind: "locks"; locks?: LfsLock[] | null };
-
-/**  What the repo's view shows of the keeper's work. */
-export type News_Serialize = 
-/**  The background fetch is in. */
-{ kind: "refs"; opened: Opened_Serialize } | 
+{ kind: "refs"; opened: Opened } | 
 /**  The overlap radar's reading; `fresh` holds the won't-merge files not told before. */
 { kind: "overlap"; overlap: Overlap | null; fresh: OverlapFile[] } | 
 /**  What the followed scenes miss. */
@@ -1968,7 +1079,7 @@ ask: boolean;
 /**  Scenes open in Unity that aren't followed, and the ones not offered before. */
 offers: SceneShare[]; fresh: SceneShare[] } | 
 /**  A download the scenes asked for ended. */
-{ kind: "followed"; followed: Followed_Serialize } | { kind: "followFailed"; error: Wire_Serialize } | { kind: "checkingLocks" } | 
+{ kind: "followed"; followed: Followed } | { kind: "followFailed"; error: Wire } | { kind: "checkingLocks" } | 
 /**  `None` when the server couldn't be asked: the last ones stand. */
 { kind: "locks"; locks: LfsLock[] | null };
 
@@ -1991,23 +1102,12 @@ export type OpLogStats = {
 };
 
 /**  Tabs open across the previous session (restored at start-up, R3 Q5). */
-export type OpenTabState = OpenTabState_Serialize | OpenTabState_Deserialize;
-
-/**  Tabs open across the previous session (restored at start-up, R3 Q5). */
-export type OpenTabState_Deserialize = {
-	openPaths: string[],
-	activePath?: string | null,
-};
-
-/**  Tabs open across the previous session (restored at start-up, R3 Q5). */
-export type OpenTabState_Serialize = {
+export type OpenTabState = {
 	openPaths: string[],
 	activePath: string | null,
 };
 
-export type Opened = Opened_Serialize | Opened_Deserialize;
-
-export type Opened_Deserialize = {
+export type Opened = {
 	id: number,
 	root: string,
 	/**  Graph rows, the working-copy row included. */
@@ -2016,21 +1116,7 @@ export type Opened_Deserialize = {
 	graphVersion: number,
 	graphOrder: GraphOrder,
 	/**  The working copy and any stopped operation; `None` when only refs were read again. */
-	state?: RepoState_Deserialize | null,
-	/**  A refresh saw refs or the repo's config move since the one before. */
-	refsMoved: boolean,
-};
-
-export type Opened_Serialize = {
-	id: number,
-	root: string,
-	/**  Graph rows, the working-copy row included. */
-	rows: number,
-	/**  Bumped each time the graph is rebuilt, so views know to refetch rows. */
-	graphVersion: number,
-	graphOrder: GraphOrder,
-	/**  The working copy and any stopped operation; `None` when only refs were read again. */
-	state: RepoState_Serialize | null,
+	state: RepoState | null,
 	/**  A refresh saw refs or the repo's config move since the one before. */
 	refsMoved: boolean,
 };
@@ -2103,26 +1189,7 @@ export type Part =
 "cloud";
 
 /**  What a partial repo keeps downloaded (R10-B, R17, R18), saved in `.git/gitgud/lfs-partial.json`. */
-export type PartialState = PartialState_Serialize | PartialState_Deserialize;
-
-/**  What a partial repo keeps downloaded (R10-B, R17, R18), saved in `.git/gitgud/lfs-partial.json`. */
-export type PartialState_Deserialize = {
-	/**  Follow the scenes enabled in Build Settings. */
-	buildScenes?: boolean,
-	/**  More scenes or prefabs to keep working on, repo paths. */
-	scenes?: string[],
-	/**  Packs, folders and files downloaded whole, kept until removed. */
-	kept?: string[],
-	/**  Scenes switched off: build scenes, added ones, edited ones. */
-	off?: string[],
-	/**  Packs set to Lean: their models' meshes come down only when a scene uses them. */
-	lean?: string[],
-	/**  Packs the user has seen in the dialog; one that isn't here is new. */
-	seen?: string[],
-};
-
-/**  What a partial repo keeps downloaded (R10-B, R17, R18), saved in `.git/gitgud/lfs-partial.json`. */
-export type PartialState_Serialize = {
+export type PartialState = {
 	/**  Follow the scenes enabled in Build Settings. */
 	buildScenes: boolean,
 	/**  More scenes or prefabs to keep working on, repo paths. */
@@ -2194,23 +1261,9 @@ export type PlanFile = {
 };
 
 /**  What a plan would do, worked out without touching anything. */
-export type PlanPrediction = PlanPrediction_Serialize | PlanPrediction_Deserialize;
-
-/**  What a plan would do, worked out without touching anything. */
-export type PlanPrediction_Deserialize = {
+export type PlanPrediction = {
 	/**  Newest first, like the plan. */
-	steps: StepPrediction_Deserialize[],
-	/**  Commits now and after. */
-	before: number,
-	after: number,
-	/**  Files the result differs in from HEAD; `None` when a conflict leaves it open. */
-	changed?: number | null,
-};
-
-/**  What a plan would do, worked out without touching anything. */
-export type PlanPrediction_Serialize = {
-	/**  Newest first, like the plan. */
-	steps: StepPrediction_Serialize[],
+	steps: StepPrediction[],
 	/**  Commits now and after. */
 	before: number,
 	after: number,
@@ -2219,39 +1272,18 @@ export type PlanPrediction_Serialize = {
 };
 
 /**  A history plan's prediction and the size of its graph preview. */
-export type PlanPreview = PlanPreview_Serialize | PlanPreview_Deserialize;
-
-/**  A history plan's prediction and the size of its graph preview. */
-export type PlanPreview_Deserialize = {
-	prediction: PlanPrediction_Deserialize,
-	/**  Rows of the preview graph. */
-	rows: number,
-};
-
-/**  A history plan's prediction and the size of its graph preview. */
-export type PlanPreview_Serialize = {
-	prediction: PlanPrediction_Serialize,
+export type PlanPreview = {
+	prediction: PlanPrediction,
 	/**  Rows of the preview graph. */
 	rows: number,
 };
 
 /**  One row of the plan as the user left it. */
-export type PlanStep = PlanStep_Serialize | PlanStep_Deserialize;
-
-/**  One row of the plan as the user left it. */
-export type PlanStep_Deserialize = {
+export type PlanStep = {
 	id: string,
 	action: Action,
 	/**  The new message: of a reword, or of a squash chain (its newest squash wins). */
 	message?: string | null,
-};
-
-/**  One row of the plan as the user left it. */
-export type PlanStep_Serialize = {
-	id: string,
-	action: Action,
-	/**  The new message: of a reword, or of a squash chain (its newest squash wins). */
-	message: string | null,
 };
 
 /**  One side of a comparison (R12-B). */
@@ -2267,52 +1299,20 @@ export type PredictOp = { kind: "merge"; branch: string } | { kind: "cherryPick"
  *  One progress line from git, e.g. `Receiving objects:  45% (450/1000)`, or a
  *  step with nothing to count yet (`total` 0).
  */
-export type Progress = Progress_Serialize | Progress_Deserialize;
-
-/**
- *  One progress line from git, e.g. `Receiving objects:  45% (450/1000)`, or a
- *  step with nothing to count yet (`total` 0).
- */
-export type Progress_Deserialize = {
+export type Progress = {
 	phase: string,
 	percent: number,
 	done: number,
 	total: number,
 	/**  Bytes moved so far, for downloads that know them. */
-	bytes?: ByteProgress_Deserialize | null,
+	bytes: ByteProgress | null,
 	cancellable: boolean,
 };
 
-/**
- *  One progress line from git, e.g. `Receiving objects:  45% (450/1000)`, or a
- *  step with nothing to count yet (`total` 0).
- */
-export type Progress_Serialize = {
-	phase: string,
-	percent: number,
-	done: number,
-	total: number,
-	/**  Bytes moved so far, for downloads that know them. */
-	bytes: ByteProgress_Serialize | null,
-	cancellable: boolean,
-};
-
-export type PropertyMerge = PropertyMerge_Serialize | PropertyMerge_Deserialize;
-
-export type PropertyMerge_Deserialize = {
+export type PropertyMerge = {
 	path: string,
 	/**  Clashes first, then every one-sided change in file order. */
-	rows: MergeRow_Deserialize[],
-	yours: number,
-	theirs: number,
-	clashes: number,
-	objects: number,
-};
-
-export type PropertyMerge_Serialize = {
-	path: string,
-	/**  Clashes first, then every one-sided change in file order. */
-	rows: MergeRow_Serialize[],
+	rows: MergeRow[],
 	yours: number,
 	theirs: number,
 	clashes: number,
@@ -2320,19 +1320,7 @@ export type PropertyMerge_Serialize = {
 };
 
 /**  Review note attached to a proposal (typically when changes are requested). */
-export type ProposalComment = ProposalComment_Serialize | ProposalComment_Deserialize;
-
-/**  Review note attached to a proposal (typically when changes are requested). */
-export type ProposalComment_Deserialize = {
-	id: string,
-	author: string,
-	text: string,
-	path?: string | null,
-	time: number,
-};
-
-/**  Review note attached to a proposal (typically when changes are requested). */
-export type ProposalComment_Serialize = {
+export type ProposalComment = {
 	id: string,
 	author: string,
 	text: string,
@@ -2340,20 +1328,13 @@ export type ProposalComment_Serialize = {
 	time: number,
 };
 
-export type ProposalOp = ProposalOp_Serialize | ProposalOp_Deserialize;
-
-export type ProposalOp_Deserialize = { kind: "approve"; proposalId: string; message?: string | null; selectedPaths: string[] } | { kind: "reject"; proposalIds: string[]; reason?: string | null } | { kind: "remove"; proposalId: string };
-
-export type ProposalOp_Serialize = { kind: "approve"; proposalId: string; message: string | null; selectedPaths: string[] } | { kind: "reject"; proposalIds: string[]; reason: string | null } | { kind: "remove"; proposalId: string };
+export type ProposalOp = { kind: "approve"; proposalId: string; message?: string | null; selectedPaths: string[] } | { kind: "reject"; proposalIds: string[]; reason?: string | null } | { kind: "remove"; proposalId: string };
 
 /**  Current review state of an agent proposal. */
 export type ProposalStatus = "pending" | "changesRequested" | "approved" | "rejected" | "withdrawn";
 
 /**  Summary and full review metadata for one stored agent proposal. */
-export type ProposalSummary = ProposalSummary_Serialize | ProposalSummary_Deserialize;
-
-/**  Summary and full review metadata for one stored agent proposal. */
-export type ProposalSummary_Deserialize = {
+export type ProposalSummary = {
 	id: string,
 	commitId: string,
 	shortCommit: string,
@@ -2366,25 +1347,7 @@ export type ProposalSummary_Deserialize = {
 	updatedAt: number,
 	files: string[],
 	riskFlags: RiskFlag[],
-	comments: ProposalComment_Deserialize[],
-	headMoved?: boolean,
-};
-
-/**  Summary and full review metadata for one stored agent proposal. */
-export type ProposalSummary_Serialize = {
-	id: string,
-	commitId: string,
-	shortCommit: string,
-	baseId: string,
-	message: string,
-	why: string,
-	agent: string,
-	status: ProposalStatus,
-	createdAt: number,
-	updatedAt: number,
-	files: string[],
-	riskFlags: RiskFlag[],
-	comments: ProposalComment_Serialize[],
+	comments: ProposalComment[],
 	headMoved: boolean,
 };
 
@@ -2392,22 +1355,11 @@ export type ProposalSummary_Serialize = {
 export type PullOutcome = { kind: "upToDate" } | { kind: "fastForwarded" } | { kind: "merged" } | { kind: "rebased" } | { kind: "conflicts" } | { kind: "diverged"; ahead: number; behind: number; upstream: string };
 
 /**  The outcome of a pull operation alongside the refreshed repo state. */
-export type PullResult = PullResult_Serialize | PullResult_Deserialize;
-
-/**  The outcome of a pull operation alongside the refreshed repo state. */
-export type PullResult_Deserialize = {
-	opened: Opened_Deserialize,
+export type PullResult = {
+	opened: Opened,
 	outcome: PullOutcome,
 	/**  What a partial repo downloaded for its scenes, or left waiting (no plan). */
-	lfs?: Followed_Deserialize | null,
-};
-
-/**  The outcome of a pull operation alongside the refreshed repo state. */
-export type PullResult_Serialize = {
-	opened: Opened_Serialize,
-	outcome: PullOutcome,
-	/**  What a partial repo downloaded for its scenes, or left waiting (no plan). */
-	lfs: Followed_Serialize | null,
+	lfs: Followed | null,
 };
 
 /**  Strategy for pulling changes from an upstream branch (spec §3.2). */
@@ -2422,24 +1374,7 @@ export type PushCommit = {
 };
 
 /**  Summary shown by the Push dialog before sending commits to a remote. */
-export type PushInfo = PushInfo_Serialize | PushInfo_Deserialize;
-
-/**  Summary shown by the Push dialog before sending commits to a remote. */
-export type PushInfo_Deserialize = {
-	branch: string,
-	remote?: string | null,
-	remoteBranch: string,
-	upstream?: string | null,
-	ahead: number,
-	behind: number,
-	needsForce: boolean,
-	commits: PushCommit[],
-	remotes: string[],
-	prUrl?: string | null,
-};
-
-/**  Summary shown by the Push dialog before sending commits to a remote. */
-export type PushInfo_Serialize = {
+export type PushInfo = {
 	branch: string,
 	remote: string | null,
 	remoteBranch: string,
@@ -2453,17 +1388,8 @@ export type PushInfo_Serialize = {
 };
 
 /**  The refreshed repo after a push, and the files it was asked to unlock but couldn't. */
-export type PushResult = PushResult_Serialize | PushResult_Deserialize;
-
-/**  The refreshed repo after a push, and the files it was asked to unlock but couldn't. */
-export type PushResult_Deserialize = {
-	opened: Opened_Deserialize,
-	stillLocked: string[],
-};
-
-/**  The refreshed repo after a push, and the files it was asked to unlock but couldn't. */
-export type PushResult_Serialize = {
-	opened: Opened_Serialize,
+export type PushResult = {
+	opened: Opened,
 	stillLocked: string[],
 };
 
@@ -2471,26 +1397,7 @@ export type PushResult_Serialize = {
  *  What rebasing the current branch onto another would do, worked out with
  *  `git merge-tree` step by step, without touching anything.
  */
-export type RebasePlan = RebasePlan_Serialize | RebasePlan_Deserialize;
-
-/**
- *  What rebasing the current branch onto another would do, worked out with
- *  `git merge-tree` step by step, without touching anything.
- */
-export type RebasePlan_Deserialize = {
-	/**  Commits that would be replayed, oldest first. */
-	commits: number,
-	/**  Commits on the target the branch doesn't have yet. */
-	behind: number,
-	/**  The first step that would stop on conflicts. */
-	conflict?: StepConflict | null,
-};
-
-/**
- *  What rebasing the current branch onto another would do, worked out with
- *  `git merge-tree` step by step, without touching anything.
- */
-export type RebasePlan_Serialize = {
+export type RebasePlan = {
 	/**  Commits that would be replayed, oldest first. */
 	commits: number,
 	/**  Commits on the target the branch doesn't have yet. */
@@ -2500,10 +1407,7 @@ export type RebasePlan_Serialize = {
 };
 
 /**  A rebase stopped on conflicts (R1 state 1). */
-export type RebaseState = RebaseState_Serialize | RebaseState_Deserialize;
-
-/**  A rebase stopped on conflicts (R1 state 1). */
-export type RebaseState_Deserialize = {
+export type RebaseState = {
 	/**  The branch being rebased, short name. */
 	branch: string,
 	/**  What it's rebased onto: the name gitgud was given, else a short id. */
@@ -2513,26 +1417,7 @@ export type RebaseState_Deserialize = {
 	total: number,
 	/**  Subject of the commit being applied. */
 	subject: string,
-	conflicts: Conflict_Deserialize[],
-	/**
-	 *  Stopped by an Edit step of a history plan: Continue amends the commit
-	 *  with what is staged.
-	 */
-	editing: boolean,
-};
-
-/**  A rebase stopped on conflicts (R1 state 1). */
-export type RebaseState_Serialize = {
-	/**  The branch being rebased, short name. */
-	branch: string,
-	/**  What it's rebased onto: the name gitgud was given, else a short id. */
-	onto: string,
-	/**  1-based step being applied, of `total`. */
-	step: number,
-	total: number,
-	/**  Subject of the commit being applied. */
-	subject: string,
-	conflicts: Conflict_Serialize[],
+	conflicts: Conflict[],
 	/**
 	 *  Stopped by an Edit step of a history plan: Continue amends the commit
 	 *  with what is staged.
@@ -2558,18 +1443,9 @@ export type ReflogEntry = {
 };
 
 /**  The refreshed repo after a Smart Merge run, and the setup it ran with. */
-export type Remerged = Remerged_Serialize | Remerged_Deserialize;
-
-/**  The refreshed repo after a Smart Merge run, and the setup it ran with. */
-export type Remerged_Deserialize = {
-	opened: Opened_Deserialize,
-	unity: UnityInfo_Deserialize,
-};
-
-/**  The refreshed repo after a Smart Merge run, and the setup it ran with. */
-export type Remerged_Serialize = {
-	opened: Opened_Serialize,
-	unity: UnityInfo_Serialize,
+export type Remerged = {
+	opened: Opened,
+	unity: UnityInfo,
 };
 
 export type Remote = {
@@ -2579,20 +1455,7 @@ export type Remote = {
 };
 
 /**  The result of reaching a repository's remote with the chosen git. */
-export type RemoteCheck = RemoteCheck_Serialize | RemoteCheck_Deserialize;
-
-/**  The result of reaching a repository's remote with the chosen git. */
-export type RemoteCheck_Deserialize = {
-	remote: string,
-	url: string,
-	ok: boolean,
-	elapsedMs: number,
-	/**  git's error when it failed. */
-	message?: string | null,
-};
-
-/**  The result of reaching a repository's remote with the chosen git. */
-export type RemoteCheck_Serialize = {
+export type RemoteCheck = {
 	remote: string,
 	url: string,
 	ok: boolean,
@@ -2602,23 +1465,7 @@ export type RemoteCheck_Serialize = {
 };
 
 /**  A remote as the repository's config sets it. */
-export type RemoteInfo = RemoteInfo_Serialize | RemoteInfo_Deserialize;
-
-/**  A remote as the repository's config sets it. */
-export type RemoteInfo_Deserialize = {
-	name: string,
-	url: string,
-	/**  `remote.<name>.pushurl`, when one is set. */
-	pushUrl?: string | null,
-	transport: Transport,
-	/**  The URL over the other protocol (HTTPS ⇄ SSH), when gitgud can tell it. */
-	swapped?: string | null,
-	/**  Its page in a browser, when the URL names one. */
-	web?: string | null,
-};
-
-/**  A remote as the repository's config sets it. */
-export type RemoteInfo_Serialize = {
+export type RemoteInfo = {
 	name: string,
 	url: string,
 	/**  `remote.<name>.pushurl`, when one is set. */
@@ -2645,7 +1492,7 @@ export type RemoteRepo = {
 
 export type RemoteTagOp = { kind: "push"; remote: string; name: string } | { kind: "delete"; remote: string; name: string };
 
-/**  What [`Repo::clear_caches`] would free in one repo, for the strip's cache stat. */
+/**  What [`clear_caches`] would free in one repo, for the strip's cache stat. */
 export type RepoCache = {
 	root: string,
 	/**  The 3D preview cache on disk. */
@@ -2659,22 +1506,7 @@ export type RepoCache = {
 };
 
 /**  Summary of a repository's local `.git/config` and performance settings. */
-export type RepoConfigHealth = RepoConfigHealth_Serialize | RepoConfigHealth_Deserialize;
-
-/**  Summary of a repository's local `.git/config` and performance settings. */
-export type RepoConfigHealth_Deserialize = {
-	configBytes: number,
-	staleLfsVerifyEntries: number,
-	bitbucketLfsHost?: string | null,
-	bitbucketAccessConfigured: boolean,
-	manyFilesEnabled: boolean,
-	fsmonitorEnabled: boolean,
-	untrackedCacheEnabled: boolean,
-	indexVersion: number,
-};
-
-/**  Summary of a repository's local `.git/config` and performance settings. */
-export type RepoConfigHealth_Serialize = {
+export type RepoConfigHealth = {
 	configBytes: number,
 	staleLfsVerifyEntries: number,
 	bitbucketLfsHost: string | null,
@@ -2685,113 +1517,46 @@ export type RepoConfigHealth_Serialize = {
 	indexVersion: number,
 };
 
-export type RepoRefsExtras = RepoRefsExtras_Serialize | RepoRefsExtras_Deserialize;
-
-export type RepoRefsExtras_Deserialize = {
-	unity?: UnityInfo_Deserialize | null,
-	unityError?: string | null,
-	branches?: Branches_Deserialize | null,
-	branchError?: string | null,
-	stashes?: StashEntry_Deserialize[] | null,
-	stashError?: string | null,
-	lfs?: LfsInfo_Deserialize | null,
-	lfsError?: string | null,
-	tags?: TagInfo_Deserialize[] | null,
-	tagsError?: string | null,
-	stacks?: BranchStack_Deserialize[] | null,
-	stacksError?: string | null,
-	worktrees?: WorktreeInfo_Deserialize[] | null,
-	worktreesError?: string | null,
-};
-
-export type RepoRefsExtras_Serialize = {
-	unity: UnityInfo_Serialize | null,
+export type RepoRefsExtras = {
+	unity: UnityInfo | null,
 	unityError: string | null,
-	branches: Branches_Serialize | null,
+	branches: Branches | null,
 	branchError: string | null,
-	stashes: StashEntry_Serialize[] | null,
+	stashes: StashEntry[] | null,
 	stashError: string | null,
-	lfs: LfsInfo_Serialize | null,
+	lfs: LfsInfo | null,
 	lfsError: string | null,
-	tags: TagInfo_Serialize[] | null,
+	tags: TagInfo[] | null,
 	tagsError: string | null,
-	stacks: BranchStack_Serialize[] | null,
+	stacks: BranchStack[] | null,
 	stacksError: string | null,
-	worktrees: WorktreeInfo_Serialize[] | null,
+	worktrees: WorktreeInfo[] | null,
 	worktreesError: string | null,
 };
 
 /**  Everything the repo view shows after a write or an outside change, read in one call. */
-export type RepoState = RepoState_Serialize | RepoState_Deserialize;
-
-/**  Everything the repo view shows after a write or an outside change, read in one call. */
-export type RepoState_Deserialize = {
+export type RepoState = {
 	/**  When the read began, in the session's order: an answer with a lower one is out of date. */
 	read: number,
-	status: Status_Deserialize,
-	merge?: MergeState_Deserialize | null,
-	rebase?: RebaseState_Deserialize | null,
-	sequencer?: SequencerState_Deserialize | null,
-	/**  The action Ctrl+Z undoes. */
-	undo?: string | null,
-	/**  The action Ctrl+Y redoes. */
-	redo?: string | null,
-};
-
-/**  Everything the repo view shows after a write or an outside change, read in one call. */
-export type RepoState_Serialize = {
-	/**  When the read began, in the session's order: an answer with a lower one is out of date. */
-	read: number,
-	status: Status_Serialize,
-	merge: MergeState_Serialize | null,
-	rebase: RebaseState_Serialize | null,
-	sequencer: SequencerState_Serialize | null,
+	status: Status,
+	merge: MergeState | null,
+	rebase: RebaseState | null,
+	sequencer: SequencerState | null,
 	/**  The action Ctrl+Z undoes. */
 	undo: string | null,
 	/**  The action Ctrl+Y redoes. */
 	redo: string | null,
 };
 
-export type RepoStatusExtras = RepoStatusExtras_Serialize | RepoStatusExtras_Deserialize;
-
-export type RepoStatusExtras_Deserialize = {
-	changeStats?: ChangeStats | null,
-	changeStatsError?: string | null,
-	proposals?: Inbox_Deserialize | null,
-	proposalsError?: string | null,
-};
-
-export type RepoStatusExtras_Serialize = {
+export type RepoStatusExtras = {
 	changeStats: ChangeStats | null,
 	changeStatsError: string | null,
-	proposals: Inbox_Serialize | null,
+	proposals: Inbox | null,
 	proposalsError: string | null,
 };
 
 /**  Cached local-only repository summary shown in the Library table (R3 Q4). */
-export type RepoSummary = RepoSummary_Serialize | RepoSummary_Deserialize;
-
-/**  Cached local-only repository summary shown in the Library table (R3 Q4). */
-export type RepoSummary_Deserialize = {
-	path: string,
-	missing: boolean,
-	branch?: string | null,
-	detached: boolean,
-	dirtyCount: number,
-	untrackedCount?: number,
-	ahead: number,
-	behind: number,
-	fetchedAt?: number | null,
-	locksHeld: number,
-	locksCheckedAt?: number | null,
-	lastActivity?: number | null,
-	host: HostKind,
-	isUnity: boolean,
-	checkedAt: number,
-};
-
-/**  Cached local-only repository summary shown in the Library table (R3 Q4). */
-export type RepoSummary_Serialize = {
+export type RepoSummary = {
 	path: string,
 	missing: boolean,
 	branch: string | null,
@@ -2815,18 +1580,8 @@ export type ResetMode = "soft" | "mixed" | "hard";
 export type RevertTarget = { kind: "undo" } | { kind: "redo" } | { kind: "to"; entry: number };
 
 /**  The outcome of an undo or redo. */
-export type Reverted = Reverted_Serialize | Reverted_Deserialize;
-
-/**  The outcome of an undo or redo. */
-export type Reverted_Deserialize = {
-	opened: Opened_Deserialize,
-	/**  The action that was undone or redone. */
-	action: string,
-};
-
-/**  The outcome of an undo or redo. */
-export type Reverted_Serialize = {
-	opened: Opened_Serialize,
+export type Reverted = {
+	opened: Opened,
 	/**  The action that was undone or redone. */
 	action: string,
 };
@@ -2847,9 +1602,6 @@ export type RiskFlag = {
 	detail: string,
 };
 
-/**  One graph row, ready to draw. */
-export type Row = Row_Serialize | Row_Deserialize;
-
 export type RowDiff = {
 	state: RowState,
 	/**  One per column: `[old, new]`, `None` where that version has no such cell. */
@@ -2859,72 +1611,25 @@ export type RowDiff = {
 export type RowKind = "value" | "object" | "order";
 
 /**  How one graph row is drawn. */
-export type RowLayout = RowLayout_Serialize | RowLayout_Deserialize;
-
-/**  How one graph row is drawn. */
-export type RowLayout_Deserialize = {
+export type RowLayout = {
 	/**  Lane of the commit dot. */
 	node: number,
-	segments: Segment_Deserialize[],
-	/**  Lanes beyond [`MAX_LANES`] were active and are not drawn. */
-	overflow: boolean,
-};
-
-/**  How one graph row is drawn. */
-export type RowLayout_Serialize = {
-	/**  Lane of the commit dot. */
-	node: number,
-	segments: Segment_Serialize[],
+	segments: Segment[],
 	/**  Lanes beyond [`MAX_LANES`] were active and are not drawn. */
 	overflow: boolean,
 };
 
 /**  The user's choice for one row; rows without one keep the side that changed them. */
-export type RowPick = RowPick_Serialize | RowPick_Deserialize;
-
-/**  The user's choice for one row; rows without one keep the side that changed them. */
-export type RowPick_Deserialize = {
+export type RowPick = {
 	id: string,
 	choice: PickChoice,
 	value?: string | null,
 };
 
-/**  The user's choice for one row; rows without one keep the side that changed them. */
-export type RowPick_Serialize = {
-	id: string,
-	choice: PickChoice,
-	value: string | null,
-};
-
 export type RowState = "same" | "changed" | "added" | "removed";
 
 /**  One graph row, ready to draw. */
-export type Row_Deserialize = {
-	/**  Full hex id; empty for the working-copy row. */
-	id: string,
-	shortId: string,
-	subject: string,
-	author: string,
-	/**  Author time, seconds since the Unix epoch. */
-	time: number,
-	labels: RefLabel[],
-	wip: boolean,
-	/**  On a plan preview's planned commit: what the plan does to it. */
-	after?: string | null,
-	/**  On a plan preview: a commit the plan replaces. */
-	faded: boolean,
-	/**  Stash index (`stash@{n}`) when this row represents a stash. */
-	stash?: number | null,
-	/**  Agent proposal ID when this row represents an active proposal. */
-	proposal?: string | null,
-	place: Place,
-	/**  Its first parent's place, which a fixup rewrites too. */
-	parentPlace: Place,
-	layout: RowLayout_Deserialize,
-};
-
-/**  One graph row, ready to draw. */
-export type Row_Serialize = {
+export type Row = {
 	/**  Full hex id; empty for the working-copy row. */
 	id: string,
 	shortId: string,
@@ -2945,7 +1650,7 @@ export type Row_Serialize = {
 	place: Place,
 	/**  Its first parent's place, which a fixup rewrites too. */
 	parentPlace: Place,
-	layout: RowLayout_Serialize,
+	layout: RowLayout,
 };
 
 /**  Directory group returned by [`scan_folder`] (R3 state 3). */
@@ -2956,20 +1661,7 @@ export type ScanGroup = {
 };
 
 /**  Full result of [`scan_folder`]. */
-export type ScanResult = ScanResult_Serialize | ScanResult_Deserialize;
-
-/**  Full result of [`scan_folder`]. */
-export type ScanResult_Deserialize = {
-	root: string,
-	totalFound: number,
-	elapsedMs: number,
-	groups: ScanGroup[],
-	/**  On a rescan ([`LibraryStore::rescan_folder`]): the folder's repositories gone from disk. */
-	gone?: GoneRepo[],
-};
-
-/**  Full result of [`scan_folder`]. */
-export type ScanResult_Serialize = {
+export type ScanResult = {
 	root: string,
 	totalFound: number,
 	elapsedMs: number,
@@ -3009,9 +1701,6 @@ export type SceneShare = {
 	alone: Share,
 };
 
-/**  A line within one row, between lane positions. */
-export type Segment = Segment_Serialize | Segment_Deserialize;
-
 export type SegmentPart = 
 /**  Row top at `from` to the dot at `to`: a child's line arriving. */
 "top" | 
@@ -3021,15 +1710,7 @@ export type SegmentPart =
 "through";
 
 /**  A line within one row, between lane positions. */
-export type Segment_Deserialize = {
-	from: number,
-	to: number,
-	part: SegmentPart,
-	stroke: Stroke,
-};
-
-/**  A line within one row, between lane positions. */
-export type Segment_Serialize = {
+export type Segment = {
 	from: number,
 	to: number,
 	part: SegmentPart,
@@ -3040,26 +1721,13 @@ export type Segment_Serialize = {
 export type SequencerKind = "cherryPick" | "revert";
 
 /**  A cherry-pick or revert stopped on conflicts and waiting for Continue / Abort. */
-export type SequencerState = SequencerState_Serialize | SequencerState_Deserialize;
-
-/**  A cherry-pick or revert stopped on conflicts and waiting for Continue / Abort. */
-export type SequencerState_Deserialize = {
+export type SequencerState = {
 	kind: SequencerKind,
 	commit: string,
 	shortId: string,
 	subject: string,
 	message: string,
-	conflicts: Conflict_Deserialize[],
-};
-
-/**  A cherry-pick or revert stopped on conflicts and waiting for Continue / Abort. */
-export type SequencerState_Serialize = {
-	kind: SequencerKind,
-	commit: string,
-	shortId: string,
-	subject: string,
-	message: string,
-	conflicts: Conflict_Serialize[],
+	conflicts: Conflict[],
 };
 
 /**  Banner actions while a cherry-pick or revert is stopped. */
@@ -3075,19 +1743,7 @@ export type Share = {
 export type Side = "staged" | "unstaged";
 
 /**  One side of a conflict as the side picker shows it; `None` sides were deleted. */
-export type SideInfo = SideInfo_Serialize | SideInfo_Deserialize;
-
-/**  One side of a conflict as the side picker shows it; `None` sides were deleted. */
-export type SideInfo_Deserialize = {
-	/**  Bytes of the real content (an LFS pointer's `size`). */
-	size: number,
-	lfs: boolean,
-	oid?: string | null,
-	hydrated: boolean,
-};
-
-/**  One side of a conflict as the side picker shows it; `None` sides were deleted. */
-export type SideInfo_Serialize = {
+export type SideInfo = {
 	/**  Bytes of the real content (an LFS pointer's `size`). */
 	size: number,
 	lfs: boolean,
@@ -3117,19 +1773,7 @@ export type SpriteChange = {
 };
 
 /**  A texture's slicing at two versions. */
-export type SpriteSheet = SpriteSheet_Serialize | SpriteSheet_Deserialize;
-
-/**  A texture's slicing at two versions. */
-export type SpriteSheet_Deserialize = {
-	/**  "single", "multiple", or "none" when the texture isn't imported as sprites. */
-	mode: string,
-	before?: Sprite[] | null,
-	after: Sprite[],
-	changes: SpriteChange[],
-};
-
-/**  A texture's slicing at two versions. */
-export type SpriteSheet_Serialize = {
+export type SpriteSheet = {
 	/**  "single", "multiple", or "none" when the texture isn't imported as sprites. */
 	mode: string,
 	before: Sprite[] | null,
@@ -3137,31 +1781,11 @@ export type SpriteSheet_Serialize = {
 	changes: SpriteChange[],
 };
 
-export type SshConfigOp = SshConfigOp_Serialize | SshConfigOp_Deserialize;
-
-export type SshConfigOp_Deserialize = { kind: "trustHost"; host: string; port?: number | null; lines: string[] } | { kind: "useKey"; host: string; key: string };
-
-export type SshConfigOp_Serialize = { kind: "trustHost"; host: string; port: number | null; lines: string[] } | { kind: "useKey"; host: string; key: string };
+export type SshConfigOp = { kind: "trustHost"; host: string; port?: number | null; lines: string[] } | { kind: "useKey"; host: string; key: string };
 
 /**  A host git reaches over SSH: a remote's, or one `~/.ssh/config` names. */
-export type SshHost = SshHost_Serialize | SshHost_Deserialize;
-
-/**  A host git reaches over SSH: a remote's, or one `~/.ssh/config` names. */
-export type SshHost_Deserialize = {
-	target: SshTarget_Deserialize,
-	/**  Remotes of the open repository that use it. */
-	remotes: string[],
-	/**  Names of the `.ssh` keys ssh offers this host, in order. */
-	keys: string[],
-	/**  `~/.ssh/config` has a `Host` block for exactly this name. */
-	configured: boolean,
-	/**  `known_hosts` has its host key. */
-	known: boolean,
-};
-
-/**  A host git reaches over SSH: a remote's, or one `~/.ssh/config` names. */
-export type SshHost_Serialize = {
-	target: SshTarget_Serialize,
+export type SshHost = {
+	target: SshTarget,
 	/**  Remotes of the open repository that use it. */
 	remotes: string[],
 	/**  Names of the `.ssh` keys ssh offers this host, in order. */
@@ -3189,40 +1813,17 @@ export type SshKey = {
 };
 
 /**  What Settings › SSH shows. */
-export type SshOverview = SshOverview_Serialize | SshOverview_Deserialize;
-
-/**  What Settings › SSH shows. */
-export type SshOverview_Deserialize = {
+export type SshOverview = {
 	client: string,
 	version: string,
 	dir: string,
 	agent: boolean,
 	keys: SshKey[],
-	hosts: SshHost_Deserialize[],
-};
-
-/**  What Settings › SSH shows. */
-export type SshOverview_Serialize = {
-	client: string,
-	version: string,
-	dir: string,
-	agent: boolean,
-	keys: SshKey[],
-	hosts: SshHost_Serialize[],
+	hosts: SshHost[],
 };
 
 /**  Where an SSH remote URL connects. */
-export type SshTarget = SshTarget_Serialize | SshTarget_Deserialize;
-
-/**  Where an SSH remote URL connects. */
-export type SshTarget_Deserialize = {
-	user?: string | null,
-	host: string,
-	port?: number | null,
-};
-
-/**  Where an SSH remote URL connects. */
-export type SshTarget_Serialize = {
+export type SshTarget = {
 	user: string | null,
 	host: string,
 	port: number | null,
@@ -3237,20 +1838,7 @@ export type SshTest = {
 };
 
 /**  One branch level inside a stacked branch chain. */
-export type StackLevel = StackLevel_Serialize | StackLevel_Deserialize;
-
-/**  One branch level inside a stacked branch chain. */
-export type StackLevel_Deserialize = {
-	branch: string,
-	base: string,
-	commits: number,
-	current: boolean,
-	needsRestack: boolean,
-	prUrl?: string | null,
-};
-
-/**  One branch level inside a stacked branch chain. */
-export type StackLevel_Serialize = {
+export type StackLevel = {
 	branch: string,
 	base: string,
 	commits: number,
@@ -3260,23 +1848,7 @@ export type StackLevel_Serialize = {
 };
 
 /**  One entry from `refs/stash` (`stash@{index}`). */
-export type StashEntry = StashEntry_Serialize | StashEntry_Deserialize;
-
-/**  One entry from `refs/stash` (`stash@{index}`). */
-export type StashEntry_Deserialize = {
-	index: number,
-	id: string,
-	shortId: string,
-	message: string,
-	branch: string,
-	time: number,
-	parentId: string,
-	/**  The branch "Stash and switch" was switching to when it made this stash. */
-	leftFor?: string | null,
-};
-
-/**  One entry from `refs/stash` (`stash@{index}`). */
-export type StashEntry_Serialize = {
+export type StashEntry = {
 	index: number,
 	id: string,
 	shortId: string,
@@ -3288,31 +1860,16 @@ export type StashEntry_Serialize = {
 	leftFor?: string,
 };
 
-export type StashOp = StashOp_Serialize | StashOp_Deserialize;
-
-export type StashOp_Deserialize = { kind: "save"; message?: string | null; includeUntracked: boolean } | { kind: "files"; message?: string | null; paths: string[] } | { kind: "apply"; index: number } | { kind: "pop"; index: number } | { kind: "drop"; index: number };
-
-export type StashOp_Serialize = { kind: "save"; message: string | null; includeUntracked: boolean } | { kind: "files"; message: string | null; paths: string[] } | { kind: "apply"; index: number } | { kind: "pop"; index: number } | { kind: "drop"; index: number };
+export type StashOp = { kind: "save"; message?: string | null; includeUntracked: boolean } | { kind: "files"; message?: string | null; paths: string[] } | { kind: "apply"; index: number } | { kind: "pop"; index: number } | { kind: "drop"; index: number };
 
 export type StatsTarget = { kind: "commit"; commit: string } | { kind: "stash"; index: number } | { kind: "compare"; from: Point; to: Point };
 
 /**  A repository's branch and changed files. */
-export type Status = Status_Serialize | Status_Deserialize;
-
-/**  A repository's branch and changed files. */
-export type Status_Deserialize = {
+export type Status = {
 	root: string,
 	head: Head,
 	/**  Sorted by path. */
-	entries: Entry_Deserialize[],
-};
-
-/**  A repository's branch and changed files. */
-export type Status_Serialize = {
-	root: string,
-	head: Head,
-	/**  Sorted by path. */
-	entries: Entry_Serialize[],
+	entries: Entry[],
 };
 
 export type StepConflict = {
@@ -3323,16 +1880,7 @@ export type StepConflict = {
 	paths: string[],
 };
 
-export type StepPrediction = StepPrediction_Serialize | StepPrediction_Deserialize;
-
-export type StepPrediction_Deserialize = {
-	id: string,
-	/**  1-based, oldest first, as git numbers them; `None` for a drop. */
-	step?: number | null,
-	outcome: Outcome,
-};
-
-export type StepPrediction_Serialize = {
+export type StepPrediction = {
 	id: string,
 	/**  1-based, oldest first, as git numbers them; `None` for a drop. */
 	step: number | null,
@@ -3351,32 +1899,7 @@ export type Stroke = "solid" | "dashed" | "faded";
 export type SystemUpdate = { kind: "upToDate"; message: string } | { kind: "installerStarted"; message: string };
 
 /**  One table compared across two versions. */
-export type TableDiff = TableDiff_Serialize | TableDiff_Deserialize;
-
-/**  One table compared across two versions. */
-export type TableDiff_Deserialize = {
-	name: string,
-	/**  Columns of both versions, the newer one's order first. */
-	columns: string[],
-	addedColumns: string[],
-	removedColumns: string[],
-	/**
-	 *  The column rows were matched by, or `None` when they were matched by position
-	 *  (no usable key: its values repeat).
-	 */
-	key?: string | null,
-	rows: RowDiff[],
-	rowCount: number,
-	changed: number,
-	changedCells: number,
-	added: number,
-	removed: number,
-	/**  The table had more than [`MAX_ROWS`] rows; only the first were compared. */
-	truncated: boolean,
-};
-
-/**  One table compared across two versions. */
-export type TableDiff_Serialize = {
+export type TableDiff = {
 	name: string,
 	/**  Columns of both versions, the newer one's order first. */
 	columns: string[],
@@ -3398,20 +1921,7 @@ export type TableDiff_Serialize = {
 };
 
 /**  Metadata for a repository tag (lightweight or annotated). */
-export type TagInfo = TagInfo_Serialize | TagInfo_Deserialize;
-
-/**  Metadata for a repository tag (lightweight or annotated). */
-export type TagInfo_Deserialize = {
-	name: string,
-	target: string,
-	shortTarget: string,
-	annotated: boolean,
-	message?: string | null,
-	time: number,
-};
-
-/**  Metadata for a repository tag (lightweight or annotated). */
-export type TagInfo_Serialize = {
+export type TagInfo = {
 	name: string,
 	target: string,
 	shortTarget: string,
@@ -3420,11 +1930,7 @@ export type TagInfo_Serialize = {
 	time: number,
 };
 
-export type TagOp = TagOp_Serialize | TagOp_Deserialize;
-
-export type TagOp_Deserialize = { kind: "create"; name: string; target?: string | null; message?: string | null } | { kind: "delete"; name: string };
-
-export type TagOp_Serialize = { kind: "create"; name: string; target: string | null; message: string | null } | { kind: "delete"; name: string };
+export type TagOp = { kind: "create"; name: string; target?: string | null; message?: string | null } | { kind: "delete"; name: string };
 
 /**  The terminal "Open terminal here" starts (Settings › Tools). */
 export type Terminal = 
@@ -3432,19 +1938,7 @@ export type Terminal =
 "windowsTerminal" | "powerShell" | "gitBash" | "cmd";
 
 /**  A texture property of a material and the image it holds. */
-export type TextureSlot = TextureSlot_Serialize | TextureSlot_Deserialize;
-
-/**  A texture property of a material and the image it holds. */
-export type TextureSlot_Deserialize = {
-	property: string,
-	path: string,
-	key?: string | null,
-	tiling: [number, number],
-	offset: [number, number],
-};
-
-/**  A texture property of a material and the image it holds. */
-export type TextureSlot_Serialize = {
+export type TextureSlot = {
 	property: string,
 	path: string,
 	key: string | null,
@@ -3472,21 +1966,7 @@ export type Track = {
 export type Transport = "https" | "ssh" | "other";
 
 /**  What a Unity YAML-extension file holds, for picking its viewer. */
-export type UnityAssetInfo = UnityAssetInfo_Serialize | UnityAssetInfo_Deserialize;
-
-/**  What a Unity YAML-extension file holds, for picking its viewer. */
-export type UnityAssetInfo_Deserialize = {
-	/**  Stored in Unity's binary format (Asset Serialization isn't Force Text). */
-	binary: boolean,
-	/**  Unity class id of the first object (114 MonoBehaviour, 43 Mesh, 21 Material…). */
-	classId?: number | null,
-	size: number,
-	/**  GameObjects in the file (a scene's or prefab's object count). */
-	objects: number,
-};
-
-/**  What a Unity YAML-extension file holds, for picking its viewer. */
-export type UnityAssetInfo_Serialize = {
+export type UnityAssetInfo = {
 	/**  Stored in Unity's binary format (Asset Serialization isn't Force Text). */
 	binary: boolean,
 	/**  Unity class id of the first object (114 MonoBehaviour, 43 Mesh, 21 Material…). */
@@ -3499,21 +1979,7 @@ export type UnityAssetInfo_Serialize = {
 export type UnityDiffTarget = { kind: "worktree"; side: Side } | { kind: "commit"; commit: string } | { kind: "compare"; from: Point; to: Point };
 
 /**  Unity environment status for an open repository. */
-export type UnityInfo = UnityInfo_Serialize | UnityInfo_Deserialize;
-
-/**  Unity environment status for an open repository. */
-export type UnityInfo_Deserialize = {
-	isUnity: boolean,
-	projectRoot?: string | null,
-	editorOpen: boolean,
-	editorVersion?: string | null,
-	smartMergeConfigured: boolean,
-	smartMergeToolPath?: string | null,
-	detectedEditors: string[],
-};
-
-/**  Unity environment status for an open repository. */
-export type UnityInfo_Serialize = {
+export type UnityInfo = {
 	isUnity: boolean,
 	projectRoot: string | null,
 	editorOpen: boolean,
@@ -3524,18 +1990,7 @@ export type UnityInfo_Serialize = {
 };
 
 /**  Reference or duplicate-ID hazard found by post-merge integrity verification. */
-export type UnityIntegrityIssue = UnityIntegrityIssue_Serialize | UnityIntegrityIssue_Deserialize;
-
-/**  Reference or duplicate-ID hazard found by post-merge integrity verification. */
-export type UnityIntegrityIssue_Deserialize = {
-	path: string,
-	kind: string,
-	fileId?: string | null,
-	detail: string,
-};
-
-/**  Reference or duplicate-ID hazard found by post-merge integrity verification. */
-export type UnityIntegrityIssue_Serialize = {
+export type UnityIntegrityIssue = {
 	path: string,
 	kind: string,
 	fileId: string | null,
@@ -3543,57 +1998,23 @@ export type UnityIntegrityIssue_Serialize = {
 };
 
 /**  Per-file Smart Merge verification summary kept in `.git/gitgud/merge.json`. */
-export type UnityMergeFile = UnityMergeFile_Serialize | UnityMergeFile_Deserialize;
-
-/**  Per-file Smart Merge verification summary kept in `.git/gitgud/merge.json`. */
-export type UnityMergeFile_Deserialize = {
+export type UnityMergeFile = {
 	path: string,
-	verify: VerifyItem_Deserialize[],
-	autoMerged: AutoMergedItem_Deserialize[],
-};
-
-/**  Per-file Smart Merge verification summary kept in `.git/gitgud/merge.json`. */
-export type UnityMergeFile_Serialize = {
-	path: string,
-	verify: VerifyItem_Serialize[],
-	autoMerged: AutoMergedItem_Serialize[],
+	verify: VerifyItem[],
+	autoMerged: AutoMergedItem[],
 };
 
 /**  Object-level structural difference inside a Unity YAML file. */
-export type UnityObjectChange = UnityObjectChange_Serialize | UnityObjectChange_Deserialize;
-
-/**  Object-level structural difference inside a Unity YAML file. */
-export type UnityObjectChange_Deserialize = {
+export type UnityObjectChange = {
 	fileId: string,
 	objectPath: string,
 	component: string,
 	kind: string,
-	properties: UnityPropChange_Deserialize[],
-};
-
-/**  Object-level structural difference inside a Unity YAML file. */
-export type UnityObjectChange_Serialize = {
-	fileId: string,
-	objectPath: string,
-	component: string,
-	kind: string,
-	properties: UnityPropChange_Serialize[],
+	properties: UnityPropChange[],
 };
 
 /**  Property-level difference on a single Unity object or component. */
-export type UnityPropChange = UnityPropChange_Serialize | UnityPropChange_Deserialize;
-
-/**  Property-level difference on a single Unity object or component. */
-export type UnityPropChange_Deserialize = {
-	property: string,
-	before?: string | null,
-	after?: string | null,
-	beforeDisplay?: string | null,
-	afterDisplay?: string | null,
-};
-
-/**  Property-level difference on a single Unity object or component. */
-export type UnityPropChange_Serialize = {
+export type UnityPropChange = {
 	property: string,
 	before: string | null,
 	after: string | null,
@@ -3607,21 +2028,7 @@ export type UnityRepoSetupApply = {
 };
 
 /**  Unity repository hygiene summary (`.gitignore`, `.gitattributes`, `Force Text`). */
-export type UnityRepoSetupStatus = UnityRepoSetupStatus_Serialize | UnityRepoSetupStatus_Deserialize;
-
-/**  Unity repository hygiene summary (`.gitignore`, `.gitattributes`, `Force Text`). */
-export type UnityRepoSetupStatus_Deserialize = {
-	isUnity: boolean,
-	hasGitignore: boolean,
-	gitignoreMissing: string[],
-	hasGitattributes: boolean,
-	gitattributesMissing: string[],
-	forceTextOk: boolean,
-	serializationMode?: number | null,
-};
-
-/**  Unity repository hygiene summary (`.gitignore`, `.gitattributes`, `Force Text`). */
-export type UnityRepoSetupStatus_Serialize = {
+export type UnityRepoSetupStatus = {
 	isUnity: boolean,
 	hasGitignore: boolean,
 	gitignoreMissing: string[],
@@ -3632,24 +2039,12 @@ export type UnityRepoSetupStatus_Serialize = {
 };
 
 /**  Structural diff summary for a `.prefab`, `.unity`, or `.asset` file. */
-export type UnityYamlDiff = UnityYamlDiff_Serialize | UnityYamlDiff_Deserialize;
-
-/**  Structural diff summary for a `.prefab`, `.unity`, or `.asset` file. */
-export type UnityYamlDiff_Deserialize = {
+export type UnityYamlDiff = {
 	path: string,
 	addedObjects: number,
 	removedObjects: number,
 	modifiedProperties: number,
-	objects: UnityObjectChange_Deserialize[],
-};
-
-/**  Structural diff summary for a `.prefab`, `.unity`, or `.asset` file. */
-export type UnityYamlDiff_Serialize = {
-	path: string,
-	addedObjects: number,
-	removedObjects: number,
-	modifiedProperties: number,
-	objects: UnityObjectChange_Serialize[],
+	objects: UnityObjectChange[],
 };
 
 /**  A stored proposal that doesn't read: damaged, or written by a newer gitgud. */
@@ -3661,21 +2056,7 @@ export type UnreadableProposal = {
 /**  Where updates come from (R22). */
 export type UpdateChannel = "release" | "dev";
 
-export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
-
-export type UpdateInfo_Deserialize = {
-	version: string,
-	current: string,
-	notes?: string | null,
-	/**  A portable copy can't run the installer; it gets the release page instead. */
-	portable: boolean,
-	page: string,
-	channel: UpdateChannel,
-	/**  Going back to an older build (leaving Dev). */
-	older: boolean,
-};
-
-export type UpdateInfo_Serialize = {
+export type UpdateInfo = {
 	version: string,
 	current: string,
 	notes: string | null,
@@ -3688,22 +2069,7 @@ export type UpdateInfo_Serialize = {
 };
 
 /**  A property changed by both sides or unpredictably resolved during Smart Merge. */
-export type VerifyItem = VerifyItem_Serialize | VerifyItem_Deserialize;
-
-/**  A property changed by both sides or unpredictably resolved during Smart Merge. */
-export type VerifyItem_Deserialize = {
-	fileId: string,
-	objectName: string,
-	property: string,
-	base?: string | null,
-	ours?: string | null,
-	theirs?: string | null,
-	merged?: string | null,
-	confirmed: boolean,
-};
-
-/**  A property changed by both sides or unpredictably resolved during Smart Merge. */
-export type VerifyItem_Serialize = {
+export type VerifyItem = {
 	fileId: string,
 	objectName: string,
 	property: string,
@@ -3733,29 +2099,7 @@ export type Version =
  *  What the video viewer shows about one version of an MP4 / MOV file, read from
  *  its boxes without decoding.
  */
-export type VideoInfo = VideoInfo_Serialize | VideoInfo_Deserialize;
-
-/**
- *  What the video viewer shows about one version of an MP4 / MOV file, read from
- *  its boxes without decoding.
- */
-export type VideoInfo_Deserialize = {
-	codec: string,
-	width: number,
-	height: number,
-	duration: number,
-	fps?: number | null,
-	frames?: number | null,
-	/**  Whole-file bits per second. */
-	bitrate?: number | null,
-	audioCodec?: string | null,
-};
-
-/**
- *  What the video viewer shows about one version of an MP4 / MOV file, read from
- *  its boxes without decoding.
- */
-export type VideoInfo_Serialize = {
+export type VideoInfo = {
 	codec: string,
 	width: number,
 	height: number,
@@ -3773,33 +2117,14 @@ export type WarmSide = {
 	paths: string[],
 };
 
-export type Wire = Wire_Serialize | Wire_Deserialize;
-
-export type Wire_Deserialize = {
+export type Wire = {
 	message: string,
-} & Failure_Deserialize;
-
-export type Wire_Serialize = {
-	message: string,
-} & Failure_Serialize;
+} & Failure;
 
 export type WorktreeAction = { kind: "stage"; paths: string[] } | { kind: "unstage"; paths: string[] } | { kind: "discard"; paths: string[] } | { kind: "stageHunk"; path: string; hunk: HunkHeader } | { kind: "unstageHunk"; path: string; hunk: HunkHeader } | { kind: "discardHunk"; path: string; hunk: HunkHeader } | { kind: "stageLines"; path: string; select: LineSelect } | { kind: "unstageLines"; path: string; select: LineSelect } | { kind: "discardLines"; path: string; select: LineSelect };
 
 /**  A git worktree attached to the repository (including the main working tree). */
-export type WorktreeInfo = WorktreeInfo_Serialize | WorktreeInfo_Deserialize;
-
-/**  A git worktree attached to the repository (including the main working tree). */
-export type WorktreeInfo_Deserialize = {
-	path: string,
-	branch?: string | null,
-	head: string,
-	dirtyCount: number,
-	/**  The one `repo` is open on. */
-	isMain: boolean,
-};
-
-/**  A git worktree attached to the repository (including the main working tree). */
-export type WorktreeInfo_Serialize = {
+export type WorktreeInfo = {
 	path: string,
 	branch: string | null,
 	head: string,
@@ -3812,91 +2137,91 @@ export interface BackendCommands {
   git_info: { args: Record<string, never>; result: GitInfo };
   launch_path: { args: Record<string, never>; result: string | null };
   set_text_size: { args: { percent: number }; result: null };
-  open_repo: { args: { path: string }; result: Opened_Serialize };
+  open_repo: { args: { path: string }; result: Opened };
   close_repo: { args: { id: number }; result: null };
-  repo_state: { args: { id: number }; result: RepoState_Serialize };
-  repo_refs_extras: { args: { id: number }; result: RepoRefsExtras_Serialize };
-  repo_status_extras: { args: { id: number; includeStats?: boolean | null }; result: RepoStatusExtras_Serialize };
-  graph_rows: { args: { id: number; start: number; count: number }; result: Row_Serialize[] };
+  repo_state: { args: { id: number }; result: RepoState };
+  repo_refs_extras: { args: { id: number }; result: RepoRefsExtras };
+  repo_status_extras: { args: { id: number; includeStats?: boolean | null }; result: RepoStatusExtras };
+  graph_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   graph_find: { args: { id: number; query: string; inFiles?: boolean | null }; result: number[] };
   graph_row_of: { args: { id: number; commit: string }; result: number | null };
   commit_detail: { args: { id: number; commit: string }; result: CommitDetail };
-  file_diff: { args: { id: number; target: DiffTarget; path: string; ignoreWhitespace?: boolean | null }; result: FileDiff_Serialize };
-  worktree_mutate: { args: { id: number; action: WorktreeAction }; result: Opened_Serialize };
-  refresh_repo: { args: { id: number }; result: Opened_Serialize };
+  file_diff: { args: { id: number; target: DiffTarget; path: string; ignoreWhitespace?: boolean | null }; result: FileDiff };
+  worktree_mutate: { args: { id: number; action: WorktreeAction }; result: Opened };
+  refresh_repo: { args: { id: number }; result: Opened };
   set_repo_shown: { args: { id: number; shown: boolean; lfsPrefetch?: boolean | null }; result: null };
   refresh_locks: { args: { id: number }; result: null };
   set_graph_order: { args: { order: GraphOrder }; result: null };
-  commit: { args: { id: number; message: string; amend?: boolean | null; signoff?: boolean | null; noVerify?: boolean | null }; result: Opened_Serialize };
+  commit: { args: { id: number; message: string; amend?: boolean | null; signoff?: boolean | null; noVerify?: boolean | null }; result: Opened };
   head_commit_message: { args: { id: number }; result: string | null };
-  reset: { args: { id: number; target: string; mode: ResetMode }; result: Opened_Serialize };
-  revert_op: { args: { id: number; target: RevertTarget }; result: Reverted_Serialize };
-  fetch: { args: { id: number; prune?: boolean | null }; result: Opened_Serialize };
+  reset: { args: { id: number; target: string; mode: ResetMode }; result: Opened };
+  revert_op: { args: { id: number; target: RevertTarget }; result: Reverted };
+  fetch: { args: { id: number; prune?: boolean | null }; result: Opened };
   cancel_task: { args: { id: number }; result: boolean };
-  jobs_list: { args: Record<string, never>; result: Job_Serialize[] };
-  job_detail: { args: { id: number }; result: JobDetail_Serialize | null };
+  jobs_list: { args: Record<string, never>; result: Job[] };
+  job_detail: { args: { id: number }; result: JobDetail | null };
   cancel_job: { args: { id: number }; result: boolean };
   jobs_dismiss: { args: { ids?: number[] | null }; result: null };
-  pull: { args: { id: number; strategy: PullStrategy; remember?: boolean | null }; result: PullResult_Serialize };
-  push_info: { args: { id: number; remote?: string | null }; result: PushInfo_Serialize };
-  push: { args: { id: number; remote: string; branch: string; remoteBranch?: string | null; setUpstream: boolean; forceWithLease: boolean; unlock: string[] }; result: PushResult_Serialize };
+  pull: { args: { id: number; strategy: PullStrategy; remember?: boolean | null }; result: PullResult };
+  push_info: { args: { id: number; remote?: string | null }; result: PushInfo };
+  push: { args: { id: number; remote: string; branch: string; remoteBranch?: string | null; setUpstream: boolean; forceWithLease: boolean; unlock: string[] }; result: PushResult };
   op_log: { args: { id: number }; result: OpEntry[] };
-  restore_files: { args: { id: number; entry: number }; result: Opened_Serialize };
+  restore_files: { args: { id: number; entry: number }; result: Opened };
   branch_times: { args: { id: number }; result: { [key in string]: number } };
-  branch_op: { args: { id: number; op: BranchOp_Deserialize }; result: Opened_Serialize };
+  branch_op: { args: { id: number; op: BranchOp }; result: Opened };
   checkout_options: { args: { id: number; commit: string }; result: CheckoutOption[] };
   predict_conflicts: { args: { id: number; op: PredictOp }; result: string[] };
-  repo_merge_op: { args: { id: number; op: MergeOp }; result: Opened_Serialize };
+  repo_merge_op: { args: { id: number; op: MergeOp }; result: Opened };
   conflict_text: { args: { id: number; path: string }; result: ConflictText };
-  conflict_sides: { args: { id: number; path: string }; result: ConflictSides_Serialize };
-  resolve_conflict: { args: { id: number; path: string; how: ConflictResolution_Deserialize }; result: Opened_Serialize };
-  predict_rebase: { args: { id: number; onto: string }; result: RebasePlan_Serialize };
+  conflict_sides: { args: { id: number; path: string }; result: ConflictSides };
+  resolve_conflict: { args: { id: number; path: string; how: ConflictResolution }; result: Opened };
+  predict_rebase: { args: { id: number; onto: string }; result: RebasePlan };
   stash_detail: { args: { id: number; index: number }; result: CommitDetail };
-  stash_op: { args: { id: number; op: StashOp_Deserialize }; result: Opened_Serialize };
-  ignore_path: { args: { id: number; path: string; scope: IgnoreScope }; result: Opened_Serialize };
+  stash_op: { args: { id: number; op: StashOp }; result: Opened };
+  ignore_path: { args: { id: number; path: string; scope: IgnoreScope }; result: Opened };
   pr_url: { args: { id: number; branch: string }; result: string | null };
   open_external_url: { args: { url: string }; result: null };
-  history_plan: { args: { id: number; from: string }; result: HistoryPlan_Serialize };
-  plan_preview: { args: { id: number; onto: string; base: string; steps: PlanStep_Deserialize[] }; result: PlanPreview_Serialize };
-  preview_rows: { args: { id: number; start: number; count: number }; result: Row_Serialize[] };
+  history_plan: { args: { id: number; from: string }; result: HistoryPlan };
+  plan_preview: { args: { id: number; onto: string; base: string; steps: PlanStep[] }; result: PlanPreview };
+  preview_rows: { args: { id: number; start: number; count: number }; result: Row[] };
   plan_preview_end: { args: { id: number }; result: null };
   predicted_file: { args: { id: number; tree: string; path: string }; result: string };
-  history_edit: { args: { id: number; op: HistoryEditOp_Deserialize }; result: Opened_Serialize };
-  library_load: { args: Record<string, never>; result: LibrarySnapshot_Serialize };
+  history_edit: { args: { id: number; op: HistoryEditOp }; result: Opened };
+  library_load: { args: Record<string, never>; result: LibrarySnapshot };
   library_reveal: { args: Record<string, never>; result: null };
   library_find_repos: { args: Record<string, never>; result: FoundRepos };
-  library_summaries: { args: { paths: string[] }; result: RepoSummary_Serialize[] };
-  library_mutate: { args: { op: LibraryOp_Deserialize }; result: LibrarySnapshot_Serialize };
-  library_save_tabs: { args: { tabs: OpenTabState_Deserialize }; result: null };
-  library_scan: { args: { target: ScanTarget }; result: ScanResult_Serialize };
+  library_summaries: { args: { paths: string[] }; result: RepoSummary[] };
+  library_mutate: { args: { op: LibraryOp }; result: LibrarySnapshot };
+  library_save_tabs: { args: { tabs: OpenTabState }; result: null };
+  library_scan: { args: { target: ScanTarget }; result: ScanResult };
   clone_repo: { args: { url: string; dest: string; folderPath?: string | null; longPaths: boolean; lfsPartial?: boolean | null }; result: string };
   cancel_clone: { args: Record<string, never>; result: boolean };
-  fetch_many: { args: { paths: string[] }; result: RepoSummary_Serialize[] };
-  config_get_identity: { args: { id?: number | null }; result: IdentityConfig_Serialize };
+  fetch_many: { args: { paths: string[] }; result: RepoSummary[] };
+  config_get_identity: { args: { id?: number | null }; result: IdentityConfig };
   config_set_identity: { args: { id?: number | null; name: string; email: string }; result: null };
-  git_inventory: { args: Record<string, never>; result: GitInventory_Serialize };
-  git_set_choice: { args: { choice: GitChoice }; result: GitInventory_Serialize };
+  git_inventory: { args: Record<string, never>; result: GitInventory };
+  git_set_choice: { args: { choice: GitChoice }; result: GitInventory };
   git_latest: { args: Record<string, never>; result: LatestGit };
-  remote_repos: { args: { host: Host; login: Login }; result: HostRepos_Serialize };
+  remote_repos: { args: { host: Host; login: Login }; result: HostRepos };
   git_update_system: { args: Record<string, never>; result: SystemUpdate };
   git_install_system: { args: Record<string, never>; result: null };
   git_config_compare: { args: Record<string, never>; result: ConfigRow[] };
-  git_check_remote: { args: { id: number }; result: RemoteCheck_Serialize };
-  remote_list: { args: { id: number }; result: RemoteInfo_Serialize[] };
-  remote_mutate: { args: { id: number; op: RemoteOp }; result: RemoteInfo_Serialize[] };
-  ssh_overview: { args: { id?: number | null }; result: SshOverview_Serialize };
-  ssh_test: { args: { target: SshTarget_Deserialize; key?: string | null }; result: SshTest };
+  git_check_remote: { args: { id: number }; result: RemoteCheck };
+  remote_list: { args: { id: number }; result: RemoteInfo[] };
+  remote_mutate: { args: { id: number; op: RemoteOp }; result: RemoteInfo[] };
+  ssh_overview: { args: { id?: number | null }; result: SshOverview };
+  ssh_test: { args: { target: SshTarget; key?: string | null }; result: SshTest };
   ssh_scan_host: { args: { host: string; port?: number | null }; result: HostKey[] };
-  ssh_configure: { args: { op: SshConfigOp_Deserialize }; result: null };
+  ssh_configure: { args: { op: SshConfigOp }; result: null };
   ssh_generate: { args: { name: string; comment: string }; result: SshKey };
   unity_meta_issues: { args: { id: number }; result: MetaIssue[] };
-  unity_setup_and_remerge: { args: { id: number }; result: Remerged_Serialize };
-  unity_remerge_conflicts: { args: { id: number }; result: Opened_Serialize };
-  unity_confirm_verify: { args: { id: number; path: string; fileId?: string | null; property?: string | null; confirmed: boolean }; result: Opened_Serialize };
+  unity_setup_and_remerge: { args: { id: number }; result: Remerged };
+  unity_remerge_conflicts: { args: { id: number }; result: Opened };
+  unity_confirm_verify: { args: { id: number; path: string; fileId?: string | null; property?: string | null; confirmed: boolean }; result: Opened };
   unity_check_open_assets: { args: { id: number; range: string }; result: boolean };
   lfs_set_lock: { args: { id: number; path: string; locked: boolean; force?: boolean | null }; result: null };
   lfs_locks_in_push: { args: { id: number; remote: string; remoteBranch: string; branch: string }; result: LfsLock[] };
-  tag_op: { args: { id: number; op: TagOp_Deserialize }; result: Opened_Serialize };
+  tag_op: { args: { id: number; op: TagOp }; result: Opened };
   remote_tag_op: { args: { id: number; op: RemoteTagOp }; result: null };
   file_history: { args: { id: number; path: string; limit?: number | null }; result: FileCommit[] };
   blame_file: { args: { id: number; path: string; rev?: string | null }; result: BlameLine[] };
@@ -3904,56 +2229,56 @@ export interface BackendCommands {
   outside_reflog: { args: { id: number; limit?: number | null }; result: ReflogEntry[] };
   has_commit_graph: { args: { id: number }; result: boolean };
   write_commit_graph: { args: { id: number }; result: null };
-  cache_stats: { args: { id: number }; result: CacheStats_Serialize };
-  clear_cache: { args: { id: number; kind: CacheKind }; result: CacheStats_Serialize };
+  cache_stats: { args: { id: number }; result: CacheStats };
+  clear_cache: { args: { id: number; kind: CacheKind }; result: CacheStats };
   app_stats: { args: Record<string, never>; result: AppStats };
   repo_caches: { args: { roots: string[] }; result: RepoCache[] };
   clear_repo_caches: { args: { root: string }; result: RepoCache };
-  repo_config_health: { args: { id: number }; result: RepoConfigHealth_Serialize };
-  fix_repo_config: { args: { id: number; fix: ConfigFix_Deserialize }; result: RepoConfigHealth_Serialize };
+  repo_config_health: { args: { id: number }; result: RepoConfigHealth };
+  fix_repo_config: { args: { id: number; fix: ConfigFix }; result: RepoConfigHealth };
   warm_textures: { args: { id: number; sides: WarmSide[]; max: number; bc: boolean }; result: null };
-  unity_diff: { args: { id: number; target: UnityDiffTarget; path: string }; result: UnityYamlDiff_Serialize };
-  model_info: { args: { id: number; path: string; version: Version; fetch?: boolean | null }; result: ModelInfo_Serialize };
+  unity_diff: { args: { id: number; target: UnityDiffTarget; path: string }; result: UnityYamlDiff };
+  model_info: { args: { id: number; path: string; version: Version; fetch?: boolean | null }; result: ModelInfo };
   file_stamp: { args: { id: number; path: string }; result: string };
-  unity_asset_info: { args: { id: number; path: string; version: Version }; result: UnityAssetInfo_Serialize };
+  unity_asset_info: { args: { id: number; path: string; version: Version }; result: UnityAssetInfo };
   open_version: { args: { id: number; path: string; version: Version; label: string }; result: string };
-  font_info: { args: { id: number; path: string; version: Version; face?: number | null }; result: FontInfo_Serialize };
-  material_view: { args: { id: number; path: string; version: Version }; result: MaterialView_Serialize };
-  audio_info: { args: { id: number; path: string; version: Version }; result: AudioInfo_Serialize };
-  data_tables: { args: { id: number; path: string; before?: Version | null; after: Version }; result: DataTables_Serialize };
-  video_info: { args: { id: number; path: string; version: Version }; result: VideoInfo_Serialize };
-  sprite_sheet: { args: { id: number; texture: string; before?: Version | null; after: Version }; result: SpriteSheet_Serialize };
-  clip_curves: { args: { id: number; path: string; before?: Version | null; after: Version }; result: ClipCurves_Serialize };
+  font_info: { args: { id: number; path: string; version: Version; face?: number | null }; result: FontInfo };
+  material_view: { args: { id: number; path: string; version: Version }; result: MaterialView };
+  audio_info: { args: { id: number; path: string; version: Version }; result: AudioInfo };
+  data_tables: { args: { id: number; path: string; before?: Version | null; after: Version }; result: DataTables };
+  video_info: { args: { id: number; path: string; version: Version }; result: VideoInfo };
+  sprite_sheet: { args: { id: number; texture: string; before?: Version | null; after: Version }; result: SpriteSheet };
+  clip_curves: { args: { id: number; path: string; before?: Version | null; after: Version }; result: ClipCurves };
   asset_users: { args: { id: number; kind: AssetKind; path: string; version: Version }; result: string[] };
   property_merge_offer: { args: { id: number; path: string }; result: MergeOffer };
-  property_merge: { args: { id: number; path: string }; result: PropertyMerge_Serialize };
-  property_merge_validate: { args: { id: number; path: string; picks: RowPick_Deserialize[]; draft: boolean }; result: MergeCheck_Serialize };
-  unity_post_merge_check: { args: { id: number; paths: string[] }; result: UnityIntegrityIssue_Serialize[] };
-  unity_repo_setup: { args: { id: number; apply?: UnityRepoSetupApply | null }; result: UnityRepoSetupStatus_Serialize };
-  proposal_op: { args: { id: number; op: ProposalOp_Deserialize }; result: Opened_Serialize };
-  proposal_request_changes: { args: { id: number; proposalId: string; comment: string; path?: string | null }; result: ProposalSummary_Serialize };
+  property_merge: { args: { id: number; path: string }; result: PropertyMerge };
+  property_merge_validate: { args: { id: number; path: string; picks: RowPick[]; draft: boolean }; result: MergeCheck };
+  unity_post_merge_check: { args: { id: number; paths: string[] }; result: UnityIntegrityIssue[] };
+  unity_repo_setup: { args: { id: number; apply?: UnityRepoSetupApply | null }; result: UnityRepoSetupStatus };
+  proposal_op: { args: { id: number; op: ProposalOp }; result: Opened };
+  proposal_request_changes: { args: { id: number; proposalId: string; comment: string; path?: string | null }; result: ProposalSummary };
   lfs_cache: { args: { id: number; prune: boolean }; result: LfsCacheStats };
-  lfs_partial_plan: { args: { id: number; state?: PartialState_Deserialize | null }; result: LfsPlan_Serialize };
+  lfs_partial_plan: { args: { id: number; state?: PartialState | null }; result: LfsPlan };
   overlap_main_check: { args: { id: number; set?: boolean | null }; result: boolean };
   notify: { args: { title: string; body: string }; result: null };
   launch_tools: { args: Record<string, never>; result: LaunchTools };
   launch_in_repo: { args: { root: string; path?: string | null; target: LaunchTarget }; result: null };
-  compare: { args: { id: number; a: Point; b: Point; mode: Mode }; result: Comparison_Serialize };
+  compare: { args: { id: number; a: Point; b: Point; mode: Mode }; result: Comparison };
   diff_stats: { args: { id: number; target: StatsTarget }; result: FileStat[] };
-  take_version: { args: { id: number; rev: string; path: string }; result: Opened_Serialize };
-  lfs_partial_apply: { args: { id: number; state?: PartialState_Deserialize | null }; result: LfsPlan_Serialize };
-  lfs_partial_update: { args: { id: number; state?: PartialState_Deserialize | null; limit?: number | null }; result: Followed_Serialize };
-  lfs_follow_scene: { args: { id: number; scene: string }; result: Followed_Serialize };
+  take_version: { args: { id: number; rev: string; path: string }; result: Opened };
+  lfs_partial_apply: { args: { id: number; state?: PartialState | null }; result: LfsPlan };
+  lfs_partial_update: { args: { id: number; state?: PartialState | null; limit?: number | null }; result: Followed };
+  lfs_follow_scene: { args: { id: number; scene: string }; result: Followed };
   lfs_partial_save_seen: { args: { id: number; seen: string[] }; result: null };
   lfs_fetch_object: { args: { id: number; oid: string; size: number; path?: string | null }; result: boolean };
   ai_providers: { args: Record<string, never>; result: AiProviderStatus };
   ai_draft_commit_message: { args: { id: number; provider?: string | null }; result: string };
   agent_setup: { args: { id: number; target: string; withHooks?: boolean | null }; result: string };
   stale_origin_commits: { args: { id: number; upstream: string }; result: string[] };
-  refresh_index: { args: { id: number }; result: Opened_Serialize };
+  refresh_index: { args: { id: number }; result: Opened };
   recent_timings: { args: Record<string, never>; result: TimingSample[] };
-  propose_from_worktree: { args: { id: number; worktreePath: string; message: string; why?: string | null; agent?: string | null }; result: ProposalSummary_Serialize };
-  update_check: { args: { manual: boolean; channel: UpdateChannel; older: boolean }; result: UpdateInfo_Serialize | null };
-  update_channels: { args: { manual: boolean }; result: ChannelHeads_Serialize | null };
+  propose_from_worktree: { args: { id: number; worktreePath: string; message: string; why?: string | null; agent?: string | null }; result: ProposalSummary };
+  update_check: { args: { manual: boolean; channel: UpdateChannel; older: boolean }; result: UpdateInfo | null };
+  update_channels: { args: { manual: boolean }; result: ChannelHeads | null };
   update_install: { args: Record<string, never>; result: null };
 }

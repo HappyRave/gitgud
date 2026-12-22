@@ -5,41 +5,31 @@ edition = "2024"
 publish = false
 
 [features]
-# Exposes `testing::TestRepo` to other crates' tests.
-test-util = []
+# Exposes `testing::TestRepo` and the media samples to other crates' tests.
+test-util = ["gitgud-git/test-util", "gitgud-media/test-util"]
 
 [dependencies]
-csv = "1.4.0"
-ebur128 = "0.1.11"
-flate2 = "1"
+base64 = "0.23"
+gitgud-git = { path = "../gitgud-git" }
+gitgud-media = { path = "../gitgud-media" }
+gitgud-unity = { path = "../gitgud-unity" }
 gix = { version = "0.91", features = ["status", "parallel", "blob-diff"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "exr", "hdr", "tiff", "webp", "bmp", "gif", "ico", "rayon"] }
-image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image", "encode"] }
-memchr = "2.8.3"
-notify = "9"
 rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.154"
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
-symphonia = { version = "0.6.1", features = ["all"] }
-tempfile = "3.27.0"
-thiserror = "2.0.21"
-ttf-parser = "0.25.1"
-woff2-patched = "0.4.0"
-which = "8.0.6"
-xxhash-rust = { version = "0.8.21", features = ["xxh64"] }
-yaml-rust2 = "0.13.2"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+tempfile = "3.27.0"
 ureq = { version = "3.5", features = ["platform-verifier"] }
-base64 = "0.23"
-zstd = { version = "0.14.5", default-features = false }
-filetime = "0.2.30"
+which = "8.0.6"
 
 [dev-dependencies]
 gitgud-core = { path = ".", features = ["test-util"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 proptest = "1.12.0"
 serde_json = "1.0.154"
 tempfile = "3.27.0"
+zstd = { version = "0.14.5", default-features = false }
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Security"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

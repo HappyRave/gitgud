@@ -27,7 +27,7 @@ import { type Comparison, type MergeSource, bySource, compare, type Status } fro
 import type { LoadedModel } from "./load";
 import { type Instanced, instance } from "./instancing";
 import { ShadingKit, textureEvents } from "./materials";
-import { FOV, fitDistance, framingCamera } from "./view";
+import { FOV, fitDistance, framingCamera } from "./runtime";
 
 /** "merged": the newer version only, with the older one's changed objects as amber wire ghosts. */
 export type CompareMode = "side" | "swipe" | "onion" | "merged";

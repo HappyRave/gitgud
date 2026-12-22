@@ -1,6 +1,6 @@
 <script lang="ts">
   import { unityApplyRepoSetup, type UnityRepoSetupStatus } from "$lib/api";
-  import Icon from "../Icon.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
   import { Action } from "./action.svelte";
 
   let {

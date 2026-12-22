@@ -5,17 +5,17 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gitgud_core::cli::GitCli;
-use gitgud_core::git;
-use gitgud_core::lfs;
-use gitgud_core::paths;
-use gitgud_core::proposals::{
+use gitgud_git::cli::GitCli;
+use gitgud_git::git;
+use gitgud_git::lfs;
+use gitgud_git::paths;
+use gitgud_git::proposals::{
     CreateProposalInput, agent_status, create_proposal, get_proposal, list_proposals,
     wait_for_proposal_cancel, withdraw_proposal,
 };
-use gitgud_core::repo::{self, Repo};
-use gitgud_core::sync::lock;
-use gitgud_core::worktree::Side;
+use gitgud_git::repo::{self, Repo};
+use gitgud_git::sync::lock;
+use gitgud_git::worktree::Side;
 use serde_json::{Value, json};
 
 const MAX_CONCURRENT_TOOLS: usize = 16;
@@ -215,7 +215,7 @@ fn handle_request(ctx: &Ctx, req: JsonRpcReq, cancel: &AtomicBool) -> Option<Val
         "initialize" => Ok(json!({
             "protocolVersion": "2024-11-05",
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "gitgud-mcp", "version": gitgud_core::APP_VERSION }
+            "serverInfo": { "name": "gitgud-mcp", "version": gitgud_git::APP_VERSION }
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),

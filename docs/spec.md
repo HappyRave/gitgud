@@ -62,7 +62,7 @@ Sourcetree baseline still to measure (O9).
 | Writes and network | spawn the `git` CLI (hooks, credential helpers, SSH, signing as in a terminal) | decided, CLAUDE.md |
 | Which git | system `git` when ≥ 2.45.2, else the bundled Git, said once in the status strip, no prompt | decided, Q17 (behaviour pick) |
 | Bundled Git | includes git-lfs; git-lfs floor 3.3 (`locks --json`, `GIT_LFS_PROGRESS`), checked like git | pick (floor: open, verify) |
-| Agent adapters | thin CLI and MCP (stdio) on `gitgud-core` | pick, spikes 4.7, agents.md §6 |
+| Agent adapters | thin CLI and MCP (stdio) on `gitgud-git` | pick, spikes 4.7, agents.md §6 |
 | Graph rendering | lanes computed in Rust, sent as checkpoints + visible rows; graph column on canvas | pick, spikes 4.3 |
 | File watching | `notify` per non-ignored top-level dir, ~150 ms debounce, paused during gitgud's own git ops | pick, spikes 4.4 |
 | WebView keys | browser accelerator keys disabled (`AreBrowserAcceleratorKeysEnabled = false`) so Ctrl+P / Ctrl+F / F5 / F7 reach the app | pick |

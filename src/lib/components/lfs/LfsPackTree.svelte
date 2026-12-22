@@ -2,9 +2,9 @@
   import { SvelteSet } from "svelte/reactivity";
   import type { Level, LfsPlan, Pack, PlanFile } from "$lib/api";
   import { childrenOf, packName, under } from "$lib/lfs/partial";
-  import { toggleSet } from "$lib/sets";
+  import { toggleSet } from "$lib/util";
   import { formatBytes } from "$lib/text";
-  import Icon from "../Icon.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
   import LfsGauge from "./LfsGauge.svelte";
   import LfsLevelControl from "./LfsLevelControl.svelte";
 

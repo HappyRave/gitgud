@@ -74,7 +74,7 @@ impl Session {
         to: &Point,
         path: &str,
     ) -> Result<UnityYamlDiff, Error> {
-        compare::unity_diff(&self.get(id)?.repo, from, to, path)
+        crate::unity_yaml::compare_unity_diff(&self.get(id)?.repo, from, to, path)
     }
 
     /// Takes `path` as it is at `rev` into the working copy, staged; undoable.

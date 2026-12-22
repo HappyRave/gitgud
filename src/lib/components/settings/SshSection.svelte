@@ -15,8 +15,8 @@
     type SshTest,
   } from "$lib/api";
   import { addKeyPage, freeKeyName, hostLabel, usableKeys } from "$lib/ssh";
-  import Icon from "../Icon.svelte";
-  import LoadingBar from "../LoadingBar.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
+  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
   let {

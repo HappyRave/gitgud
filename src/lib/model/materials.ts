@@ -15,7 +15,7 @@ import type { ModelMaterial } from "$lib/api";
 import { shaderBase } from "$lib/prefs.svelte";
 import { BitmapTextureLoader } from "./bitmapTexture";
 import { type Status, TINT } from "./compare";
-import { textureEvents } from "./events";
+import { textureEvents } from "./runtime";
 
 export { textureEvents };
 

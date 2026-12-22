@@ -49,7 +49,7 @@ test("merge a branch with conflicts, resolve text and binary, commit, then undo"
 
   const message = page.getByRole("textbox", { name: "Merge commit message" });
   await message.waitFor({ timeout: 10_000 });
-  assert.match(await message.inputValue(), /- a\.txt: use both\n- bin\.dat: take theirs/);
+  assert.match(await message.inputValue(), /- a\.txt: use both\n- bin\.dat: keep theirs/);
   await page.screenshot({ path: join(SHOTS, "merge-summary.png") });
   await banner.getByRole("button", { name: "Commit merge" }).click();
 

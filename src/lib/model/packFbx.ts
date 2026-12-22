@@ -14,13 +14,40 @@ import type { LoadedModel } from "./load";
 /** The attributes prefabs draw with; skinning and morphs aren't used there. */
 const KEPT = ["position", "normal", "uv", "uv1", "color"] as const;
 
-type Typed = Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array;
+export type TypedArray = Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array | Int32Array;
+
+export interface PackedAttribute {
+  array: TypedArray;
+  itemSize: number;
+  normalized: boolean;
+}
+
+export function packAttribute(a: BufferAttribute, transfer: Set<ArrayBuffer>): PackedAttribute {
+  let array = a.array as TypedArray;
+  if ((a as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) {
+    // A glTF interleaved view: copied out, so each attribute stands alone.
+    const Ctor = array.constructor as new (n: number) => TypedArray;
+    const out = new Ctor(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) {
+      for (let k = 0; k < a.itemSize; k++) {
+        out[i * a.itemSize + k] = a.getComponent(i, k);
+      }
+    }
+    array = out;
+  }
+  transfer.add(array.buffer as ArrayBuffer);
+  return { array, itemSize: a.itemSize, normalized: a.normalized };
+}
+
+export function unpackAttribute(a: PackedAttribute): BufferAttribute {
+  return new BufferAttribute(a.array, a.itemSize, a.normalized);
+}
 
 export interface PackedMesh {
   name: string;
   originalName: string | null;
   transformData: unknown;
-  attributes: { name: string; array: Typed; itemSize: number; normalized: boolean }[];
+  attributes: ({ name: string } & PackedAttribute)[];
   index: Uint32Array | Uint16Array | null;
   groups: { start: number; count: number; materialIndex?: number }[];
   /** The file's materials on this mesh, one per group, for the import's remaps. */
@@ -47,23 +74,8 @@ export function packFbx(root: Object3D, scale: number, clips: AnimationClip[]): 
     }
     const g = mesh.geometry;
     const attributes = KEPT.flatMap((name) => {
-      const a = g.getAttribute(name) as (BufferAttribute & { isInterleavedBufferAttribute?: boolean }) | undefined;
-      if (!a) {
-        return [];
-      }
-      let array = a.array as Typed;
-      if (a.isInterleavedBufferAttribute) {
-        const Ctor = array.constructor as new (n: number) => Typed;
-        const out = new Ctor(a.count * a.itemSize);
-        for (let i = 0; i < a.count; i++) {
-          for (let k = 0; k < a.itemSize; k++) {
-            out[i * a.itemSize + k] = a.getComponent(i, k);
-          }
-        }
-        array = out;
-      }
-      transfer.add(array.buffer as ArrayBuffer);
-      return [{ name, array, itemSize: a.itemSize, normalized: a.normalized }];
+      const a = g.getAttribute(name) as BufferAttribute | undefined;
+      return a ? [{ name, ...packAttribute(a, transfer) }] : [];
     });
     const index = (g.index?.array as Uint32Array | Uint16Array | undefined) ?? null;
     if (index) {
@@ -102,7 +114,7 @@ export function unpackFbx(p: PackedModel, importScale: number): LoadedModel {
   for (const m of p.meshes) {
     const g = new BufferGeometry();
     for (const a of m.attributes) {
-      g.setAttribute(a.name, new BufferAttribute(a.array, a.itemSize, a.normalized));
+      g.setAttribute(a.name, unpackAttribute(a));
     }
     if (m.index) {
       g.setIndex(new BufferAttribute(m.index, 1));

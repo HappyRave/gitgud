@@ -1,5 +1,5 @@
 import { type Editor, openInEditor, openTerminal, revealPath } from "$lib/api";
-import type { MenuItem } from "$lib/components/ContextMenu.svelte";
+import type { MenuItem } from "$lib/components/chrome/ContextMenu.svelte";
 import { type EditorChoice, prefs, type TerminalChoice } from "$lib/prefs.svelte";
 
 export const TERMINAL_NAME: Record<TerminalChoice, string> = {

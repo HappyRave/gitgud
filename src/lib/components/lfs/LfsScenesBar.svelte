@@ -2,8 +2,8 @@
   import type { LfsPlan, SceneShare } from "$lib/api";
   import { stem } from "$lib/lfs/partial";
   import { formatBytes } from "$lib/text";
-  import Icon from "../Icon.svelte";
-  import SuggestInput from "../SuggestInput.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
+  import SuggestInput from "$lib/components/chrome/SuggestInput.svelte";
 
   let {
     plan,

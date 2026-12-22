@@ -1,40 +1,40 @@
-import type { MergeSide, PlanStep_Deserialize, RebaseStep, RowPick_Deserialize, SequencerStep } from "./bindings";
+import type { MergeSide, PlanStep, RebaseStep, RowPick, SequencerStep } from "./bindings";
 import { call } from "./client";
 
 export type {
   Action as PlanAction,
-  AutoMergedItem_Serialize as AutoMergedItem,
+  AutoMergedItem,
   Chunk,
-  ConflictResolution_Deserialize as ConflictResolution,
-  ConflictSides_Serialize as ConflictSides,
+  ConflictResolution,
+  ConflictSides,
   ConflictText,
-  HistoryEditOp_Deserialize as HistoryEditOp,
-  HistoryPlan_Serialize as HistoryPlan,
-  MergeCheck_Serialize as MergeCheck,
+  HistoryEditOp,
+  HistoryPlan,
+  MergeCheck,
   MergeOffer,
   MergeOp,
-  MergeRow_Serialize as MergeRow,
+  MergeRow,
   MergeSide,
-  MergeState_Serialize as MergeState,
+  MergeState,
   Outcome as StepOutcome,
   PlanCommit,
-  PlanPrediction_Serialize as PlanPrediction,
-  PlanPreview_Serialize as PlanPreview,
-  PlanStep_Deserialize as PlanStep,
+  PlanPrediction,
+  PlanPreview,
+  PlanStep,
   PredictOp,
-  PropertyMerge_Serialize as PropertyMerge,
-  RebasePlan_Serialize as RebasePlan,
-  RebaseState_Serialize as RebaseState,
+  PropertyMerge,
+  RebasePlan,
+  RebaseState,
   RebaseStep,
-  RowPick_Deserialize as RowPick,
+  RowPick,
   SequencerKind,
-  SequencerState_Serialize as SequencerState,
+  SequencerState,
   SequencerStep,
   StepConflict,
-  StepPrediction_Serialize as StepPrediction,
-  UnityIntegrityIssue_Serialize as UnityIntegrityIssue,
-  UnityMergeFile_Serialize as UnityMergeFile,
-  VerifyItem_Serialize as VerifyItem,
+  StepPrediction,
+  UnityIntegrityIssue,
+  UnityMergeFile,
+  VerifyItem,
 } from "./bindings";
 
 export const predictCherryPick = (id: number, commit: string) =>
@@ -58,12 +58,12 @@ export const unityConfirmVerify = (
 ) => call("unity_confirm_verify", { id, path, fileId, property, confirmed });
 export const propertyMergeOffer = (id: number, path: string) => call("property_merge_offer", { id, path });
 export const propertyMerge = (id: number, path: string) => call("property_merge", { id, path });
-export const propertyMergeCheck = (id: number, path: string, picks: RowPick_Deserialize[]) =>
+export const propertyMergeCheck = (id: number, path: string, picks: RowPick[]) =>
   call("property_merge_validate", { id, path, picks, draft: false });
 /** Keeps `path` merged with `picks` as the `draft` version the 3D viewer reads (R9's result pane). */
-export const propertyMergeDraft = (id: number, path: string, picks: RowPick_Deserialize[]) =>
+export const propertyMergeDraft = (id: number, path: string, picks: RowPick[]) =>
   call("property_merge_validate", { id, path, picks, draft: true });
-export const resolvePropertyMerge = (id: number, path: string, picks: RowPick_Deserialize[]) =>
+export const resolvePropertyMerge = (id: number, path: string, picks: RowPick[]) =>
   call("resolve_conflict", { id, path, how: { kind: "propertyMerge", picks } });
 export const unityPostMergeCheck = (id: number, paths: string[]) => call("unity_post_merge_check", { id, paths });
 /** Files merging `branch` would leave conflicted; touches nothing. */
@@ -90,7 +90,7 @@ export const rebaseStep = (id: number, step: RebaseStep) =>
 /** The plan for editing the current branch from commit `from` up to HEAD. */
 export const historyPlan = (id: number, from: string) => call("history_plan", { id, from });
 /** Predicts the plan and lays out its graph preview, read with `previewRows`; touches nothing. */
-export const planPreview = (id: number, onto: string, base: string, steps: PlanStep_Deserialize[]) =>
+export const planPreview = (id: number, onto: string, base: string, steps: PlanStep[]) =>
   call("plan_preview", { id, onto, base, steps });
 export const previewRows = (id: number, start: number, count: number) => call("preview_rows", { id, start, count });
 /** Drops the plan's preview graph and stops a prediction under way: the plan was closed. */
@@ -98,7 +98,7 @@ export const planPreviewEnd = (id: number) => call("plan_preview_end", { id });
 /** A predicted file, conflict markers included. */
 export const predictedFile = (id: number, tree: string, path: string) => call("predicted_file", { id, tree, path });
 /** Runs the plan as one undoable rebase; stops on a conflict or an Edit step. */
-export const runPlan = (id: number, onto: string, base: string, steps: PlanStep_Deserialize[], updateRefs: boolean) =>
+export const runPlan = (id: number, onto: string, base: string, steps: PlanStep[], updateRefs: boolean) =>
   call("history_edit", { id, op: { kind: "runPlan", onto, base, steps, updateRefs } });
 /** Renames the tip `commit`, keeping its body; refused once HEAD moved on. */
 export const rewordTip = (id: number, commit: string, subject: string) =>

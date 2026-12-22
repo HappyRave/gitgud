@@ -1,6 +1,6 @@
 import { warmTextures } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
-import { supportsBc } from "./gpuFormats";
+import { supportsBc } from "./runtime";
 import type { ModelSide } from "./open";
 import { warmSceneInfo } from "./sceneInfo";
 import { toVersion } from "./source";

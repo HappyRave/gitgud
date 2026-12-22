@@ -1,4 +1,5 @@
 import { getContext, setContext } from "svelte";
+import type { LfsFollow } from "$lib/lfs/follow.svelte";
 import type { Conflicts } from "$lib/merge/conflicts.svelte";
 import type { OverlapWatch } from "$lib/overlap/watch.svelte";
 import type { HistoryEdits } from "$lib/plan/edits.svelte";
@@ -20,6 +21,7 @@ export interface RepoTab {
   edits: HistoryEdits;
   conflicts: Conflicts;
   watch: OverlapWatch;
+  follow: LfsFollow;
   getActive?: () => boolean;
 }
 

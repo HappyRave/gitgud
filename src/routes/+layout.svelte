@@ -1,5 +1,5 @@
 <script lang="ts">
-  import CrashPage from "$lib/components/CrashPage.svelte";
+  import CrashPage from "$lib/components/chrome/CrashPage.svelte";
 
   let { children } = $props();
 </script>

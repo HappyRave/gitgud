@@ -460,14 +460,14 @@ impl Session {
         crate::change_stats::change_stats(&*self.git()?, &open.repo, &status)
     }
 
-    /// See [`Repo::file_stamp`].
+    /// See [`crate::preview::file_stamp`].
     ///
     /// # Errors
-    /// As [`Repo::file_stamp`].
+    /// As [`crate::preview::file_stamp`].
     pub fn file_stamp(&self, id: u32, path: &str) -> Result<String, Error> {
         let open = self.get(id)?;
         let status = self.read_status_cached(&open, &open.repo)?;
-        open.repo.file_stamp(path, &status)
+        crate::preview::file_stamp(&open.repo, path, &status)
     }
 
     /// Refreshes index stat metadata (`git update-index -q --refresh`) and reloads status.

@@ -2,7 +2,7 @@
   import type { Level, LfsPlan, Pack, Progress } from "$lib/api";
   import { packName, stem, why } from "$lib/lfs/partial";
   import { formatBytes } from "$lib/text";
-  import ClayPicture from "../ClayPicture.svelte";
+  import ClayPicture from "$lib/components/viewers/ClayPicture.svelte";
   import LfsGauge from "./LfsGauge.svelte";
   import LfsLevelControl from "./LfsLevelControl.svelte";
 

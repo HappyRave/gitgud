@@ -1,6 +1,6 @@
 import type { GraphOrder } from "$lib/api";
 import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
-import { supportsBc } from "$lib/model/gpuFormats";
+import { supportsBc } from "$lib/model/runtime";
 import { BUILD_CHANNEL, type Channel } from "$lib/version";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 

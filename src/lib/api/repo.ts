@@ -1,14 +1,14 @@
 import type {
   CheckoutOption,
-  CommitOptions_Deserialize,
+  CommitOptions,
   GraphOrder,
   HunkHeader,
-  Hunk_Serialize,
+  Hunk,
   IgnoreScope,
   LineSelect,
   Mode,
-  News_Serialize,
-  PartialState_Serialize,
+  News,
+  PartialState,
   Point,
   PullStrategy,
   ResetMode,
@@ -17,105 +17,105 @@ import type {
 import { call } from "./client";
 
 export type {
-  BinaryMeta_Serialize as BinaryMeta,
-  BinarySide_Serialize as BinarySide,
+  BinaryMeta,
+  BinarySide,
   BlameLine,
-  BranchOp_Deserialize as BranchOp,
-  BranchStack_Serialize as BranchStack,
-  Branch_Serialize as Branch,
-  Branches_Serialize as Branches,
+  BranchOp,
+  BranchStack,
+  Branch,
+  Branches,
   Change,
   ChangeStats,
   CheckoutOption,
   CommitDetail,
   CommitList,
-  CommitOptions_Deserialize as CommitOptions,
+  CommitOptions,
   CompareCommit,
   Mode as CompareMode,
   Point as ComparePoint,
-  Comparison_Serialize as Comparison,
+  Comparison,
   ConflictKind,
-  Conflict_Serialize as Conflict,
+  Conflict,
   DiffTarget,
   EntryKind,
-  Entry_Serialize as Entry,
+  Entry,
   FileChange,
   FileCommit,
-  FileDiff_Serialize as FileDiff,
+  FileDiff,
   FileStat,
-  Followed_Serialize as Followed,
+  Followed,
   GraphOrder,
   Head,
   HunkHeader,
-  Hunk_Serialize as Hunk,
+  Hunk,
   IgnoreScope,
-  Inbox_Serialize as Inbox,
-  LfsInfo_Serialize as LfsInfo,
+  Inbox,
+  LfsInfo,
   LfsLock,
-  LfsPlan_Serialize as LfsPlan,
+  LfsPlan,
   Level,
   LineSelect,
-  Line_Serialize as DiffLine,
+  Line as DiffLine,
   MetaIssue,
   MetaIssueKind,
   OpEntry,
   OpLogStats,
-  Opened_Serialize as Opened,
+  Opened,
   Overlap,
   OverlapFile,
   Pack,
   Part,
-  PartialState_Serialize as PartialState,
+  PartialState,
   Parts,
   Person,
   Place,
   PlanFile,
-  ProposalComment_Serialize as ProposalComment,
-  ProposalOp_Deserialize as ProposalOp,
+  ProposalComment,
+  ProposalOp,
   ProposalStatus,
-  ProposalSummary_Serialize as ProposalSummary,
+  ProposalSummary,
   PullOutcome,
-  PullResult_Serialize as PullResult,
+  PullResult,
   PullStrategy,
   PushCommit,
-  PushInfo_Serialize as PushInfo,
-  PushResult_Serialize as PushResult,
+  PushInfo,
+  PushResult,
   RefLabel,
   ReflogEntry,
   Remote,
   RemoteTagOp,
-  RepoRefsExtras_Serialize as RepoRefsExtras,
-  RepoState_Serialize as RepoState,
-  RepoStatusExtras_Serialize as RepoStatusExtras,
+  RepoRefsExtras,
+  RepoState,
+  RepoStatusExtras,
   ResetMode,
   RevertTarget,
-  Reverted_Serialize as Reverted,
+  Reverted,
   Risk,
   RiskFlag,
-  RowLayout_Serialize as RowLayout,
-  Row_Serialize as Row,
+  RowLayout,
+  Row,
   SceneShare,
-  Segment_Serialize as Segment,
+  Segment,
   Share,
   Side,
-  StackLevel_Serialize as StackLevel,
-  StashEntry_Serialize as StashEntry,
-  StashOp_Deserialize as StashOp,
+  StackLevel,
+  StashEntry,
+  StashOp,
   StatsTarget,
-  Status_Serialize as Status,
-  TagInfo_Serialize as TagInfo,
-  TagOp_Deserialize as TagOp,
-  UnityInfo_Serialize as UnityInfo,
+  Status,
+  TagInfo,
+  TagOp,
+  UnityInfo,
   UnityRepoSetupApply,
-  UnityRepoSetupStatus_Serialize as UnityRepoSetupStatus,
+  UnityRepoSetupStatus,
   UnreadableProposal,
   WorktreeAction,
-  WorktreeInfo_Serialize as WorktreeInfo,
+  WorktreeInfo,
 } from "./bindings";
 
 export const LFS_AUTO_FETCH_MAX_BYTES = 25 * 1024 * 1024;
 
-export const hunkHeader = (h: Hunk_Serialize): HunkHeader => ({
+export const hunkHeader = (h: Hunk): HunkHeader => ({
   oldStart: h.oldStart,
   oldLines: h.oldLines,
   newStart: h.newStart,
@@ -123,7 +123,7 @@ export const hunkHeader = (h: Hunk_Serialize): HunkHeader => ({
 });
 
 /** What the backend's work on the shown repo found, for repo `id`'s view. */
-export type RepoNews = { id: number } & News_Serialize;
+export type RepoNews = { id: number } & News;
 export type NewsOf<K extends RepoNews["kind"]> = Extract<RepoNews, { kind: K }>;
 
 export const gitInfo = () => call("git_info");
@@ -207,7 +207,7 @@ export const stashAndCheckout = (id: number, option: CheckoutOption) =>
   call("branch_op", { id, op: { kind: "stashAndCheckout", option } });
 export const stage = (id: number, paths: string[]) => call("worktree_mutate", { id, action: { kind: "stage", paths } });
 export const unstage = (id: number, paths: string[]) => call("worktree_mutate", { id, action: { kind: "unstage", paths } });
-export const commit = (id: number, message: string, options: CommitOptions_Deserialize = {}) =>
+export const commit = (id: number, message: string, options: CommitOptions = {}) =>
   call("commit", { id, message, ...options });
 export const headCommitMessage = (id: number) => call("head_commit_message", { id });
 export const resetRepo = (id: number, target: string, mode: ResetMode) => call("reset", { id, target, mode });
@@ -276,11 +276,11 @@ export const proposalRemove = (id: number, proposalId: string) =>
 export const restack = (id: number, topBranch: string, onto: string) =>
   call("branch_op", { id, op: { kind: "restack", topBranch, onto } });
 /** What `state` (null: the saved one, else the build's scenes) would download. */
-export const lfsPartialPlan = (id: number, state: PartialState_Serialize | null) => call("lfs_partial_plan", { id, state });
+export const lfsPartialPlan = (id: number, state: PartialState | null) => call("lfs_partial_plan", { id, state });
 /** Makes the repo partial with `state`, or whole again with null. */
-export const lfsPartialApply = (id: number, state: PartialState_Serialize | null) => call("lfs_partial_apply", { id, state });
+export const lfsPartialApply = (id: number, state: PartialState | null) => call("lfs_partial_apply", { id, state });
 /** Saves `state` (null: the saved one) and downloads what it wants; only adds. Above `limit` bytes it waits. */
-export const lfsPartialUpdate = (id: number, state: PartialState_Serialize | null, limit: number | null) =>
+export const lfsPartialUpdate = (id: number, state: PartialState | null, limit: number | null) =>
   call("lfs_partial_update", { id, state, limit });
 export const lfsFollowScene = (id: number, scene: string) => call("lfs_follow_scene", { id, scene });
 export const lfsPartialSaveSeen = (id: number, seen: string[]) => call("lfs_partial_save_seen", { id, seen });

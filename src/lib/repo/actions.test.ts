@@ -6,7 +6,7 @@ import { Failure } from "$lib/failure";
 import { OverlapWatch } from "$lib/overlap/watch.svelte";
 import { HistoryEdits } from "$lib/plan/edits.svelte";
 import { mockCommands } from "$lib/test/ipc";
-import { LANDED_MS, RepoActions } from "./actions.svelte";
+import { createRepoActions, LANDED_MS } from "./actions.svelte";
 import { RepoCommands } from "./commands.svelte";
 import { RepoExtras } from "./extras.svelte";
 import { RepoMenus } from "./menus";
@@ -46,7 +46,7 @@ function makeTab() {
     focusWorking: vi.fn(),
     focusCommit: vi.fn(),
   });
-  const actions = new RepoActions({ session, conflicts, extras, edits, watch, follow, nav });
+  const actions = createRepoActions({ session, conflicts, extras, edits, watch, follow, nav });
   const commands = new RepoCommands({
     session,
     conflicts,

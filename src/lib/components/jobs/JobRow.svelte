@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Job } from "$lib/api";
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
   import { clock, duration, jobIcon, jobLine } from "$lib/jobs/strip";
   import { taskFraction } from "$lib/taskProgress";
   import { repoName } from "$lib/text";

@@ -13,7 +13,7 @@
   } from "$lib/api";
   import { modelCache, type ModelCacheStats } from "$lib/model/cache";
   import { formatBytes, plural } from "$lib/text";
-  import LoadingBar from "../LoadingBar.svelte";
+  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import { Action } from "./action.svelte";
 
   let {

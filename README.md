@@ -188,8 +188,11 @@ debug app on generated demo repos: `node e2e/site-shots.ts`.
 ## Architecture
 
 ```
-crates/gitgud-core/   all git logic, plain Rust, no Tauri dependency
-crates/gitgud-cli/    CLI + stdio MCP server for coding agents
+crates/gitgud-git/    git reads, writes and jobs
+crates/gitgud-media/  image, audio, video and font previews
+crates/gitgud-unity/  Unity merge, 3D models, partial LFS
+crates/gitgud-core/   sessions and library on top of the three above, no Tauri dependency
+crates/gitgud-cli/    CLI + stdio MCP server for coding agents, on gitgud-git only
 src-tauri/            thin Tauri layer: commands that call gitgud-core
 src/                  SvelteKit app (Svelte 5), a thin UI over the commands
 e2e/                  real-app tests

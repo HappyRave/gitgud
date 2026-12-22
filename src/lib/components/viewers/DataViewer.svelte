@@ -1,0 +1,225 @@
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import { type DataTables, dataTables } from "$lib/api";
+  import type { ModelSide } from "$lib/model/open";
+  import { toVersion } from "$lib/model/source";
+  import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
+  import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
+  import { plural } from "$lib/text";
+  import { ROW_FILTERS, type RowFilter, tableCaption } from "$lib/viewers/table";
+  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import ViewerError from "./ViewerError.svelte";
+  import ViewerFrame from "./ViewerFrame.svelte";
+
+  let {
+    repoId,
+    path,
+    before = null,
+    after,
+    bust = 0,
+  }: {
+    repoId: number;
+    path: string;
+    before?: ModelSide | null;
+    after: ModelSide;
+    bust?: number;
+  } = $props();
+
+  /** Rows drawn before "Show more". */
+  const PAGE = 200;
+
+  // Raw inside VersionLoad: up to 20,000 rows of cells, never changed in place, so not worth proxying.
+  const loader = new VersionLoad<DataTables>();
+  const data = $derived(loader.data);
+  const error = $derived(loader.error);
+  let tab = $state(0);
+  let filter = $state<RowFilter>(untrack(() => viewerChoice(path, "rows", ROW_FILTERS)));
+  let shown = $state(PAGE);
+  let expanded = $state(false);
+
+  $effect(() => {
+    void versionKey(repoId, path, bust, before, after);
+    untrack(() => {
+      shown = PAGE;
+      void loader.load(() => dataTables(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at))).then((d) => {
+        if (d) {
+          tab = Math.min(tab, Math.max(0, d.tables.length - 1));
+        }
+      });
+    });
+  });
+
+  onDestroy(() => loader.clear());
+
+  const table = $derived(data?.tables[tab] ?? null);
+  const compare = $derived(!!data?.compared);
+  const visible = $derived(table ? (compare && filter === "changed" ? table.rows.filter((r) => r.state !== "same") : table.rows) : []);
+  const hidden = $derived(table && compare && filter === "changed" ? table.rows.length - visible.length : 0);
+  const removedCols = $derived(new Set(table?.removedColumns ?? []));
+  const addedCols = $derived(new Set(table?.addedColumns ?? []));
+
+  function pick(f: RowFilter) {
+    filter = f;
+    shown = PAGE;
+    setViewerChoice(path, "rows", f);
+  }
+</script>
+
+<ViewerFrame kind="data" facts={data && table ? [{ text: `${data.kind} · ${plural(table.rowCount, "row")}` }] : []} bind:expanded>
+  {#snippet bar()}
+    {#if data && data.tables.length > 1}
+      <div class="seg" role="tablist" aria-label="Tables">
+        {#each data.tables as t, i (i)}
+          <button
+            type="button"
+            class="tbtn"
+            class:on={tab === i}
+            class:dirty={t.changed + t.added + t.removed > 0}
+            role="tab"
+            aria-selected={tab === i}
+            onclick={() => ((tab = i), (shown = PAGE))}>{t.name}</button
+          >
+        {/each}
+      </div>
+    {/if}
+    {#if compare}
+      <div class="seg" role="radiogroup" aria-label="Rows">
+        {#each ROW_FILTERS as f (f)}
+          <button type="button" class="tbtn" class:on={filter === f} role="radio" aria-checked={filter === f} onclick={() => pick(f)}
+            >{f === "changed" ? "Changed rows" : "All rows"}</button
+          >
+        {/each}
+      </div>
+    {/if}
+  {/snippet}
+
+  {#if error}
+    <ViewerError message={error} />
+  {:else if !data}
+    <p class="state"><LoadingBar label="Reading the table…" /></p>
+  {:else if !table}
+    <p class="state">No table in this file.</p>
+  {:else}
+    <div class="grid">
+      <table>
+        <thead>
+          <tr>
+            {#each table.columns as c, ci (ci)}
+              <th class:add={addedCols.has(c)} class:del={removedCols.has(c)} class:key={c === table.key}>{c}</th>
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each visible.slice(0, shown) as r, i (i)}
+            <tr class={r.state}>
+              {#each r.cells as [old, now], c (c)}
+                {#if r.state === "changed" && old !== now}
+                  {#if old !== null && now !== null}
+                    <td class="mod">{old} <span class="arrow">→</span> {now}</td>
+                  {:else if old !== null}
+                    <td class="mod"><span class="del">{old}</span> <span class="arrow">→</span> ∅</td>
+                  {:else}
+                    <td class="mod">∅ <span class="arrow">→</span> {now}</td>
+                  {/if}
+                {:else}
+                  <td>{now ?? old ?? ""}</td>
+                {/if}
+              {/each}
+            </tr>
+          {/each}
+          {#if visible.length > shown}
+            <tr class="note">
+              <td colspan={table.columns.length}>
+                <button type="button" class="tbtn solo" onclick={() => (shown += PAGE)}
+                  >Show {Math.min(PAGE, visible.length - shown).toLocaleString("en-US")} more of {(visible.length - shown).toLocaleString("en-US")}</button
+                >
+              </td>
+            </tr>
+          {/if}
+          {#if hidden > 0}
+            <tr class="note"><td colspan={table.columns.length}>{plural(hidden, "unchanged row")} hidden</td></tr>
+          {/if}
+        </tbody>
+      </table>
+    </div>
+    <div class="cap">
+      {#each tableCaption(table, compare) as p, i (i)}
+        {#if i > 0}<span>·</span>{/if}
+        {#if i === 0}<b>{p.text}</b>{:else}<span class={p.tone ? `d-${p.tone}` : ""}>{p.text}</span>{/if}
+      {/each}
+      {#if table.truncated}<span>· only the first 20,000 rows are compared</span>{/if}
+    </div>
+  {/if}
+</ViewerFrame>
+
+<style>
+  .state {
+    margin: 12px 10px;
+    font-size: 11.5px;
+  }
+  .err {
+    color: var(--bad-ink);
+  }
+  .grid {
+    overflow: auto;
+    min-height: 0;
+  }
+  table {
+    border-collapse: collapse;
+    font: 11px var(--mono);
+    min-width: 100%;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 3px 9px;
+    border-bottom: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    white-space: pre;
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+    color: var(--muted);
+    font-weight: 600;
+  }
+  th.key {
+    color: var(--fg);
+  }
+  th.add {
+    color: var(--add-ink);
+  }
+  th.del {
+    color: var(--bad-ink);
+    text-decoration: line-through;
+  }
+  td.mod {
+    background: var(--warn);
+    color: var(--warn-ink);
+  }
+  .arrow {
+    opacity: 0.6;
+  }
+  tr.added td {
+    background: var(--add);
+  }
+  tr.removed td {
+    background: var(--del);
+    text-decoration: line-through;
+    opacity: 0.75;
+  }
+  tr.note td {
+    color: var(--muted);
+    font: 10.5px var(--sans, inherit);
+    border-right: 0;
+  }
+  .tbtn.dirty::after {
+    content: " •";
+    color: var(--warn-ink);
+  }
+</style>

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import type { JobDetail } from "$lib/api";
-  import Icon from "$lib/components/Icon.svelte";
-  import Splitter from "$lib/components/Splitter.svelte";
+  import Icon from "$lib/components/chrome/Icon.svelte";
+  import Splitter from "$lib/components/chrome/Splitter.svelte";
   import { DETAIL_EVERY_MS, jobCenter } from "$lib/jobs/center.svelte";
   import { duration, isLive, jobLine } from "$lib/jobs/strip";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";

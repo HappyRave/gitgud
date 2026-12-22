@@ -14,7 +14,7 @@ fn extension(path: &str) -> &str {
 /// One side's images for [`Session::warm_textures`].
 #[derive(Debug, serde::Deserialize, specta::Type)]
 pub struct WarmSide {
-    pub version: crate::image::Version,
+    pub version: crate::version::Version,
     pub paths: Vec<String>,
 }
 
@@ -29,53 +29,53 @@ pub struct FileRange {
 }
 
 impl Session {
-    /// See [`Repo::cache_stats`].
+    /// See [`crate::caches::cache_stats`].
     ///
     /// # Errors
     /// [`Error::UnknownRepo`].
     pub fn cache_stats(&self, id: u32) -> Result<crate::caches::CacheStats, Error> {
-        Ok(self.get(id)?.repo.cache_stats())
+        Ok(crate::caches::cache_stats(&self.get(id)?.repo))
     }
 
-    /// See [`Repo::clear_unity_caches`]; returns the stats after.
+    /// See [`crate::caches::clear_unity_caches`]; returns the stats after.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::clear_unity_caches`].
+    /// [`Error::UnknownRepo`], or as [`crate::caches::clear_unity_caches`].
     pub fn clear_unity_caches(&self, id: u32) -> Result<crate::caches::CacheStats, Error> {
         let repo = self.get(id)?.repo;
-        repo.clear_unity_caches()?;
-        Ok(repo.cache_stats())
+        crate::caches::clear_unity_caches(&repo)?;
+        Ok(crate::caches::cache_stats(&repo))
     }
 
-    /// See [`Repo::clear_preview_cache`]; returns the stats after.
+    /// See [`crate::caches::clear_preview_cache`]; returns the stats after.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::clear_preview_cache`].
+    /// [`Error::UnknownRepo`], or as [`crate::caches::clear_preview_cache`].
     pub fn clear_preview_cache(&self, id: u32) -> Result<crate::caches::CacheStats, Error> {
         let repo = self.get(id)?.repo;
-        repo.clear_preview_cache()?;
-        Ok(repo.cache_stats())
+        crate::caches::clear_preview_cache(&repo)?;
+        Ok(crate::caches::cache_stats(&repo))
     }
 
-    /// [`Repo::repo_cache`] for each repo in `roots` that opens (missing folders are left
+    /// [`crate::caches::repo_cache`] for each repo in `roots` that opens (missing folders are left
     /// out), sharing an open repo's caches when it is open.
     #[must_use]
     pub fn repo_caches(&self, roots: &[PathBuf]) -> Vec<crate::caches::RepoCache> {
         roots
             .par_iter()
             .filter_map(|root| self.repo_at(root).ok())
-            .map(|repo| repo.repo_cache())
+            .map(|repo| crate::caches::repo_cache(&repo))
             .collect()
     }
 
-    /// [`Repo::clear_caches`] for the repo at `root`; returns its caches after.
+    /// [`crate::caches::clear_caches`] for the repo at `root`; returns its caches after.
     ///
     /// # Errors
-    /// As [`repo::open`] and [`Repo::clear_caches`].
+    /// As [`crate::repo::open`] and [`crate::caches::clear_caches`].
     pub fn clear_caches_at(&self, root: &Path) -> Result<crate::caches::RepoCache, Error> {
         let repo = self.repo_at(root)?;
-        repo.clear_caches()?;
-        Ok(repo.repo_cache())
+        crate::caches::clear_caches(&repo)?;
+        Ok(crate::caches::repo_cache(&repo))
     }
 
     /// The open repo at `root`, else a fresh one, without touching the open one's caches.
@@ -118,12 +118,13 @@ impl Session {
                             if cancel.is_cancelled() {
                                 break;
                             }
-                            let Ok(stored) = repo.stored_image(p, version) else {
+                            let Ok(stored) = crate::image::stored_image(repo, p, version) else {
                                 continue;
                             };
-                            let _ = repo.preview_texture(p, stored, max, bc, |stored| {
-                                repo.lfs_resolve_with_fetch(None, p, stored, 0)
-                            });
+                            let _ =
+                                crate::image::preview_texture(repo, p, stored, max, bc, |stored| {
+                                    repo.lfs_resolve_with_fetch(None, p, stored, 0)
+                                });
                         }
                     });
                 }
@@ -135,22 +136,22 @@ impl Session {
     /// Image `path` at `version` as git stores it (its content, or its LFS pointer).
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::stored_image`].
+    /// [`Error::UnknownRepo`], or as [`crate::image::stored_image`].
     pub fn stored_image(
         &self,
         id: u32,
         path: &str,
         version: &crate::image::Version,
     ) -> Result<Vec<u8>, Error> {
-        self.get(id)?.repo.stored_image(path, version)
+        crate::image::stored_image(&self.get(id)?.repo, path, version)
     }
 
-    /// Image `path` for 3D previews ([`Repo::preview_texture`]), `stored` being what
+    /// Image `path` for 3D previews ([`crate::image::preview_texture`]), `stored` being what
     /// [`Session::stored_image`] read; on a miss its LFS object is fetched as
     /// [`Session::image_bytes`] does.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::preview_texture`].
+    /// [`Error::UnknownRepo`], or as [`crate::image::preview_texture`].
     pub fn preview_texture(
         &self,
         id: u32,
@@ -160,16 +161,16 @@ impl Session {
         bc: bool,
     ) -> Result<crate::image::PreviewTexture, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.preview_texture(path, stored, max, bc, |stored| {
+        crate::image::preview_texture(&repo, path, stored, max, bc, |stored| {
             self.resolve_stored(id, &repo, path, stored)
         })
     }
 
-    /// The TerrainData asset `path` at `version` as GLB ([`Repo::terrain_glb`]), its LFS
+    /// The TerrainData asset `path` at `version` as GLB ([`crate::model::terrain_glb`]), its LFS
     /// object fetched first when it is small enough and `fetch` allows.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::terrain_glb`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::terrain_glb`].
     pub fn terrain_glb(
         &self,
         id: u32,
@@ -183,7 +184,7 @@ impl Session {
             self.fetch_pointed(id, &repo, path, &repo.file_at(path, version)?)?;
         }
         let _permit = crate::image::preview_permit();
-        repo.terrain_glb(path, version, max)
+        crate::model::terrain_glb(&repo, path, version, max)
     }
 
     /// A model file's meshes as the viewer packed them, kept in repo `id`'s preview cache
@@ -218,8 +219,8 @@ impl Session {
         version: &crate::image::Version,
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
-        let stored = repo.stored_image(path, version)?;
-        repo.decode_stored_image(path, stored, |stored| {
+        let stored = crate::image::stored_image(&repo, path, version)?;
+        crate::image::decode_stored_image(&repo, path, stored, |stored| {
             self.resolve_stored(id, &repo, path, stored)
         })
     }
@@ -228,7 +229,7 @@ impl Session {
     /// when `fetch` allows (else one not downloaded is refused).
     ///
     /// # Errors
-    /// As [`Repo::model_bytes`].
+    /// As [`crate::model::model_bytes`].
     pub fn model_bytes(
         &self,
         id: u32,
@@ -256,7 +257,7 @@ impl Session {
     /// `path` at `version` as stored, LFS objects up to the auto-fetch limit fetched first.
     ///
     /// # Errors
-    /// As [`Repo::file_bytes`].
+    /// As [`crate::preview::file_bytes`].
     pub fn file_bytes(
         &self,
         id: u32,
@@ -337,17 +338,17 @@ impl Session {
         crate::font::read_font(&bytes, face).map_err(|e| Error::Refused(format!("{path}: {e}")))
     }
 
-    /// See [`Repo::unity_asset_info`].
+    /// See [`crate::preview::unity_asset_info`].
     ///
     /// # Errors
-    /// As [`Repo::unity_asset_info`].
+    /// As [`crate::preview::unity_asset_info`].
     pub fn unity_asset_info(
         &self,
         id: u32,
         path: &str,
         version: &crate::image::Version,
     ) -> Result<crate::preview::UnityAssetInfo, Error> {
-        self.get(id)?.repo.unity_asset_info(path, version)
+        crate::preview::unity_asset_info(&self.get(id)?.repo, path, version)
     }
 
     /// Writes `path` at `version` to a read-only temp copy for opening in its default
@@ -378,14 +379,14 @@ impl Session {
         version: &crate::image::Version,
     ) -> Result<String, Error> {
         let repo = self.get(id)?.repo;
-        repo.model_reference(near, reference, version)?
+        crate::model::model_reference(&repo, near, reference, version)?
             .ok_or_else(|| Error::NotInVersion(reference.to_owned()))
     }
 
-    /// See [`Repo::model_info`]; without `fetch`, [`Repo::model_info_unfetched`].
+    /// See [`crate::model::model_info`]; without `fetch`, [`crate::model::model_info_unfetched`].
     ///
     /// # Errors
-    /// As [`Repo::model_info`].
+    /// As [`crate::model::model_info`].
     pub fn model_info(
         &self,
         id: u32,
@@ -395,10 +396,10 @@ impl Session {
     ) -> Result<Arc<crate::model::ModelInfo>, Error> {
         let repo = self.get(id)?.repo.clone();
         if !fetch {
-            return repo.model_info_unfetched(path, version);
+            return crate::model::model_info_unfetched(&repo, path, version);
         }
         let git = self.git().ok();
-        let info = repo.model_info(git.as_deref(), path, version)?;
+        let info = crate::model::model_info(&repo, git.as_deref(), path, version)?;
         if info.kind == crate::model::ModelKind::Prefab {
             self.prefetch_scene_lfs(id, version, &info);
         }
@@ -435,7 +436,7 @@ impl Session {
         let refused = |e: String| Error::Refused(format!("{path}: {e}"));
         let repo = self.get(id)?.repo.clone();
         // A file on disk is read by its boxes, never whole.
-        if let Some(file) = repo.local_file(path, version)? {
+        if let Some(file) = crate::preview::local_file(&repo, path, version)? {
             return crate::video::read_video_file(&file).map_err(refused);
         }
         let bytes = self.file_bytes(id, path, version)?;
@@ -458,10 +459,10 @@ impl Session {
             .map_err(|e| Error::Refused(format!("{path}: {e}")))
     }
 
-    /// See [`Repo::inline_mesh`]; LFS objects are fetched only with `fetch`.
+    /// See [`crate::model::inline_mesh`]; LFS objects are fetched only with `fetch`.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::inline_mesh`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::inline_mesh`].
     pub fn inline_mesh(
         &self,
         id: u32,
@@ -472,13 +473,13 @@ impl Session {
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
         let git = self.git().ok().filter(|_| fetch);
-        repo.inline_mesh(git.as_deref(), path, version, mesh)
+        crate::model::inline_mesh(&repo, git.as_deref(), path, version, mesh)
     }
 
-    /// See [`Repo::inline_meshes`]; LFS objects are fetched only with `fetch`.
+    /// See [`crate::model::inline_meshes`]; LFS objects are fetched only with `fetch`.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::inline_meshes`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::inline_meshes`].
     pub fn inline_meshes(
         &self,
         id: u32,
@@ -489,13 +490,13 @@ impl Session {
     ) -> Result<Vec<u8>, Error> {
         let repo = self.get(id)?.repo.clone();
         let git = self.git().ok().filter(|_| fetch);
-        repo.inline_meshes(git.as_deref(), path, version, meshes)
+        crate::model::inline_meshes(&repo, git.as_deref(), path, version, meshes)
     }
 
-    /// See [`Repo::clip_curves`].
+    /// See [`crate::model::clip_curves`].
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::clip_curves`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::clip_curves`].
     pub fn clip_curves(
         &self,
         id: u32,
@@ -504,13 +505,13 @@ impl Session {
         after: &crate::image::Version,
     ) -> Result<crate::model::ClipCurves, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.clip_curves(self.git().ok().as_deref(), path, before, after)
+        crate::model::clip_curves(&repo, self.git().ok().as_deref(), path, before, after)
     }
 
-    /// See [`Repo::clip_users`].
+    /// See [`crate::model::clip_users`].
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::clip_users`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::clip_users`].
     pub fn clip_users(
         &self,
         id: u32,
@@ -518,13 +519,13 @@ impl Session {
         version: &crate::image::Version,
     ) -> Result<Vec<String>, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.clip_users(&*self.git()?, path, version)
+        crate::model::clip_users(&repo, &*self.git()?, path, version)
     }
 
-    /// See [`Repo::sprite_sheet`].
+    /// See [`crate::model::sprite_sheet`].
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::sprite_sheet`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::sprite_sheet`].
     pub fn sprite_sheet(
         &self,
         id: u32,
@@ -532,13 +533,13 @@ impl Session {
         before: Option<&crate::image::Version>,
         after: &crate::image::Version,
     ) -> Result<crate::model::SpriteSheet, Error> {
-        self.get(id)?.repo.sprite_sheet(texture, before, after)
+        crate::model::sprite_sheet(&self.get(id)?.repo, texture, before, after)
     }
 
-    /// See [`Repo::data_tables`].
+    /// See [`crate::model::data_tables`].
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::data_tables`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::data_tables`].
     pub fn data_tables(
         &self,
         id: u32,
@@ -547,13 +548,13 @@ impl Session {
         after: &crate::image::Version,
     ) -> Result<crate::model::DataTables, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.data_tables(self.git().ok().as_deref(), path, before, after)
+        crate::model::data_tables(&repo, self.git().ok().as_deref(), path, before, after)
     }
 
-    /// See [`Repo::material_view`].
+    /// See [`crate::model::material_view`].
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::material_view`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::material_view`].
     pub fn material_view(
         &self,
         id: u32,
@@ -561,13 +562,13 @@ impl Session {
         version: &crate::image::Version,
     ) -> Result<crate::model::MaterialView, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.material_view(self.git().ok().as_deref(), path, version)
+        crate::model::material_view(&repo, self.git().ok().as_deref(), path, version)
     }
 
-    /// See [`Repo::material_users`].
+    /// See [`crate::model::material_users`].
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], or as [`Repo::material_users`].
+    /// [`Error::UnknownRepo`], or as [`crate::model::material_users`].
     pub fn material_users(
         &self,
         id: u32,
@@ -575,6 +576,6 @@ impl Session {
         version: &crate::image::Version,
     ) -> Result<Vec<String>, Error> {
         let repo = self.get(id)?.repo.clone();
-        repo.material_users(&*self.git()?, path, version)
+        crate::model::material_users(&repo, &*self.git()?, path, version)
     }
 }

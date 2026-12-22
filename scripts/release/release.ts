@@ -9,6 +9,9 @@ export const VERSION_FILES = [
   "package.json",
   "src-tauri/tauri.conf.json",
   "src-tauri/Cargo.toml",
+  "crates/gitgud-git/Cargo.toml",
+  "crates/gitgud-media/Cargo.toml",
+  "crates/gitgud-unity/Cargo.toml",
   "crates/gitgud-core/Cargo.toml",
   "crates/gitgud-cli/Cargo.toml",
 ];

@@ -1,5 +1,5 @@
 import { Group, InstancedMesh, type Material, type Mesh, type Object3D } from "three";
-import { pushTo } from "$lib/map";
+import { pushTo } from "$lib/util";
 
 /** What `instance` did, so it can be undone when the shading or the models change. */
 export interface Instanced {

@@ -1,5 +1,5 @@
 import type { ClipCurves, CurveKey, CurveTrack } from "$lib/api";
-import { pushTo } from "$lib/map";
+import { pushTo } from "$lib/util";
 import { plural } from "$lib/text";
 
 /**

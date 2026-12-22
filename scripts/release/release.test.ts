@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { absoluteImages, devBetween, frontMatter, imagePaths, parseAll, parseEntry, withFrontMatter } from "./changelog.ts";
 import { draftItems, draftNotes } from "./devBuild.ts";
 import { popupNotes, releaseBody } from "./notes.ts";
 import { devChannelTakes, manifest, prunable } from "./publish.ts";
-import { bumpVersion, notesProblems } from "./release.ts";
+import { bumpVersion, notesProblems, VERSION_FILES } from "./release.ts";
 import { compare, devVersion, isDev, newest, parse } from "./semver.ts";
+import { ROOT } from "./sh.ts";
 
 describe("versions", () => {
   it("parses releases and dev builds, and refuses anything else", () => {
@@ -153,6 +156,13 @@ describe("releasing", () => {
     expect(bumpVersion(toml, "0.9.1", "0.10.0")).toBe(toml.replace('version = "0.9.1"', 'version = "0.10.0"'));
     expect(bumpVersion('{\n  "version": "0.9.1"\n}', "0.9.1", "0.10.0")).toBe('{\n  "version": "0.10.0"\n}');
     expect(bumpVersion('{ "version": "0.9.0" }', "0.9.1", "0.10.0")).toBeNull();
+  });
+
+  it("bumps every crate of the workspace", () => {
+    const members = /members = \[([^\]]*)\]/.exec(readFileSync(join(ROOT, "Cargo.toml"), "utf8"))![1];
+    const crates = [...members.matchAll(/"([^"]+)"/g)].map((m) => `${m[1]}/Cargo.toml`);
+    expect(crates).toContain("crates/gitgud-git/Cargo.toml");
+    expect(VERSION_FILES.filter((f) => f.endsWith("Cargo.toml")).sort()).toEqual(crates.sort());
   });
 
   it("refuses notes without a summary or with a missing image", () => {

@@ -1,5 +1,12 @@
 [workspace]
-members = ["crates/gitgud-core", "crates/gitgud-cli", "src-tauri"]
+members = [
+    "crates/gitgud-git",
+    "crates/gitgud-media",
+    "crates/gitgud-unity",
+    "crates/gitgud-core",
+    "crates/gitgud-cli",
+    "src-tauri",
+]
 resolver = "3"
 
 # Dependencies (gix, YAML, image decoding) run optimized in dev builds; our own crates stay

@@ -1,6 +1,6 @@
 import type { BufferGeometry, Line, Material, Mesh, Object3D, Points, Texture } from "three";
 import type { LoadedModel } from "./load";
-import { textureEvents } from "./events";
+import { textureEvents } from "./runtime";
 
 /** Roughly how much loaded model data the viewer keeps before dropping the least recently used. */
 export const MODEL_CACHE_BUDGET = 256 * 1024 * 1024;
@@ -96,15 +96,50 @@ function unseenBytes(textures: Texture[], seen: Set<object>): number {
   return n;
 }
 
+function disposeMaterialTextures(m: Material, textures: Set<Texture>, skipShared: boolean) {
+  for (const t of texturesOf(m)) {
+    if (!skipShared || !t.userData?.shared) {
+      textures.add(t);
+    }
+  }
+}
+
 function disposeAll(geometries: BufferGeometry[], materials: Material[]) {
+  const textures = new Set<Texture>();
   for (const g of geometries) {
     g.dispose();
   }
   for (const m of materials) {
-    for (const t of texturesOf(m)) {
-      t.dispose();
-    }
+    disposeMaterialTextures(m, textures, false);
     m.dispose();
+  }
+  for (const t of textures) {
+    t.dispose();
+  }
+}
+
+/** Releases GPU resources owned by a loaded model, skipping anything marked shared by the cache. */
+export function disposeLoadedModel(m: LoadedModel | null | undefined) {
+  if (!m) {
+    return;
+  }
+  const textures = new Set<Texture>();
+  m.root.traverse((o: Object3D) => {
+    const renderable = o as { geometry?: { userData?: { shared?: boolean }; dispose(): void }; material?: Material | Material[]; userData?: { lit?: Material | Material[] } };
+    if (renderable.geometry && !renderable.geometry.userData?.shared) {
+      renderable.geometry.dispose();
+    }
+    const mats = [renderable.userData?.lit ?? renderable.material].flat().filter(Boolean) as Material[];
+    for (const mat of mats) {
+      if (mat.userData?.shared) {
+        continue;
+      }
+      disposeMaterialTextures(mat, textures, true);
+      mat.dispose();
+    }
+  });
+  for (const t of textures) {
+    t.dispose();
   }
 }
 
