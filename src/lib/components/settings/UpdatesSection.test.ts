@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelHeads } from "$lib/api";
 import { prefs, setUpdateChannel } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
-import { updates } from "$lib/updates.svelte";
-import { whatsNew } from "$lib/whatsNew.svelte";
+import { updates } from "$lib/updates/updates.svelte";
+import { whatsNew } from "$lib/updates/whatsNew.svelte";
 import UpdatesSection from "./UpdatesSection.svelte";
 
-vi.mock("$lib/version", async (actual) => {
-  const real = await actual<typeof import("$lib/version")>();
+vi.mock("$lib/updates/version", async (actual) => {
+  const real = await actual<typeof import("$lib/updates/version")>();
   return { ...real, APP_VERSION: "0.9.2-dev.352", BUILD_CHANNEL: "dev" };
 });
 

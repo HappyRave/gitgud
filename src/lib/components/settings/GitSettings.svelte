@@ -14,7 +14,7 @@
     type GitInventory,
     type RemoteCheck,
   } from "$lib/api";
-  import { checkLatestGit, gitRelease } from "$lib/gitLatest.svelte";
+  import { checkLatestGit, gitRelease } from "$lib/updates/gitLatest.svelte";
   import { samePath } from "$lib/library/filter";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { APP_VERSION } from "$lib/version";
+  import { APP_VERSION } from "$lib/updates/version";
 
   let {
     title,

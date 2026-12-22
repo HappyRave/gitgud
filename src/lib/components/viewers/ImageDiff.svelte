@@ -15,7 +15,7 @@
   import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatBytes } from "$lib/text";
-  import { type FetchLfs, SideFetches } from "$lib/lfsFetch.svelte";
+  import { type FetchLfs, SideFetches } from "$lib/lfs/fetch.svelte";
   import { grouped } from "$lib/menu";
   import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";

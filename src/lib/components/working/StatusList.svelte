@@ -10,7 +10,7 @@
   import { EMPTY_STATUS } from "$lib/repo/session.svelte";
   import { menuPosition, type OpenMenu } from "$lib/menu";
   import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
-  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable, type FileRef } from "$lib/working";
+  import { fileKey, fileOrder, pickedPaths, selectedPathsForSide, stageable, type FileRef } from "$lib/changes/working";
   import ChangeBadge from "$lib/components/chrome/ChangeBadge.svelte";
   import FolderRow from "$lib/components/chrome/FolderRow.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";

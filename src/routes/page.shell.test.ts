@@ -257,6 +257,20 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
     expect(reads()).toBe(1);
   });
 
+  it("closes with Esc a panel that a shortcut swapped in for Settings", async () => {
+    app({ launch_path: () => "C:/work/repo" });
+    render(Page);
+    await screen.findByText("first commit");
+
+    await fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    await fireEvent.keyDown(settings, { key: "p", ctrlKey: true });
+    const quick = await screen.findByRole("dialog", { name: "Go to repository" });
+    expect(settings.parentElement).toHaveClass("shut");
+    await fireEvent.keyDown(quick, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Go to repository" })).toBeNull();
+  });
+
   it("explains push rejections and runs 1-click Pull fix", async () => {
     const calls = app({
       launch_path: () => "C:/work/repo",

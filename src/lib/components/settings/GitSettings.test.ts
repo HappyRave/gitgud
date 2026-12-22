@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitChoice, GitInstall, GitInventory } from "$lib/api";
-import { gitRelease } from "$lib/gitLatest.svelte";
+import { gitRelease } from "$lib/updates/gitLatest.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import GitSettings from "./GitSettings.svelte";
 

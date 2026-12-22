@@ -4,7 +4,7 @@
   import { getRepoTab } from "$lib/repo/context";
   import { getRepoProgress } from "$lib/repo/activity";
   import { imageUrl, isImage } from "$lib/images";
-  import type { FetchSide } from "$lib/lfsFetch.svelte";
+  import type { FetchSide } from "$lib/lfs/fetch.svelte";
   import type { ModelSide } from "$lib/model/open";
   import { prefs, viewModeFor } from "$lib/prefs.svelte";
   import { sameData } from "$lib/util";

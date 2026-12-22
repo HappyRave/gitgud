@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { pickFolder } from "$lib/api";
-  import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
-  import { cloneUrlFrom } from "$lib/cloneUrl";
+  import { cloneTask, type CloneRequest } from "$lib/library/clone.svelte";
+  import { cloneUrlFrom } from "$lib/library/cloneUrl";
   import { taskFraction, taskText } from "$lib/taskProgress";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";

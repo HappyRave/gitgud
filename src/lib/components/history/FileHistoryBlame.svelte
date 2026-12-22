@@ -3,7 +3,7 @@
   import { blameFile, commitFileDiff, commitUnityDiff, fileHistory, type BlameLine, type FileCommit } from "$lib/api";
   import { detectLanguage, highlightLine } from "$lib/diff/highlight";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
+  import { clampList, commitListsHeight, SPLIT_PX } from "$lib/changes/inspector";
   import { setPaneSize } from "$lib/prefs.svelte";
   import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";

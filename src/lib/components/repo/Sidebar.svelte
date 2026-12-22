@@ -1,24 +1,12 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import { repoTab } from "$lib/repo/context";
   import { refActions } from "$lib/repo/menus";
-  import { branchFolderMenu, lockMenu, proposalMenu, remoteMenu, stackLevelMenu, stackMenu, unreadableMenu, worktreeMenu } from "$lib/repo/rowMenus";
+  import { branchFolderMenu, lockMenu, remoteMenu, stackLevelMenu, stackMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/util";
   import { fileName, plural, repoName } from "$lib/text";
-  import {
-    type Branch,
-    type BranchStack,
-    type Branches,
-    type LfsInfo,
-    type LfsLock,
-    type ProposalSummary,
-    type UnreadableProposal,
-    type StashEntry,
-    type TagInfo,
-    type WorktreeInfo,
-  } from "$lib/api";
+  import type { Branch } from "$lib/api";
   import { aheadBehind, branchTree, remoteTreeRows, visibleRows } from "$lib/sidebar/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { branchMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "$lib/refs/menus";
@@ -27,6 +15,7 @@
   import Icon from "$lib/components/chrome/Icon.svelte";
   import GlyphText from "$lib/components/chrome/GlyphText.svelte";
   import LockIcon from "$lib/components/chrome/LockIcon.svelte";
+  import InboxSection from "./InboxSection.svelte";
 
   const { session, nav, actions, menus, extras, edits, conflicts } = repoTab();
 
@@ -45,9 +34,6 @@
   const error = $derived(extras.branchError);
   const stashError = $derived(extras.stashError);
   const tags = $derived(extras.tagList);
-  const proposals = $derived(extras.activeProposals);
-  const unreadable = $derived(extras.unreadableProposals);
-  const selectedProposal = $derived(nav.detail?.kind === "proposal" ? nav.detail.id : null);
   const stacks = $derived(extras.stackList);
   const worktrees = $derived(extras.linkedWorktrees);
 
@@ -114,72 +100,6 @@
 
   const rows = $derived(data ? visibleRows(branchTree(data.local), collapsed) : []);
 
-  const picked = new SvelteSet<string>();
-  let pickAnchor: string | null = null;
-  $effect(() => {
-    const valid = new Set(proposals.map((p) => p.id));
-    untrack(() => {
-      for (const id of picked) {
-        if (!valid.has(id)) {
-          picked.delete(id);
-        }
-      }
-      if (pickAnchor && !valid.has(pickAnchor)) {
-        pickAnchor = null;
-      }
-    });
-  });
-  const pickedIds = $derived(proposals.filter((p) => picked.has(p.id)).map((p) => p.id));
-  /** Which reject or remove button waits for its second click; an unreadable proposal's by its id. */
-  const armed = new ArmedConfirm<string>();
-  onDestroy(() => armed.clear());
-
-  function pickProposal(event: MouseEvent, id: string) {
-    armed.clear();
-    const ctrl = event.ctrlKey || event.metaKey;
-    if (!ctrl && !event.shiftKey) {
-      picked.clear();
-      pickAnchor = id;
-      nav.selectProposalFromDrawer(id);
-      return;
-    }
-    if (picked.size === 0 && selectedProposal) {
-      picked.add(selectedProposal);
-    }
-    const anchor = pickAnchor ?? selectedProposal;
-    const from = proposals.findIndex((p) => p.id === anchor);
-    const to = proposals.findIndex((p) => p.id === id);
-    if (event.shiftKey && from >= 0 && to >= 0) {
-      if (!ctrl) {
-        picked.clear();
-      }
-      for (const p of proposals.slice(Math.min(from, to), Math.max(from, to) + 1)) {
-        picked.add(p.id);
-      }
-      return;
-    }
-    toggleSet(picked, id);
-    pickAnchor = id;
-  }
-
-  function rejectClick(kind: "picked" | "all") {
-    if (!armed.confirm(kind)) {
-      return;
-    }
-    const ids = kind === "all" ? proposals.map((p) => p.id) : pickedIds;
-    picked.clear();
-    actions.rejectProposals(ids);
-  }
-
-  function onProposalKey(event: KeyboardEvent, id: string) {
-    if (event.key === "Delete" && !busy) {
-      event.preventDefault();
-      if (pickedIds.length === 0) {
-        picked.add(id);
-      }
-      rejectClick("picked");
-    }
-  }
 </script>
 
 <nav class="side" aria-label="Sidebar" bind:this={sideEl}>
@@ -203,81 +123,7 @@
     </ul>
   </section>
 
-  {#if proposals.length + unreadable.length > 0}
-    <section aria-label="Inbox">
-      <h3>
-        Inbox <span class="ct">{proposals.length + unreadable.length}</span>
-        {#if proposals.length > 0}
-          {#if pickedIds.length > 0}
-            <button
-              type="button"
-              class="sact hact"
-              class:armed={armed.isArmed("picked")}
-              disabled={busy}
-              title="Reject the selected proposals"
-              onclick={() => rejectClick("picked")}>{armed.isArmed("picked") ? `Reject ${pickedIds.length}?` : `Reject ${pickedIds.length}`}</button
-            >
-          {:else}
-            <button
-              type="button"
-              class="sact hact"
-              class:armed={armed.isArmed("all")}
-              disabled={busy}
-              title={armed.isArmed("all") ? "Click again to reject every proposal in the Inbox" : "Reject every proposal in the Inbox"}
-              onclick={() => rejectClick("all")}>{armed.isArmed("all") ? `Reject ${proposals.length}?` : "Clear"}</button
-            >
-          {/if}
-        {/if}
-      </h3>
-      <ul>
-        {#each proposals as proposal (proposal.id)}
-          {@const subject = proposal.message.split(/\r?\n/, 1)[0] ?? proposal.message}
-          {@const sel = picked.size > 0 ? picked.has(proposal.id) : proposal.id === selectedProposal}
-          <li>
-            <button
-              class="it"
-              class:sel
-              aria-current={proposal.id === selectedProposal ? "true" : undefined}
-              aria-pressed={picked.size > 0 ? sel : undefined}
-              title="{subject} · {proposal.agent} · Ctrl/Shift-click to select several, Del to reject"
-              onmousedown={(e) => {
-                if (e.shiftKey) {
-                  e.preventDefault();
-                }
-              }}
-              onclick={(e) => pickProposal(e, proposal.id)}
-              onkeydown={(e) => onProposalKey(e, proposal.id)}
-              oncontextmenu={(e) => openMenu(e, proposalMenu(menus, proposal, picked.has(proposal.id) ? pickedIds : undefined))}
-            >
-              <span class="ic"><Icon name="sparkle" /></span>
-              <span class="nm">{subject}</span>
-              {#if proposal.riskFlags.length > 0}
-                <span class="r warn-ct"><Icon name="warning" />{proposal.riskFlags.length}</span>
-              {:else}
-                <span class="r">{proposal.agent}</span>
-              {/if}
-            </button>
-          </li>
-        {/each}
-        {#each unreadable as u (u.id)}
-          <li oncontextmenu={(e) => openMenu(e, unreadableMenu(menus, u))}>
-            <div class="it" title="Damaged, or written by a newer gitgud: {u.reason}">
-              <span class="ic warn-ct"><Icon name="warning" /></span>
-              <span class="nm">Unreadable proposal</span>
-              <button
-                type="button"
-                class="sact"
-                class:armed={armed.isArmed(u.id)}
-                disabled={busy}
-                title={armed.isArmed(u.id) ? "Click again to delete it for good" : "Delete this proposal"}
-                onclick={() => armed.confirm(u.id) && actions.removeUnreadableProposal(u.id)}>{armed.isArmed(u.id) ? "Remove?" : "Remove"}</button
-              >
-            </div>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
+  <InboxSection onmenu={openMenu} />
 
   {#if worktrees.length > 0}
     <section aria-label="Agent Worktrees">
@@ -549,135 +395,138 @@
     border-right: 1px solid var(--line);
     padding-bottom: 8px;
   }
-  section {
-    padding: 6px 0 2px;
-  }
-  h3 {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0;
-    padding: 3px 10px;
-    font: 600 10.5px var(--mono);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--muted);
-  }
-  .err {
-    margin: 2px 10px 4px;
-    color: var(--bad-ink);
-    overflow-wrap: anywhere;
-  }
-  .ct {
-    margin-left: auto;
-    font-weight: 400;
-  }
-  /* Overlaps the header's padding so the 18 px button doesn't make the header row taller. */
-  .add {
-    margin: -2px 0;
-  }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .it {
-    border: 0;
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    height: var(--row-h-sm, 22px);
-    padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
-    white-space: nowrap;
-    overflow: hidden;
-    cursor: default;
-  }
-  .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .it:hover {
-    background: var(--hover);
-  }
-  .it[aria-disabled] {
-    color: var(--muted);
-  }
-  .it.cur {
-    font-weight: 600;
-  }
-  .it.sel {
-    background: var(--sel);
-  }
-  .ic {
-    width: 12px;
-    text-align: center;
-    color: var(--muted);
-    flex: none;
-  }
-  .r {
-    flex: none;
-    margin-left: auto;
-    color: var(--muted);
-    font: 10.5px var(--mono);
-  }
-  .warn-ct {
-    color: var(--warn-ink);
-  }
-  .wcount {
-    font: 600 10px var(--mono);
-    color: var(--l0);
-  }
-  .stack-grp {
-    margin-bottom: 4px;
-  }
-  .stack-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 10px;
-    font: 600 10.5px var(--mono);
-    color: var(--muted);
-  }
-  .sact {
-    display: inline-flex;
-    align-items: center;
-    background: transparent;
-    height: 18px;
-    margin-left: auto;
-    padding: 0 5px;
-    border: 1px solid var(--line);
-    border-radius: 3px;
-    font: 600 10px/16px var(--mono);
-    color: var(--l0);
-    cursor: default;
-  }
-  .sact:hover:not(:disabled) {
-    background: var(--hover);
-  }
-  .sact:disabled {
-    opacity: 0.5;
-  }
-  .hact {
-    flex: none;
-    white-space: nowrap;
-    margin-left: 0;
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  .sact.armed {
-    border-color: var(--warn-ink);
-    color: var(--warn-ink);
-  }
-  .leaf {
-    color: var(--muted);
-  }
-  .leaf:hover {
-    color: var(--fg);
+  /* Global under `.side`: the sections that are their own components use the same rows. */
+  .side :global {
+    section {
+      padding: 6px 0 2px;
+    }
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      padding: 3px 10px;
+      font: 600 10.5px var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .err {
+      margin: 2px 10px 4px;
+      color: var(--bad-ink);
+      overflow-wrap: anywhere;
+    }
+    .ct {
+      margin-left: auto;
+      font-weight: 400;
+    }
+    /* Overlaps the header's padding so the 18 px button doesn't make the header row taller. */
+    .add {
+      margin: -2px 0;
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .it {
+      border: 0;
+      background: transparent;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      height: var(--row-h-sm, 22px);
+      padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
+      white-space: nowrap;
+      overflow: hidden;
+      cursor: default;
+    }
+    .nm {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .it:hover {
+      background: var(--hover);
+    }
+    .it[aria-disabled] {
+      color: var(--muted);
+    }
+    .it.cur {
+      font-weight: 600;
+    }
+    .it.sel {
+      background: var(--sel);
+    }
+    .ic {
+      width: 12px;
+      text-align: center;
+      color: var(--muted);
+      flex: none;
+    }
+    .r {
+      flex: none;
+      margin-left: auto;
+      color: var(--muted);
+      font: 10.5px var(--mono);
+    }
+    .warn-ct {
+      color: var(--warn-ink);
+    }
+    .wcount {
+      font: 600 10px var(--mono);
+      color: var(--l0);
+    }
+    .stack-grp {
+      margin-bottom: 4px;
+    }
+    .stack-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 10px;
+      font: 600 10.5px var(--mono);
+      color: var(--muted);
+    }
+    .sact {
+      display: inline-flex;
+      align-items: center;
+      background: transparent;
+      height: 18px;
+      margin-left: auto;
+      padding: 0 5px;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      font: 600 10px/16px var(--mono);
+      color: var(--l0);
+      cursor: default;
+    }
+    .sact:hover:not(:disabled) {
+      background: var(--hover);
+    }
+    .sact:disabled {
+      opacity: 0.5;
+    }
+    .hact {
+      flex: none;
+      white-space: nowrap;
+      margin-left: 0;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .sact.armed {
+      border-color: var(--warn-ink);
+      color: var(--warn-ink);
+    }
+    .leaf {
+      color: var(--muted);
+    }
+    .leaf:hover {
+      color: var(--fg);
+    }
   }
 </style>

@@ -1,5 +1,5 @@
 import type { BinaryMeta } from "$lib/api";
-import type { FetchLfs } from "$lib/lfsFetch.svelte";
+import type { FetchLfs } from "$lib/lfs/fetch.svelte";
 import type { ModelSide } from "$lib/model/open";
 
 /** What `FilePreview` gives every viewer. */

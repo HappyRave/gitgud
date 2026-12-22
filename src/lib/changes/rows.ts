@@ -1,7 +1,7 @@
 import type { Change, Entry, FileChange, FileStat, Side, Status } from "$lib/api";
 import { fileName } from "$lib/text";
 import { byName } from "$lib/tree";
-import type { FileRef } from "$lib/working";
+import type { FileRef } from "./working";
 import { extCounts, matchesFilter, type FilterQuery } from "./filter";
 
 /** The one-letter mark of a file change, as git prints it. */

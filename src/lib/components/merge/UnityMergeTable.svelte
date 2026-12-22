@@ -11,25 +11,14 @@
     type RowPick,
   } from "$lib/api";
   import { inTextField } from "$lib/keys";
-  import { clock } from "$lib/time";
-  import {
-    type Choice,
-    type Filter,
-    choiceOf,
-    matches,
-    openClashes,
-    picksSince,
-    resultSources,
-    resultText,
-    toPicks,
-  } from "$lib/merge/property";
-  import { TINT } from "$lib/model/compare";
+  import { type Choice, type Filter, choiceOf, matches, picksSince, resultText, toPicks } from "$lib/merge/property";
+  import { ResultDraft } from "$lib/merge/resultDraft.svelte";
   import { setModelShading } from "$lib/prefs.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
   import { sameData } from "$lib/util";
   import FileName from "$lib/components/chrome/FileName.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
-  import ModelViewer from "$lib/components/viewers/ModelViewer.svelte";
+  import MergeResultPane from "./MergeResultPane.svelte";
 
   const repoProgress = getRepoProgress();
 
@@ -75,12 +64,10 @@
   let clashLimit = $state(CLASH_STEP);
   let check = $state<MergeCheck | null>(null);
   let checkError = $state<string | null>(null);
-  /** The 3D result pane (R9, A: built on demand from the picks of that moment). */
   let resultOpen = $state(false);
-  let built = $state<{ picks: Map<string, Choice>; at: string; bust: number } | null>(null);
-  let building = $state(false);
-  let buildError = $state<string | null>(null);
-  let buildSeq = 0;
+  const draft = new ResultDraft((picked) =>
+    repoProgress.activity("Drafting merged Unity file…", () => propertyMergeDraft(repoId, path, toPicks(rows, picked))),
+  );
   let loadedFileKey = "";
   let resultEl = $state<HTMLElement | null>(null);
   let editInput = $state<HTMLInputElement | null>(null);
@@ -162,10 +149,7 @@
         currentId = null;
         check = null;
         checkError = null;
-        built = null;
-        building = false;
-        buildError = null;
-        buildSeq += 1;
+        draft.reset();
       }
     });
     repoProgress.activity("Loading property merge…", () => propertyMerge(repoId, path)).then(
@@ -187,9 +171,7 @@
         if (!currentId || !ids.has(currentId)) {
           currentId = m.rows[0]?.id ?? null;
         }
-        built = null;
-        building = false;
-        buildSeq += 1;
+        draft.reset();
         if (has3d && resultOpen) {
           buildResult();
         }
@@ -234,41 +216,19 @@
     };
   });
 
-  const since = $derived(built ? picksSince(rows, built.picks, picks) : 0);
-  const sources = $derived(built ? resultSources(rows, built.picks) : null);
+  const since = $derived(draft.built ? picksSince(rows, draft.built.picks, picks) : 0);
 
   function buildResult() {
-    if (!merge) {
-      return;
+    if (merge) {
+      void draft.build(picks);
     }
-    const snapshot = new Map(picks);
-    // A newer build, another file or a changed conflict moves `buildSeq` on.
-    const seq = ++buildSeq;
-    building = true;
-    buildError = null;
-    repoProgress.activity("Drafting merged Unity file…", () => propertyMergeDraft(repoId, path, toPicks(rows, snapshot))).then(
-      () => {
-        if (seq !== buildSeq) {
-          return;
-        }
-        const at = clock(Date.now() / 1000);
-        built = { picks: snapshot, at, bust: (built?.bust ?? 0) + 1 };
-        building = false;
-      },
-      (err) => {
-        if (seq === buildSeq) {
-          buildError = String(err);
-          building = false;
-        }
-      },
-    );
   }
 
   function toggleResult() {
     resultOpen = !resultOpen;
     if (resultOpen) {
       setModelShading("changes");
-      if (!built || since > 0) {
+      if (!draft.built || since > 0) {
         buildResult();
       }
     }
@@ -350,7 +310,7 @@
       }
       return;
     }
-    if ((event.key === "r" || event.key === "R") && resultOpen && !building) {
+    if ((event.key === "r" || event.key === "R") && resultOpen && !draft.building) {
       event.preventDefault();
       buildResult();
       return;
@@ -605,38 +565,7 @@
     </div>
     </div>
     {#if has3d && resultOpen}
-      <section class="result" bind:this={resultEl} aria-label="Merged result in 3D">
-        <div class="ph">
-          <span class="name">Result{built ? ` · built ${built.at}` : ""}</span>
-          {#if building}<span class="ct">· building…</span>{/if}
-        </div>
-        {#if since > 0 && !building && !buildError}
-          <div class="stale" role="status">
-            Out of date · {since} pick{since === 1 ? "" : "s"} since
-            <span class="grow"></span>
-            <button type="button" class="sm" onclick={buildResult}><span class="run">Rebuild <span class="k">R</span></span></button>
-          </div>
-        {/if}
-        {#if buildError}
-          <div class="stale" role="alert">
-            <span class="bad">{buildError}</span>
-            <span class="grow"></span>
-            <button type="button" class="sm" onclick={buildResult}><span class="run">Retry <span class="k">R</span></span></button>
-          </div>
-        {:else if built}
-          <div class="viewer">
-            <ModelViewer {repoId} {path} after={{ label: "Merged result", at: { at: "draft" } }} bust={built.bust} {sources} />
-          </div>
-          <div class="legend" aria-label="Tint">
-            <span><i style:background={TINT.yours}></i>from {yoursLabel}</span>
-            <span><i style:background={TINT.theirs}></i>from {theirsLabel}</span>
-            <span><i style:background={TINT.clash}></i>clash</span>
-            <span class="muted">white: unchanged · Changes shading</span>
-          </div>
-        {:else}
-          <p class="note">Building the result…</p>
-        {/if}
-      </section>
+      <MergeResultPane {repoId} {path} {draft} {rows} {since} {yoursLabel} {theirsLabel} onbuild={buildResult} bind:el={resultEl} />
     {/if}
     </div>
   {/if}
@@ -648,13 +577,6 @@
     flex-direction: column;
     min-height: 0;
     height: 100%;
-  }
-  .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-transform: none;
-    letter-spacing: 0;
   }
   .fbar.wrap {
     flex-wrap: wrap;
@@ -689,46 +611,11 @@
   .body.split {
     grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
   }
-  .left,
-  .result {
+  .left {
     display: flex;
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-  }
-  .result {
-    border-left: 1px solid var(--line);
-  }
-  .result .viewer {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-  }
-  .stale {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 10px;
-    background: var(--warn);
-    color: var(--warn-ink);
-    font-size: 11.5px;
-  }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--line);
-    font-size: 11px;
-  }
-  .legend i {
-    display: inline-block;
-    width: 9px;
-    height: 9px;
-    border-radius: 2px;
-    margin-right: 5px;
-    vertical-align: -1px;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
   }
   .tbl {
     width: 100%;

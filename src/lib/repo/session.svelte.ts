@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
 import { forgetRevisionFilter } from "$lib/changes/state.svelte";
-import { clearDraft } from "$lib/commitMessages";
+import { clearDraft } from "$lib/changes/commitMessages";
 import { type Failure, failure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import {

@@ -106,7 +106,3 @@ export function resultSources(
   }
   return out;
 }
-
-export function openClashes(rows: readonly MergeRow[], picks: ReadonlyMap<string, Choice>): number {
-  return rows.filter((r) => r.source === "clash" && !picks.has(r.id)).length;
-}

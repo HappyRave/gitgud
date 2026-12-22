@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Head, Side } from "$lib/api";
-  import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/inspector";
+  import { changesHeight, clampList, commitHeight, moveStagedLine, SPLIT_PX, stagedHeight } from "$lib/changes/inspector";
   import { inTextField, isFindKey, workingKey } from "$lib/keys";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, paneLists, visibleFiles, type PaneKind, type PaneOptions } from "$lib/changes/rows";
@@ -24,7 +24,7 @@
     stepFile,
     type FileRef,
     type FileSelection,
-  } from "$lib/working";
+  } from "$lib/changes/working";
   import type { PickedFile } from "$lib/compare/files";
   import type { ImageAt } from "$lib/images";
   import ChangesBar from "./ChangesBar.svelte";

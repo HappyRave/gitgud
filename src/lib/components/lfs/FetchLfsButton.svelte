@@ -1,5 +1,5 @@
 <script lang="ts" generics="S extends string">
-  import type { SideFetches } from "$lib/lfsFetch.svelte";
+  import type { SideFetches } from "$lib/lfs/fetch.svelte";
   import { formatBytes } from "$lib/text";
 
   let {

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
   import {
     gitInfo,
     launchPath,
@@ -36,19 +35,19 @@
   import RepoView from "$lib/components/repo/RepoView.svelte";
   import ScanFolderDialog from "$lib/components/dialogs/ScanFolderDialog.svelte";
   import ShortcutSheet from "$lib/components/chrome/ShortcutSheet.svelte";
-  import TabBar, { type RepoTabInfo } from "$lib/components/chrome/TabBar.svelte";
+  import TabBar from "$lib/components/chrome/TabBar.svelte";
   import UpdateDialog from "$lib/components/dialogs/UpdateDialog.svelte";
   import WhatsNewView from "$lib/components/chrome/WhatsNewView.svelte";
-  import { closeWhatsNew, onLaunch, showWhatsNew, whatsNew, whatsNewTab } from "$lib/whatsNew.svelte";
+  import { closeWhatsNew, onLaunch, showWhatsNew, whatsNew, whatsNewTab } from "$lib/updates/whatsNew.svelte";
   import { blockBrowserMenu } from "$lib/browserMenu";
   import { installPress } from "$lib/press";
   import { installRadioKeys } from "$lib/radioKeys";
   import { anyModalOpen } from "$lib/modal.svelte";
   import { jobCenter } from "$lib/jobs/center.svelte";
-  import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
+  import { cloneTask, type CloneRequest } from "$lib/library/clone.svelte";
   import { repoName } from "$lib/text";
-  import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "$lib/updates.svelte";
-  import { checkLatestGit } from "$lib/gitLatest.svelte";
+  import { checkForUpdates, dismissOffer, scheduleUpdateChecks, skipOffer, updates } from "$lib/updates/updates.svelte";
+  import { checkLatestGit } from "$lib/updates/gitLatest.svelte";
   import {
     isCloseTabKey,
     isCommandPaletteKey,
@@ -61,6 +60,7 @@
   } from "$lib/keys";
   import { stepTextSize } from "$lib/textSize";
   import { folderChoices, folderPathLabel, pathKey } from "$lib/library/filter";
+  import { OpenTabs } from "$lib/library/openTabs.svelte";
   import { applyDensity, applyTheme, prefs } from "$lib/prefs.svelte";
 
   /** The git every command runs; Settings › Git replaces it. */
@@ -76,15 +76,12 @@
   };
 
   let library = $state<LibrarySnapshot>(EMPTY_LIBRARY);
-  let openTabs = $state<RepoTabInfo[]>([]);
-  let activePath = $state<string | null>(null);
-  const mountedTabs = new SvelteSet<string>();
-  const libShown = $derived(activePath === null && !whatsNew.shown);
-  let prevTabOnOpen = $state<string | null>(null);
+  const tabs = new OpenTabs(() => library.repos, persistTabs);
+  const libShown = $derived(tabs.activePath === null && !whatsNew.shown);
   $effect(() => {
-    if (!whatsNew.shown && activePath !== null) {
-      const k = pathKey(activePath);
-      untrack(() => mountedTabs.add(k));
+    if (!whatsNew.shown && tabs.activePath !== null) {
+      const k = pathKey(tabs.activePath);
+      untrack(() => tabs.mounted.add(k));
     }
   });
   let booted = $state(false);
@@ -92,14 +89,19 @@
   /** Why the Library couldn't be read; its file stays as it is until the app restarts. */
   let libraryError = $state.raw<Failure | null>(null);
 
-  let quickSwitchOpen = $state(false);
-  let paletteOpen = $state(false);
-  let shortcutsOpen = $state(false);
-  let settingsOpen = $state(false);
+  type Panel = "quickSwitch" | "palette" | "shortcuts" | "settings";
+  /** The app's own panel over the tabs, one at a time. */
+  let panel = $state<Panel | null>(null);
+  /** Closes `which`, and leaves any other panel open. */
+  const closePanel = (which: Panel) => {
+    if (panel === which) {
+      panel = null;
+    }
+  };
   /** The section Settings opens at, when something asked for one. */
   let settingsSection = $state<string | null>(null);
   $effect(() => {
-    if (!settingsOpen) {
+    if (panel !== "settings") {
       settingsSection = null;
     }
   });
@@ -129,10 +131,9 @@
     }
   }
 
-  const openPathSet = $derived(new Set(openTabs.map((t) => pathKey(t.path))));
   const appModalOpen = $derived(anyModalOpen());
   const activeCtx = $derived(
-    activePath !== null ? (repoViews[pathKey(activePath)]?.getPaletteContext() ?? null) : null,
+    tabs.activePath !== null ? (repoViews[pathKey(tabs.activePath)]?.getPaletteContext() ?? null) : null,
   );
 
   // Settings stays mounted once opened, so reopening reruns none of its reads; opened on another repo, it remounts.
@@ -144,7 +145,7 @@
     }
   });
   $effect(() => {
-    if (!settingsOpen) {
+    if (panel !== "settings") {
       return;
     }
     const id = activeCtx?.repoId ?? null;
@@ -173,21 +174,7 @@
         return s ? { ...r, cached: s } : r;
       }),
     };
-    openTabs = openTabs.map((t) => {
-      const s = byKey.get(pathKey(t.path));
-      return s ? { ...t, dirtyCount: s.dirtyCount, locksHeld: s.locksHeld } : t;
-    });
-  }
-
-  function makeTabInfo(path: string): RepoTabInfo {
-    const k = pathKey(path);
-    const libRepo = library.repos.find((r) => pathKey(r.path) === k);
-    return {
-      path,
-      name: libRepo?.name ?? repoName(path),
-      dirtyCount: libRepo?.cached?.dirtyCount ?? 0,
-      locksHeld: libRepo?.cached?.locksHeld ?? 0,
-    };
+    tabs.applySummaries(byKey);
   }
 
   function persistTabs() {
@@ -195,51 +182,21 @@
       return;
     }
     librarySaveTabs({
-      openPaths: openTabs.map((t) => t.path),
-      activePath,
+      openPaths: tabs.list.map((t) => t.path),
+      activePath: tabs.activePath,
     }).catch((err) => console.error("save tabs:", err));
   }
 
   function openRepoTab(path: string) {
-    quickSwitchOpen = false;
+    closePanel("quickSwitch");
     globalError = null;
     whatsNew.shown = false;
-    const k = pathKey(path);
-    const existing = openTabs.find((t) => pathKey(t.path) === k);
-    if (existing) {
-      activePath = existing.path;
-      persistTabs();
-      return;
-    }
-    prevTabOnOpen = activePath;
-    openTabs = [...openTabs, makeTabInfo(path)];
-    activePath = path;
-    persistTabs();
+    tabs.open(path);
   }
 
   function selectTab(path: string | null) {
     whatsNew.shown = false;
-    if (path !== null) {
-      prevTabOnOpen = activePath;
-    }
-    activePath = path;
-    persistTabs();
-  }
-
-  function closeTab(path: string) {
-    const k = pathKey(path);
-    const idx = openTabs.findIndex((t) => pathKey(t.path) === k);
-    if (idx < 0) {
-      return;
-    }
-    mountedTabs.delete(k);
-    const next = openTabs.filter((_, i) => i !== idx);
-    openTabs = next;
-    if (activePath !== null && pathKey(activePath) === k) {
-      const fallback = next[Math.min(idx, next.length - 1)]?.path ?? null;
-      activePath = fallback;
-    }
-    persistTabs();
+    tabs.select(path);
   }
 
   const showError = (err: unknown) => {
@@ -247,24 +204,8 @@
   };
 
   function onTabOpenFailed(path: string, error: Failure) {
-    const k = pathKey(path);
-    mountedTabs.delete(k);
-    openTabs = openTabs.filter((t) => pathKey(t.path) !== k);
-    if (activePath !== null && pathKey(activePath) === k) {
-      activePath =
-        prevTabOnOpen && openTabs.some((t) => pathKey(t.path) === pathKey(prevTabOnOpen!)) ? prevTabOnOpen : null;
-    }
     globalError = error;
-    persistTabs();
-  }
-
-  function updateTabDirty(path: string, dirtyCount: number) {
-    const k = pathKey(path);
-    // A new array makes the title bar measure its tabs again.
-    if (!openTabs.some((t) => pathKey(t.path) === k && t.dirtyCount !== dirtyCount)) {
-      return;
-    }
-    openTabs = openTabs.map((t) => (pathKey(t.path) === k ? { ...t, dirtyCount } : t));
+    tabs.drop(path);
   }
 
   async function chooseAndOpenRepo(folderId?: string | null) {
@@ -285,7 +226,7 @@
     if (scanning) {
       return;
     }
-    quickSwitchOpen = false;
+    closePanel("quickSwitch");
     const root = await pickFolder("Scan folder for Git repositories");
     if (!root) {
       return;
@@ -400,6 +341,12 @@
     }
   }
 
+  const PANEL_KEYS: [Panel, (event: KeyboardEvent) => boolean][] = [
+    ["palette", isCommandPaletteKey],
+    ["settings", isSettingsKey],
+    ["quickSwitch", isQuickSwitchKey],
+  ];
+
   function onGlobalKeydown(event: KeyboardEvent) {
     if (event.key === "F5" || event.key === "F7") {
       event.preventDefault();
@@ -411,44 +358,18 @@
       void stepTextSize(size);
       return;
     }
-    // These keys swap the app's own panels; any other dialog keeps them.
-    const blockingDialog = appModalOpen && !(quickSwitchOpen || paletteOpen || shortcutsOpen || settingsOpen);
-    if (isCommandPaletteKey(event)) {
-      if (blockingDialog) {
-        return;
+    const toggled = PANEL_KEYS.find(([, pressed]) => pressed(event))?.[0];
+    if (toggled) {
+      // These keys swap the app's own panels; any other dialog keeps them.
+      if (!appModalOpen || panel !== null) {
+        event.preventDefault();
+        panel = panel === toggled ? null : toggled;
       }
-      event.preventDefault();
-      quickSwitchOpen = false;
-      shortcutsOpen = false;
-      settingsOpen = false;
-      paletteOpen = !paletteOpen;
-      return;
-    }
-    if (isSettingsKey(event)) {
-      if (blockingDialog) {
-        return;
-      }
-      event.preventDefault();
-      quickSwitchOpen = false;
-      paletteOpen = false;
-      shortcutsOpen = false;
-      settingsOpen = !settingsOpen;
-      return;
-    }
-    if (isQuickSwitchKey(event)) {
-      if (blockingDialog) {
-        return;
-      }
-      event.preventDefault();
-      paletteOpen = false;
-      shortcutsOpen = false;
-      settingsOpen = false;
-      quickSwitchOpen = !quickSwitchOpen;
       return;
     }
     if (isShortcutSheetKey(event) && !appModalOpen) {
       event.preventDefault();
-      shortcutsOpen = true;
+      panel = "shortcuts";
       return;
     }
     if (appModalOpen) {
@@ -464,23 +385,21 @@
       closeWhatsNew();
       return;
     }
-    if (isCloseTabKey(event) && activePath !== null) {
+    if (isCloseTabKey(event) && tabs.activePath !== null) {
       event.preventDefault();
-      closeTab(activePath);
+      tabs.close(tabs.activePath);
       return;
     }
     const dir = tabCycleKey(event);
-    if (dir !== null && openTabs.length > 0) {
+    if (dir !== null && tabs.list.length > 0) {
       event.preventDefault();
-      const order: (string | null)[] = [null, ...openTabs.map((t) => t.path)];
-      const curIdx = activePath === null ? 0 : order.findIndex((p) => p !== null && pathKey(p) === pathKey(activePath!));
-      const nextIdx = (Math.max(0, curIdx) + dir + order.length) % order.length;
-      selectTab(order[nextIdx]);
+      whatsNew.shown = false;
+      tabs.cycle(dir);
     }
   }
 
   $effect(() => {
-    if ((activePath === null || whatsNew.shown) && booted) {
+    if ((tabs.activePath === null || whatsNew.shown) && booted) {
       setWindowTitle(whatsNew.shown ? "gitgud · What's new" : "gitgud · Library").catch((err) =>
         console.error("window title:", err),
       );
@@ -524,10 +443,7 @@
     if (launch) {
       openRepoTab(launch);
     } else if (library.tabs.openPaths.length > 0) {
-      openTabs = library.tabs.openPaths.map(makeTabInfo);
-      const savedActive = library.tabs.activePath;
-      activePath =
-        savedActive && openTabs.some((t) => pathKey(t.path) === pathKey(savedActive)) ? savedActive : openTabs[0].path;
+      tabs.restore(library.tabs);
     }
     gitCheckTimer = setTimeout(() => void checkLatestGit(false), GIT_CHECK_DELAY_MS);
   });
@@ -551,20 +467,20 @@
 
 <div class="shell">
   <TabBar
-    tabs={openTabs}
-    {activePath}
+    tabs={tabs.list}
+    activePath={tabs.activePath}
     onselect={selectTab}
-    onclose={closeTab}
+    onclose={(path) => tabs.close(path)}
     onadd={() => chooseAndOpenRepo()}
     libraryMenu={() => [
       { label: "Add a repository…", run: () => void chooseAndOpenRepo() },
       { label: "Clone…", run: () => (cloneOpen = true) },
       { label: "Scan a folder…", why: scanning ? "a scan is running" : null, run: () => void runScanFolder() },
     ]}
-    onquickswitch={() => (quickSwitchOpen = true)}
-    onpalette={() => (paletteOpen = true)}
-    onshortcuts={() => (shortcutsOpen = true)}
-    onsettings={() => (settingsOpen = true)}
+    onquickswitch={() => (panel = "quickSwitch")}
+    onpalette={() => (panel = "palette")}
+    onshortcuts={() => (panel = "shortcuts")}
+    onsettings={() => (panel = "settings")}
     onerror={showError}
     whatsNew={whatsNewTab()}
     onwhatsnew={showWhatsNew}
@@ -575,7 +491,7 @@
     <ErrorBanner
       error={globalError}
       fixes={["settings"]}
-      onfix={() => (settingsOpen = true)}
+      onfix={() => (panel = "settings")}
       ondismiss={() => (globalError = null)}
     />
   {/if}
@@ -602,7 +518,7 @@
           ready={booted}
           unreadable={libraryError !== null}
           {library}
-          openPaths={openPathSet}
+          openPaths={tabs.keys}
           {git}
           {fetchingMany}
           {libBusy}
@@ -624,10 +540,10 @@
       </PaneGuard>
     </div>
 
-    {#each openTabs as tab (pathKey(tab.path))}
+    {#each tabs.list as tab (pathKey(tab.path))}
       {@const tabKey = pathKey(tab.path)}
-      {@const isTabActive = !whatsNew.shown && activePath !== null && pathKey(activePath) === tabKey}
-      {#if isTabActive || mountedTabs.has(tabKey)}
+      {@const isTabActive = !whatsNew.shown && tabs.isActive(tab.path)}
+      {#if isTabActive || tabs.mounted.has(tabKey)}
         <div class="view" class:off={!isTabActive} hidden={!isTabActive}>
           <PaneGuard what="This repository" text="Something in its tab broke. Nothing in the repository changed, and your other tabs still work.">
             <RepoView
@@ -637,11 +553,11 @@
               suspended={appModalOpen}
               {git}
               onopenother={() => chooseAndOpenRepo()}
-              onstatuschange={(dirty) => updateTabDirty(tab.path, dirty)}
+              onstatuschange={(dirty) => tabs.setDirty(tab.path, dirty)}
               onopenfail={(error) => onTabOpenFailed(tab.path, error)}
               onopensettings={(section) => {
                 settingsSection = section ?? null;
-                settingsOpen = true;
+                panel = "settings";
               }}
             />
           </PaneGuard>
@@ -651,22 +567,22 @@
   </div>
 </div>
 
-{#if quickSwitchOpen}
+{#if panel === "quickSwitch"}
   <QuickSwitch
     repos={library.repos}
     folders={library.folders}
-    openPaths={openPathSet}
+    openPaths={tabs.keys}
     onopen={openRepoTab}
     onaddrepo={() => {
-      quickSwitchOpen = false;
+      closePanel("quickSwitch");
       chooseAndOpenRepo();
     }}
     onscanfolder={runScanFolder}
     onclone={() => {
-      quickSwitchOpen = false;
+      closePanel("quickSwitch");
       cloneOpen = true;
     }}
-    onclose={() => (quickSwitchOpen = false)}
+    onclose={() => closePanel("quickSwitch")}
   />
 {/if}
 
@@ -694,7 +610,7 @@
   />
 {/if}
 
-{#if paletteOpen}
+{#if panel === "palette"}
   <CommandPalette
     repo={activeCtx?.actions ?? null}
     onopenrepo={() => chooseAndOpenRepo()}
@@ -702,15 +618,15 @@
     onclone={() => {
       cloneOpen = true;
     }}
-    onquickswitch={() => (quickSwitchOpen = true)}
-    onshortcuts={() => (shortcutsOpen = true)}
-    onsettings={() => (settingsOpen = true)}
-    onclose={() => (paletteOpen = false)}
+    onquickswitch={() => (panel = "quickSwitch")}
+    onshortcuts={() => (panel = "shortcuts")}
+    onsettings={() => (panel = "settings")}
+    onclose={() => closePanel("palette")}
   />
 {/if}
 
-{#if shortcutsOpen}
-  <ShortcutSheet onclose={() => (shortcutsOpen = false)} />
+{#if panel === "shortcuts"}
+  <ShortcutSheet onclose={() => closePanel("shortcuts")} />
 {/if}
 
 {#if copyMenu}
@@ -726,13 +642,13 @@
 {#if settingsRepo && settingsModal.current}
   {@const Settings = settingsModal.current}
   {#key settingsRepo.id}
-    <PaneGuard what="This settings page" onclose={() => (settingsOpen = false)}>
+    <PaneGuard what="This settings page" onclose={() => closePanel("settings")}>
       <Settings
-        open={settingsOpen}
+        open={panel === "settings"}
         activeRepoId={settingsRepo.id}
         activeRepoName={settingsRepo.name}
         section={settingsSection}
-        onclose={() => (settingsOpen = false)}
+        onclose={() => closePanel("settings")}
         ongitchoice={() => (git = gitInfo())}
       />
     </PaneGuard>

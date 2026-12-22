@@ -1,6 +1,6 @@
 import { type ChannelHeads, type UpdateInfo, updateChannels, updateCheck } from "$lib/api";
 import { prefs, setSkippedUpdate, setUpdateChannel, type UpdateEvery } from "$lib/prefs.svelte";
-import { APP_VERSION, type Channel, compareVersions } from "$lib/version";
+import { APP_VERSION, type Channel, compareVersions } from "./version";
 
 const HOUR_MS = 3_600_000;
 const PERIOD_MS: Record<UpdateEvery, number | null> = {

@@ -2,7 +2,7 @@
   import type { BinaryMeta } from "$lib/api";
   import { formatSizeDelta } from "$lib/images";
   import { untrack } from "svelte";
-  import { type FetchLfs, SideFetches } from "$lib/lfsFetch.svelte";
+  import { type FetchLfs, SideFetches } from "$lib/lfs/fetch.svelte";
   import { formatBytes } from "$lib/text";
   import FetchLfsButton from "./FetchLfsButton.svelte";
 

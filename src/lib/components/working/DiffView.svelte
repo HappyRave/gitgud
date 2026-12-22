@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { hunkHeader, type DiffLine, type FileDiff, type Hunk, type LineSelect } from "$lib/api";
-  import type { FetchLfs } from "$lib/lfsFetch.svelte";
+  import type { FetchLfs } from "$lib/lfs/fetch.svelte";
   import { detectLanguage, highlightLine, mergeInline, type StyledSegment } from "$lib/diff/highlight";
   import { pairHunkLines, type InlineSpan } from "$lib/diff/intraline";
   import { blockOfHunk, diffRows } from "$lib/diff/rows";

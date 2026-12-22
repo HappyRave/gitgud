@@ -1,6 +1,6 @@
 import type { Editor, GraphOrder, Terminal } from "$lib/api";
 import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
-import { BUILD_CHANNEL, type Channel } from "$lib/version";
+import { BUILD_CHANNEL, type Channel } from "$lib/updates/version";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 
 const SPLIT_KEY = "gitgud.diff.split";

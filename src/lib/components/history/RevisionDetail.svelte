@@ -6,7 +6,7 @@
   import { isFindKey } from "$lib/keys";
   import { launchItems } from "$lib/launch";
   import type { ModelSide } from "$lib/model/open";
-  import { clampList, commitListsHeight, SPLIT_PX } from "$lib/inspector";
+  import { clampList, commitListsHeight, SPLIT_PX } from "$lib/changes/inspector";
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import ChangesBar from "$lib/components/working/ChangesBar.svelte";
   import { grouped, type MenuItem } from "$lib/menu";
@@ -14,7 +14,7 @@
   import DiffBar from "$lib/components/working/DiffBar.svelte";
   import type { PickedFile } from "$lib/compare/files";
   import { canCompare } from "$lib/viewers/route";
-  import { applyFileClick, applyFolderClick, pickedPaths, singleFileSelection, type FileSelection } from "$lib/working";
+  import { applyFileClick, applyFolderClick, pickedPaths, singleFileSelection, type FileSelection } from "$lib/changes/working";
   import FileCompare from "$lib/components/compare/FileCompare.svelte";
   import FileDiffPane from "$lib/components/working/FileDiffPane.svelte";
   import RevisionFiles from "./RevisionFiles.svelte";

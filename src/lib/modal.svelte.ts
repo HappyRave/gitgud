@@ -1,6 +1,8 @@
 import { untrack } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
 
-const stack: symbol[] = $state([]);
+/** The open modals, the last one on top. A set, as an effect's cleanup would read an old value from a `$state` array. */
+const stack = new SvelteSet<symbol>();
 
 export function registerModal(isOpen: () => boolean): { readonly isTop: boolean } {
   const token = Symbol("modal");
@@ -9,29 +11,22 @@ export function registerModal(isOpen: () => boolean): { readonly isTop: boolean 
     if (!isOpen()) {
       return;
     }
-    untrack(() => {
-      if (!stack.includes(token)) {
-        stack.push(token);
-      }
-    });
+    untrack(() => stack.add(token));
     return () => {
-      const idx = stack.indexOf(token);
-      if (idx >= 0) {
-        stack.splice(idx, 1);
-      }
+      stack.delete(token);
     };
   });
 
   return {
     get isTop() {
-      return stack.at(-1) === token;
+      return [...stack].at(-1) === token;
     },
   };
 }
 
 /** Whether any dialog, panel over the app or palette is open. */
 export function anyModalOpen(): boolean {
-  return stack.length > 0;
+  return stack.size > 0;
 }
 
 const FOCUSABLE_SELECTOR = [

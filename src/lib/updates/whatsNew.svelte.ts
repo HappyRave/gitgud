@@ -1,7 +1,7 @@
 import notes from "virtual:changelog";
-import type { Note } from "../build/changelog.ts";
+import type { Note } from "../../build/changelog.ts";
 import { prefs, setLastRun, setNotesSeen } from "$lib/prefs.svelte";
-import { APP_VERSION, BUILD_CHANNEL, compareVersions } from "$lib/version";
+import { APP_VERSION, BUILD_CHANNEL, compareVersions } from "./version";
 
 export type { Note };
 

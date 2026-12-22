@@ -15,7 +15,7 @@ import {
   type LineSelect,
   type Opened,
 } from "$lib/api";
-import { stageable } from "$lib/working";
+import { stageable } from "$lib/changes/working";
 import type { RepoActionsDeps } from "../actions.svelte";
 
 const PART_LABEL = { stage: "Staging", unstage: "Unstaging", discard: "Discarding" } as const;

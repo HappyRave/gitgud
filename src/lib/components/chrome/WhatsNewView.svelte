@@ -1,8 +1,8 @@
 <script lang="ts">
   import { openExternalUrl } from "$lib/api";
   import { prefs } from "$lib/prefs.svelte";
-  import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
-  import { allNotes, devSinceRelease, type Note, releaseNotes, whatsNew } from "$lib/whatsNew.svelte";
+  import { APP_VERSION, BUILD_CHANNEL } from "$lib/updates/version";
+  import { allNotes, devSinceRelease, type Note, releaseNotes, whatsNew } from "$lib/updates/whatsNew.svelte";
 
   const DEV_VIEW = "dev";
   const SITE = "https://happyrave.github.io/gitgud/changelog";

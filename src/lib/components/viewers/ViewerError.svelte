@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { BinaryMeta } from "$lib/api";
   import type { Failure } from "$lib/failure";
-  import type { FetchLfs } from "$lib/lfsFetch.svelte";
+  import type { FetchLfs } from "$lib/lfs/fetch.svelte";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import SideError from "./SideError.svelte";
 

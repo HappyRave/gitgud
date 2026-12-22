@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prefs } from "$lib/prefs.svelte";
-import { closeWhatsNew, whatsNew } from "$lib/whatsNew.svelte";
+import { closeWhatsNew, whatsNew } from "$lib/updates/whatsNew.svelte";
 import type { Note } from "../../../build/changelog.ts";
 import TabBar from "./TabBar.svelte";
 import UpdateDialog from "$lib/components/dialogs/UpdateDialog.svelte";
 import WhatsNewView from "./WhatsNewView.svelte";
 
-vi.mock("$lib/version", async (actual) => {
-  const real = await actual<typeof import("$lib/version")>();
+vi.mock("$lib/updates/version", async (actual) => {
+  const real = await actual<typeof import("$lib/updates/version")>();
   return { ...real, APP_VERSION: "0.10.1-dev.371", BUILD_CHANNEL: "dev" };
 });
 

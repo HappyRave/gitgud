@@ -3,10 +3,11 @@
   import { dismissOnOutside } from "$lib/dismiss";
   import { launchItems } from "$lib/launch";
   import { pathKey } from "$lib/library/filter";
+  import type { RepoTabInfo } from "$lib/library/openTabs.svelte";
   import { fitTabs, type TabFit } from "$lib/tabFit";
   import { FOLD_MS, reducedMotion } from "$lib/motion";
-  import { APP_VERSION, BUILD_CHANNEL } from "$lib/version";
-  import { chipDot, openWhatsNew } from "$lib/whatsNew.svelte";
+  import { APP_VERSION, BUILD_CHANNEL } from "$lib/updates/version";
+  import { chipDot, openWhatsNew } from "$lib/updates/whatsNew.svelte";
   import { grouped, menuPosition, type MenuItem, type OpenMenu } from "$lib/menu";
   import ContextMenu from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
@@ -14,14 +15,6 @@
   import WindowControls from "./WindowControls.svelte";
 
   const TAB_GAP = 3;
-
-  export interface RepoTabInfo {
-    path: string;
-    name: string;
-    dirtyCount: number;
-    locksHeld: number;
-    opening?: boolean;
-  }
 
   let {
     tabs,

@@ -12,7 +12,7 @@
   import { inTextField } from "$lib/keys";
   import { formatSizeDelta, imageFormatLabel, imageUrl, isImage } from "$lib/images";
   import { sideKey } from "$lib/keys";
-  import { SideFetches } from "$lib/lfsFetch.svelte";
+  import { SideFetches } from "$lib/lfs/fetch.svelte";
   import { formatBytes, plural } from "$lib/text";
   import { viewerFor } from "$lib/viewers/route";
   import { getRepoProgress } from "$lib/repo/activity";

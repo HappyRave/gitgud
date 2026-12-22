@@ -5,7 +5,6 @@ import {
   choiceOf,
   defaultChoice,
   matches,
-  openClashes,
   picksSince,
   resultSources,
   resultText,
@@ -71,8 +70,6 @@ describe("property merge choices", () => {
       { id: "c", choice: "custom", value: "2" },
       { id: "y", choice: "theirs", value: null },
     ]);
-    expect(openClashes(rows, new Map())).toBe(1);
-    expect(openClashes(rows, picks)).toBe(0);
   });
 });
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { remoteRepos, type HostLogin, type HostRepos, type RepoHost } from "$lib/api";
-  import { epoch, matching } from "$lib/remoteRepos";
+  import { epoch, matching } from "$lib/library/remoteRepos";
   import { age, fullDate } from "$lib/time";
 
   let {

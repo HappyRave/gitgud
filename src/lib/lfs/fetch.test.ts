@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SideFetches } from "./lfsFetch.svelte";
+import { SideFetches } from "./fetch.svelte";
 
 describe("SideFetches", () => {
   it("runs one fetch per side at a time and keeps each side's failure", async () => {

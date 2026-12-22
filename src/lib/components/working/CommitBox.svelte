@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { headCommitMessage, type CommitOptions } from "$lib/api";
-  import { draftOf, keepDraft, rememberSent, sentMessages } from "$lib/commitMessages";
-  import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/commitText";
+  import { draftOf, keepDraft, rememberSent, sentMessages } from "$lib/changes/commitMessages";
+  import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/changes/commitText";
   import { dismissOnOutside } from "$lib/dismiss";
-  import { clampCommit, commitHeight } from "$lib/inspector";
+  import { clampCommit, commitHeight } from "$lib/changes/inspector";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";

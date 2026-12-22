@@ -1,5 +1,5 @@
 import type { GitInventory, RepoCache } from "$lib/api";
-import { APP_VERSION } from "$lib/version";
+import { APP_VERSION } from "$lib/updates/version";
 import type { MockContext, MockHandlers } from "./mockData";
 
 export function mockSettingsHandlers(ctx: MockContext) {

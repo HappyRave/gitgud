@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { validRefName } from "$lib/refName";
+  import { validRefName } from "$lib/refs/refName";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 

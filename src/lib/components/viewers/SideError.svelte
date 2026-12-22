@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { BinarySide } from "$lib/api";
   import type { Failure } from "$lib/failure";
-  import { type FetchLfs, type FetchSide, SideFetches } from "$lib/lfsFetch.svelte";
+  import { type FetchLfs, type FetchSide, SideFetches } from "$lib/lfs/fetch.svelte";
   import FetchLfsButton from "$lib/components/lfs/FetchLfsButton.svelte";
 
   let {

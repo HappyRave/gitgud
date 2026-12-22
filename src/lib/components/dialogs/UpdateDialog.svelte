@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { openExternalUrl, type UpdateInfo, updateInstall } from "$lib/api";
   import { jobCenter } from "$lib/jobs/center.svelte";
-  import { lostGoingBack, openWhatsNew } from "$lib/whatsNew.svelte";
+  import { lostGoingBack, openWhatsNew } from "$lib/updates/whatsNew.svelte";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";

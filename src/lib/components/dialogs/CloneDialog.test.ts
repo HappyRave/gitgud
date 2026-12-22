@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "$lib/test/ipc";
 import type { HostRepos, RepoHost } from "$lib/api";
-import { cloneTask, type CloneRequest } from "$lib/clone.svelte";
+import { cloneTask, type CloneRequest } from "$lib/library/clone.svelte";
 import type { WireFailure } from "$lib/failure";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import CloneDialog from "./CloneDialog.svelte";

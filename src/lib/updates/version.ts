@@ -1,5 +1,5 @@
-import { compare } from "../../scripts/release/semver.ts";
-import type { UpdateChannel } from "./api/bindings";
+import { compare } from "../../../scripts/release/semver.ts";
+import type { UpdateChannel } from "$lib/api/bindings";
 
 /** This build's version: `0.9.1`, or `0.9.2-dev.352` for a dev build. */
 export const APP_VERSION: string = __APP_VERSION__;

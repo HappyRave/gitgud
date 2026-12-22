@@ -12,7 +12,7 @@
     type TimingSample,
   } from "$lib/api";
   import { formatBytes } from "$lib/text";
-  import { APP_VERSION } from "$lib/version";
+  import { APP_VERSION } from "$lib/updates/version";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import { Action } from "./action.svelte";
 

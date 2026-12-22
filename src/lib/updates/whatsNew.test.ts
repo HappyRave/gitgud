@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Note } from "../build/changelog.ts";
+import type { Note } from "../../build/changelog.ts";
 import { prefs } from "$lib/prefs.svelte";
-import { APP_VERSION } from "$lib/version";
+import { APP_VERSION } from "./version";
 import {
   allNotes,
   chipDot,

@@ -9,9 +9,9 @@
     offerGoingBack,
     standing,
     updates,
-  } from "$lib/updates.svelte";
-  import { APP_VERSION, BUILD_CHANNEL, type Channel } from "$lib/version";
-  import { openWhatsNew } from "$lib/whatsNew.svelte";
+  } from "$lib/updates/updates.svelte";
+  import { APP_VERSION, BUILD_CHANNEL, type Channel } from "$lib/updates/version";
+  import { openWhatsNew } from "$lib/updates/whatsNew.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
