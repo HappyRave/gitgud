@@ -406,6 +406,10 @@
   .path button:hover {
     color: var(--l0);
   }
+  /* A line of text like the facts around it, so not trimmed as a button's label is. */
+  .path button > span {
+    text-box: normal;
+  }
   .path .dir {
     overflow: hidden;
     text-overflow: ellipsis;

@@ -199,7 +199,7 @@
     font: 10.5px/var(--row-h, 24px) var(--mono);
   }
   .t {
-    overflow: hidden;
+    overflow-x: clip;
     text-overflow: ellipsis;
     line-height: var(--row-h, 24px);
   }

@@ -111,7 +111,7 @@
   }
   .lbl {
     min-width: 0;
-    overflow: hidden;
+    overflow-x: clip;
     text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
   }

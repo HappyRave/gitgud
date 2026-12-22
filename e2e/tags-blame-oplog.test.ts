@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { cutLabels } from "./text.ts";
 
 const WAIT = { timeout: 10_000 };
 
@@ -40,6 +41,7 @@ test("create annotated tag, inspect file history & blame, and open op-log", asyn
   await inspector.getByRole("list", { name: "File commits" }).getByText("init player", { exact: true }).waitFor(WAIT);
   await inspector.getByRole("button", { name: "Blame", exact: true }).click();
   await inspector.getByRole("table", { name: "Blame lines" }).getByText("class Player", { exact: false }).waitFor(WAIT);
+  assert.deepEqual(await cutLabels(page), []);
   await inspector.getByRole("button", { name: "Close file inspector" }).click();
   await inspector.waitFor({ state: "detached", ...WAIT });
   // Closing goes back to the commit it was opened from; its own Close goes back to the working copy.
@@ -60,4 +62,5 @@ test("create annotated tag, inspect file history & blame, and open op-log", asyn
   await actions.waitFor(WAIT);
   await actions.getByText(/Stage player\.cs/).waitFor(WAIT);
   await page.getByRole("region", { name: "Op log" }).getByText(/Outside gitgud \(reflog\)/).waitFor(WAIT);
+  assert.deepEqual(await cutLabels(page), []);
 });

@@ -419,7 +419,8 @@
     text-decoration: underline;
   }
   .au {
-    overflow: hidden;
+    min-width: 0;
+    overflow-x: clip;
     text-overflow: ellipsis;
     color: var(--fg);
   }

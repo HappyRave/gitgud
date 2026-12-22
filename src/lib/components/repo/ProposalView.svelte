@@ -402,7 +402,8 @@
     cursor: default;
   }
   .fp {
-    overflow: hidden;
+    min-width: 0;
+    overflow-x: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

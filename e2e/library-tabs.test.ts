@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { cutLabels } from "./text.ts";
 
 const WAIT = { timeout: 10_000 };
 
@@ -65,6 +66,7 @@ test("library folder, repo add/filter/open tab, command palette, shortcut sheet,
   await page.keyboard.press("Control+k");
   const pal = page.getByRole("dialog", { name: "Command palette" });
   await pal.waitFor(WAIT);
+  assert.deepEqual(await cutLabels(page), []);
   await page.getByLabel("Filter commands").fill("settings");
   await page.keyboard.press("Escape");
   await pal.waitFor({ state: "detached", ...WAIT });
@@ -87,6 +89,8 @@ test("library folder, repo add/filter/open tab, command palette, shortcut sheet,
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.waitFor(WAIT);
   await settings.getByRole("navigation", { name: "Settings sections" }).waitFor(WAIT);
+  await settings.locator(".path .dir").first().waitFor(WAIT);
+  assert.deepEqual(await cutLabels(page), []);
   await settings.getByRole("button", { name: "Close" }).click();
   await settings.waitFor({ state: "detached", ...WAIT });
 });

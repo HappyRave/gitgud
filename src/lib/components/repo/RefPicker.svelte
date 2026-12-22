@@ -156,7 +156,8 @@
   }
   .lbl {
     flex: 1;
-    overflow: hidden;
+    min-width: 0;
+    overflow-x: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
     text-align: left;
@@ -237,7 +238,8 @@
     background: var(--hover);
   }
   .nm {
-    overflow: hidden;
+    min-width: 0;
+    overflow-x: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -245,7 +247,8 @@
     margin-left: auto;
     color: var(--muted);
     font: 11px var(--body);
-    overflow: hidden;
+    min-width: 0;
+    overflow-x: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 50%;

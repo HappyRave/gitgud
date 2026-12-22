@@ -697,6 +697,11 @@
     cursor: default;
     height: auto;
   }
+  /* As tall as the plain values beside them, not trimmed as a button's label is. */
+  button.v,
+  button.v > * {
+    text-box: normal;
+  }
   button.v:hover:not(.choice) {
     border-color: var(--line);
   }

@@ -384,7 +384,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 7px 10px;
+    height: 24px;
+    padding: 0 10px;
     border-radius: 6px;
     text-align: left;
   }
@@ -402,7 +403,7 @@
   .nm {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
+    overflow-x: clip;
     text-overflow: ellipsis;
     white-space: nowrap;
     font: 500 12.5px var(--body);
@@ -415,6 +416,8 @@
     border-radius: 4px;
     padding: 0 5px;
     white-space: nowrap;
+    /* The box goes around the whole letters, not just their capitals. */
+    text-box: normal;
   }
   .badge {
     font: 10px var(--mono);
