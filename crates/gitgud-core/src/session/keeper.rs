@@ -314,8 +314,7 @@ impl Work<'_> {
             return Ok(());
         }
         let free = !session.network_busy(&open.slot.root_key) && open.repo.ensure_idle().is_ok();
-        let downloaded =
-            free.then(|| session.lfs_partial_update(id, None, Some(check.ask_above), |_| {}));
+        let downloaded = free.then(|| session.lfs_partial_update(id, None, Some(check.ask_above)));
         match downloaded {
             Some(Ok(followed)) => (self.tell)(News::Followed {
                 followed: Followed {

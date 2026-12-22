@@ -63,11 +63,11 @@ pub struct Topology {
     ghosts: HashMap<u32, Ghost>,
     /// Stash rows (`row -> stash@{index}`), spliced above their base commit.
     stashes: HashMap<u32, usize>,
-    /// Ordered stash commit OIDs at walk time, so `is_current` spots stash changes.
+    /// Ordered stash commit OIDs at walk time, so `refresh` spots stash changes.
     stash_refs: Vec<ObjectId>,
     /// Active agent proposal rows (`row -> proposal_id`), spliced above their base commit.
     proposals: HashMap<u32, String>,
-    /// Ordered proposal commit OIDs at walk time, so `is_current` spots proposal changes.
+    /// Ordered proposal commit OIDs at walk time, so `refresh` spots proposal changes.
     proposal_refs: Vec<ObjectId>,
     /// What the walk read, so [`Topology::reorder`] sorts again without walking.
     history: Arc<History>,
@@ -208,32 +208,6 @@ fn snapshot(labels_by_id: &HashMap<ObjectId, Vec<RefLabel>>) -> RefSnapshot {
 }
 
 impl Topology {
-    /// Whether walking `repo` with `wip` now would give this same topology: no
-    /// ref, tag, stash or HEAD has moved, a shallow clone wasn't deepened, the WIP
-    /// row is still wanted (or not) and the order is the same.
-    ///
-    /// # Errors
-    /// [`Error::Read`] when refs can't be read.
-    pub fn is_current(&self, repo: &Repo, wip: bool, order: GraphOrder) -> Result<bool, Error> {
-        if wip != self.asked_wip || order != self.order {
-            return Ok(false);
-        }
-        let stash_refs = current_stash_ids(repo)?;
-        if stash_refs != self.stash_refs {
-            return Ok(false);
-        }
-        let proposal_refs = current_proposal_ids(repo)?;
-        if proposal_refs != self.proposal_refs {
-            return Ok(false);
-        }
-        let gix_repo = repo.gix();
-        if shallow_commits(&gix_repo)? != self.history.shallow {
-            return Ok(false);
-        }
-        let (_, labels_by_id) = tips(&gix_repo)?;
-        Ok(snapshot(&labels_by_id) == self.refs)
-    }
-
     pub(crate) fn refresh(
         &self,
         repo: &Repo,
@@ -907,21 +881,6 @@ fn populate_extras(
             .and_then(|p| history.index_of.get(&p).copied());
         history.extras.push((oid, base, ExtraRow::Stash(s.index)));
     }
-}
-
-fn current_stash_ids(repo: &Repo) -> Result<Vec<ObjectId>, Error> {
-    Ok(repo
-        .stashes()?
-        .into_iter()
-        .filter_map(|s| ObjectId::from_hex(s.id.as_bytes()).ok())
-        .collect())
-}
-
-fn current_proposal_ids(repo: &Repo) -> Result<Vec<ObjectId>, Error> {
-    Ok(crate::proposals::active_proposal_refs(repo)?
-        .into_iter()
-        .map(|(_, oid, _)| oid)
-        .collect())
 }
 
 pub(crate) type TipLabels = (Vec<ObjectId>, HashMap<ObjectId, Vec<RefLabel>>);

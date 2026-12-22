@@ -128,16 +128,6 @@ pub struct PlanPrediction {
     pub changed: Option<usize>,
 }
 
-impl PlanPrediction {
-    /// The first step predicted to conflict, oldest first.
-    pub fn first_conflict(&self) -> Option<&StepPrediction> {
-        self.steps
-            .iter()
-            .rev()
-            .find(|s| matches!(s.outcome, Outcome::Conflict { .. }))
-    }
-}
-
 impl Repo {
     /// The plan for editing the current branch from commit `from` (included) up
     /// to HEAD.

@@ -11,7 +11,7 @@ use gitgud_git::lfs;
 use gitgud_git::paths;
 use gitgud_git::proposals::{
     CreateProposalInput, agent_status, create_proposal, get_proposal, list_proposals,
-    wait_for_proposal_cancel, withdraw_proposal,
+    wait_for_proposal, withdraw_proposal,
 };
 use gitgud_git::repo::{self, Repo};
 use gitgud_git::sync::lock;
@@ -330,14 +330,9 @@ fn execute_tool_with_cancel(
                 .as_str()
                 .ok_or_else(|| "missing required argument: id".to_owned())?;
             let timeout_secs = args["timeoutSecs"].as_u64().unwrap_or(300).clamp(1, 3600);
-            let waited = wait_for_proposal_cancel(
-                opened,
-                id,
-                timeout_secs,
-                Duration::from_millis(250),
-                cancel,
-            )
-            .map_err(|e| e.to_string())?;
+            let waited =
+                wait_for_proposal(opened, id, timeout_secs, Duration::from_millis(250), cancel)
+                    .map_err(|e| e.to_string())?;
             serde_json::to_value(waited).map_err(|e| e.to_string())
         }
         "withdraw" => {

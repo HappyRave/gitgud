@@ -6,7 +6,7 @@ use crate::jobs::{JobKind, JobSpec};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
 use crate::partial_lfs::{self, FollowCheck, Followed, LfsPlan, PartialState};
 use crate::repo::{Error, Repo, read_err};
-use crate::task::{Cancel, Progress};
+use crate::task::Cancel;
 
 impl Session {
     /// Git LFS info and host lock support (Bitbucket Cloud disables locks).
@@ -175,7 +175,6 @@ impl Session {
         &self,
         id: u32,
         state: Option<PartialState>,
-        mut on_progress: impl FnMut(Progress),
     ) -> Result<LfsPlan, Error> {
         let title = if state.is_some() {
             "Apply LFS downloads"
@@ -183,16 +182,12 @@ impl Session {
             "Download every LFS file"
         };
         let plan = self.run_task(id, JobSpec::new(JobKind::Lfs, title), |job, cancel| {
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
             partial_lfs::apply(
                 &*self.git()?,
                 &self.get(id)?.repo,
                 state.as_ref(),
                 &|step| self.exclusive(id, title, |_, _| step()),
-                &mut on_progress,
+                &mut |p| job.progress(&p),
                 cancel,
             )
         })?;
@@ -212,21 +207,16 @@ impl Session {
         id: u32,
         state: Option<PartialState>,
         limit: Option<u64>,
-        mut on_progress: impl FnMut(Progress),
     ) -> Result<Followed, Error> {
         let title = "Download LFS files for your scenes";
         let followed = self.run_task(id, JobSpec::new(JobKind::Lfs, title), |job, cancel| {
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
             partial_lfs::update(
                 &*self.git()?,
                 &self.get(id)?.repo,
                 state.as_ref(),
                 limit,
                 &|step| self.exclusive(id, title, |_, _| step()),
-                &mut on_progress,
+                &mut |p| job.progress(&p),
                 cancel,
             )
         })?;
@@ -239,16 +229,11 @@ impl Session {
     ///
     /// # Errors
     /// As [`Session::lfs_partial_update`].
-    pub fn lfs_follow_scene(
-        &self,
-        id: u32,
-        scene: &str,
-        on_progress: impl FnMut(Progress),
-    ) -> Result<Followed, Error> {
+    pub fn lfs_follow_scene(&self, id: u32, scene: &str) -> Result<Followed, Error> {
         let mut state =
             partial_lfs::load_state(&self.get(id)?.repo)?.unwrap_or_else(PartialState::build);
         state.follow(scene);
-        self.lfs_partial_update(id, Some(state), None, on_progress)
+        self.lfs_partial_update(id, Some(state), None)
     }
 
     /// What following repo `id`'s scenes would download now, and the unfollowed scenes
@@ -319,18 +304,17 @@ impl Session {
         })
     }
 
-    /// Downloads one unhydrated LFS object (`oid`) under the repo's cancellable task slot,
-    /// streaming byte progress to `on_progress`. Requests for the same object take turns.
+    /// Downloads one unhydrated LFS object (`oid`) under the repo's cancellable task slot.
+    /// Requests for the same object take turns.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
-    pub fn lfs_fetch_object_with_progress(
+    pub fn lfs_fetch_object(
         &self,
         id: u32,
         oid: &str,
         size: u64,
         path: Option<&str>,
-        mut on_progress: impl FnMut(Progress),
     ) -> Result<bool, Error> {
         let open = self.get(id)?;
         let trimmed = oid.trim();
@@ -349,17 +333,13 @@ impl Session {
             ),
         );
         self.run_task(id, spec, |job, cancel| {
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
             lfs::lfs_fetch_object_with_progress(
                 git,
                 &open.repo,
                 trimmed,
                 size,
                 path,
-                &mut on_progress,
+                &mut |p| job.progress(&p),
                 cancel,
             )
         })
@@ -407,15 +387,12 @@ impl Session {
         repo.lfs_resolve_with_fetch(None, path, stored, lfs::AUTO_FETCH_MAX_BYTES)
     }
 
-    /// Downloads in one git-lfs run (one per command line's worth) the LFS objects up to
-    /// the auto-fetch limit that `paths` point to at `version` and that aren't here, so
-    /// a scene's textures and models don't take a git-lfs process each. Their fetch
-    /// gates are held meanwhile: a request for one of them waits for this run instead of
-    /// starting its own. Returns how many objects it asked for.
+    /// What [`Session::prefetch_scene_lfs`] runs, and how many objects it asked for.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`] when `version` doesn't resolve to a
     /// commit, or [`Error::Command`] with git-lfs's message.
+    #[cfg(any(test, feature = "test-util"))]
     pub fn fetch_lfs_objects(
         &self,
         id: u32,
@@ -425,7 +402,7 @@ impl Session {
         fetch_lfs_batch(&*self.git()?, &self.get(id)?, version, paths)
     }
 
-    /// [`Session::fetch_lfs_objects`] in the background, for a scene or prefab the 3D
+    /// Downloads in the background, together, the LFS objects of a scene or prefab the 3D
     /// view is about to stream: its materials' maps and its model files.
     pub(super) fn prefetch_scene_lfs(
         &self,
@@ -453,6 +430,11 @@ impl Session {
     }
 }
 
+/// Downloads in one git-lfs run (one per command line's worth) the LFS objects up to
+/// the auto-fetch limit that `paths` point to at `version` and that aren't here, so
+/// a scene's textures and models don't take a git-lfs process each. Their fetch
+/// gates are held meanwhile: a request for one of them waits for this run instead of
+/// starting its own. Returns how many objects it asked for.
 fn fetch_lfs_batch(
     git: &crate::cli::GitCli,
     open: &OpenRepo,

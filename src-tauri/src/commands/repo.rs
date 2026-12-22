@@ -240,7 +240,7 @@ session_cmd!(file_diff(id: u32, target: DiffTarget, path: String, ignore_whitesp
     match target {
         DiffTarget::Commit { commit } => s.get(id)?.repo.commit_file_diff_with(&commit, &path, ws),
         DiffTarget::Worktree { side } => s.get(id)?.repo.worktree_file_diff_with(&path, side, ws),
-        DiffTarget::Stash { index } => s.get(id)?.repo.stash_file_diff_with(index, &path, ws),
+        DiffTarget::Stash { index } => s.get(id)?.repo.stash_file_diff(index, &path, ws),
         DiffTarget::Compare { from, to } => s.compare_file_diff(id, &from, &to, &path, ws),
         DiffTarget::Proposal { proposal_id } => s.proposal_file_diff(id, &proposal_id, &path),
     }

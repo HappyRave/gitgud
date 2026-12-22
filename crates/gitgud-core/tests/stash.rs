@@ -60,7 +60,7 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
     let detail = open.repo.stash_detail(0).unwrap();
     let names: Vec<_> = detail.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(names, ["a.txt", "new.txt"]);
-    let diff = open.repo.stash_file_diff(0, "new.txt").unwrap();
+    let diff = open.repo.stash_file_diff(0, "new.txt", false).unwrap();
     assert_eq!(diff.hunks[0].lines[0].text, "untracked");
 
     // Stash shows up as a graph row with a stash label.

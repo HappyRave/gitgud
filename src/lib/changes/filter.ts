@@ -18,8 +18,6 @@ export interface FilterQuery {
   dir: string[];
 }
 
-export const IS_WORDS = ["new", "mod", "del", "lfs", "eol"] as const;
-
 export function parseFilter(text: string): FilterQuery {
   const q: FilterQuery = { words: [], globs: [], ext: [], is: [], dir: [] };
   for (const raw of text.trim().split(/\s+/)) {

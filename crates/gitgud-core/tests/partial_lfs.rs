@@ -205,7 +205,7 @@ fn model_reads_without_fetch_download_nothing() {
 fn made_partial() -> (TestRepo, tempfile::TempDir, TestRepo, Session, u32) {
     let (origin, bare, clone, session, id) = partial_clone();
     session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
     (origin, bare, clone, session, id)
 }
@@ -264,7 +264,7 @@ fn downloads_what_the_build_scenes_use_what_unity_always_loads_and_every_shape()
     );
 
     let applied = session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
     assert!(applied.partial);
     assert_eq!(applied.on_disk.files, 7);
@@ -281,7 +281,7 @@ fn downloads_what_the_build_scenes_use_what_unity_always_loads_and_every_shape()
 #[test]
 fn a_whole_repo_plans_to_free_what_the_scenes_dont_use() {
     let (_origin, _bare, _clone, session, id) = partial_clone();
-    session.lfs_partial_apply(id, None, |_| {}).unwrap();
+    session.lfs_partial_apply(id, None).unwrap();
 
     let plan = session
         .lfs_partial_plan(id, Some(PartialState::build()))
@@ -298,9 +298,7 @@ fn a_pack_at_all_is_kept_and_lowering_it_frees_only_through_apply() {
         kept: vec!["Assets/Pack".into()],
         ..PartialState::build()
     };
-    let followed = session
-        .lfs_partial_update(id, Some(all), None, |_| {})
-        .unwrap();
+    let followed = session.lfs_partial_update(id, Some(all), None).unwrap();
     assert_eq!(followed.downloaded.files, 1);
     let plan = followed.plan.unwrap();
     assert_eq!(plan.state.kept, ["Assets/Pack"]);
@@ -315,7 +313,7 @@ fn a_pack_at_all_is_kept_and_lowering_it_frees_only_through_apply() {
 
     // Back to Auto: nothing is turned into a pointer yet, it waits for Free.
     let lowered = session
-        .lfs_partial_update(id, Some(PartialState::build()), None, |_| {})
+        .lfs_partial_update(id, Some(PartialState::build()), None)
         .unwrap()
         .plan
         .unwrap();
@@ -334,7 +332,7 @@ fn a_pack_at_all_is_kept_and_lowering_it_frees_only_through_apply() {
     // A local edit is never turned into a pointer.
     clone.write("Assets/Old.png", "my edit");
     session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
     assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
     assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
@@ -352,7 +350,7 @@ fn a_lean_pack_leaves_its_shapes_in_the_cloud() {
         lean: vec!["Assets/Pack".into()],
         ..PartialState::build()
     };
-    let plan = session.lfs_partial_apply(id, Some(lean), |_| {}).unwrap();
+    let plan = session.lfs_partial_apply(id, Some(lean)).unwrap();
     assert_eq!(part(&plan, "Assets/Pack/Crate.fbx"), Part::Cloud);
     assert!(is_pointer(&clone, "Assets/Pack/Crate.fbx"));
     let pack = plan.packs.iter().find(|p| p.path == "Assets/Pack").unwrap();
@@ -395,7 +393,7 @@ fn a_pull_downloads_what_followed_scenes_now_use() {
     origin.commit_all("use a new prop");
     origin.git(&["push", "-q", "origin", "main"]);
 
-    let pulled = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let pulled = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(pulled.outcome, PullOutcome::FastForwarded);
     let lfs = pulled.lfs.unwrap();
     assert_eq!(lfs.downloaded.files, 1);
@@ -418,7 +416,7 @@ fn a_pull_never_turns_files_into_pointers() {
     origin.git(&["push", "-q", "origin", "main"]);
     clone.write("Temp/UnityLockfile", "");
 
-    session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
 }
 
@@ -447,14 +445,12 @@ fn a_checkout_is_followed_through_the_check_and_big_downloads_wait() {
     assert_eq!(check.to_download.files, 1);
     assert_eq!(session.lfs_follow_check(id).unwrap(), check, "cached");
 
-    let waited = session
-        .lfs_partial_update(id, None, Some(1), |_| {})
-        .unwrap();
+    let waited = session.lfs_partial_update(id, None, Some(1)).unwrap();
     assert_eq!(waited.waiting.files, 1);
     assert_eq!(waited.downloaded.files, 0);
     assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
 
-    let followed = session.lfs_partial_update(id, None, None, |_| {}).unwrap();
+    let followed = session.lfs_partial_update(id, None, None).unwrap();
     assert_eq!(followed.downloaded.files, 1);
     assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
     assert_eq!(session.lfs_follow_check(id).unwrap().to_download.files, 0);
@@ -508,7 +504,7 @@ fn an_edited_scene_is_followed_and_kept_on_the_list() {
         .unwrap();
     assert!(old.on && old.edited);
 
-    session.lfs_partial_update(id, None, None, |_| {}).unwrap();
+    session.lfs_partial_update(id, None, None).unwrap();
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
 }
 
@@ -540,7 +536,7 @@ fn a_scene_open_in_unity_is_offered_with_what_it_brings() {
     assert_eq!(check.to_download.files, 0, "an offer downloads nothing");
 
     let followed = session
-        .lfs_follow_scene(id, "Assets/Scenes/Old.unity", |_| {})
+        .lfs_follow_scene(id, "Assets/Scenes/Old.unity")
         .unwrap();
     assert_eq!(followed.downloaded.files, 2);
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
@@ -573,7 +569,7 @@ fn the_include_list_lives_in_a_file_not_on_a_command_line() {
     // What an older gitgud wrote: it would win over the include.
     clone.git(&["config", "--local", "lfs.fetchinclude", "Assets/Old.png"]);
     session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
 
     let origin = clone.git(&["config", "--show-origin", "--get-all", "lfs.fetchinclude"]);
@@ -582,7 +578,7 @@ fn the_include_list_lives_in_a_file_not_on_a_command_line() {
     assert!(!origin.contains("Assets/Old.png"), "{origin}");
 
     session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
     assert_eq!(
         clone
@@ -596,7 +592,7 @@ fn the_include_list_lives_in_a_file_not_on_a_command_line() {
 #[test]
 fn an_edit_status_doesnt_see_is_never_turned_into_a_pointer() {
     let (_origin, _bare, clone, session, id) = partial_clone();
-    session.lfs_partial_apply(id, None, |_| {}).unwrap();
+    session.lfs_partial_apply(id, None).unwrap();
     clone.git(&["update-index", "--assume-unchanged", "Assets/Old.png"]);
     clone.write("Assets/Old.png", "my hidden edit");
     assert_eq!(
@@ -606,7 +602,7 @@ fn an_edit_status_doesnt_see_is_never_turned_into_a_pointer() {
     );
 
     session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
 
     assert_eq!(read(&clone, "Assets/Old.png"), "my hidden edit");
@@ -616,18 +612,18 @@ fn an_edit_status_doesnt_see_is_never_turned_into_a_pointer() {
 #[test]
 fn freeing_with_unity_open_is_refused() {
     let (_origin, _bare, clone, session, id) = partial_clone();
-    session.lfs_partial_apply(id, None, |_| {}).unwrap();
+    session.lfs_partial_apply(id, None).unwrap();
     clone.write("Temp/UnityLockfile", "");
     let lock = std::fs::File::open(clone.path().join("Temp/UnityLockfile")).unwrap();
     assert!(matches!(
-        session.lfs_partial_apply(id, Some(PartialState::build()), |_| {}),
+        session.lfs_partial_apply(id, Some(PartialState::build())),
         Err(Error::Refused(_))
     ));
     assert_eq!(read(&clone, "Assets/Pack/Unused.png"), "unused pixels");
     // A stale lockfile after a crash (handle closed) no longer blocks freeing.
     drop(lock);
     let freed = session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
     assert!(!freed.unity_open);
     assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
@@ -636,7 +632,7 @@ fn freeing_with_unity_open_is_refused() {
 #[test]
 fn whole_again_downloads_everything_and_forgets_the_choice() {
     let (_origin, _bare, clone, session, id) = made_partial();
-    let plan = session.lfs_partial_apply(id, None, |_| {}).unwrap();
+    let plan = session.lfs_partial_apply(id, None).unwrap();
     assert!(!plan.partial);
     assert_eq!(plan.on_disk.files, 10);
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
@@ -766,8 +762,7 @@ fn files_stage_and_commit_while_lfs_files_download() {
     clone.write("notes.txt", "written meanwhile");
 
     std::thread::scope(|s| {
-        let download =
-            s.spawn(|| session.lfs_partial_apply(id, Some(PartialState::build()), |_| {}));
+        let download = s.spawn(|| session.lfs_partial_apply(id, Some(PartialState::build())));
         wait_for(&held.path().join("started"));
         session.stage(id, &["notes.txt".into()]).unwrap();
         session
@@ -799,7 +794,7 @@ fn an_object_the_server_lost_doesnt_keep_the_others_away() {
         .join(&oid);
     std::fs::remove_file(stored).unwrap();
 
-    let failed = session.lfs_partial_update(id, Some(PartialState::build()), None, |_| {});
+    let failed = session.lfs_partial_update(id, Some(PartialState::build()), None);
 
     assert!(failed.is_err());
     assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
@@ -820,7 +815,7 @@ fn a_retried_download_leaves_the_config_alone() {
         .set_modified(old)
         .unwrap();
 
-    session.lfs_partial_update(id, None, None, |_| {}).unwrap();
+    session.lfs_partial_update(id, None, None).unwrap();
 
     let now = std::fs::metadata(&config).unwrap();
     assert_eq!(now.modified().unwrap(), old);
@@ -833,7 +828,7 @@ fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
         scenes: vec!["Assets/Scenes/Old.unity".into(), "Assets/Gone.unity".into()],
         ..PartialState::build()
     };
-    let plan = session.lfs_partial_apply(id, Some(state), |_| {}).unwrap();
+    let plan = session.lfs_partial_apply(id, Some(state)).unwrap();
     assert_eq!(read(&clone, "Assets/Old.png"), "old pixels");
     assert_eq!(plan.missing, ["Assets/Gone.unity"]);
     assert_eq!(plan.parts.cloud.files, 1);
@@ -857,7 +852,7 @@ fn a_file_it_cant_read_stops_the_plan_by_name_instead_of_freeing_what_it_uses() 
             .open(clone.path().join(path))
             .unwrap();
         let err = session
-            .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+            .lfs_partial_apply(id, Some(PartialState::build()))
             .unwrap_err();
         assert!(
             matches!(&err, Error::Read(m) if m.contains(path)),
@@ -866,7 +861,7 @@ fn a_file_it_cant_read_stops_the_plan_by_name_instead_of_freeing_what_it_uses() 
         drop(held);
     }
     session
-        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .lfs_partial_apply(id, Some(PartialState::build()))
         .unwrap();
     assert_eq!(read(&clone, "Assets/Hull.png"), "hull pixels");
 }

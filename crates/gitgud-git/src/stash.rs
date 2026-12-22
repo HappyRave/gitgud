@@ -263,16 +263,7 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] when `index` doesn't exist; [`Error::Read`] when `path`
     /// is not in that stash.
-    pub fn stash_file_diff(&self, index: usize, path: &str) -> Result<FileDiff, Error> {
-        self.stash_file_diff_with(index, path, false)
-    }
-
-    /// As [`Repo::stash_file_diff`], optionally ignoring whitespace differences.
-    ///
-    /// # Errors
-    /// [`Error::Refused`] when `index` doesn't exist; [`Error::Read`] when `path`
-    /// is not in that stash.
-    pub fn stash_file_diff_with(
+    pub fn stash_file_diff(
         &self,
         index: usize,
         path: &str,

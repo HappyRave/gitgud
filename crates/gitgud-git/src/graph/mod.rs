@@ -237,14 +237,6 @@ impl Graph {
         })
     }
 
-    /// Whether [`Graph::build`] with `wip` and `order` would give this same graph now.
-    ///
-    /// # Errors
-    /// [`Error::Read`] when refs can't be read.
-    pub fn is_current(&self, repo: &Repo, wip: bool, order: GraphOrder) -> Result<bool, Error> {
-        self.topology.is_current(repo, wip, order)
-    }
-
     /// Number of rows, the working-copy row included.
     pub fn len(&self) -> usize {
         self.topology.len()

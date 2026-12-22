@@ -4,11 +4,6 @@ import { type LoadedModel, type LoadSource, loadModel } from "./load";
 import { withBase } from "./materials";
 import { prefs } from "$lib/prefs.svelte";
 
-/**
- * Loads a model file through `cache` when the backend named its content
- * (`info.key`), so the same file at the same content is read and parsed once.
- * The result is shared: clone what goes into a scene.
- */
 function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) {
     return promise;
@@ -32,6 +27,11 @@ function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
+/**
+ * Loads a model file through `cache` when the backend named its content
+ * (`info.key`), so the same file at the same content is read and parsed once.
+ * The result is shared: clone what goes into a scene.
+ */
 export function loadShared(src: LoadSource, cache: ModelCache = modelCache): Promise<LoadedModel> {
   if (!src.info?.key) {
     return loadModel(src);

@@ -210,7 +210,7 @@ fn prepare_keyed<'t>(
     Ok(out)
 }
 
-pub fn check_memory_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
+fn check_memory_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
@@ -365,17 +365,8 @@ pub fn stored_image(repo: &Repo, path: &str, version: &Version) -> Result<Vec<u8
     repo.file_at(path, version)
 }
 
-/// Image `path`'s bytes (its LFS object in place) as the webview can show them: TGA,
-/// PSD, DDS, EXR, HDR and TIFF decoded to PNG, the rest as they are.
-///
-/// # Errors
-/// [`Error::Read`] when a format decoded here doesn't decode.
-pub fn decode_image(path: &str, bytes: Vec<u8>) -> Result<Vec<u8>, Error> {
-    Texture::new(path, bytes).into_shown()
-}
-
 /// Whether `path` is a format decoded here, the webview showing none of them.
-pub fn decoded_here(path: &str) -> bool {
+fn decoded_here(path: &str) -> bool {
     matches!(
         extension_lower(path).as_deref(),
         Some("tga" | "psd" | "dds" | "exr" | "hdr" | "tif" | "tiff")

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comparison } from "$lib/api";
-import { fileSides, imageAt, pointLabel, rev, samePoint, WORKING_COPY } from "./points";
+import { fileSides, imageAt, pointLabel, rev, WORKING_COPY } from "./points";
 
 describe("points", () => {
   const c: Comparison = {
@@ -22,10 +22,8 @@ describe("points", () => {
     expect(imageAt(rev("abc"))).toEqual({ at: "commit", commit: "abc" });
   });
 
-  it("names and compares points", () => {
+  it("names points", () => {
     expect(pointLabel(WORKING_COPY)).toBe("Working copy");
     expect(pointLabel(rev("origin/main"))).toBe("origin/main");
-    expect(samePoint(rev("a"), rev("a"))).toBe(true);
-    expect(samePoint(rev("a"), WORKING_COPY)).toBe(false);
   });
 });

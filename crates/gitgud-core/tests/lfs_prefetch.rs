@@ -3,7 +3,6 @@ use std::path::Path;
 use gitgud_core::image::Version;
 use gitgud_core::remote::{PullOutcome, PullStrategy};
 use gitgud_core::session::Session;
-use gitgud_core::task::Progress;
 use gitgud_core::testing::TestRepo;
 
 const ATTRIBUTES: &str = "*.bin filter=lfs diff=lfs merge=lfs -text\n";
@@ -92,12 +91,10 @@ fn a_pull_downloads_the_lfs_files_before_it_checks_them_out() {
     other.git(&["push", "-q", "origin", "main"]);
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
-    let mut seen: Vec<Progress> = Vec::new();
 
-    let pulled = session
-        .pull(id, PullStrategy::Auto, false, |p| seen.push(p))
-        .unwrap();
+    let pulled = session.pull(id, PullStrategy::Auto, false).unwrap();
 
+    let seen = session.jobs().progress_seen();
     assert_eq!(pulled.outcome, PullOutcome::FastForwarded);
     let last = seen
         .iter()
@@ -172,12 +169,10 @@ fn a_repo_without_lfs_pulls_without_asking_git_lfs() {
     other.git(&["push", "-q", "origin", "main"]);
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
-    let mut seen: Vec<Progress> = Vec::new();
 
-    session
-        .pull(id, PullStrategy::Auto, false, |p| seen.push(p))
-        .unwrap();
+    session.pull(id, PullStrategy::Auto, false).unwrap();
 
+    let seen = session.jobs().progress_seen();
     assert!(seen.iter().all(|p| !p.phase.contains("LFS")), "{seen:?}");
     assert!(local.path().join("plain.txt").exists());
 }
@@ -191,12 +186,11 @@ fn a_pull_whose_lfs_files_are_already_here_skips_the_download() {
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
     assert!(session.prefetch_upstream_lfs(id).unwrap());
-    let mut seen: Vec<Progress> = Vec::new();
+    let prefetched = session.jobs().progress_seen().len();
 
-    session
-        .pull(id, PullStrategy::Auto, false, |p| seen.push(p))
-        .unwrap();
+    session.pull(id, PullStrategy::Auto, false).unwrap();
 
+    let seen = session.jobs().progress_seen().split_off(prefetched);
     assert!(
         seen.iter().all(|p| !p.phase.contains("LFS")),
         "hydrated LFS objects skip both checking and downloading: {seen:?}"

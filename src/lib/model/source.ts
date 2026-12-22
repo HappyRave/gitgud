@@ -3,8 +3,6 @@ import { type ImageAt, protocolUrl, versionQuery } from "$lib/images";
 
 const MODEL = /\.(fbx|obj|gltf|glb|prefab|unity)$/i;
 
-export const isModel = (path: string) => MODEL.test(path);
-
 /** A scene is assembled like a prefab. */
 export function modelKind(path: string): ModelKind | null {
   const m = MODEL.exec(path);

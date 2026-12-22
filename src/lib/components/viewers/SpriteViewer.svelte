@@ -325,8 +325,4 @@
     background: rgb(10 14 20 / 0.7);
     color: #f2f4f7;
   }
-  .handle {
-    top: 40px;
-    margin-top: 0;
-  }
 </style>

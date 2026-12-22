@@ -92,7 +92,7 @@ describe("RepoExtras", () => {
     });
 
     const extras = new RepoExtras();
-    const stop = extras.loadStatusExtras(1, false);
+    const stop = extras.loadStatusExtras(1);
     stop();
     resolveProposals({ proposals: [], unreadable: [{ id: "p-9", reason: "EOF" }] });
     await Promise.resolve();

@@ -13,7 +13,7 @@ const FADE_AFTER = 0.75;
 const FREE_PAD = 8;
 // The dot's edge fades from this share of its radius out.
 const SOLID = 0.8;
-const NEVER = ".handle, .v-swipe-handle";
+const NEVER = ".handle";
 
 /** Where a button's ripple is drawn: over its box, flush in a list or a segmented frame, around a
  *  line of text, or as a circle around a borderless icon. */

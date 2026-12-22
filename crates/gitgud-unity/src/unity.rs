@@ -194,7 +194,7 @@ pub fn remerge_unity_files(repo: &Repo, git: &GitCli) -> Result<usize, Error> {
 
 /// Runs configured Unity Smart Merge driver against `(base, ours, theirs)` into worktree `path`
 /// and compares properties when Smart Merge succeeds.
-pub fn run_smart_merge_on_conflict(
+fn run_smart_merge_on_conflict(
     git: &GitCli,
     repo: &Repo,
     path: &str,
@@ -255,8 +255,7 @@ pub fn run_smart_merge_on_conflict(
 
 /// Compares `base`, `ours`, `theirs`, and `merged` Unity YAML objects at property granularity
 /// for v1.0 Smart Merge verification.
-#[must_use]
-pub fn compare_unity_merge(
+fn compare_unity_merge(
     path: &str,
     base: &str,
     ours: &str,
@@ -361,11 +360,7 @@ fn parse_unity_docs(text: &str) -> BTreeMap<String, UnityDoc> {
                 (true, Some(n)) => format!("{n} (&{id})"),
                 (true, None) => format!("&{id}"),
             };
-            let props = doc
-                .props
-                .into_iter()
-                .map(|(key, prop)| (key, prop.value))
-                .collect();
+            let props = doc.props;
             (
                 id,
                 UnityDoc {

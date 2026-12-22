@@ -123,10 +123,7 @@ impl GitCli {
     ) -> Result<Vec<u8>, Error> {
         let env_os: Vec<(&str, &std::ffi::OsStr)> =
             env.iter().map(|(k, v)| (*k, v.as_os_str())).collect();
-        stdout_of(
-            args,
-            self.run_piped_stdin(cwd, args, stdin, &env_os, false)?,
-        )
+        stdout_of(args, self.run_piped_stdin(cwd, args, stdin, &env_os)?)
     }
 
     fn run_piped_stdin(
@@ -135,13 +132,9 @@ impl GitCli {
         args: &[&str],
         stdin: Option<&[u8]>,
         env: &[(&str, &std::ffi::OsStr)],
-        discard_stdout: bool,
     ) -> Result<Output, Error> {
         let mut cmd = self.command(cwd, args);
         cmd.envs(env.iter().copied());
-        if discard_stdout {
-            cmd.stdout(Stdio::null());
-        }
         // A git that exits without reading all of stdin isn't an error.
         let writer = stdin.map(|bytes| -> StdinWriter<'_> {
             Box::new(move |pipe| {
@@ -161,21 +154,6 @@ impl GitCli {
     ) -> Result<String, Error> {
         let output = run_to_end(self.command(cwd, args), args, Some(Box::new(writer)))?;
         stdout_of(args, output).map(|out| String::from_utf8_lossy(&out).into_owned())
-    }
-
-    /// Runs `git <args>` with stdout discarded (suitable for large streaming filters like `git lfs smudge`),
-    /// feeding optional `stdin` and extra environment variables (`GIT_LFS_SKIP_SMUDGE`...).
-    ///
-    /// # Errors
-    /// [`Error::Command`] when git cannot start or exits non-zero.
-    pub fn run_discard_stdout_env(
-        &self,
-        cwd: &Path,
-        args: &[&str],
-        stdin: Option<&[u8]>,
-        env: &[(&str, &std::ffi::OsStr)],
-    ) -> Result<(), Error> {
-        stdout_of(args, self.run_piped_stdin(cwd, args, stdin, env, true)?).map(drop)
     }
 
     /// Runs `git <args>` and returns its exit code with stdout and stderr, for
@@ -228,7 +206,7 @@ impl GitCli {
         stdin: Option<&[u8]>,
         env: &[(&str, &std::ffi::OsStr)],
     ) -> Result<(i32, Vec<u8>, String), Error> {
-        let output = self.run_piped_stdin(cwd, args, stdin, env, false)?;
+        let output = self.run_piped_stdin(cwd, args, stdin, env)?;
         let code = output
             .status
             .code()

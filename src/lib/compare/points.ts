@@ -8,10 +8,6 @@ export function pointLabel(p: ComparePoint): string {
   return p.kind === "worktree" ? "Working copy" : p.rev;
 }
 
-export function samePoint(a: ComparePoint, b: ComparePoint): boolean {
-  return a.kind === b.kind && (a.kind === "worktree" || a.rev === (b as { rev: string }).rev);
-}
-
 /**
  * The two points file versions come from: A's side is the split point in "brings" mode. `a` and
  * `b` must be the points `c` compared, not ones picked since.

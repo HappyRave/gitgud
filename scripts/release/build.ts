@@ -19,10 +19,6 @@ export function builtFiles(version: string) {
   };
 }
 
-/**
- * Builds the installer (signed for the updater) and the portable files for `version`. The version is
- * handed to Tauri as config and to cargo / vite as `GITGUD_VERSION`; the version files are not touched.
- */
 /** The updater signing key for Tauri, from the environment or `%USERPROFILE%\\.tauri\\gitgud.key`; fails without one. */
 export function signingEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "" };
@@ -36,6 +32,10 @@ export function signingEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * Builds the installer (signed for the updater) and the portable files for `version`. The version is
+ * handed to Tauri as config and to cargo / vite as `GITGUD_VERSION`; the version files are not touched.
+ */
 export function build(version: string) {
   parse(version);
   const env: NodeJS.ProcessEnv = { GITGUD_VERSION: version, ...signingEnv() };

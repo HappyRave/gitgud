@@ -104,8 +104,3 @@ export function parseAll(files: readonly (readonly [string, string])[]): Entry[]
   }
   return entries.sort((a, b) => compare(b.version, a.version));
 }
-
-/** Dev entries above `from` and up to `to`: what going from `to` back to release `from` takes away. */
-export function devBetween(entries: readonly Entry[], from: string, to: string): Entry[] {
-  return entries.filter((e) => e.channel === "dev" && compare(e.version, from) > 0 && compare(e.version, to) <= 0);
-}

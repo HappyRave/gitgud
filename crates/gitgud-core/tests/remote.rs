@@ -26,13 +26,13 @@ fn pull_fast_forwards_and_reports_up_to_date() {
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
 
-    let up = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let up = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(up.outcome, PullOutcome::UpToDate);
 
     other.write("b.txt", "2\n").commit_all("remote commit");
     other.git(&["push", "-q", "origin", "main"]);
 
-    let ff = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let ff = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(ff.outcome, PullOutcome::FastForwarded);
     assert_eq!(
         std::fs::read_to_string(local.path().join("b.txt")).unwrap(),
@@ -56,7 +56,7 @@ fn diverged_pull_asks_once_and_remembers_strategy() {
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
 
-    let diverged = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let diverged = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(
         diverged.outcome,
         PullOutcome::Diverged {
@@ -66,7 +66,7 @@ fn diverged_pull_asks_once_and_remembers_strategy() {
         }
     );
 
-    let merged = session.pull(id, PullStrategy::Merge, true, |_| {}).unwrap();
+    let merged = session.pull(id, PullStrategy::Merge, true).unwrap();
     assert_eq!(merged.outcome, PullOutcome::Merged);
     assert_eq!(
         local.git(&["config", "--get", "pull.rebase"]).trim(),
@@ -75,7 +75,7 @@ fn diverged_pull_asks_once_and_remembers_strategy() {
 
     other.write("remote2.txt", "r2\n").commit_all("remote 2");
     other.git(&["push", "-q", "origin", "main"]);
-    let auto_merge = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let auto_merge = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(auto_merge.outcome, PullOutcome::Merged);
 }
 
@@ -89,9 +89,7 @@ fn pull_rebase_remembers_and_stops_on_conflict() {
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
 
-    let res = session
-        .pull(id, PullStrategy::Rebase, true, |_| {})
-        .unwrap();
+    let res = session.pull(id, PullStrategy::Rebase, true).unwrap();
     assert_eq!(res.outcome, PullOutcome::Conflicts);
     assert_eq!(
         local.git(&["config", "--get", "pull.rebase"]).trim(),
@@ -117,7 +115,7 @@ fn a_push_names_the_files_it_could_not_unlock() {
     // A folder remote keeps no locks, so giving one back fails.
     let files = ["ship.psd".to_owned()];
     let pushed = session
-        .push(id, "origin", "main", "main", false, false, &files, |_| {})
+        .push(id, "origin", "main", "main", false, false, &files)
         .unwrap();
     assert_eq!(pushed.still_locked, files);
     assert_eq!(pushed.opened.state, None, "a push only moves refs");
@@ -142,16 +140,7 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
     assert!(!info.needs_force);
 
     session
-        .push(
-            id,
-            "origin",
-            "feature/ui",
-            "feature/ui",
-            true,
-            false,
-            &[],
-            |_| {},
-        )
+        .push(id, "origin", "feature/ui", "feature/ui", true, false, &[])
         .unwrap();
     let after = session.get(id).unwrap().repo.push_info(None).unwrap();
     assert_eq!(after.upstream.as_deref(), Some("origin/feature/ui"));
@@ -167,16 +156,7 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
     assert_eq!((rewritten.ahead, rewritten.behind), (1, 1));
 
     session
-        .push(
-            id,
-            "origin",
-            "feature/ui",
-            "feature/ui",
-            false,
-            true,
-            &[],
-            |_| {},
-        )
+        .push(id, "origin", "feature/ui", "feature/ui", false, true, &[])
         .unwrap();
 
     other.git(&["fetch", "-q", "origin"]);
@@ -210,7 +190,7 @@ fn honors_branch_rebase_pull_ff_true_and_matching_remote_override_push_info() {
     local.git(&["config", "--local", "branch.main.rebase", "true"]);
     let session = Session::default();
     let id = session.open(local.path()).unwrap().id;
-    let res = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let res = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(res.outcome, PullOutcome::Rebased);
 
     // With branch.main.rebase unset and pull.ff=true, diverged branch merges instead of refusing ff-only.
@@ -219,7 +199,7 @@ fn honors_branch_rebase_pull_ff_true_and_matching_remote_override_push_info() {
     other.write("c.txt", "c\n").commit_all("remote 2");
     other.git(&["push", "-q", "origin", "main"]);
     local.write("l2.txt", "l2\n").commit_all("local 2");
-    let res2 = session.pull(id, PullStrategy::Auto, false, |_| {}).unwrap();
+    let res2 = session.pull(id, PullStrategy::Auto, false).unwrap();
     assert_eq!(res2.outcome, PullOutcome::Merged);
 
     // Matching remote override still honors branch.<name>.merge.
@@ -246,19 +226,17 @@ fn up_to_date_pull_emits_updating_view_and_keeps_repo_caches() {
     let id = session.open(local.path()).unwrap().id;
     let before = session.get(id).unwrap().repo;
 
-    let mut phases = Vec::new();
-    let res = session
-        .pull(id, PullStrategy::Auto, false, |p| phases.push(p.phase))
-        .unwrap();
+    let res = session.pull(id, PullStrategy::Auto, false).unwrap();
 
     assert_eq!(res.outcome, PullOutcome::UpToDate);
     assert!(std::sync::Arc::ptr_eq(
         &before,
         &session.get(id).unwrap().repo
     ));
-    assert!(phases.iter().any(|p| p == "Updating view"), "{phases:?}");
+    let seen = session.jobs().progress_seen();
+    assert!(seen.iter().any(|p| p.phase == "Updating view"), "{seen:?}");
     assert!(
-        !phases.iter().any(|p| p == "Saving undo snapshot"),
-        "{phases:?}"
+        !seen.iter().any(|p| p.phase == "Saving undo snapshot"),
+        "{seen:?}"
     );
 }

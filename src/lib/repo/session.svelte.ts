@@ -482,30 +482,22 @@ export class RepoSession {
   async load(path: string, onfail?: (error: Failure) => void) {
     this.loading = true;
     this.error = null;
-    const prevId = this.opened?.id ?? null;
     let openedNext: Opened | null = null;
     try {
       const next = await openRepo(path);
       openedNext = next;
       if (this.#destroyed) {
-        forgetRevisionFilter(next.id);
-        closeRepo(next.id).catch((err) => console.error("close repo:", err));
+        this.#close(next.id);
         return;
       }
       await this.present(next);
       if (this.#destroyed) {
-        forgetRevisionFilter(next.id);
-        closeRepo(next.id).catch((err) => console.error("close repo:", err));
+        this.#close(next.id);
         return;
-      }
-      if (prevId !== null && prevId !== next.id) {
-        forgetRevisionFilter(prevId);
-        closeRepo(prevId).catch((err) => console.error("close repo:", err));
       }
     } catch (err) {
       if (openedNext && this.opened?.id !== openedNext.id) {
-        forgetRevisionFilter(openedNext.id);
-        closeRepo(openedNext.id).catch((err) => console.error("close repo:", err));
+        this.#close(openedNext.id);
       }
       if (!this.#destroyed) {
         const error = failure(err);
@@ -531,8 +523,12 @@ export class RepoSession {
     this.rebuilding = null;
     if (this.opened) {
       clearDraft(this.opened.id);
-      forgetRevisionFilter(this.opened.id);
-      closeRepo(this.opened.id).catch((err) => console.error("close repo:", err));
+      this.#close(this.opened.id);
     }
+  }
+
+  #close(id: number) {
+    forgetRevisionFilter(id);
+    closeRepo(id).catch((err) => console.error("close repo:", err));
   }
 }

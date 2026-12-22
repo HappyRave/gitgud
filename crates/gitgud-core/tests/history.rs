@@ -207,7 +207,7 @@ fn prediction_replays_each_step_and_names_conflicts_without_touching_anything() 
     assert!(matches!(outcomes[1], (Some(2), Outcome::Conflict { .. })));
     assert_eq!(outcomes[0], (Some(3), Outcome::AfterConflict { step: 1 }));
     assert_eq!(swapped.changed, None);
-    assert_eq!(swapped.first_conflict().unwrap().id, two);
+    assert_eq!(swapped.steps[2].id, two);
     let Outcome::Conflict { tree, .. } = &swapped.steps[2].outcome else {
         unreachable!()
     };

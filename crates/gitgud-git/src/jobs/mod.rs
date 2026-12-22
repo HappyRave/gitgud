@@ -262,6 +262,8 @@ struct Shared {
     listener: RwLock<Option<Listener>>,
     /// Wakes the history writer, once [`Jobs::keep_history`] started it.
     history: Mutex<Option<mpsc::Sender<()>>>,
+    #[cfg(any(test, feature = "test-util"))]
+    progress_seen: Mutex<Vec<Progress>>,
 }
 
 #[derive(Default)]
@@ -291,6 +293,13 @@ impl Jobs {
     /// jobs [`job_history::keep`] dropped when it ended.
     pub fn set_listener(&self, listener: impl Fn(&Job, &[JobId]) + Send + Sync + 'static) {
         *self.0.listener.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(listener));
+    }
+
+    /// Every progress its jobs reported, which the listener hears throttled.
+    #[cfg(any(test, feature = "test-util"))]
+    #[must_use]
+    pub fn progress_seen(&self) -> Vec<Progress> {
+        lock(&self.0.progress_seen).clone()
     }
 
     /// Adds a queued job. It runs once [`JobRun::start`] is called, and ends
@@ -616,6 +625,8 @@ impl JobHandle {
     }
 
     pub fn progress(&self, progress: &Progress) {
+        #[cfg(any(test, feature = "test-util"))]
+        lock(&self.jobs.0.progress_seen).push(progress.clone());
         let due = {
             let mut r = lock(&self.cell.record);
             r.job.progress = Some(progress.clone());

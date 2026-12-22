@@ -272,7 +272,7 @@ fn session_fetch_refreshes_and_one_runs_at_a_time() {
     let id = session.open(local.path()).unwrap().id;
     assert!(!session.cancel(id), "nothing to cancel yet");
 
-    let opened = session.fetch(id, false, |_| {}).unwrap();
+    let opened = session.fetch(id, false).unwrap();
 
     assert_eq!(
         opened.graph_version, 1,
@@ -328,7 +328,7 @@ fn a_fetch_you_start_stops_a_hanging_background_fetch() {
         assert!(!session.background_refresh(id, 0).unwrap());
 
         std::fs::remove_file(&pids_file).unwrap();
-        let yours = s.spawn(|| session.fetch(id, false, |_| {}));
+        let yours = s.spawn(|| session.fetch(id, false));
         assert!(!background.join().unwrap().unwrap(), "background gave way");
         wait_for(&pids_file, 2, || {
             session.cancel(id);
@@ -355,11 +355,11 @@ fn session_queues_a_second_fetch_and_skips_it_when_the_first_is_cancelled() {
                 session.jobs().cancel(job.id);
             }
         });
-        let running = s.spawn(|| session.fetch(id, false, |_| {}));
+        let running = s.spawn(|| session.fetch(id, false));
         wait_for(&pids_file, 2, || {
             session.cancel(id);
         });
-        let second = s.spawn(|| session.fetch(id, false, |_| {}));
+        let second = s.spawn(|| session.fetch(id, false));
         let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !session
             .jobs()
@@ -403,10 +403,10 @@ fn fetch_keeps_repo_caches_when_bitbucket_verify_config_appended_and_reports_upd
     );
     std::fs::write(&cfg_path, raw).unwrap();
 
-    let mut phases = Vec::new();
-    session.fetch(id, false, |p| phases.push(p.phase)).unwrap();
+    session.fetch(id, false).unwrap();
 
     let after = session.get(id).unwrap().repo;
     assert!(std::sync::Arc::ptr_eq(&before, &after));
-    assert!(phases.iter().any(|p| p == "Updating view"), "{phases:?}");
+    let seen = session.jobs().progress_seen();
+    assert!(seen.iter().any(|p| p.phase == "Updating view"), "{seen:?}");
 }

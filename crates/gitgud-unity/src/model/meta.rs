@@ -29,7 +29,6 @@ pub(crate) fn hashed_id(class: &str, name: &str, occurrence: usize) -> String {
 /// What gitgud needs from an asset's `.meta` file.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Meta {
-    pub guid: Option<String>,
     /// Mesh and sprite sub-asset `fileID` → name, from `internalIDToNameTable`, the
     /// sprite sheet's `internalID`s or the older `fileIDToRecycleName`.
     pub names: HashMap<String, String>,
@@ -51,7 +50,6 @@ pub(crate) struct Meta {
 impl Default for Meta {
     fn default() -> Self {
         Meta {
-            guid: None,
             names: HashMap::new(),
             material_remaps: HashMap::new(),
             global_scale: 1.0,
@@ -71,7 +69,6 @@ impl Meta {
             return meta;
         };
         let root = docs.pop().unwrap_or(Yaml::Null);
-        meta.guid = scalar(&root["guid"]).filter(|g| !g.is_empty());
         let Some(importer) = root
             .as_hash()
             .and_then(|h| {
@@ -198,7 +195,6 @@ mod tests {
         let m = Meta::parse(
             "fileFormatVersion: 2\nguid: 5a1b2c3d4e5f60718293a4b5c6d7e8f9\nModelImporter:\n  serializedVersion: 22200\n  internalIDToNameTable:\n  - first:\n      74: 1827226128182048838\n    second: Take 001\n  - first:\n      43: -4216859302048453862\n    second: Hull\n  - first:\n      4: -8679921383154817045\n    second: //RootNode\n  externalObjects:\n  - first:\n      type: UnityEngine:Material\n      assembly: UnityEngine.CoreModule\n      name: HullMat\n    second: {fileID: 2100000, guid: 99999999999999999999999999999999aa, type: 2}\n  meshes:\n    globalScale: 0.5\n",
         );
-        assert_eq!(m.guid.as_deref(), Some("5a1b2c3d4e5f60718293a4b5c6d7e8f9"));
         assert_eq!(
             m.names.get("-4216859302048453862").map(String::as_str),
             Some("Hull")

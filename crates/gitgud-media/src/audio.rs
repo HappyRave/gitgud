@@ -10,7 +10,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
 /// How many min / max pairs the waveform keeps per channel.
-pub const WAVE_BUCKETS: usize = 1600;
+const WAVE_BUCKETS: usize = 1600;
 /// Frames folded into one min / max pair while decoding, before the final buckets.
 const BLOCK: usize = 256;
 const MAX_CHANNELS: usize = 64;
@@ -34,7 +34,7 @@ pub struct AudioInfo {
     pub peak_dbfs: Option<f64>,
     /// Integrated loudness (EBU R128) in LUFS; `None` when too short or silent.
     pub loudness_lufs: Option<f64>,
-    /// Per channel, [`WAVE_BUCKETS`] (or fewer) `[min, max]` pairs.
+    /// Per channel, 1600 (or fewer) `[min, max]` pairs.
     pub peaks: Vec<Vec<[f32; 2]>>,
 }
 

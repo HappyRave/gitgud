@@ -147,7 +147,7 @@ pub async fn fetch<R: Runtime>(
     id: u32,
     prune: Option<bool>,
 ) -> Result<Opened, JobError> {
-    crate::with_job_error(app, move |s| s.fetch(id, prune.unwrap_or(false), |_| {})).await
+    crate::with_job_error(app, move |s| s.fetch(id, prune.unwrap_or(false))).await
 }
 
 /// Cancels any running remote task (fetch, pull, push, tag push/delete) on repo `id`.
@@ -164,7 +164,7 @@ pub async fn pull<R: Runtime>(
     remember: Option<bool>,
 ) -> Result<PullResult, JobError> {
     crate::with_job_error(app, move |s| {
-        s.pull(id, strategy, remember.unwrap_or(false), |_| {})
+        s.pull(id, strategy, remember.unwrap_or(false))
     })
     .await
 }
@@ -191,7 +191,6 @@ pub async fn push<R: Runtime>(
             set_upstream,
             force_with_lease,
             &unlock,
-            |_| {},
         )
     })
     .await
@@ -204,10 +203,8 @@ pub async fn remote_tag_op<R: Runtime>(
     op: RemoteTagOp,
 ) -> Result<(), JobError> {
     crate::with_job_error(app, move |s| match op {
-        RemoteTagOp::Push { remote, name } => s.push_tag_with_progress(id, &remote, &name, |_| {}),
-        RemoteTagOp::Delete { remote, name } => {
-            s.delete_remote_tag_with_progress(id, &remote, &name, |_| {})
-        }
+        RemoteTagOp::Push { remote, name } => s.push_tag(id, &remote, &name),
+        RemoteTagOp::Delete { remote, name } => s.delete_remote_tag(id, &remote, &name),
     })
     .await
 }

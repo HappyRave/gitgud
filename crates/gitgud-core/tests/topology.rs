@@ -297,22 +297,7 @@ fn reorder_keeps_stash_wip_and_label_rows_like_a_fresh_walk() {
 
     let reordered = date.reorder(GraphOrder::Ancestor);
     assert_eq!(rows(&reordered), rows(&ancestor));
-    assert!(
-        reordered
-            .is_current(&r, true, GraphOrder::Ancestor)
-            .unwrap()
-    );
     assert_eq!(rows(&reordered.reorder(GraphOrder::Date)), rows(&date));
-}
-
-#[test]
-fn a_new_order_makes_the_topology_stale() {
-    let repo = TestRepo::init();
-    commit(&repo, "a.txt", "base");
-    let r = repo::open(repo.path()).unwrap();
-    let t = Topology::walk(&r, false, GraphOrder::Date).unwrap();
-    assert!(t.is_current(&r, false, GraphOrder::Date).unwrap());
-    assert!(!t.is_current(&r, false, GraphOrder::Ancestor).unwrap());
 }
 
 #[test]

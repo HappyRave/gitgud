@@ -5,7 +5,6 @@ use crate::cli::GitCli;
 use crate::library::{AddRepoEntry, LibraryStore, display_path};
 use crate::partial_lfs::{self, PartialState};
 use crate::progress::{Cancel, Progress};
-pub use crate::progress::{LfsProgress, parse_lfs_progress_line};
 use crate::repo::Error;
 use crate::task::run_progress;
 

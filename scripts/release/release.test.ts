@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { absoluteImages, devBetween, frontMatter, imagePaths, parseAll, parseEntry, withFrontMatter } from "./changelog.ts";
+import { absoluteImages, frontMatter, imagePaths, parseAll, parseEntry, withFrontMatter } from "./changelog.ts";
 import { draftItems, draftNotes } from "./devBuild.ts";
 import { popupNotes, releaseBody } from "./notes.ts";
 import { devChannelTakes, manifest, prunable } from "./publish.ts";
@@ -88,7 +88,6 @@ describe("changelog files", () => {
     ]);
     expect(all.map((e) => e.version)).toEqual(["0.10.1-dev.5", "0.10.0", "0.10.0-dev.3", "0.9.1"]);
     expect(all[0].channel).toBe("dev");
-    expect(devBetween(all, "0.9.1", "0.10.0-dev.3").map((e) => e.version)).toEqual(["0.10.0-dev.3"]);
     expect(() => parseAll([["latest.md", "x"]])).toThrow();
   });
 

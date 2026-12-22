@@ -78,10 +78,6 @@ export function withSeen(state: PartialState, plan: LfsPlan): PartialState {
   return seen.every((p) => state.seen.includes(p)) ? state : { ...state, seen };
 }
 
-/** Bytes downloaded once everything wanted is here. */
-export const wantedBytes = (plan: { total: { bytes: number }; parts: { cloud: { bytes: number } } }) =>
-  plan.total.bytes - plan.parts.cloud.bytes;
-
 export interface GaugePiece {
   part: Part | "freeable";
   /** Width in percent of the whole. */

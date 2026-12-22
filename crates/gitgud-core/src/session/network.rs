@@ -134,29 +134,21 @@ pub struct PushResult {
 }
 
 impl Session {
-    /// Fetches every remote of repo `id`, reporting progress, then refreshes.
+    /// Fetches every remote of repo `id`, then refreshes.
     /// [`Session::cancel`] stops it. Not recorded in the op log: it only moves
     /// remote-tracking refs.
     ///
     /// # Errors
     /// [`Error::Refused`] when a remote task is already running,
     /// [`Error::Cancelled`], or git's error.
-    pub fn fetch(
-        &self,
-        id: u32,
-        prune: bool,
-        mut on_progress: impl FnMut(Progress),
-    ) -> Result<Opened, Error> {
+    pub fn fetch(&self, id: u32, prune: bool) -> Result<Opened, Error> {
         let open = self.get(id)?;
         let prev_version = open.graph_version;
         let git = &self.git()?;
         let spec = JobSpec::new(JobKind::Fetch, "Fetch").steps(&["Fetch", "Update view"]);
         let res = self.run_task(id, spec, |job, cancel| {
             let _refs_paused = open.slot.pause_refs();
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
+            let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Fetch");
             open.repo.fetch(git, prune, &mut on_progress, cancel)?;
             job.step("Update view");
@@ -182,7 +174,6 @@ impl Session {
         id: u32,
         strategy: PullStrategy,
         remember: bool,
-        mut on_progress: impl FnMut(Progress),
     ) -> Result<PullResult, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
@@ -197,10 +188,7 @@ impl Session {
         // One slot from the fetch to the end: a job queued behind this one waits for all of it.
         self.run_task(id, spec, |job, cancel| {
             let refs_paused = open.slot.pause_refs();
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
+            let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Fetch");
             on_progress(Progress::step(&match &target.remote {
                 Some(remote) => format!("Fetching {remote}"),
@@ -239,16 +227,7 @@ impl Session {
             }
             drop(refs_paused);
             job.step("Update files");
-            self.pull_integrate(
-                id,
-                &open,
-                &target,
-                strategy,
-                remember,
-                job,
-                cancel,
-                &mut on_progress,
-            )
+            self.pull_integrate(id, &open, &target, strategy, remember, job, cancel)
         })
     }
 
@@ -264,7 +243,6 @@ impl Session {
         remember: bool,
         job: &JobRun,
         cancel: &Cancel,
-        on_progress: &mut dyn FnMut(Progress),
     ) -> Result<PullResult, Error> {
         if remember && matches!(strategy, PullStrategy::Merge | PullStrategy::Rebase) {
             self.exclusive(id, "Remember pull strategy", |open, git| {
@@ -279,7 +257,7 @@ impl Session {
         };
         // The fetch moved remote refs whatever happens next: the view follows either way.
         let integrated = self
-            .integrate(id, target, effective, on_progress)
+            .integrate(id, target, effective, job)
             .and_then(|outcome| {
                 if !matches!(
                     outcome,
@@ -293,7 +271,7 @@ impl Session {
                     None,
                     Some(partial_lfs::ask_above()),
                     &|step| self.exclusive(id, "Follow LFS scenes", |_, _| step()),
-                    on_progress,
+                    &mut |p| job.progress(&p),
                     cancel,
                 )?;
                 lock(&open.slot.lfs_follow).take();
@@ -302,7 +280,7 @@ impl Session {
         job.step("Update view");
         match integrated {
             Ok((outcome, lfs)) => {
-                on_progress(Progress::uncancellable_step("Updating view"));
+                job.progress(&Progress::uncancellable_step("Updating view"));
                 let opened = match outcome {
                     PullOutcome::UpToDate | PullOutcome::Diverged { .. } => {
                         let _refs_paused = open.slot.pause_refs();
@@ -334,8 +312,9 @@ impl Session {
         id: u32,
         target: &crate::remote::PullTarget,
         strategy: PullStrategy,
-        on_progress: &mut dyn FnMut(Progress),
+        job: &JobRun,
     ) -> Result<PullOutcome, Error> {
+        let step = |phase: &str| job.progress(&Progress::uncancellable_step(phase));
         let upstream = target.upstream_short.as_str();
         let started = Instant::now();
         let (outcome, timing_label) = self.exclusive(id, "Update files", |open, git| {
@@ -355,18 +334,18 @@ impl Session {
                 ));
             }
             // The first snapshot of a big work tree hashes every file: minutes, silently.
-            on_progress(Progress::uncancellable_step("Saving undo snapshot"));
+            step("Saving undo snapshot");
             let log = OpLog::for_repo(repo);
             if ahead == 0 || strategy == PullStrategy::FfOnly {
                 let paths = repo.merge_paths(git, upstream)?;
                 let action = format!("Pull {upstream}");
                 log.record_destructive(repo, git, &action, &paths, || {
-                    on_progress(Progress::uncancellable_step("Updating files"));
+                    step("Updating files");
                     repo.fast_forward(git, upstream, &mut |mut p| {
                         p.cancellable = false;
-                        on_progress(p);
+                        job.progress(&p);
                     })?;
-                    on_progress(Progress::uncancellable_step("Saving undo snapshot"));
+                    step("Saving undo snapshot");
                     Ok(())
                 })?;
                 return Ok((PullOutcome::FastForwarded, Some(action)));
@@ -388,13 +367,13 @@ impl Session {
             let action = format!("Pull ({verb}) {upstream}");
             let mut stopped = false;
             log.record_destructive(repo, git, &action, &paths, || {
-                on_progress(Progress::uncancellable_step("Updating files"));
+                step("Updating files");
                 stopped = if rebase {
                     repo.rebase(git, upstream)? == RebaseOutcome::Stopped
                 } else {
                     repo.merge(git, upstream)? == MergeOutcome::Conflicts
                 };
-                on_progress(Progress::uncancellable_step("Saving undo snapshot"));
+                step("Saving undo snapshot");
                 Ok(())
             })?;
             Ok((
@@ -412,7 +391,7 @@ impl Session {
         Ok(outcome)
     }
 
-    /// Pushes `branch` to `remote`'s `remote_branch`, reporting progress, then gives back the
+    /// Pushes `branch` to `remote`'s `remote_branch`, then gives back the
     /// LFS locks on `unlock`. Force pushes strictly use `--force-with-lease`. Not recorded in
     /// the op log because pushes cannot be undone remotely.
     ///
@@ -428,7 +407,6 @@ impl Session {
         set_upstream: bool,
         force_with_lease: bool,
         unlock: &[String],
-        mut on_progress: impl FnMut(Progress),
     ) -> Result<PushResult, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
@@ -445,10 +423,7 @@ impl Session {
         let spec = JobSpec::new(JobKind::Push, title).steps(steps);
         self.run_task(id, spec, |job, cancel| {
             let _refs_paused = open.slot.pause_refs();
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
+            let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Push");
             open.repo.push(
                 git,
@@ -789,29 +764,12 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
     pub fn push_tag(&self, id: u32, remote: &str, name: &str) -> Result<(), Error> {
-        self.push_tag_with_progress(id, remote, name, |_| {})
-    }
-
-    /// Pushes tag `name` to `remote`, reporting progress and supporting cancellation.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
-    pub fn push_tag_with_progress(
-        &self,
-        id: u32,
-        remote: &str,
-        name: &str,
-        mut on_progress: impl FnMut(Progress),
-    ) -> Result<(), Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
         let spec = JobSpec::new(JobKind::Push, format!("Push tag {name}"));
         self.run_task(id, spec, |job, cancel| {
             let _refs_paused = open.slot.pause_refs();
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
+            let mut on_progress = |p: Progress| job.progress(&p);
             open.repo
                 .push_tag_with_progress(git, remote, name, &mut on_progress, cancel)
         })
@@ -822,29 +780,12 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
     pub fn delete_remote_tag(&self, id: u32, remote: &str, name: &str) -> Result<(), Error> {
-        self.delete_remote_tag_with_progress(id, remote, name, |_| {})
-    }
-
-    /// Deletes tag `name` from `remote`, reporting progress and supporting cancellation.
-    ///
-    /// # Errors
-    /// [`Error::UnknownRepo`], [`Error::Refused`], [`Error::Cancelled`], or [`Error::Command`].
-    pub fn delete_remote_tag_with_progress(
-        &self,
-        id: u32,
-        remote: &str,
-        name: &str,
-        mut on_progress: impl FnMut(Progress),
-    ) -> Result<(), Error> {
         let open = self.get(id)?;
         let git = &*self.git()?;
         let spec = JobSpec::new(JobKind::Push, format!("Delete tag {name} on {remote}"));
         self.run_task(id, spec, |job, cancel| {
             let _refs_paused = open.slot.pause_refs();
-            let mut on_progress = |p: Progress| {
-                job.progress(&p);
-                on_progress(p);
-            };
+            let mut on_progress = |p: Progress| job.progress(&p);
             open.repo
                 .delete_remote_tag_with_progress(git, remote, name, &mut on_progress, cancel)
         })
@@ -1050,7 +991,7 @@ mod tests {
             "origin",
             &upstream.path().display().to_string(),
         ]);
-        session.fetch(ids[0], false, |_| {}).unwrap();
+        session.fetch(ids[0], false).unwrap();
         let job = session
             .jobs
             .list()

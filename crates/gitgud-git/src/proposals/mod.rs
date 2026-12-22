@@ -254,12 +254,6 @@ pub fn stable_hunk_id_at(path: &str, hunk: &Hunk, occurrence: usize) -> String {
     hash_hunk_id(None, path, hunk, occurrence)
 }
 
-/// Deterministic 12-hex-char hunk identifier derived from `path` and changed lines.
-#[must_use]
-pub fn stable_hunk_id(path: &str, hunk: &Hunk) -> String {
-    stable_hunk_id_at(path, hunk, 0)
-}
-
 fn side_tag(side: Side) -> &'static [u8] {
     match side {
         Side::Staged => b"staged",
@@ -552,25 +546,11 @@ pub struct WaitProposalResult {
     pub timed_out: bool,
 }
 
-/// Polls until proposal `id` leaves [`ProposalStatus::Pending`] or `timeout_secs` elapses.
-///
-/// # Errors
-/// [`Error::Refused`] if the proposal doesn't exist, or [`Error::Read`] if metadata fails to read.
-pub fn wait_for_proposal(
-    repo: &Repo,
-    id: &str,
-    timeout_secs: u64,
-    poll_interval: Duration,
-) -> Result<WaitProposalResult, Error> {
-    let never = AtomicBool::new(false);
-    wait_for_proposal_cancel(repo, id, timeout_secs, poll_interval, &never)
-}
-
 /// Polls until proposal `id` leaves [`ProposalStatus::Pending`], `timeout_secs` elapses, or `cancel` is set.
 ///
 /// # Errors
 /// [`Error::Cancelled`] if cancelled, [`Error::Refused`] if the proposal doesn't exist, or [`Error::Read`].
-pub fn wait_for_proposal_cancel(
+pub fn wait_for_proposal(
     repo: &Repo,
     id: &str,
     timeout_secs: u64,

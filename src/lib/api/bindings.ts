@@ -52,7 +52,7 @@ export type AudioInfo = {
 	peakDbfs: number | null,
 	/**  Integrated loudness (EBU R128) in LUFS; `None` when too short or silent. */
 	loudnessLufs: number | null,
-	/**  Per channel, [`WAVE_BUCKETS`] (or fewer) `[min, max]` pairs. */
+	/**  Per channel, 1600 (or fewer) `[min, max]` pairs. */
 	peaks: (([number, number])[])[],
 };
 

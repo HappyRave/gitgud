@@ -1,5 +1,4 @@
 import { emit } from "@tauri-apps/api/event";
-import { afterEach } from "vitest";
 import type { Commands, Job, MergeRow, MergeState, Opened, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import { mockCommands } from "$lib/test/ipc";
@@ -72,10 +71,6 @@ export function resetPageTestState() {
     jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
   }
   jobCenter.forget();
-}
-
-export function setupPageTest() {
-  afterEach(resetPageTestState);
 }
 
 export function job(over: Partial<Job> & Pick<Job, "id" | "title">): Job {

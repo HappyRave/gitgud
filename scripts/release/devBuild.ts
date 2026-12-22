@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { build, signingEnv } from "./build.ts";
 import { frontMatter, itemsOf, REPO, summaryOf, withFrontMatter } from "./changelog.ts";
 import { publish } from "./publish.ts";
-import { compare, devVersion } from "./semver.ts";
+import { devVersion, newest } from "./semver.ts";
 import { args, CHANGELOG, commitCount, devTags, fail, fileVersion, lines, out, pnpm, releaseTags, step, timingReport, tryOut } from "./sh.ts";
 
 const DEV_DIR = join(CHANGELOG, "dev");
@@ -22,15 +22,9 @@ export function draftNotes(items: readonly string[], headline: string): string {
   return `${headline ? `${headline}\n\n` : ""}${list}\n`;
 }
 
-function newestTag(versions: readonly string[]): string | null {
-  return versions.length ? [...versions].sort((a, b) => compare(b, a))[0] : null;
-}
-
 function since(): string | null {
   const reachable = (v: string) => tryOut("git", ["merge-base", "--is-ancestor", `v${v}`, "HEAD"]) !== null;
-  const dev = newestTag(devTags().filter(reachable));
-  const rel = newestTag(releaseTags().filter(reachable));
-  const pick = dev && (!rel || compare(dev, rel) > 0) ? dev : rel;
+  const pick = newest([...devTags(), ...releaseTags()].filter(reachable));
   return pick ? `v${pick}` : null;
 }
 

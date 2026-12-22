@@ -1,7 +1,7 @@
 use super::write::RefreshKind;
 use super::{Opened, Session};
 use crate::agent_setup;
-use crate::ai::{self, AiProviderStatus};
+use crate::ai;
 use crate::config;
 use crate::repo::Error;
 use crate::unity::{self, MetaIssue, UnityInfo};
@@ -11,9 +11,9 @@ impl Session {
     /// Lists configured remotes for repo `id`.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn remote_list(&self, id: u32) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
-        crate::remotes::list(&*self.git()?, self.get(id)?.repo.root())
+        crate::remotes::list(self.get(id)?.repo.root())
     }
 
     /// Updates a remote URL (or push URL) and returns the refreshed remote list.
@@ -29,7 +29,7 @@ impl Session {
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
         self.exclusive(id, &format!("Set URL of {name}"), |open, git| {
             crate::remotes::set_url(git, open.repo.root(), name, url, push)?;
-            crate::remotes::list(git, open.repo.root())
+            crate::remotes::list(open.repo.root())
         })
     }
 
@@ -45,7 +45,7 @@ impl Session {
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
         self.exclusive(id, &format!("Add remote {name}"), |open, git| {
             crate::remotes::add(git, open.repo.root(), name, url)?;
-            crate::remotes::list(git, open.repo.root())
+            crate::remotes::list(open.repo.root())
         })
     }
 
@@ -61,7 +61,7 @@ impl Session {
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
         self.exclusive(id, &format!("Rename remote {from} to {to}"), |open, git| {
             crate::remotes::rename(git, open.repo.root(), from, to)?;
-            crate::remotes::list(git, open.repo.root())
+            crate::remotes::list(open.repo.root())
         })
     }
 
@@ -76,7 +76,7 @@ impl Session {
     ) -> Result<Vec<crate::remotes::RemoteInfo>, Error> {
         self.exclusive(id, &format!("Remove remote {name}"), |open, git| {
             crate::remotes::remove(git, open.repo.root(), name)?;
-            crate::remotes::list(git, open.repo.root())
+            crate::remotes::list(open.repo.root())
         })
     }
 
@@ -87,7 +87,7 @@ impl Session {
     pub fn ssh_overview(&self, id: Option<u32>) -> Result<crate::ssh::SshOverview, Error> {
         let git = self.git()?;
         let targets = if let Some(id) = id {
-            let remotes = crate::remotes::list(&git, self.get(id)?.repo.root())?;
+            let remotes = crate::remotes::list(self.get(id)?.repo.root())?;
             crate::remotes::ssh_targets(&remotes)
         } else {
             Vec::new()
@@ -221,12 +221,6 @@ impl Session {
         self.exclusive(id, "Set up the Unity repo", |open, _| {
             unity_yaml::apply_unity_repo_setup(&open.repo, write_gitignore, write_gitattributes)
         })
-    }
-
-    /// Detects available local AI CLIs and env key presence (never reads key values).
-    #[must_use]
-    pub fn ai_providers(&self) -> AiProviderStatus {
-        ai::detect_ai_providers()
     }
 
     /// Drafts a commit message from staged changes using an available local AI CLI.

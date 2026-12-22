@@ -1,3 +1,4 @@
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gitgud_core::cli::GitCli;
@@ -241,7 +242,11 @@ fn wait_for_proposal_returns_on_verdict_and_times_out_when_pending() {
     )
     .unwrap();
 
-    let timed_out = wait_for_proposal(&opened, &created.id, 0, Duration::from_millis(20)).unwrap();
+    let wait = |secs| {
+        let every = Duration::from_millis(20);
+        wait_for_proposal(&opened, &created.id, secs, every, &AtomicBool::new(false)).unwrap()
+    };
+    let timed_out = wait(0);
     assert!(timed_out.timed_out);
     assert_eq!(timed_out.proposal.status, ProposalStatus::Pending);
 
@@ -253,7 +258,7 @@ fn wait_for_proposal_returns_on_verdict_and_times_out_when_pending() {
         request_changes(&opened2, &pid, "please rename", None).unwrap();
     });
 
-    let done = wait_for_proposal(&opened, &created.id, 3, Duration::from_millis(20)).unwrap();
+    let done = wait(3);
     updater.join().unwrap();
     assert!(!done.timed_out);
     assert_eq!(done.proposal.status, ProposalStatus::ChangesRequested);

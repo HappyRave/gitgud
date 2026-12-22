@@ -55,7 +55,6 @@ fn claim_cancel(slot: &Mutex<Option<Cancel>>, busy_msg: &str) -> Result<Cancel, 
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn clone_repo<R: Runtime>(
     app: AppHandle<R>,
     url: String,

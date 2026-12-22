@@ -42,8 +42,8 @@ pub struct RemoteInfo {
 /// The repository's remotes, in config order.
 ///
 /// # Errors
-/// [`Error::Command`] if `git config` fails.
-pub fn list(_git: &GitCli, root: &Path) -> Result<Vec<RemoteInfo>, Error> {
+/// [`Error::Read`] if the config can't be read.
+pub fn list(root: &Path) -> Result<Vec<RemoteInfo>, Error> {
     let gix_repo = gix::open(root).map_err(read_err)?;
     let cfg = gix_repo.config_snapshot();
     let mut remotes: Vec<RemoteInfo> = Vec::new();
@@ -184,7 +184,7 @@ mod tests {
         let repo = TestRepo::init();
         let cli = GitCli::new(&git::locate().unwrap());
         let root = repo.path();
-        assert!(list(&cli, root).unwrap().is_empty());
+        assert!(list(root).unwrap().is_empty());
 
         add(&cli, root, "origin", "https://github.com/Max/boat.git").unwrap();
         add(
@@ -194,7 +194,7 @@ mod tests {
             "git@bitbucket.org:studio/boat.git",
         )
         .unwrap();
-        let remotes = list(&cli, root).unwrap();
+        let remotes = list(root).unwrap();
         assert_eq!(remotes.len(), 2);
         assert_eq!(remotes[0].transport, Transport::Https);
         assert_eq!(
@@ -210,7 +210,7 @@ mod tests {
 
         set_url(&cli, root, "origin", "git@github.com:Max/boat.git", false).unwrap();
         set_url(&cli, root, "origin", "git@github.com:Max/push.git", true).unwrap();
-        let origin = &list(&cli, root).unwrap()[0];
+        let origin = &list(root).unwrap()[0];
         assert_eq!(origin.url, "git@github.com:Max/boat.git");
         assert_eq!(
             origin.push_url.as_deref(),
@@ -222,7 +222,7 @@ mod tests {
         );
         set_url(&cli, root, "origin", "", true).unwrap();
         set_url(&cli, root, "origin", "", true).unwrap();
-        assert_eq!(list(&cli, root).unwrap()[0].push_url, None);
+        assert_eq!(list(root).unwrap()[0].push_url, None);
         assert!(matches!(
             set_url(&cli, root, "origin", " ", false),
             Err(Error::Refused(_))
@@ -231,11 +231,7 @@ mod tests {
         rename(&cli, root, "team.mirror", "mirror").unwrap();
         assert!(add(&cli, root, "mirror", "x").is_err(), "taken");
         remove(&cli, root, "origin").unwrap();
-        let names: Vec<_> = list(&cli, root)
-            .unwrap()
-            .into_iter()
-            .map(|r| r.name)
-            .collect();
+        let names: Vec<_> = list(root).unwrap().into_iter().map(|r| r.name).collect();
         assert_eq!(names, ["mirror"]);
         assert!(remove(&cli, root, "origin").is_err());
     }
@@ -248,17 +244,17 @@ mod tests {
         let https = "https://max@bitbucket.org/studio/arcade.git";
         add(&cli, root, "origin", https).unwrap();
 
-        let ssh = list(&cli, root).unwrap()[0].swapped.clone().unwrap();
+        let ssh = list(root).unwrap()[0].swapped.clone().unwrap();
         assert_eq!(ssh, "git@bitbucket.org:studio/arcade.git");
         set_url(&cli, root, "origin", &ssh, false).unwrap();
-        let back = list(&cli, root).unwrap()[0].swapped.clone().unwrap();
+        let back = list(root).unwrap()[0].swapped.clone().unwrap();
         assert_eq!(back, https, "the saved HTTPS URL, user name and all");
 
         set_url(&cli, root, "origin", &back, false).unwrap();
         rename(&cli, root, "origin", "upstream").unwrap();
         set_url(&cli, root, "upstream", &ssh, false).unwrap();
         assert_eq!(
-            list(&cli, root).unwrap()[0].swapped.as_deref(),
+            list(root).unwrap()[0].swapped.as_deref(),
             Some(https),
             "the saved URL follows a rename"
         );
@@ -272,7 +268,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            list(&cli, root).unwrap()[0].swapped.as_deref(),
+            list(root).unwrap()[0].swapped.as_deref(),
             Some("https://bitbucket.org/studio/other.git"),
             "a saved URL for another repository is ignored"
         );

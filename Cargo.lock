@@ -1924,9 +1924,7 @@ name = "gitgud-cli"
 version = "0.9.1"
 dependencies = [
  "gitgud-git",
- "serde",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]

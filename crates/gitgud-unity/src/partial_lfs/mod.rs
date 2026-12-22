@@ -294,11 +294,10 @@ impl FollowCheck {
 }
 
 const STATE_FILE: &str = "gitgud/lfs-partial.json";
-/// Automatic downloads above this ask first (R17-B6).
-pub const ASK_ABOVE: u64 = 500 << 20;
+const ASK_ABOVE: u64 = 500 << 20;
 
-/// [`ASK_ABOVE`], or in debug builds `GITGUD_LFS_ASK_ABOVE` (bytes), so e2e tests can
-/// reach the limit with small files.
+/// Automatic downloads above this ask first (R17-B6): 500 MiB, or in debug builds
+/// `GITGUD_LFS_ASK_ABOVE` (bytes), so e2e tests can reach the limit with small files.
 #[must_use]
 pub fn ask_above() -> u64 {
     crate::debug_env("GITGUD_LFS_ASK_ABOVE").unwrap_or(ASK_ABOVE)

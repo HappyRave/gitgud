@@ -48,7 +48,7 @@ pub struct DataTables {
 }
 
 /// How many users of a material the "Your mesh" list offers.
-pub const MAX_USERS: usize = 50;
+const MAX_USERS: usize = 50;
 
 /// The kinds of 3D asset the viewer opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use gitgud_core::ai::AiProviderStatus;
+use gitgud_core::ai::{AiProviderStatus, detect_ai_providers};
 use gitgud_core::app_stats::{AppStats, ProcessMonitor};
 use gitgud_core::caches::{CacheStats, RepoCache};
 use gitgud_core::config::RepoConfigHealth;
@@ -179,7 +179,7 @@ session_cmd!(repo_caches(roots: Vec<String>) -> Vec<RepoCache> => |s| {
     Ok(s.repo_caches(&roots))
 });
 session_cmd!(clear_repo_caches(root: String) -> RepoCache => |s| s.clear_caches_at(Path::new(&root)));
-session_cmd!(ai_providers() -> AiProviderStatus => |s| Ok(s.ai_providers()));
+session_cmd!(ai_providers() -> AiProviderStatus => |_s| Ok(detect_ai_providers()));
 session_cmd!(ai_draft_commit_message(id: u32, provider: Option<String>) -> String => |s| {
     s.ai_draft_commit_message(id, provider.as_deref())
 });

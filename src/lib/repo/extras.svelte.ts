@@ -162,7 +162,7 @@ export class RepoExtras {
     this.unreadableProposals = inbox.unreadable;
   }
 
-  loadStatusExtras(id: number, _isUnity?: boolean): () => void {
+  loadStatusExtras(id: number): () => void {
     let stale = false;
     repoStatusExtras(id).then(
       (res) => {

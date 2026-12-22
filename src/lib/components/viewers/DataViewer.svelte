@@ -211,7 +211,6 @@
   }
   tr.note td {
     color: var(--muted);
-    font: 10.5px var(--sans, inherit);
     border-right: 0;
   }
   .tbtn.dirty::after {

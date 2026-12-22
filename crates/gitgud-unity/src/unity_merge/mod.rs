@@ -187,7 +187,8 @@ pub(crate) fn analyze_parsed(parsed: &Parsed, path: &str, guids: &GuidIndex) -> 
     }
 }
 
-pub fn analyze(
+#[cfg(test)]
+fn analyze(
     path: &str,
     base: &str,
     ours: &str,
@@ -198,6 +199,11 @@ pub fn analyze(
     Ok(analyze_parsed(&parsed, path, guids))
 }
 
+/// The merged text for `picks`, with the integrity check run on it.
+///
+/// # Errors
+/// [`Error::Refused`] for a pick that names no row (the file changed), or an edit on a
+/// row that can't be edited.
 pub(crate) fn merge_parsed(
     path: &str,
     parsed: &Parsed,
@@ -217,12 +223,8 @@ pub(crate) fn merge_parsed(
     })
 }
 
-/// The merged text for `picks`, with the integrity check run on it.
-///
-/// # Errors
-/// [`Error::Refused`] for a pick that names no row (the file changed), or an edit on a
-/// row that can't be edited.
-pub fn merge(
+#[cfg(test)]
+fn merge(
     path: &str,
     base: &str,
     ours: &str,

@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isModel, meshFileKind, modelKind, modelUrl, refUrl, toVersion } from "./source";
+import { meshFileKind, modelKind, modelUrl, refUrl, toVersion } from "./source";
 
 describe("model sources", () => {
   it("recognises model files by extension", () => {
-    expect(isModel("Art/Boat.FBX")).toBe(true);
-    expect(isModel("a.glb")).toBe(true);
-    expect(isModel("Prefabs/Skiff.prefab")).toBe(true);
-    expect(isModel("a.png")).toBe(false);
+    expect(modelKind("Art/Boat.FBX")).toBe("fbx");
+    expect(modelKind("Prefabs/Skiff.prefab")).toBe("prefab");
+    expect(modelKind("a.png")).toBeNull();
     expect(modelKind("x.GLTF")).toBe("gltf");
     expect(modelKind("x.mat")).toBeNull();
     expect(modelKind("Scenes/Harbour.unity")).toBe("prefab");

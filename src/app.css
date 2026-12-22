@@ -59,7 +59,6 @@
   --z-toast: 30;
   --z-modal: 40;
   --z-expanded: 50;
-  --z-update: 60;
   --z-menu: 70;
   accent-color: var(--l0);
   scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
@@ -182,7 +181,7 @@ button.tbtn.on {
   outline-offset: -2px;
 }
 
-:where(button.bare, button.link, button.tbtn, button.handle, button.play, button.v-play, button.v-swipe-handle) {
+:where(button.bare, button.link, button.tbtn, button.handle, button.play) {
   border: 0;
   background: transparent;
   padding: 0;
@@ -192,7 +191,7 @@ button.tbtn.on {
 }
 
 /* Buttons: plain <button>s look like the mock's .btn unless a component unsets them. */
-:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)) {
+:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play)) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -209,20 +208,20 @@ button.tbtn.on {
   /* Not on the baseline: a button that starts with an icon would take the icon's bottom as its baseline. */
   vertical-align: top;
 }
-:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)):not(:has(> :not(.ripple))) {
+:where(.btn, button:not(.it, .bare, .link, .tbtn, .handle, .play)):not(:has(> :not(.ripple))) {
   display: inline-block;
   align-content: center;
   text-box: trim-both cap alphabetic;
 }
-:where(.btn, button:not(.it, .handle, .play, .v-play, .v-swipe-handle)) > :not(.icon, .ripple, svg, .run, .dot) {
+:where(.btn, button:not(.it, .handle, .play)) > :not(.icon, .ripple, svg, .run, .dot) {
   text-box: trim-both cap alphabetic;
 }
 /* Hover never applies to a selected toggle (.on): it would outweigh the :where()'d selected look, so a
    toggle just clicked would look unselected until the pointer left it. */
-:where(button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)):hover:not(:disabled, .on) {
+:where(button:not(.it, .bare, .link, .tbtn, .handle, .play)):hover:not(:disabled, .on) {
   background: var(--hover);
 }
-:where(button:not(.it, .bare, .link, .tbtn, .handle, .play, .v-play, .v-swipe-handle)):disabled {
+:where(button:not(.it, .bare, .link, .tbtn, .handle, .play)):disabled {
   opacity: 0.5;
 }
 /* Ghost: no border or fill until hovered. Chip: round, toggled with .on. */
@@ -365,7 +364,7 @@ button.ghost.on {
     transition: translate 0.16s ease-out;
   }
   /* A button rippling a wider surface (data-ripple-on: a tab and its ×) sinks that surface. */
-  :root[data-press-sink] button:not(.it, .tbtn, .seg > *, .handle, .v-swipe-handle, [data-ripple-on]):active:not(:disabled),
+  :root[data-press-sink] button:not(.it, .tbtn, .seg > *, .handle, [data-ripple-on]):active:not(:disabled),
   :root[data-press-sink] :has(> button[data-ripple-on]:active:not(:disabled)) {
     translate: 0 1px;
     transition-duration: 0s;
@@ -442,11 +441,6 @@ button.pri > .ripple {
 /* Shared utilities */
 :where(.sp, .grow) {
   flex: 1;
-}
-:where(.trunc) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 :where(.muted) {
   color: var(--muted);

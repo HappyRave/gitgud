@@ -163,7 +163,6 @@ struct TypeDecl {
     name: String,
     header_rest: String,
     body: String,
-    trailing: String,
 }
 
 const EXTRA_PHASED_ROOTS: &[&str] = &[
@@ -291,8 +290,8 @@ fn collapse_phased_types(types_block: &str, commands: &str) -> (String, String) 
         let name = rename_to.get(&d.name).unwrap_or(&d.name);
         let body = rewrite_idents(&d.body, &rewrites);
         out_types.push(format!(
-            "{}export type {name}{} = {body};{}",
-            d.leading, d.header_rest, d.trailing
+            "{}export type {name}{} = {body};",
+            d.leading, d.header_rest
         ));
     }
 
@@ -333,7 +332,6 @@ fn parse_type_decls(block: &str) -> Option<Vec<TypeDecl>> {
             name: name.to_owned(),
             header_rest: header_rest.to_owned(),
             body,
-            trailing: String::new(),
         });
     }
     Some(decls)

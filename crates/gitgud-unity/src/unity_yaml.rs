@@ -37,26 +37,15 @@ const GITATTRIBUTES_REQUIRED: [(&str, &str); 4] = [
     ("*.png", "*.png filter=lfs diff=lfs merge=lfs -text"),
 ];
 
-/// Single property entry inside a Unity YAML object document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnityProp {
-    pub value: String,
-    pub line_idx: usize,
-    pub indent: usize,
-    pub key: String,
-    pub is_mod_override: bool,
-}
-
 /// One YAML object document (`--- !u!<class_id> &<file_id>`).
 #[derive(Debug, Clone)]
 pub struct UnityDoc {
     pub file_id: String,
     pub class_id: u32,
     pub stripped: bool,
-    pub start_line: usize,
-    pub end_line: usize,
     pub root_type: String,
-    pub props: BTreeMap<String, UnityProp>,
+    /// Property path to value, as written.
+    pub props: BTreeMap<String, String>,
     pub name_hint: Option<String>,
     pub game_object_ref: Option<String>,
     pub father_ref: Option<String>,
@@ -95,14 +84,8 @@ impl UnityScene {
                 while end_line < raw_lines.len() && !raw_lines[end_line].starts_with("--- !u!") {
                     end_line += 1;
                 }
-                let doc = parse_single_doc(
-                    &raw_lines[start_line..end_line],
-                    start_line,
-                    end_line,
-                    class_id,
-                    &file_id,
-                    stripped,
-                );
+                let lines = &raw_lines[start_line..end_line];
+                let doc = parse_single_doc(lines, class_id, &file_id, stripped);
                 if doc.class_id == 1
                     && let Some(name) = &doc.name_hint
                 {
@@ -284,8 +267,7 @@ pub struct UnityRepoSetupStatus {
 }
 
 /// Formats a raw YAML property value into a human-friendly display string when it holds asset GUIDs or internal fileIDs.
-#[must_use]
-pub fn format_value_display(raw: &str, scene: &UnityScene, guids: &GuidIndex) -> String {
+fn format_value_display(raw: &str, scene: &UnityScene, guids: &GuidIndex) -> String {
     let trimmed = raw.trim();
     if let Some((fid, guid)) = parse_inline_ref(trimmed) {
         if let Some(g) = guid {
@@ -385,8 +367,8 @@ pub(crate) fn diff_scenes(
 
         let mut changes = Vec::new();
         for prop in all_props {
-            let bv = bd.and_then(|d| d.props.get(&prop)).map(|p| p.value.clone());
-            let av = ad.and_then(|d| d.props.get(&prop)).map(|p| p.value.clone());
+            let bv = bd.and_then(|d| d.props.get(&prop)).cloned();
+            let av = ad.and_then(|d| d.props.get(&prop)).cloned();
             if bv == av {
                 continue;
             }
@@ -746,16 +728,9 @@ fn parse_serialization_mode(text: &str) -> Option<i32> {
     None
 }
 
-fn parse_single_doc(
-    lines: &[&str],
-    start_line: usize,
-    end_line: usize,
-    class_id: u32,
-    file_id: &str,
-    stripped: bool,
-) -> UnityDoc {
+fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool) -> UnityDoc {
     let mut root_type = String::new();
-    let mut props: BTreeMap<String, UnityProp> = BTreeMap::new();
+    let mut props: BTreeMap<String, String> = BTreeMap::new();
     let mut name_hint: Option<String> = None;
     let mut game_object_ref: Option<String> = None;
     let mut father_ref: Option<String> = None;
@@ -771,7 +746,6 @@ fn parse_single_doc(
 
     let mut next = 1;
     while next < lines.len() {
-        let line_idx = start_line + next;
         let line = lines[next];
         next += 1;
         let trimmed = line.trim();
@@ -803,7 +777,7 @@ fn parse_single_doc(
                 if let Some((k, v)) = body.split_once(':') {
                     let at = if is_seq_item { indent + 2 } else { indent };
                     let value = continued(lines, &mut next, at, v.trim());
-                    m.feed(k.trim(), value, line_idx);
+                    m.feed(k.trim(), value);
                 }
                 modification = Some((mod_indent, m));
                 continue;
@@ -826,7 +800,7 @@ fn parse_single_doc(
             let mut m = Modification::default();
             if let Some((k, v)) = body.split_once(':') {
                 let value = continued(lines, &mut next, indent + 2, v.trim());
-                m.feed(k.trim(), value, line_idx);
+                m.feed(k.trim(), value);
             }
             modification = Some((indent, m));
             continue;
@@ -839,16 +813,7 @@ fn parse_single_doc(
             *counter += 1;
             if body.starts_with('{') || body.starts_with('[') || !body.contains(':') {
                 let value = continued(lines, &mut next, indent, body);
-                props.insert(
-                    format!("{prefix}[{n}]"),
-                    UnityProp {
-                        value,
-                        line_idx,
-                        indent,
-                        key: format!("[{n}]"),
-                        is_mod_override: false,
-                    },
-                );
+                props.insert(format!("{prefix}[{n}]"), value);
                 continue;
             }
             stack.push((indent + 1, format!("[{n}]")));
@@ -894,16 +859,7 @@ fn parse_single_doc(
                     script_guid = Some(g);
                 }
 
-                props.insert(
-                    full_key,
-                    UnityProp {
-                        value: val.to_owned(),
-                        line_idx,
-                        indent,
-                        key: key.to_owned(),
-                        is_mod_override: false,
-                    },
-                );
+                props.insert(full_key, val.to_owned());
             }
         }
     }
@@ -915,8 +871,6 @@ fn parse_single_doc(
         file_id: file_id.to_owned(),
         class_id,
         stripped,
-        start_line,
-        end_line,
         root_type,
         props,
         name_hint,
@@ -933,12 +887,12 @@ struct Modification {
     target: Option<String>,
     guid: Option<String>,
     path: Option<String>,
-    value: Option<(String, usize)>,
-    object: Option<(String, usize)>,
+    value: Option<String>,
+    object: Option<String>,
 }
 
 impl Modification {
-    fn feed(&mut self, key: &str, value: String, line_idx: usize) {
+    fn feed(&mut self, key: &str, value: String) {
         match key {
             "target" => {
                 if let Some((fid, guid)) = parse_inline_ref(&value) {
@@ -947,8 +901,8 @@ impl Modification {
                 }
             }
             "propertyPath" => self.path = Some(value),
-            "value" => self.value = Some((value, line_idx)),
-            "objectReference" => self.object = Some((value, line_idx)),
+            "value" => self.value = Some(value),
+            "objectReference" => self.object = Some(value),
             _ => {}
         }
     }
@@ -956,20 +910,20 @@ impl Modification {
     /// Adds the entry as `override:<propertyPath> @<target fileID>`: one prefab
     /// instance overrides the same property on many of its objects. The first
     /// `m_Name` override names the instance.
-    fn flush(self, props: &mut BTreeMap<String, UnityProp>, name_hint: &mut Option<String>) {
+    fn flush(self, props: &mut BTreeMap<String, String>, name_hint: &mut Option<String>) {
         let Some(path) = self.path else {
             return;
         };
-        let (value, line_idx, key) = match (self.value, self.object) {
-            (Some((v, vline)), Some((o, oline))) if !is_zero_ref(&o) => {
+        let value = match (self.value, self.object) {
+            (Some(v), Some(o)) if !is_zero_ref(&o) => {
                 if v.is_empty() {
-                    (o, oline, "objectReference")
+                    o
                 } else {
-                    (format!("{v} / {o}"), vline, "value")
+                    format!("{v} / {o}")
                 }
             }
-            (Some((v, line)), _) => (v, line, "value"),
-            (None, Some((o, line))) => (o, line, "objectReference"),
+            (Some(v), _) => v,
+            (None, Some(o)) => o,
             (None, None) => return,
         };
         if path == "m_Name" && name_hint.is_none() && !value.is_empty() {
@@ -980,16 +934,7 @@ impl Modification {
             Some(g) => format!("override:{path} @{target}:{g}"),
             None => format!("override:{path} @{target}"),
         };
-        props.insert(
-            prop_key,
-            UnityProp {
-                value,
-                line_idx,
-                indent: 6,
-                key: key.to_owned(),
-                is_mod_override: true,
-            },
-        );
+        props.insert(prop_key, value);
     }
 }
 
@@ -1155,7 +1100,7 @@ MonoBehaviour:
         );
         let scene = UnityScene::parse(&yaml);
         assert_eq!(
-            scene.docs["50"].props[&format!("override:m_Name @1:{valid_guid}")].value,
+            scene.docs["50"].props[&format!("override:m_Name @1:{valid_guid}")],
             "Boss"
         );
 
@@ -1189,8 +1134,8 @@ MonoBehaviour:
         );
         let scene = UnityScene::parse(&doc("1", "2"));
         let props = &scene.docs["1"].props;
-        assert_eq!(props["waves[1].count"].value, "2");
-        assert_eq!(props["waves[0].spawns[0]"].value, "{fileID: 5}");
+        assert_eq!(props["waves[1].count"], "2");
+        assert_eq!(props["waves[0].spawns[0]"], "{fileID: 5}");
     }
 
     #[test]
@@ -1231,11 +1176,8 @@ MonoBehaviour:
             )]
         );
         let scene = UnityScene::parse(&doc("x"));
-        assert_eq!(scene.docs["1"].props["m_fontSize"].value, "12");
-        assert_eq!(
-            scene.docs["1"].props["m_plain"].value,
-            "first part second part"
-        );
+        assert_eq!(scene.docs["1"].props["m_fontSize"], "12");
+        assert_eq!(scene.docs["1"].props["m_plain"], "first part second part");
     }
 
     #[test]
@@ -1243,17 +1185,14 @@ MonoBehaviour:
         let single = "--- !u!114 &1\nMonoBehaviour:\n  m_single: 'Don''t\n    stop ''here''\n    yet'\n  m_after: 1\n";
         let double = "--- !u!114 &2\nMonoBehaviour:\n  m_double: \"Line \\\"one\\\"\n    and \\\"two\\\"\n    end\"\n  m_after: 2\n";
         let s1 = UnityScene::parse(single);
-        assert_eq!(
-            s1.docs["1"].props["m_single"].value,
-            "'Don''t stop ''here'' yet'"
-        );
-        assert_eq!(s1.docs["1"].props["m_after"].value, "1");
+        assert_eq!(s1.docs["1"].props["m_single"], "'Don''t stop ''here'' yet'");
+        assert_eq!(s1.docs["1"].props["m_after"], "1");
         let s2 = UnityScene::parse(double);
         assert_eq!(
-            s2.docs["2"].props["m_double"].value,
+            s2.docs["2"].props["m_double"],
             "\"Line \\\"one\\\" and \\\"two\\\" end\""
         );
-        assert_eq!(s2.docs["2"].props["m_after"].value, "2");
+        assert_eq!(s2.docs["2"].props["m_after"], "2");
     }
 
     #[test]

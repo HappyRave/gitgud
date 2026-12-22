@@ -277,9 +277,6 @@
     color: var(--bad-ink);
     font-size: 11.5px;
   }
-  .note {
-    margin: 4px 10px;
-  }
   .lanes {
     position: relative;
     display: flex;

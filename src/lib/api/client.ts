@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { failure } from "$lib/failure";
-import type { BackendCommands, ByteProgress, FetchManyProgress, Progress } from "./bindings";
+import type { BackendCommands, FetchManyProgress } from "./bindings";
 import type { RepoNews } from "./repo";
 
 export type { ByteProgress, FetchManyProgress, Progress } from "./bindings";
@@ -58,5 +58,3 @@ export const onRepoChanged = (handler: (id: number, changes: number | null) => v
 export const onRepoNews = (handler: (news: RepoNews) => void) => listen<RepoNews>("repo-news", (e) => handler(e.payload));
 export const onFetchManyProgress = (handler: (progress: FetchManyProgress) => void) =>
   listen<FetchManyProgress>("fetch-many-progress", (e) => handler(e.payload));
-
-type _CheckProgressTypes = [ByteProgress, Progress];
