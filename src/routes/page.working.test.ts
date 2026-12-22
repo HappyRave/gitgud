@@ -3,7 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands, OverlapFile, Row, Status } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
-import { app, type Handlers, mkOpened, type News, resetPageTestState, ROW, STATUS, tell } from "$lib/test/page";
+import { mkOpened } from "$lib/test/fixtures";
+import { app, type Handlers, type News, resetPageTestState, ROW, STATUS, tell } from "$lib/test/page";
 import Page from "./+page.svelte";
 
 afterEach(resetPageTestState);

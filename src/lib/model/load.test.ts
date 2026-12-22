@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelInfo, ModelMaterial } from "$lib/api";
 import { loadModel } from "./load";
 import { prefs, setShaderBase } from "$lib/prefs.svelte";
+import { modelMaterial } from "$lib/test/fixtures";
 import { materialFrom, withBase } from "./materials";
 
 const realFetch = globalThis.fetch;
@@ -54,28 +55,19 @@ const gltf = JSON.stringify({
   ],
 });
 
-const desc = (over: Partial<ModelMaterial> = {}): ModelMaterial => ({
-  name: "Hull",
-  path: "Assets/M/hull.mat",
-  shader: "BoatAttack/Hull",
-  approximated: true,
-  unlit: false,
-  transparent: false,
-  color: [0.5, 0.25, 1, 1],
-  baseMap: "Assets/T/hull.png",
-  normalMap: null,
-  baseMapKey: null,
-  normalMapKey: null,
-  tiling: [2, 3],
-  offset: [0.5, 0],
-  metallic: 0.25,
-  smoothness: 0.75,
-  missing: false,
-  textures: [],
-  baseProperty: null,
-  baseCandidates: [],
-  ...over,
-});
+const desc = (over: Partial<ModelMaterial> = {}) =>
+  modelMaterial({
+    path: "Assets/M/hull.mat",
+    shader: "BoatAttack/Hull",
+    approximated: true,
+    color: [0.5, 0.25, 1, 1],
+    baseMap: "Assets/T/hull.png",
+    tiling: [2, 3],
+    offset: [0.5, 0],
+    metallic: 0.25,
+    smoothness: 0.75,
+    ...over,
+  });
 
 describe("loadModel", () => {
   it("loads glTF with its clips and swaps remapped Unity materials", async () => {

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { endLiveJobs } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import type { HostRepos, RepoHost } from "$lib/api";
 import { cloneTask, type CloneRequest } from "$lib/library/clone.svelte";
@@ -8,9 +9,7 @@ import { jobCenter } from "$lib/jobs/center.svelte";
 import CloneDialog from "./CloneDialog.svelte";
 
 afterEach(() => {
-  for (const j of jobCenter.live) {
-    jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
-  }
+  endLiveJobs();
   jobCenter.forget();
 });
 

@@ -1,6 +1,6 @@
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, head};
 use gitgud_core::worktree::{HunkHeader, Side};
 
 fn paths(ps: &[&str]) -> Vec<String> {
@@ -24,10 +24,6 @@ fn index_copies(oplog: &std::path::Path) -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-fn head(repo: &TestRepo) -> String {
-    repo.git(&["rev-parse", "HEAD"]).trim().to_owned()
 }
 
 fn setup() -> (TestRepo, Session, u32) {

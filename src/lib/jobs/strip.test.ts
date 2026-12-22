@@ -1,28 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "$lib/api";
+import { job as baseJob } from "$lib/test/fixtures";
 import { clock, duration, jobLine, ordered, percentText, stripView } from "./strip";
 
 let next = 1;
-function job(over: Partial<Job> = {}): Job {
-  return {
-    id: next++,
-    repo: 1,
-    root: "C:/r",
-    kind: "fetch",
-    title: "Fetch",
-    background: false,
-    cancellable: true,
-    state: "running",
-    waiting: null,
-    steps: [],
-    progress: null,
-    error: null,
-    queuedAt: 0,
-    startedAt: 0,
-    endedAt: null,
-    ...over,
-  };
-}
+const job = (over: Partial<Job> = {}) => baseJob({ id: next++, title: "Fetch", ...over });
 
 const progress = (percent: number) => ({ phase: "Receiving objects", percent, done: percent, total: 100, bytes: null, cancellable: true });
 

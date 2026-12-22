@@ -1,30 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ModelMaterial } from "$lib/api";
+import { modelMaterial } from "$lib/test/fixtures";
 import { Approximations, mergeBases } from "./approximations";
 
 const slot = (property: string) => ({ property, path: `${property}.png`, key: null, tiling: [1, 1] as [number, number], offset: [0, 0] as [number, number] });
 
-const mat = (shader: string, approximated: boolean, props: string[], base: string | null): ModelMaterial => ({
-  name: shader,
-  path: null,
-  shader,
-  approximated,
-  unlit: false,
-  transparent: false,
-  color: [1, 1, 1, 1],
-  baseMap: null,
-  normalMap: null,
-  baseMapKey: null,
-  normalMapKey: null,
-  tiling: [1, 1],
-  offset: [0, 0],
-  metallic: 0,
-  smoothness: 0.5,
-  missing: false,
-  textures: props.map(slot),
-  baseProperty: base,
-  baseCandidates: props,
-});
+const mat = (shader: string, approximated: boolean, props: string[], base: string | null) =>
+  modelMaterial({ name: shader, shader, approximated, textures: props.map(slot), baseProperty: base, baseCandidates: props });
 
 describe("Approximations", () => {
   it("collects each custom shader's texture properties and its automatic pick, ignoring known shaders", () => {

@@ -4,30 +4,12 @@ import type { GitInfo, Job } from "$lib/api";
 import StatusStrip from "$lib/components/chrome/StatusStrip.svelte";
 import { jobCenter } from "$lib/jobs/center.svelte";
 import { HIDE_AFTER_MS, SHOW_AFTER_MS } from "$lib/jobs/shown.svelte";
+import { endLiveJobs, job as baseJob } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 
 const MB = 1024 ** 2;
 
-function job(over: Partial<Job>): Job {
-  return {
-    id: 1,
-    repo: 1,
-    root: "C:/work/repo",
-    kind: "pull",
-    title: "Pull origin/main",
-    background: false,
-    cancellable: true,
-    state: "running",
-    waiting: null,
-    steps: [],
-    progress: null,
-    error: null,
-    queuedAt: 0,
-    startedAt: 0,
-    endedAt: null,
-    ...over,
-  };
-}
+const job = (over: Partial<Job>) => baseJob({ id: 1, kind: "pull", title: "Pull origin/main", ...over });
 
 function strip(notice: string | null = null, active = true) {
   return render(StatusStrip, {
@@ -54,9 +36,7 @@ describe("StatusStrip jobs", () => {
   });
   afterEach(async () => {
     vi.useRealTimers();
-    for (const j of jobCenter.live) {
-      jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
-    }
+    endLiveJobs();
     await jobCenter.dismiss();
     jobCenter.toggle(false);
   });

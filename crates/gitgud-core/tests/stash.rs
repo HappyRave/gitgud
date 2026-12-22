@@ -2,11 +2,7 @@ use gitgud_core::branches::CheckoutOption;
 use gitgud_core::graph::RefLabel;
 use gitgud_core::ops::CommitOptions;
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
-
-fn read(repo: &TestRepo, path: &str) -> Option<String> {
-    std::fs::read_to_string(repo.path().join(path)).ok()
-}
+use gitgud_core::testing::{TestRepo, read};
 
 #[test]
 fn a_stash_shows_the_same_entry_apply_acts_on_when_one_cant_be_read() {

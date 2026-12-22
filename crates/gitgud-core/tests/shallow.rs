@@ -3,7 +3,7 @@ use gitgud_core::graph::{Graph, GraphOrder, Topology};
 use gitgud_core::image::Version;
 use gitgud_core::repo;
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, rev};
 
 /// base - m1 - merge - top  (main)
 ///     \ s1 - s2 /          (side)
@@ -21,10 +21,6 @@ fn origin() -> TestRepo {
     origin.git(&["merge", "-q", "--no-ff", "-m", "merge", "side"]);
     origin.write("a.txt", "3\n").commit_all("top");
     origin
-}
-
-fn rev(repo: &TestRepo, rev: &str) -> String {
-    repo.git(&["rev-parse", rev]).trim().to_owned()
 }
 
 /// Checks a fresh walk of `test` against `git log`, in both orders.

@@ -3,7 +3,7 @@ use std::time::Instant;
 use gitgud_core::image::{Version, image_bytes, preview_texture, stored_image};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::{Session, WarmSide};
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, head};
 
 const V1: &[u8] = b"\x89PNG\0one";
 const V2: &[u8] = b"\x89PNG\0two";
@@ -11,10 +11,6 @@ const V3: &[u8] = b"\x89PNG\0three";
 
 fn put(repo: &TestRepo, path: &str, data: &[u8]) {
     std::fs::write(repo.path().join(path), data).unwrap();
-}
-
-fn head(repo: &TestRepo) -> String {
-    repo.git(&["rev-parse", "HEAD"]).trim().to_owned()
 }
 
 #[test]

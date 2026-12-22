@@ -2,7 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands, MergeState, RebaseState, Row, SequencerState } from "$lib/api";
 import { Failure } from "$lib/failure";
-import { app, type Handlers, mkOpened, resetPageTestState, ROW, type StateParts, STATUS } from "$lib/test/page";
+import { mkOpened } from "$lib/test/fixtures";
+import { app, type Handlers, resetPageTestState, ROW, type StateParts, STATUS } from "$lib/test/page";
 import Page from "./+page.svelte";
 
 afterEach(resetPageTestState);

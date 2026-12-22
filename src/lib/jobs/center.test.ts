@@ -1,30 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Job } from "$lib/api";
+import { job as baseJob } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { emit } from "@tauri-apps/api/event";
 import { JobCenter } from "./center.svelte";
 
 let next = 1;
-function job(over: Partial<Job> = {}): Job {
-  return {
-    id: next++,
-    repo: 1,
-    root: "C:/work/game",
-    kind: "push",
-    title: "Push main",
-    background: false,
-    cancellable: true,
-    state: "running",
-    waiting: null,
-    steps: [],
-    progress: null,
-    error: null,
-    queuedAt: 0,
-    startedAt: 0,
-    endedAt: null,
-    ...over,
-  };
-}
+const job = (over: Partial<Job> = {}) => baseJob({ id: next++, root: "C:/work/game", kind: "push", title: "Push main", ...over });
 
 afterEach(() => vi.restoreAllMocks());
 

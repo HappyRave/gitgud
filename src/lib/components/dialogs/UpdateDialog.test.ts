@@ -2,13 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UpdateInfo } from "$lib/api";
 import { jobCenter } from "$lib/jobs/center.svelte";
+import { endLiveJobs } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import UpdateDialog from "./UpdateDialog.svelte";
 
 afterEach(() => {
-  for (const j of jobCenter.live) {
-    jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
-  }
+  endLiveJobs();
   jobCenter.forget();
 });
 

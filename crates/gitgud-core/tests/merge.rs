@@ -1,18 +1,10 @@
 use gitgud_core::diff::BinarySide;
 use gitgud_core::merge::{Chunk, Conflict, ConflictKind, ConflictSides, Side};
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
-
-fn read(repo: &TestRepo, path: &str) -> Option<String> {
-    std::fs::read_to_string(repo.path().join(path)).ok()
-}
+use gitgud_core::testing::{TestRepo, head, read};
 
 fn merging(repo: &TestRepo) -> bool {
     repo.path().join(".git/MERGE_HEAD").exists()
-}
-
-fn head(repo: &TestRepo) -> String {
-    repo.git(&["rev-parse", "HEAD"]).trim().to_owned()
 }
 
 /// `main` and `other` both edit line 3 of a.txt; `other` also adds b.txt.

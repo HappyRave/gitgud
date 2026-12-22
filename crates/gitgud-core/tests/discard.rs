@@ -1,14 +1,10 @@
 use gitgud_core::session::Session;
 use gitgud_core::snapshot::SNAPSHOT_REF;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, read};
 use gitgud_core::worktree::{HunkHeader, Side};
 
 fn paths(ps: &[&str]) -> Vec<String> {
     ps.iter().map(|p| (*p).to_owned()).collect()
-}
-
-fn read(repo: &TestRepo, path: &str) -> Option<String> {
-    std::fs::read_to_string(repo.path().join(path)).ok()
 }
 
 fn setup() -> (TestRepo, Session, u32) {

@@ -1,29 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { MergeRow, PropertyMerge } from "$lib/api";
+import { mergeRow } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import UnityMergeTable from "./UnityMergeTable.svelte";
 
 vi.mock("$lib/components/viewers/ModelViewer.svelte", async () => ({ default: (await import("$lib/test/Stub.svelte")).default }));
 
-function row(over: Partial<MergeRow> & Pick<MergeRow, "id" | "source">): MergeRow {
-  return {
-    kind: "value",
-    fileId: over.id.split("/")[0],
-    objectPath: "Ship / Engine",
-    component: "Thruster.cs",
-    property: "speed",
-    base: "10",
-    yours: "15",
-    theirs: "22",
-    yoursRaw: " 15",
-    theirsRaw: " 22",
-    editable: true,
-    yoursDetail: [],
-    theirsDetail: [],
-    ...over,
-  };
-}
+const row = (over: Partial<MergeRow> & Pick<MergeRow, "id" | "source">) =>
+  mergeRow({ base: "10", yours: "15", theirs: "22", yoursRaw: " 15", theirsRaw: " 22", ...over });
 
 const MERGE: PropertyMerge = {
   path: "Assets/Level.unity",

@@ -3,19 +3,13 @@ import type { Opened, RepoState } from "$lib/api";
 import { revisionFilterFor } from "$lib/changes/state.svelte";
 import { Failure } from "$lib/failure";
 import { RepoSession } from "$lib/repo/session.svelte";
+import { mkOpened, repoState } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 
-const opened = (graphVersion = 0): Opened => ({ id: 1, root: "C:/work/repo", rows: 1, graphVersion, graphOrder: "date", state: null, refsMoved: false });
+const opened = (graphVersion = 0) => mkOpened({ graphVersion });
 
-const state = (branch: string, undo: string | null = null, read = 0): RepoState => ({
-  read,
-  status: { root: "C:/work/repo", head: { kind: "branch", name: branch }, entries: [] },
-  merge: null,
-  rebase: null,
-  sequencer: null,
-  undo,
-  redo: null,
-});
+const state = (branch: string, undo: string | null = null, read = 0) =>
+  repoState({ read, undo, status: { root: "C:/work/repo", head: { kind: "branch", name: branch }, entries: [] } });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

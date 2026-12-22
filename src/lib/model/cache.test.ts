@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Group, Line, LineBasicMaterial, Mesh, MeshStandardMaterial, Points, PointsMaterial, Texture } from "three";
 import { describe, expect, it, vi } from "vitest";
-import type { ModelInfo, ModelMaterial } from "$lib/api";
+import type { ModelInfo } from "$lib/api";
+import { modelMaterial } from "$lib/test/fixtures";
 import { IDLE_CLEAR_DELAY, MODEL_CACHE_BUDGET, ModelCache, TRIM_DELAY } from "./cache";
 import { loadShared, materialKey } from "./shared";
 import type { LoadedModel } from "./load";
@@ -252,32 +253,11 @@ describe("loadShared", () => {
 });
 
 describe("materialKey", () => {
-  const desc = (over: Partial<ModelMaterial>): ModelMaterial => ({
-    name: "Hull",
-    path: null,
-    shader: "Standard",
-    approximated: false,
-    unlit: false,
-    transparent: false,
-    color: [1, 1, 1, 1],
-    baseMap: null,
-    normalMap: null,
-    baseMapKey: null,
-    normalMapKey: null,
-    tiling: [1, 1],
-    offset: [0, 0],
-    metallic: 0,
-    smoothness: 0.5,
-    missing: false,
-    textures: [],
-    baseProperty: null,
-    baseCandidates: [],
-    ...over,
-  });
-
   it("names a material only when its textures are named by content", () => {
-    expect(materialKey(desc({}))).toMatch(/^mat\|/);
-    expect(materialKey(desc({ baseMap: "a.png" }))).toBeNull();
-    expect(materialKey(desc({ baseMap: "a.png", baseMapKey: "b1" }))).not.toBe(materialKey(desc({ baseMap: "a.png", baseMapKey: "b2" })));
+    expect(materialKey(modelMaterial())).toMatch(/^mat\|/);
+    expect(materialKey(modelMaterial({ baseMap: "a.png" }))).toBeNull();
+    expect(materialKey(modelMaterial({ baseMap: "a.png", baseMapKey: "b1" }))).not.toBe(
+      materialKey(modelMaterial({ baseMap: "a.png", baseMapKey: "b2" })),
+    );
   });
 });

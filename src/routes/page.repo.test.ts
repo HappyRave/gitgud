@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands, Row, Status } from "$lib/api";
 import { Failure, type WireFailure } from "$lib/failure";
 import { prefs } from "$lib/prefs.svelte";
-import { app, job, mkOpened, resetPageTestState, ROW, STATUS } from "$lib/test/page";
+import { job, mkOpened } from "$lib/test/fixtures";
+import { app, resetPageTestState, ROW, STATUS } from "$lib/test/page";
 import Page from "./+page.svelte";
 
 afterEach(resetPageTestState);

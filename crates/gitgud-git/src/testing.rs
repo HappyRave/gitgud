@@ -219,6 +219,38 @@ impl TestRepo {
     }
 }
 
+/// The work-tree file at `path`, or `None` when it isn't there as text.
+pub fn read(repo: &TestRepo, path: &str) -> Option<String> {
+    std::fs::read_to_string(repo.path().join(path)).ok()
+}
+
+/// The full id of revision `what`.
+///
+/// # Panics
+/// When git doesn't know it.
+pub fn rev(repo: &TestRepo, what: &str) -> String {
+    repo.git(&["rev-parse", what]).trim().to_owned()
+}
+
+/// The id HEAD points at.
+///
+/// # Panics
+/// Before the first commit.
+pub fn head(repo: &TestRepo) -> String {
+    rev(repo, "HEAD")
+}
+
+/// The subjects of `range`, newest first.
+///
+/// # Panics
+/// When git doesn't know the range.
+pub fn subjects(repo: &TestRepo, range: &str) -> Vec<String> {
+    repo.git(&["log", "--format=%s", range])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 fn parse_porcelain_v2(record: &str) -> Entry {
     let (tag, rest) = record.split_at(1);
     let rest = &rest[1..];

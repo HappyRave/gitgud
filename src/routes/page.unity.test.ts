@@ -1,9 +1,28 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProposalSummary, Row } from "$lib/api";
+import type { LfsInfo, ProposalSummary, Row, UnityInfo } from "$lib/api";
 import { prefs } from "$lib/prefs.svelte";
-import { app, mergeRow, mkOpened, resetPageTestState, ROW } from "$lib/test/page";
+import { mergeRow, mkOpened } from "$lib/test/fixtures";
+import { app, resetPageTestState, ROW } from "$lib/test/page";
 import Page from "./+page.svelte";
+
+const UNITY: UnityInfo = {
+  isUnity: true,
+  projectRoot: "C:/work/unity",
+  editorOpen: false,
+  editorVersion: "6000.0.12f1",
+  smartMergeConfigured: false,
+  smartMergeToolPath: "C:/Unity/UnityYAMLMerge.exe",
+  detectedEditors: ["C:/Unity/UnityYAMLMerge.exe"],
+};
+
+const LFS: LfsInfo = {
+  installed: true,
+  version: "git-lfs/3.6.0",
+  tracked: true,
+  supportsLocks: true,
+  locksUnsupportedReason: null,
+};
 
 afterEach(resetPageTestState);
 
@@ -24,26 +43,12 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [],
         fetched: null,
       }),
-      unity_info: () => ({
-        isUnity: true,
-        projectRoot: "C:/work/unity",
-        editorOpen: true,
-        editorVersion: "6000.0.12f1",
-        smartMergeConfigured: false,
-        smartMergeToolPath: null,
-        detectedEditors: [],
-      }),
+      unity_info: () => ({ ...UNITY, editorOpen: true, smartMergeToolPath: null, detectedEditors: [] }),
       unity_meta_issues: () => [
         { kind: "missingMeta", path: "Assets/NoMeta.cs", detail: "Missing .meta file for Assets/NoMeta.cs" },
       ],
       unity_check_open_assets: () => true,
-      lfs_info: () => ({
-        installed: true,
-        version: "git-lfs/3.6.0",
-        tracked: true,
-        supportsLocks: false,
-        locksUnsupportedReason: "Bitbucket Cloud does not support Git LFS file locking",
-      }),
+      lfs_info: () => ({ ...LFS, supportsLocks: false, locksUnsupportedReason: "Bitbucket Cloud does not support Git LFS file locking" }),
       branch_op: () => mkOpened({ root: "C:/work/unity" }),
     });
     render(Page);
@@ -71,28 +76,12 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: 1_700_000_000,
       }),
-      unity_info: () => ({
-        isUnity: true,
-        projectRoot: "C:/work/unity",
-        editorOpen: false,
-        editorVersion: "6000.0.12f1",
-        smartMergeConfigured: remerged,
-        smartMergeToolPath: "C:/Unity/UnityYAMLMerge.exe",
-        detectedEditors: ["C:/Unity/UnityYAMLMerge.exe"],
-      }),
+      unity_info: () => ({ ...UNITY, smartMergeConfigured: remerged }),
       unity_setup_and_remerge: () => {
         remerged = true;
         return {
           opened: mkOpened({ root: "C:/work/unity" }),
-          unity: {
-            isUnity: true,
-            projectRoot: "C:/work/unity",
-            editorOpen: false,
-            editorVersion: "6000.0.12f1",
-            smartMergeConfigured: true,
-            smartMergeToolPath: "C:/Unity/UnityYAMLMerge.exe",
-            detectedEditors: ["C:/Unity/UnityYAMLMerge.exe"],
-          },
+          unity: { ...UNITY, smartMergeConfigured: true },
         };
       },
       unity_confirm_verify: ({ confirmed: c }) => {
@@ -137,13 +126,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
                 },
               ],
             },
-      lfs_info: () => ({
-        installed: true,
-        version: "git-lfs/3.6.0",
-        tracked: true,
-        supportsLocks: true,
-        locksUnsupportedReason: null,
-      }),
+      lfs_info: () => LFS,
       news: [
         { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true }] },
       ],
@@ -191,13 +174,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: 1_700_000_000,
       }),
-      lfs_info: () => ({
-        installed: true,
-        version: "git-lfs/3.6.0",
-        tracked: true,
-        supportsLocks: true,
-        locksUnsupportedReason: null,
-      }),
+      lfs_info: () => LFS,
       news: [
         { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: false }] },
       ],
@@ -242,13 +219,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remotes: [{ name: "origin", branches: ["origin/main"] }],
         fetched: 1_700_000_000,
       }),
-      lfs_info: () => ({
-        installed: true,
-        version: "git-lfs/3.6.0",
-        tracked: true,
-        supportsLocks: true,
-        locksUnsupportedReason: null,
-      }),
+      lfs_info: () => LFS,
       news: [
         { kind: "locks", locks: [{ id: "1", path: "Assets/Art/Ship.psd", owner: "Ada", lockedAt: "2026-11-22T00:00:00Z", ours: true }] },
       ],
@@ -423,13 +394,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     prefs.views = { prefab: "structure" };
     const calls = app({
       launch_path: () => "C:/work/unity",
-      lfs_info: () => ({
-        installed: true,
-        version: "git-lfs/3.6.0",
-        tracked: true,
-        supportsLocks: true,
-        locksUnsupportedReason: null,
-      }),
+      lfs_info: () => LFS,
       lfs_set_lock: () => null,
       repo_status: () => ({
         root: "C:/work/unity",

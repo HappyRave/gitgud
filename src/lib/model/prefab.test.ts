@@ -12,6 +12,7 @@ import {
 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelInfo, ModelMaterial, ModelNode, ModelScene } from "$lib/api";
+import { modelMaterial } from "$lib/test/fixtures";
 import { loadMeshBundle } from "./fbxPool";
 import { PARSER_VERSION } from "./geometryCache";
 import { loadModel } from "./load";
@@ -65,28 +66,7 @@ vi.mock("./fbxPool", () => ({
   }),
 }));
 
-const mat = (name: string, over: Partial<ModelMaterial> = {}): ModelMaterial => ({
-  name,
-  path: null,
-  shader: "Standard",
-  approximated: false,
-  unlit: false,
-  transparent: false,
-  color: [1, 1, 1, 1],
-  baseMap: null,
-  normalMap: null,
-  baseMapKey: null,
-  normalMapKey: null,
-  tiling: [1, 1],
-  offset: [0, 0],
-  metallic: 0,
-  smoothness: 0.5,
-  missing: false,
-  textures: [],
-  baseProperty: null,
-  baseCandidates: [],
-  ...over,
-});
+const mat = (name: string, over: Partial<ModelMaterial> = {}) => modelMaterial({ name, ...over });
 
 const node = (name: string, over: Partial<ModelNode> = {}): ModelNode => ({
   name,

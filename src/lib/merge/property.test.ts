@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MergeRow } from "$lib/api";
+import { mergeRow } from "$lib/test/fixtures";
 import {
   type Choice,
   choiceOf,
@@ -11,10 +12,9 @@ import {
   toPicks,
 } from "./property";
 
-function row(over: Partial<MergeRow>): MergeRow {
-  return {
+const row = (over: Partial<MergeRow>) =>
+  mergeRow({
     id: "102/m_Range",
-    kind: "value",
     source: "theirs",
     fileId: "102",
     objectPath: "Lighthouse",
@@ -25,12 +25,8 @@ function row(over: Partial<MergeRow>): MergeRow {
     theirs: "30",
     yoursRaw: " 24",
     theirsRaw: " 30",
-    editable: true,
-    yoursDetail: [],
-    theirsDetail: [],
     ...over,
-  };
-}
+  });
 
 describe("property merge choices", () => {
   it("applies one-sided changes and leaves clashes open", () => {

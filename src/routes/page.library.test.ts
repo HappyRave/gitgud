@@ -3,7 +3,8 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Commands } from "$lib/api";
 import { Failure } from "$lib/failure";
-import { app, mkOpened, resetPageTestState, ROW } from "$lib/test/page";
+import { mkOpened } from "$lib/test/fixtures";
+import { app, resetPageTestState, ROW } from "$lib/test/page";
 import Page from "./+page.svelte";
 
 afterEach(resetPageTestState);

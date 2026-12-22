@@ -2,7 +2,7 @@ use std::process::Command;
 
 use gitgud_core::diff::{FileChange, Hunk, LineKind, text_hunks};
 use gitgud_core::repo::{self, Change};
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, head};
 use proptest::prelude::*;
 
 /// A diff as text, the way `git diff` prints the part after the file header.
@@ -109,10 +109,6 @@ fn cli_files(repo: &TestRepo, rev: &str) -> Vec<FileChange> {
             }
         })
         .collect()
-}
-
-fn head(repo: &TestRepo) -> String {
-    repo.git(&["rev-parse", "HEAD"]).trim().to_owned()
 }
 
 fn numbered(n: usize) -> String {

@@ -4,22 +4,7 @@ use gitgud_core::rebase::RebaseStep;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::task::Cancel;
-use gitgud_core::testing::TestRepo;
-
-fn rev(repo: &TestRepo, what: &str) -> String {
-    repo.git(&["rev-parse", what]).trim().to_owned()
-}
-
-fn read(repo: &TestRepo, path: &str) -> Option<String> {
-    std::fs::read_to_string(repo.path().join(path)).ok()
-}
-
-fn subjects(repo: &TestRepo, range: &str) -> Vec<String> {
-    repo.git(&["log", "--format=%s", range])
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
+use gitgud_core::testing::{TestRepo, read, rev, subjects};
 
 fn rebasing(repo: &TestRepo) -> bool {
     repo.path().join(".git/rebase-merge").is_dir()

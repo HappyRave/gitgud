@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use gitgud_core::branches::{Branch, CheckoutOption};
 use gitgud_core::repo::{self, Error};
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, read};
 
 /// `git for-each-ref` as the oracle: name, current, upstream, ahead, behind.
 fn cli_branches(repo: &TestRepo) -> Vec<Branch> {
@@ -230,10 +230,6 @@ fn two_branches() -> (TestRepo, Session, u32) {
     let session = Session::default();
     let id = session.open(repo.path()).unwrap().id;
     (repo, session, id)
-}
-
-fn read(repo: &TestRepo, path: &str) -> Option<String> {
-    std::fs::read_to_string(repo.path().join(path)).ok()
 }
 
 #[test]

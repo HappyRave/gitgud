@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { MergeState, Opened, RepoState } from "$lib/api";
+import type { MergeState } from "$lib/api";
 import { Conflicts } from "$lib/merge/conflicts.svelte";
 import { RepoSession } from "$lib/repo/session.svelte";
+import { mkOpened, repoState } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 
-const opened: Opened = { id: 1, root: "C:/work/repo", rows: 1, graphVersion: 0, graphOrder: "date", state: null, refsMoved: false };
+const opened = mkOpened();
 
 const merge = (resolved: boolean[]): MergeState => ({
   theirs: "feature",
@@ -12,19 +13,9 @@ const merge = (resolved: boolean[]): MergeState => ({
   conflicts: resolved.map((r, i) => ({ path: `f${i}.txt`, kind: "code", lfs: false, resolved: r })),
 });
 
-const state = (m: MergeState | null): RepoState => ({
-  read: 0,
-  status: { root: "C:/work/repo", head: { kind: "branch", name: "main" }, entries: [] },
-  merge: m,
-  rebase: null,
-  sequencer: null,
-  undo: null,
-  redo: null,
-});
-
 async function setup(handlers: Parameters<typeof mockCommands>[0], first: MergeState | null) {
   let current = first;
-  const calls = mockCommands({ open_repo: () => opened, repo_state: () => state(current), ...handlers });
+  const calls = mockCommands({ open_repo: () => opened, repo_state: () => repoState({ merge: current }), ...handlers });
   const session = new RepoSession();
   const conflicts = new Conflicts(session);
   await session.load("C:/work/repo");
@@ -78,14 +69,14 @@ describe("Conflicts", () => {
     const { conflicts } = await setup({}, merge([false]));
     conflicts.messageEdit = "edited";
 
-    conflicts.beforeShow(opened, state(merge([true])));
+    conflicts.beforeShow(opened, repoState({ merge: merge([true]) }));
     expect(conflicts.messageEdit).toBe("edited");
 
-    conflicts.beforeShow(opened, state(merge([false])));
+    conflicts.beforeShow(opened, repoState({ merge: merge([false]) }));
     expect(conflicts.messageEdit).toBeNull();
 
     conflicts.messageEdit = "edited";
-    conflicts.beforeShow(opened, state(null));
+    conflicts.beforeShow(opened, repoState());
     expect(conflicts.messageEdit).toBeNull();
   });
 });

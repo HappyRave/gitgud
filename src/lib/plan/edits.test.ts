@@ -1,20 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Branch, HistoryPlan, Opened, Place, RepoState, Row } from "$lib/api";
+import type { Branch, HistoryPlan, Place, Row } from "$lib/api";
 import { cantEdit, HistoryEdits } from "$lib/plan/edits.svelte";
 import { RepoSession } from "$lib/repo/session.svelte";
+import { mkOpened, repoState } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 
-const opened: Opened = { id: 1, root: "C:/work/repo", rows: 3, graphVersion: 0, graphOrder: "date", state: null, refsMoved: false };
-
-const state: RepoState = {
-  read: 0,
-  status: { root: "C:/work/repo", head: { kind: "branch", name: "main" }, entries: [] },
-  merge: null,
-  rebase: null,
-  sequencer: null,
-  undo: null,
-  redo: null,
-};
+const opened = mkOpened({ rows: 3 });
+const state = repoState();
 
 const plan: HistoryPlan = {
   branch: "main",

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { box, UNITY_HEADER } from "./unity.ts";
 
 const WAIT = { timeout: 15_000 };
 
@@ -20,37 +21,7 @@ function gltf(x: number): string {
   });
 }
 
-function prefab(x: number): string {
-  return [
-    "%YAML 1.1",
-    "%TAG !u! tag:unity3d.com,2011:",
-    "--- !u!1 &1",
-    "GameObject:",
-    "  m_Name: Box",
-    "  m_IsActive: 1",
-    "  m_Component:",
-    "  - component: {fileID: 4}",
-    "  - component: {fileID: 33}",
-    "  - component: {fileID: 23}",
-    "--- !u!4 &4",
-    "Transform:",
-    "  m_GameObject: {fileID: 1}",
-    "  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}",
-    `  m_LocalPosition: {x: ${x}, y: 0, z: 0}`,
-    "  m_LocalScale: {x: 1, y: 1, z: 1}",
-    "  m_Father: {fileID: 0}",
-    "--- !u!33 &33",
-    "MeshFilter:",
-    "  m_GameObject: {fileID: 1}",
-    "  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}",
-    "--- !u!23 &23",
-    "MeshRenderer:",
-    "  m_GameObject: {fileID: 1}",
-    "  m_Materials:",
-    "  - {fileID: 10303, guid: 0000000000000000f000000000000000, type: 0}",
-    "",
-  ].join("\n");
-}
+const prefab = (x: number) => `${[...UNITY_HEADER, ...box(1, "Box", x, 0)].join("\n")}\n`;
 
 test("3D preview: glTF and prefab, compare modes, Changes legend", async (t) => {
   const repo = new TestRepo();

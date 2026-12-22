@@ -3,30 +3,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Job, JobDetail } from "$lib/api";
 import JobsDrawer from "$lib/components/jobs/JobsDrawer.svelte";
 import { jobCenter } from "$lib/jobs/center.svelte";
+import { endLiveJobs, job as baseJob } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 
-function job(over: Partial<Job> & Pick<Job, "id" | "title">): Job {
-  return {
-    repo: 1,
+const job = (over: Partial<Job> & Pick<Job, "id" | "title">) =>
+  baseJob({
     root: "C:/work/game",
     kind: "pull",
-    background: false,
-    cancellable: true,
-    state: "running",
-    waiting: null,
     steps: [
       { name: "Fetch", state: "done", ms: 4100 },
       { name: "LFS files", state: "running", ms: null },
       { name: "Update files", state: "pending", ms: null },
     ],
-    progress: null,
-    error: null,
-    queuedAt: 0,
     startedAt: Date.now() - 42_000,
-    endedAt: null,
     ...over,
-  };
-}
+  });
 
 const PULL = job({ id: 1, title: "Pull origin/main" });
 const DETAIL: JobDetail = {
@@ -44,9 +35,7 @@ const DETAIL: JobDetail = {
 
 describe("JobsDrawer", () => {
   afterEach(async () => {
-    for (const j of jobCenter.live) {
-      jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
-    }
+    endLiveJobs();
     await jobCenter.dismiss();
     jobCenter.toggle(false);
   });

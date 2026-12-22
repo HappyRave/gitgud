@@ -1,20 +1,10 @@
 import { emit } from "@tauri-apps/api/event";
-import type { Commands, Job, MergeRow, MergeState, Opened, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
+import type { Commands, MergeState, RebaseState, RepoNews, Row, SequencerState, Status } from "$lib/api";
 import { jobCenter } from "$lib/jobs/center.svelte";
+import { endLiveJobs, mkOpened } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 
 export const GIT = { path: "C:/git/git.exe", version: "2.56.1", source: "system" as const };
-
-export const mkOpened = (over: Partial<Opened> = {}): Opened => ({
-  id: 1,
-  root: "C:/work/repo",
-  rows: 1,
-  graphVersion: 0,
-  graphOrder: "date",
-  state: null,
-  refsMoved: false,
-  ...over,
-});
 
 export const STATUS: Status = {
   root: "C:/work/repo",
@@ -67,48 +57,8 @@ export interface StateParts {
 
 // The job store outlives each page: a job a failed test left running must not leak into the next.
 export function resetPageTestState() {
-  for (const j of jobCenter.live) {
-    jobCenter.upsert({ ...j, state: "done", endedAt: 1 });
-  }
+  endLiveJobs();
   jobCenter.forget();
-}
-
-export function job(over: Partial<Job> & Pick<Job, "id" | "title">): Job {
-  return {
-    repo: 1,
-    root: "C:/work/repo",
-    kind: "fetch",
-    background: false,
-    cancellable: true,
-    state: "running",
-    waiting: null,
-    steps: [],
-    progress: null,
-    error: null,
-    queuedAt: 0,
-    startedAt: 0,
-    endedAt: null,
-    ...over,
-  };
-}
-
-export function mergeRow(over: Partial<MergeRow> & Pick<MergeRow, "id" | "source">): MergeRow {
-  return {
-    kind: "value",
-    fileId: over.id.split("/")[0],
-    objectPath: "Ship / Engine",
-    component: "Thruster.cs",
-    property: "speed",
-    base: null,
-    yours: null,
-    theirs: null,
-    yoursRaw: null,
-    theirsRaw: null,
-    editable: true,
-    yoursDetail: [],
-    theirsDetail: [],
-    ...over,
-  };
 }
 
 /** A working app: git found, repos open with ids counting up from 1. */

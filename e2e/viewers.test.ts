@@ -6,6 +6,7 @@ import { crc32, deflateSync } from "node:zlib";
 import type { Page } from "playwright-core";
 import { launchApp } from "./app.ts";
 import { TestRepo } from "./repo.ts";
+import { box, UNITY_HEADER } from "./unity.ts";
 
 const WAIT = { timeout: 20_000 };
 const FONTS = "C:/Windows/Fonts";
@@ -99,37 +100,9 @@ const anim = (peak: number, extra = "") =>
 const FLAG = "  - curve:\n      m_Curve:\n      - time: 0\n        value: -10\n        inSlope: 0\n        outSlope: 0\n      - time: 1\n        value: 10\n        inSlope: 0\n        outSlope: 0\n      - time: 2\n        value: -10\n        inSlope: 0\n        outSlope: 0\n    attribute: localEulerAnglesRaw.z\n    path: Flag\n";
 
 function scene(boxes: [string, number, number][]): string {
-  const out = ["%YAML 1.1", "%TAG !u! tag:unity3d.com,2011:", "--- !u!104 &2", "RenderSettings:", "  m_Fog: 0"];
-  boxes.forEach(([name, x, z], i) => {
-    const id = 100 + i * 10;
-    out.push(
-      `--- !u!1 &${id}`,
-      "GameObject:",
-      `  m_Name: ${name}`,
-      "  m_IsActive: 1",
-      "  m_Component:",
-      `  - component: {fileID: ${id + 1}}`,
-      `  - component: {fileID: ${id + 2}}`,
-      `  - component: {fileID: ${id + 3}}`,
-      `--- !u!4 &${id + 1}`,
-      "Transform:",
-      `  m_GameObject: {fileID: ${id}}`,
-      "  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}",
-      `  m_LocalPosition: {x: ${x}, y: 0, z: ${z}}`,
-      "  m_LocalScale: {x: 1, y: 1, z: 1}",
-      "  m_Father: {fileID: 0}",
-      `--- !u!33 &${id + 2}`,
-      "MeshFilter:",
-      `  m_GameObject: {fileID: ${id}}`,
-      "  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}",
-      `--- !u!23 &${id + 3}`,
-      "MeshRenderer:",
-      `  m_GameObject: {fileID: ${id}}`,
-      "  m_Materials:",
-      "  - {fileID: 10303, guid: 0000000000000000f000000000000000, type: 0}",
-    );
-  });
-  return `${out.join("\n")}\n`;
+  const fog = ["--- !u!104 &2", "RenderSettings:", "  m_Fog: 0"];
+  const objects = boxes.flatMap(([name, x, z], i) => box(100 + i * 10, name, x, z));
+  return `${[...UNITY_HEADER, ...fog, ...objects].join("\n")}\n`;
 }
 
 function spriteMeta(sprites: [string, number, number, number][]): string {
