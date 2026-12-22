@@ -212,8 +212,13 @@ impl RepoWatcher {
         let handler = move |event: notify::Result<Event>| {
             let is_paused = handler_paused.load(Ordering::SeqCst) > 0;
             let is_refs_paused = handler_refs_paused.load(Ordering::SeqCst) > 0;
-            if let Ok(event) = event {
-                filter.route(&event, &handler_tx, is_paused, is_refs_paused);
+            match event {
+                Ok(event) => filter.route(&event, &handler_tx, is_paused, is_refs_paused),
+                Err(e) => {
+                    eprintln!("gitgud: watching {} failed: {e}", filter.root.display());
+                    filter.mark_full();
+                    filter.report(&handler_tx, is_paused);
+                }
             }
             if is_paused && handler_paused.load(Ordering::SeqCst) == 0 {
                 let _ = handler_tx.send(Msg::PauseEnded);

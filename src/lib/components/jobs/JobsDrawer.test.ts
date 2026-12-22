@@ -98,6 +98,16 @@ describe("JobsDrawer", () => {
     }
   });
 
+  it("says why a job couldn't be cancelled", async () => {
+    mockCommands({ job_detail: () => DETAIL, cancel_job: () => Promise.reject("no such job"), jobs_dismiss: () => null });
+    jobCenter.upsert(PULL);
+    jobCenter.show(1);
+    render(JobsDrawer);
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Can't cancel: no such job")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
   it("never shows the last job's log under the selected one, and says when a log can't be read", async () => {
     let fail!: () => void;
     mockCommands({

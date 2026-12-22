@@ -14,6 +14,7 @@ use crate::clock::now_secs;
 use crate::diff::is_binary;
 use crate::paths::{remove_worktree_path, work_tree_path};
 use crate::repo::{Error, Repo, read_err};
+use crate::worktree::index_bytes;
 
 enum WorktreeSync {
     Keep,
@@ -191,13 +192,46 @@ pub fn approve_proposal(
         )));
     }
 
-    let fresh_gix = gix::open(root).map_err(read_err)?;
-    let applied = fresh_gix.index_or_empty().map_err(read_err)?;
-    let (mut pipeline, wt_index) = fresh_gix.filter_pipeline(None).map_err(read_err)?;
-    let mut sync_plan: Vec<(&str, WorktreeSync)> = Vec::with_capacity(paths.len());
-    for (path, old_head) in paths.iter().zip(old_head_blobs.iter()) {
-        let new_index = match applied.entry_by_path(path.as_str().into()) {
-            Some(e) => Some(fresh_gix.find_blob(e.id).map_err(read_err)?.take_data()),
+    let commit = || -> Result<_, Error> {
+        let applied = gix::open(root).map_err(read_err)?;
+        let plan = plan_sync(repo, git, &applied, &paths, &old_head_blobs)?;
+        git.run(root, &["commit", "-m", &final_msg], None)?;
+        Ok((applied, plan))
+    };
+    let (applied, sync_plan) = commit().inspect_err(|_| {
+        if let Err(e) = reset_index_to_head(root, git, has_head) {
+            eprintln!("gitgud: the proposal is still staged, its index can't be reset: {e}");
+        }
+    })?;
+
+    prop.status = ProposalStatus::Approved;
+    prop.message = final_msg;
+    prop.updated_at = now_secs();
+    prop.head_moved = false;
+    save_summary(repo, &prop)?;
+
+    sync_worktree(root, git, &applied, sync_plan)?;
+
+    let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
+    git.run(root, &["update-ref", "-d", &ref_name], None)?;
+    Ok(prop)
+}
+
+/// How each of `paths` reaches the version just staged in `applied`'s index, keeping unstaged
+/// edits; [`Error::Refused`] when they conflict with it.
+fn plan_sync<'a>(
+    repo: &Repo,
+    git: &GitCli,
+    applied: &gix::Repository,
+    paths: &'a [String],
+    old_head_blobs: &[Option<Vec<u8>>],
+) -> Result<Vec<(&'a str, WorktreeSync)>, Error> {
+    let index = applied.index_or_empty().map_err(read_err)?;
+    let (mut pipeline, wt_index) = applied.filter_pipeline(None).map_err(read_err)?;
+    let mut plan = Vec::with_capacity(paths.len());
+    for (path, old_head) in paths.iter().zip(old_head_blobs) {
+        let new_index = match index.entry_by_path(path.as_str().into()) {
+            Some(e) => index_bytes(applied, e)?,
             None => None,
         };
         let worktree = repo.worktree_as_git_with(&mut pipeline, &wt_index, path)?;
@@ -217,30 +251,30 @@ pub fn approve_proposal(
             let conflict_msg = format!(
                 "Working copy has conflicting uncommitted changes in {path}; commit, stash, or discard them before approving"
             );
-            match merge_three_way_bytes(git, repo, new_b, base, wt, &conflict_msg) {
-                Ok(merged) if merged == *wt => WorktreeSync::Keep,
-                Ok(merged) => WorktreeSync::WriteMerged(merged),
-                Err(e) => {
-                    let _ = reset_index_to_head(root, git, has_head);
-                    return Err(e);
-                }
+            let merged = merge_three_way_bytes(git, repo, new_b, base, wt, &conflict_msg)?;
+            if merged == *wt {
+                WorktreeSync::Keep
+            } else {
+                WorktreeSync::WriteMerged(merged)
             }
         } else {
-            let _ = reset_index_to_head(root, git, has_head);
             return Err(Error::Refused(format!(
                 "Working copy has uncommitted changes in {path}; commit, stash, or discard them before approving"
             )));
         };
-        sync_plan.push((path.as_str(), action));
+        plan.push((path.as_str(), action));
     }
+    Ok(plan)
+}
 
-    if let Err(e) = git.run(root, &["commit", "-m", &final_msg], None) {
-        let _ = reset_index_to_head(root, git, has_head);
-        return Err(e);
-    }
-
+fn sync_worktree(
+    root: &Path,
+    git: &GitCli,
+    applied: &gix::Repository,
+    plan: Vec<(&str, WorktreeSync)>,
+) -> Result<(), Error> {
     let mut checkout = Vec::new();
-    for (path, action) in sync_plan {
+    for (path, action) in plan {
         match action {
             WorktreeSync::Keep => {}
             WorktreeSync::CheckoutIndex => {
@@ -251,7 +285,7 @@ pub fn approve_proposal(
                 remove_worktree_path(&root.join(path)).map_err(read_err)?;
             }
             WorktreeSync::WriteMerged(bytes) => {
-                write_worktree_filtered(root, &fresh_gix, path, &bytes)?;
+                write_worktree_filtered(root, applied, path, &bytes)?;
             }
         }
     }
@@ -262,17 +296,11 @@ pub fn approve_proposal(
             Some(&checkout),
         )?;
     }
-
-    prop.status = ProposalStatus::Approved;
-    prop.message = final_msg;
-    prop.updated_at = now_secs();
-    prop.head_moved = false;
-    save_summary(repo, &prop)?;
-
-    let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
-    git.run(root, &["update-ref", "-d", &ref_name], None)?;
-    Ok(prop)
+    Ok(())
 }
+
+/// Bytes of paths one command line carries, well under Windows' 32k limit.
+const PATHS_PER_COMMAND: usize = 24_000;
 
 fn diff_bytes_for_proposal(
     repo: &Repo,
@@ -281,9 +309,8 @@ fn diff_bytes_for_proposal(
     paths: &[String],
 ) -> Result<Vec<u8>, Error> {
     // Literal, so `a[1].txt` never also picks `a1.txt`.
-    let mut args = vec!["--literal-pathspecs", "diff", "--binary"];
-    if prop.base_id == "unborn" {
-        args = vec![
+    let base: &[&str] = if prop.base_id == "unborn" {
+        &[
             "--literal-pathspecs",
             "diff-tree",
             "-p",
@@ -291,14 +318,32 @@ fn diff_bytes_for_proposal(
             "--root",
             &prop.commit_id,
             "--",
-        ];
+        ]
     } else {
-        args.push(&prop.base_id);
-        args.push(&prop.commit_id);
-        args.push("--");
+        &[
+            "--literal-pathspecs",
+            "diff",
+            "--binary",
+            &prop.base_id,
+            &prop.commit_id,
+            "--",
+        ]
+    };
+    if paths.len() == prop.files.len() {
+        return git.run_bytes(repo.root(), base, None);
     }
-    for p in paths {
-        args.push(p.as_str());
+    let mut patch = Vec::new();
+    let mut args = base.to_vec();
+    let mut bytes = 0;
+    for path in paths {
+        if bytes > 0 && bytes + path.len() > PATHS_PER_COMMAND {
+            patch.extend(git.run_bytes(repo.root(), &args, None)?);
+            args.truncate(base.len());
+            bytes = 0;
+        }
+        args.push(path);
+        bytes += path.len() + 1;
     }
-    git.run_bytes(repo.root(), &args, None)
+    patch.extend(git.run_bytes(repo.root(), &args, None)?);
+    Ok(patch)
 }

@@ -52,54 +52,19 @@ pub fn inventory(choice: &GitChoice) -> GitInventory {
         GitChoice::Custom { path } => Some(path.clone()),
         _ => None,
     };
-    let (system, embedded, custom) = std::thread::scope(|s| {
+    let (system, embedded, custom, active) = std::thread::scope(|s| {
         let system = s.spawn(|| git::system_git().map(|p| probe(p, GitSource::System)));
         let embedded = s.spawn(|| git::embedded_git().map(|p| probe(p, GitSource::Bundled)));
         let custom = s.spawn(|| custom_path.map(|p| probe(p, GitSource::Custom)));
+        let active = git::locate_choice(choice);
         (
             system.join().expect("probe panicked"),
             embedded.join().expect("probe panicked"),
             custom.join().expect("probe panicked"),
+            active,
         )
     });
-    let (system_install, system_info) = match system {
-        Some((install, info)) => (Some(install), Some(info)),
-        None => (None, None),
-    };
-    let (embedded_install, embedded_info) = match embedded {
-        Some((install, info)) => (Some(install), Some(info)),
-        None => (None, None),
-    };
-    let (custom_install, custom_info) = match custom {
-        Some((install, info)) => (Some(install), Some(info)),
-        None => (None, None),
-    };
-    let active_res = match choice {
-        GitChoice::Auto => match system_info {
-            Some(Ok(info)) => Ok(info),
-            Some(Err(sys_err)) => match embedded_info {
-                Some(Ok(info)) => Ok(info),
-                _ => Err(sys_err),
-            },
-            None => match embedded_info {
-                Some(Ok(info)) => Ok(info),
-                _ => Err(git::Error::NotFound),
-            },
-        },
-        GitChoice::System => match system_info {
-            Some(res) => res,
-            None => Err(git::Error::NotFound),
-        },
-        GitChoice::Embedded => match embedded_info {
-            Some(res) => res,
-            None => Err(git::Error::NoEmbedded),
-        },
-        GitChoice::Custom { .. } => match custom_info {
-            Some(res) => res,
-            None => Err(git::Error::NotFound),
-        },
-    };
-    let (active, active_error) = match active_res {
+    let (active, active_error) = match active {
         Ok(info) => (Some(info), None),
         Err(e) => (None, Some(e.to_string())),
     };
@@ -107,15 +72,15 @@ pub fn inventory(choice: &GitChoice) -> GitInventory {
         choice: choice.clone(),
         active,
         active_error,
-        system: system_install,
-        embedded: embedded_install,
-        custom: custom_install,
+        system,
+        embedded,
+        custom,
         min_git: MIN_GIT.to_string(),
         settings_path: crate::git_choice::settings_path().map(|p| p.display().to_string()),
     }
 }
 
-fn probe(path: PathBuf, source: GitSource) -> (GitInstall, Result<GitInfo, git::Error>) {
+fn probe(path: PathBuf, source: GitSource) -> GitInstall {
     let mut out = GitInstall {
         path: path.display().to_string(),
         version: None,
@@ -126,39 +91,25 @@ fn probe(path: PathBuf, source: GitSource) -> (GitInstall, Result<GitInfo, git::
         credential_manager: None,
     };
     if !path.is_file() {
-        let err = git::Error::NotAFile(path);
-        out.error = Some(err.to_string());
-        return (out, Err(err));
+        out.error = Some(git::Error::NotAFile(path).to_string());
+        return out;
     }
-    let text = match version_text(&path) {
-        Ok(text) => text,
+    let read = version_text(&path).and_then(|text| Ok((GitVersion::parse(&text)?, text)));
+    let (version, text) = match read {
+        Ok(read) => read,
         Err(e) => {
             out.error = Some(e.to_string());
-            return (out, Err(e));
-        }
-    };
-    let version = match GitVersion::parse(&text) {
-        Ok(v) => v,
-        Err(e) => {
-            out.error = Some(e.to_string());
-            return (out, Err(e));
+            return out;
         }
     };
     out.version = Some(release_of(&text).to_owned());
-    let info_result = if version < MIN_GIT {
+    if version < MIN_GIT {
         let err = git::Error::TooOld {
             found: version,
             min: MIN_GIT,
         };
         out.error = Some(err.to_string());
-        Err(err)
-    } else {
-        Ok(GitInfo {
-            path: path.clone(),
-            version,
-            source,
-        })
-    };
+    }
     let cli = GitCli::new(&GitInfo {
         path,
         version,
@@ -184,7 +135,7 @@ fn probe(path: PathBuf, source: GitSource) -> (GitInstall, Result<GitInfo, git::
             let v = v.split('+').next().unwrap_or(v);
             (!v.is_empty()).then(|| v.to_owned())
         });
-    (out, info_result)
+    out
 }
 
 /// `2.56.1.windows.1` from `git version 2.56.1.windows.1`.

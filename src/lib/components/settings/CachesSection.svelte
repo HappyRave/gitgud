@@ -58,8 +58,8 @@
       .then(
         (s) => (lfsStats = s),
         (err) => {
-          console.error("lfsCacheStats:", err);
           lfsStats = null;
+          onerror(String(err));
         },
       )
       .finally(() => (lfsRead = true));
@@ -187,16 +187,7 @@
         <span class="where">
           {#if name === "3D models"}
             <span class="skel" style:width="70%"></span>
-            {#if clearingUnity.running || clearingPreviews.running || buildingGraph.running || pruningLfs.running}
-    <LoadingBar
-      label={pruningLfs.running
-        ? "Pruning LFS objects…"
-        : buildingGraph.running
-          ? "Writing commit-graph…"
-          : "Clearing cache…"}
-    />
-  {/if}
-{:else}
+          {:else}
             <span class="mono"><span class="skel" style:width="70%"></span></span>
           {/if}
         </span>

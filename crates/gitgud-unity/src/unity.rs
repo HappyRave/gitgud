@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
+use crate::ignore::append_lines;
 pub use crate::merge::{AutoMergedItem, UnityMergeFile, VerifyItem};
 use crate::repo::{Error, Repo, read_err};
 pub use crate::unity_meta::{
@@ -155,24 +156,11 @@ pub fn configure_smart_merge(
 
     let info_dir = repo.git_dir().join("info");
     fs::create_dir_all(&info_dir).map_err(read_err)?;
-    let attr_file = info_dir.join("attributes");
-    let existing = fs::read_to_string(&attr_file).unwrap_or_default();
-    let mut lines: Vec<String> = existing.lines().map(str::to_owned).collect();
-    let mut changed = false;
-    for ext in UNITY_YAML_EXTENSIONS {
-        let rule = format!("*.{ext} merge={SMART_MERGE_DRIVER}");
-        if !lines.iter().any(|l| l.trim() == rule) {
-            lines.push(rule);
-            changed = true;
-        }
-    }
-    if changed || !attr_file.exists() {
-        let mut body = lines.join("\n");
-        if !body.is_empty() {
-            body.push('\n');
-        }
-        fs::write(&attr_file, body).map_err(read_err)?;
-    }
+    let rules: Vec<String> = UNITY_YAML_EXTENSIONS
+        .iter()
+        .map(|ext| format!("*.{ext} merge={SMART_MERGE_DRIVER}"))
+        .collect();
+    append_lines(&info_dir.join("attributes"), &rules)?;
 
     detect_unity(git, repo)
 }

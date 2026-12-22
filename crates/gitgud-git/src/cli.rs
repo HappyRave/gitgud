@@ -190,7 +190,21 @@ impl GitCli {
         args: &[&str],
         stdin: Option<&[u8]>,
     ) -> Result<(i32, String, String), Error> {
-        let (code, stdout, stderr) = self.run_status_bytes(cwd, args, stdin)?;
+        self.run_status_env(cwd, args, stdin, &[])
+    }
+
+    /// As [`GitCli::run_status`], with extra environment variables (`GIT_EDITOR`...).
+    ///
+    /// # Errors
+    /// As [`GitCli::run_status`].
+    pub fn run_status_env(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        env: &[(&str, &std::ffi::OsStr)],
+    ) -> Result<(i32, String, String), Error> {
+        let (code, stdout, stderr) = self.status_bytes_env(cwd, args, stdin, env)?;
         Ok((code, String::from_utf8_lossy(&stdout).into_owned(), stderr))
     }
 
@@ -204,7 +218,17 @@ impl GitCli {
         args: &[&str],
         stdin: Option<&[u8]>,
     ) -> Result<(i32, Vec<u8>, String), Error> {
-        let output = self.run_piped_stdin(cwd, args, stdin, &[], false)?;
+        self.status_bytes_env(cwd, args, stdin, &[])
+    }
+
+    fn status_bytes_env(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        env: &[(&str, &std::ffi::OsStr)],
+    ) -> Result<(i32, Vec<u8>, String), Error> {
+        let output = self.run_piped_stdin(cwd, args, stdin, env, false)?;
         let code = output
             .status
             .code()
@@ -297,7 +321,7 @@ fn stdout_of(args: &[&str], output: Output) -> Result<Vec<u8>, Error> {
 
 /// Hands a finished git's stderr (hook output, warnings) and a failing exit code
 /// to the thread's job log.
-pub(crate) fn log_output(status: &std::process::ExitStatus, stderr: &[u8]) {
+fn log_output(status: &std::process::ExitStatus, stderr: &[u8]) {
     use crate::jobs::{LogKind, log, log_lines};
     log_lines(
         LogKind::Out,

@@ -514,8 +514,10 @@ impl OpLog {
                 break;
             }
             if let Err(err) = self.step_entry(repo, git, &mut entries, pos, true) {
-                if undone_any || entries[pos].undone {
-                    let _ = self.save(&entries);
+                if (undone_any || entries[pos].undone)
+                    && let Err(e) = self.save(&entries)
+                {
+                    eprintln!("gitgud: what was undone isn't in the op log: {e}");
                 }
                 return Err(err);
             }
@@ -595,11 +597,17 @@ impl OpLog {
         let index_now = read_bytes(&self.git_dir.join("index"))?;
         let message = format!("gitgud: {verb} {}", entry.action);
         let roll_back = || {
-            let _ = place_refs(repo, git, from, &moved, stash_moved, &message);
-            if stash_moved {
-                let _ = restore_stash_log(repo, from);
+            let refs = place_refs(repo, git, from, &moved, stash_moved, &message);
+            let stash = if stash_moved {
+                restore_stash_log(repo, from)
+            } else {
+                Ok(())
+            };
+            for failed in [refs, stash, self.restore_merge_files(from)] {
+                if let Err(e) = failed {
+                    eprintln!("gitgud: a failed {verb} wasn't put back whole: {e}");
+                }
             }
-            let _ = self.restore_merge_files(from);
         };
         move_refs(repo, git, from, to, &moved, stash_moved, &message)?;
         let restore_state = || -> Result<(), Error> {

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff } from "$lib/api";
 import { prefs, setViewMode } from "$lib/prefs.svelte";
@@ -97,5 +97,30 @@ describe("FileDiffPane", () => {
     });
     await new Promise((r) => setTimeout(r, 20));
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Assets/Level.unity", "unity_asset_info"],
+    ["Data/Boats.csv", "data_tables"],
+  ])("offers to fetch %s when its LFS object isn't here", async (path, read) => {
+    setViewMode(path, "visual");
+    const oid = "a".repeat(64);
+    const calls = mockCommands({
+      [read]: () => Promise.reject({ kind: "notDownloaded", message: `${path}: LFS object (30 MB) isn't downloaded` }),
+      lfs_fetch_object: () => true,
+    });
+    const load = vi.fn(async () => ({
+      path,
+      binary: true,
+      hunks: [],
+      binaryMeta: { before: null, after: { size: 30_000_000, lfs: true, hydrated: false, oid } },
+    }));
+    render(FileDiffPane, { repoId: 1, path, version: "c1", after: { at: { at: "commit", commit: "c1" }, label: "c1" }, load });
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Fetch LFS object" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.cmd === "lfs_fetch_object")?.args).toMatchObject({ id: 1, oid, size: 30_000_000 }),
+    );
+    expect(load).toHaveBeenCalledOnce();
   });
 });

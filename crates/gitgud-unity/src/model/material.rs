@@ -568,25 +568,48 @@ fn shader_properties(
     material: &yaml_rust2::Yaml,
     guids: &Guids<'_>,
 ) -> Result<Option<Vec<ShaderProperty>>, Error> {
-    let Some(text) = shader_source(material, guids)? else {
-        return Ok(None);
-    };
-    let Some(start) = text.find("Properties") else {
-        return Ok(None);
-    };
+    Ok(shader_source(material, guids)?.and_then(|text| declared_properties(&text)))
+}
+
+/// The characters of `text` that no `"…"` holds, with their byte offsets.
+fn outside_strings(text: &str) -> impl Iterator<Item = (usize, char)> {
+    let mut quoted = false;
+    let mut escaped = false;
+    text.char_indices().filter(move |&(_, c)| {
+        if escaped {
+            escaped = false;
+            return false;
+        }
+        match c {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            _ => return !quoted,
+        }
+        false
+    })
+}
+
+/// What the `Properties` block of a shader's source declares; `None` when it has none.
+fn declared_properties(text: &str) -> Option<Vec<ShaderProperty>> {
+    const WORD: &str = "Properties";
+    let text = strip_shader_comments(text);
+    let part_of_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let (start, _) = outside_strings(&text).find(|&(i, _)| {
+        text[i..].starts_with(WORD)
+            && !part_of_word(text[..i].chars().next_back())
+            && !part_of_word(text[i + WORD.len()..].chars().next())
+    })?;
     let block = &text[start..];
-    let Some(open) = block.find('{') else {
-        return Ok(None);
-    };
+    let (open, _) = outside_strings(block).find(|&(_, c)| c == '{')?;
     let mut depth = 0;
     let mut end = block.len();
-    for (i, ch) in block[open..].char_indices() {
+    for (i, ch) in outside_strings(block) {
         match ch {
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
                 if depth == 0 {
-                    end = open + i;
+                    end = i;
                     break;
                 }
             }
@@ -611,7 +634,7 @@ fn shader_properties(
                 .then_some(ShaderProperty { name, main_texture })
         })
         .collect();
-    Ok(Some(props))
+    Some(props)
 }
 
 fn shader_name(material: &yaml_rust2::Yaml, guids: &Guids<'_>) -> Result<(String, bool), Error> {
@@ -800,6 +823,28 @@ mod tests {
             "[MainTexture] wins"
         );
         assert_eq!(marked.tiling, [2.0, 2.0]);
+    }
+
+    #[test]
+    fn a_shader_s_properties_are_its_block_not_a_comment_or_its_name() {
+        let names = |text: &str| {
+            declared_properties(text)
+                .unwrap()
+                .into_iter()
+                .map(|p| p.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(
+                "// Properties { _Old(\"Old\", 2D) = \"white\" {} }\nShader \"My Properties/Wall\" {\n  Properties {\n    // _Gone(\"Gone\", 2D) = \"white\" {}\n    _Wall(\"Wall }\", 2D) = \"white\" {}\n    _Tint(\"Tint\", Color) = (1,1,1,1)\n  }\n  SubShader { }\n}\n"
+            ),
+            ["_Wall", "_Tint"]
+        );
+        assert_eq!(
+            names("Shader \"A\" { Properties { _Wall(\"Wall\", 2D) = \"white\" {} } }"),
+            ["_Wall"]
+        );
+        assert!(declared_properties("Shader \"My Properties\" { SubShader { } }").is_none());
     }
 
     #[test]

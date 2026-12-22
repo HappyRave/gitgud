@@ -1,4 +1,4 @@
-import { Failure, failure, refusal } from "$lib/failure";
+import { Failure, failure, refusal, type WireFailure } from "$lib/failure";
 import { type BundledMesh, readMeshBundle } from "./meshBundle";
 import { fetchGeometry } from "./geometryCache";
 import type { PackedModel } from "./packFbx";
@@ -65,7 +65,7 @@ export function preferNewest() {
 function spawn(): Slot {
   const worker = new Worker(new URL("./fbx.worker.ts", import.meta.url), { type: "module" });
   const slot: Slot = { worker, busy: 0, flushing: false };
-  worker.onmessage = (e: MessageEvent<{ id: number; error?: string; flushed?: boolean } & Answer>) => {
+  worker.onmessage = (e: MessageEvent<{ id: number; error?: WireFailure; flushed?: boolean } & Answer>) => {
     if (e.data.flushed) {
       slot.flushing = false;
       maybeTerminate();
@@ -77,7 +77,7 @@ function spawn(): Slot {
     if (e.data.error === undefined) {
       held?.job.resolve(e.data);
     } else {
-      held?.job.reject(new Failure(e.data.error));
+      held?.job.reject(failure(e.data.error));
     }
     dispatch();
     idleSoon();

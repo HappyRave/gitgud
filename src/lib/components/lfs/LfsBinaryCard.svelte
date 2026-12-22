@@ -2,7 +2,7 @@
   import type { BinaryMeta, BinarySide } from "$lib/api";
   import { formatSizeDelta } from "$lib/images";
   import { untrack } from "svelte";
-  import { SideFetches } from "$lib/lfsFetch.svelte";
+  import { type FetchLfs, SideFetches } from "$lib/lfsFetch.svelte";
   import { formatBytes } from "$lib/text";
 
   let {
@@ -14,7 +14,7 @@
     path: string;
     meta?: BinaryMeta | null;
     busy?: boolean;
-    onfetch?: (side: "before" | "after", sideMeta: BinarySide) => Promise<void>;
+    onfetch?: FetchLfs;
   } = $props();
 
   const fetches = new SideFetches();

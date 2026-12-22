@@ -19,7 +19,7 @@ class FakeWorker {
     this.sent.push(data as { id: number; url: string; kind: string });
   }
   answer(id: number, packed: Partial<PackedModel> | null) {
-    this.onmessage?.({ data: packed ? { id, packed } : { id, error: "gone" } } as MessageEvent);
+    this.onmessage?.({ data: packed ? { id, packed } : { id, error: { message: "gone", kind: "notDownloaded" } } } as MessageEvent);
   }
   ackFlush() {
     this.onmessage?.({ data: { flushed: true } } as MessageEvent);
@@ -51,7 +51,7 @@ describe("loadGeometry", () => {
     expect(a.sent.map((s) => s.url).at(-1)).toBe("m://16");
 
     b.answer(b.sent[0].id, null);
-    await expect(jobs[1]).rejects.toThrow("gone");
+    await expect(jobs[1]).rejects.toMatchObject({ message: "gone", kind: "notDownloaded" });
     expect(b.sent.map((s) => s.url).at(-1)).toBe("m://17");
   });
 

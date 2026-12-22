@@ -310,12 +310,15 @@ pub fn agent_status(repo: &Repo, git: &GitCli) -> Result<AgentStatus, Error> {
             if !has_proposal_side(entry, side) || entry.kind == EntryKind::Conflicted {
                 continue;
             }
-            if let Ok(diff) = repo.worktree_file_diff(&entry.path, side) {
-                binary |= diff.binary;
-                let ids = assign_hunk_ids(&entry.path, side, &diff.hunks);
-                for (h, hid) in diff.hunks.iter().zip(ids) {
-                    hunks.push(to_agent_hunk(side, h, hid));
+            match repo.worktree_file_diff(&entry.path, side) {
+                Ok(diff) => {
+                    binary |= diff.binary;
+                    let ids = assign_hunk_ids(&entry.path, side, &diff.hunks);
+                    for (h, hid) in diff.hunks.iter().zip(ids) {
+                        hunks.push(to_agent_hunk(side, h, hid));
+                    }
                 }
+                Err(e) => eprintln!("gitgud: no hunks listed for {}: {e}", entry.path),
             }
         }
         files.push(AgentFileStatus {

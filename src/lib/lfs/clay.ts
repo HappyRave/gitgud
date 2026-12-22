@@ -36,10 +36,15 @@ function revokePartial(pathKey: string) {
   }
 }
 
-function scheduleIdleDispose() {
+function cancelIdleDispose() {
   if (idleTimer !== null) {
     clearTimeout(idleTimer);
+    idleTimer = null;
   }
+}
+
+function scheduleIdleDispose() {
+  cancelIdleDispose();
   idleTimer = setTimeout(() => {
     idleTimer = null;
     renderer?.dispose();
@@ -169,6 +174,7 @@ async function draw(repoId: number, path: string, info: ModelInfo): Promise<{ pn
     terrainUrl: (p) => `${local(p)}&terrain=1&max=256`,
     loadTexture: () => blankTexture!,
   });
+  cancelIdleDispose();
   if (!renderer) {
     const canvas = document.createElement("canvas");
     canvas.addEventListener("webglcontextlost", (e) => {
@@ -228,9 +234,9 @@ async function draw(repoId: number, path: string, info: ModelInfo): Promise<{ pn
     if (!png) {
       throw new Error(`clay picture of ${path}: the canvas gave no image`);
     }
-    scheduleIdleDispose();
     return { png, whole };
   } finally {
+    scheduleIdleDispose();
     for (const d of owned) {
       d.dispose();
     }

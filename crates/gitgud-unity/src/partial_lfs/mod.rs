@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::lfs::{lfs_is_hydrated, parse_lfs_pointer};
-use crate::paths::is_repo_path;
+use crate::paths::{is_repo_path, read_present};
 use crate::repo::{Error, Repo, read_err};
 use crate::sync::lock;
 use crate::task::{Cancel, Progress};
@@ -438,15 +438,8 @@ fn unquote_yaml_scalar(raw: &str) -> String {
 }
 
 /// The scenes enabled in `ProjectSettings/EditorBuildSettings.asset`, as repo paths.
-fn build_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
-    let Some(project) = find_unity_root(repo.root()) else {
-        return Vec::new();
-    };
-    let Ok(text) =
-        std::fs::read_to_string(project.join("ProjectSettings/EditorBuildSettings.asset"))
-    else {
-        return Vec::new();
-    };
+fn build_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Error> {
+    let text = project_text(repo, "ProjectSettings/EditorBuildSettings.asset")?;
     let mut out = Vec::new();
     let mut enabled = false;
     for line in text.lines() {
@@ -462,20 +455,24 @@ fn build_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
             }
         }
     }
-    out
+    Ok(out)
+}
+
+/// A file of the Unity project as text, empty when there is none.
+fn project_text(repo: &Repo, path: &str) -> Result<String, Error> {
+    let Some(project) = find_unity_root(repo.root()) else {
+        return Ok(String::new());
+    };
+    let bytes = read_present(&project.join(path))?.unwrap_or_default();
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 const OPEN_SCENES: &str = "Library/LastSceneManagerSetup.txt";
 
 /// The scenes Unity has open, as repo paths: Unity rewrites the file on every scene open.
-fn open_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
-    let Some(project) = find_unity_root(repo.root()) else {
-        return Vec::new();
-    };
-    let Ok(text) = std::fs::read_to_string(project.join(OPEN_SCENES)) else {
-        return Vec::new();
-    };
-    text.lines()
+fn open_scenes(repo: &Repo, prefix: &str) -> Result<Vec<String>, Error> {
+    Ok(project_text(repo, OPEN_SCENES)?
+        .lines()
         .filter_map(|l| {
             l.trim_start()
                 .trim_start_matches("- ")
@@ -484,7 +481,7 @@ fn open_scenes(repo: &Repo, prefix: &str) -> Vec<String> {
         .map(unquote_yaml_scalar)
         .filter(|p| !p.is_empty())
         .map(|p| format!("{prefix}{p}"))
-        .collect()
+        .collect())
 }
 
 /// The Unity project's folder inside the repo, as a path prefix (`""` or `"Game/"`).
@@ -674,12 +671,12 @@ pub fn plan_with(
     let files = lfs_files(git, repo)?;
     let lfs: HashMap<&str, u64> = files.iter().map(|f| (f.name.as_str(), f.size)).collect();
     let prefix = project_prefix(repo).unwrap_or_default();
-    let build = build_scenes(repo, &prefix);
+    let build = build_scenes(repo, &prefix)?;
     let index = repo_guid_index(repo);
     let resolve = |g: &str| index.resolve_guid(g).map(|p| format!("{prefix}{p}"));
     let exists = |p: &str| repo.root().join(p).exists();
     let edited = edited_paths(git, repo, worktree)?;
-    let open = open_scenes(repo, &prefix);
+    let open = open_scenes(repo, &prefix)?;
 
     let mut missing = Vec::new();
     let mut scenes: Vec<SceneShare> = Vec::new();
@@ -1093,7 +1090,7 @@ pub fn apply(
     };
     ensure_unity_closed()?;
     let prev_state = load_state(repo)?;
-    let prev_include = std::fs::read_to_string(include_config_path(repo)).ok();
+    let prev_include = read_present(&include_config_path(repo))?;
     alone(&mut || {
         save_state(repo, Some(&clean_state))?;
         want(git, repo, &planned, &wanted)
@@ -1103,13 +1100,16 @@ pub fn apply(
         to_pointers(git, repo, &dehydrate)
     };
     if let Err(err) = download(git, repo, Some(&wanted), alone, &free, on_progress, cancel) {
-        let _ = alone(&mut || {
+        let restored = alone(&mut || {
             save_state(repo, prev_state.as_ref())?;
             match &prev_include {
                 Some(body) => restore_include_config(git, repo, body),
                 None => set_fetchinclude(git, repo, None),
             }
         });
+        if let Err(e) = restored {
+            eprintln!("gitgud: can't put the previous partial LFS choice back: {e}");
+        }
         return Err(err);
     }
     Ok(plan(git, repo, &clean_state, cancel)?.0)
@@ -1363,7 +1363,7 @@ mod tests {
         file.write_all(format!("{b}{a}").as_bytes()).unwrap();
         file.seek(SeekFrom::Start(0)).unwrap();
         assert_eq!(
-            stream_guids("Big.unity", b"", file),
+            stream_guids(b"", file).unwrap(),
             [&a[6..38], &b[6..38]],
             "a reference past 64 MB is read too"
         );

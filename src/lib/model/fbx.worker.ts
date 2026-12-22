@@ -1,3 +1,4 @@
+import { failure, refusal } from "$lib/failure";
 import { fetchGeometry, keepGeometry } from "./geometryCache";
 import { readMeshBundle } from "./meshBundle";
 import type { GeometryKind } from "./readGeometry";
@@ -73,7 +74,7 @@ self.onmessage = async (e: MessageEvent<Job | { flush: true }>) => {
     if (kind === "bundle") {
       const res = await fetch(url);
       if (!res.ok) {
-        throw new Error((await res.text()) || `${res.status} ${res.statusText}`);
+        throw await refusal(res);
       }
       const { meshes, transfer } = await readMeshBundle(await res.arrayBuffer());
       self.postMessage({ id, meshes }, { transfer });
@@ -82,6 +83,7 @@ self.onmessage = async (e: MessageEvent<Job | { flush: true }>) => {
     const { packed, transfer } = await fetchGeometry(url, kind as GeometryKind, cache, enqueueKeep);
     self.postMessage({ id, packed }, { transfer });
   } catch (err) {
-    self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
+    const { message, kind } = failure(err);
+    self.postMessage({ id, error: { message, kind } });
   }
 };

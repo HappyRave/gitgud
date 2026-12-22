@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::diff::is_binary;
 use crate::ignore::{GITIGNORE, append_lines};
+use crate::paths::read_present;
 use crate::repo::{Error, Repo};
 pub use crate::unity_meta::{
     GuidIndex, GuidIndexCache, clear_guid_index, forget_guid_index, guid_index_file,
@@ -656,29 +657,26 @@ pub fn unity_repo_setup_status(repo: &Repo) -> Result<UnityRepoSetupStatus, Erro
         });
     };
 
-    let gitignore_path = root.join(".gitignore");
-    let has_gitignore = gitignore_path.is_file();
-    let gitignore_body = fs::read_to_string(&gitignore_path)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let gitignore = read_present(&root.join(GITIGNORE))?;
+    let has_gitignore = gitignore.is_some();
+    let gitignore_body =
+        String::from_utf8_lossy(&gitignore.unwrap_or_default()).to_ascii_lowercase();
     let gitignore_missing = GITIGNORE_REQUIRED
         .iter()
         .filter(|(needle, _)| !gitignore_has_folder(&gitignore_body, needle))
         .map(|(_, line)| (*line).to_owned())
         .collect();
 
-    let gitattrs_path = root.join(".gitattributes");
-    let has_gitattributes = gitattrs_path.is_file();
-    let gitattrs_body = fs::read_to_string(&gitattrs_path)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let gitattributes = read_present(&root.join(".gitattributes"))?;
+    let has_gitattributes = gitattributes.is_some();
+    let gitattrs_body =
+        String::from_utf8_lossy(&gitattributes.unwrap_or_default()).to_ascii_lowercase();
     let gitattributes_missing = GITATTRIBUTES_REQUIRED
         .iter()
-        .filter(|(prefix, _)| {
+        .filter(|(pattern, _)| {
             !gitattrs_body
                 .lines()
-                .map(str::trim)
-                .any(|l| !l.starts_with('#') && l.starts_with(prefix))
+                .any(|l| l.split_whitespace().next() == Some(pattern))
         })
         .map(|(_, line)| (*line).to_owned())
         .collect();

@@ -839,6 +839,38 @@ fn an_extra_scene_brings_its_files_and_a_missing_one_is_named() {
     assert_eq!(plan.parts.cloud.files, 1);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_file_it_cant_read_stops_the_plan_by_name_instead_of_freeing_what_it_uses() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    // Newer than every file, so git's status doesn't read the held one itself.
+    std::thread::sleep(Duration::from_millis(50));
+    clone.git(&["update-index", "--force-write-index"]);
+    for path in [
+        "Assets/Hull.mat",
+        "ProjectSettings/EditorBuildSettings.asset",
+    ] {
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(clone.path().join(path))
+            .unwrap();
+        let err = session
+            .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+            .unwrap_err();
+        assert!(
+            matches!(&err, Error::Read(m) if m.contains(path)),
+            "{err:?}"
+        );
+        drop(held);
+    }
+    session
+        .lfs_partial_apply(id, Some(PartialState::build()), |_| {})
+        .unwrap();
+    assert_eq!(read(&clone, "Assets/Hull.png"), "hull pixels");
+}
+
 #[test]
 fn non_lfs_resources_prefab_pulls_referenced_lfs_asset_as_always() {
     let origin = TestRepo::init();

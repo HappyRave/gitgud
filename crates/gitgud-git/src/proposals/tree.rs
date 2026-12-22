@@ -252,23 +252,29 @@ pub(crate) fn build_proposal_tree(
                 if !has_proposal_side(entry, side) || entry.kind == EntryKind::Conflicted {
                     continue;
                 }
-                if let Ok(hunks) = repo.side_hunks_with_patches(&entry.path, side) {
-                    let ids = assign_hunk_ids(&entry.path, side, hunks.iter().map(|(h, _)| h));
-                    for ((_, raw_patch), hid) in hunks.into_iter().zip(ids) {
-                        if wanted.contains(hid.as_str()) {
-                            let bucket = by_file.entry(entry.path.clone()).or_insert_with(|| {
-                                MatchedSidePatches {
-                                    entry,
-                                    staged: Vec::new(),
-                                    unstaged: Vec::new(),
-                                }
-                            });
-                            match side {
-                                Side::Staged => bucket.staged.push(raw_patch),
-                                Side::Unstaged => bucket.unstaged.push(raw_patch),
+                let hunks = match repo.side_hunks_with_patches(&entry.path, side) {
+                    Ok(hunks) => hunks,
+                    // Its hunks, if any are wanted, are refused by id below.
+                    Err(e) => {
+                        eprintln!("gitgud: no hunks proposed from {}: {e}", entry.path);
+                        continue;
+                    }
+                };
+                let ids = assign_hunk_ids(&entry.path, side, hunks.iter().map(|(h, _)| h));
+                for ((_, raw_patch), hid) in hunks.into_iter().zip(ids) {
+                    if wanted.contains(hid.as_str()) {
+                        let bucket = by_file.entry(entry.path.clone()).or_insert_with(|| {
+                            MatchedSidePatches {
+                                entry,
+                                staged: Vec::new(),
+                                unstaged: Vec::new(),
                             }
-                            matched_ids.insert(hid);
+                        });
+                        match side {
+                            Side::Staged => bucket.staged.push(raw_patch),
+                            Side::Unstaged => bucket.unstaged.push(raw_patch),
                         }
+                        matched_ids.insert(hid);
                     }
                 }
             }

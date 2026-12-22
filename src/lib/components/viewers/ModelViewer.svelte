@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, type Snippet, untrack } from "svelte";
   import type { Object3D } from "three";
-  import type { BinaryMeta, BinarySide } from "$lib/api";
   import { type Failure, failure } from "$lib/failure";
   import { type Change, type MergeSource, type ModelStats, stats, TINT } from "$lib/model/compare";
   import { disposeLoadedModel, modelCache } from "$lib/model/cache";
@@ -12,11 +11,13 @@
   import { type BaseSlots, mergeBases } from "$lib/model/approximations";
   import { plural } from "$lib/text";
   import { FLAT_MODES } from "$lib/viewers/compare";
+  import type { ViewerProps } from "$lib/viewers/props";
   import type { Fact } from "$lib/viewers/slot.svelte";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import SideError from "$lib/components/merge/SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
@@ -38,14 +39,7 @@
     lead,
     facts,
     expanded = $bindable(false),
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
+  }: ViewerProps & {
     /** Builds each side's model instead of loading `path` (the material viewer's ball). */
     opener?: (side: ModelSide) => Promise<Opened>;
     /** Replaces the view's own controls; shading stays Textured and the counts are hidden. */
@@ -544,10 +538,12 @@
     {/if}
     {#if loading}
       <p class="state loading"><LoadingBar label={status.label} value={status.value} wide /></p>
-    {:else if lfsMissing}
+    {:else if lfsMissing && (meta || !onfetch)}
       <div class="state card"><LfsBinaryCard {path} {meta} {onfetch} /></div>
     {:else if errors.after}
-      <ViewerError message={errors.after} />
+      <ViewerError message={errors.after} {path} label={after.label} {onfetch} />
+    {:else if lfsMissing && before && errors.before}
+      <div class="state card"><SideError label={before.label} error={errors.before} {onfetch} /></div>
     {/if}
   </div>
   {#if ready && clips.length > 0}

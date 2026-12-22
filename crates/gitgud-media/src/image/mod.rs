@@ -204,7 +204,7 @@ fn prepare_keyed<'t>(
             out
         }
     };
-    account(out.as_ref());
+    account(cache_key, &slot, out.as_ref());
     *held = Some(out.clone());
     guard.filled = true;
     Ok(out)

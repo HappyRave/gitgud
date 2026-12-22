@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { type BinaryMeta, type BinarySide, type MaterialView, materialUsers, materialView } from "$lib/api";
+  import { type MaterialView, materialUsers, materialView } from "$lib/api";
   import { Failure } from "$lib/failure";
   import { imageUrl } from "$lib/images";
+  import type { ViewerProps } from "$lib/viewers/props";
   import type { ModelSide, Opened } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
@@ -22,15 +23,7 @@
     bust = 0,
     meta = null,
     onfetch,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+  }: ViewerProps = $props();
 
   const pair = new VersionPair<MaterialView>((side) => materialView(repoId, side.path ?? path, toVersion(side.at)));
   let users = $state<string[]>([]);

@@ -25,12 +25,15 @@
     whatsNew.version = version;
   }
 
+  let linkError = $state<string | null>(null);
+
   /** Links in the notes open in the browser, never inside the app. */
   function follow(event: MouseEvent) {
     const a = (event.target as HTMLElement).closest("a");
     if (a?.href) {
       event.preventDefault();
-      void openExternalUrl(a.href);
+      linkError = null;
+      openExternalUrl(a.href).catch((err) => (linkError = String(err)));
     }
   }
 </script>
@@ -57,6 +60,7 @@
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <article class="art" onclick={follow}>
+    {#if linkError}<p class="state err" role="alert">{linkError}</p>{/if}
     {#if showingDev}
       <h1 class="small">Dev builds{sinceRelease ? ` since ${sinceRelease}` : ""}</h1>
       <p class="meta"><span class="badge dev">dev</span>You're on {APP_VERSION}</p>

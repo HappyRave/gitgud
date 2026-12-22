@@ -32,7 +32,7 @@ fn include_config_spec(repo: &Repo, file: &Path) -> (String, &'static str, bool)
     }
 }
 
-pub(super) fn restore_include_config(git: &GitCli, repo: &Repo, body: &str) -> Result<(), Error> {
+pub(super) fn restore_include_config(git: &GitCli, repo: &Repo, body: &[u8]) -> Result<(), Error> {
     let root = repo.root();
     let file = include_config_path(repo);
     let (spec, scope, worktree) = include_config_spec(repo, &file);
@@ -40,7 +40,7 @@ pub(super) fn restore_include_config(git: &GitCli, repo: &Repo, body: &str) -> R
     if worktree {
         enable_worktree_config(git, root)?;
     }
-    crate::atomic_file::write_atomic(&file, body.as_bytes(), true).map_err(read_err)?;
+    crate::atomic_file::write_atomic(&file, body, true).map_err(read_err)?;
     git.run(
         root,
         &[

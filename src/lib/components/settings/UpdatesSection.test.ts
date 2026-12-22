@@ -70,6 +70,14 @@ describe("Settings › Updates on a dev build", () => {
     });
   });
 
+  it("says why the release page didn't open", async () => {
+    mockCommands({ update_channels: () => ({ ...HEADS, portable: true }), open_external_url: () => Promise.reject("no browser") });
+    setUpdateChannel("release");
+    render(UpdatesSection, { onclose: () => {} });
+    await fireEvent.click(await screen.findByRole("button", { name: "Download 0.9.1…" }));
+    expect(await screen.findByText("no browser")).toBeInTheDocument();
+  });
+
   it("says when Release can't be checked, with Retry", async () => {
     let fail = true;
     mockCommands({

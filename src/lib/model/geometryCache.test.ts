@@ -67,6 +67,11 @@ describe("fetchGeometry", () => {
     expect(again.transfer).toHaveLength(1);
   });
 
+  it("says a model isn't downloaded, so the view can offer to fetch it", async () => {
+    vi.stubGlobal("fetch", async () => new Response("hero.fbx isn't downloaded", { status: 424 }));
+    await expect(fetchGeometry("m://hero.fbx", "fbx")).rejects.toMatchObject({ message: "hero.fbx isn't downloaded", kind: "notDownloaded" });
+  });
+
   it("hands a fresh parse to `keep` instead of sending it at once", async () => {
     const { kept, calls } = serve();
     const keep = vi.fn();

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { type BinaryMeta, type BinarySide, type VideoInfo, videoInfo } from "$lib/api";
+  import { type VideoInfo, videoInfo } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { prefs, setVolume } from "$lib/prefs.svelte";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { fileUrl } from "$lib/viewers/route";
   import { streamUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import {
@@ -18,7 +19,6 @@
   } from "$lib/viewers/video";
   import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
-  import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import PreviewCard from "./PreviewCard.svelte";
   import SideError from "$lib/components/merge/SideError.svelte";
@@ -36,15 +36,7 @@
     bust = 0,
     meta = null,
     onfetch,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+  }: ViewerProps = $props();
 
   type Key = "before" | "after";
   type Side = { key: Key; side: ModelSide; url: string; info: VideoInfo | null };
@@ -274,11 +266,7 @@
   {/snippet}
 
   {#if error}
-    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
-      <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
-    {:else}
-      <ViewerError message={error} />
-    {/if}
+    <ViewerError message={error} {path} label={after.label} {meta} {onfetch} />
   {:else if !sides}
     <p class="state"><LoadingBar label="Loading the video…" /></p>
   {:else if unplayable}

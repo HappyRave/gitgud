@@ -91,6 +91,8 @@ pub(super) struct IndexLock {
     lock: PathBuf,
     index: PathBuf,
     file: Option<fs::File>,
+    /// `index.lock` is still ours to remove.
+    held: bool,
 }
 
 impl IndexLock {
@@ -113,6 +115,7 @@ impl IndexLock {
             lock,
             index: git_dir.join("index"),
             file: Some(file),
+            held: true,
         })
     }
 
@@ -128,7 +131,12 @@ impl IndexLock {
         drop(file);
         written.map_err(read_err)?;
         match bytes {
-            Some(_) => rename_with_retry(&self.lock, &self.index).map_err(read_err),
+            Some(_) => {
+                rename_with_retry(&self.lock, &self.index).map_err(read_err)?;
+                // The next `index.lock` is another git's.
+                self.held = false;
+                Ok(())
+            }
             None => match fs::remove_file(&self.index) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(read_err(e)),
                 _ => Ok(()),
@@ -160,6 +168,9 @@ fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
 impl Drop for IndexLock {
     fn drop(&mut self) {
         self.file = None;
+        if !self.held {
+            return;
+        }
         match fs::remove_file(&self.lock) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 eprintln!("gitgud: cannot remove {}: {e}", self.lock.display());
@@ -180,7 +191,9 @@ pub(super) fn move_refs(
     message: &str,
 ) -> Result<(), Error> {
     place_refs(repo, git, to, moved, stash_moved, message).inspect_err(|_| {
-        let _ = place_refs(repo, git, from, moved, stash_moved, message);
+        if let Err(e) = place_refs(repo, git, from, moved, stash_moved, message) {
+            eprintln!("gitgud: can't move the refs back: {e}");
+        }
     })
 }
 

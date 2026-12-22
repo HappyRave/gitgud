@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { type ClipCurves, clipCurves, clipUsers, type CurveKey, type CurveTrack } from "$lib/api";
-  import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { toggledSet } from "$lib/util";
   import { fileName } from "$lib/text";
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
@@ -20,13 +20,9 @@
     before = null,
     after,
     bust = 0,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-  } = $props();
+    meta = null,
+    onfetch,
+  }: ViewerProps = $props();
 
   /** The lane colours, one per plotted track. */
   const COLORS = ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#8c6bb1", "#999933"];
@@ -161,13 +157,13 @@
 {:else}
   <ViewerFrame kind="curves" {facts} bind:expanded bar={clip ? modes : undefined}>
     {#if error}
-      <ViewerError message={error} />
+      <ViewerError message={error} {path} label={after.label} {meta} {onfetch} />
     {:else if !clip}
       <p class="state"><LoadingBar label="Reading the curves…" /></p>
     {:else}
       <div class="view">
         {#if before && clip.beforeError}
-          <SideError label={before.label} error={clip.beforeError} />
+          <SideError label={before.label} error={clip.beforeError} meta={meta?.before} {onfetch} />
         {/if}
         <div class="editor">
           <ul class="tracks" aria-label="Tracks">

@@ -179,12 +179,9 @@ impl Repo {
             SequencerStep::Continue => {
                 self.ensure_no_conflicts()?;
                 let args = [sub, "--continue"];
-                let mut cmd = git.command(self.root(), &args);
-                cmd.env("GIT_EDITOR", "true");
-                let out = cmd
-                    .output()
-                    .map_err(|e| command_error(&args, e.to_string()))?;
-                if !out.status.success() {
+                let env = [("GIT_EDITOR", "true".as_ref())];
+                let (code, stdout, stderr) = git.run_status_env(self.root(), &args, None, &env)?;
+                if code != 0 {
                     if let Some((new_kind, new_oid)) = self.sequencer_head()? {
                         let paths = self.conflicted_paths()?;
                         if !paths.is_empty() && new_oid != prev_oid {
@@ -200,13 +197,7 @@ impl Repo {
                             return Ok(());
                         }
                     }
-                    return Err(command_error(
-                        &args,
-                        failure_message(
-                            &String::from_utf8_lossy(&out.stdout),
-                            &String::from_utf8_lossy(&out.stderr),
-                        ),
-                    ));
+                    return Err(command_error(&args, failure_message(&stdout, &stderr)));
                 }
                 if self.sequencer_head()?.is_none() {
                     self.forget_sequencer()?;

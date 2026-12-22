@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { type DataTables, dataTables } from "$lib/api";
-  import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { plural } from "$lib/text";
@@ -17,13 +17,9 @@
     before = null,
     after,
     bust = 0,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-  } = $props();
+    meta = null,
+    onfetch,
+  }: ViewerProps = $props();
 
   /** Rows drawn before "Show more". */
   const PAGE = 200;
@@ -94,7 +90,7 @@
   {/snippet}
 
   {#if error}
-    <ViewerError message={error} />
+    <ViewerError message={error} {path} label={after.label} {meta} {onfetch} />
   {:else if !data}
     <p class="state"><LoadingBar label="Reading the table…" /></p>
   {:else if !table}

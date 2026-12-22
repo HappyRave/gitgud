@@ -84,14 +84,9 @@ impl Repo {
             args.push(reject_option_like(r, "revision")?);
         }
         args.extend(["--", path]);
-        let mut cmd = git.command(self.root(), &args);
-        cmd.env("LC_ALL", "C");
-        let output = cmd
-            .output()
-            .map_err(|e| crate::cli::command_error(&args, e.to_string()))?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !output.status.success() {
+        let env = [("LC_ALL", "C".as_ref())];
+        let (code, stdout, stderr) = git.run_status_env(self.root(), &args, None, &env)?;
+        if code != 0 {
             let msg = crate::cli::failure_message(&stdout, &stderr);
             if msg.contains("no such path") && rev.is_none() {
                 return Ok(Vec::new());

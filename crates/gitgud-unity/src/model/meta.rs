@@ -27,7 +27,7 @@ pub(crate) fn hashed_id(class: &str, name: &str, occurrence: usize) -> String {
 }
 
 /// What gitgud needs from an asset's `.meta` file.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Meta {
     pub guid: Option<String>,
     /// Mesh and sprite sub-asset `fileID` → name, from `internalIDToNameTable`, the
@@ -47,12 +47,26 @@ pub(crate) struct Meta {
     pub takes: HashMap<String, String>,
 }
 
+/// What a missing or empty `.meta` stands for: the importer's own defaults.
+impl Default for Meta {
+    fn default() -> Self {
+        Meta {
+            guid: None,
+            names: HashMap::new(),
+            material_remaps: HashMap::new(),
+            global_scale: 1.0,
+            root_transform: None,
+            root_game_object: None,
+            root_renderer: None,
+            clips: HashMap::new(),
+            takes: HashMap::new(),
+        }
+    }
+}
+
 impl Meta {
     pub fn parse(text: &str) -> Self {
-        let mut meta = Meta {
-            global_scale: 1.0,
-            ..Meta::default()
-        };
+        let mut meta = Meta::default();
         let Ok(mut docs) = YamlLoader::load_from_str(text) else {
             return meta;
         };
@@ -230,6 +244,7 @@ mod tests {
         assert_eq!(m.names.len(), 2);
         let m = Meta::parse("guid: abc\nModelImporter:\n  meshes:\n    globalScale: 0\n");
         assert_eq!(m.global_scale, 1.0);
+        assert_eq!(Meta::default().global_scale, 1.0, "no `.meta` at all");
     }
 
     #[test]

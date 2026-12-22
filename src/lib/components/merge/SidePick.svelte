@@ -188,9 +188,9 @@
     }
   }
 
-  async function fetchSide(info: Pick<BinarySide, "size" | "oid">) {
-    if (!info.oid) {
-      return;
+  async function fetchSide(info: Pick<BinarySide, "size" | "oid"> | null) {
+    if (!info?.oid) {
+      throw new Error(`${path} has no LFS object to fetch`);
     }
     const oid = info.oid;
     const key = `${repoId}:${path}:${revision}`;

@@ -355,6 +355,7 @@ impl Session {
                     drop(d);
                     cached.epoch = exit_epoch;
                     cached.index_stamp = key_after.index_stamp;
+                    cached.stale_stats |= has_stale_stats;
                     *lock(&slot.status) = Some(cached);
                     invalidate.disarm();
                     if has_stale_stats {
@@ -441,5 +442,25 @@ mod tests {
                 .any(|l| l.kind == jobs::LogKind::Command && l.text.starts_with("git ")),
             "{log:?}"
         );
+    }
+
+    #[test]
+    fn a_rebase_s_own_words_are_in_its_job_s_log() {
+        let session = Session::default();
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        repo.git(&["checkout", "-q", "-b", "side"]);
+        repo.write("side.txt", "side\n").commit_all("side");
+        repo.git(&["checkout", "-q", "main"]);
+        repo.write("a.txt", "b\n").commit_all("main moves");
+        repo.git(&["checkout", "-q", "side"]);
+        let id = session.open(repo.path()).unwrap().id;
+        session.rebase(id, "main").unwrap();
+        let said = session.jobs.list().iter().any(|j| {
+            let log = session.jobs.detail(j.id).unwrap().log;
+            log.iter()
+                .any(|l| l.kind == jobs::LogKind::Out && l.text.contains("Successfully rebased"))
+        });
+        assert!(said);
     }
 }

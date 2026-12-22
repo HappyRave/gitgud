@@ -502,6 +502,14 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
   }
+  .kit :global(p.err) {
+    margin: 0 0 8px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: var(--bad);
+    color: var(--bad-ink);
+    font-size: 12px;
+  }
   .kit :global(.prefs) {
     display: grid;
     gap: 8px;

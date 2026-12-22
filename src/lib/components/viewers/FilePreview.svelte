@@ -1,12 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { type BinaryMeta, type BinarySide, type UnityAssetInfo, unityAssetInfo } from "$lib/api";
+  import { type UnityAssetInfo, unityAssetInfo } from "$lib/api";
   import { type Failure, failure } from "$lib/failure";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { warmScene } from "$lib/model/warm";
   import { fileName, formatBytes, plural } from "$lib/text";
   import { prefs, setViewMode } from "$lib/prefs.svelte";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { metaTarget, type ViewerKind, viewerFor } from "$lib/viewers/route";
   import { type AnyComponent, loadLazyComponent, peekLazyComponent } from "$lib/lazy.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
@@ -19,18 +20,13 @@
     before,
     after,
     bust = 0,
-    meta = null,
-    onfetch,
-  }: {
-    repoId: number;
-    path: string;
-    /** The earlier version, or null for a new file. */
-    before: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+    meta: fileMeta = null,
+    onfetch: fetchFile,
+  }: ViewerProps & { before: ModelSide | null } = $props();
+
+  // For a `.meta` they are about the `.meta` file, not the asset shown.
+  const meta = $derived(metaTarget(path) ? null : fileMeta);
+  const onfetch = $derived(metaTarget(path) ? undefined : fetchFile);
 
   // The viewers load when the versions they're given change; a parent building them anew
   // each render (SidePick) passes equal objects, which mustn't reload the file.
@@ -168,7 +164,7 @@
     </p>
   {/if}
   {#if probeError}
-    <SideError label={after.label} error={probeError} which="after" meta={metaTarget(path) ? null : meta?.after} {onfetch} />
+    <SideError label={after.label} error={probeError} which="after" meta={meta?.after} {onfetch} />
   {:else if probes && !info}
     <p class="loading"><LoadingBar label="Reading the file…" /></p>
   {:else if binary}
@@ -200,8 +196,6 @@
       <p class="loading"><LoadingBar label="Loading viewer…" /></p>
     {:else if shown === "scene"}
       <ActiveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} merged />
-    {:else if shown === "curves" || shown === "table"}
-      <ActiveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} />
     {:else}
       <ActiveViewer {repoId} path={target} before={shownBefore} after={shownAfter} {bust} {meta} {onfetch} />
     {/if}

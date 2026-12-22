@@ -312,21 +312,8 @@ impl Repo {
             None => None,
         };
         let index_blob = match entry {
-            Some(e) if e.mode.is_submodule() => {
-                Some(format!("Subproject commit {}\n", e.id).into_bytes())
-            }
-            Some(e)
-                if e.mode
-                    .to_tree_entry_mode()
-                    .is_some_and(|m| m.is_blob_or_symlink()) =>
-            {
-                Some(
-                    repo.find_blob(e.id)
-                        .map(|mut b| b.take_data())
-                        .map_err(read_err)?,
-                )
-            }
-            _ => None,
+            Some(e) => index_bytes(&repo, e)?,
+            None => None,
         };
 
         match side {
@@ -443,6 +430,28 @@ impl Repo {
         .map_err(read_err)?;
         Ok(Some(out))
     }
+}
+
+/// What `entry` holds as diffs show it: its blob, or a submodule's commit line.
+pub(crate) fn index_bytes(
+    repo: &gix::Repository,
+    entry: &gix::index::Entry,
+) -> Result<Option<Vec<u8>>, Error> {
+    if entry.mode.is_submodule() {
+        return Ok(Some(
+            format!("Subproject commit {}\n", entry.id).into_bytes(),
+        ));
+    }
+    let blob = entry
+        .mode
+        .to_tree_entry_mode()
+        .is_some_and(|m| m.is_blob_or_symlink());
+    if !blob {
+        return Ok(None);
+    }
+    repo.find_blob(entry.id)
+        .map(|mut b| Some(b.take_data()))
+        .map_err(read_err)
 }
 
 pub fn worktree_has_non_pointer(root: &Path, path: &str) -> bool {

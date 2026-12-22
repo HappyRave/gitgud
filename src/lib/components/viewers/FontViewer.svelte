@@ -4,14 +4,14 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { type BinaryMeta, type BinarySide, type FontInfo, fontInfo } from "$lib/api";
+  import { type FontInfo, fontInfo } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
   import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { ALPHABET, diffGlyphs, fontPill, type Glyph, metricRows, SAMPLE } from "$lib/viewers/font";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { fileUrl } from "$lib/viewers/route";
-  import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import SideError from "$lib/components/merge/SideError.svelte";
   import ViewerError from "./ViewerError.svelte";
@@ -25,15 +25,7 @@
     bust = 0,
     meta = null,
     onfetch,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+  }: ViewerProps = $props();
 
   type Loaded = { info: FontInfo; family: string; face: FontFace };
   const TABS = ["sample", "glyphs", "metrics"] as const;
@@ -149,11 +141,7 @@
     {#if !sides}
       <p class="state"><LoadingBar label="Reading the font…" /></p>
     {:else if failed}
-      {#if meta?.after?.lfs && failed.kind === "notDownloaded"}
-        <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
-      {:else}
-        <ViewerError message={failed} />
-      {/if}
+      <ViewerError message={failed} {path} label={after.label} {meta} {onfetch} />
     {:else}
       {#if tab === "metrics"}
         <table class="metrics">

@@ -535,12 +535,4 @@
     font-size: 11.5px;
     overflow-wrap: anywhere;
   }
-  .err {
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    border-radius: 5px;
-    background: var(--bad);
-    color: var(--bad-ink);
-    font-size: 12px;
-  }
 </style>

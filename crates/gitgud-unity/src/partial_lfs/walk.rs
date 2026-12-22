@@ -1,8 +1,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
 
 use super::{extension, fetch_objects};
 use crate::cli::GitCli;
 use crate::lfs::{lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
+use crate::paths::unreadable;
 use crate::repo::{Error, Repo};
 use crate::task::Cancel;
 
@@ -59,38 +61,39 @@ pub(super) struct Walk<'a> {
 
 impl Walk<'_> {
     /// Extracts referenced GUIDs from `path` using bounded streaming reads (`None` when it is
-    /// a pointer to an LFS object that is not yet hydrated).
-    fn read_guids(&self, path: &str) -> Option<Vec<String>> {
+    /// a pointer to an LFS object that is not yet hydrated). A file that isn't there references
+    /// nothing; one that can't be read is an error, or what it uses would look unused.
+    fn read_guids(&self, path: &str) -> Result<Option<Vec<String>>, Error> {
         use std::io::Read;
         let full = self.repo.root().join(path);
-        let mut file = std::fs::File::open(full).ok()?;
+        let fail = |e: std::io::Error| unreadable(Path::new(path), &e);
+        let mut file = match std::fs::File::open(&full) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || full.is_dir() => {
+                return Ok(Some(Vec::new()));
+            }
+            Err(e) => return Err(fail(e)),
+        };
         let mut head = [0u8; 256];
-        let n = file.read(&mut head).ok()?;
-        if n == 0 {
-            return Some(Vec::new());
-        }
+        let mut n = file.read(&mut head).map_err(fail)?;
         if let Some((oid, _)) = parse_lfs_pointer(&head[..n]) {
             if !lfs_is_hydrated(self.repo, &oid) {
-                return None;
+                return Ok(None);
             }
-            file = std::fs::File::open(lfs_object_path(self.repo, &oid)).ok()?;
-            let m = file.read(&mut head).ok()?;
-            if m == 0 || !readable(&head[..m]) {
-                return Some(Vec::new());
-            }
-            return Some(stream_guids(path, &head[..m], file));
+            file = std::fs::File::open(lfs_object_path(self.repo, &oid)).map_err(fail)?;
+            n = file.read(&mut head).map_err(fail)?;
         }
         if !readable(&head[..n]) {
-            return Some(Vec::new());
+            return Ok(Some(Vec::new()));
         }
-        Some(stream_guids(path, &head[..n], file))
+        stream_guids(&head[..n], file).map(Some).map_err(fail)
     }
 
     /// Reads what `path` references into [`Self::edges`], or returns the LFS sources
     /// to download first.
-    fn read_edges(&mut self, path: &str) -> Vec<String> {
+    fn read_edges(&mut self, path: &str) -> Result<Vec<String>, Error> {
         if self.edges.contains_key(path) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut sources = vec![format!("{path}.meta")];
         if REFERENCING.contains(&extension(path).as_str()) {
@@ -99,7 +102,7 @@ impl Walk<'_> {
         let mut out = Vec::new();
         let mut waiting = Vec::new();
         for source in sources {
-            match self.read_guids(&source) {
+            match self.read_guids(&source)? {
                 Some(found) => {
                     for g in found {
                         if let Some(target) = (self.resolve)(&g) {
@@ -118,7 +121,7 @@ impl Walk<'_> {
             out.dedup();
             self.edges.insert(path.to_owned(), out);
         }
-        waiting
+        Ok(waiting)
     }
 
     /// Every file reached from `roots`, downloading LFS-stored referencing files (scenes,
@@ -136,7 +139,7 @@ impl Walk<'_> {
                 if !reached.insert(path.clone()) {
                     continue;
                 }
-                let wait = self.read_edges(&path);
+                let wait = self.read_edges(&path)?;
                 if wait.is_empty() {
                     todo.extend(
                         self.edges[&path]
@@ -194,7 +197,7 @@ pub(super) fn readable(bytes: &[u8]) -> bool {
 }
 
 /// Every GUID in `head` and the rest of `file`, read in chunks, each once and in order.
-pub(super) fn stream_guids(path: &str, head: &[u8], mut file: std::fs::File) -> Vec<String> {
+pub(super) fn stream_guids(head: &[u8], mut file: std::fs::File) -> std::io::Result<Vec<String>> {
     use std::io::Read;
     let mut found = Vec::new();
     let mut seen = HashSet::<String>::new();
@@ -212,14 +215,9 @@ pub(super) fn stream_guids(path: &str, head: &[u8], mut file: std::fs::File) -> 
         buf.truncate(overlap);
         let old_len = buf.len();
         buf.resize(old_len + WALK_CHUNK_BYTES, 0);
-        match file.read(&mut buf[old_len..]) {
-            Ok(0) => break,
-            Ok(n) => buf.truncate(old_len + n),
-            Err(e) => {
-                eprintln!("gitgud: partial LFS stopped reading {path}: {e}");
-                break;
-            }
+        match file.read(&mut buf[old_len..])? {
+            0 => return Ok(found),
+            n => buf.truncate(old_len + n),
         }
     }
-    found
 }

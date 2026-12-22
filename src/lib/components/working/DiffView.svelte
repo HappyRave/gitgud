@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { hunkHeader, type BinarySide, type DiffLine, type FileDiff, type Hunk, type LineSelect } from "$lib/api";
+  import { hunkHeader, type DiffLine, type FileDiff, type Hunk, type LineSelect } from "$lib/api";
+  import type { FetchLfs } from "$lib/lfsFetch.svelte";
   import { detectLanguage, highlightLine, mergeInline, type StyledSegment } from "$lib/diff/highlight";
   import { pairHunkLines, type InlineSpan } from "$lib/diff/intraline";
   import { blockOfHunk, diffRows } from "$lib/diff/rows";
@@ -46,7 +47,7 @@
     busy?: boolean;
     /** The hunk the keyboard acts on (Alt+↑↓), highlighted and kept in view. */
     focused?: number | null;
-    onfetchlfs?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
+    onfetchlfs?: FetchLfs;
   } = $props();
 
   /** Rows drawn (and highlighted) together; a block far from view is an empty spacer. */

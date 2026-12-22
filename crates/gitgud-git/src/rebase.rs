@@ -283,31 +283,27 @@ impl Repo {
         if onto.is_some() && todo.is_none() {
             self.forget_rebase()?;
         }
-        let mut cmd = git.command(self.root(), args);
         let editor = if todo.is_some() || self.git_dir().join("gitgud/messages").is_dir() {
             self.message_editor()?
         } else {
             "true".to_owned()
         };
-        cmd.env("GIT_EDITOR", editor);
-        if let Some(todo) = todo {
-            cmd.env("GIT_SEQUENCE_EDITOR", self.todo_editor(todo)?);
+        let todo_editor = todo.map(|todo| self.todo_editor(todo)).transpose()?;
+        let mut env = vec![("GIT_EDITOR", editor.as_ref())];
+        if let Some(editor) = &todo_editor {
+            env.push(("GIT_SEQUENCE_EDITOR", editor.as_ref()));
         }
-        let output = cmd
-            .output()
-            .map_err(|e| command_error(args, e.to_string()))?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let (code, stdout, stderr) = git.run_status_env(self.root(), args, None, &env)?;
         if !self.rebasing() {
             self.forget_rebase()?;
-            return if output.status.success() {
+            return if code == 0 {
                 Ok(RebaseOutcome::Done)
             } else {
                 Err(command_error(args, failure_message(&stdout, &stderr)))
             };
         }
         let paths = self.conflicted_paths()?;
-        if paths.is_empty() && !output.status.success() {
+        if paths.is_empty() && code != 0 {
             // Stopped without a conflict (an empty commit...): say why, stay in progress.
             return Err(command_error(args, failure_message(&stdout, &stderr)));
         }

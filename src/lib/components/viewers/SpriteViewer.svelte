@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { type BinaryMeta, type BinarySide, type Sprite, type SpriteSheet, spriteSheet } from "$lib/api";
+  import { type Sprite, type SpriteSheet, spriteSheet } from "$lib/api";
   import { type Failure, failure, refusal } from "$lib/failure";
   import { imageUrl } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { FLAT_MODES, type FlatMode, overlay } from "$lib/viewers/compare";
@@ -25,16 +26,7 @@
     bust = 0,
     meta = null,
     onfetch,
-  }: {
-    repoId: number;
-    /** The texture (not its `.meta`). */
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+  }: ViewerProps = $props();
 
   const LABEL: Record<SpriteLayer, string> = { slices: "Slices", pixels: "Pixels", pivots: "Pivots" };
   /** Tallest a texture is drawn, in px. */
@@ -123,7 +115,7 @@
   {/snippet}
 
   {#if error}
-    <ViewerError message={error} />
+    <ViewerError message={error} {path} label={after.label} {meta} {onfetch} />
   {:else if !sheet}
     <p class="state"><LoadingBar label="Reading the slicing…" /></p>
   {:else}

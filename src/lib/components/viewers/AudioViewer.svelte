@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { type AudioInfo, audioInfo, type BinaryMeta, type BinarySide } from "$lib/api";
+  import { type AudioInfo, audioInfo } from "$lib/api";
   import { protocolUrl, versionQuery } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
@@ -8,8 +8,8 @@
   import { audioCaption, audioFacts, clock, drawWave, needsWav } from "$lib/viewers/audio";
   import { fileUrl } from "$lib/viewers/route";
   import { type Failure, failure } from "$lib/failure";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
-  import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import SideError from "$lib/components/merge/SideError.svelte";
   import ViewerError from "./ViewerError.svelte";
@@ -25,15 +25,7 @@
     bust = 0,
     meta = null,
     onfetch,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+  }: ViewerProps = $props();
 
   type Key = "before" | "after";
   type Side = { key: Key; side: ModelSide; info: AudioInfo; el: HTMLAudioElement; url: string };
@@ -205,11 +197,7 @@
   {#if !sides}
     <p class="state"><LoadingBar label="Decoding the sound…" /></p>
   {:else if error && !aInfo}
-    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
-      <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
-    {:else}
-      <ViewerError message={error} />
-    {/if}
+    <ViewerError message={error} {path} label={after.label} {meta} {onfetch} />
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div class="lanes" bind:this={lanes} onclick={clickLanes} role="presentation">

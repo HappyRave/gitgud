@@ -342,6 +342,46 @@ fn approve_refuses_while_other_changes_are_staged() {
 }
 
 #[test]
+fn approves_a_submodule_bump() {
+    let lib = TestRepo::init();
+    lib.write("lib.txt", "one\n").commit_all("one");
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.git(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        lib.path().to_str().unwrap(),
+        "Packages/lib",
+    ]);
+    repo.commit_all("add lib");
+    lib.write("lib.txt", "two\n").commit_all("two");
+    let bump = lib.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.git(&["-C", "Packages/lib", "fetch", "-q"]);
+    repo.git(&["-C", "Packages/lib", "checkout", "-q", &bump]);
+
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "Packages/lib");
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    session.proposal_approve(sid, &id, None, &[]).unwrap();
+
+    assert_eq!(
+        repo.git(&["rev-parse", "HEAD:Packages/lib"]).trim(),
+        bump,
+        "the commit has the new version"
+    );
+    assert_eq!(repo.git(&["status", "--porcelain"]).trim(), "");
+    assert_eq!(
+        get_proposal(&opened, &id).unwrap().status,
+        ProposalStatus::Approved
+    );
+}
+
+#[test]
 fn approve_that_cannot_replay_leaves_the_index_as_it_was() {
     let repo = TestRepo::init();
     repo.write("a.txt", "one\n").commit_all("base");

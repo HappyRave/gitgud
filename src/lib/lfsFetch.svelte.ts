@@ -1,4 +1,9 @@
+import type { BinarySide } from "$lib/api";
+
 export type FetchSide = "before" | "after";
+
+/** Downloads a side's LFS object; `meta` is null when the view couldn't tell which one it is. */
+export type FetchLfs = (side: FetchSide, meta: BinarySide | null) => Promise<void>;
 
 /**
  * The "Fetch LFS object" buttons of a two-sided view: one fetch per side at a time, and why the

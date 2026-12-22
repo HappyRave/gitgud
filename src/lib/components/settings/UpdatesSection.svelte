@@ -50,9 +50,12 @@
     openWhatsNew(version);
   }
 
+  let linkError = $state<string | null>(null);
+
   function goBack() {
     if (portable && release) {
-      void openExternalUrl(`${RELEASES}${release}`);
+      linkError = null;
+      openExternalUrl(`${RELEASES}${release}`).catch((err) => (linkError = String(err)));
     } else {
       void offerGoingBack();
     }
@@ -108,6 +111,7 @@
   </div>
 {/if}
 {#if updates.headsError}<p class="err" role="alert">{updates.headsError}</p>{/if}
+{#if linkError}<p class="err" role="alert">{linkError}</p>{/if}
 
 <div class="cards">
   {#each CHANNELS as c (c.id)}

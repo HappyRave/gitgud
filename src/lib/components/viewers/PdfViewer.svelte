@@ -1,16 +1,15 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import type { PDFDocumentProxy } from "pdfjs-dist";
-  import type { BinaryMeta, BinarySide } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { changedRuns, matchPages, type PageMatch, pageLabel, pdfCaption } from "$lib/viewers/pdf";
   import type { Box, PdfPageText } from "$lib/viewers/pdfdoc";
+  import type { ViewerProps } from "$lib/viewers/props";
   import { fileUrl } from "$lib/viewers/route";
   import { type Failure, failure, refusal } from "$lib/failure";
   import { VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
-  import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import SideError from "$lib/components/merge/SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
@@ -25,15 +24,7 @@
     bust = 0,
     meta = null,
     onfetch,
-  }: {
-    repoId: number;
-    path: string;
-    before?: ModelSide | null;
-    after: ModelSide;
-    bust?: number;
-    meta?: BinaryMeta | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
-  } = $props();
+  }: ViewerProps = $props();
 
   const SIDES = ["before", "after"] as const;
   type Loaded = { doc: PDFDocumentProxy; pages: PdfPageText[] };
@@ -248,11 +239,7 @@
   {/snippet}
 
   {#if error}
-    {#if meta?.after?.lfs && error.kind === "notDownloaded"}
-      <div class="state"><LfsBinaryCard {path} {meta} {onfetch} /></div>
-    {:else}
-      <ViewerError message={error} />
-    {/if}
+    <ViewerError message={error} {path} label={after.label} {meta} {onfetch} />
   {:else if !docs}
     <p class="state">
       <LoadingBar

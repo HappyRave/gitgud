@@ -115,6 +115,69 @@ fn unity_detection_lockfile_meta_guard_and_smart_merge_setup() {
 }
 
 #[test]
+fn smart_merge_setup_keeps_the_attributes_already_there_byte_for_byte() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.12f1\n",
+    )
+    .commit_all("init");
+    let had = b"# caf\xe9\r\n*.psd binary\r\n";
+    let file = repo.path().join(".git/info/attributes");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, had).unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let exe = fake_merge_tool(tools.path());
+    let git = GitCli::new(&locate().unwrap());
+    let opened = gitgud_core::repo::open(repo.path()).unwrap();
+
+    configure_smart_merge(&git, &opened, Some(exe.to_str().unwrap())).unwrap();
+    let now = fs::read(&file).unwrap();
+    assert!(now.starts_with(had), "{:?}", String::from_utf8_lossy(&now));
+    assert!(now.ends_with(b" merge=unityyamlmerge\r\n"));
+
+    configure_smart_merge(&git, &opened, Some(exe.to_str().unwrap())).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), now, "no rule is added twice");
+}
+
+#[test]
+fn repo_setup_reads_any_encoding_and_a_package_rule_isnt_the_scene_rule() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.12f1\n",
+    )
+    .write(
+        ".gitattributes",
+        "*.unitypackage filter=lfs diff=lfs merge=lfs -text\n",
+    );
+    fs::write(
+        repo.path().join(".gitignore"),
+        b"# caf\xe9\n[Ll]ibrary/\n[Tt]emp/\n",
+    )
+    .unwrap();
+    let opened = gitgud_core::repo::open(repo.path()).unwrap();
+
+    let status = gitgud_core::unity_yaml::unity_repo_setup_status(&opened).unwrap();
+    assert!(
+        status
+            .gitattributes_missing
+            .iter()
+            .any(|l| l.starts_with("*.unity ")),
+        "{:?}",
+        status.gitattributes_missing
+    );
+    assert!(
+        !status
+            .gitignore_missing
+            .iter()
+            .any(|l| l.contains("ibrary")),
+        "{:?}",
+        status.gitignore_missing
+    );
+}
+
+#[test]
 fn open_assets_check_reads_the_editor_lockfile_live() {
     let repo = TestRepo::init();
     repo.write(

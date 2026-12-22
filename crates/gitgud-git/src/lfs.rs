@@ -398,14 +398,12 @@ pub fn lfs_cache_stats(git: &GitCli, repo: &Repo) -> Result<LfsCacheStats, Error
         return Ok(LfsCacheStats::default());
     }
 
-    let (prunable_count, prunable_bytes) = match git.run_status(
+    let listing = git.run(
         repo.root(),
         &["lfs", "prune", "--dry-run", "--verbose"],
         None,
-    ) {
-        Ok((0, stdout, _)) => parse_lfs_prune_dry_run(&stdout, &oid_sizes),
-        _ => (0, 0),
-    };
+    )?;
+    let (prunable_count, prunable_bytes) = parse_lfs_prune_dry_run(&listing, &oid_sizes);
     Ok(LfsCacheStats {
         object_count,
         total_bytes,

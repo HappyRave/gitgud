@@ -4,6 +4,7 @@
   import { getRepoTab } from "$lib/repo/context";
   import { getRepoProgress } from "$lib/repo/activity";
   import { imageUrl, isImage } from "$lib/images";
+  import type { FetchSide } from "$lib/lfsFetch.svelte";
   import type { ModelSide } from "$lib/model/open";
   import { prefs, viewModeFor } from "$lib/prefs.svelte";
   import { sameData } from "$lib/util";
@@ -219,18 +220,21 @@
     };
   });
 
-  async function fetchLfs(_side: "before" | "after", meta: BinarySide) {
-    if (!meta.oid) {
-      return;
+  async function fetchLfs(side: FetchSide, known: BinarySide | null) {
+    // The visual view skips the text diff, which is what names the LFS object.
+    const meta = known ?? (await load(prefs.ignoreWhitespace)).binaryMeta?.[side];
+    const oid = meta?.oid;
+    if (!meta || !oid) {
+      throw new Error(`${path} has no LFS object to fetch`);
     }
     const { runLfs } = repoProgress;
     if (runLfs) {
       await runLfs(async (id) => ({
-        value: await lfsFetchObject(id, meta.oid!, meta.size, path),
+        value: await lfsFetchObject(id, oid, meta.size, path),
         notice: null,
       }));
     } else {
-      await lfsFetchObject(repoId, meta.oid, meta.size, path);
+      await lfsFetchObject(repoId, oid, meta.size, path);
     }
     fetchRev += 1;
   }

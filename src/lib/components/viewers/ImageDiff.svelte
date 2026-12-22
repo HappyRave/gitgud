@@ -15,7 +15,7 @@
   import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
   import { formatBytes } from "$lib/text";
-  import { SideFetches } from "$lib/lfsFetch.svelte";
+  import { type FetchLfs, SideFetches } from "$lib/lfsFetch.svelte";
   import ContextMenu, { grouped } from "$lib/components/chrome/ContextMenu.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
@@ -34,7 +34,7 @@
     path?: string;
     beforeMeta?: BinarySide | null;
     afterMeta?: BinarySide | null;
-    onfetch?: (side: "before" | "after", meta: BinarySide) => Promise<void>;
+    onfetch?: FetchLfs;
   } = $props();
 
   const filterUid = `imgch-${++nextFilterUid}`;

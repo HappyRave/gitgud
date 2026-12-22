@@ -1,3 +1,4 @@
+import { refusal } from "$lib/failure";
 import type { PackedModel } from "./packFbx";
 import { readPacked, writePacked } from "./packedBytes";
 import { type GeometryKind, readGeometry } from "./readGeometry";
@@ -48,7 +49,7 @@ export async function fetchGeometry(
   }
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error((await res.text()) || `${res.status} ${res.statusText}`);
+    throw await refusal(res);
   }
   const parsed = await readGeometry(await res.arrayBuffer(), kind);
   if (cache) {

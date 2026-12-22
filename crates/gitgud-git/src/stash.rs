@@ -103,42 +103,39 @@ impl Repo {
             return Ok(entries);
         }
 
-        if let Ok(info) = crate::git::locate() {
-            let cli = GitCli::new(&info);
-            if let Ok(out) = cli.run(
-                self.root(),
-                &["stash", "list", "--format=%H%x1f%P%x1f%ct%x1f%gs"],
-                None,
-            ) {
-                for (index, line) in out.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-                    let cols: Vec<&str> = line.split('\x1f').collect();
-                    if cols.len() < 4 {
-                        continue;
-                    }
-                    let Ok(oid) = ObjectId::from_hex(cols[0].as_bytes()) else {
-                        continue;
-                    };
-                    let parent_id = cols[1].split_whitespace().next().unwrap_or("").to_owned();
-                    let time = cols[2].trim().parse::<i64>().unwrap_or(0);
-                    let (branch, message) = split_stash_message(cols[3]);
-                    entries.push(StashEntry {
-                        index,
-                        id: oid.to_string(),
-                        short_id: oid.to_hex_with_len(7).to_string(),
-                        message,
-                        branch,
-                        time,
-                        parent_id,
-                        left_for: None,
-                    });
-                }
-                if !entries.is_empty() {
-                    return Ok(entries);
-                }
+        let git = GitCli::new(&crate::git::locate().map_err(read_err)?);
+        let out = git.run(
+            self.root(),
+            &["stash", "list", "--format=%H%x1f%P%x1f%ct%x1f%gs"],
+            None,
+        )?;
+        for (index, line) in out.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let cols: Vec<&str> = line.split('\x1f').collect();
+            if cols.len() < 4 {
+                continue;
             }
+            let Ok(oid) = ObjectId::from_hex(cols[0].as_bytes()) else {
+                continue;
+            };
+            let parent_id = cols[1].split_whitespace().next().unwrap_or("").to_owned();
+            let time = cols[2].trim().parse::<i64>().unwrap_or(0);
+            let (branch, message) = split_stash_message(cols[3]);
+            entries.push(StashEntry {
+                index,
+                id: oid.to_string(),
+                short_id: oid.to_hex_with_len(7).to_string(),
+                message,
+                branch,
+                time,
+                parent_id,
+                left_for: None,
+            });
+        }
+        if !entries.is_empty() {
+            return Ok(entries);
         }
 
-        // Fallback if reflog is missing despite refs/stash existing.
+        // `refs/stash` without a reflog: only its tip is left.
         let tip = stash_ref.peel_to_id().map_err(read_err)?.detach();
         let commit = repo.find_commit(tip).map_err(read_err)?;
         let parent_id = commit

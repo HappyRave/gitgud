@@ -18,7 +18,7 @@
   let detailError = $state<string | null>(null);
   /** The job whose log was just copied, until its button says "Copy log" again. */
   let copied = $state<number | null>(null);
-  let copyError = $state<string | null>(null);
+  let actionError = $state<string | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let now = $state(Date.now());
   let logEl = $state<HTMLElement | null>(null);
@@ -101,8 +101,11 @@
 
   async function cancel(id: number) {
     cancelling = id;
+    actionError = null;
     try {
       await jobCenter.cancel(id);
+    } catch (err) {
+      actionError = `Can't cancel: ${err}`;
     } finally {
       cancelling = null;
     }
@@ -114,14 +117,14 @@
     }
     const id = shown.job.id;
     const text = shown.log.map((l) => (l.kind === "command" ? `$ ${l.text}` : l.text)).join("\n");
-    copyError = null;
+    actionError = null;
     navigator.clipboard.writeText(text).then(
       () => {
         copied = id;
         clearTimeout(copiedTimer);
         copiedTimer = setTimeout(() => (copied = null), COPIED_MS);
       },
-      (err) => (copyError = String(err)),
+      (err) => (actionError = `Can't copy the log: ${err}`),
     );
   }
 
@@ -198,8 +201,8 @@
       {#if job.state === "failed" && job.error}
         <p class="err" role="alert">{jobLine(job)}</p>
       {/if}
-      {#if copyError}
-        <p class="err" role="alert">Can't copy the log: {copyError}</p>
+      {#if actionError}
+        <p class="err" role="alert">{actionError}</p>
       {/if}
       <div class="body">
         {#if !shown && tab !== "steps"}

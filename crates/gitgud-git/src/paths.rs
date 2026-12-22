@@ -110,6 +110,25 @@ fn leads_outside(root: &Path, path: &Path) -> Result<bool, Error> {
     }
 }
 
+/// The bytes of the file at `path`, `None` when there is none.
+///
+/// # Errors
+/// [`Error::Read`] naming `path` when it is there but can't be read.
+pub fn read_present(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(unreadable(path, &e)),
+    }
+}
+
+/// `err`, met while reading `path`, as an [`Error::Read`] that names it with `/`.
+#[must_use]
+pub fn unreadable(path: &Path, err: &std::io::Error) -> Error {
+    let path = path.to_string_lossy().replace('\\', "/");
+    Error::Read(format!("can't read {path}: {err}"))
+}
+
 pub(crate) fn symlink_git_bytes(target: &Path) -> Vec<u8> {
     #[cfg(unix)]
     {
