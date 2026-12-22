@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 /// `mutex`, also after a panic elsewhere poisoned it: gitgud's locks guard caches, lists and
@@ -18,6 +18,39 @@ pub fn io_pool() -> &'static rayon::ThreadPool {
             .expect("io thread pool")
     });
     &POOL
+}
+
+/// Work asked for in bursts: one run at a time, and one more after it when it was asked
+/// for again meanwhile.
+#[derive(Default)]
+pub struct Coalesced {
+    running: AtomicBool,
+    asked: AtomicBool,
+}
+
+impl Coalesced {
+    /// Asks for a run. `true` when the caller has to start [`Coalesced::run`]; otherwise
+    /// the run under way takes the request.
+    #[must_use]
+    pub fn ask(&self) -> bool {
+        self.asked.store(true, Ordering::Release);
+        !self.running.swap(true, Ordering::AcqRel)
+    }
+
+    /// Runs `f` until nobody asked for another run while it ran.
+    pub fn run(&self, mut f: impl FnMut()) {
+        loop {
+            self.asked.store(false, Ordering::Release);
+            f();
+            if self.asked.load(Ordering::Acquire) {
+                continue;
+            }
+            self.running.store(false, Ordering::Release);
+            if !self.asked.load(Ordering::Acquire) || self.running.swap(true, Ordering::AcqRel) {
+                return;
+            }
+        }
+    }
 }
 
 /// `f` of every item, at most `threads` at a time and in the items' order: for work that
@@ -68,6 +101,23 @@ mod tests {
         assert_eq!(out, items.iter().map(|n| n * 2).collect::<Vec<_>>());
         assert!((1..=3).contains(&most.into_inner()));
         assert!(map_bounded(&[] as &[u64], 3, |n| *n).is_empty());
+    }
+
+    #[test]
+    fn a_burst_of_requests_runs_once_more_after_the_run_under_way() {
+        let work = Coalesced::default();
+        assert!(work.ask());
+        assert!(!work.ask(), "one run is due already");
+        let mut runs = 0;
+        work.run(|| {
+            runs += 1;
+            if runs == 1 {
+                assert!(!work.ask());
+                assert!(!work.ask());
+            }
+        });
+        assert_eq!(runs, 2);
+        assert!(work.ask(), "idle again");
     }
 
     #[test]

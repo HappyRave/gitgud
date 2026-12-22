@@ -1,54 +1,22 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use gitgud_core::blame::{BlameLine, FileCommit};
-use gitgud_core::branches::Branches;
-use gitgud_core::change_stats::{ChangeStats, FileStat};
+use gitgud_core::change_stats::FileStat;
 use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::graph::{GraphOrder, Row};
-use gitgud_core::lfs::LfsInfo;
 use gitgud_core::library::LibraryStore;
-use gitgud_core::oplog::{OpEntry, OpLogStats, ReflogEntry};
+use gitgud_core::oplog::{OpEntry, OpLogStats};
 use gitgud_core::ops::{CommitOptions, ResetMode};
-use gitgud_core::proposals::{Inbox, ProposalSummary};
+use gitgud_core::proposals::ProposalSummary;
+use gitgud_core::reflog::ReflogEntry;
 use gitgud_core::repo::Error;
 use gitgud_core::repo_state::RepoState;
-use gitgud_core::session::{Opened, Reverted, Session};
-use gitgud_core::stacks::BranchStack;
-use gitgud_core::stash::StashEntry;
-use gitgud_core::tags::TagInfo;
-use gitgud_core::unity::UnityInfo;
+use gitgud_core::session::{Opened, RepoRefsExtras, RepoStatusExtras, Reverted, Session};
+use gitgud_core::sync::Coalesced;
 use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
-use gitgud_core::worktrees::WorktreeInfo;
 use tauri::{AppHandle, Manager, Runtime, State};
-
-#[derive(Debug, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RepoRefsExtras {
-    pub unity: Option<UnityInfo>,
-    pub unity_error: Option<String>,
-    pub branches: Option<Branches>,
-    pub branch_error: Option<String>,
-    pub stashes: Option<Vec<StashEntry>>,
-    pub stash_error: Option<String>,
-    pub lfs: Option<LfsInfo>,
-    pub lfs_error: Option<String>,
-    pub tags: Option<Vec<TagInfo>>,
-    pub tags_error: Option<String>,
-    pub stacks: Option<Vec<BranchStack>>,
-    pub stacks_error: Option<String>,
-    pub worktrees: Option<Vec<WorktreeInfo>>,
-    pub worktrees_error: Option<String>,
-}
-
-#[derive(Debug, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RepoStatusExtras {
-    pub change_stats: Option<ChangeStats>,
-    pub change_stats_error: Option<String>,
-    pub proposals: Option<Inbox>,
-    pub proposals_error: Option<String>,
-}
 
 #[derive(Debug, serde::Deserialize, specta::Type)]
 #[serde(
@@ -127,40 +95,20 @@ pub enum ProposalOp {
     },
 }
 
-fn split_result<T>(r: Result<T, Error>) -> (Option<T>, Option<String>) {
-    match r {
-        Ok(v) => (Some(v), None),
-        Err(e) => (None, Some(e.to_string())),
-    }
-}
-
-fn join_split<T>(
-    handle: std::thread::ScopedJoinHandle<'_, (Option<T>, Option<String>)>,
-) -> (Option<T>, Option<String>) {
-    handle
-        .join()
-        .unwrap_or_else(|_| (None, Some("background read panicked".into())))
-}
-
 #[tauri::command]
 pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Opened, Error> {
     crate::blocking(app, move |app| {
         let session = app.state::<Session>();
         let library = app.state::<LibraryStore>();
         let change_app = app.clone();
-        let counting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let rerun = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let count = Arc::new(Coalesced::default());
         let opened = session.open_watched(&path, move |id| {
-            rerun.store(true, std::sync::atomic::Ordering::Release);
-            if counting.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            if !count.ask() {
                 return;
             }
-            let app = change_app.clone();
-            let counting = counting.clone();
-            let rerun = rerun.clone();
+            let (app, count) = (change_app.clone(), count.clone());
             tauri::async_runtime::spawn_blocking(move || {
-                loop {
-                    rerun.store(false, std::sync::atomic::Ordering::Release);
+                count.run(|| {
                     let changes = match app.state::<Session>().change_count(id) {
                         Ok(count) => Some(count),
                         Err(e) => {
@@ -169,15 +117,7 @@ pub async fn open_repo<R: Runtime>(app: AppHandle<R>, path: String) -> Result<Op
                         }
                     };
                     crate::emit_repo_changed(&app, id, changes);
-                    if !rerun.load(std::sync::atomic::Ordering::Acquire) {
-                        counting.store(false, std::sync::atomic::Ordering::Release);
-                        if !rerun.load(std::sync::atomic::Ordering::Acquire)
-                            || counting.swap(true, std::sync::atomic::Ordering::AcqRel)
-                        {
-                            break;
-                        }
-                    }
-                }
+                });
             });
         })?;
         if let Err(e) = library.touch_repo(opened.root.to_string_lossy().as_ref()) {
@@ -291,69 +231,9 @@ session_cmd!(diff_stats(id: u32, target: StatsTarget) -> Vec<FileStat> => |s| ma
 session_cmd!(take_version(id: u32, rev: String, path: String) -> Opened => |s| s.take_version(id, &rev, &path));
 session_cmd!(file_history(id: u32, path: String, limit: Option<usize>) -> Vec<FileCommit> => |s| s.file_history(id, &path, limit));
 session_cmd!(blame_file(id: u32, path: String, rev: Option<String>) -> Vec<BlameLine> => |s| s.blame_file(id, &path, rev.as_deref()));
-session_cmd!(repo_refs_extras(id: u32) -> RepoRefsExtras => |s| {
-    let open = s.get(id)?;
-    let (
-        (unity, unity_error),
-        (branches, branch_error),
-        (stashes, stash_error),
-        (lfs, lfs_error),
-        (tags, tags_error),
-        (stacks, stacks_error),
-        (worktrees, worktrees_error),
-    ) = std::thread::scope(|scope| {
-        let unity = scope.spawn(|| split_result(s.unity_info(id)));
-        let branches = scope.spawn(|| split_result(open.repo.branches()));
-        let stashes = scope.spawn(|| split_result(open.repo.stashes()));
-        let lfs = scope.spawn(|| split_result(s.lfs_info(id)));
-        let tags = scope.spawn(|| split_result(s.tags(id)));
-        let stacks = scope.spawn(|| split_result(s.branch_stacks(id)));
-        let worktrees = split_result(s.worktrees_list(id));
-        (
-            join_split(unity),
-            join_split(branches),
-            join_split(stashes),
-            join_split(lfs),
-            join_split(tags),
-            join_split(stacks),
-            worktrees,
-        )
-    });
-    Ok(RepoRefsExtras {
-        unity,
-        unity_error,
-        branches,
-        branch_error,
-        stashes,
-        stash_error,
-        lfs,
-        lfs_error,
-        tags,
-        tags_error,
-        stacks,
-        stacks_error,
-        worktrees,
-        worktrees_error,
-    })
-});
+session_cmd!(repo_refs_extras(id: u32) -> RepoRefsExtras => |s| s.refs_extras(id));
 session_cmd!(repo_status_extras(id: u32, include_stats: Option<bool>) -> RepoStatusExtras => |s| {
-    let _ = s.get(id)?;
-    let ((change_stats, change_stats_error), (proposals, proposals_error)) =
-        if include_stats.unwrap_or(true) {
-            std::thread::scope(|scope| {
-                let proposals = scope.spawn(|| split_result(s.proposals_list(id)));
-                let stats = split_result(s.change_stats(id));
-                (stats, join_split(proposals))
-            })
-        } else {
-            ((None, None), split_result(s.proposals_list(id)))
-        };
-    Ok(RepoStatusExtras {
-        change_stats,
-        change_stats_error,
-        proposals,
-        proposals_error,
-    })
+    s.status_extras(id, include_stats.unwrap_or(true))
 });
 session_cmd!(overlap_main_check(id: u32, set: Option<bool>) -> bool => |s| {
     if let Some(on) = set {

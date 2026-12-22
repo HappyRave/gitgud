@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use super::{HeadState, State, branch_tip, head_state, tip_in};
+use super::state::{HeadState, State, branch_tip, head_state, tip_in};
 use crate::cli::GitCli;
 use crate::paths::{quote, remove_worktree_path, symlink_git_bytes};
 use crate::repo::{Error, Repo, read_err};

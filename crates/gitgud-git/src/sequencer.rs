@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
+use crate::conflicts::{Conflict, mark_resolved};
 use crate::diff::first_parent_tree;
-use crate::merge::{Conflict, mark_resolved};
 use crate::repo::{Error, Repo, parents_of, read_err};
 
 /// Which single-commit sequencer operation is stopped on conflicts.

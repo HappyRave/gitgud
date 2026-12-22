@@ -1,7 +1,9 @@
 mod anim;
 pub mod cache;
 mod curves;
+mod data;
 pub mod guids;
+mod inline;
 mod material;
 mod mesh_asset;
 mod meta;
@@ -12,10 +14,10 @@ mod sprites;
 mod terrain;
 mod terrain_glb;
 pub mod tree;
+mod users;
 mod yaml;
 
 use std::collections::{BTreeMap, HashMap};
-use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -23,32 +25,21 @@ use serde::{Deserialize, Serialize};
 
 pub use anim::{ClipSource, SceneClip, Track};
 pub use curves::{ClipCurves, CurveKey, CurveTrack, FlipbookTrack};
+pub use data::{DataTables, data_tables};
+pub use inline::{InlineSourcesCache, inline_mesh, inline_meshes};
 pub use material::{Material, MaterialProperty, MaterialView};
 pub use prefab::{MeshRef, ModelNode, ModelScene};
 pub use sprites::{Sprite, SpriteChange, SpriteSheet};
 pub use terrain::terrain_glb;
+pub use users::{clip_users, material_users};
 
 use crate::cli::GitCli;
 use crate::repo::{Error, Repo};
 use crate::sync::lock;
-use crate::table::{Table, TableDiff};
 use crate::version::Version;
 use guids::Guids;
 use meta::Meta;
 use tree::Files;
-
-/// The tables of a data file, compared across two versions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-pub struct DataTables {
-    /// "CSV", "JSON", "ScriptableObject · BoatDatabase"...
-    pub kind: String,
-    /// The earlier version had the file, so rows carry changes.
-    pub compared: bool,
-    pub tables: Vec<TableDiff>,
-}
-
-/// How many users of a material the "Your mesh" list offers.
-const MAX_USERS: usize = 50;
 
 /// The kinds of 3D asset the viewer opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -127,47 +118,6 @@ pub struct ModelInfo {
     pub models: BTreeMap<String, Arc<ModelInfo>>,
 }
 
-/// Keep at least the active scene however big; older ones drop past the byte budget.
-const KEPT_INLINE_SOURCES: usize = 1;
-/// More files are kept, least recently used dropped first, while their text stays under this.
-const KEPT_INLINE_BYTES: usize = 128 << 20;
-
-/// A file being read for its inline meshes, or read: requests for the same file wait
-/// on its slot, others go ahead.
-pub type InlineSlot = Arc<std::sync::Mutex<Option<Arc<InlineSource>>>>;
-
-#[derive(Default)]
-pub struct InlineSourcesCache(pub Vec<(String, InlineSlot)>);
-
-/// A scene, prefab or Mesh `.asset` read for its meshes, with where each Mesh document is.
-pub struct InlineSource {
-    text: String,
-    meshes: HashMap<String, Range<usize>>,
-}
-
-impl InlineSource {
-    fn new(bytes: Vec<u8>) -> Self {
-        let text = String::from_utf8(bytes)
-            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
-        let meshes = mesh_asset::mesh_documents(&text);
-        Self { text, meshes }
-    }
-
-    /// The Mesh document with `fileID` `id`.
-    fn mesh(&self, id: &str) -> Option<&str> {
-        self.meshes.get(id).map(|r| &self.text[r.clone()])
-    }
-
-    /// Mesh `id` of this file (`path`) as GLB.
-    fn glb(&self, path: &str, id: &str) -> Result<Vec<u8>, Error> {
-        let doc = self
-            .mesh(id)
-            .ok_or_else(|| Error::Refused(format!("{path} has no Mesh &{id}")))?;
-        mesh_asset::mesh_asset_to_glb(doc)
-            .map_err(|e| Error::Read(format!("{path} › Mesh &{id}: {e}")))
-    }
-}
-
 /// The bytes of model `path` at `version`, LFS pointers swapped for their
 /// objects (fetched up to `auto_fetch_max_bytes`).
 ///
@@ -187,121 +137,6 @@ pub fn model_bytes(
     let bytes = repo.file_at(path, version)?;
     let bytes = repo.lfs_resolve_with_fetch(git, path, bytes, auto_fetch_max_bytes)?;
     served_model(path, bytes)
-}
-
-/// The Mesh document `id` stored inside the scene or prefab `path` at `version`,
-/// as GLB.
-///
-/// # Errors
-/// [`Error::Refused`] when the file isn't in that version or has no such Mesh;
-/// [`Error::Read`] when the mesh can't be converted.
-pub fn inline_mesh(
-    repo: &Repo,
-    git: Option<&GitCli>,
-    path: &str,
-    version: &Version,
-    id: &str,
-) -> Result<Vec<u8>, Error> {
-    let source = inline_source(repo, git, path, version)?;
-    let _permit = crate::image::preview_permit();
-    source.glb(path, id)
-}
-
-/// Several Mesh documents of the scene or prefab `path` at `version` in one
-/// answer, in the order of `ids`: per mesh a status byte (1: GLB, 0: why it
-/// couldn't be read), then the `fileID` and the GLB or the reason, each as a
-/// little-endian `u32` length and its bytes.
-///
-/// # Errors
-/// [`Error::Refused`] when the file isn't in that version.
-pub fn inline_meshes(
-    repo: &Repo,
-    git: Option<&GitCli>,
-    path: &str,
-    version: &Version,
-    ids: &[&str],
-) -> Result<Vec<u8>, Error> {
-    fn put(out: &mut Vec<u8>, bytes: &[u8]) {
-        let len = u32::try_from(bytes.len()).expect("a mesh is under 4 GiB");
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(bytes);
-    }
-    let source = inline_source(repo, git, path, version)?;
-    let _permit = crate::image::preview_permit();
-    let mut out = Vec::new();
-    for id in ids {
-        let (ok, payload) = match source.glb(path, id) {
-            Ok(glb) => (1u8, glb),
-            Err(e) => (0u8, e.to_string().into_bytes()),
-        };
-        out.push(ok);
-        put(&mut out, id.as_bytes());
-        put(&mut out, &payload);
-    }
-    Ok(out)
-}
-
-/// The scene or prefab `path` at `version`, indexed for its meshes; kept for both
-/// sides of a compare, since a scene's meshes are requested all at once.
-fn inline_source(
-    repo: &Repo,
-    git: Option<&GitCli>,
-    path: &str,
-    version: &Version,
-) -> Result<Arc<InlineSource>, Error> {
-    let key = format!("{path}@{version:?}");
-    let cache = repo.caches.get::<InlineSourcesCache>();
-    let slot = {
-        let mut kept = lock(&cache);
-        let slot = match kept.0.iter().position(|(k, _)| *k == key) {
-            Some(at) => kept.0.remove(at).1,
-            None => InlineSlot::default(),
-        };
-        kept.0.push((key, slot.clone()));
-        slot
-    };
-    // Held while loading, so the burst of requests for this file reads it once.
-    let mut source = lock(&slot);
-    if let Some(s) = source.as_ref() {
-        return Ok(s.clone());
-    }
-    let loaded = repo.file_at(path, version).and_then(|raw| {
-        repo.lfs_resolve_with_fetch(git, path, raw, crate::lfs::AUTO_FETCH_MAX_BYTES)
-    });
-    let bytes = match loaded {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            drop(source);
-            let mut kept = lock(&cache);
-            kept.0.retain(|(_, s)| {
-                !(Arc::ptr_eq(s, &slot) && s.try_lock().is_ok_and(|g| g.is_none()))
-            });
-            return Err(e);
-        }
-    };
-    let s = {
-        let _permit = crate::image::preview_permit();
-        Arc::new(InlineSource::new(bytes))
-    };
-    *source = Some(s.clone());
-    drop(source);
-    {
-        let mut kept = lock(&cache);
-        let mut total = 0;
-        for at in (0..kept.0.len()).rev() {
-            total += kept.0[at]
-                .1
-                .try_lock()
-                .ok()
-                .and_then(|g| g.as_ref().map(|g| g.text.len()))
-                .unwrap_or(0);
-            if at + KEPT_INLINE_SOURCES < kept.0.len() && total > KEPT_INLINE_BYTES {
-                kept.0.drain(..=at);
-                break;
-            }
-        }
-    }
-    Ok(s)
 }
 
 /// The repo path of the file model `near` refers to as `reference` at `version`.
@@ -434,103 +269,6 @@ pub fn clip_curves(
     })
 }
 
-/// Prefabs whose Animator plays the clip at `path` in `version`: controllers (and
-/// override controllers) naming its GUID, then prefabs naming theirs; prefabs
-/// first found first, at most [`MAX_USERS`].
-///
-/// # Errors
-/// As [`material_users`].
-pub fn clip_users(
-    repo: &Repo,
-    git: &GitCli,
-    path: &str,
-    version: &Version,
-) -> Result<Vec<String>, Error> {
-    let files = Files::new(repo, version)?;
-    let mut users = Vec::new();
-    'outer: for controller in files_naming(
-        repo,
-        git,
-        &files,
-        path,
-        version,
-        &["*.controller", "*.overrideController"],
-    )? {
-        for prefab in files_naming(repo, git, &files, &controller, version, &["*.prefab"])? {
-            if !users.contains(&prefab) {
-                users.push(prefab);
-                if users.len() >= MAX_USERS {
-                    break 'outer;
-                }
-            }
-        }
-    }
-    Ok(users)
-}
-
-/// Files matching `globs` in `version` whose text names the GUID of `asset`
-/// (read from its `.meta`), found with `git grep`.
-fn files_naming(
-    repo: &Repo,
-    git: &GitCli,
-    files: &Files<'_>,
-    asset: &str,
-    version: &Version,
-    globs: &[&str],
-) -> Result<Vec<String>, Error> {
-    let Some(guid) = files
-        .read_text(&format!("{asset}.meta"))?
-        .as_deref()
-        .and_then(Meta::guid_only)
-    else {
-        return Ok(Vec::new());
-    };
-    if matches!(version, Version::Yours | Version::Theirs | Version::Draft) {
-        let mut hits = Vec::new();
-        for p in files.paths() {
-            let matches_glob = globs.iter().any(|g| {
-                let ext = g.strip_prefix('*').unwrap_or(g);
-                p.ends_with(ext)
-            });
-            if matches_glob
-                && files
-                    .read_text(p)?
-                    .is_some_and(|t| t.contains(guid.as_str()))
-            {
-                hits.push(p.clone());
-            }
-        }
-        return Ok(hits);
-    }
-    let rev = match version {
-        Version::Head => Some("HEAD".to_owned()),
-        Version::Commit(id) => Some(id.clone()),
-        Version::Parent(id) => Some(format!("{id}^")),
-        _ => None,
-    };
-    let mut args = vec!["grep", "-l", "-F", "-e", guid.as_str()];
-    if matches!(version, Version::Index) {
-        args.push("--cached");
-    }
-    if let Some(r) = &rev {
-        args.push(r);
-    }
-    args.push("--");
-    args.extend(globs);
-    let (code, out, err) = git.run_status(repo.root(), &args, None)?;
-    if code > 1 {
-        return Err(Error::Command {
-            command: "git grep".into(),
-            message: err.trim().to_owned(),
-        });
-    }
-    let prefix = rev.map(|r| format!("{r}:")).unwrap_or_default();
-    Ok(out
-        .lines()
-        .map(|l| l.strip_prefix(&prefix).unwrap_or(l).to_owned())
-        .collect())
-}
-
 /// The sprites of `texture` (an image path) from its `.meta` at `after`, compared
 /// with `before` when that version has the `.meta`.
 ///
@@ -564,54 +302,6 @@ pub fn sprite_sheet(
     })
 }
 
-/// The tables in a CSV / TSV / JSON file or a ScriptableObject `.asset`, compared
-/// between `before` (when the file is there) and `after`.
-///
-/// # Errors
-/// [`Error::Refused`] when `after` has no such file or it can't be read as tables.
-pub fn data_tables(
-    repo: &Repo,
-    git: Option<&GitCli>,
-    path: &str,
-    before: Option<&Version>,
-    after: &Version,
-) -> Result<DataTables, Error> {
-    let read_with = |files: Option<Files<'_>>,
-                     version: &Version|
-     -> Result<(String, Vec<Table>), Error> {
-        let lower = path.to_ascii_lowercase();
-        if lower.ends_with(".asset") || lower.ends_with(".spriteatlas") {
-            let files = match files {
-                Some(f) => f.with_git(git),
-                None => Files::new(repo, version)?.with_git(git),
-            };
-            let text = files
-                .read_text(path)?
-                .ok_or_else(|| Error::Refused(format!("{path} isn't in that version")))?;
-            return scriptable::scriptable_tables(&text, path, &Guids::new(&files));
-        }
-        let bytes =
-            crate::preview::file_bytes(repo, git, path, version, crate::lfs::AUTO_FETCH_MAX_BYTES)?;
-        let tables = crate::table::read_tables(&bytes, path)
-            .map_err(|e| Error::Refused(format!("{path}: {e}")))?;
-        let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
-        Ok((ext.to_ascii_uppercase(), tables))
-    };
-    let (kind, after_tables) = read_with(None, after)?;
-    let before_tables = match before {
-        Some(v) => match Files::new(repo, v) {
-            Ok(f) if f.contains(path) => Some(read_with(Some(f), v)?.1),
-            _ => None,
-        },
-        None => None,
-    };
-    Ok(DataTables {
-        kind,
-        compared: before_tables.is_some(),
-        tables: crate::table::diff_tables(before_tables.as_deref(), &after_tables),
-    })
-}
-
 /// Every property, keyword and the render queue of the `.mat` at `path`.
 ///
 /// # Errors
@@ -624,34 +314,6 @@ pub fn material_view(
 ) -> Result<MaterialView, Error> {
     let files = Files::new(repo, version)?.with_git(git);
     MaterialView::load(path, &Guids::new(&files))
-}
-
-/// Prefabs and models that use the material at `path` in `version`, prefabs
-/// first, at most [`MAX_USERS`]: files naming its GUID, found with `git grep`.
-///
-/// # Errors
-/// [`Error::Command`] when git grep fails; [`Error::Read`] when the version can't be read.
-pub fn material_users(
-    repo: &Repo,
-    git: &GitCli,
-    path: &str,
-    version: &Version,
-) -> Result<Vec<String>, Error> {
-    let files = Files::new(repo, version)?;
-    let globs = [
-        "*.prefab",
-        "*.fbx.meta",
-        "*.obj.meta",
-        "*.gltf.meta",
-        "*.glb.meta",
-    ];
-    let mut users: Vec<String> = files_naming(repo, git, &files, path, version, &globs)?
-        .into_iter()
-        .map(|l| l.strip_suffix(".meta").map_or(l.clone(), str::to_owned))
-        .collect();
-    users.sort_by_key(|p| (!p.ends_with(".prefab"), p.clone()));
-    users.truncate(MAX_USERS);
-    Ok(users)
 }
 
 /// The infos of the model files `scene` draws or takes clips from, read on a few
@@ -1042,25 +704,6 @@ mod tests {
                 .models
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn indexes_the_mesh_documents_of_a_scene() {
-        let text = format!(
-            "{}--- !u!43 &99 stripped\nMesh:\n--- !u!1 &7\nGameObject:\n  m_Name: A\n{}",
-            mesh_asset::tri_mesh("7"),
-            mesh_asset::tri_mesh("70")
-        );
-        let source = InlineSource::new(text.clone().into_bytes());
-        assert_eq!(source.meshes.len(), 3, "the GameObject &7 isn't a mesh");
-        assert_eq!(source.mesh("7").unwrap(), mesh_asset::tri_mesh("7"));
-        assert_eq!(
-            source.mesh("99").unwrap(),
-            "--- !u!43 &99 stripped\nMesh:\n"
-        );
-        assert_eq!(source.mesh("70").unwrap(), mesh_asset::tri_mesh("70"));
-        assert!(text.ends_with(source.mesh("70").unwrap()));
-        assert!(source.mesh("1").is_none());
     }
 
     #[test]

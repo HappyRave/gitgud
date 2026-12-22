@@ -76,6 +76,11 @@ impl Repo {
         &self.root
     }
 
+    /// This work tree's own git dir (`.git`, or `.git/worktrees/<name>`).
+    pub fn git_dir(&self) -> PathBuf {
+        self.gix().git_dir().to_owned()
+    }
+
     /// The folder git-lfs keeps its objects in: `.git/lfs/objects` unless `lfs.storage` moved it.
     pub fn lfs_objects(&self) -> &Path {
         &self.lfs_objects
@@ -502,6 +507,10 @@ pub enum Error {
 pub(crate) fn shallow_commits(repo: &gix::Repository) -> Result<Vec<gix::ObjectId>, Error> {
     let commits = repo.shallow_commits().map_err(read_err)?;
     Ok(commits.map_or_else(Vec::new, |c| c.iter().copied().collect()))
+}
+
+pub(crate) fn short_oid(oid: &str) -> String {
+    oid.chars().take(7).collect()
 }
 
 /// HEAD's tree, empty before the first commit.

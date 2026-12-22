@@ -7,9 +7,10 @@ use crate::blame::{BlameLine, FileCommit};
 use crate::graph::Row;
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
 use crate::oplog::{
-    KEEP_ENTRIES, KEEP_SECONDS, OpEntry, OpLog, OpLogStats, ReflogEntry, label_amend, label_commit,
+    KEEP_ENTRIES, KEEP_SECONDS, OpEntry, OpLog, OpLogStats, label_amend, label_commit,
 };
 use crate::ops::{CommitOptions, ResetMode};
+use crate::reflog::ReflogEntry;
 use crate::repo::{self, Error, Repo};
 use crate::task::Cancel;
 

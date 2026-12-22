@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
-use crate::merge::{Conflict, mark_resolved, short_oid};
+use crate::conflicts::{Conflict, mark_resolved};
 use crate::merge_chain::MergeChain;
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, read_err, short_oid};
 
 /// What rebasing the current branch onto another would do, worked out with
 /// `git merge-tree` step by step, without touching anything.

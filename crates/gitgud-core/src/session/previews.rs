@@ -352,7 +352,7 @@ impl Session {
     }
 
     /// Writes `path` at `version` to a read-only temp copy for opening in its default
-    /// app; see [`crate::preview::write_open_copy`].
+    /// app; see [`crate::open_copies::write_open_copy`].
     ///
     /// # Errors
     /// As [`Session::file_bytes`], or when the copy can't be written.
@@ -364,7 +364,7 @@ impl Session {
         label: &str,
     ) -> Result<std::path::PathBuf, Error> {
         let bytes = self.file_bytes(id, path, version)?;
-        crate::preview::write_open_copy(path, label, &bytes)
+        crate::open_copies::write_open_copy(path, label, &bytes)
     }
 
     /// Resolves the repo-relative path of `reference` referred to by model `near` at `version`.

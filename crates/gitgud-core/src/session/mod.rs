@@ -1,6 +1,7 @@
 mod branches;
 mod changes;
 mod compare;
+mod extras;
 mod history;
 mod keeper;
 mod lfs;
@@ -12,6 +13,7 @@ mod proposals;
 mod settings;
 mod slot;
 mod status;
+mod tasks;
 mod upkeep;
 mod write;
 
@@ -36,18 +38,20 @@ use crate::sync::lock;
 use crate::watch::RepoWatcher;
 
 use keeper::Shown;
-use network::Tasks;
 use slot::RepoSlot;
 use status::{FileStamp, StatusScan, file_stamp};
+use tasks::Tasks;
 use upkeep::{prune_disk_cache, warm_guid_index};
 
+pub use extras::{RepoRefsExtras, RepoStatusExtras};
 pub use history::{PlanPreview, Reverted};
 pub use keeper::{Keeper, News, Pace};
 pub use library::FetchManyProgress;
 pub use merge::Remerged;
-pub use network::{PARALLEL_NETWORK, PullResult, PushResult};
+pub use network::{PullResult, PushResult};
 pub use previews::{FileRange, WarmSide};
 pub use slot::OpenRepo;
+pub use tasks::PARALLEL_NETWORK;
 
 /// Local operation timing sample for diagnostics (no external telemetry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -450,7 +454,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::network::Slot;
+    use super::tasks::Slot;
     use super::*;
     use crate::task::Cancel;
 

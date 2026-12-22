@@ -6,8 +6,8 @@ use gix::ObjectId;
 
 use super::{CreateProposalInput, assign_hunk_ids, has_proposal_side};
 use crate::cli::GitCli;
+use crate::conflicts::merge_file;
 use crate::diff::is_binary;
-use crate::merge::merge_file;
 use crate::paths::work_tree_path;
 use crate::repo::{EntryKind, Error, Repo, Scratch, Status, read_err};
 use crate::unity_meta::expand_meta_pairs;

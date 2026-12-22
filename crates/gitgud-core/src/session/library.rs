@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use super::network::Slot;
+use super::tasks::Slot;
 use super::write::RefreshKind;
 use super::{Session, lock};
 use crate::cli::GitCli;

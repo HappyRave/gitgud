@@ -188,3 +188,71 @@ fn ls_files(git: &GitCli, repo: &Repo) -> Result<Vec<LfsFile>, Error> {
         .map_err(|e| Error::Read(format!("git lfs ls-files --json: {e}")))?;
     Ok(parsed.files.unwrap_or_default())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listing_key_ignores_non_lfs_edits_and_checked_out_verifies_hydrated_prefix() {
+        let repo = crate::testing::TestRepo::init();
+        let big_payload = vec![0x42u8; 8192];
+        let small_payload = b"hello lfs world";
+        let ptr = format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {}\n",
+            "a".repeat(64),
+            big_payload.len()
+        );
+        repo.write("plain.txt", "v1\n")
+            .write("Assets/big.bin", &ptr)
+            .commit_all("init");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let k1 = listing_key(&r).unwrap();
+
+        repo.write("plain.txt", "v2 modified\n");
+        repo.git(&["add", "plain.txt"]);
+        let k2 = listing_key(&r).unwrap();
+        assert_eq!(k1, k2, "non-LFS staged edits should not bust listing_key");
+
+        let oid_a = "b".repeat(64);
+        let obj_path = lfs_object_path(&r, &oid_a);
+        std::fs::create_dir_all(obj_path.parent().unwrap()).unwrap();
+        std::fs::write(&obj_path, &big_payload).unwrap();
+        std::fs::write(repo.path().join("Assets/big.bin"), &big_payload).unwrap();
+        assert!(checked_out(
+            &r,
+            "Assets/big.bin",
+            &oid_a,
+            big_payload.len() as u64
+        ));
+
+        let mut wrong_big = vec![0x99u8; 8192];
+        wrong_big[4095] = 0x00;
+        std::fs::write(repo.path().join("Assets/big.bin"), &wrong_big).unwrap();
+        assert!(!checked_out(
+            &r,
+            "Assets/big.bin",
+            &oid_a,
+            big_payload.len() as u64
+        ));
+
+        let oid_s = "c".repeat(64);
+        let small_obj = lfs_object_path(&r, &oid_s);
+        std::fs::create_dir_all(small_obj.parent().unwrap()).unwrap();
+        std::fs::write(&small_obj, small_payload).unwrap();
+        std::fs::write(repo.path().join("Assets/small.bin"), small_payload).unwrap();
+        assert!(checked_out(
+            &r,
+            "Assets/small.bin",
+            &oid_s,
+            small_payload.len() as u64
+        ));
+        std::fs::write(repo.path().join("Assets/small.bin"), b"wrong small lfs").unwrap();
+        assert!(!checked_out(
+            &r,
+            "Assets/small.bin",
+            &oid_s,
+            small_payload.len() as u64
+        ));
+    }
+}

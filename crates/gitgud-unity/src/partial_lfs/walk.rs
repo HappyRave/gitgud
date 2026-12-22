@@ -1,7 +1,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use super::{extension, fetch_objects};
+use super::fetch_objects;
+use super::project::extension;
 use crate::cli::GitCli;
 use crate::lfs::{lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
 use crate::paths::unreadable;
@@ -219,5 +220,42 @@ pub(super) fn stream_guids(head: &[u8], mut file: std::fs::File) -> std::io::Res
             0 => return Ok(found),
             n => buf.truncate(old_len + n),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_guids_in_yaml_and_json() {
+        let yaml =
+            b"m_Script: {fileID: 11500000, guid: 0123456789abcdef0123456789abcdef, type: 3}\n";
+        let json = br#"{"m_GUID": "fedcba9876543210fedcba9876543210", "guid":"0000000000000000000000000000000g"}"#;
+        assert_eq!(guids(yaml), ["0123456789abcdef0123456789abcdef"]);
+        assert_eq!(guids(json), ["fedcba9876543210fedcba9876543210"]);
+        assert!(
+            readable(b"%YAML 1.1\n")
+                && readable(b"  {\"a\":1}")
+                && readable(b"fileFormatVersion: 2")
+        );
+        assert!(!readable(b"\0\0\0\x16UnityFS"));
+    }
+
+    #[test]
+    fn reads_a_scene_to_its_end_and_lists_each_guid_once() {
+        use std::io::{Seek, SeekFrom, Write};
+        let a = "guid: 0123456789abcdef0123456789abcdef\n";
+        let b = "guid: fedcba9876543210fedcba9876543210\n";
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(format!("{a}{a}").as_bytes()).unwrap();
+        file.seek(SeekFrom::Start(70 << 20)).unwrap();
+        file.write_all(format!("{b}{a}").as_bytes()).unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        assert_eq!(
+            stream_guids(b"", file).unwrap(),
+            [&a[6..38], &b[6..38]],
+            "a reference past 64 MB is read too"
+        );
     }
 }

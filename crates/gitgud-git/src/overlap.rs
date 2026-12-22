@@ -6,8 +6,8 @@ use serde::Serialize;
 use crate::change_stats::{Rules, Stamp, stamp};
 use crate::cli::GitCli;
 use crate::clock::now_secs;
+use crate::conflicts::merge_file;
 use crate::diff::is_binary;
-use crate::merge::merge_file;
 use crate::repo::{Error, Repo, read_err};
 use crate::sync::lock;
 

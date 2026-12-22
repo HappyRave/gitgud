@@ -1,11 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs;
 
 use serde::Serialize;
 
 use crate::diff::is_binary;
-use crate::ignore::{GITIGNORE, append_lines};
-use crate::paths::read_present;
 use crate::prefab_override::PrefabOverride;
 use crate::repo::{Error, Repo};
 use crate::scene_labels::{DocLabel, SceneLabels};
@@ -15,29 +12,8 @@ pub use crate::unity_meta::{
 };
 pub use crate::unity_scan::is_unity_yaml_path;
 pub use crate::unity_scan::parse_doc_header;
-use crate::unity_scan::{find_unity_root, parse_inline_ref, still_open};
 use crate::worktree::Side as WorktreeSide;
-
-const BUILTIN_GUIDS: [&str; 3] = [
-    "00000000000000000000000000000000",
-    "0000000000000000e000000000000000",
-    "0000000000000000f000000000000000",
-];
-
-const GITIGNORE_REQUIRED: [(&str, &str); 5] = [
-    ("library", "/[Ll]ibrary/"),
-    ("temp", "/[Tt]emp/"),
-    ("obj", "/[Oo]bj/"),
-    ("logs", "/[Ll]ogs/"),
-    ("usersettings", "/[Uu]ser[Ss]ettings/"),
-];
-
-const GITATTRIBUTES_REQUIRED: [(&str, &str); 4] = [
-    ("*.unity", "*.unity text"),
-    ("*.prefab", "*.prefab text"),
-    ("*.asset", "*.asset text"),
-    ("*.png", "*.png filter=lfs diff=lfs merge=lfs -text"),
-];
+use crate::yaml_text::{parse_inline_ref, still_open};
 
 /// One YAML object document (`--- !u!<class_id> &<file_id>`).
 #[derive(Debug, Clone)]
@@ -169,37 +145,6 @@ pub struct UnityYamlDiff {
     pub removed_objects: usize,
     pub modified_properties: usize,
     pub objects: Vec<UnityObjectChange>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum IntegrityKind {
-    DuplicateFileId,
-    MissingFileId,
-    MissingGuid,
-}
-
-/// Reference or duplicate-ID hazard found by post-merge integrity verification.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityIntegrityIssue {
-    pub path: String,
-    pub kind: IntegrityKind,
-    pub file_id: Option<String>,
-    pub detail: String,
-}
-
-/// Unity repository hygiene summary (`.gitignore`, `.gitattributes`, `Force Text`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityRepoSetupStatus {
-    pub is_unity: bool,
-    pub has_gitignore: bool,
-    pub gitignore_missing: Vec<String>,
-    pub has_gitattributes: bool,
-    pub gitattributes_missing: Vec<String>,
-    pub force_text_ok: bool,
-    pub serialization_mode: Option<i32>,
 }
 
 /// Computes a structural diff between optional `before` and `after` Unity YAML texts.
@@ -398,246 +343,6 @@ fn unity_diff_of(
         new_s.as_deref(),
         &guids,
     ))
-}
-
-/// Checks a resolved Unity YAML file for duplicate `&fileId` headers, missing internal refs, and unknown external GUIDs.
-#[must_use]
-pub fn check_file_integrity(
-    path: &str,
-    content: &str,
-    guids: &GuidIndex,
-) -> Vec<UnityIntegrityIssue> {
-    if !content.contains("--- !u!") {
-        return Vec::new();
-    }
-    let mut issues = Vec::new();
-    let mut defined_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for raw in content.lines() {
-        let line = raw.trim_end_matches('\r');
-        if let Some((_, fid, _)) = parse_doc_header(line) {
-            *defined_counts.entry(fid).or_default() += 1;
-        }
-    }
-    for (fid, count) in &defined_counts {
-        if *count > 1 {
-            issues.push(UnityIntegrityIssue {
-                path: path.to_owned(),
-                kind: IntegrityKind::DuplicateFileId,
-                file_id: Some(fid.clone()),
-                detail: format!("Duplicate fileID &{fid} ({count} occurrences) in {path}"),
-            });
-        }
-    }
-
-    let mut reported_missing_fid = HashSet::new();
-    let mut reported_missing_guid = HashSet::new();
-
-    for raw in content.lines() {
-        let line = raw.trim_end_matches('\r');
-        if line.starts_with("--- !u!") || line.trim_start().starts_with('#') {
-            continue;
-        }
-        let mut brace_start: Option<usize> = None;
-        let mut depth = 0usize;
-        let mut in_single = false;
-        let mut in_double = false;
-        let mut escaped = false;
-        for (idx, ch) in line.char_indices() {
-            if in_double {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == '"' {
-                    in_double = false;
-                }
-                continue;
-            }
-            if in_single {
-                if ch == '\'' {
-                    in_single = false;
-                }
-                continue;
-            }
-            match ch {
-                '\'' => in_single = true,
-                '"' => in_double = true,
-                '{' => {
-                    if depth == 0 {
-                        brace_start = Some(idx);
-                    }
-                    depth += 1;
-                }
-                '}' if depth > 0 => {
-                    depth -= 1;
-                    if depth == 0
-                        && let Some(start) = brace_start.take()
-                    {
-                        let snippet = &line[start..=idx];
-                        if let Some((fid, guid)) = parse_inline_ref(snippet) {
-                            if let Some(g) = guid {
-                                let gl = g.to_ascii_lowercase();
-                                if !guids.is_empty()
-                                    && !BUILTIN_GUIDS.contains(&gl.as_str())
-                                    && guids.resolve_guid(&gl).is_none()
-                                    && reported_missing_guid.insert(gl.clone())
-                                {
-                                    issues.push(UnityIntegrityIssue {
-                                        path: path.to_owned(),
-                                        kind: IntegrityKind::MissingGuid,
-                                        file_id: Some(fid),
-                                        detail: format!(
-                                            "Missing external asset GUID {gl} referenced in {path}"
-                                        ),
-                                    });
-                                }
-                            } else if fid != "0"
-                                && !defined_counts.contains_key(&fid)
-                                && reported_missing_fid.insert(fid.clone())
-                            {
-                                issues.push(UnityIntegrityIssue {
-                                    path: path.to_owned(),
-                                    kind: IntegrityKind::MissingFileId,
-                                    file_id: Some(fid.clone()),
-                                    detail: format!(
-                                        "Missing internal reference {{fileID: {fid}}} in {path}"
-                                    ),
-                                });
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    issues
-}
-
-/// Runs post-merge Unity YAML integrity verification over all resolved Unity files in `repo`.
-#[must_use]
-pub fn check_repo_unity_integrity(repo: &Repo, paths: &[String]) -> Vec<UnityIntegrityIssue> {
-    let guids = repo_guid_index(repo);
-    let mut out = Vec::new();
-    for path in paths {
-        if !is_unity_yaml_path(path) {
-            continue;
-        }
-        let full = repo.root().join(path);
-        let Ok(content) = fs::read_to_string(&full) else {
-            continue;
-        };
-        out.extend(check_file_integrity(path, &content, &guids));
-    }
-    out
-}
-
-/// Checks `.gitignore`, `.gitattributes`, and `EditorSettings.asset` serialization mode for a Unity repo.
-///
-/// # Errors
-/// [`Error::Read`] if existing project config files fail unexpectedly on I/O.
-pub fn unity_repo_setup_status(repo: &Repo) -> Result<UnityRepoSetupStatus, Error> {
-    let root = repo.root();
-    let Some(project) = find_unity_root(root) else {
-        return Ok(UnityRepoSetupStatus {
-            is_unity: false,
-            has_gitignore: false,
-            gitignore_missing: Vec::new(),
-            has_gitattributes: false,
-            gitattributes_missing: Vec::new(),
-            force_text_ok: false,
-            serialization_mode: None,
-        });
-    };
-
-    let gitignore = read_present(&root.join(GITIGNORE))?;
-    let has_gitignore = gitignore.is_some();
-    let gitignore_body =
-        String::from_utf8_lossy(&gitignore.unwrap_or_default()).to_ascii_lowercase();
-    let gitignore_missing = GITIGNORE_REQUIRED
-        .iter()
-        .filter(|(needle, _)| !gitignore_has_folder(&gitignore_body, needle))
-        .map(|(_, line)| (*line).to_owned())
-        .collect();
-
-    let gitattributes = read_present(&root.join(".gitattributes"))?;
-    let has_gitattributes = gitattributes.is_some();
-    let gitattrs_body =
-        String::from_utf8_lossy(&gitattributes.unwrap_or_default()).to_ascii_lowercase();
-    let gitattributes_missing = GITATTRIBUTES_REQUIRED
-        .iter()
-        .filter(|(pattern, _)| {
-            !gitattrs_body
-                .lines()
-                .any(|l| l.split_whitespace().next() == Some(pattern))
-        })
-        .map(|(_, line)| (*line).to_owned())
-        .collect();
-
-    let editor_settings = project.join("ProjectSettings/EditorSettings.asset");
-    let serialization_mode = fs::read_to_string(&editor_settings)
-        .ok()
-        .and_then(|s| parse_serialization_mode(&s));
-    let force_text_ok = serialization_mode == Some(2);
-
-    Ok(UnityRepoSetupStatus {
-        is_unity: true,
-        has_gitignore,
-        gitignore_missing,
-        has_gitattributes,
-        gitattributes_missing,
-        force_text_ok,
-        serialization_mode,
-    })
-}
-
-/// Appends missing Unity `.gitignore` and/or `.gitattributes` entries without touching existing lines.
-///
-/// # Errors
-/// [`Error::Read`] on filesystem write error.
-pub fn apply_unity_repo_setup(
-    repo: &Repo,
-    write_gitignore: bool,
-    write_gitattributes: bool,
-) -> Result<UnityRepoSetupStatus, Error> {
-    let status = unity_repo_setup_status(repo)?;
-    if !status.is_unity {
-        return Ok(status);
-    }
-    let root = repo.root();
-    if write_gitignore && !status.gitignore_missing.is_empty() {
-        append_lines(&root.join(GITIGNORE), &status.gitignore_missing)?;
-    }
-    if write_gitattributes && !status.gitattributes_missing.is_empty() {
-        append_lines(&root.join(".gitattributes"), &status.gitattributes_missing)?;
-    }
-    unity_repo_setup_status(repo)
-}
-
-fn gitignore_has_folder(lower_body: &str, folder_lower: &str) -> bool {
-    let bracketed = match folder_lower {
-        "library" => "[ll]ibrary",
-        "temp" => "[tt]emp",
-        "obj" => "[oo]bj",
-        "logs" => "[ll]ogs",
-        "usersettings" => "[uu]ser[ss]ettings",
-        _ => folder_lower,
-    };
-    lower_body.lines().any(|raw| {
-        let l = raw.trim().trim_start_matches('/').trim_end_matches('/');
-        !l.starts_with('#') && (l == folder_lower || l == bracketed)
-    })
-}
-
-fn parse_serialization_mode(text: &str) -> Option<i32> {
-    for raw in text.lines() {
-        let l = raw.trim();
-        if let Some(rest) = l.strip_prefix("m_SerializationMode:") {
-            return rest.trim().parse::<i32>().ok();
-        }
-    }
-    None
 }
 
 fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool) -> UnityDoc {
@@ -868,6 +573,8 @@ fn continued(lines: &[&str], next: &mut usize, indent: usize, head: &str) -> Str
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn sample_scene(player_speed: &str, guid: &str) -> String {
@@ -931,19 +638,8 @@ MonoBehaviour:\n\
     }
 
     #[test]
-    fn parses_prefab_instance_modifications_and_checks_integrity() {
-        let dir = tempfile::tempdir().unwrap();
-        let assets = dir.path().join("Assets");
-        fs::create_dir_all(&assets).unwrap();
-        let valid_guid = "11111111111111111111111111111111";
-        fs::write(assets.join("Mat.mat"), "mat").unwrap();
-        fs::write(
-            assets.join("Mat.mat.meta"),
-            format!("fileFormatVersion: 2\nguid: {valid_guid}\n"),
-        )
-        .unwrap();
-        let guids = GuidIndex::build(dir.path());
-
+    fn parses_prefab_instance_modifications() {
+        let guid = "11111111111111111111111111111111";
         let yaml = format!(
             "\
 --- !u!1001 &50
@@ -951,37 +647,17 @@ PrefabInstance:
   m_Modification:
     m_TransformParent: {{fileID: 0}}
     m_Modifications:
-    - target: {{fileID: 1, guid: {valid_guid}, type: 3}}
+    - target: {{fileID: 1, guid: {guid}, type: 3}}
       propertyPath: m_Name
       value: Boss
       objectReference: {{fileID: 0}}
---- !u!1 &100
-GameObject:
-  m_Name: DupA
---- !u!1 &100
-GameObject:
-  m_Name: Duplicate
-  m_Component:
-  - component: {{fileID: 999}}
---- !u!114 &200
-MonoBehaviour:
-  m_Script: {{fileID: 11500000, guid: 99999999999999999999999999999999, type: 3}}
 "
         );
         let scene = UnityScene::parse(&yaml);
         assert_eq!(
-            scene.docs["50"].props[&format!("override:m_Name @1:{valid_guid}")],
+            scene.docs["50"].props[&format!("override:m_Name @1:{guid}")],
             "Boss"
         );
-
-        let issues = check_file_integrity("Assets/Arena.unity", &yaml, &guids);
-        for kind in [
-            IntegrityKind::DuplicateFileId,
-            IntegrityKind::MissingFileId,
-            IntegrityKind::MissingGuid,
-        ] {
-            assert!(issues.iter().any(|i| i.kind == kind), "{kind:?}");
-        }
     }
 
     fn changed_props(before: &str, after: &str) -> Vec<(String, Option<String>, Option<String>)> {
@@ -1067,26 +743,5 @@ MonoBehaviour:
             "\"Line \\\"one\\\" and \\\"two\\\" end\""
         );
         assert_eq!(s2.docs["2"].props["m_after"], "2");
-    }
-
-    #[test]
-    fn check_file_integrity_ignores_braces_in_quotes_and_scans_packages() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("Assets")).unwrap();
-        fs::create_dir_all(dir.path().join("Packages/MyPkg")).unwrap();
-        let pkg_guid = "abcd0000000000000000000000000001";
-        fs::write(
-            dir.path().join("Packages/MyPkg/Shader.shader.meta"),
-            format!("fileFormatVersion: 2\nguid: {pkg_guid}\n"),
-        )
-        .unwrap();
-        let index = GuidIndex::build(dir.path());
-        assert!(index.resolve_guid(pkg_guid).is_some());
-
-        let yaml = format!(
-            "--- !u!114 &1\nMonoBehaviour:\n  m_Note: \"{{fileID: 99999}}\"\n  m_Ref: {{fileID: 1, guid: {pkg_guid}, type: 3}}\n"
-        );
-        let issues = check_file_integrity("Assets/A.prefab", &yaml, &index);
-        assert!(issues.is_empty(), "{issues:?}");
     }
 }

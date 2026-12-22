@@ -307,7 +307,7 @@ pub fn run() {
             app.manage(LibraryStore::open(library_path));
             app.state::<Session>().jobs().keep_history(jobs_path);
             commands::jobs::forward(app.handle());
-            std::thread::spawn(gitgud_core::preview::clean_stale_open_copies);
+            std::thread::spawn(gitgud_core::open_copies::clean_stale_open_copies);
 
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main")
@@ -332,7 +332,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 commands::library::flush_library(app);
-                gitgud_core::preview::clean_open_copies();
+                gitgud_core::open_copies::clean_open_copies();
             }
         });
 }

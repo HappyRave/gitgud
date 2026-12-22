@@ -4,8 +4,9 @@ use crate::agent_setup::{AgentTarget, write_agent_setup};
 use crate::ai;
 use crate::config;
 use crate::repo::Error;
+use crate::repo_setup::{self, UnityRepoSetupStatus};
+use crate::smart_merge::configure_smart_merge;
 use crate::unity::{self, MetaIssue, UnityInfo};
-use crate::unity_yaml::{self, UnityRepoSetupStatus};
 
 impl Session {
     /// Lists configured remotes for repo `id`.
@@ -162,14 +163,14 @@ impl Session {
     /// Configures Unity Smart Merge in local `.git/config` and `.git/info/attributes` only.
     ///
     /// # Errors
-    /// See [`unity::configure_smart_merge`].
+    /// See [`configure_smart_merge`].
     pub(super) fn unity_configure_smart_merge(
         &self,
         id: u32,
         tool_path: Option<&str>,
     ) -> Result<UnityInfo, Error> {
         let info = self.exclusive(id, "Set up Unity Smart Merge", |open, git| {
-            unity::configure_smart_merge(git, &open.repo, tool_path)
+            configure_smart_merge(git, &open.repo, tool_path)
         })?;
         self.refresh(id)?;
         Ok(info)
@@ -205,7 +206,7 @@ impl Session {
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn unity_repo_setup_status(&self, id: u32) -> Result<UnityRepoSetupStatus, Error> {
         let open = self.get(id)?;
-        unity_yaml::unity_repo_setup_status(&open.repo)
+        repo_setup::unity_repo_setup_status(&open.repo)
     }
 
     /// Writes missing standard Unity `.gitignore` and/or `.gitattributes` entries.
@@ -219,7 +220,7 @@ impl Session {
         write_gitattributes: bool,
     ) -> Result<UnityRepoSetupStatus, Error> {
         self.exclusive(id, "Set up the Unity repo", |open, _| {
-            unity_yaml::apply_unity_repo_setup(&open.repo, write_gitignore, write_gitattributes)
+            repo_setup::apply_unity_repo_setup(&open.repo, write_gitignore, write_gitattributes)
         })
     }
 

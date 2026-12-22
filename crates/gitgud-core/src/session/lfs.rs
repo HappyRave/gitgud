@@ -1,5 +1,5 @@
 use super::keeper::Wake;
-use super::network::Slot;
+use super::tasks::Slot;
 use super::{OpenRepo, Session, lock};
 use crate::image::Version;
 use crate::jobs::{JobKind, JobSpec};

@@ -1,9 +1,11 @@
 use gitgud_core::compare::Point;
+use gitgud_core::integrity::UnityIntegrityIssue;
 use gitgud_core::preview::UnityAssetInfo;
+use gitgud_core::repo_setup::UnityRepoSetupStatus;
 use gitgud_core::session::{Opened, Remerged};
 use gitgud_core::unity::MetaIssue;
 use gitgud_core::unity_merge::{MergeCheck, MergeOffer, PropertyMerge, RowPick};
-use gitgud_core::unity_yaml::{UnityIntegrityIssue, UnityRepoSetupStatus, UnityYamlDiff};
+use gitgud_core::unity_yaml::UnityYamlDiff;
 use gitgud_core::worktree::Side;
 
 #[derive(Debug, serde::Deserialize, specta::Type)]

@@ -17,8 +17,9 @@ pub use engine::{RowKind, Source};
 pub use inputs::{MergeOffer, MissingObject, conflict_merge, conflict_merged, offer};
 use names::Names;
 
+use crate::integrity::{UnityIntegrityIssue, check_file_integrity};
 use crate::repo::Error;
-use crate::unity_yaml::{GuidIndex, UnityIntegrityIssue, check_file_integrity};
+use crate::unity_yaml::GuidIndex;
 
 /// One change in a property merge (R9): a value, an object added or deleted, or a list order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]

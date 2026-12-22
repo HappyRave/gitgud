@@ -1,4 +1,5 @@
-use crate::unity_scan::{parse_doc_header, still_open};
+use crate::unity_scan::parse_doc_header;
+use crate::yaml_text::still_open;
 
 /// A value in a Unity YAML document, keeping the exact text it was read from.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -6,10 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::graph::Ghost;
-use crate::merge::short_oid;
 use crate::merge_chain::MergeChain;
 use crate::rebase::RebaseOutcome;
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, read_err, short_oid};
 use crate::task::Cancel;
 
 /// What a history plan does with one commit (spec §3.4, the todo-list verbs).

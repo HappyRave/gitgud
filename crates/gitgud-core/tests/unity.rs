@@ -4,10 +4,9 @@ use gitgud_core::cli::GitCli;
 use gitgud_core::git::locate;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
+use gitgud_core::smart_merge::configure_smart_merge;
 use gitgud_core::testing::TestRepo;
-use gitgud_core::unity::{
-    MetaIssueKind, check_meta_issues, configure_smart_merge, detect_unity, range_touches_assets,
-};
+use gitgud_core::unity::{MetaIssueKind, check_meta_issues, detect_unity, range_touches_assets};
 
 fn fake_merge_tool(dir: &std::path::Path) -> std::path::PathBuf {
     let exe = dir.join("fake-unity-merge.cmd");
@@ -158,7 +157,7 @@ fn repo_setup_reads_any_encoding_and_a_package_rule_isnt_the_scene_rule() {
     .unwrap();
     let opened = gitgud_core::repo::open(repo.path()).unwrap();
 
-    let status = gitgud_core::unity_yaml::unity_repo_setup_status(&opened).unwrap();
+    let status = gitgud_core::repo_setup::unity_repo_setup_status(&opened).unwrap();
     assert!(
         status
             .gitattributes_missing

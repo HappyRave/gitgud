@@ -1,3 +1,4 @@
+mod file;
 mod history;
 mod scan;
 mod summary;
@@ -5,17 +6,16 @@ mod tree;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::atomic_file::write_atomic;
 use crate::clock::now_secs;
 use crate::paths::path_key;
 use crate::remote_url::HostKind;
-use crate::repo::{self, Error, Repo, Status, read_err};
+use crate::repo::{self, Error, Repo, Status};
 use crate::sync::{lock, map_bounded};
+use file::LibraryFile;
 use history::UndoSnapshot;
 use scan::common_parent;
 pub use scan::scan_folder;
@@ -177,12 +177,11 @@ struct StoreInner {
 
 /// Thread-safe, disk-backed Library store with in-memory Library undo/redo.
 pub struct LibraryStore {
-    file: PathBuf,
+    file: LibraryFile,
     /// Why `file` couldn't be read: every call answers it, and nothing is ever written over the file.
     broken: Option<String>,
     inner: Mutex<StoreInner>,
     write_lock: Mutex<()>,
-    backed_up: AtomicBool,
 }
 
 impl LibraryStore {
@@ -191,7 +190,8 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Read`] when `file` exists but cannot be read or parsed.
     pub fn load(file: PathBuf) -> Result<Self, Error> {
-        let state = load_state(&file)?;
+        let file = LibraryFile::new(file);
+        let state = file.load()?;
         Ok(Self::with_state(file, state, None))
     }
 
@@ -199,7 +199,8 @@ impl LibraryStore {
     /// answers why, so the app still starts and says so.
     #[must_use]
     pub fn open(file: PathBuf) -> Self {
-        match load_state(&file) {
+        let file = LibraryFile::new(file);
+        match file.load() {
             Ok(state) => Self::with_state(file, state, None),
             Err(e) => {
                 eprintln!("gitgud: {e}");
@@ -208,7 +209,7 @@ impl LibraryStore {
         }
     }
 
-    fn with_state(file: PathBuf, state: LibraryState, broken: Option<String>) -> Self {
+    fn with_state(file: LibraryFile, state: LibraryState, broken: Option<String>) -> Self {
         let next_id = next_numeric_id(&state);
         Self {
             file,
@@ -221,14 +222,13 @@ impl LibraryStore {
                 tabs_unsaved: false,
             }),
             write_lock: Mutex::new(()),
-            backed_up: AtomicBool::new(false),
         }
     }
 
     /// The file the Library is kept in.
     #[must_use]
     pub fn file(&self) -> &Path {
-        &self.file
+        self.file.path()
     }
 
     /// Current Library snapshot with undo/redo labels.
@@ -609,7 +609,7 @@ impl LibraryStore {
             }
             guard.state.clone()
         };
-        self.save(&state)?;
+        self.file.save(&state)?;
         self.lock()?.tabs_unsaved = false;
         Ok(())
     }
@@ -802,7 +802,7 @@ impl LibraryStore {
         let mut draft = self.lock()?.clone();
         let (changed, val) = f(&mut draft)?;
         if changed {
-            self.save(&draft.state)?;
+            self.file.save(&draft.state)?;
             draft.tabs_unsaved = false;
             *self.lock()? = draft;
         }
@@ -823,23 +823,6 @@ impl LibraryStore {
             }
             Ok((changed, make_snapshot(guard)))
         })
-    }
-
-    /// Writes `state`. The first save over an existing file copies it to its backup before.
-    fn save(&self, state: &LibraryState) -> Result<(), Error> {
-        let data = serde_json::to_vec_pretty(state)
-            .map_err(|e| Error::Read(format!("serialize library: {e}")))?;
-        if !self.backed_up.load(Ordering::Relaxed) {
-            match std::fs::read(&self.file) {
-                Ok(existing) => {
-                    write_atomic(&backup_file(&self.file), &existing, true).map_err(read_err)?;
-                    self.backed_up.store(true, Ordering::Relaxed);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(read_err(e)),
-            }
-        }
-        write_atomic(&self.file, &data, true).map_err(read_err)
     }
 }
 
@@ -876,51 +859,6 @@ fn make_snapshot(guard: &StoreInner) -> LibrarySnapshot {
         state: guard.state.clone(),
         undo_action: guard.undo_stack.last().map(|u| u.action.clone()),
         redo_action: guard.redo_stack.last().map(|r| r.action.clone()),
-    }
-}
-
-/// An earlier good library file, kept so a crash mid-save can't lose the Library.
-fn backup_file(file: &Path) -> PathBuf {
-    file.with_extension("json.bak")
-}
-
-/// The Library in `file`, or in its backup when `file` was left broken (a crash
-/// mid-save). The broken file is kept beside it as `.corrupt`.
-fn load_state(file: &Path) -> Result<LibraryState, Error> {
-    let parse = |path: &Path| -> Result<LibraryState, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        serde_json::from_str(&text).map_err(|e| e.to_string())
-    };
-    if !file.exists() {
-        return Ok(LibraryState::default());
-    }
-    let broken = match parse(file) {
-        Ok(state) if state.version > LibraryState::default().version => {
-            return Err(Error::Read(format!(
-                "{} was saved by a newer gitgud (format {}); update gitgud to open it",
-                file.display(),
-                state.version
-            )));
-        }
-        Ok(state) => return Ok(state),
-        Err(e) => e,
-    };
-    let backup = backup_file(file);
-    match parse(&backup) {
-        Ok(state) => {
-            let aside = file.with_extension("json.corrupt");
-            std::fs::rename(file, &aside).map_err(read_err)?;
-            eprintln!(
-                "gitgud: {} was broken ({broken}); loaded its backup, kept it as {}",
-                file.display(),
-                aside.display()
-            );
-            Ok(state)
-        }
-        Err(_) => Err(Error::Read(format!(
-            "corrupt library file {}: {broken}",
-            file.display()
-        ))),
     }
 }
 

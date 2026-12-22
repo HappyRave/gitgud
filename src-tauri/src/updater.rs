@@ -162,7 +162,7 @@ async fn check<R: Runtime>(
         .endpoints(vec![url.clone()])
         .map_err(refused)?
         .version_comparator(move |current, remote| wanted(&current, &remote.version, want))
-        .on_before_exit(gitgud_core::preview::clean_open_copies)
+        .on_before_exit(gitgud_core::open_copies::clean_open_copies)
         .build()
         .map_err(refused)?
         .check()

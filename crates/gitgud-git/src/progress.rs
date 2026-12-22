@@ -180,6 +180,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cancel_child_propagates_parent_without_reversing() {
+        let parent = Cancel::default();
+        let child = parent.child();
+        assert!(!parent.is_cancelled());
+        assert!(!child.is_cancelled());
+        child.cancel();
+        assert!(child.is_cancelled());
+        assert!(!parent.is_cancelled());
+
+        let child2 = parent.child();
+        parent.cancel();
+        assert!(child2.is_cancelled());
+
+        let step = Progress::uncancellable_step("Saving undo snapshot");
+        assert!(!step.cancellable);
+        assert!(Progress::step("Fetching").cancellable);
+    }
+
+    #[test]
     fn parses_git_lfs_progress_line() {
         let parsed =
             parse_lfs_progress_line("download 2/5 1048576/5242880 Assets/Textures/skybox.tga")

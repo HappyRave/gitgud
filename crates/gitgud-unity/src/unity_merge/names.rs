@@ -6,8 +6,8 @@ use super::tree::{Doc, File, Map, Scalar, Seq, Val};
 use super::{MergeRow, Parsed};
 use crate::prefab_override::{OverriddenProp, PrefabOverride};
 use crate::scene_labels::{DocLabel, SceneLabels};
-use crate::unity_scan::parse_inline_ref;
 use crate::unity_yaml::GuidIndex;
+use crate::yaml_text::parse_inline_ref;
 
 #[derive(Clone, Copy)]
 enum At {

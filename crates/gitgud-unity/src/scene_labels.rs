@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::unity_meta::GuidIndex;
-use crate::unity_scan::{class_name, parse_inline_ref};
+use crate::yaml_text::{class_name, parse_inline_ref};
 
 const GAME_OBJECT: u32 = 1;
 const TRANSFORM: u32 = 4;

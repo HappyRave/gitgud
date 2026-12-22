@@ -2,14 +2,15 @@ use serde::Serialize;
 
 use super::history::short_ref;
 use super::{Opened, Session};
+use crate::integrity::{UnityIntegrityIssue, check_repo_unity_integrity};
 use crate::merge::{MergeState, Side};
 use crate::oplog::OpLog;
 use crate::rebase::{RebaseState, RebaseStep};
 use crate::repo::Error;
 use crate::sequencer::{SequencerKind, SequencerState, SequencerStep};
+use crate::smart_merge::remerge_unity_files;
 use crate::unity::UnityInfo;
 use crate::unity_merge::{self, MergeCheck, MergeOffer, PropertyMerge, RowPick};
-use crate::unity_yaml::{self, UnityIntegrityIssue};
 
 /// The refreshed repo after a Smart Merge run, and the setup it ran with.
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -254,7 +255,7 @@ impl Session {
             id,
             "Run Unity Smart Merge",
             |repo, _| repo.conflicted_paths(),
-            |repo, git| crate::unity::remerge_unity_files(repo, git).map(drop),
+            |repo, git| remerge_unity_files(repo, git).map(drop),
         )
     }
 
@@ -373,6 +374,6 @@ impl Session {
         paths: &[String],
     ) -> Result<Vec<UnityIntegrityIssue>, Error> {
         let open = self.get(id)?;
-        Ok(unity_yaml::check_repo_unity_integrity(&open.repo, paths))
+        Ok(check_repo_unity_integrity(&open.repo, paths))
     }
 }

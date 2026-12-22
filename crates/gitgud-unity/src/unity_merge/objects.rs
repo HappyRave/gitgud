@@ -37,7 +37,7 @@ pub(crate) fn ref_id(v: Option<&Val>) -> Option<String> {
 pub(crate) fn ref_in(text: &str) -> Option<String> {
     let start = text.find('{')?;
     let end = start + text[start..].find('}')?;
-    let (fid, guid) = crate::unity_scan::parse_inline_ref(&text[start..=end])?;
+    let (fid, guid) = crate::yaml_text::parse_inline_ref(&text[start..=end])?;
     (guid.is_none() && fid != "0").then_some(fid)
 }
 

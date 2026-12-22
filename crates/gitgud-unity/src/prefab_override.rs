@@ -1,4 +1,4 @@
-use crate::unity_scan::{is_zero_ref, parse_inline_ref};
+use crate::yaml_text::{is_zero_ref, parse_inline_ref};
 
 /// One `m_Modifications` entry of a PrefabInstance, fed key by key.
 #[derive(Default)]
