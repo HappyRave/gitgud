@@ -169,28 +169,11 @@ impl Repo {
             let (h, s) = out.trim_end().split_once('\0').unwrap_or_default();
             (h.to_owned(), s.to_owned())
         };
-        let ids: HashSet<&str> = commits.iter().map(|c| c.id.as_str()).collect();
-        let mut dependents = Vec::new();
-        let heads = git.run(
-            root,
-            &[
-                "for-each-ref",
-                "--format=%(objectname) %(refname:short) %(HEAD)",
-                "refs/heads",
-            ],
-            None,
-        )?;
-        for line in heads.lines() {
-            let mut parts = line.splitn(3, ' ');
-            let (id, name, head) = (
-                parts.next().unwrap_or_default(),
-                parts.next().unwrap_or_default(),
-                parts.next().unwrap_or_default(),
-            );
-            if head != "*" && ids.contains(id) {
-                dependents.push(name.to_owned());
-            }
-        }
+        let dependents = self
+            .dependents(git, commits.iter().map(|c| c.id.as_str()))?
+            .into_iter()
+            .filter_map(|(name, _)| name.strip_prefix("refs/heads/").map(str::to_owned))
+            .collect();
         let pushed = match git.run_status(
             root,
             &[
@@ -393,7 +376,7 @@ impl Repo {
         self.check_steps(git, base, steps)?;
         let onto_oid = self.commit_id(git, onto)?;
         let dependents = if update_refs {
-            self.dependents(git, steps)?
+            self.dependents(git, steps.iter().map(|s| s.id.as_str()))?
         } else {
             Vec::new()
         };
@@ -625,8 +608,13 @@ impl Repo {
         }
     }
 
-    /// Other local branches whose tip is one of the plan's commits: full ref and tip.
-    fn dependents(&self, git: &GitCli, steps: &[Step]) -> Result<Vec<(String, String)>, Error> {
+    /// Other local branches whose tip is one of `commits`: full ref and tip.
+    fn dependents<'a>(
+        &self,
+        git: &GitCli,
+        commits: impl Iterator<Item = &'a str>,
+    ) -> Result<Vec<(String, String)>, Error> {
+        let commits: HashSet<&str> = commits.collect();
         let out = git.run(
             self.root(),
             &[
@@ -641,8 +629,7 @@ impl Repo {
             .filter_map(|l| {
                 let mut p = l.splitn(3, ' ');
                 let (id, name, head) = (p.next()?, p.next()?, p.next()?);
-                (head != "*" && steps.iter().any(|s| s.id == id))
-                    .then(|| (name.to_owned(), id.to_owned()))
+                (head != "*" && commits.contains(id)).then(|| (name.to_owned(), id.to_owned()))
             })
             .collect())
     }

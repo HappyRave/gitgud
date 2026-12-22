@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
-  import type { Level, LfsPlan, Pack, PlanFile } from "$lib/api";
+  import type { Level, Pack, PlanFile } from "$lib/api";
   import { childrenOf, packName, under } from "$lib/lfs/partial";
   import { toggleSet } from "$lib/util";
   import { formatBytes } from "$lib/text";
@@ -12,8 +12,7 @@
 
   let {
     pack,
-    index,
-    plan,
+    partial,
     files,
     disabled,
     cancelling,
@@ -24,8 +23,7 @@
     onkeep,
   }: {
     pack: Pack;
-    index: number;
-    plan: LfsPlan;
+    partial: boolean;
     files: PlanFile[];
     disabled: boolean;
     cancelling: boolean;
@@ -66,7 +64,7 @@
       <span class="nm" class:mono={!n.folder} title={n.path}>{n.name}{n.folder ? "/" : ""}</span>
       <LfsGauge parts={n.parts} total={n.bytes} thin />
       <span class="sz">{formatBytes(n.bytes)}{n.folder ? ` · ${n.files.toLocaleString()}` : ""}</span>
-      {#if plan.partial && !whole}
+      {#if partial && !whole}
         <button type="button" class="sm" aria-label="Keep {n.path}" onclick={() => onkeep(n.path)}>Keep</button>
       {:else}
         <span></span>
@@ -96,7 +94,7 @@
     <span class="mu">{formatBytes(pack.total.bytes)} · {pack.path}</span>
     <span class="sp"></span>
     <div class="ctrl">
-      <LfsLevelControl {pack} {index} {plan} {disabled} {cancelling} {workingHere} onselect={onlevel} {oncancel} />
+      <LfsLevelControl {pack} {disabled} {cancelling} {workingHere} onselect={onlevel} {oncancel} />
     </div>
   </div>
   <div class="rows">

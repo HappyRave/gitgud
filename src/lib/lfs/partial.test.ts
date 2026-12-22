@@ -41,7 +41,7 @@ function pack(over: Partial<Pack> = {}): Pack {
     parts: parts(),
     onDisk: share(0),
     freeable: share(0),
-    meshes: share(0),
+    cloudMeshes: share(0),
     usedBy: [],
     new: false,
     sandbox: false,
@@ -140,12 +140,11 @@ describe("pack cards", () => {
   });
 
   it("hints what the next level costs or frees", () => {
-    const files = [file("P/a.fbx", "cloud", 30), file("P/b.png", "cloud", 70)];
-    const lean = plan({ packs: [pack({ level: "lean", parts: parts(0, 0, 0, 0, 100) })], files });
-    expect(levelHint(lean, 0, fmt)).toBe("+30 B for Auto");
-    expect(levelHint(plan({ packs: [pack({ parts: parts(10, 0, 0, 20, 70) })] }), 0, fmt)).toBe("+70 B for All");
-    expect(levelHint(plan({ packs: [pack({ parts: parts(0, 0, 0, 90, 10) })] }), 0, fmt)).toBe("Lean frees 90 B");
-    expect(levelHint(plan({ packs: [pack({ level: "all" })] }), 0, fmt)).toBe("kept whole");
+    const lean = pack({ level: "lean", parts: parts(0, 0, 0, 0, 100), cloudMeshes: share(30) });
+    expect(levelHint(lean, fmt)).toBe("+30 B for Auto");
+    expect(levelHint(pack({ parts: parts(10, 0, 0, 20, 70) }), fmt)).toBe("+70 B for All");
+    expect(levelHint(pack({ parts: parts(0, 0, 0, 90, 10) }), fmt)).toBe("Lean frees 90 B");
+    expect(levelHint(pack({ level: "all" }), fmt)).toBe("kept whole");
   });
 
   it("draws a gauge in the five colours, cloud empty, freeable striped", () => {

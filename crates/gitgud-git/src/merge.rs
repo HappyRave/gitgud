@@ -1,18 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Read;
 use std::path::PathBuf;
 
-use gix::bstr::BStr;
 use serde::{Deserialize, Serialize};
 
 use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
-use crate::diff::is_binary;
-use crate::lfs::{lfs_is_hydrated, parse_lfs_pointer};
-use crate::repo::{Error, Repo, read_err};
+use crate::diff::{BinarySide, binary_side_info, is_binary};
+use crate::repo::{Error, Repo, Scratch, read_err};
 use crate::state_file::StateFile;
 use crate::unity_scan::is_unity_yaml_path;
+use crate::worktree::write_from_git;
 
 /// A property changed by both sides or unpredictably resolved during Smart Merge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -129,22 +127,11 @@ pub enum Chunk {
     },
 }
 
-/// One side of a conflict as the side picker shows it; `None` sides were deleted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct SideInfo {
-    /// Bytes of the real content (an LFS pointer's `size`).
-    pub size: u64,
-    pub lfs: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oid: Option<String>,
-    pub hydrated: bool,
-}
-
+/// Both sides of a conflict as the side picker shows them; `None` sides were deleted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ConflictSides {
-    pub yours: Option<SideInfo>,
-    pub theirs: Option<SideInfo>,
+    pub yours: Option<BinarySide>,
+    pub theirs: Option<BinarySide>,
 }
 
 /// What gitgud remembers about a merge it started: `.git/gitgud/merge.json`.
@@ -481,7 +468,7 @@ impl Repo {
         if is_binary(&yours) || is_binary(&theirs) || is_binary(&base) {
             return Err(Error::NotText(format!("{path} is binary")));
         }
-        let dir = crate::repo::Scratch::new(self, "merge-file")?;
+        let dir = Scratch::new(self, "merge-file")?;
         let (y, b, t) = (
             dir.write("yours", &yours)?,
             dir.write("base", &base)?,
@@ -548,28 +535,11 @@ impl Repo {
     /// [`Error::Read`] / [`Error::Command`] when writing or staging fails,
     /// [`Error::Refused`] when `content` has characters the file's encoding lacks.
     pub fn resolve_with(&self, git: &GitCli, path: &str, content: &str) -> Result<(), Error> {
-        use gix::filter::plumbing::driver::apply::Delay;
-        use gix::filter::plumbing::pipeline::convert::to_worktree::Options;
         // Only conflicted index paths: never a path outside the work tree.
         let stages = self.stages(path)?;
         let sides: Vec<&[u8]> = stages.iter().flatten().map(Vec::as_slice).collect();
         let content = TextForm::of(&sides).encode(path, content)?;
-        let repo = self.gix();
-        let (mut pipeline, _index) = repo.filter_pipeline(None).map_err(read_err)?;
-        let options = Options {
-            can_delay: Delay::Forbid,
-            ..Options::default()
-        };
-        let mut converted = pipeline
-            .convert_to_worktree(&content, BStr::new(path), options)
-            .map_err(read_err)?;
-        let mut out = Vec::new();
-        converted.read_to_end(&mut out).map_err(read_err)?;
-        let dest = self.root().join(path);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(read_err)?;
-        }
-        fs::write(dest, out).map_err(read_err)?;
+        write_from_git(&self.gix(), self.root(), path, &content)?;
         git.run(
             self.root(),
             &["--literal-pathspecs", "add", "--", path],
@@ -614,8 +584,8 @@ impl Repo {
     pub fn conflict_sides(&self, path: &str) -> Result<ConflictSides, Error> {
         let [_, yours, theirs] = self.stages(path)?;
         Ok(ConflictSides {
-            yours: yours.as_deref().map(|b| side_info(self, b)),
-            theirs: theirs.as_deref().map(|b| side_info(self, b)),
+            yours: yours.as_deref().map(|b| binary_side_info(Some(self), b)),
+            theirs: theirs.as_deref().map(|b| binary_side_info(Some(self), b)),
         })
     }
 
@@ -824,21 +794,29 @@ fn kind_order(kind: ConflictKind) -> u8 {
     }
 }
 
-fn side_info(repo: &Repo, data: &[u8]) -> SideInfo {
-    if let Some((oid, size)) = parse_lfs_pointer(data) {
-        let hydrated = lfs_is_hydrated(repo, &oid);
-        return SideInfo {
-            size,
-            lfs: true,
-            oid: Some(oid),
-            hydrated,
-        };
-    }
-    SideInfo {
-        size: data.len() as u64,
-        lfs: false,
-        oid: None,
-        hydrated: true,
+/// `git merge-file` over three versions of a text file: the merged bytes, `None` when they conflict.
+///
+/// # Errors
+/// [`Error::Command`] when git can't merge them.
+pub(crate) fn merge_file(
+    git: &GitCli,
+    repo: &Repo,
+    ours: &[u8],
+    base: &[u8],
+    theirs: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    let dir = Scratch::new(repo, "merge-file")?;
+    let (o, b, t) = (
+        dir.write("ours", ours)?,
+        dir.write("base", base)?,
+        dir.write("theirs", theirs)?,
+    );
+    let args = ["merge-file", "-p", "--quiet", &o, &b, &t];
+    match git.run_status_bytes(repo.root(), &args, None)? {
+        (0, out, _) => Ok(Some(out)),
+        // The exit code counts the conflicts.
+        (1..=127, ..) => Ok(None),
+        (_, _, err) => Err(command_error(&args, err.trim().to_owned())),
     }
 }
 

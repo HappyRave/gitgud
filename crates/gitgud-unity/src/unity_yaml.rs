@@ -6,14 +6,16 @@ use serde::Serialize;
 use crate::diff::is_binary;
 use crate::ignore::{GITIGNORE, append_lines};
 use crate::paths::read_present;
+use crate::prefab_override::PrefabOverride;
 use crate::repo::{Error, Repo};
+use crate::scene_labels::{DocLabel, SceneLabels};
 pub use crate::unity_meta::{
     GuidIndex, GuidIndexCache, clear_guid_index, forget_guid_index, guid_index_file,
     repo_guid_index,
 };
 pub use crate::unity_scan::is_unity_yaml_path;
 pub use crate::unity_scan::parse_doc_header;
-use crate::unity_scan::{class_name, find_unity_root, is_zero_ref, parse_inline_ref, still_open};
+use crate::unity_scan::{find_unity_root, parse_inline_ref, still_open};
 use crate::worktree::Side as WorktreeSide;
 
 const BUILTIN_GUIDS: [&str; 3] = [
@@ -58,9 +60,7 @@ pub struct UnityDoc {
 pub struct UnityScene {
     pub docs: BTreeMap<String, UnityDoc>,
     pub ordered_ids: Vec<String>,
-    pub game_object_names: HashMap<String, String>,
-    pub transforms: HashMap<String, (Option<String>, Option<String>)>,
-    pub go_to_transform: HashMap<String, String>,
+    go_to_transform: HashMap<String, String>,
 }
 
 impl UnityScene {
@@ -71,8 +71,6 @@ impl UnityScene {
 
         let mut docs = BTreeMap::new();
         let mut ordered_ids = Vec::new();
-        let mut game_object_names = HashMap::new();
-        let mut transforms = HashMap::new();
         let mut go_to_transform = HashMap::new();
 
         let mut cur_idx = 0;
@@ -86,18 +84,10 @@ impl UnityScene {
                 }
                 let lines = &raw_lines[start_line..end_line];
                 let doc = parse_single_doc(lines, class_id, &file_id, stripped);
-                if doc.class_id == 1
-                    && let Some(name) = &doc.name_hint
+                if let Some(go) = &doc.game_object_ref
+                    && doc.label().is_transform()
                 {
-                    game_object_names.insert(doc.file_id.clone(), name.clone());
-                } else if doc.class_id == 4 || doc.class_id == 224 {
-                    if let Some(go) = &doc.game_object_ref {
-                        go_to_transform.insert(go.clone(), doc.file_id.clone());
-                    }
-                    transforms.insert(
-                        doc.file_id.clone(),
-                        (doc.game_object_ref.clone(), doc.father_ref.clone()),
-                    );
+                    go_to_transform.insert(go.clone(), doc.file_id.clone());
                 }
                 ordered_ids.push(file_id.clone());
                 docs.insert(file_id, doc);
@@ -110,103 +100,33 @@ impl UnityScene {
         Self {
             docs,
             ordered_ids,
-            game_object_names,
-            transforms,
             go_to_transform,
         }
     }
+}
 
-    /// Computes `(object_path, component_name)` for document `&file_id`.
-    #[must_use]
-    pub fn labels_for(&self, file_id: &str, guids: &GuidIndex) -> (String, String) {
-        let Some(doc) = self.docs.get(file_id) else {
-            return (format!("&{file_id}"), "Object".into());
-        };
-        let component = self.component_label(doc, guids);
-        let obj_path = if doc.class_id == 1001 {
-            self.prefab_instance_path(doc)
-        } else if let Some(tid) = self.transform_for_doc(doc) {
-            self.walk_transform_path(&tid)
-                .or_else(|| doc.name_hint.clone())
-                .unwrap_or_else(|| format!("{component} (&{file_id})"))
-        } else if let Some(name) = &doc.name_hint {
-            name.clone()
-        } else {
-            format!("{component} (&{file_id})")
-        };
-        (obj_path, component)
-    }
-
-    fn component_label(&self, doc: &UnityDoc, guids: &GuidIndex) -> String {
-        if doc.class_id == 114 {
-            if let Some(guid) = &doc.script_guid
-                && let Some(script) = guids.script_name(guid)
-            {
-                return script;
-            }
-            return "MonoBehaviour".into();
-        }
-        if !doc.root_type.is_empty() {
-            return doc.root_type.clone();
-        }
-        class_name(doc.class_id).to_owned()
-    }
-
-    fn prefab_instance_path(&self, doc: &UnityDoc) -> String {
-        let overridden_name = doc.name_hint.as_deref();
-        let parent_path = doc
-            .transform_parent_ref
-            .as_deref()
-            .and_then(|tid| self.walk_transform_path(tid));
-        match (parent_path, overridden_name) {
-            (Some(p), Some(n)) => format!("{p} / {n}"),
-            (Some(p), None) => format!("{p} / PrefabInstance"),
-            (None, Some(n)) => n.to_owned(),
-            (None, None) => format!("PrefabInstance (&{})", doc.file_id),
+impl UnityDoc {
+    fn label(&self) -> DocLabel<'_> {
+        DocLabel {
+            file_id: &self.file_id,
+            class_id: self.class_id,
+            root_type: &self.root_type,
+            name: self.name_hint.as_deref(),
+            game_object: self.game_object_ref.as_deref(),
+            father: self.father_ref.as_deref(),
+            transform_parent: self.transform_parent_ref.as_deref(),
+            script_guid: self.script_guid.as_deref(),
         }
     }
+}
 
-    fn transform_for_doc(&self, doc: &UnityDoc) -> Option<String> {
-        if doc.class_id == 4 || doc.class_id == 224 {
-            return Some(doc.file_id.clone());
-        }
-        if doc.class_id == 1 {
-            return self.go_to_transform.get(&doc.file_id).cloned();
-        }
-        doc.game_object_ref
-            .as_deref()
-            .and_then(|go| self.go_to_transform.get(go))
-            .cloned()
+impl SceneLabels for UnityScene {
+    fn label(&self, file_id: &str) -> Option<DocLabel<'_>> {
+        self.docs.get(file_id).map(UnityDoc::label)
     }
 
-    fn walk_transform_path(&self, start_transform: &str) -> Option<String> {
-        let mut parts = Vec::new();
-        let mut visited = HashSet::new();
-        let mut cur = Some(start_transform.to_owned());
-        for _ in 0..64 {
-            let Some(tid) = cur else {
-                break;
-            };
-            if !visited.insert(tid.clone()) {
-                break;
-            }
-            let Some((go_ref, father_ref)) = self.transforms.get(&tid) else {
-                break;
-            };
-            let name = go_ref
-                .as_deref()
-                .and_then(|go| self.game_object_names.get(go))
-                .cloned()
-                .unwrap_or_else(|| format!("&{tid}"));
-            parts.push(name);
-            cur = father_ref.clone();
-        }
-        if parts.is_empty() {
-            None
-        } else {
-            parts.reverse();
-            Some(parts.join(" / "))
-        }
+    fn transform_of(&self, game_object: &str) -> Option<&str> {
+        self.go_to_transform.get(game_object).map(String::as_str)
     }
 }
 
@@ -221,6 +141,14 @@ pub struct UnityPropChange {
     pub after_display: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum UnityChangeKind {
+    Added,
+    Removed,
+    Modified,
+}
+
 /// Object-level structural difference inside a Unity YAML file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -228,7 +156,7 @@ pub struct UnityObjectChange {
     pub file_id: String,
     pub object_path: String,
     pub component: String,
-    pub kind: String,
+    pub kind: UnityChangeKind,
     pub properties: Vec<UnityPropChange>,
 }
 
@@ -243,12 +171,20 @@ pub struct UnityYamlDiff {
     pub objects: Vec<UnityObjectChange>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IntegrityKind {
+    DuplicateFileId,
+    MissingFileId,
+    MissingGuid,
+}
+
 /// Reference or duplicate-ID hazard found by post-merge integrity verification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UnityIntegrityIssue {
     pub path: String,
-    pub kind: String,
+    pub kind: IntegrityKind,
     pub file_id: Option<String>,
     pub detail: String,
 }
@@ -264,30 +200,6 @@ pub struct UnityRepoSetupStatus {
     pub gitattributes_missing: Vec<String>,
     pub force_text_ok: bool,
     pub serialization_mode: Option<i32>,
-}
-
-/// Formats a raw YAML property value into a human-friendly display string when it holds asset GUIDs or internal fileIDs.
-fn format_value_display(raw: &str, scene: &UnityScene, guids: &GuidIndex) -> String {
-    let trimmed = raw.trim();
-    if let Some((fid, guid)) = parse_inline_ref(trimmed) {
-        if let Some(g) = guid {
-            if let Some(asset) = guids.resolve_guid(&g) {
-                return asset.to_owned();
-            }
-            return trimmed.to_owned();
-        }
-        if fid == "0" {
-            return "None".to_owned();
-        }
-        if let Some(target_doc) = scene.docs.get(&fid) {
-            let (obj_path, comp) = scene.labels_for(&fid, guids);
-            if target_doc.class_id == 1 {
-                return obj_path;
-            }
-            return format!("{obj_path} ({comp})");
-        }
-    }
-    trimmed.to_owned()
 }
 
 /// Computes a structural diff between optional `before` and `after` Unity YAML texts.
@@ -346,13 +258,13 @@ pub(crate) fn diff_scenes(
         let (kind, scene_for_labels) = match (bd, ad) {
             (None, Some(_)) => {
                 added_objects += 1;
-                ("added", a_ref)
+                (UnityChangeKind::Added, a_ref)
             }
             (Some(_), None) => {
                 removed_objects += 1;
-                ("removed", b_ref)
+                (UnityChangeKind::Removed, b_ref)
             }
-            (Some(_), Some(_)) => ("modified", a_ref),
+            (Some(_), Some(_)) => (UnityChangeKind::Modified, a_ref),
             (None, None) => continue,
         };
         let (object_path, component) = scene_for_labels.labels_for(&file_id, guids);
@@ -372,8 +284,8 @@ pub(crate) fn diff_scenes(
             if bv == av {
                 continue;
             }
-            let before_display = bv.as_deref().map(|v| format_value_display(v, b_ref, guids));
-            let after_display = av.as_deref().map(|v| format_value_display(v, a_ref, guids));
+            let before_display = bv.as_deref().map(|v| b_ref.format_value(v, guids));
+            let after_display = av.as_deref().map(|v| a_ref.format_value(v, guids));
             changes.push(UnityPropChange {
                 property: prop,
                 before: bv,
@@ -383,7 +295,7 @@ pub(crate) fn diff_scenes(
             });
         }
 
-        if kind == "modified" && changes.is_empty() {
+        if kind == UnityChangeKind::Modified && changes.is_empty() {
             continue;
         }
         modified_properties += changes.len();
@@ -391,7 +303,7 @@ pub(crate) fn diff_scenes(
             file_id,
             object_path,
             component,
-            kind: kind.to_owned(),
+            kind,
             properties: changes,
         });
     }
@@ -510,7 +422,7 @@ pub fn check_file_integrity(
         if *count > 1 {
             issues.push(UnityIntegrityIssue {
                 path: path.to_owned(),
-                kind: "duplicateFileId".into(),
+                kind: IntegrityKind::DuplicateFileId,
                 file_id: Some(fid.clone()),
                 detail: format!("Duplicate fileID &{fid} ({count} occurrences) in {path}"),
             });
@@ -572,7 +484,7 @@ pub fn check_file_integrity(
                                 {
                                     issues.push(UnityIntegrityIssue {
                                         path: path.to_owned(),
-                                        kind: "missingGuid".into(),
+                                        kind: IntegrityKind::MissingGuid,
                                         file_id: Some(fid),
                                         detail: format!(
                                             "Missing external asset GUID {gl} referenced in {path}"
@@ -585,7 +497,7 @@ pub fn check_file_integrity(
                             {
                                 issues.push(UnityIntegrityIssue {
                                     path: path.to_owned(),
-                                    kind: "missingFileId".into(),
+                                    kind: IntegrityKind::MissingFileId,
                                     file_id: Some(fid.clone()),
                                     detail: format!(
                                         "Missing internal reference {{fileID: {fid}}} in {path}"
@@ -742,7 +654,7 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut seq_counters: HashMap<String, usize> = HashMap::new();
     // The PrefabInstance `m_Modifications` entry being read, with its `- ` indent.
-    let mut modification: Option<(usize, Modification)> = None;
+    let mut modification: Option<(usize, PrefabOverride)> = None;
 
     let mut next = 1;
     while next < lines.len() {
@@ -755,7 +667,7 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
         let indent = line.len() - line.trim_start().len();
         if indent == 0 && trimmed.ends_with(':') && !trimmed.contains(' ') {
             if let Some((_, m)) = modification.take() {
-                m.flush(&mut props, &mut name_hint);
+                flush(m, &mut props, &mut name_hint);
             }
             root_type = trimmed.trim_end_matches(':').to_owned();
             stack.clear();
@@ -771,8 +683,8 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
         if let Some((mod_indent, mut m)) = modification.take() {
             if indent > mod_indent || (indent == mod_indent && is_seq_item) {
                 if indent == mod_indent {
-                    m.flush(&mut props, &mut name_hint);
-                    m = Modification::default();
+                    flush(m, &mut props, &mut name_hint);
+                    m = PrefabOverride::default();
                 }
                 if let Some((k, v)) = body.split_once(':') {
                     let at = if is_seq_item { indent + 2 } else { indent };
@@ -782,7 +694,7 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
                 modification = Some((mod_indent, m));
                 continue;
             }
-            m.flush(&mut props, &mut name_hint);
+            flush(m, &mut props, &mut name_hint);
         }
 
         while stack.last().is_some_and(|(ind, _)| {
@@ -797,7 +709,7 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
 
         if class_id == 1001 && is_seq_item && stack.iter().any(|(_, seg)| seg == "m_Modifications")
         {
-            let mut m = Modification::default();
+            let mut m = PrefabOverride::default();
             if let Some((k, v)) = body.split_once(':') {
                 let value = continued(lines, &mut next, indent + 2, v.trim());
                 m.feed(k.trim(), value);
@@ -864,7 +776,7 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
         }
     }
     if let Some((_, m)) = modification {
-        m.flush(&mut props, &mut name_hint);
+        flush(m, &mut props, &mut name_hint);
     }
 
     UnityDoc {
@@ -881,61 +793,19 @@ fn parse_single_doc(lines: &[&str], class_id: u32, file_id: &str, stripped: bool
     }
 }
 
-/// One `m_Modifications` entry of a PrefabInstance, filled as its lines come.
-#[derive(Default)]
-struct Modification {
-    target: Option<String>,
-    guid: Option<String>,
-    path: Option<String>,
-    value: Option<String>,
-    object: Option<String>,
-}
-
-impl Modification {
-    fn feed(&mut self, key: &str, value: String) {
-        match key {
-            "target" => {
-                if let Some((fid, guid)) = parse_inline_ref(&value) {
-                    self.target = Some(fid);
-                    self.guid = guid;
-                }
-            }
-            "propertyPath" => self.path = Some(value),
-            "value" => self.value = Some(value),
-            "objectReference" => self.object = Some(value),
-            _ => {}
-        }
+/// Adds what `entry` sets to `props`. The first `m_Name` override names the instance.
+fn flush(
+    entry: PrefabOverride,
+    props: &mut BTreeMap<String, String>,
+    name_hint: &mut Option<String>,
+) {
+    let Some(prop) = entry.resolve() else {
+        return;
+    };
+    if prop.is_name && name_hint.is_none() && !prop.value.is_empty() {
+        *name_hint = Some(prop.value.clone());
     }
-
-    /// Adds the entry as `override:<propertyPath> @<target fileID>`: one prefab
-    /// instance overrides the same property on many of its objects. The first
-    /// `m_Name` override names the instance.
-    fn flush(self, props: &mut BTreeMap<String, String>, name_hint: &mut Option<String>) {
-        let Some(path) = self.path else {
-            return;
-        };
-        let value = match (self.value, self.object) {
-            (Some(v), Some(o)) if !is_zero_ref(&o) => {
-                if v.is_empty() {
-                    o
-                } else {
-                    format!("{v} / {o}")
-                }
-            }
-            (Some(v), _) => v,
-            (None, Some(o)) => o,
-            (None, None) => return,
-        };
-        if path == "m_Name" && name_hint.is_none() && !value.is_empty() {
-            *name_hint = Some(value.clone());
-        }
-        let target = self.target.as_deref().unwrap_or("?");
-        let prop_key = match &self.guid {
-            Some(g) => format!("override:{path} @{target}:{g}"),
-            None => format!("override:{path} @{target}"),
-        };
-        props.insert(prop_key, value);
-    }
+    props.insert(prop.key, prop.value);
 }
 
 /// `stack`'s segments as a property path: `a.b[2].c`.
@@ -1105,9 +975,13 @@ MonoBehaviour:
         );
 
         let issues = check_file_integrity("Assets/Arena.unity", &yaml, &guids);
-        assert!(issues.iter().any(|i| i.kind == "duplicateFileId"));
-        assert!(issues.iter().any(|i| i.kind == "missingFileId"));
-        assert!(issues.iter().any(|i| i.kind == "missingGuid"));
+        for kind in [
+            IntegrityKind::DuplicateFileId,
+            IntegrityKind::MissingFileId,
+            IntegrityKind::MissingGuid,
+        ] {
+            assert!(issues.iter().any(|i| i.kind == kind), "{kind:?}");
+        }
     }
 
     fn changed_props(before: &str, after: &str) -> Vec<(String, Option<String>, Option<String>)> {

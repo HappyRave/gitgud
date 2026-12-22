@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GitCli;
 use crate::job::ProcessTree;
 use crate::repo::{Error, Repo};
-use crate::task::Cancel;
 
 const MAX_DIFF_BYTES: usize = 14_000;
 const CLI_TIMEOUT: Duration = Duration::from_secs(60);
@@ -91,23 +90,6 @@ pub fn draft_commit_message(
     repo: &Repo,
     provider: Option<&str>,
 ) -> Result<String, Error> {
-    draft_commit_message_with_cancel(git, repo, provider, &Cancel::default())
-}
-
-/// Cancellation-aware [`draft_commit_message`].
-///
-/// # Errors
-/// [`Error::Cancelled`] on cancel, [`Error::Refused`] when nothing is staged or no provider is
-/// available, or [`Error::Command`] when git or the AI CLI fails.
-pub fn draft_commit_message_with_cancel(
-    git: &GitCli,
-    repo: &Repo,
-    provider: Option<&str>,
-    cancel: &Cancel,
-) -> Result<String, Error> {
-    if cancel.is_cancelled() {
-        return Err(Error::Cancelled);
-    }
     // Plain diffs, whatever color.diff or diff.external the user set.
     let stat = git.run(
         repo.root(),
@@ -152,7 +134,7 @@ pub fn draft_commit_message_with_cancel(
         command: chosen.to_owned(),
         message: e.to_string(),
     })?;
-    let out = run_cli(chosen, &program, &args, stdin, CLI_TIMEOUT, cancel)?;
+    let out = run_cli(chosen, &program, &args, stdin, CLI_TIMEOUT)?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
         let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -208,7 +190,6 @@ fn run_cli(
     args: &[&str],
     stdin: &str,
     timeout: Duration,
-    cancel: &Cancel,
 ) -> Result<Output, Error> {
     let cwd = tempfile::Builder::new()
         .prefix("gitgud-ai-")
@@ -254,11 +235,6 @@ fn run_cli(
         let status = loop {
             if let Some(status) = tree.child.try_wait().map_err(spawn_err)? {
                 break status;
-            }
-            if cancel.is_cancelled() {
-                tree.kill();
-                let _ = tree.child.wait();
-                return Err(Error::Cancelled);
             }
             if started.elapsed() >= timeout {
                 tree.kill();
@@ -329,7 +305,6 @@ mod tests {
             &["-p", INSTRUCTIONS],
             &prompt,
             CLI_TIMEOUT,
-            &Cancel::default(),
         )
         .unwrap();
 

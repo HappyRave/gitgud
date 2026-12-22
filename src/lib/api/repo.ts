@@ -113,7 +113,7 @@ export type {
   WorktreeInfo,
 } from "./bindings";
 
-export const LFS_AUTO_FETCH_MAX_BYTES = 25 * 1024 * 1024;
+export { LFS_AUTO_FETCH_MAX_BYTES, PREVIEW_CACHE_MAX_BYTES } from "./bindings";
 
 export const hunkHeader = (h: Hunk): HunkHeader => ({
   oldStart: h.oldStart,

@@ -8,11 +8,12 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GitCli;
 pub(crate) use crate::diff::Versions;
 use crate::diff::{
-    FileDiff, Hunk, LineKind, file_diff_in_repo, hunks_keeping_eol, is_binary_or_lfs,
+    FileDiff, Hunk, LineKind, blob_in_tree, file_diff_in_repo, hunks_keeping_eol, is_binary_or_lfs,
+    submodule_bytes,
 };
 use crate::lfs::parse_lfs_pointer;
 use crate::paths::{quote, remove_worktree_path, symlink_git_bytes, work_tree_path};
-use crate::repo::{Error, Repo, read_err};
+use crate::repo::{Error, Repo, head_tree_or_empty, read_err};
 
 /// Which half of a working-copy change: HEAD → index, or index → work tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -195,19 +196,7 @@ impl Repo {
                 }
             }
         }
-        if !tracked.is_empty() {
-            git.run(
-                self.root(),
-                &[
-                    "--literal-pathspecs",
-                    "restore",
-                    "--worktree",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ],
-                Some(tracked.join("\0").as_bytes()),
-            )?;
-        }
+        self.with_paths(git, &["restore", "--worktree"], &tracked)?;
         for path in untracked {
             remove_worktree_path(&self.root().join(path)).map_err(read_err)?;
         }
@@ -317,29 +306,10 @@ impl Repo {
         };
 
         match side {
-            Side::Staged => {
-                let head = match repo.head_tree() {
-                    Ok(tree) => match tree.lookup_entry_by_path(path).map_err(read_err)? {
-                        Some(e) if e.mode().is_blob_or_symlink() => Some(
-                            repo.find_blob(e.object_id())
-                                .map_err(read_err)?
-                                .data
-                                .clone(),
-                        ),
-                        Some(e) if e.mode().is_commit() => {
-                            Some(format!("Subproject commit {}\n", e.object_id()).into_bytes())
-                        }
-                        _ => None,
-                    },
-                    // Unborn HEAD: nothing committed yet.
-                    Err(_) if repo.head().map_err(read_err)?.is_unborn() => None,
-                    Err(e) => return Err(read_err(e)),
-                };
-                Ok(Versions {
-                    old: head,
-                    new: index_blob,
-                })
-            }
+            Side::Staged => Ok(Versions {
+                old: blob_in_tree(&repo, &head_tree_or_empty(&repo)?, path)?,
+                new: index_blob,
+            }),
             Side::Unstaged => Ok(Versions {
                 old: index_blob,
                 new: self.worktree_as_git(&repo, path)?,
@@ -403,9 +373,7 @@ impl Repo {
             if let Ok(sub) = gix::open(&full)
                 && let Ok(head_id) = sub.head_id()
             {
-                return Ok(Some(
-                    format!("Subproject commit {}\n", head_id.detach()).into_bytes(),
-                ));
+                return Ok(Some(submodule_bytes(head_id.detach())));
             }
             return Ok(None);
         }
@@ -432,15 +400,40 @@ impl Repo {
     }
 }
 
+/// Writes `bytes` (git form) to `path` in the work tree through `gix`'s filters (autocrlf...).
+pub(crate) fn write_from_git(
+    gix: &gix::Repository,
+    root: &Path,
+    path: &str,
+    bytes: &[u8],
+) -> Result<(), Error> {
+    use gix::filter::plumbing::driver::apply::Delay;
+    use gix::filter::plumbing::pipeline::convert::to_worktree::Options;
+
+    let (mut pipeline, _index) = gix.filter_pipeline(None).map_err(read_err)?;
+    let options = Options {
+        can_delay: Delay::Forbid,
+        ..Options::default()
+    };
+    let mut converted = pipeline
+        .convert_to_worktree(bytes, BStr::new(path), options)
+        .map_err(read_err)?;
+    let mut out = Vec::new();
+    converted.read_to_end(&mut out).map_err(read_err)?;
+    let dest = root.join(path);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(read_err)?;
+    }
+    std::fs::write(dest, out).map_err(read_err)
+}
+
 /// What `entry` holds as diffs show it: its blob, or a submodule's commit line.
 pub(crate) fn index_bytes(
     repo: &gix::Repository,
     entry: &gix::index::Entry,
 ) -> Result<Option<Vec<u8>>, Error> {
     if entry.mode.is_submodule() {
-        return Ok(Some(
-            format!("Subproject commit {}\n", entry.id).into_bytes(),
-        ));
+        return Ok(Some(submodule_bytes(entry.id)));
     }
     let blob = entry
         .mode

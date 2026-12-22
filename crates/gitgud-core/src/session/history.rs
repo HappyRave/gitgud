@@ -6,7 +6,9 @@ use super::{Opened, Session, lock};
 use crate::blame::{BlameLine, FileCommit};
 use crate::graph::Row;
 use crate::history::{Action, HistoryPlan, PlanPrediction, Step};
-use crate::oplog::{OpEntry, OpLog, OpLogStats, ReflogEntry, label_amend, label_commit};
+use crate::oplog::{
+    KEEP_ENTRIES, KEEP_SECONDS, OpEntry, OpLog, OpLogStats, ReflogEntry, label_amend, label_commit,
+};
 use crate::ops::{CommitOptions, ResetMode};
 use crate::repo::{self, Error, Repo};
 use crate::task::Cancel;
@@ -393,7 +395,7 @@ impl Session {
     /// [`Error::UnknownRepo`] or [`Error::Read`].
     pub fn op_log_prune(&self, id: u32) -> Result<OpLogStats, Error> {
         self.exclusive(id, "Prune the op log", |open, git| {
-            OpLog::for_repo(&open.repo).prune_now(&open.repo, git, 2000, 30 * 24 * 60 * 60)
+            OpLog::for_repo(&open.repo).prune_now(&open.repo, git, KEEP_ENTRIES, KEEP_SECONDS)
         })
     }
 

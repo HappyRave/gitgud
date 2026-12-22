@@ -1,9 +1,5 @@
 use std::collections::HashSet;
-use std::fs;
-use std::io::Read;
 use std::path::Path;
-
-use gix::bstr::BStr;
 
 use super::tree::merge_three_way_bytes;
 use super::{
@@ -11,10 +7,10 @@ use super::{
 };
 use crate::cli::GitCli;
 use crate::clock::now_secs;
-use crate::diff::is_binary;
+use crate::diff::{blob_in_tree, is_binary};
 use crate::paths::{remove_worktree_path, work_tree_path};
-use crate::repo::{Error, Repo, read_err};
-use crate::worktree::index_bytes;
+use crate::repo::{Error, Repo, head_tree_or_empty, read_err};
+use crate::worktree::{index_bytes, write_from_git};
 
 enum WorktreeSync {
     Keep,
@@ -29,56 +25,6 @@ fn reset_index_to_head(root: &Path, git: &GitCli, has_head: bool) -> Result<(), 
     } else {
         git.run(root, &["read-tree", "--empty"], None).map(drop)
     }
-}
-
-fn blob_in_tree(
-    repo: &gix::Repository,
-    tree: Option<&gix::Tree<'_>>,
-    path: &str,
-) -> Result<Option<Vec<u8>>, Error> {
-    let Some(tree) = tree else {
-        return Ok(None);
-    };
-    let Some(entry) = tree.lookup_entry_by_path(path).map_err(read_err)? else {
-        return Ok(None);
-    };
-    let mode = entry.mode();
-    if mode.is_blob_or_symlink() {
-        let mut blob = repo.find_blob(entry.object_id()).map_err(read_err)?;
-        return Ok(Some(blob.take_data()));
-    }
-    if mode.is_commit() {
-        return Ok(Some(
-            format!("Subproject commit {}\n", entry.object_id()).into_bytes(),
-        ));
-    }
-    Ok(None)
-}
-
-fn write_worktree_filtered(
-    root: &Path,
-    gix_repo: &gix::Repository,
-    path: &str,
-    git_bytes: &[u8],
-) -> Result<(), Error> {
-    use gix::filter::plumbing::driver::apply::Delay;
-    use gix::filter::plumbing::pipeline::convert::to_worktree::Options;
-
-    let (mut pipeline, _index) = gix_repo.filter_pipeline(None).map_err(read_err)?;
-    let options = Options {
-        can_delay: Delay::Forbid,
-        ..Options::default()
-    };
-    let mut converted = pipeline
-        .convert_to_worktree(git_bytes, BStr::new(path), options)
-        .map_err(read_err)?;
-    let mut out = Vec::new();
-    converted.read_to_end(&mut out).map_err(read_err)?;
-    let dest = root.join(path);
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent).map_err(read_err)?;
-    }
-    fs::write(dest, out).map_err(read_err)
 }
 
 /// Approves a proposal: replays its selected files/patch onto current HEAD using `--3way` if
@@ -96,10 +42,7 @@ pub fn approve_proposal(
 ) -> Result<ProposalSummary, Error> {
     let _lock = ProposalLock::acquire(repo, proposal_id)?;
     let mut prop = get_proposal(repo, proposal_id)?;
-    if !matches!(
-        prop.status,
-        ProposalStatus::Pending | ProposalStatus::ChangesRequested
-    ) {
+    if !prop.status.is_open() {
         return Err(Error::Refused(format!(
             "Proposal '{proposal_id}' is not pending review"
         )));
@@ -168,15 +111,11 @@ pub fn approve_proposal(
         ));
     }
 
-    let head_tree = if has_head {
-        Some(gix_repo.head_tree().map_err(read_err)?)
-    } else {
-        None
-    };
-    let mut old_head_blobs: Vec<Option<Vec<u8>>> = Vec::with_capacity(paths.len());
-    for path in &paths {
-        old_head_blobs.push(blob_in_tree(&gix_repo, head_tree.as_ref(), path)?);
-    }
+    let head_tree = head_tree_or_empty(&gix_repo)?;
+    let old_head_blobs = paths
+        .iter()
+        .map(|path| blob_in_tree(&gix_repo, &head_tree, path))
+        .collect::<Result<Vec<_>, _>>()?;
 
     // Apply onto the real index via 3-way merge so moved-HEAD changes replay cleanly.
     let (code, stdout, stderr) = git.run_status(
@@ -285,7 +224,7 @@ fn sync_worktree(
                 remove_worktree_path(&root.join(path)).map_err(read_err)?;
             }
             WorktreeSync::WriteMerged(bytes) => {
-                write_worktree_filtered(root, applied, path, &bytes)?;
+                write_from_git(applied, root, path, &bytes)?;
             }
         }
     }

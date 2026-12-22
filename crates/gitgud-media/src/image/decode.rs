@@ -5,7 +5,22 @@ use image_dds::{ImageFormat as DdsImageFormat, Surface, ddsfile::Dds};
 use rayon::prelude::*;
 
 /// 8192 × 8192, Unity's usual largest texture.
-pub(super) const MAX_PIXELS: usize = 8192 * 8192;
+const MAX_PIXELS: usize = 8192 * 8192;
+
+/// How many pixels an image has, when there are some and not too many to decode.
+fn pixel_count(width: u32, height: u32) -> Result<usize, String> {
+    (width as usize)
+        .checked_mul(height as usize)
+        .filter(|n| (1..=MAX_PIXELS).contains(n))
+        .ok_or_else(|| "invalid dimensions".to_owned())
+}
+
+/// The size in an image's header, refused as in [`pixel_count`].
+pub(super) fn checked_dimensions(reader: ImageReader<Cursor<&[u8]>>) -> Result<(u32, u32), String> {
+    let (w, h) = reader.into_dimensions().map_err(|e| e.to_string())?;
+    pixel_count(w, h)?;
+    Ok((w, h))
+}
 
 pub(super) fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if data.len() < 18 {
@@ -21,16 +36,13 @@ pub(super) fn decode_tga_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     let height = u16::from_le_bytes([data[14], data[15]]) as u32;
     let bpp = data[16];
     let descriptor = data[17];
-    if width == 0 || height == 0 || (width as usize) * (height as usize) > MAX_PIXELS {
-        return Err("invalid dimensions".into());
-    }
+    let pixel_count = pixel_count(width, height)?;
     let bytes_per_pixel = match bpp {
         8 => 1usize,
         24 => 3,
         32 => 4,
         _ => return Err(format!("unsupported bit depth {bpp}")),
     };
-    let pixel_count = (width as usize) * (height as usize);
     // RLE packs at most 128 pixels per packet: a short file can't hold a big image,
     // so it is refused before the pixel buffer is allocated.
     if pixel_count > data.len().saturating_mul(128) {
@@ -147,9 +159,7 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     if !matches!(depth, 8 | 16) || !matches!(color_mode, 1 | 3) || channels == 0 {
         return Err("only 8/16-bit Grayscale/RGB flat PSDs are supported".into());
     }
-    if width == 0 || height == 0 || (width as usize) * (height as usize) > MAX_PIXELS {
-        return Err("invalid PSD dimensions".into());
-    }
+    let pixels = pixel_count(width, height)?;
 
     let mut pos = 26usize;
     for _ in 0..3 {
@@ -169,7 +179,6 @@ pub(super) fn decode_psd_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     }
     let compression = u16::from_be_bytes([data[pos], data[pos + 1]]);
     pos += 2;
-    let pixels = (width as usize) * (height as usize);
     // PackBits expands at most 128 times: refuse a short file before allocating planes.
     if pixels > (data.len() - pos).saturating_mul(128) {
         return Err("truncated: too little data for its dimensions".into());
@@ -268,13 +277,9 @@ pub(super) fn decode_dds_to_rgba(data: &[u8]) -> Result<RgbaImage, String> {
     let mut cursor = Cursor::new(data);
     let dds = Dds::read(&mut cursor).map_err(|e| e.to_string())?;
     let surface = Surface::from_dds(&dds).map_err(|e| e.to_string())?;
-    let pixels = (surface.width as usize).checked_mul(surface.height as usize);
-    if surface.width == 0
-        || surface.height == 0
-        || surface.depth > 1
-        || pixels.is_none_or(|p| p > MAX_PIXELS)
-    {
-        return Err("invalid DDS dimensions".into());
+    pixel_count(surface.width, surface.height)?;
+    if surface.depth > 1 {
+        return Err("volume textures are unsupported".into());
     }
     if is_float_dds_format(surface.image_format) {
         let img = surface
@@ -310,13 +315,7 @@ fn is_float_dds_format(fmt: DdsImageFormat) -> bool {
 }
 
 fn check_reader_dimensions(data: &[u8], format: ImageFormat) -> Result<(), String> {
-    let reader = ImageReader::with_format(Cursor::new(data), format);
-    let (w, h) = reader.into_dimensions().map_err(|e| e.to_string())?;
-    let pixels = (w as usize).checked_mul(h as usize);
-    if w == 0 || h == 0 || pixels.is_none_or(|p| p > MAX_PIXELS) {
-        return Err("invalid dimensions".into());
-    }
-    Ok(())
+    checked_dimensions(ImageReader::with_format(Cursor::new(data), format)).map(drop)
 }
 
 pub(super) fn decode_hdr_format_to_rgba(

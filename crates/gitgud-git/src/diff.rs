@@ -121,24 +121,11 @@ impl Repo {
         let committer = commit.committer().map_err(read_err)?;
         let parents = parents_of(&repo, &commit)?;
 
-        let new_tree = commit.tree().map_err(read_err)?;
-        let old_tree = match parents.first() {
-            Some(p) => repo
-                .find_commit(*p)
-                .map_err(read_err)?
-                .tree()
-                .map_err(read_err)?,
-            None => repo.empty_tree(),
-        };
-        let changes = repo
-            .diff_tree_to_tree(
-                &old_tree,
-                &new_tree,
-                gix::diff::Options::default().with_rewrites(None),
-            )
-            .map_err(read_err)?;
-        let mut files: Vec<FileChange> = changes.iter().filter_map(file_change).collect();
-        files.sort_by(|a, b| a.path.cmp(&b.path));
+        let files = tree_files(
+            &repo,
+            &first_parent_tree(&repo, &parents)?,
+            &commit.tree().map_err(read_err)?,
+        )?;
 
         Ok(CommitDetail {
             id: commit.id.to_string(),
@@ -292,6 +279,39 @@ fn person(sig: &gix::actor::SignatureRef<'_>) -> Result<Person, Error> {
     })
 }
 
+/// The tree of the first of `parents`, empty for a root commit.
+pub(crate) fn first_parent_tree<'r>(
+    repo: &'r gix::Repository,
+    parents: &[ObjectId],
+) -> Result<gix::Tree<'r>, Error> {
+    match parents.first() {
+        Some(p) => commit_tree(repo, *p),
+        None => Ok(repo.empty_tree()),
+    }
+}
+
+pub(crate) fn commit_tree(
+    repo: &gix::Repository,
+    commit: ObjectId,
+) -> Result<gix::Tree<'_>, Error> {
+    let commit = repo.find_commit(commit).map_err(read_err)?;
+    commit.tree().map_err(read_err)
+}
+
+/// The files that differ between two trees, without rename detection, sorted by path.
+pub(crate) fn tree_files(
+    repo: &gix::Repository,
+    old: &gix::Tree<'_>,
+    new: &gix::Tree<'_>,
+) -> Result<Vec<FileChange>, Error> {
+    let changes = repo
+        .diff_tree_to_tree(old, new, gix::diff::Options::default().with_rewrites(None))
+        .map_err(read_err)?;
+    let mut files: Vec<FileChange> = changes.iter().filter_map(file_change).collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
 pub(crate) fn file_change(change: &ChangeDetached) -> Option<FileChange> {
     let (location, kind) = match change {
         ChangeDetached::Addition {
@@ -332,7 +352,15 @@ pub(crate) fn blob_at(
     commit: &gix::Commit<'_>,
     path: &str,
 ) -> Result<Option<Vec<u8>>, Error> {
-    let tree = commit.tree().map_err(read_err)?;
+    blob_in_tree(repo, &commit.tree().map_err(read_err)?, path)
+}
+
+/// `path` in `tree` as git diffs it: a submodule reads as the commit it pins.
+pub(crate) fn blob_in_tree(
+    repo: &gix::Repository,
+    tree: &gix::Tree<'_>,
+    path: &str,
+) -> Result<Option<Vec<u8>>, Error> {
     let Some(entry) = tree.lookup_entry_by_path(path).map_err(read_err)? else {
         return Ok(None);
     };
@@ -342,11 +370,14 @@ pub(crate) fn blob_at(
         return Ok(Some(blob.take_data()));
     }
     if mode.is_commit() {
-        return Ok(Some(
-            format!("Subproject commit {}\n", entry.object_id()).into_bytes(),
-        ));
+        return Ok(Some(submodule_bytes(entry.object_id())));
     }
     Ok(None)
+}
+
+/// What a submodule pinned at `commit` reads as in a diff.
+pub(crate) fn submodule_bytes(commit: ObjectId) -> Vec<u8> {
+    format!("Subproject commit {commit}\n").into_bytes()
 }
 
 pub fn is_binary(data: &[u8]) -> bool {

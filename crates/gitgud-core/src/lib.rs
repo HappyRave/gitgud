@@ -18,8 +18,7 @@ pub use gitgud_git::{
     proposals, rebase, remote, remote_url, remotes, repo, repo_state, sequencer, snapshot, stacks,
     stash, sync, tags, task, watch, worktree, worktrees,
 };
-pub use gitgud_media::{audio, font, image, preview, video};
+pub use gitgud_media::{audio, disk_cache, font, image, preview, video};
 pub use gitgud_unity::{model, partial_lfs, scene_watch, unity, unity_merge, unity_yaml};
 
 use gitgud_git::{atomic_file, clock, debug_env, job, unity_scan, version};
-use gitgud_media::disk_cache;

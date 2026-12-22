@@ -543,12 +543,12 @@ pub fn sprite_sheet(
     after: &Version,
 ) -> Result<SpriteSheet, Error> {
     let meta = format!("{texture}.meta");
-    let read = |v: &Version| -> Result<Option<(String, Vec<sprites::Sprite>)>, Error> {
+    let read = |v: &Version| -> Result<_, Error> {
         Ok(Files::new(repo, v)?
             .read_text(&meta)?
             .map(|t| sprites::read_sprites(&t)))
     };
-    let (mode, after_sprites) = read(after)?.unwrap_or_else(|| ("none".into(), Vec::new()));
+    let (mode, after_sprites) = read(after)?.unwrap_or_default();
     let before_sprites = match before {
         Some(v) => read(v)?.map(|(_, s)| s),
         None => None,
@@ -660,9 +660,9 @@ fn used_model_infos(
     repo: &Repo,
     git: Option<&GitCli>,
     scene: &ModelScene,
-    version: &Version,
-    metas: &HashMap<String, Arc<Meta>>,
+    guids: &Guids<'_>,
 ) -> BTreeMap<String, Arc<ModelInfo>> {
+    let version = guids.files.version;
     let mut paths: Vec<&str> = scene
         .nodes
         .iter()
@@ -678,27 +678,23 @@ fn used_model_infos(
         .collect();
     paths.sort_unstable();
     paths.dedup();
+    let models: Vec<_> = paths
+        .into_iter()
+        .map(|p| (p, guids.meta(p).ok().flatten()))
+        .collect();
     let threads = std::thread::available_parallelism()
         .map_or(1, std::num::NonZero::get)
         .min(8);
-    let chunk = paths.len().div_ceil(threads).max(1);
+    let chunk = models.len().div_ceil(threads).max(1);
     std::thread::scope(|s| {
-        let handles: Vec<_> = paths
+        let handles: Vec<_> = models
             .chunks(chunk)
             .map(|part| {
                 s.spawn(move || {
                     part.iter()
-                        .filter_map(|p| {
-                            let arc = model_info_kept(
-                                repo,
-                                git,
-                                p,
-                                version,
-                                true,
-                                metas.get(*p).cloned(),
-                            )
-                            .ok()?;
-                            Some(((*p).to_owned(), arc))
+                        .filter_map(|(p, meta)| {
+                            let arc = model_info_kept(repo, git, p, version, true, meta.clone());
+                            Some(((*p).to_owned(), arc.ok()?))
                         })
                         .collect::<Vec<_>>()
                 })
@@ -732,7 +728,7 @@ fn read_model_info(
         models: BTreeMap::new(),
     };
     if kind == ModelKind::Prefab {
-        let (mut scene, materials, mut metas) = prefab::PrefabBuilder::new(&guids).build(path)?;
+        let (mut scene, materials) = prefab::PrefabBuilder::new(&guids).build(path)?;
         let mut clips: HashMap<String, Vec<(String, ClipSource)>> = HashMap::new();
         for (node, controller) in scene
             .nodes
@@ -742,7 +738,7 @@ fn read_model_info(
             .collect::<Vec<_>>()
         {
             if !clips.contains_key(&controller) {
-                let found = anim::controller_clips(&controller, &guids, &mut metas)?;
+                let found = anim::controller_clips(&controller, &guids)?;
                 clips.insert(controller.clone(), found);
             }
             for (name, source) in &clips[&controller] {
@@ -753,7 +749,7 @@ fn read_model_info(
                 });
             }
         }
-        info.models = used_model_infos(repo, git, &scene, version, &metas);
+        info.models = used_model_infos(repo, git, &scene, &guids);
         info.scene = Some(scene);
         info.materials = materials;
         info.from_disk = files.disk_reads();
@@ -761,9 +757,7 @@ fn read_model_info(
     }
     let parsed_meta = match preloaded_meta {
         Some(meta) => Some(meta),
-        None => files
-            .read_text(&format!("{path}.meta"))?
-            .map(|text| Arc::new(Meta::parse(&text))),
+        None => guids.meta(path)?,
     };
     if let Some(meta) = parsed_meta {
         info.scale = meta.global_scale;

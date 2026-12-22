@@ -7,7 +7,7 @@ use gitgud_core::git::{self, GitInfo};
 use gitgud_core::git_tools::{self, GitInventory};
 use gitgud_core::hosting;
 use gitgud_core::ignore::IgnoreScope;
-use gitgud_core::remote::{PullStrategy, PushInfo};
+use gitgud_core::remote::{PullStrategy, PushInfo, PushSpec};
 use gitgud_core::remotes::RemoteInfo;
 use gitgud_core::repo::Error;
 use gitgud_core::session::{Opened, PullResult, PushResult, Session};
@@ -182,16 +182,14 @@ pub async fn push<R: Runtime>(
     unlock: Vec<String>,
 ) -> Result<PushResult, JobError> {
     crate::with_job_error(app, move |s| {
-        let target = remote_branch.as_deref().unwrap_or(&branch);
-        s.push(
-            id,
-            &remote,
-            &branch,
-            target,
+        let push = PushSpec {
+            remote: &remote,
+            branch: &branch,
+            remote_branch: remote_branch.as_deref().unwrap_or(&branch),
             set_upstream,
             force_with_lease,
-            &unlock,
-        )
+        };
+        s.push(id, push, &unlock)
     })
     .await
 }

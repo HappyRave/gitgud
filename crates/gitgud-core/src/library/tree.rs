@@ -33,14 +33,7 @@ pub(super) fn insert_repos(guard: &mut StoreInner, entries: &[AddRepoEntry]) -> 
             .filter(|n| !n.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| repo_display_name(&normalized));
-        let order = guard
-            .state
-            .repos
-            .iter()
-            .filter(|r| r.folder_id == folder_id)
-            .map(|r| r.order)
-            .max()
-            .map_or(0, |m| m + 1);
+        let order = next_order(&guard.state.repos, folder_id.as_deref());
         guard.state.repos.push(LibraryRepo {
             id: format!("r-{id_num}"),
             name,
@@ -103,24 +96,22 @@ fn ensure_folder_path(guard: &mut StoreInner, folder_path: &str) -> Option<Strin
             parent = Some(existing.id.clone());
             continue;
         }
-        let id = format!("f-{}", alloc_id(&mut guard.next_id));
-        let order = guard
-            .state
-            .folders
-            .iter()
-            .filter(|f| f.parent_id == parent)
-            .map(|f| f.order)
-            .max()
-            .map_or(0, |m| m + 1);
-        guard.state.folders.push(LibraryFolder {
-            id: id.clone(),
-            name: name.to_owned(),
-            parent_id: parent.clone(),
-            order,
-        });
-        parent = Some(id);
+        parent = Some(push_folder(guard, name, parent));
     }
     parent
+}
+
+/// Adds folder `name` last under `parent_id`; returns its id.
+pub(super) fn push_folder(guard: &mut StoreInner, name: &str, parent_id: Option<String>) -> String {
+    let id = format!("f-{}", alloc_id(&mut guard.next_id));
+    let order = next_order(&guard.state.folders, parent_id.as_deref());
+    guard.state.folders.push(LibraryFolder {
+        id: id.clone(),
+        name: name.to_owned(),
+        parent_id,
+        order,
+    });
+    id
 }
 
 pub(super) fn is_descendant(
@@ -146,67 +137,81 @@ pub(super) fn is_descendant(
     false
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn reorder_siblings<T>(
-    items: &mut [T],
-    id_of: impl Fn(&T) -> &str,
-    parent_of: impl Fn(&T) -> Option<&str>,
-    order_mut: impl Fn(&mut T) -> &mut usize,
-    sort_name: impl Fn(&T) -> String,
-    target_parent: Option<&str>,
-    moved_id: &str,
-    target_order: usize,
-) -> bool {
-    let mut siblings: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| parent_of(item) == target_parent && id_of(item) != moved_id)
-        .map(|(i, _)| i)
+/// A folder or repository, which has a place among the others in its folder.
+pub(super) trait Placed {
+    fn parent(&self) -> Option<&str>;
+    fn name(&self) -> &str;
+    fn order(&self) -> usize;
+    fn set_order(&mut self, order: usize);
+}
+
+impl Placed for LibraryFolder {
+    fn parent(&self) -> Option<&str> {
+        self.parent_id.as_deref()
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn order(&self) -> usize {
+        self.order
+    }
+    fn set_order(&mut self, order: usize) {
+        self.order = order;
+    }
+}
+
+impl Placed for LibraryRepo {
+    fn parent(&self) -> Option<&str> {
+        self.folder_id.as_deref()
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn order(&self) -> usize {
+        self.order
+    }
+    fn set_order(&mut self, order: usize) {
+        self.order = order;
+    }
+}
+
+/// The items in folder `parent`, by index, in the order shown.
+fn siblings<T: Placed>(items: &[T], parent: Option<&str>) -> Vec<usize> {
+    let mut found: Vec<usize> = (0..items.len())
+        .filter(|&i| items[i].parent() == parent)
         .collect();
-    siblings.sort_by_key(|&i| (*order_mut(&mut items[i]), sort_name(&items[i])));
-    let Some(moved_idx) = items.iter().position(|item| id_of(item) == moved_id) else {
-        return false;
-    };
-    let mut prev_all: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| parent_of(item) == target_parent)
-        .map(|(i, _)| i)
-        .collect();
-    prev_all.sort_by_key(|&i| (*order_mut(&mut items[i]), sort_name(&items[i])));
-    let pos = target_order.min(siblings.len());
-    siblings.insert(pos, moved_idx);
-    let mut changed = prev_all != siblings;
-    for (order, &idx) in siblings.iter().enumerate() {
-        let slot = order_mut(&mut items[idx]);
-        if *slot != order {
-            *slot = order;
-            changed = true;
-        }
+    found.sort_by_key(|&i| (items[i].order(), items[i].name().to_lowercase()));
+    found
+}
+
+fn next_order<T: Placed>(items: &[T], parent: Option<&str>) -> usize {
+    let last = items.iter().filter(|x| x.parent() == parent);
+    last.map(T::order).max().map_or(0, |m| m + 1)
+}
+
+/// Moves the item at `moved` to place `target` in its folder. Returns whether anything changed.
+pub(super) fn reorder_siblings<T: Placed>(items: &mut [T], moved: usize, target: usize) -> bool {
+    let before = siblings(items, items[moved].parent());
+    let mut after: Vec<usize> = before.iter().copied().filter(|&i| i != moved).collect();
+    after.insert(target.min(after.len()), moved);
+    number(items, &after) || before != after
+}
+
+/// Numbers the items in folder `parent` from 0, in the order shown.
+pub(super) fn normalize_orders<T: Placed>(items: &mut [T], parent: Option<&str>) {
+    number(items, &siblings(items, parent));
+}
+
+fn number<T: Placed>(items: &mut [T], order: &[usize]) -> bool {
+    let mut changed = false;
+    for (n, &i) in order.iter().enumerate() {
+        changed |= items[i].order() != n;
+        items[i].set_order(n);
     }
     changed
 }
 
-pub(super) fn normalize_orders<T>(
-    items: &mut [T],
-    parent_of: impl Fn(&T) -> Option<&str>,
-    order_mut: impl Fn(&mut T) -> &mut usize,
-    sort_name: impl Fn(&T) -> String,
-    target_parent: Option<&str>,
-) {
-    let mut siblings: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| parent_of(item) == target_parent)
-        .map(|(i, _)| i)
-        .collect();
-    siblings.sort_by_key(|&i| (*order_mut(&mut items[i]), sort_name(&items[i])));
-    for (order, idx) in siblings.into_iter().enumerate() {
-        *order_mut(&mut items[idx]) = order;
-    }
-}
-
-pub(super) fn alloc_id(counter: &mut u64) -> u64 {
+fn alloc_id(counter: &mut u64) -> u64 {
     let id = *counter;
     *counter += 1;
     id

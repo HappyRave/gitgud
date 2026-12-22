@@ -21,7 +21,7 @@ function pack(path: string, level: Level, over: Partial<Pack> = {}): Pack {
     parts: none(),
     onDisk: share(0, 0),
     freeable: share(0, 0),
-    meshes: share(0, 0),
+    cloudMeshes: share(0, 0),
     usedBy: [],
     new: false,
     sandbox: false,
@@ -80,8 +80,8 @@ function plan(state: PartialState, partial: boolean, opts: { onDisk?: "all" | "w
     add(k.total, f.bytes);
     add(p.parts[f.part], f.bytes);
     add(k.parts[f.part], f.bytes);
-    if (f.path.endsWith(".fbx")) {
-      add(k.meshes, f.bytes);
+    if (f.part === "cloud" && f.path.endsWith(".fbx")) {
+      add(k.cloudMeshes, f.bytes);
     }
     if (f.onDisk) {
       add(p.onDisk, f.bytes);

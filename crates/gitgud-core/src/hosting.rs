@@ -10,6 +10,8 @@ use crate::repo::Error;
 
 /// More would be thousands of repos nobody scrolls through.
 const MAX_PAGES: usize = 20;
+/// Bitbucket workspaces listed at the same time, at most.
+const WORKSPACES_AT_ONCE: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -406,47 +408,12 @@ fn bitbucket(api: &str, user: &str, token: &str) -> Result<Option<Vec<RemoteRepo
         .filter_map(|w| w["workspace"]["slug"].as_str().map(str::to_owned))
         .collect();
 
-    if slugs.is_empty() {
-        return Ok(Some(Vec::new()));
-    }
-    type WorkspaceResult = Option<Result<Option<Vec<RemoteRepo>>, Error>>;
-    const MAX_WORKSPACE_WORKERS: usize = 6;
-    let workers = slugs.len().min(MAX_WORKSPACE_WORKERS);
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let results: std::sync::Mutex<Vec<WorkspaceResult>> =
-        std::sync::Mutex::new((0..slugs.len()).map(|_| None).collect());
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            let next_ref = &next;
-            let results_ref = &results;
-            let slugs_ref = &slugs;
-            let agent_ref = &agent;
-            let auth_ref = &auth;
-            s.spawn(move || {
-                loop {
-                    let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if idx >= slugs_ref.len() {
-                        break;
-                    }
-                    let res = fetch_bitbucket_workspace(agent_ref, api, auth_ref, &slugs_ref[idx]);
-                    crate::sync::lock(results_ref)[idx] = Some(res);
-                }
-            });
-        }
-    });
-    let mut repos = Vec::new();
-    for slot in results
-        .into_inner()
-        .unwrap_or_default()
-        .into_iter()
-        .flatten()
-    {
-        let Some(ws_repos) = slot? else {
-            return Ok(None);
-        };
-        repos.extend(ws_repos);
-    }
-    Ok(Some(repos))
+    let repos = crate::sync::map_bounded(&slugs, WORKSPACES_AT_ONCE, |slug| {
+        fetch_bitbucket_workspace(&agent, api, &auth, slug)
+    })
+    .into_iter()
+    .collect::<Result<Option<Vec<_>>, _>>()?;
+    Ok(repos.map(|r| r.into_iter().flatten().collect()))
 }
 
 fn fetch_bitbucket_workspace(

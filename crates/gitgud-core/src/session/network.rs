@@ -16,7 +16,7 @@ use crate::merge::MergeOutcome;
 use crate::oplog::OpLog;
 use crate::partial_lfs;
 use crate::rebase::RebaseOutcome;
-use crate::remote::{PullOutcome, PullStrategy};
+use crate::remote::{PullOutcome, PullStrategy, PushSpec};
 use crate::repo::{Error, Repo};
 use crate::task::{Cancel, Progress};
 
@@ -391,26 +391,26 @@ impl Session {
         Ok(outcome)
     }
 
-    /// Pushes `branch` to `remote`'s `remote_branch`, then gives back the
-    /// LFS locks on `unlock`. Force pushes strictly use `--force-with-lease`. Not recorded in
+    /// Runs `push`, then gives back the LFS locks on `unlock`. Not recorded in
     /// the op log because pushes cannot be undone remotely.
     ///
     /// # Errors
     /// [`Error::Refused`], [`Error::Cancelled`], or git's error.
-    #[allow(clippy::too_many_arguments)]
     pub fn push(
         &self,
         id: u32,
-        remote: &str,
-        branch: &str,
-        remote_branch: &str,
-        set_upstream: bool,
-        force_with_lease: bool,
+        push: PushSpec<'_>,
         unlock: &[String],
     ) -> Result<PushResult, Error> {
         let open = self.get(id)?;
         let git = &self.git()?;
-        let title = match (force_with_lease, branch == remote_branch) {
+        let PushSpec {
+            remote,
+            branch,
+            remote_branch,
+            ..
+        } = push;
+        let title = match (push.force_with_lease, branch == remote_branch) {
             (false, true) => format!("Push {branch}"),
             (false, false) => format!("Push {branch} to {remote}/{remote_branch}"),
             (true, _) => format!("Force-push {branch}"),
@@ -425,16 +425,7 @@ impl Session {
             let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Push");
-            open.repo.push(
-                git,
-                remote,
-                branch,
-                remote_branch,
-                set_upstream,
-                force_with_lease,
-                &mut on_progress,
-                cancel,
-            )?;
+            open.repo.push(git, push, &mut on_progress, cancel)?;
             let mut still_locked = Vec::new();
             if !unlock.is_empty() {
                 job.step("Unlock files");
@@ -448,7 +439,7 @@ impl Session {
             job.step("Update view");
             on_progress(Progress::uncancellable_step("Updating view"));
             Ok(PushResult {
-                opened: self.refresh_inner(id, RefreshKind::RefsOnly, set_upstream)?,
+                opened: self.refresh_inner(id, RefreshKind::RefsOnly, push.set_upstream)?,
                 still_locked,
             })
         })

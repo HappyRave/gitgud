@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use yaml_rust2::Yaml;
@@ -7,7 +6,6 @@ use yaml_rust2::Yaml;
 use super::guids::{Guids, short};
 use super::material::{BUILTIN_EXTRA, Material};
 use super::mesh_asset::{self, MESH_CLASS as MESH};
-use super::meta::Meta;
 use super::tree::base_name;
 use super::yaml::{Doc, ObjRef, docs_reading, num, obj_ref, quat, scalar, vec3};
 use super::{ModelKind, model_kind};
@@ -282,8 +280,6 @@ fn drop_lower_lods(docs: &[Doc], tree: &mut Tree, alias: &HashMap<i64, i64>) {
     }
 }
 
-pub(crate) type BuiltPrefab = (ModelScene, Vec<Material>, HashMap<String, Arc<Meta>>);
-
 const MAX_NODES: usize = 100_000;
 
 pub(crate) struct PrefabBuilder<'a, 'g> {
@@ -295,8 +291,6 @@ pub(crate) struct PrefabBuilder<'a, 'g> {
     nested: HashMap<String, Tree>,
     /// The prefabs being assembled, outermost first, so one that places itself is caught.
     building: Vec<String>,
-    /// Model `.meta`s already read, by model path: a scene names the same few thousands of times.
-    metas: HashMap<String, Arc<Meta>>,
     /// `.mat` files to load into `materials` once the walk is done, by index: their
     /// files are then read together.
     unloaded: Vec<(usize, String)>,
@@ -316,7 +310,6 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             missing: Vec::new(),
             nested: HashMap::new(),
             building: Vec::new(),
-            metas: HashMap::new(),
             unloaded: Vec::new(),
             parsed: HashMap::new(),
             total_nodes: 0,
@@ -324,24 +317,33 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
         }
     }
 
-    /// The `.meta` of model `path`, read once per build (empty when there is none).
-    fn model_meta(&mut self, path: &str) -> Result<Arc<Meta>, Error> {
-        if let Some(meta) = self.metas.get(path) {
-            return Ok(meta.clone());
+    /// Counts the nodes of `tree`, cut to what the budget has left. Returns whether it was cut.
+    fn fit_budget(&mut self, tree: &mut Tree, path: &str) -> bool {
+        let left = self.max_nodes.saturating_sub(self.total_nodes);
+        if tree.nodes.len() <= left {
+            self.total_nodes += tree.nodes.len();
+            return false;
         }
-        let meta = Arc::new(
-            self.guids
-                .files
-                .read_text(&format!("{path}.meta"))?
-                .map(|t| Meta::parse(&t))
-                .unwrap_or_default(),
-        );
-        self.metas.insert(path.to_owned(), meta.clone());
-        Ok(meta)
+        self.total_nodes = self.max_nodes;
+        tree.nodes.truncate(left);
+        for n in &mut tree.nodes {
+            if n.out.parent.is_some_and(|p| p >= left) {
+                n.out.parent = None;
+            }
+        }
+        self.note_truncated(path);
+        true
+    }
+
+    fn note_truncated(&mut self, path: &str) {
+        self.missing.push(format!(
+            "{path}: prefab exceeds {} nodes; truncated",
+            self.max_nodes
+        ));
     }
 
     /// Assembles the prefab at `path`.
-    pub fn build(mut self, path: &str) -> Result<BuiltPrefab, Error> {
+    pub fn build(mut self, path: &str) -> Result<(ModelScene, Vec<Material>), Error> {
         let text = self
             .guids
             .files
@@ -376,7 +378,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             missing: std::mem::take(&mut self.missing),
             clips: Vec::new(),
         };
-        Ok((scene, self.materials, self.metas))
+        Ok((scene, self.materials))
     }
 
     /// Reads and parses the prefabs `docs` place, all at once and in parallel, for
@@ -447,23 +449,9 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
         let mut tree = Tree {
             nodes: game_object_nodes(&docs, &by_id),
         };
-        if self.total_nodes + tree.nodes.len() > self.max_nodes {
-            let keep = self.max_nodes.saturating_sub(self.total_nodes);
-            self.total_nodes = self.max_nodes;
-            tree.nodes.truncate(keep);
-            let len = tree.nodes.len();
-            for n in &mut tree.nodes {
-                if n.out.parent.is_some_and(|p| p >= len) {
-                    n.out.parent = None;
-                }
-            }
-            self.missing.push(format!(
-                "{path}: prefab exceeds {} nodes; truncated",
-                self.max_nodes
-            ));
+        if self.fit_budget(&mut tree, path) {
             return Ok(tree);
         }
-        self.total_nodes += tree.nodes.len();
 
         let mut instance_roots: Vec<(usize, i64)> = Vec::new();
         for d in docs
@@ -471,10 +459,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
             .filter(|d| d.class_id == PREFAB_INSTANCE && !d.stripped)
         {
             if self.total_nodes >= self.max_nodes {
-                self.missing.push(format!(
-                    "{path}: prefab exceeds {} nodes; truncated",
-                    self.max_nodes
-                ));
+                self.note_truncated(path);
                 break;
             }
             let instance = id(&d.file_id);
@@ -670,25 +655,9 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
     /// places itself or nests too deep, or isn't in this version.
     fn nested_tree(&mut self, src: &str, depth: usize) -> Result<Option<Tree>, Error> {
         if let Some(tree) = self.nested.get(src) {
-            if self.total_nodes + tree.nodes.len() > self.max_nodes {
-                let keep = self.max_nodes.saturating_sub(self.total_nodes);
-                self.total_nodes = self.max_nodes;
-                let mut partial = tree.clone();
-                partial.nodes.truncate(keep);
-                let len = partial.nodes.len();
-                for n in &mut partial.nodes {
-                    if n.out.parent.is_some_and(|p| p >= len) {
-                        n.out.parent = None;
-                    }
-                }
-                self.missing.push(format!(
-                    "{src}: prefab exceeds {} nodes; truncated",
-                    self.max_nodes
-                ));
-                return Ok(Some(partial));
-            }
-            self.total_nodes += tree.nodes.len();
-            return Ok(Some(tree.clone()));
+            let mut tree = tree.clone();
+            self.fit_budget(&mut tree, src);
+            return Ok(Some(tree));
         }
         if self.building.iter().any(|b| b == src) {
             self.missing
@@ -720,7 +689,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
 
     /// A model file dropped into a prefab: one node that draws the whole model.
     fn model_instance(&mut self, path: &str) -> Result<Tree, Error> {
-        let meta = self.model_meta(path)?;
+        let meta = self.guids.meta(path)?.unwrap_or_default();
         let stem = base_name(path);
         let name = stem.rsplit_once('.').map_or(stem, |(s, _)| s).to_owned();
         Ok(Tree {
@@ -907,7 +876,7 @@ impl<'a, 'g> PrefabBuilder<'a, 'g> {
                 id: r.file_id,
             }));
         }
-        let meta = self.model_meta(&path)?;
+        let meta = self.guids.meta(&path)?.unwrap_or_default();
         let name = meta.names.get(&r.file_id).cloned();
         Ok(Some(MeshRef::Asset {
             path,
@@ -1142,7 +1111,7 @@ mod tests {
         let v = Version::Head;
         let files = Files::new(&r, &v).unwrap();
         let guids = Guids::new(&files);
-        let (scene, materials, _) = PrefabBuilder::new(&guids).build(path).unwrap();
+        let (scene, materials) = PrefabBuilder::new(&guids).build(path).unwrap();
         (scene, materials)
     }
 

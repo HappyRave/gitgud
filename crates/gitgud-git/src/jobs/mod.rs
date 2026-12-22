@@ -288,6 +288,17 @@ struct Record {
     notified: Option<Instant>,
 }
 
+impl Record {
+    fn detail(&self) -> JobDetail {
+        JobDetail {
+            job: self.job.clone(),
+            files: self.files.clone(),
+            log: self.log.iter().cloned().collect(),
+            log_dropped: self.log_dropped,
+        }
+    }
+}
+
 impl Jobs {
     /// Calls `listener` with the job each time one is added or changes, and with the ended
     /// jobs [`job_history::keep`] dropped when it ended.
@@ -400,14 +411,7 @@ impl Jobs {
 
     #[must_use]
     pub fn detail(&self, id: JobId) -> Option<JobDetail> {
-        let cell = self.find(id)?;
-        let r = lock(&cell.record);
-        Some(JobDetail {
-            job: r.job.clone(),
-            files: r.files.clone(),
-            log: r.log.iter().cloned().collect(),
-            log_dropped: r.log_dropped,
-        })
+        self.find(id).map(|c| lock(&c.record).detail())
     }
 
     /// [`taskbar`] over the live jobs, without copying them.
@@ -475,18 +479,7 @@ impl Jobs {
     /// The ended jobs as the history saves them, newest first.
     fn saved(&self) -> Vec<JobDetail> {
         let reg = lock(&self.0.state);
-        reg.ended
-            .iter()
-            .map(|c| {
-                let r = lock(&c.record);
-                JobDetail {
-                    job: r.job.clone(),
-                    files: r.files.clone(),
-                    log: r.log.iter().cloned().collect(),
-                    log_dropped: r.log_dropped,
-                }
-            })
-            .collect()
+        reg.ended.iter().map(|c| lock(&c.record).detail()).collect()
     }
 
     fn changed(&self) {

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::change_stats::{FileStat, modified_in, side_stats, untracked_stat};
 use crate::cli::GitCli;
-use crate::diff::{FileChange, FileDiff, blob_at, file_change, file_diff_in_repo, find_commit};
+use crate::diff::{FileChange, FileDiff, blob_at, file_diff_in_repo, find_commit, tree_files};
 use crate::repo::{Change, Error, Repo, read_err};
 use crate::worktree::Versions;
 
@@ -220,49 +220,20 @@ pub fn take_version(git: &GitCli, repo: &Repo, rev: &str, path: &str) -> Result<
     let gix = repo.gix();
     let commit = find_commit(&gix, &id)?;
     let tree = commit.tree().map_err(read_err)?;
-    let input = format!("{path}\0");
     match tree.lookup_entry_by_path(path).map_err(read_err)? {
-        Some(e) if e.mode().is_tree() => {
-            return Err(Error::Refused(format!("{path} is a directory")));
-        }
+        Some(e) if e.mode().is_tree() => Err(Error::Refused(format!("{path} is a directory"))),
         Some(e) if e.mode().is_commit() => {
             let cacheinfo = format!("160000,{},{path}", e.object_id());
             git.run(
                 repo.root(),
                 &["update-index", "--add", "--cacheinfo", &cacheinfo],
                 None,
-            )?;
+            )
+            .map(drop)
         }
-        Some(_) => {
-            git.run(
-                repo.root(),
-                &[
-                    "--literal-pathspecs",
-                    "checkout",
-                    &id,
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ],
-                Some(input.as_bytes()),
-            )?;
-        }
-        None => {
-            git.run(
-                repo.root(),
-                &[
-                    "--literal-pathspecs",
-                    "rm",
-                    "-q",
-                    "-f",
-                    "--ignore-unmatch",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ],
-                Some(input.as_bytes()),
-            )?;
-        }
+        Some(_) => repo.with_paths(git, &["checkout", &id], &[path]),
+        None => repo.with_paths(git, &["rm", "-q", "-f", "--ignore-unmatch"], &[path]),
     }
-    Ok(())
 }
 
 pub fn versions(repo: &Repo, from: &Point, to: &Point, path: &str) -> Result<Versions, Error> {
@@ -357,16 +328,7 @@ fn tree_changes(repo: &Repo, from: &str, to: &str) -> Result<Vec<FileChange>, Er
     let gix = repo.gix();
     let old = find_commit(&gix, from)?.tree().map_err(read_err)?;
     let new = find_commit(&gix, to)?.tree().map_err(read_err)?;
-    let changes = gix
-        .diff_tree_to_tree(
-            &old,
-            &new,
-            gix::diff::Options::default().with_rewrites(None),
-        )
-        .map_err(read_err)?;
-    let mut files: Vec<FileChange> = changes.iter().filter_map(file_change).collect();
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(files)
+    tree_files(&gix, &old, &new)
 }
 
 /// The work tree (tracked changes and untracked files) against commit `from`.

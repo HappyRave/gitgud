@@ -5,7 +5,10 @@ use gix::ObjectId;
 use serde::Serialize;
 
 use crate::cli::{GitCli, command_error, failure_message};
-use crate::diff::{CommitDetail, FileChange, FileDiff, Person, blob_at, file_diff_in_repo};
+use crate::diff::{
+    CommitDetail, FileDiff, Person, blob_at, commit_tree, file_diff_in_repo, find_commit,
+    first_parent_tree, tree_files,
+};
 use crate::repo::{EntryKind, Error, Repo, read_err};
 
 /// One entry from `refs/stash` (`stash@{index}`).
@@ -169,9 +172,15 @@ impl Repo {
     /// [`Error::Read`] when `id` isn't a commit.
     pub fn stash_untracked_parent(&self, id: &str) -> Result<Option<String>, Error> {
         let repo = self.gix();
-        let oid = ObjectId::from_hex(id.as_bytes()).map_err(read_err)?;
-        let commit = repo.find_commit(oid).map_err(read_err)?;
+        let commit = find_commit(&repo, id)?;
         Ok(commit.parent_ids().nth(2).map(|p| p.to_string()))
+    }
+
+    fn stash_entry(&self, index: usize) -> Result<StashEntry, Error> {
+        self.stashes()?
+            .into_iter()
+            .find(|e| e.index == index)
+            .ok_or_else(|| Error::Refused(format!("stash@{{{index}}} does not exist")))
     }
 
     /// Files and metadata of `stash@{index}`, including `-u` untracked files.
@@ -179,59 +188,24 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] when `index` doesn't exist; [`Error::Read`] otherwise.
     pub fn stash_detail(&self, index: usize) -> Result<CommitDetail, Error> {
-        let entry = self
-            .stashes()?
-            .into_iter()
-            .find(|e| e.index == index)
-            .ok_or_else(|| Error::Refused(format!("stash@{{{index}}} does not exist")))?;
+        let entry = self.stash_entry(index)?;
         let repo = self.gix();
-        let oid = ObjectId::from_hex(entry.id.as_bytes()).map_err(read_err)?;
-        let commit = repo.find_commit(oid).map_err(read_err)?;
+        let commit = find_commit(&repo, &entry.id)?;
         let author = commit.author().map_err(read_err)?;
         let committer = commit.committer().map_err(read_err)?;
         let parents: Vec<ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
 
-        let new_tree = commit.tree().map_err(read_err)?;
-        let old_tree = match parents.first() {
-            Some(p) => repo
-                .find_commit(*p)
-                .map_err(read_err)?
-                .tree()
-                .map_err(read_err)?,
-            None => repo.empty_tree(),
-        };
-        let changes = repo
-            .diff_tree_to_tree(
-                &old_tree,
-                &new_tree,
-                gix::diff::Options::default().with_rewrites(None),
-            )
-            .map_err(read_err)?;
-        let mut files: Vec<FileChange> = changes
-            .iter()
-            .filter_map(crate::diff::file_change)
-            .collect();
+        let mut files = tree_files(
+            &repo,
+            &first_parent_tree(&repo, &parents)?,
+            &commit.tree().map_err(read_err)?,
+        )?;
 
-        if let Some(untracked_id) = parents.get(2) {
-            let empty = repo.empty_tree();
-            let untracked_tree = repo
-                .find_commit(*untracked_id)
-                .map_err(read_err)?
-                .tree()
-                .map_err(read_err)?;
-            let extra = repo
-                .diff_tree_to_tree(
-                    &empty,
-                    &untracked_tree,
-                    gix::diff::Options::default().with_rewrites(None),
-                )
-                .map_err(read_err)?;
+        if let Some(untracked) = parents.get(2) {
+            let untracked = commit_tree(&repo, *untracked)?;
+            let extra = tree_files(&repo, &repo.empty_tree(), &untracked)?;
             let seen: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
-            for change in extra.iter().filter_map(crate::diff::file_change) {
-                if !seen.contains(&change.path) {
-                    files.push(change);
-                }
-            }
+            files.extend(extra.into_iter().filter(|f| !seen.contains(&f.path)));
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));
 
@@ -269,14 +243,9 @@ impl Repo {
         path: &str,
         ignore_whitespace: bool,
     ) -> Result<FileDiff, Error> {
-        let entry = self
-            .stashes()?
-            .into_iter()
-            .find(|e| e.index == index)
-            .ok_or_else(|| Error::Refused(format!("stash@{{{index}}} does not exist")))?;
+        let entry = self.stash_entry(index)?;
         let repo = self.gix();
-        let oid = ObjectId::from_hex(entry.id.as_bytes()).map_err(read_err)?;
-        let commit = repo.find_commit(oid).map_err(read_err)?;
+        let commit = find_commit(&repo, &entry.id)?;
         let parents: Vec<ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
 
         let new = blob_at(&repo, &commit, path)?;

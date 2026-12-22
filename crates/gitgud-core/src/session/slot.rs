@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use super::keeper::Wake;
 use super::lock;
-use super::status::CachedStatus;
+use super::status::{CachedStatus, FileStamp};
 use crate::graph::Graph;
 use crate::history::{Action, PlanPrediction};
 use crate::partial_lfs::FollowCheck;
@@ -25,7 +25,7 @@ pub struct OpenRepo {
     pub repo: Arc<Repo>,
     pub graph: Arc<Graph>,
     pub graph_version: u32,
-    pub(super) config_stamp: Option<(SystemTime, u64)>,
+    pub(super) config_stamp: FileStamp,
     pub(super) config_hash: Option<u64>,
     pub(super) slot: Arc<RepoSlot>,
 }

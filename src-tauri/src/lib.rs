@@ -83,7 +83,7 @@ fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
         .function_casing(tauri_specta::Casing::SnakeCase)
         .dangerously_cast_bigints_to_number()
         .typ::<gitgud_core::session::News>()
-        .typ::<commands::library::FetchManyProgress>()
+        .typ::<gitgud_core::session::FetchManyProgress>()
         .typ::<gitgud_core::ops::CommitOptions>()
         .commands(tauri_specta::collect_commands![
             commands::git::git_info::<R>,
@@ -242,7 +242,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
     } else {
         builder
     };
-    let protocol_pool = std::sync::Arc::new(protocol::ProtocolPool::new());
+    let protocol_pool = std::sync::Arc::new(protocol::ProtocolPool::default());
     builder
         .manage(Session::default())
         .manage(commands::library::ActiveClone::default())

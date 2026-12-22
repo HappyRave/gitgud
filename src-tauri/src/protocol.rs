@@ -3,75 +3,50 @@ use gitgud_core::model::{model_kind, model_mime};
 use gitgud_core::preview::file_mime;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use gitgud_core::sync::lock;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use tauri::Url;
 use tauri::http::{Response, StatusCode, header};
 
 type Task = Box<dyn FnOnce() + Send + 'static>;
 
-enum PoolState {
-    Idle,
-    Running(mpsc::Sender<Task>),
-    Closed,
-}
-
 /// Bounded, lazily started worker pool for `gitgud://` requests, keeping heavy
-/// decodes and LFS waits off Tokio's shared blocking pool.
+/// decodes and LFS waits off Tokio's shared blocking pool. Its workers end with it.
+#[derive(Default)]
 pub(crate) struct ProtocolPool {
-    workers: usize,
-    state: Mutex<PoolState>,
+    tasks: OnceLock<mpsc::Sender<Task>>,
 }
 
 impl ProtocolPool {
-    pub(crate) fn new() -> Self {
-        let workers =
-            std::thread::available_parallelism().map_or(8, |n| (n.get() * 2).clamp(8, 16));
-        Self {
-            workers,
-            state: Mutex::new(PoolState::Idle),
-        }
-    }
-
     pub(crate) fn spawn(&self, task: impl FnOnce() + Send + 'static) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        match &*state {
-            PoolState::Running(tx) => {
-                let _ = tx.send(Box::new(task));
-            }
-            PoolState::Closed => {}
-            PoolState::Idle => {
-                let (tx, rx) = mpsc::channel::<Task>();
-                let rx = Arc::new(Mutex::new(rx));
-                for i in 0..self.workers {
-                    let rx = rx.clone();
-                    let _ = std::thread::Builder::new()
-                        .name(format!("gitgud-protocol-{i}"))
-                        .spawn(move || {
-                            loop {
-                                let next = {
-                                    let rx = rx.lock().unwrap_or_else(PoisonError::into_inner);
-                                    rx.recv().ok()
-                                };
-                                match next {
-                                    Some(job) => job(),
-                                    None => break,
-                                }
-                            }
-                        });
-                }
-                let _ = tx.send(Box::new(task));
-                *state = PoolState::Running(tx);
-            }
+        let tasks = self.tasks.get_or_init(start_workers);
+        if tasks.send(Box::new(task)).is_err() {
+            eprintln!("gitgud: no thread left to answer a file request");
         }
     }
 }
 
-impl Drop for ProtocolPool {
-    fn drop(&mut self) {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        *state = PoolState::Closed;
+fn start_workers() -> mpsc::Sender<Task> {
+    let workers = std::thread::available_parallelism().map_or(8, |n| (n.get() * 2).clamp(8, 16));
+    let (tx, rx) = mpsc::channel::<Task>();
+    let rx = Arc::new(Mutex::new(rx));
+    for i in 0..workers {
+        let rx = rx.clone();
+        let started = std::thread::Builder::new()
+            .name(format!("gitgud-protocol-{i}"))
+            .spawn(move || {
+                loop {
+                    let next = lock(&rx).recv();
+                    let Ok(task) = next else { break };
+                    task();
+                }
+            });
+        if let Err(e) = started {
+            eprintln!("gitgud: cannot start file request thread {i}: {e}");
+        }
     }
+    tx
 }
 
 const MAX_UPLOAD_BYTES: usize = 128 * 1024 * 1024;
@@ -120,20 +95,7 @@ pub fn respond_timed(
         queue: started - arrived,
         ..Default::default()
     };
-    let mut part = None;
-    let mut immutable = false;
-    let answer = guarded(|| {
-        read(
-            session,
-            method,
-            uri,
-            range,
-            body,
-            &mut steps,
-            &mut part,
-            &mut immutable,
-        )
-    });
+    let answer = guarded(|| read(session, method, uri, range, body, &mut steps));
     let timing = format!(
         "queue;dur={:.1}, read;dur={:.1}, shrink;dur={:.1}, total;dur={:.1}",
         ms(steps.queue),
@@ -142,19 +104,23 @@ pub fn respond_timed(
         ms(started.elapsed()),
     );
     match answer {
-        Ok((bytes, mime, accept_ranges)) => {
+        Ok(Reply {
+            bytes,
+            mime,
+            ranges,
+            part,
+            immutable,
+        }) => {
             let mut reply = Response::builder();
+            if ranges {
+                reply = reply.header(header::ACCEPT_RANGES, "bytes");
+            }
             if let Some((start, total)) = part {
                 let last = (start + bytes.len() as u64).saturating_sub(1);
-                reply = reply
-                    .status(StatusCode::PARTIAL_CONTENT)
-                    .header(header::ACCEPT_RANGES, "bytes")
-                    .header(
-                        header::CONTENT_RANGE,
-                        format!("bytes {start}-{last}/{total}"),
-                    );
-            } else if accept_ranges {
-                reply = reply.header(header::ACCEPT_RANGES, "bytes");
+                reply = reply.status(StatusCode::PARTIAL_CONTENT).header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {start}-{last}/{total}"),
+                );
             }
             let cache_control = if immutable {
                 "public, max-age=31536000, immutable"
@@ -215,7 +181,31 @@ impl ErrReply {
     }
 }
 
-type Answer = Result<(Vec<u8>, &'static str, bool), ErrReply>;
+#[derive(Debug)]
+struct Reply {
+    bytes: Vec<u8>,
+    mime: &'static str,
+    /// Whether a range of it can be asked for.
+    ranges: bool,
+    /// First byte and file length, when `bytes` is only a range.
+    part: Option<(u64, u64)>,
+    /// Whether it stays the same forever, so the webview may keep it.
+    immutable: bool,
+}
+
+impl Reply {
+    fn whole(bytes: Vec<u8>, mime: &'static str) -> Self {
+        Self {
+            bytes,
+            mime,
+            ranges: false,
+            part: None,
+            immutable: false,
+        }
+    }
+}
+
+type Answer = Result<Reply, ErrReply>;
 
 /// `read`, answering 500 when it panics: a decoder that panics on a malformed
 /// file must still answer, or the viewer waits forever.
@@ -239,35 +229,16 @@ pub fn respond(session: &Session, uri: &str) -> Response<Vec<u8>> {
 }
 
 /// Where a `Range: bytes=a-b` or `bytes=a-` header starts and, if it says, ends
-/// (inclusive). `None` for a form answered whole: several ranges, or a suffix.
+/// (inclusive, maybe before the start). `None` for a form answered whole: several
+/// ranges, or a suffix.
 fn byte_range(header: &str) -> Option<(u64, Option<u64>)> {
     let (a, b) = header.strip_prefix("bytes=")?.split_once('-')?;
-    if b.contains(',') {
-        return None;
-    }
     let start = a.trim().parse().ok()?;
     let end = match b.trim() {
         "" => None,
-        b => Some(b.parse::<u64>().ok().filter(|&e| e >= start)?),
+        b => Some(b.parse().ok()?),
     };
     Some((start, end))
-}
-
-fn is_reversed_range(header: &str) -> bool {
-    let Some((a, b)) = header
-        .strip_prefix("bytes=")
-        .and_then(|s| s.split_once('-'))
-    else {
-        return false;
-    };
-    if b.contains(',') {
-        return false;
-    }
-    let Ok(start) = a.trim().parse::<u64>() else {
-        return false;
-    };
-    let b = b.trim();
-    !b.is_empty() && b.parse::<u64>().is_ok_and(|end| end < start)
 }
 
 #[derive(Default)]
@@ -282,16 +253,18 @@ fn ms(d: Duration) -> f64 {
 }
 
 /// Runs `f`, adding its time to `into`.
-fn timed<T>(into: &mut Duration, f: impl FnOnce() -> T) -> T {
+fn timed<T>(into: &mut Duration, f: impl FnOnce() -> Result<T, Error>) -> Result<T, ErrReply> {
     let t = Instant::now();
     let out = f();
     *into += t.elapsed();
-    out
+    out.map_err(fail)
 }
 
-/// The answer to one request; `part` is set to (first byte, file length) when it
-/// answers a range.
-#[allow(clippy::too_many_arguments)]
+fn bad(message: &str) -> ErrReply {
+    ErrReply::plain(StatusCode::BAD_REQUEST, message.to_owned())
+}
+
+/// The answer to one request.
 fn read(
     session: &Session,
     method: &str,
@@ -299,10 +272,7 @@ fn read(
     range: Option<&str>,
     body: &[u8],
     steps: &mut Steps,
-    part: &mut Option<(u64, u64)>,
-    immutable: &mut bool,
 ) -> Answer {
-    let bad = |m: &str| ErrReply::plain(StatusCode::BAD_REQUEST, m.to_owned());
     let url = Url::parse(uri).map_err(|e| bad(&e.to_string()))?;
     let param = |name: &str| {
         url.query_pairs()
@@ -314,26 +284,11 @@ fn read(
         .ok_or_else(|| bad("missing repo"))?;
     if url.path() == "/geometry" {
         let key = param("key").ok_or_else(|| bad("missing key"))?;
-        if method == "POST" {
-            if body.len() > MAX_UPLOAD_BYTES {
-                return Err(ErrReply::plain(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!(
-                        "upload exceeds {} MiB limit",
-                        MAX_UPLOAD_BYTES / (1024 * 1024)
-                    ),
-                ));
-            }
-            session.keep_geometry(repo, &key, body).map_err(fail)?;
-            return Ok((Vec::new(), "text/plain", false));
-        }
-        let kept = timed(&mut steps.read, || session.kept_geometry(repo, &key)).map_err(fail)?;
-        *immutable = true;
-        return kept
-            .map(|bytes| (bytes, "application/octet-stream", false))
-            .ok_or_else(|| {
-                ErrReply::plain(StatusCode::NOT_FOUND, format!("no meshes kept for {key}"))
-            });
+        return if method == "POST" {
+            keep_geometry(session, repo, &key, body)
+        } else {
+            kept_geometry(session, repo, &key, steps)
+        };
     }
     if method != "GET" {
         return Err(ErrReply::plain(
@@ -355,138 +310,175 @@ fn read(
         _ => return Err(bad("unknown version")),
     };
     let max = param("max").and_then(|m| m.parse::<u32>().ok());
-    let bc = param("gpu").as_deref() == Some("bc");
+    let shrink = max.map(|max| Shrink {
+        max,
+        bc: param("gpu").as_deref() == Some("bc"),
+    });
     // `fetch=0`: nothing is downloaded (the LFS dialog's clay pictures).
     let fetch = param("fetch").as_deref() != Some("0");
-    *immutable = fetch && matches!(version, Version::Commit(_) | Version::Parent(_));
-    if url.path() == "/file" {
-        if let Some(hdr) = range
-            && is_reversed_range(hdr)
-        {
-            return Err(ErrReply::plain(
-                StatusCode::RANGE_NOT_SATISFIABLE,
-                "invalid byte range".to_owned(),
-            ));
-        }
-        if let Some((start, end)) = range.and_then(byte_range) {
-            let limit = end.map_or(RANGE_CHUNK, |e| {
-                e.saturating_sub(start).saturating_add(1).min(RANGE_CHUNK)
-            });
-            let got = timed(&mut steps.read, || {
-                session.file_range(repo, &path, &version, start, limit)
-            })
-            .map_err(fail)?;
-            if start >= got.total {
-                return Err(ErrReply {
-                    status: StatusCode::RANGE_NOT_SATISFIABLE,
-                    kind: None,
-                    message: format!("{path} is {} bytes", got.total),
-                    content_range: Some(format!("bytes */{}", got.total)),
-                });
-            }
-            *part = Some((got.start, got.total));
-            return Ok((got.bytes, file_mime(&path), true));
-        }
-        let bytes = timed(&mut steps.read, || {
-            session.file_bytes(repo, &path, &version)
-        })
-        .map_err(fail)?;
-        return Ok((bytes, file_mime(&path), true));
-    }
-    match url.path() {
-        "/model" if param("meshes").is_some() => {
-            let ids = param("meshes").unwrap_or_default();
-            let ids: Vec<&str> = ids.split(',').filter(|s| !s.is_empty()).collect();
-            let bytes = timed(&mut steps.read, || {
-                session.inline_meshes(repo, &path, &version, &ids, fetch)
-            })
-            .map_err(fail)?;
-            Ok((bytes, "application/octet-stream", false))
-        }
-        "/model" if param("terrain").is_some() => {
-            let bytes = timed(&mut steps.read, || {
-                session.terrain_glb(repo, &path, &version, max.unwrap_or(0), fetch)
-            })
-            .map_err(fail)?;
-            Ok((bytes, "model/gltf-binary", false))
-        }
-        "/model" if param("mesh").is_some() => {
-            let mesh = param("mesh").unwrap_or_default();
-            let bytes = timed(&mut steps.read, || {
-                session.inline_mesh(repo, &path, &version, &mesh, fetch)
-            })
-            .map_err(fail)?;
-            Ok((bytes, "model/gltf-binary", false))
-        }
+    let reply = match url.path() {
+        "/file" => serve_file(session, repo, &path, &version, range, steps)?,
         "/model" => {
-            let kind = model_kind(&path).ok_or_else(|| bad("not a 3D model"))?;
-            let bytes = timed(&mut steps.read, || {
-                session.model_bytes(repo, &path, &version, fetch)
-            })
-            .map_err(fail)?;
-            Ok((bytes, model_mime(kind), false))
+            let (bytes, mime) = if let Some(ids) = param("meshes") {
+                let ids: Vec<&str> = ids.split(',').filter(|s| !s.is_empty()).collect();
+                let bytes = timed(&mut steps.read, || {
+                    session.inline_meshes(repo, &path, &version, &ids, fetch)
+                })?;
+                (bytes, "application/octet-stream")
+            } else if param("terrain").is_some() {
+                let bytes = timed(&mut steps.read, || {
+                    session.terrain_glb(repo, &path, &version, max.unwrap_or(0), fetch)
+                })?;
+                (bytes, "model/gltf-binary")
+            } else if let Some(mesh) = param("mesh") {
+                let bytes = timed(&mut steps.read, || {
+                    session.inline_mesh(repo, &path, &version, &mesh, fetch)
+                })?;
+                (bytes, "model/gltf-binary")
+            } else {
+                let kind = model_kind(&path).ok_or_else(|| bad("not a 3D model"))?;
+                let bytes = timed(&mut steps.read, || {
+                    session.model_bytes(repo, &path, &version, fetch)
+                })?;
+                (bytes, model_mime(kind))
+            };
+            Reply::whole(bytes, mime)
         }
         "/audio" => {
-            let bytes = timed(&mut steps.read, || session.audio_wav(repo, &path, &version))
-                .map_err(fail)?;
-            Ok((bytes, "audio/wav", false))
+            let bytes = timed(&mut steps.read, || session.audio_wav(repo, &path, &version))?;
+            Reply::whole(bytes, "audio/wav")
         }
         "/ref" => {
             let reference = param("ref").ok_or_else(|| bad("missing ref"))?;
-            let ref_path = timed(&mut steps.read, || {
+            let path = timed(&mut steps.read, || {
                 session.resolve_model_ref(repo, &path, &reference, &version)
-            })
-            .map_err(fail)?;
-            if let Some(mime) = image_type(&ref_path) {
-                serve_image(session, repo, &ref_path, &version, mime, max, bc, steps)
+            })?;
+            if let Some(mime) = image_type(&path) {
+                serve_image(session, repo, &path, &version, mime, shrink, steps)?
             } else {
                 let bytes = timed(&mut steps.read, || {
-                    session.file_bytes(repo, &ref_path, &version)
-                })
-                .map_err(fail)?;
-                Ok((bytes, "application/octet-stream", false))
+                    session.file_bytes(repo, &path, &version)
+                })?;
+                Reply::whole(bytes, "application/octet-stream")
             }
         }
         "/image" => {
             let mime = image_type(&path).ok_or_else(|| bad("not an image"))?;
-            serve_image(session, repo, &path, &version, mime, max, bc, steps)
+            serve_image(session, repo, &path, &version, mime, shrink, steps)?
         }
-        other => Err(ErrReply::plain(
-            StatusCode::NOT_FOUND,
-            format!("unknown route {other}"),
-        )),
-    }
+        other => {
+            return Err(ErrReply::plain(
+                StatusCode::NOT_FOUND,
+                format!("unknown route {other}"),
+            ));
+        }
+    };
+    Ok(Reply {
+        immutable: fetch && matches!(version, Version::Commit(_) | Version::Parent(_)),
+        ..reply
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
+fn keep_geometry(session: &Session, repo: u32, key: &str, packed: &[u8]) -> Answer {
+    if packed.len() > MAX_UPLOAD_BYTES {
+        return Err(ErrReply::plain(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!(
+                "upload exceeds {} MiB limit",
+                MAX_UPLOAD_BYTES / (1024 * 1024)
+            ),
+        ));
+    }
+    session.keep_geometry(repo, key, packed).map_err(fail)?;
+    Ok(Reply::whole(Vec::new(), "text/plain"))
+}
+
+fn kept_geometry(session: &Session, repo: u32, key: &str, steps: &mut Steps) -> Answer {
+    let bytes = timed(&mut steps.read, || session.kept_geometry(repo, key))?.ok_or_else(|| {
+        ErrReply::plain(StatusCode::NOT_FOUND, format!("no meshes kept for {key}"))
+    })?;
+    Ok(Reply {
+        immutable: true,
+        ..Reply::whole(bytes, "application/octet-stream")
+    })
+}
+
+fn serve_file(
+    session: &Session,
+    repo: u32,
+    path: &str,
+    version: &Version,
+    range: Option<&str>,
+    steps: &mut Steps,
+) -> Answer {
+    let (bytes, part) = if let Some((start, end)) = range.and_then(byte_range) {
+        let asked = match end {
+            None => RANGE_CHUNK,
+            Some(end) => end
+                .checked_sub(start)
+                .map(|n| n.saturating_add(1))
+                .ok_or_else(|| {
+                    ErrReply::plain(
+                        StatusCode::RANGE_NOT_SATISFIABLE,
+                        "invalid byte range".to_owned(),
+                    )
+                })?,
+        };
+        let got = timed(&mut steps.read, || {
+            session.file_range(repo, path, version, start, asked.min(RANGE_CHUNK))
+        })?;
+        if start >= got.total {
+            return Err(ErrReply {
+                content_range: Some(format!("bytes */{}", got.total)),
+                ..ErrReply::plain(
+                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    format!("{path} is {} bytes", got.total),
+                )
+            });
+        }
+        (got.bytes, Some((got.start, got.total)))
+    } else {
+        let bytes = timed(&mut steps.read, || session.file_bytes(repo, path, version))?;
+        (bytes, None)
+    };
+    Ok(Reply {
+        ranges: true,
+        part,
+        ..Reply::whole(bytes, file_mime(path))
+    })
+}
+
+/// How far an image is shrunk for a texture: `max` px a side, block compressed when `bc`.
+#[derive(Clone, Copy)]
+struct Shrink {
+    max: u32,
+    bc: bool,
+}
+
 fn serve_image(
     session: &Session,
     repo: u32,
     path: &str,
     version: &Version,
     mime: &'static str,
-    max: Option<u32>,
-    bc: bool,
+    shrink: Option<Shrink>,
     steps: &mut Steps,
 ) -> Answer {
-    let Some(max) = max else {
-        let bytes =
-            timed(&mut steps.read, || session.image_bytes(repo, path, version)).map_err(fail)?;
-        return Ok((bytes, mime, false));
+    let Some(Shrink { max, bc }) = shrink else {
+        let bytes = timed(&mut steps.read, || session.image_bytes(repo, path, version))?;
+        return Ok(Reply::whole(bytes, mime));
     };
     // Kept textures are found by the file as stored, so a hit decodes nothing.
     let stored = timed(&mut steps.read, || {
         session.stored_image(repo, path, version)
-    })
-    .map_err(fail)?;
+    })?;
     let texture = timed(&mut steps.shrink, || {
         session.preview_texture(repo, path, stored, max, bc)
-    })
-    .map_err(fail)?;
+    })?;
     Ok(match texture {
-        PreviewTexture::Dds(dds) => (dds, "image/vnd-ms.dds", false),
-        PreviewTexture::Png(png) => (png, "image/png", false),
-        PreviewTexture::Original(bytes) => (bytes, mime, false),
+        PreviewTexture::Dds(dds) => Reply::whole(dds, "image/vnd-ms.dds"),
+        PreviewTexture::Png(png) => Reply::whole(png, "image/png"),
+        PreviewTexture::Original(bytes) => Reply::whole(bytes, mime),
     })
 }
 
@@ -868,7 +860,7 @@ mod tests {
     fn reads_byte_range_headers() {
         assert_eq!(byte_range("bytes=0-"), Some((0, None)));
         assert_eq!(byte_range("bytes=5-9"), Some((5, Some(9))));
-        assert_eq!(byte_range("bytes=9-5"), None);
+        assert_eq!(byte_range("bytes=9-5"), Some((9, Some(5))));
         assert_eq!(byte_range("bytes=-500"), None);
         assert_eq!(byte_range("bytes=0-1,4-5"), None);
         assert_eq!(byte_range("items=0-1"), None);
@@ -1025,11 +1017,8 @@ mod tests {
 
     #[test]
     fn protocol_pool_starts_lazily_and_runs_jobs_on_named_workers() {
-        let pool = ProtocolPool::new();
-        assert!(matches!(
-            *pool.state.lock().unwrap_or_else(PoisonError::into_inner),
-            PoolState::Idle
-        ));
+        let pool = ProtocolPool::default();
+        assert!(pool.tasks.get().is_none());
 
         let (tx, rx) = mpsc::channel();
         for _ in 0..4 {

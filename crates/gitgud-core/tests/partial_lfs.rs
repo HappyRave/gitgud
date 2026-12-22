@@ -257,7 +257,7 @@ fn downloads_what_the_build_scenes_use_what_unity_always_loads_and_every_shape()
         ),
         (1, 1, 1)
     );
-    assert_eq!(pack.meshes.files, 1);
+    assert_eq!(pack.cloud_meshes.files, 0, "Auto keeps every shape");
     assert!(
         is_pointer(&clone, "Assets/Scenes/Main.unity"),
         "planning leaves the work tree alone"
@@ -355,6 +355,7 @@ fn a_lean_pack_leaves_its_shapes_in_the_cloud() {
     assert!(is_pointer(&clone, "Assets/Pack/Crate.fbx"));
     let pack = plan.packs.iter().find(|p| p.path == "Assets/Pack").unwrap();
     assert_eq!(pack.level, Level::Lean);
+    assert_eq!(pack.cloud_meshes.files, 1);
     assert_eq!(read(&clone, "Assets/Pack/Used.png"), "used pixels");
 }
 

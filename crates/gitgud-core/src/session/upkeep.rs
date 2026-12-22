@@ -44,6 +44,14 @@ pub(super) fn prune_disk_cache(jobs: &Jobs, repo: &Arc<repo::Repo>) {
     });
 }
 
+/// Background job `title` on `repo`, that nobody asked for.
+pub(super) fn maintenance(repo: &repo::Repo, title: &str) -> JobSpec {
+    JobSpec::new(JobKind::Maintenance, title)
+        .root(repo.root())
+        .background()
+        .uncancellable()
+}
+
 /// Runs `work` on its own thread as background job `title` on `repo`.
 fn background_job(
     jobs: &Jobs,
@@ -51,12 +59,7 @@ fn background_job(
     title: &str,
     work: impl FnOnce(&repo::Repo) + Send + 'static,
 ) {
-    let job = jobs.add(
-        JobSpec::new(JobKind::Maintenance, title)
-            .root(repo.root())
-            .background()
-            .uncancellable(),
-    );
+    let job = jobs.add(maintenance(repo, title));
     let repo = repo.clone();
     std::thread::spawn(move || {
         job.start();
@@ -88,23 +91,15 @@ impl Session {
         let repo = open.repo.clone();
         let jobs = self.jobs.clone();
         std::thread::spawn(move || {
-            let job = jobs.start(
-                JobSpec::new(JobKind::Maintenance, "git maintenance")
-                    .root(repo.root())
-                    .background()
-                    .uncancellable(),
-            );
-            let res = {
-                let _current = jobs::enter(job.handle());
+            let res = jobs.run(maintenance(&repo, "git maintenance"), |_| {
                 git.run_background(repo.root(), &["maintenance", "run", "--auto"])
-            };
-            if let Err(e) = &res {
+            });
+            if let Err(e) = res {
                 eprintln!(
                     "gitgud: background git maintenance failed for {}: {e}",
                     repo.root().display()
                 );
             }
-            job.finish(&res);
         });
     }
 
@@ -141,23 +136,15 @@ impl Session {
                 armed: true,
             };
             loop {
-                let job = jobs.start(
-                    JobSpec::new(JobKind::Maintenance, "Update commit-graph")
-                        .root(repo.root())
-                        .background()
-                        .uncancellable(),
-                );
-                let res = {
-                    let _current = jobs::enter(job.handle());
+                let res = jobs.run(maintenance(&repo, "Update commit-graph"), |_| {
                     repo.update_commit_graph(&git)
-                };
-                if let Err(e) = &res {
+                });
+                if let Err(e) = res {
                     eprintln!(
                         "gitgud: cannot write the commit-graph of {}: {e}",
                         repo.root().display()
                     );
                 }
-                job.finish(&res);
                 let mut pending = lock(&writes);
                 if pending.get(&key) == Some(&true) {
                     pending.insert(key.clone(), false);

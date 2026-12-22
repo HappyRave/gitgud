@@ -1,11 +1,10 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 use yaml_rust2::Yaml;
 
 use super::anim::ANIMATION_CLIP;
 use super::guids::Guids;
-use super::meta::Meta;
 use super::tree::base_name;
 use super::yaml::{docs, num, quat, scalar, vec3};
 use crate::repo::Error;
@@ -21,6 +20,16 @@ pub struct CurveKey {
     pub out_slope: Option<f32>,
 }
 
+/// How a track differs between the two versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackState {
+    Same,
+    Changed,
+    Added,
+    Removed,
+}
+
 /// One animated property of one object, at both versions.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -31,8 +40,7 @@ pub struct CurveTrack {
     pub label: String,
     pub before: Option<Vec<CurveKey>>,
     pub after: Option<Vec<CurveKey>>,
-    /// "same", "changed", "added" or "removed".
-    pub state: &'static str,
+    pub state: TrackState,
     /// Rotation stored as quaternions, shown as Euler angles at its keys joined by lines.
     pub approximated: bool,
 }
@@ -45,7 +53,7 @@ pub struct FlipbookTrack {
     pub label: String,
     pub before: Option<Vec<(f32, String)>>,
     pub after: Option<Vec<(f32, String)>>,
-    pub state: &'static str,
+    pub state: TrackState,
 }
 
 /// A `.anim` clip's curves compared across two versions.
@@ -191,7 +199,6 @@ fn read_clip(text: &str, guids: &Guids<'_>) -> Result<Option<Clip>, Error> {
         }
     }
     let mut flipbooks = Vec::new();
-    let mut metas = HashMap::new();
     for c in b["m_PPtrCurves"].as_vec().into_iter().flatten() {
         let path = scalar(&c["path"]).unwrap_or_default();
         let attr = scalar(&c["attribute"]).unwrap_or_default();
@@ -199,7 +206,7 @@ fn read_clip(text: &str, guids: &Guids<'_>) -> Result<Option<Clip>, Error> {
         for k in c["curve"].as_vec().into_iter().flatten() {
             let t = num(&k["time"]).unwrap_or(0.0);
             end = end.max(t);
-            keys.push((t, object_name(&k["value"], guids, &mut metas)?));
+            keys.push((t, object_name(&k["value"], guids)?));
         }
         if !keys.is_empty() {
             let name = if attr == "m_Sprite" {
@@ -224,12 +231,8 @@ fn read_clip(text: &str, guids: &Guids<'_>) -> Result<Option<Clip>, Error> {
 }
 
 /// A referenced object's name: the sprite's name from its texture's `.meta`, else as
-/// [`Guids::ref_label`]. `metas` keeps the `.meta`s read, by asset path.
-fn object_name(
-    r: &Yaml,
-    guids: &Guids<'_>,
-    metas: &mut HashMap<String, Option<Meta>>,
-) -> Result<String, Error> {
+/// [`Guids::ref_label`].
+fn object_name(r: &Yaml, guids: &Guids<'_>) -> Result<String, Error> {
     let id = scalar(&r["fileID"]).unwrap_or_default();
     let path = match scalar(&r["guid"]).filter(|g| !g.is_empty()) {
         Some(guid) => guids.path(&guid)?,
@@ -238,16 +241,7 @@ fn object_name(
     let Some(path) = path else {
         return guids.ref_label(r);
     };
-    if !metas.contains_key(&path) {
-        let meta = guids
-            .files
-            .read_text(&format!("{path}.meta"))?
-            .map(|t| Meta::parse(&t));
-        metas.insert(path.clone(), meta);
-    }
-    let sub = metas[&path]
-        .as_ref()
-        .and_then(|m| m.names.get(&id).cloned());
+    let sub = guids.meta(&path)?.and_then(|m| m.names.get(&id).cloned());
     Ok(sub.unwrap_or_else(|| base_name(&path).to_owned()))
 }
 
@@ -287,13 +281,13 @@ fn unwrap_angles(keys: &[(f32, [f32; 3])]) -> Vec<(f32, [f32; 3])> {
     out
 }
 
-fn state<T: PartialEq>(b: Option<&T>, a: Option<&T>, compare: bool) -> &'static str {
+fn state<T: PartialEq>(b: Option<&T>, a: Option<&T>, compare: bool) -> TrackState {
     match (b, a) {
-        _ if !compare => "same",
-        (None, Some(_)) => "added",
-        (Some(_), None) => "removed",
-        (Some(x), Some(y)) if x != y => "changed",
-        _ => "same",
+        _ if !compare => TrackState::Same,
+        (None, Some(_)) => TrackState::Added,
+        (Some(_), None) => TrackState::Removed,
+        (Some(x), Some(y)) if x != y => TrackState::Changed,
+        _ => TrackState::Same,
     }
 }
 
@@ -415,7 +409,7 @@ mod tests {
             ("Bob", 2.0, true, 30.0)
         );
         assert_eq!(c.tracks[0].label, "Position.y");
-        assert_eq!(c.tracks[0].state, "changed");
+        assert_eq!(c.tracks[0].state, TrackState::Changed);
         assert_eq!(
             c.tracks[0].after.as_ref().unwrap()[1].in_slope,
             None,
@@ -423,11 +417,11 @@ mod tests {
         );
         assert_eq!(
             (c.tracks[1].label.as_str(), c.tracks[1].state),
-            ("Rotation.y", "added")
+            ("Rotation.y", TrackState::Added)
         );
         assert_eq!((c.keys_before, c.keys_after), (Some(2), 3));
         let alone = clip_curves(None, (&after, &g), "Bob.anim").unwrap();
-        assert!(alone.tracks.iter().all(|t| t.state == "same"));
+        assert!(alone.tracks.iter().all(|t| t.state == TrackState::Same));
         assert!(clip_curves(None, ("--- !u!1 &1\nGameObject:\n", &g), "x.anim").is_err());
     }
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Level, LfsPlan, Pack, Progress } from "$lib/api";
+  import type { Level, Pack, Progress } from "$lib/api";
   import { packName, stem, why } from "$lib/lfs/partial";
   import { formatBytes } from "$lib/text";
   import ClayPicture from "$lib/components/viewers/ClayPicture.svelte";
@@ -9,8 +9,6 @@
   let {
     repoId,
     pack,
-    index,
-    plan,
     inCloud,
     signal,
     workingLabel,
@@ -23,8 +21,6 @@
   }: {
     repoId: number;
     pack: Pack;
-    index: number;
-    plan: LfsPlan;
     inCloud: ReadonlySet<string>;
     signal: AbortSignal;
     workingLabel: string | null;
@@ -79,7 +75,7 @@
         {why(pack, formatBytes)}
       {/if}
     </div>
-    <LfsLevelControl {pack} {index} {plan} {disabled} {cancelling} workingHere={busy} onselect={onlevel} {oncancel} />
+    <LfsLevelControl {pack} {disabled} {cancelling} workingHere={busy} onselect={onlevel} {oncancel} />
   </div>
 </div>
 

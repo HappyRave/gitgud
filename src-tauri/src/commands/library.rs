@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use gitgud_core::clone::clone_into_library;
+use gitgud_core::clone::{CloneSpec, clone_into_library};
 use gitgud_core::find_repos::{FoundRepos, UserFolders, find_repos};
 use gitgud_core::jobs::{JobKind, JobSpec};
 use gitgud_core::launch;
@@ -33,15 +33,6 @@ impl Drop for ClearCancel<'_> {
     fn drop(&mut self) {
         *lock(self.0) = None;
     }
-}
-
-#[derive(Clone, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct FetchManyProgress {
-    done: usize,
-    total: usize,
-    path: String,
-    error: Option<String>,
 }
 
 fn claim_cancel(slot: &Mutex<Option<Cancel>>, busy_msg: &str) -> Result<Cancel, Error> {
@@ -80,18 +71,15 @@ pub async fn clone_repo<R: Runtime>(
         let spec = JobSpec::new(JobKind::Clone, format!("Clone {name}"))
             .root(dest)
             .cancel(cancel.clone());
+        let what = CloneSpec {
+            url: &url,
+            dest,
+            long_paths,
+            skip_lfs: lfs_partial.unwrap_or(false),
+        };
         session.jobs().run(spec, |job| {
-            clone_into_library(
-                git,
-                &library,
-                &url,
-                dest,
-                folder_path,
-                long_paths,
-                lfs_partial.unwrap_or(false),
-                &cancel,
-                &mut |p: Progress| job.progress(&p),
-            )
+            let on_progress = &mut |p: Progress| job.progress(&p);
+            clone_into_library(git, &library, what, folder_path, &cancel, on_progress)
         })
     })
     .await
@@ -121,16 +109,7 @@ pub async fn fetch_many<R: Runtime>(
         let cancel = claim_cancel(&active.0, "a multi-repo fetch is already in progress")?;
         let _clear = ClearCancel(&active.0);
         session.fetch_paths(&library, &paths, &cancel, |u| {
-            crate::emit(
-                app,
-                crate::FETCH_MANY_PROGRESS,
-                FetchManyProgress {
-                    done: u.done,
-                    total: u.total,
-                    path: u.path,
-                    error: u.error,
-                },
-            );
+            crate::emit(app, crate::FETCH_MANY_PROGRESS, u);
         })
     })
     .await

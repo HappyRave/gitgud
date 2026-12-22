@@ -126,19 +126,7 @@ impl Repo {
         use std::hash::{Hash, Hasher};
         let gix = self.gix();
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        let mut tips: Vec<(String, String)> = Vec::new();
-        if let Ok(refs) = gix.references()
-            && let Ok(iter) = refs.all()
-        {
-            for r in iter.flatten() {
-                let name = r.name().as_bstr().to_string();
-                if !name.starts_with("refs/gitgud/") {
-                    tips.push((name, format!("{:?}", r.target())));
-                }
-            }
-        }
-        tips.sort();
-        tips.hash(&mut h);
+        hash_ref_tips(&gix, &mut h);
         gix.head_name()
             .ok()
             .flatten()
@@ -514,6 +502,30 @@ pub enum Error {
 pub(crate) fn shallow_commits(repo: &gix::Repository) -> Result<Vec<gix::ObjectId>, Error> {
     let commits = repo.shallow_commits().map_err(read_err)?;
     Ok(commits.map_or_else(Vec::new, |c| c.iter().copied().collect()))
+}
+
+/// HEAD's tree, empty before the first commit.
+pub(crate) fn head_tree_or_empty(repo: &gix::Repository) -> Result<gix::Tree<'_>, Error> {
+    let id = repo.head_tree_id_or_empty().map_err(read_err)?;
+    repo.find_tree(id).map_err(read_err)
+}
+
+/// Hashes every ref but gitgud's own and where it points, whatever order they are listed in.
+pub(crate) fn hash_ref_tips(repo: &gix::Repository, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    let mut tips: Vec<(String, String)> = Vec::new();
+    if let Ok(refs) = repo.references()
+        && let Ok(iter) = refs.all()
+    {
+        for r in iter.flatten() {
+            let name = r.name().as_bstr().to_string();
+            if !name.starts_with("refs/gitgud/") {
+                tips.push((name, format!("{:?}", r.target())));
+            }
+        }
+    }
+    tips.sort();
+    tips.hash(h);
 }
 
 /// `commit`'s parents as git sees them: none where a shallow clone was cut.

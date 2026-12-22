@@ -1,10 +1,10 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
+use super::upkeep::maintenance;
 use super::{OpenRepo, Opened, Session, lock};
-use crate::jobs::{self, JobKind, JobSpec};
 use crate::oplog::index_entries;
 use crate::repo::{Error, Repo};
 use crate::watch::{RepoWatcher, WatchDelta, WatchDirty};
@@ -12,24 +12,33 @@ use crate::watch::{RepoWatcher, WatchDelta, WatchDirty};
 #[derive(Clone)]
 pub(super) struct CachedStatus {
     pub(super) epoch: u64,
-    pub(super) head: Option<gix::ObjectId>,
-    pub(super) head_name: Option<String>,
-    pub(super) index_stamp: Option<(std::time::SystemTime, u64)>,
+    pub(super) key: StatusKey,
     pub(super) status: crate::repo::Status,
     /// The index's stat data was behind the work tree, and no refresh has caught it up.
     pub(super) stale_stats: bool,
 }
 
-pub(super) fn index_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
-    let meta = std::fs::metadata(repo.gix().index_path()).ok()?;
+/// When a file was last written, and its size; `None` when it isn't there.
+pub(super) type FileStamp = Option<(SystemTime, u64)>;
+
+pub(super) fn file_stamp(path: &Path) -> FileStamp {
+    let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
 
-#[derive(PartialEq)]
+/// What a kept status was read against.
+#[derive(Clone, PartialEq)]
 pub(super) struct StatusKey {
-    pub(super) head: Option<gix::ObjectId>,
-    pub(super) head_name: Option<String>,
-    pub(super) index_stamp: Option<(std::time::SystemTime, u64)>,
+    head: Option<gix::ObjectId>,
+    head_name: Option<String>,
+    index: FileStamp,
+}
+
+impl StatusKey {
+    /// Whether HEAD is on the same commit and branch in both; the index may differ.
+    pub(super) fn same_head(&self, other: &Self) -> bool {
+        self.head == other.head && self.head_name == other.head_name
+    }
 }
 
 pub(super) fn status_key(repo: &Repo) -> StatusKey {
@@ -43,23 +52,15 @@ pub(super) fn status_key(repo: &Repo) -> StatusKey {
     StatusKey {
         head,
         head_name,
-        index_stamp: index_stamp(repo),
+        index: file_stamp(&gix_repo.index_path()),
     }
 }
 
 /// When git's config, `info/attributes` and `info/exclude` were last written: a write that
 /// moves none of them, nor the [`StatusKey`], leaves the status as it was.
-pub(super) fn status_rules_stamp(repo: &Repo) -> [Option<(std::time::SystemTime, u64)>; 3] {
-    let stamp = |path: PathBuf| {
-        let meta = std::fs::metadata(path).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
-    };
+pub(super) fn status_rules_stamp(repo: &Repo) -> [FileStamp; 3] {
     let common = repo.gix().common_dir().to_owned();
-    [
-        stamp(common.join("config")),
-        stamp(common.join("info/attributes")),
-        stamp(common.join("info/exclude")),
-    ]
+    ["config", "info/attributes", "info/exclude"].map(|f| file_stamp(&common.join(f)))
 }
 
 /// A full status, with what tells whether it still holds.
@@ -182,17 +183,10 @@ fn staged_entries(repo: &Repo) -> Option<StagedEntries> {
 
 /// Whether HEAD, its branch or what's staged moved since `staged_before` was read:
 /// a stat refresh that only rewrote stat data moved nothing.
-fn moved_meanwhile(
-    repo: &Repo,
-    staged_before: Option<&StagedEntries>,
-    head: &Option<gix::ObjectId>,
-    head_name: &Option<String>,
-) -> bool {
-    let key = status_key(repo);
+fn moved_meanwhile(repo: &Repo, staged_before: Option<&StagedEntries>, key: &StatusKey) -> bool {
     staged_before.is_none()
         || staged_entries(repo).as_ref() != staged_before
-        || key.head != *head
-        || key.head_name != *head_name
+        || !status_key(repo).same_head(key)
 }
 
 /// Adds the files edited since `epoch` to `paths` and returns the epoch that covers
@@ -275,57 +269,29 @@ impl Session {
         let key = status_key(repo);
         let cached_snapshot = lock(&open.slot.status)
             .as_ref()
-            .filter(|c| {
-                c.head == key.head
-                    && c.head_name == key.head_name
-                    && c.index_stamp == key.index_stamp
-            })
+            .filter(|c| c.key == key)
             .cloned();
         if let Some(cached) = cached_snapshot {
             let delta = lock(&dirty_arc).changes_since(cached.epoch);
             match delta {
                 WatchDelta::Unchanged => {
                     if cached.stale_stats && refresh_stats {
-                        self.maybe_refresh_index_stats(
-                            open,
-                            dirty_arc,
-                            cached.epoch,
-                            cached.head,
-                            cached.head_name,
-                        );
+                        self.maybe_refresh_index_stats(open, dirty_arc, cached.epoch, key);
                     }
                     return Ok(cached.status);
                 }
                 WatchDelta::Paths(paths) => {
                     let mut patched = cached.status;
                     let (fresh, has_stale_stats) = repo.status_entries_of_checked(&paths)?;
-                    let has_stale_stats = has_stale_stats || cached.stale_stats;
                     patch_status_entries(&mut patched.entries, &paths, fresh);
-                    if lock(&dirty_arc).epoch() == epoch_before {
-                        let key_after = status_key(repo);
-                        if key_after.head == key.head
-                            && key_after.head_name == key.head_name
-                            && key_after.index_stamp == key.index_stamp
-                        {
-                            *lock(&open.slot.status) = Some(CachedStatus {
-                                epoch: epoch_before,
-                                head: key.head,
-                                head_name: key.head_name.clone(),
-                                index_stamp: key_after.index_stamp,
-                                status: patched.clone(),
-                                stale_stats: has_stale_stats,
-                            });
-                            lock(&dirty_arc).prune_through(epoch_before);
-                            if has_stale_stats && refresh_stats {
-                                self.maybe_refresh_index_stats(
-                                    open,
-                                    dirty_arc,
-                                    epoch_before,
-                                    key.head,
-                                    key.head_name,
-                                );
-                            }
-                        }
+                    if lock(&dirty_arc).epoch() == epoch_before && status_key(repo) == key {
+                        let kept = CachedStatus {
+                            epoch: epoch_before,
+                            key,
+                            status: patched.clone(),
+                            stale_stats: has_stale_stats || cached.stale_stats,
+                        };
+                        self.store_status(open, dirty_arc, kept, refresh_stats);
                     }
                     return Ok(patched);
                 }
@@ -354,23 +320,31 @@ impl Session {
             status,
             stale_stats,
         } = scan;
-        if lock(&dirty).epoch() != epoch
-            || after.head != before.head
-            || after.head_name != before.head_name
-        {
+        if lock(&dirty).epoch() != epoch || !after.same_head(&before) {
             return;
         }
-        *lock(&open.slot.status) = Some(CachedStatus {
+        let kept = CachedStatus {
             epoch,
-            head: after.head,
-            head_name: after.head_name.clone(),
-            index_stamp: after.index_stamp,
+            key: after,
             status,
             stale_stats,
-        });
+        };
+        self.store_status(open, dirty, kept, refresh_stats);
+    }
+
+    fn store_status(
+        &self,
+        open: &OpenRepo,
+        dirty: Arc<Mutex<WatchDirty>>,
+        kept: CachedStatus,
+        refresh_stats: bool,
+    ) {
+        let (epoch, stale) = (kept.epoch, kept.stale_stats);
+        let key = kept.key.clone();
+        *lock(&open.slot.status) = Some(kept);
         lock(&dirty).prune_through(epoch);
-        if stale_stats && refresh_stats {
-            self.maybe_refresh_index_stats(open, dirty, epoch, after.head, after.head_name);
+        if stale && refresh_stats {
+            self.maybe_refresh_index_stats(open, dirty, epoch, key);
         }
     }
 
@@ -379,8 +353,7 @@ impl Session {
         open: &OpenRepo,
         dirty: Arc<Mutex<WatchDirty>>,
         expected_epoch: u64,
-        expected_head: Option<gix::ObjectId>,
-        expected_head_name: Option<String>,
+        expected: StatusKey,
     ) {
         let Ok(git) = self.git() else {
             return;
@@ -406,31 +379,15 @@ impl Session {
             let Ok(_one_writer) = slot.folder.writing.try_lock() else {
                 return;
             };
-            if lock(&dirty).epoch() != expected_epoch {
-                return;
-            }
-            let key_now = status_key(&repo);
-            if key_now.head != expected_head || key_now.head_name != expected_head_name {
+            if lock(&dirty).epoch() != expected_epoch || !status_key(&repo).same_head(&expected) {
                 return;
             }
             let staged_before = staged_entries(&repo);
-            let job = jobs.start(
-                JobSpec::new(JobKind::Maintenance, "Refresh index stats")
-                    .root(repo.root())
-                    .background()
-                    .uncancellable(),
-            );
-            let res = {
-                let _current = jobs::enter(job.handle());
+            // Its job keeps the error.
+            let _ = jobs.run(maintenance(&repo, "Refresh index stats"), |_| {
                 git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None)
-            };
-            job.finish(&res);
-            if moved_meanwhile(
-                &repo,
-                staged_before.as_ref(),
-                &expected_head,
-                &expected_head_name,
-            ) {
+            });
+            if moved_meanwhile(&repo, staged_before.as_ref(), &expected) {
                 // Something else staged or committed meanwhile (its events were quiet): read again.
                 *lock(&slot.status) = None;
                 slot.report_change();
@@ -440,10 +397,9 @@ impl Session {
                 let mut cache = lock(&slot.status);
                 if let Some(cached) = cache.as_mut()
                     && cached.epoch == expected_epoch
-                    && cached.head == expected_head
-                    && cached.head_name == expected_head_name
+                    && cached.key.same_head(&expected)
                 {
-                    cached.index_stamp = index_stamp(&repo);
+                    cached.key.index = file_stamp(&repo.gix().index_path());
                     cached.stale_stats = false;
                 }
             }
@@ -582,7 +538,7 @@ mod tests {
         let opened = crate::repo::open(repo.path()).unwrap();
         let key = status_key(&opened);
         let staged = staged_entries(&opened);
-        let moved = || moved_meanwhile(&opened, staged.as_ref(), &key.head, &key.head_name);
+        let moved = || moved_meanwhile(&opened, staged.as_ref(), &key);
 
         repo.write("a.txt", "1\n");
         repo.git(&["update-index", "-q", "--refresh"]);

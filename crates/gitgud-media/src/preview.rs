@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -63,73 +64,19 @@ pub fn unity_asset_info(
 ) -> Result<UnityAssetInfo, Error> {
     // A binary asset (TerrainData, hundreds of MB) is told by its head alone; a huge text
     // scene/prefab streams in chunks so it never loads the whole file into memory.
-    if let Some(file) = local_file(repo, path, version)? {
-        use std::io::Read;
+    let info = if let Some(file) = local_file(repo, path, version)? {
         let size = std::fs::metadata(&file).map_err(read_err)?.len();
-        let mut reader = std::fs::File::open(&file).map_err(read_err)?;
-        let mut head = Vec::with_capacity(HEAD);
-        while head.len() < HEAD {
-            let mut tmp = [0u8; 8192];
-            let want = tmp.len().min(HEAD - head.len());
-            match reader.read(&mut tmp[..want]) {
-                Ok(0) => break,
-                Ok(n) => head.extend_from_slice(&tmp[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(read_err(e)),
-            }
-        }
-        if head.contains(&0) {
-            return Ok(UnityAssetInfo {
-                binary: true,
-                class_id: None,
-                size,
-                objects: 0,
-            });
-        }
-        let class_id = String::from_utf8_lossy(&head)
-            .lines()
-            .find_map(gitgud_git::unity_scan::parse_doc_header)
-            .map(|(class, _, _)| class);
-        let marker = b"\n--- !u!1 &";
-        let overlap = marker.len() - 1;
-        let finder = memchr::memmem::Finder::new(marker);
-        let mut objects =
-            u32::from(head.starts_with(&marker[1..])) + finder.find_iter(&head).count() as u32;
-        let mut carry = head.len().min(overlap);
-        let mut buf = vec![0u8; overlap + HEAD];
-        buf[..carry].copy_from_slice(&head[head.len() - carry..]);
-        loop {
-            let n = match reader.read(&mut buf[carry..]) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(read_err(e)),
-            };
-            let total = carry + n;
-            objects += finder.find_iter(&buf[..total]).count() as u32;
-            let keep = total.min(overlap);
-            buf.copy_within(total - keep..total, 0);
-            carry = keep;
-        }
-        return Ok(UnityAssetInfo {
-            binary: false,
-            class_id,
-            size,
-            objects,
-        });
-    }
-    let bytes = file_bytes(repo, None, path, version, 0)?;
-    Ok(UnityAssetInfo::read(&bytes))
+        UnityAssetInfo::read(std::fs::File::open(&file).map_err(read_err)?, size)
+    } else {
+        let bytes = file_bytes(repo, None, path, version, 0)?;
+        UnityAssetInfo::read(bytes.as_slice(), bytes.len() as u64)
+    };
+    info.map_err(read_err)
 }
 
 /// A name for what the working copy's viewer of `path` shows: it changes when the file
 /// or its `.meta` does at HEAD, in the index or on disk, and, for an asset drawn from
 /// other files, when HEAD's tree or any changed asset does.
-///
-/// # Errors
-/// [`Error::Refused`] for a path outside the repo; [`Error::Read`] when HEAD or the
-/// index can't be read.
-/// A short stamp for `path`'s current preview inputs so viewers reload on changes.
 ///
 /// # Errors
 /// [`Error::Refused`] for a path outside the repo; [`Error::Read`] when HEAD or the
@@ -266,30 +213,47 @@ pub struct UnityAssetInfo {
 }
 
 impl UnityAssetInfo {
-    pub(crate) fn read(bytes: &[u8]) -> Self {
-        let head = &bytes[..bytes.len().min(HEAD)];
-        let text = String::from_utf8_lossy(head);
-        let binary = head.contains(&0);
-        let class_id = if binary {
-            None
-        } else {
-            text.lines()
-                .find_map(gitgud_git::unity_scan::parse_doc_header)
-                .map(|(class, _, _)| class)
-        };
-        let objects = if binary {
-            0
-        } else {
-            let marker = b"\n--- !u!1 &";
-            memchr::memmem::find_iter(bytes, marker).count() as u32
-                + u32::from(bytes.starts_with(&marker[1..]))
-        };
-        Self {
-            binary,
-            class_id,
-            size: bytes.len() as u64,
-            objects,
+    fn read(mut file: impl Read, size: u64) -> std::io::Result<Self> {
+        let mut head = Vec::with_capacity(HEAD);
+        file.by_ref().take(HEAD as u64).read_to_end(&mut head)?;
+        if head.contains(&0) {
+            return Ok(Self {
+                binary: true,
+                class_id: None,
+                size,
+                objects: 0,
+            });
         }
+        let class_id = String::from_utf8_lossy(&head)
+            .lines()
+            .find_map(gitgud_git::unity_scan::parse_doc_header)
+            .map(|(class, _, _)| class);
+        let marker = b"\n--- !u!1 &";
+        let overlap = marker.len() - 1;
+        let finder = memchr::memmem::Finder::new(marker);
+        let mut objects =
+            u32::from(head.starts_with(&marker[1..])) + finder.find_iter(&head).count() as u32;
+        let mut carry = head.len().min(overlap);
+        let mut buf = vec![0u8; overlap + HEAD];
+        buf[..carry].copy_from_slice(&head[head.len() - carry..]);
+        loop {
+            let n = match file.read(&mut buf[carry..]) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            let total = carry + n;
+            objects += finder.find_iter(&buf[..total]).count() as u32;
+            carry = total.min(overlap);
+            buf.copy_within(total - carry..total, 0);
+        }
+        Ok(Self {
+            binary: false,
+            class_id,
+            size,
+            objects,
+        })
     }
 }
 
@@ -444,20 +408,21 @@ mod tests {
 
     #[test]
     fn tells_text_from_binary_unity_files_and_reads_the_class() {
-        let so = UnityAssetInfo::read(
+        let read = |text: &[u8]| UnityAssetInfo::read(text, text.len() as u64).unwrap();
+        let so = read(
             b"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n",
         );
         assert_eq!((so.binary, so.class_id), (false, Some(114)));
-        let bin = UnityAssetInfo::read(b"\0\0\0\0\x16\0\0\0unity binary");
+        let bin = read(b"\0\0\0\0\x16\0\0\0unity binary");
         assert_eq!((bin.binary, bin.class_id), (true, None));
-        let scene = UnityAssetInfo::read(
+        let scene = read(
             b"--- !u!29 &1\nOcclusionCullingSettings:\n--- !u!1 &5\nGameObject:\n--- !u!4 &6\nTransform:\n--- !u!1 &7\nGameObject:\n--- !u!1001 &8\nPrefabInstance:\n",
         );
         assert_eq!(scene.objects, 2);
-        assert_eq!(
-            UnityAssetInfo::read(b"--- !u!1 &5\nGameObject:\n").objects,
-            1
-        );
+        assert_eq!(read(b"--- !u!1 &5\nGameObject:\n").objects, 1);
+        let mut long = vec![b'\n'; HEAD - 5];
+        long.extend(b"\n--- !u!1 &5\nGameObject:\n");
+        assert_eq!(read(&long).objects, 1, "a header cut by the first read");
     }
 
     #[test]

@@ -15,13 +15,34 @@ pub struct Sprite {
     pub border: [f32; 4],
 }
 
+/// One way a sprite changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SpriteEdit {
+    Added,
+    Removed,
+    Moved,
+    Resized,
+    Pivot,
+    Border,
+}
+
+/// How a texture is cut into sprites; `None` when it isn't imported as sprites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SheetMode {
+    #[default]
+    None,
+    Single,
+    Multiple,
+}
+
 /// How a sprite changed between two versions of the texture's import settings.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SpriteChange {
     pub name: String,
-    /// "added", "removed", "moved", "resized", "pivot", "border".
-    pub kinds: Vec<&'static str>,
+    pub kinds: Vec<SpriteEdit>,
     pub note: String,
 }
 
@@ -29,8 +50,7 @@ pub struct SpriteChange {
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SpriteSheet {
-    /// "single", "multiple", or "none" when the texture isn't imported as sprites.
-    pub mode: String,
+    pub mode: SheetMode,
     pub before: Option<Vec<Sprite>>,
     pub after: Vec<Sprite>,
     pub changes: Vec<SpriteChange>,
@@ -42,9 +62,9 @@ fn vec4(y: &Yaml, keys: [&str; 4]) -> [f32; 4] {
 
 /// The sprites a texture's `.meta` text defines: one per entry of a Multiple
 /// sheet, the whole texture for Single (rect left empty: its size is the image's).
-pub(crate) fn read_sprites(meta: &str) -> (String, Vec<Sprite>) {
+pub(crate) fn read_sprites(meta: &str) -> (SheetMode, Vec<Sprite>) {
     let Ok(mut docs) = YamlLoader::load_from_str(meta) else {
-        return ("none".into(), Vec::new());
+        return Default::default();
     };
     let root = docs.pop().unwrap_or(Yaml::Null);
     let ti = &root["TextureImporter"];
@@ -61,7 +81,7 @@ pub(crate) fn read_sprites(meta: &str) -> (String, Vec<Sprite>) {
                 ],
                 border: vec4(&ti["spriteBorder"], ["x", "y", "z", "w"]),
             };
-            ("single".into(), vec![sprite])
+            (SheetMode::Single, vec![sprite])
         }
         2 => {
             let sprites = ti["spriteSheet"]["sprites"]
@@ -80,9 +100,9 @@ pub(crate) fn read_sprites(meta: &str) -> (String, Vec<Sprite>) {
                         .collect()
                 })
                 .unwrap_or_default();
-            ("multiple".into(), sprites)
+            (SheetMode::Multiple, sprites)
         }
-        _ => ("none".into(), Vec::new()),
+        _ => Default::default(),
     }
 }
 
@@ -100,7 +120,7 @@ pub(crate) fn diff_sprites(before: &[Sprite], after: &[Sprite]) -> Vec<SpriteCha
         let Some(b) = before.iter().find(|b| b.name == a.name) else {
             out.push(SpriteChange {
                 name: a.name.clone(),
-                kinds: vec!["added"],
+                kinds: vec![SpriteEdit::Added],
                 note: format!("{}×{}", fmt(a.rect[2]), fmt(a.rect[3])),
             });
             continue;
@@ -108,7 +128,7 @@ pub(crate) fn diff_sprites(before: &[Sprite], after: &[Sprite]) -> Vec<SpriteCha
         let mut kinds = Vec::new();
         let mut notes = Vec::new();
         if b.rect[..2] != a.rect[..2] {
-            kinds.push("moved");
+            kinds.push(SpriteEdit::Moved);
             notes.push(format!(
                 "moved {}, {} → {}, {}",
                 fmt(b.rect[0]),
@@ -118,7 +138,7 @@ pub(crate) fn diff_sprites(before: &[Sprite], after: &[Sprite]) -> Vec<SpriteCha
             ));
         }
         if b.rect[2..] != a.rect[2..] {
-            kinds.push("resized");
+            kinds.push(SpriteEdit::Resized);
             notes.push(format!(
                 "resized {}×{} → {}×{}",
                 fmt(b.rect[2]),
@@ -128,7 +148,7 @@ pub(crate) fn diff_sprites(before: &[Sprite], after: &[Sprite]) -> Vec<SpriteCha
             ));
         }
         if b.pivot != a.pivot {
-            kinds.push("pivot");
+            kinds.push(SpriteEdit::Pivot);
             notes.push(format!(
                 "pivot {}, {} → {}, {}",
                 fmt(b.pivot[0]),
@@ -138,7 +158,7 @@ pub(crate) fn diff_sprites(before: &[Sprite], after: &[Sprite]) -> Vec<SpriteCha
             ));
         }
         if b.border != a.border {
-            kinds.push("border");
+            kinds.push(SpriteEdit::Border);
             notes.push("9-slice border changed".into());
         }
         if !kinds.is_empty() {
@@ -153,7 +173,7 @@ pub(crate) fn diff_sprites(before: &[Sprite], after: &[Sprite]) -> Vec<SpriteCha
         if !after.iter().any(|a| a.name == b.name) {
             out.push(SpriteChange {
                 name: b.name.clone(),
-                kinds: vec!["removed"],
+                kinds: vec![SpriteEdit::Removed],
                 note: String::new(),
             });
         }
@@ -187,7 +207,7 @@ mod tests {
             ]
             .concat(),
         ));
-        assert_eq!(mode, "multiple");
+        assert_eq!(mode, SheetMode::Multiple);
         assert_eq!(before[1].rect, [32.0, 0.0, 32.0, 32.0]);
         let (_, after) = read_sprites(&meta(
             &[
@@ -205,10 +225,13 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                ("anchor", vec!["resized"]),
-                ("wheel", vec!["moved", "pivot", "border"]),
-                ("fuel", vec!["added"]),
-                ("raft", vec!["removed"]),
+                ("anchor", vec![SpriteEdit::Resized]),
+                (
+                    "wheel",
+                    vec![SpriteEdit::Moved, SpriteEdit::Pivot, SpriteEdit::Border]
+                ),
+                ("fuel", vec![SpriteEdit::Added]),
+                ("raft", vec![SpriteEdit::Removed]),
             ]
         );
         assert_eq!(changes[0].note, "resized 32×32 → 40×32");
@@ -219,12 +242,12 @@ mod tests {
         let (mode, s) = read_sprites(
             "TextureImporter:\n  spriteMode: 1\n  spritePivot: {x: 0.5, y: 0}\n  spriteBorder: {x: 4, y: 4, z: 4, w: 4}\n",
         );
-        assert_eq!(mode, "single");
+        assert_eq!(mode, SheetMode::Single);
         assert_eq!((s[0].pivot, s[0].border), ([0.5, 0.0], [4.0; 4]));
         assert_eq!(
             read_sprites("TextureImporter:\n  spriteMode: 0\n").0,
-            "none"
+            SheetMode::None
         );
-        assert_eq!(read_sprites("::: not yaml").0, "none");
+        assert_eq!(read_sprites("::: not yaml").0, SheetMode::None);
     }
 }

@@ -1,4 +1,4 @@
-use gitgud_core::remote::{PullOutcome, PullStrategy};
+use gitgud_core::remote::{PullOutcome, PullStrategy, PushSpec};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
@@ -18,6 +18,15 @@ fn with_remote() -> (TestRepo, tempfile::TempDir, TestRepo) {
     other.git(&["fetch", "-q", "origin"]);
     other.git(&["checkout", "-q", "-B", "main", "origin/main"]);
     (local, origin, other)
+}
+
+fn to_origin(branch: &str) -> PushSpec<'_> {
+    PushSpec {
+        remote: "origin",
+        branch,
+        remote_branch: branch,
+        ..PushSpec::default()
+    }
 }
 
 #[test]
@@ -114,9 +123,7 @@ fn a_push_names_the_files_it_could_not_unlock() {
 
     // A folder remote keeps no locks, so giving one back fails.
     let files = ["ship.psd".to_owned()];
-    let pushed = session
-        .push(id, "origin", "main", "main", false, false, &files)
-        .unwrap();
+    let pushed = session.push(id, to_origin("main"), &files).unwrap();
     assert_eq!(pushed.still_locked, files);
     assert_eq!(pushed.opened.state, None, "a push only moves refs");
     let info = session.get(id).unwrap().repo.push_info(None).unwrap();
@@ -139,9 +146,11 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
     assert_eq!(info.ahead, 1);
     assert!(!info.needs_force);
 
-    session
-        .push(id, "origin", "feature/ui", "feature/ui", true, false, &[])
-        .unwrap();
+    let publish = PushSpec {
+        set_upstream: true,
+        ..to_origin("feature/ui")
+    };
+    session.push(id, publish, &[]).unwrap();
     let after = session.get(id).unwrap().repo.push_info(None).unwrap();
     assert_eq!(after.upstream.as_deref(), Some("origin/feature/ui"));
     assert_eq!(after.ahead, 0);
@@ -155,9 +164,11 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
     assert!(rewritten.needs_force);
     assert_eq!((rewritten.ahead, rewritten.behind), (1, 1));
 
-    session
-        .push(id, "origin", "feature/ui", "feature/ui", false, true, &[])
-        .unwrap();
+    let forced = PushSpec {
+        force_with_lease: true,
+        ..to_origin("feature/ui")
+    };
+    session.push(id, forced, &[]).unwrap();
 
     other.git(&["fetch", "-q", "origin"]);
     assert_eq!(

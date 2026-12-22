@@ -32,7 +32,8 @@ fn include_config_spec(repo: &Repo, file: &Path) -> (String, &'static str, bool)
     }
 }
 
-pub(super) fn restore_include_config(git: &GitCli, repo: &Repo, body: &[u8]) -> Result<(), Error> {
+/// Writes `body` to the include file and points git's config at it.
+pub(super) fn write_include_config(git: &GitCli, repo: &Repo, body: &[u8]) -> Result<(), Error> {
     let root = repo.root();
     let file = include_config_path(repo);
     let (spec, scope, worktree) = include_config_spec(repo, &file);
@@ -136,20 +137,7 @@ pub(super) fn set_fetchinclude(
         }
         return config_unset(git, root, scope, &["--unset-all", "include.path", &pattern]);
     };
-    crate::atomic_file::write_atomic(&file, body.as_bytes(), true).map_err(read_err)?;
-    git.run(
-        root,
-        &[
-            "config",
-            scope,
-            "--replace-all",
-            "include.path",
-            &spec,
-            &pattern,
-        ],
-        None,
-    )
-    .map(drop)
+    write_include_config(git, repo, body.as_bytes())
 }
 
 /// `git config <scope> <args>` that removes entries; none being there is fine (exit 5).

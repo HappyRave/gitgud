@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::branches::reject_option_like;
 use crate::cli::{GitCli, command_error, failure_message};
+use crate::diff::first_parent_tree;
 use crate::merge::{Conflict, mark_resolved};
 use crate::repo::{Error, Repo, parents_of, read_err};
 
@@ -14,6 +15,17 @@ use crate::repo::{Error, Repo, parents_of, read_err};
 pub enum SequencerKind {
     CherryPick,
     Revert,
+}
+
+impl SequencerKind {
+    /// Its git subcommand.
+    #[must_use]
+    pub fn verb(self) -> &'static str {
+        match self {
+            Self::CherryPick => "cherry-pick",
+            Self::Revert => "revert",
+        }
+    }
 }
 
 /// Outcome of starting a cherry-pick or revert.
@@ -61,7 +73,7 @@ impl Repo {
     pub fn predict_cherry_pick(&self, git: &GitCli, commit: &str) -> Result<Vec<String>, Error> {
         let commit = reject_option_like(commit, "commit")?;
         let (oid, base) = self.commit_and_parent_tree(git, commit)?;
-        self.predict_three_way(git, &base, "HEAD", &oid)
+        self.merge_conflicts(git, Some(&base), "HEAD", &oid)
     }
 
     /// Files reverting `commit` against HEAD would leave conflicted, touching nothing.
@@ -71,7 +83,7 @@ impl Repo {
     pub fn predict_revert(&self, git: &GitCli, commit: &str) -> Result<Vec<String>, Error> {
         let commit = reject_option_like(commit, "commit")?;
         let (oid, parent_tree) = self.commit_and_parent_tree(git, commit)?;
-        self.predict_three_way(git, &oid, "HEAD", &parent_tree)
+        self.merge_conflicts(git, Some(&oid), "HEAD", &parent_tree)
     }
 
     /// Files `commit` changes (relative to its parent, or empty tree for a root commit).
@@ -171,10 +183,7 @@ impl Repo {
                 "no cherry-pick or revert is in progress".into(),
             ));
         };
-        let sub = match kind {
-            SequencerKind::CherryPick => "cherry-pick",
-            SequencerKind::Revert => "revert",
-        };
+        let sub = kind.verb();
         match step {
             SequencerStep::Continue => {
                 self.ensure_no_conflicts()?;
@@ -232,11 +241,7 @@ impl Repo {
         };
         let paths = self.conflicted_paths()?;
         if paths.is_empty() {
-            let abort = match kind {
-                SequencerKind::CherryPick => "cherry-pick",
-                SequencerKind::Revert => "revert",
-            };
-            let _ = git.run(self.root(), &[abort, "--abort"], None);
+            let _ = git.run(self.root(), &[kind.verb(), "--abort"], None);
             return Err(command_error(&args, failure_message(&out, &err)));
         }
         let (short_id, subject) = self.commit_summary(&head_oid)?;
@@ -269,26 +274,8 @@ impl Repo {
                 "cherry-pick and revert on merge commits aren't supported yet".into(),
             ));
         }
-        let parent_tree = match parents.first() {
-            Some(p) => repo
-                .find_commit(*p)
-                .map_err(read_err)?
-                .tree_id()
-                .map_err(read_err)?
-                .to_string(),
-            None => repo.empty_tree().id().to_string(),
-        };
-        Ok((oid.to_string(), parent_tree))
-    }
-
-    fn predict_three_way(
-        &self,
-        git: &GitCli,
-        base: &str,
-        ours: &str,
-        theirs: &str,
-    ) -> Result<Vec<String>, Error> {
-        self.merge_conflicts(git, Some(base), ours, theirs)
+        let parent_tree = first_parent_tree(&repo, &parents)?;
+        Ok((oid.to_string(), parent_tree.id.to_string()))
     }
 
     fn commit_summary(&self, hex: &str) -> Result<(String, String), Error> {
@@ -327,10 +314,7 @@ impl Repo {
         } else if self.merge_head()?.is_some() {
             Some("merge")
         } else {
-            self.sequencer_head()?.map(|(kind, _)| match kind {
-                SequencerKind::CherryPick => "cherry-pick",
-                SequencerKind::Revert => "revert",
-            })
+            self.sequencer_head()?.map(|(kind, _)| kind.verb())
         };
         match busy {
             Some(op) => Err(Error::Refused(format!(

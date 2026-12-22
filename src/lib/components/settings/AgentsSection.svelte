@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { agentSetup } from "$lib/api";
+  import { type AgentTarget, agentSetup } from "$lib/api";
   import { Action } from "./action.svelte";
 
   let {
@@ -10,7 +10,7 @@
     onerror: (message: string | null) => void;
   } = $props();
 
-  let target = $state<"claude" | "codex" | "cursor" | "generic">("claude");
+  let target = $state<AgentTarget>("claude");
   let withHooks = $state(false);
   let wrotePath = $state<string | null>(null);
   const writing = new Action((m) => onerror(m));

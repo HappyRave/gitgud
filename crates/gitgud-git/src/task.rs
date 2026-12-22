@@ -708,31 +708,16 @@ impl Repo {
         use gix::object::tree::diff::ChangeDetached;
 
         let repo = self.gix();
-        let new_tree = repo
-            .rev_parse_single(to_rev)
-            .map_err(read_err)?
-            .object()
-            .map_err(read_err)?
-            .peel_to_commit()
-            .map_err(read_err)?
-            .tree()
-            .map_err(read_err)?;
+        let tree_of = |rev: &str| {
+            let object = repo.rev_parse_single(rev).map_err(read_err)?.object();
+            let commit = object.map_err(read_err)?.peel_to_commit();
+            commit.map_err(read_err)?.tree().map_err(read_err)
+        };
+        let new_tree = tree_of(to_rev)?;
         let old_tree = match from_rev {
             None => repo.empty_tree(),
-            Some("HEAD") => match repo.head_tree() {
-                Ok(t) => t,
-                Err(_) if repo.head().map_err(read_err)?.is_unborn() => repo.empty_tree(),
-                Err(e) => return Err(read_err(e)),
-            },
-            Some(rev) => repo
-                .rev_parse_single(rev)
-                .map_err(read_err)?
-                .object()
-                .map_err(read_err)?
-                .peel_to_commit()
-                .map_err(read_err)?
-                .tree()
-                .map_err(read_err)?,
+            Some("HEAD") => crate::repo::head_tree_or_empty(&repo)?,
+            Some(rev) => tree_of(rev)?,
         };
         let changes = repo
             .diff_tree_to_tree(
@@ -753,14 +738,7 @@ impl Repo {
             if !entry_mode.is_blob() {
                 continue;
             }
-            let Ok(header) = repo.find_header(id) else {
-                continue;
-            };
-            if header.size() > 512 {
-                continue;
-            }
-            let blob = repo.find_blob(id).map_err(read_err)?;
-            if let Some((oid, size)) = crate::lfs::parse_lfs_pointer(&blob.data)
+            if let Some((oid, size)) = crate::lfs::lfs_pointer_blob(&repo, &id)?
                 && !crate::lfs::lfs_is_hydrated(self, &oid)
                 && seen.insert(oid)
             {

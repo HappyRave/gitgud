@@ -1,6 +1,6 @@
 use super::write::RefreshKind;
 use super::{Opened, Session};
-use crate::agent_setup;
+use crate::agent_setup::{AgentTarget, write_agent_setup};
 use crate::ai;
 use crate::config;
 use crate::repo::Error;
@@ -236,19 +236,20 @@ impl Session {
         ai::draft_commit_message(&*self.git()?, &open.repo, provider)
     }
 
-    /// Writes agent instructions (`claude`, `codex`, `cursor`, `generic`) into repo `id`.
+    /// Writes `target`'s agent instructions into repo `id`; returns the files written.
     ///
     /// # Errors
     /// [`Error::UnknownRepo`] or [`Error::Read`].
-    pub fn agent_setup(&self, id: u32, target: &str, with_hooks: bool) -> Result<String, Error> {
+    pub fn agent_setup(
+        &self,
+        id: u32,
+        target: AgentTarget,
+        with_hooks: bool,
+    ) -> Result<String, Error> {
         self.exclusive(id, "Set up coding agent", |open, _| {
-            let root = open.repo.root();
-            let rel = agent_setup::write_agent_setup(root, target)?;
-            if with_hooks && target == "claude" {
-                let hook_rel = agent_setup::write_claude_stop_hook(root)?;
-                return Ok(format!("{rel} + {hook_rel}"));
-            }
-            Ok(rel)
+            let hook = write_agent_setup(open.repo.root(), target, with_hooks)?;
+            let rel = target.rel_path();
+            Ok(hook.map_or_else(|| rel.to_owned(), |hook| format!("{rel} + {hook}")))
         })
     }
 }

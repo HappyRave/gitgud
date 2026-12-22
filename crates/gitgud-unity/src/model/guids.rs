@@ -10,7 +10,7 @@ use super::tree::{Files, base_name};
 use super::yaml::scalar;
 use crate::repo::{Error, Repo, TreeGuids, read_err};
 use crate::sync::lock;
-use crate::unity::find_unity_root;
+use crate::unity_scan::project_prefix;
 use crate::unity_yaml::{GuidIndex, repo_guid_index};
 
 #[derive(Default, Clone)]
@@ -29,6 +29,8 @@ pub(crate) struct Guids<'a> {
     at_version: OnceCell<TreeGuids>,
     /// Files many assets share (shader sources), read once.
     kept: RefCell<HashMap<String, Option<Rc<str>>>>,
+    /// By asset path: a scene names the same few models thousands of times.
+    metas: RefCell<HashMap<String, Option<Arc<Meta>>>>,
 }
 
 /// A GUID shortened for a message: `3f9a…c21`.
@@ -50,22 +52,27 @@ const MAX_META_BLOB_GUIDS: usize = 50_000;
 impl<'a> Guids<'a> {
     pub fn new(files: &'a Files<'a>) -> Self {
         let repo = files.repo;
-        let prefix = find_unity_root(repo.root())
-            .and_then(|p| {
-                p.strip_prefix(repo.root())
-                    .ok()
-                    .map(|r| r.to_string_lossy().replace('\\', "/"))
-            })
-            .filter(|p| !p.is_empty())
-            .map(|p| format!("{p}/"))
-            .unwrap_or_default();
         Self {
             files,
             index: repo_guid_index(repo),
-            prefix,
+            prefix: project_prefix(repo.root()).unwrap_or_default(),
             at_version: OnceCell::new(),
             kept: RefCell::new(HashMap::new()),
+            metas: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// The `.meta` of asset `path`, read once however often it is asked for.
+    pub fn meta(&self, path: &str) -> Result<Option<Arc<Meta>>, Error> {
+        if let Some(meta) = self.metas.borrow().get(path) {
+            return Ok(meta.clone());
+        }
+        let text = self.files.read_text(&format!("{path}.meta"))?;
+        let meta = text.map(|t| Arc::new(Meta::parse(&t)));
+        self.metas
+            .borrow_mut()
+            .insert(path.to_owned(), meta.clone());
+        Ok(meta)
     }
 
     /// The text of `path`, read once however often it is asked for.
@@ -151,7 +158,7 @@ impl<'a> Guids<'a> {
         Ok(built)
     }
 
-    fn metas(&self) -> impl Iterator<Item = (usize, &str)> {
+    fn meta_files(&self) -> impl Iterator<Item = (usize, &str)> {
         self.files
             .paths()
             .iter()
@@ -175,7 +182,7 @@ impl<'a> Guids<'a> {
         {
             let known = lock(&blob_cache);
             let mut seen_unread = std::collections::HashSet::new();
-            for (i, p) in self.metas() {
+            for (i, p) in self.meta_files() {
                 let Some(id) = self.files.blob(i) else {
                     continue;
                 };
@@ -214,7 +221,7 @@ impl<'a> Guids<'a> {
 
     /// The index's or work tree's `.meta` GUIDs, the files read in parallel.
     fn scan_live(&self) -> Result<HashMap<String, String>, Error> {
-        let paths: Vec<String> = self.metas().map(|(_, p)| p.to_owned()).collect();
+        let paths: Vec<String> = self.meta_files().map(|(_, p)| p.to_owned()).collect();
         self.files.prefetch(&paths);
         let mut out = HashMap::new();
         for p in paths {

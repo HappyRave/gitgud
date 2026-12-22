@@ -5,7 +5,8 @@ use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
-use crate::repo::{Error, Repo, read_err};
+use crate::diff::{commit_tree, tree_files};
+use crate::repo::{Error, Repo, head_tree_or_empty, read_err};
 
 /// The sidebar's branch lists (R1-A).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -195,48 +196,17 @@ impl Repo {
     /// [`Error::Command`] when `rev` doesn't resolve to a commit.
     pub fn checkout_rev_paths(&self, git: &GitCli, rev: &str) -> Result<Vec<String>, Error> {
         let hex = self.resolve_commit(git, rev)?;
-        let id = ObjectId::from_hex(hex.as_bytes()).map_err(read_err)?;
-        self.diff_head_to_oid(id)
+        self.diff_head_to_oid(ObjectId::from_hex(hex.as_bytes()).map_err(read_err)?)
     }
 
-    fn diff_head_to_oid(&self, target_id: ObjectId) -> Result<Vec<String>, Error> {
+    fn diff_head_to_oid(&self, target: ObjectId) -> Result<Vec<String>, Error> {
         let repo = self.gix();
-        let target_tree = repo
-            .find_commit(target_id)
-            .map_err(read_err)?
-            .tree()
-            .map_err(read_err)?;
-        let head_tree = match repo.head_tree() {
-            Ok(t) => t,
-            Err(_) if repo.head().map_err(read_err)?.is_unborn() => repo.empty_tree(),
-            Err(e) => return Err(read_err(e)),
-        };
-        let changes = repo
-            .diff_tree_to_tree(
-                &head_tree,
-                &target_tree,
-                gix::diff::Options::default().with_rewrites(None),
-            )
-            .map_err(read_err)?;
-        let mut paths: Vec<String> = changes
-            .iter()
-            .filter(|c| match c {
-                gix::object::tree::diff::ChangeDetached::Addition { entry_mode, .. }
-                | gix::object::tree::diff::ChangeDetached::Deletion { entry_mode, .. }
-                | gix::object::tree::diff::ChangeDetached::Rewrite { entry_mode, .. } => {
-                    !entry_mode.is_tree()
-                }
-                gix::object::tree::diff::ChangeDetached::Modification {
-                    previous_entry_mode,
-                    entry_mode,
-                    ..
-                } => !entry_mode.is_tree() || !previous_entry_mode.is_tree(),
-            })
-            .map(|c| c.location().to_string())
-            .collect();
-        paths.sort();
-        paths.dedup();
-        Ok(paths)
+        let files = tree_files(
+            &repo,
+            &head_tree_or_empty(&repo)?,
+            &commit_tree(&repo, target)?,
+        )?;
+        Ok(files.into_iter().map(|f| f.path).collect())
     }
 
     /// Switches to local branch `name`. Local changes travel along when they

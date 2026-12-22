@@ -220,11 +220,12 @@ impl Repo {
         }
     }
 
-    pub(crate) fn with_paths(
+    /// Runs `git <args>` on `paths`; does nothing for none.
+    pub(crate) fn with_paths<P: AsRef<str>>(
         &self,
         git: &GitCli,
         args: &[&str],
-        paths: &[String],
+        paths: &[P],
     ) -> Result<(), Error> {
         if paths.is_empty() {
             return Ok(());
@@ -233,6 +234,7 @@ impl Repo {
         let mut full = vec!["--literal-pathspecs"];
         full.extend_from_slice(args);
         full.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+        let paths: Vec<&str> = paths.iter().map(AsRef::as_ref).collect();
         git.run(self.root(), &full, Some(paths.join("\0").as_bytes()))
             .map(drop)
     }

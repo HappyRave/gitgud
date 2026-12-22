@@ -1,11 +1,9 @@
-use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use yaml_rust2::Yaml;
 
 use super::guids::Guids;
-use super::meta::Meta;
 use super::yaml::{docs, num, obj_ref, quat, scalar, vec3};
 use crate::repo::Error;
 
@@ -39,13 +37,21 @@ pub enum ClipSource {
     Model { path: String, take: String },
 }
 
+/// What a [`Track`] moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackProperty {
+    Position,
+    Quaternion,
+    Scale,
+}
+
 /// Keys for one property of the object at `path` (relative to the Animator, `/`-separated).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
     pub path: String,
-    /// `position`, `quaternion` or `scale`.
-    pub property: String,
+    pub property: TrackProperty,
     pub times: Vec<f32>,
     pub values: Vec<f32>,
 }
@@ -79,55 +85,27 @@ fn euler(deg: [f32; 3]) -> [f32; 4] {
     )
 }
 
-fn curves(list: &Yaml, property: &'static str, out: &mut Vec<Track>, end: &mut f32) {
+/// The tracks of `property` in `list`, each key's value read by `value`.
+fn curves<const N: usize>(
+    list: &Yaml,
+    property: TrackProperty,
+    value: impl Fn(&Yaml) -> [f32; N],
+    out: &mut Vec<Track>,
+    end: &mut f32,
+) {
     for c in list.as_vec().into_iter().flatten() {
-        let path = scalar(&c["path"]).unwrap_or_default();
         let mut times = Vec::new();
         let mut values = Vec::new();
         for k in c["curve"]["m_Curve"].as_vec().into_iter().flatten() {
             let t = num(&k["time"]).unwrap_or(0.0);
             *end = end.max(t);
             times.push(t);
-            let v = &k["value"];
-            match property {
-                "position" => {
-                    let p = vec3(v, [0.0; 3]);
-                    values.extend([-p[0], p[1], p[2]]);
-                }
-                "scale" => values.extend(vec3(v, [1.0; 3])),
-                _ => {
-                    let q = quat(v);
-                    values.extend([q[0], -q[1], -q[2], q[3]]);
-                }
-            }
+            values.extend(value(&k["value"]));
         }
         if !times.is_empty() {
             out.push(Track {
-                path,
-                property: property.to_owned(),
-                times,
-                values,
-            });
-        }
-    }
-}
-
-fn euler_curves(list: &Yaml, out: &mut Vec<Track>, end: &mut f32) {
-    for c in list.as_vec().into_iter().flatten() {
-        let path = scalar(&c["path"]).unwrap_or_default();
-        let mut times = Vec::new();
-        let mut values = Vec::new();
-        for k in c["curve"]["m_Curve"].as_vec().into_iter().flatten() {
-            let t = num(&k["time"]).unwrap_or(0.0);
-            *end = end.max(t);
-            times.push(t);
-            let q = euler(vec3(&k["value"], [0.0; 3]));
-            values.extend([q[0], -q[1], -q[2], q[3]]);
-        }
-        if !times.is_empty() {
-            out.push(Track {
-                path,
-                property: "quaternion".to_owned(),
+                path: scalar(&c["path"]).unwrap_or_default(),
+                property,
                 times,
                 values,
             });
@@ -143,10 +121,21 @@ pub(crate) fn anim_clip(text: &str) -> Option<(String, ClipSource)> {
     let b = &doc.body;
     let mut tracks = Vec::new();
     let mut end = 0.0f32;
-    curves(&b["m_PositionCurves"], "position", &mut tracks, &mut end);
-    curves(&b["m_RotationCurves"], "quaternion", &mut tracks, &mut end);
-    curves(&b["m_ScaleCurves"], "scale", &mut tracks, &mut end);
-    euler_curves(&b["m_EulerCurves"], &mut tracks, &mut end);
+    // Unity is left-handed: x flips.
+    let position = |v: &Yaml| {
+        let [x, y, z] = vec3(v, [0.0; 3]);
+        [-x, y, z]
+    };
+    let mirror = |[x, y, z, w]: [f32; 4]| [x, -y, -z, w];
+    let rotation = |v: &Yaml| mirror(quat(v));
+    let scale = |v: &Yaml| vec3(v, [1.0; 3]);
+    let angles = |v: &Yaml| mirror(euler(vec3(v, [0.0; 3])));
+    let (out, last) = (&mut tracks, &mut end);
+    use TrackProperty::{Position, Quaternion, Scale};
+    curves(&b["m_PositionCurves"], Position, position, out, last);
+    curves(&b["m_RotationCurves"], Quaternion, rotation, out, last);
+    curves(&b["m_ScaleCurves"], Scale, scale, out, last);
+    curves(&b["m_EulerCurves"], Quaternion, angles, out, last);
     let settings = &b["m_AnimationClipSettings"];
     let duration = num(&settings["m_StopTime"])
         .filter(|t| *t > 0.0)
@@ -206,7 +195,6 @@ fn controller_motions(
 pub(crate) fn controller_clips(
     path: &str,
     guids: &Guids<'_>,
-    metas: &mut HashMap<String, Arc<Meta>>,
 ) -> Result<Vec<(String, ClipSource)>, Error> {
     let motions = controller_motions(path, guids, 0)?;
     let mut out = Vec::new();
@@ -220,21 +208,9 @@ pub(crate) fn controller_clips(
             }
             continue;
         }
-        let meta = match metas.get(&p) {
-            Some(meta) => meta.clone(),
-            None => {
-                let parsed = Arc::new(
-                    guids
-                        .files
-                        .read_text(&format!("{p}.meta"))?
-                        .map(|t| Meta::parse(&t))
-                        .unwrap_or_default(),
-                );
-                metas.insert(p.clone(), parsed.clone());
-                parsed
-            }
-        };
-        if let Some(name) = meta.clips.get(&file_id) {
+        if let Some(meta) = guids.meta(&p)?
+            && let Some(name) = meta.clips.get(&file_id)
+        {
             let take = meta
                 .takes
                 .get(name)
@@ -284,7 +260,7 @@ mod tests {
         assert_eq!((duration, looping), (2.0, true));
         assert_eq!(tracks[0].path, "Hull");
         assert_eq!(tracks[0].values, vec![-1.0, 0.0, 0.0, -1.0, 0.25, 0.0]);
-        assert_eq!(tracks[1].property, "quaternion");
+        assert_eq!(tracks[1].property, TrackProperty::Quaternion);
         assert!(
             (tracks[1].values[1] + std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6,
             "y mirrored"
@@ -317,8 +293,7 @@ mod tests {
         let v = Version::Head;
         let files = Files::new(&r, &v).unwrap();
         let guids = Guids::new(&files);
-        let mut metas = HashMap::new();
-        let clips = controller_clips("Assets/Boat.controller", &guids, &mut metas).unwrap();
+        let clips = controller_clips("Assets/Boat.controller", &guids).unwrap();
         let names: Vec<&str> = clips.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Bob", "Run"]);
 
@@ -335,8 +310,7 @@ mod tests {
         .commit_all("override");
         let files = Files::new(&r, &v).unwrap();
         let guids = Guids::new(&files);
-        let mut metas = HashMap::new();
-        let clips = controller_clips("Assets/Fish.overrideController", &guids, &mut metas).unwrap();
+        let clips = controller_clips("Assets/Fish.overrideController", &guids).unwrap();
         let names: Vec<&str> = clips.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Swim", "Run"]);
         assert_eq!(

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { clearRepoCaches, repoCaches, type RepoCache } from "$lib/api";
+  import { PREVIEW_CACHE_MAX_BYTES, clearRepoCaches, repoCaches, type RepoCache } from "$lib/api";
   import { HISTORY, cpuLevel, statsFeed, tracePoints } from "$lib/appStats.svelte";
   import { dismissOnOutside } from "$lib/dismiss";
   import { getRepoProgress } from "$lib/repo/activity";
@@ -23,7 +23,6 @@
   } = $props();
   const fallbackActivity = getRepoProgress().activity;
 
-  const DISK_CAP = 1024 * 1024 * 1024;
   const TRACE_W = 40;
   const TRACE_H = 12;
   const uid = $props.id();
@@ -196,7 +195,7 @@
             <span>Loaded in memory</span><b>{formatBytes(memBytes)}</b>
             <span class="n">models and materials kept for the 3D viewers</span>
           </div>
-          {@const share = Math.min(1, (c?.previewBytes ?? 0) / DISK_CAP)}
+          {@const share = Math.min(1, (c?.previewBytes ?? 0) / PREVIEW_CACHE_MAX_BYTES)}
           <div class="cap" aria-hidden="true"><i style:width="{share * 100}%"></i></div>
           <div class="capl"><span>3D previews: {formatBytes(c?.previewBytes ?? 0)} of the 1 GB cap</span><span>{Math.round(share * 100)}%</span></div>
         {/if}

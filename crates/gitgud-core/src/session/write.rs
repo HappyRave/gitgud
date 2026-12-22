@@ -184,7 +184,7 @@ impl Session {
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(A, Vec<String>), Error>,
     ) -> Result<Opened, Error> {
         let started = Instant::now();
-        let action = self.exclusive_paths(id, title, f)?;
+        let action = self.exclusive_job(id, title, false, f)?;
         self.record_timing(action.as_ref(), started);
         self.refresh(id)
     }
@@ -246,16 +246,9 @@ impl Session {
         title: &str,
         f: impl FnOnce(&OpenRepo, &GitCli) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.exclusive_paths(id, title, |open, git| Ok((f(open, git)?, Vec::new())))
-    }
-
-    pub(super) fn exclusive_paths<T>(
-        &self,
-        id: u32,
-        title: &str,
-        f: impl FnOnce(&OpenRepo, &GitCli) -> Result<(T, Vec<String>), Error>,
-    ) -> Result<T, Error> {
-        self.exclusive_job(id, title, false, f)
+        self.exclusive_job(id, title, false, |open, git| {
+            Ok((f(open, git)?, Vec::new()))
+        })
     }
 
     /// As [`Session::exclusive`], for work nobody asked for (a background job).
@@ -305,10 +298,7 @@ impl Session {
         let rules_before = status_rules_stamp(&open.repo);
         let prev_cache = if let Some(d) = &dirty {
             lock(&slot.status).clone().filter(|c| {
-                c.head == key_before.head
-                    && c.head_name == key_before.head_name
-                    && c.index_stamp == key_before.index_stamp
-                    && lock(d).changes_since(c.epoch) == WatchDelta::Unchanged
+                c.key == key_before && lock(d).changes_since(c.epoch) == WatchDelta::Unchanged
             })
         } else {
             None
@@ -345,8 +335,7 @@ impl Session {
                     },
                 )
             };
-            if key_after.head == cached.head
-                && key_after.head_name == cached.head_name
+            if key_after.same_head(&cached.key)
                 && let Some(has_stale_stats) = patched
             {
                 let mut d = lock(&dirty_arc);
@@ -354,18 +343,12 @@ impl Session {
                     let exit_epoch = d.mark_full();
                     drop(d);
                     cached.epoch = exit_epoch;
-                    cached.index_stamp = key_after.index_stamp;
+                    cached.key = key_after.clone();
                     cached.stale_stats |= has_stale_stats;
                     *lock(&slot.status) = Some(cached);
                     invalidate.disarm();
                     if has_stale_stats {
-                        self.maybe_refresh_index_stats(
-                            &open,
-                            dirty_arc,
-                            exit_epoch,
-                            key_after.head,
-                            key_after.head_name,
-                        );
+                        self.maybe_refresh_index_stats(&open, dirty_arc, exit_epoch, key_after);
                     }
                 }
             }

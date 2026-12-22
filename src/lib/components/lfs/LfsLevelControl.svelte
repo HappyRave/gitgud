@@ -1,12 +1,10 @@
 <script lang="ts">
-  import type { Level, LfsPlan, Pack } from "$lib/api";
+  import type { Level, Pack } from "$lib/api";
   import { formatBytes } from "$lib/text";
   import { LEVELS, LEVEL_LABEL, levelHint, packName } from "$lib/lfs/partial";
 
   let {
     pack,
-    index,
-    plan,
     disabled,
     cancelling,
     workingHere,
@@ -14,8 +12,6 @@
     oncancel,
   }: {
     pack: Pack;
-    index: number;
-    plan: LfsPlan | null;
     disabled: boolean;
     cancelling: boolean;
     workingHere: boolean;
@@ -51,8 +47,8 @@
         oncancel();
       }}>{cancelling ? "Cancelling…" : "Cancel"}</button
     >
-  {:else if plan}
-    <span class="hint">{levelHint(plan, index, formatBytes)}</span>
+  {:else}
+    <span class="hint">{levelHint(pack, formatBytes)}</span>
   {/if}
 </div>
 

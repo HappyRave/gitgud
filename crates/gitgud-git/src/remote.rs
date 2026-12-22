@@ -70,6 +70,18 @@ pub struct PushInfo {
     pub pr_url: Option<String>,
 }
 
+/// Which branch a push sends, and where to.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PushSpec<'a> {
+    pub remote: &'a str,
+    pub branch: &'a str,
+    /// Its name on the remote; empty for the same one.
+    pub remote_branch: &'a str,
+    pub set_upstream: bool,
+    /// Overwrites the remote branch, unless it moved since the last fetch.
+    pub force_with_lease: bool,
+}
+
 impl Repo {
     /// Returns the current branch's tracking target for a pull, or refuses if
     /// HEAD is detached / unborn or has no upstream configured.
@@ -354,37 +366,31 @@ impl Repo {
         })
     }
 
-    /// Pushes `branch` to `remote`'s `remote_branch` with progress and cancel.
-    /// Force pushes strictly use `--force-with-lease`.
+    /// Runs `push` with progress and cancel.
     ///
     /// # Errors
-    /// [`Error::Cancelled`], [`Error::Refused`] when `remote` is empty, or
+    /// [`Error::Cancelled`], [`Error::Refused`] when its remote is empty, or
     /// [`Error::Command`] with git's message.
-    #[allow(clippy::too_many_arguments)]
     pub fn push(
         &self,
         git: &GitCli,
-        remote: &str,
-        branch: &str,
-        remote_branch: &str,
-        set_upstream: bool,
-        force_with_lease: bool,
+        push: PushSpec<'_>,
         on_progress: &mut dyn FnMut(Progress),
         cancel: &Cancel,
     ) -> Result<(), Error> {
-        let remote = reject_option_like(remote, "remote")?;
-        let branch = reject_option_like(branch, "branch")?;
-        let target = if remote_branch.trim().is_empty() {
+        let remote = reject_option_like(push.remote, "remote")?;
+        let branch = reject_option_like(push.branch, "branch")?;
+        let target = if push.remote_branch.trim().is_empty() {
             branch
         } else {
-            reject_option_like(remote_branch, "remote branch")?
+            reject_option_like(push.remote_branch, "remote branch")?
         };
         let refspec = format!("refs/heads/{branch}:refs/heads/{target}");
         let mut args = vec!["push", "--progress"];
-        if set_upstream {
+        if push.set_upstream {
             args.push("--set-upstream");
         }
-        if force_with_lease {
+        if push.force_with_lease {
             args.push("--force-with-lease");
         }
         args.push("--end-of-options");

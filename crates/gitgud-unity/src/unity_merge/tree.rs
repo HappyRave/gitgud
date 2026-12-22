@@ -54,6 +54,14 @@ impl Map {
 }
 
 impl Val {
+    /// A value on one line.
+    pub fn line(head: impl Into<String>) -> Self {
+        Val::Scalar(Scalar {
+            head: head.into(),
+            cont: Vec::new(),
+        })
+    }
+
     /// The value's text on one line, for display.
     pub fn summary(&self) -> String {
         match self {

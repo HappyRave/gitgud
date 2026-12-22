@@ -5,9 +5,13 @@ use std::process::{Command, Output, Stdio};
 use serde::Serialize;
 
 use crate::cli::{GitCli, no_console_window};
+use crate::paths::plain_path;
 use crate::remote_url::SshTarget;
 use crate::repo::Error;
-use crate::sync::lock;
+use crate::sync::map_bounded;
+
+/// `ssh` and `ssh-keygen` runs at the same time, at most.
+const SSH_PROCESSES: usize = 6;
 
 /// The OpenSSH tools git runs for SSH remotes, and the `.ssh` folder they read.
 #[derive(Debug, Clone)]
@@ -200,44 +204,12 @@ impl Ssh {
                 targets.push((target, Vec::new()));
             }
         }
-        const MAX_SSH_WORKERS: usize = 6;
-        let hosts = if targets.is_empty() {
-            Vec::new()
-        } else {
-            let workers = targets.len().min(MAX_SSH_WORKERS);
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            let slots: std::sync::Mutex<Vec<Option<Result<SshHost, Error>>>> =
-                std::sync::Mutex::new((0..targets.len()).map(|_| None).collect());
-            std::thread::scope(|s| {
-                for _ in 0..workers {
-                    let next_ref = &next;
-                    let slots_ref = &slots;
-                    let targets_ref = &targets;
-                    let config_ref = &config;
-                    let keys_ref = &keys;
-                    s.spawn(move || {
-                        loop {
-                            let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            if idx >= targets_ref.len() {
-                                break;
-                            }
-                            let (target, remotes) = &targets_ref[idx];
-                            let configured = config_hosts(config_ref)
-                                .any(|h| h.eq_ignore_ascii_case(&target.host));
-                            let res =
-                                self.host(target.clone(), remotes.clone(), configured, keys_ref);
-                            lock(slots_ref)[idx] = Some(res);
-                        }
-                    });
-                }
-            });
-            slots
-                .into_inner()
-                .unwrap_or_default()
-                .into_iter()
-                .flatten()
-                .collect::<Result<Vec<_>, _>>()?
-        };
+        let hosts = map_bounded(&targets, SSH_PROCESSES, |(target, remotes)| {
+            let configured = config_hosts(&config).any(|h| h.eq_ignore_ascii_case(&target.host));
+            self.host(target.clone(), remotes.clone(), configured, &keys)
+        })
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
         Ok(SshOverview {
             client: self.bin.as_ref().map_or_else(
                 || "ssh".to_owned(),
@@ -332,36 +304,8 @@ impl Ssh {
             .filter(|n| self.dir.join(n).is_file())
             .collect();
         names.sort_by_key(|n| n.to_lowercase());
-        if names.is_empty() {
-            return Ok(Vec::new());
-        }
-        const MAX_KEYGEN_WORKERS: usize = 6;
-        let workers = names.len().min(MAX_KEYGEN_WORKERS);
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let slots: std::sync::Mutex<Vec<Option<Result<SshKey, Error>>>> =
-            std::sync::Mutex::new((0..names.len()).map(|_| None).collect());
-        std::thread::scope(|s| {
-            for _ in 0..workers {
-                let next_ref = &next;
-                let slots_ref = &slots;
-                let names_ref = &names;
-                s.spawn(move || {
-                    loop {
-                        let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if idx >= names_ref.len() {
-                            break;
-                        }
-                        let res = self.key(&names_ref[idx]);
-                        lock(slots_ref)[idx] = Some(res);
-                    }
-                });
-            }
-        });
-        slots
-            .into_inner()
-            .unwrap_or_default()
+        map_bounded(&names, SSH_PROCESSES, |n| self.key(n))
             .into_iter()
-            .flatten()
             .collect()
     }
 
@@ -628,17 +572,9 @@ fn validate_host(host: &str) -> Result<&str, Error> {
     Ok(trimmed)
 }
 
-/// A path as msys tools take it, stripping Windows extended-length prefixes.
+/// A path as msys tools take it.
 fn posix(path: &Path) -> String {
-    let s = path.display().to_string();
-    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-        format!("\\\\{rest}")
-    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
-        rest.to_owned()
-    } else {
-        s
-    };
-    stripped.replace('\\', "/")
+    plain_path(path).replace('\\', "/")
 }
 
 fn normalize_msys_path(raw: &str) -> String {

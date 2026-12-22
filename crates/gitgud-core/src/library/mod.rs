@@ -5,7 +5,7 @@ mod tree;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -15,13 +15,14 @@ use crate::clock::now_secs;
 use crate::paths::path_key;
 use crate::remote_url::HostKind;
 use crate::repo::{self, Error, Repo, Status, read_err};
-use history::{apply_rollback, capture_undo, push_undo, restore_snapshot};
+use crate::sync::{lock, map_bounded};
+use history::UndoSnapshot;
 use scan::common_parent;
 pub use scan::scan_folder;
 pub use summary::inspect_repo_summary;
 use summary::summary_of;
 use tree::{
-    alloc_id, drop_repo_at, folder_label, insert_repos, is_descendant, normalize_orders,
+    drop_repo_at, folder_label, insert_repos, is_descendant, normalize_orders, push_folder,
     reorder_siblings,
 };
 
@@ -164,44 +165,14 @@ pub struct GoneRepo {
     pub path: String,
 }
 
-#[derive(Debug, Clone)]
-struct RepoUndoEntry {
-    id: String,
-    name: String,
-    path: String,
-    folder_id: Option<String>,
-    pinned: bool,
-    order: usize,
-}
-
-#[derive(Debug, Clone)]
-struct UndoSnapshot {
-    action: String,
-    folders: Vec<LibraryFolder>,
-    repos: Vec<RepoUndoEntry>,
-}
-
+#[derive(Clone)]
 struct StoreInner {
     state: LibraryState,
-    undo_stack: Vec<UndoSnapshot>,
-    redo_stack: Vec<UndoSnapshot>,
+    undo_stack: Vec<Arc<UndoSnapshot>>,
+    redo_stack: Vec<Arc<UndoSnapshot>>,
     next_id: u64,
     /// The tabs changed since the last save; see [`LibraryStore::flush`].
     tabs_unsaved: bool,
-}
-
-enum HistoryRollback {
-    None,
-    PushedUndo {
-        evicted: Option<UndoSnapshot>,
-        prev_redo: Vec<UndoSnapshot>,
-    },
-    SwappedUndo {
-        restored: UndoSnapshot,
-    },
-    SwappedRedo {
-        restored: UndoSnapshot,
-    },
 }
 
 /// Thread-safe, disk-backed Library store with in-memory Library undo/redo.
@@ -263,7 +234,7 @@ impl LibraryStore {
     /// Current Library snapshot with undo/redo labels.
     ///
     /// # Errors
-    /// [`Error::Read`] if the internal lock is poisoned.
+    /// [`Error::Read`] when the Library couldn't be read.
     pub fn snapshot(&self) -> Result<LibrarySnapshot, Error> {
         let guard = self.lock()?;
         Ok(make_snapshot(&guard))
@@ -272,7 +243,7 @@ impl LibraryStore {
     /// Registered repository paths currently in the Library.
     ///
     /// # Errors
-    /// [`Error::Read`] if the internal lock is poisoned.
+    /// [`Error::Read`] when the Library couldn't be read.
     pub fn existing_paths(&self) -> Result<Vec<String>, Error> {
         let guard = self.lock()?;
         Ok(guard.state.repos.iter().map(|r| r.path.clone()).collect())
@@ -287,18 +258,12 @@ impl LibraryStore {
         if entries.is_empty() {
             return self.snapshot();
         }
-        self.mutate_snapshot(|guard| {
-            let before = capture_undo("", &guard.state);
-            let added = insert_repos(guard, entries);
-            if added > 0 {
-                let label = if added == 1 {
-                    "Add repository".to_owned()
-                } else {
-                    format!("Add {added} repositories")
-                };
-                return Ok((true, push_undo(guard, label, before)));
-            }
-            Ok((false, HistoryRollback::None))
+        self.edit(|guard| {
+            Ok(match insert_repos(guard, entries) {
+                0 => None,
+                1 => Some("Add repository".to_owned()),
+                added => Some(format!("Add {added} repositories")),
+            })
         })
     }
 
@@ -307,15 +272,11 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Refused`] when `id` is unknown, [`Error::Read`] when writing fails.
     pub fn remove_repo(&self, id: &str) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            let Some(pos) = guard.state.repos.iter().position(|r| r.id == id) else {
-                return Err(Error::Refused("repository is not in the library".into()));
-            };
-            let removed_name = guard.state.repos[pos].name.clone();
-            let before = capture_undo("", &guard.state);
+        self.edit(|guard| {
+            let pos = guard.repo_at(id)?;
+            let label = format!("Remove {}", guard.state.repos[pos].name);
             drop_repo_at(guard, pos);
-            let rb = push_undo(guard, format!("Remove {removed_name}"), before);
-            Ok((true, rb))
+            Ok(Some(label))
         })
     }
 
@@ -403,8 +364,7 @@ impl LibraryStore {
         entries: &[AddRepoEntry],
         remove_ids: &[String],
     ) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            let before = capture_undo("", &guard.state);
+        self.edit(|guard| {
             let mut removed = 0usize;
             for id in remove_ids {
                 if let Some(pos) = guard.state.repos.iter().position(|r| &r.id == id) {
@@ -413,18 +373,14 @@ impl LibraryStore {
                 }
             }
             let added = insert_repos(guard, entries);
-            if added + removed == 0 {
-                return Ok((false, HistoryRollback::None));
-            }
-            let label = match (added, removed) {
-                (1, 0) => "Add repository".to_owned(),
-                (a, 0) => format!("Add {a} repositories"),
-                (0, 1) => "Remove 1 repository".to_owned(),
-                (0, r) => format!("Remove {r} repositories"),
-                (a, r) => format!("Rescan: add {a}, remove {r}"),
-            };
-            let rb = push_undo(guard, label, before);
-            Ok((true, rb))
+            Ok(match (added, removed) {
+                (0, 0) => None,
+                (1, 0) => Some("Add repository".to_owned()),
+                (a, 0) => Some(format!("Add {a} repositories")),
+                (0, 1) => Some("Remove 1 repository".to_owned()),
+                (0, r) => Some(format!("Remove {r} repositories")),
+                (a, r) => Some(format!("Rescan: add {a}, remove {r}")),
+            })
         })
     }
 
@@ -437,7 +393,7 @@ impl LibraryStore {
         let canonical = display_path(opened.root());
         let key = path_key(&canonical);
         let summary = inspect_repo_summary(Path::new(&canonical), None);
-        self.mutate_snapshot(|guard| {
+        self.edit(|guard| {
             if guard
                 .state
                 .repos
@@ -448,35 +404,21 @@ impl LibraryStore {
                     "that repository is already in the library".into(),
                 ));
             }
-            let Some(idx) = guard.state.repos.iter().position(|r| r.id == id) else {
-                return Err(Error::Refused("repository is not in the library".into()));
-            };
-            let before = capture_undo("", &guard.state);
-            let old_path = guard.state.repos[idx].path.clone();
+            let pos = guard.repo_at(id)?;
+            let LibraryState { repos, tabs, .. } = &mut guard.state;
+            let repo = &mut repos[pos];
+            let old_path = std::mem::replace(&mut repo.path, canonical.clone());
             let old_key = path_key(&old_path);
-            let old_default_name = repo_display_name(&old_path);
-            guard.state.repos[idx].path = canonical.clone();
-            if guard.state.repos[idx].name == old_default_name {
-                guard.state.repos[idx].name = repo_display_name(&canonical);
+            if repo.name == repo_display_name(&old_path) {
+                repo.name = repo_display_name(&canonical);
             }
-            guard.state.repos[idx].cached = Some(summary);
-            for p in &mut guard.state.tabs.open_paths {
+            repo.cached = Some(summary);
+            for p in tabs.open_paths.iter_mut().chain(&mut tabs.active_path) {
                 if path_key(p) == old_key {
-                    *p = canonical.clone();
+                    p.clone_from(&canonical);
                 }
             }
-            if guard
-                .state
-                .tabs
-                .active_path
-                .as_deref()
-                .is_some_and(|p| path_key(p) == old_key)
-            {
-                guard.state.tabs.active_path = Some(canonical);
-            }
-            let label = format!("Locate {}", guard.state.repos[idx].name);
-            let rb = push_undo(guard, label, before);
-            Ok((true, rb))
+            Ok(Some(format!("Locate {}", repo.name)))
         })
     }
 
@@ -490,34 +432,18 @@ impl LibraryStore {
         folder_id: Option<String>,
         order: usize,
     ) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            if let Some(ref fid) = folder_id
-                && !guard.state.folders.iter().any(|f| &f.id == fid)
+        self.edit(|guard| {
+            if let Some(fid) = &folder_id
+                && !guard.has_folder(fid)
             {
                 return Err(Error::Refused("target folder does not exist".into()));
             }
-            let Some(pos) = guard.state.repos.iter().position(|r| r.id == id) else {
-                return Err(Error::Refused("repository is not in the library".into()));
-            };
-            let before = capture_undo("", &guard.state);
-            let prev_folder = guard.state.repos[pos].folder_id.clone();
-            let name = guard.state.repos[pos].name.clone();
-            guard.state.repos[pos].folder_id = folder_id.clone();
-            let order_changed = reorder_siblings(
-                &mut guard.state.repos,
-                |r| &r.id,
-                |r| r.folder_id.as_deref(),
-                |r| &mut r.order,
-                |r| r.name.to_lowercase(),
-                folder_id.as_deref(),
-                id,
-                order,
-            );
-            if prev_folder == folder_id && !order_changed {
-                return Ok((false, HistoryRollback::None));
-            }
-            let rb = push_undo(guard, format!("Move {name}"), before);
-            Ok((true, rb))
+            let pos = guard.repo_at(id)?;
+            let repos = &mut guard.state.repos;
+            let moved = repos[pos].folder_id != folder_id;
+            repos[pos].folder_id = folder_id;
+            let reordered = reorder_siblings(repos, pos, order);
+            Ok((moved || reordered).then(|| format!("Move {}", repos[pos].name)))
         })
     }
 
@@ -526,23 +452,15 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Refused`] if `id` is unknown.
     pub fn pin_repo(&self, id: &str, pinned: bool) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            let Some(pos) = guard.state.repos.iter().position(|r| r.id == id) else {
-                return Err(Error::Refused("repository is not in the library".into()));
-            };
-            if guard.state.repos[pos].pinned == pinned {
-                return Ok((false, HistoryRollback::None));
+        self.edit(|guard| {
+            let pos = guard.repo_at(id)?;
+            let repo = &mut guard.state.repos[pos];
+            if repo.pinned == pinned {
+                return Ok(None);
             }
-            let before = capture_undo("", &guard.state);
-            let name = guard.state.repos[pos].name.clone();
-            guard.state.repos[pos].pinned = pinned;
-            let label = if pinned {
-                format!("Pin {name}")
-            } else {
-                format!("Unpin {name}")
-            };
-            let rb = push_undo(guard, label, before);
-            Ok((true, rb))
+            repo.pinned = pinned;
+            let verb = if pinned { "Pin" } else { "Unpin" };
+            Ok(Some(format!("{verb} {}", repo.name)))
         })
     }
 
@@ -553,17 +471,12 @@ impl LibraryStore {
     pub fn touch_repo(&self, path: &str) -> Result<(), Error> {
         let key = path_key(&display_path(Path::new(path)));
         self.mutate(|guard| {
-            if let Some(repo) = guard
-                .state
-                .repos
-                .iter_mut()
-                .find(|r| path_key(&r.path) == key)
-            {
+            let repo = guard.repo_by_key(&key);
+            let known = repo.is_some();
+            if let Some(repo) = repo {
                 repo.last_opened = Some(now_secs());
-                Ok((true, HistoryRollback::None, ()))
-            } else {
-                Ok((false, HistoryRollback::None, ()))
             }
+            Ok((known, ()))
         })
     }
 
@@ -580,30 +493,14 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return Err(Error::Refused("folder name can't be empty".into()));
         }
-        self.mutate_snapshot(|guard| {
-            if let Some(ref pid) = parent_id
-                && !guard.state.folders.iter().any(|f| &f.id == pid)
+        self.edit(|guard| {
+            if let Some(pid) = &parent_id
+                && !guard.has_folder(pid)
             {
                 return Err(Error::Refused("parent folder does not exist".into()));
             }
-            let before = capture_undo("", &guard.state);
-            let id_num = alloc_id(&mut guard.next_id);
-            let order = guard
-                .state
-                .folders
-                .iter()
-                .filter(|f| f.parent_id == parent_id)
-                .map(|f| f.order)
-                .max()
-                .map_or(0, |m| m + 1);
-            guard.state.folders.push(LibraryFolder {
-                id: format!("f-{id_num}"),
-                name: trimmed.to_owned(),
-                parent_id,
-                order,
-            });
-            let rb = push_undo(guard, format!("Create folder {trimmed}"), before);
-            Ok((true, rb))
+            push_folder(guard, trimmed, parent_id);
+            Ok(Some(format!("Create folder {trimmed}")))
         })
     }
 
@@ -616,18 +513,14 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return Err(Error::Refused("folder name can't be empty".into()));
         }
-        self.mutate_snapshot(|guard| {
-            let Some(pos) = guard.state.folders.iter().position(|f| f.id == id) else {
-                return Err(Error::Refused("folder does not exist".into()));
-            };
-            if guard.state.folders[pos].name == trimmed {
-                return Ok((false, HistoryRollback::None));
+        self.edit(|guard| {
+            let pos = guard.folder_at(id)?;
+            let name = &mut guard.state.folders[pos].name;
+            if name == trimmed {
+                return Ok(None);
             }
-            let before = capture_undo("", &guard.state);
-            let old = guard.state.folders[pos].name.clone();
-            guard.state.folders[pos].name = trimmed.to_owned();
-            let rb = push_undo(guard, format!("Rename {old} to {trimmed}"), before);
-            Ok((true, rb))
+            let old = std::mem::replace(name, trimmed.to_owned());
+            Ok(Some(format!("Rename {old} to {trimmed}")))
         })
     }
 
@@ -636,11 +529,8 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Refused`] if `id` doesn't exist.
     pub fn delete_folder(&self, id: &str) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            let Some(pos) = guard.state.folders.iter().position(|f| f.id == id) else {
-                return Err(Error::Refused("folder does not exist".into()));
-            };
-            let before = capture_undo("", &guard.state);
+        self.edit(|guard| {
+            let pos = guard.folder_at(id)?;
             let removed = guard.state.folders.remove(pos);
             for f in &mut guard.state.folders {
                 if f.parent_id.as_deref() == Some(id) {
@@ -652,22 +542,9 @@ impl LibraryStore {
                     r.folder_id.clone_from(&removed.parent_id);
                 }
             }
-            normalize_orders(
-                &mut guard.state.folders,
-                |f| f.parent_id.as_deref(),
-                |f| &mut f.order,
-                |f| f.name.to_lowercase(),
-                removed.parent_id.as_deref(),
-            );
-            normalize_orders(
-                &mut guard.state.repos,
-                |r| r.folder_id.as_deref(),
-                |r| &mut r.order,
-                |r| r.name.to_lowercase(),
-                removed.parent_id.as_deref(),
-            );
-            let rb = push_undo(guard, format!("Delete folder {}", removed.name), before);
-            Ok((true, rb))
+            normalize_orders(&mut guard.state.folders, removed.parent_id.as_deref());
+            normalize_orders(&mut guard.state.repos, removed.parent_id.as_deref());
+            Ok(Some(format!("Delete folder {}", removed.name)))
         })
     }
 
@@ -681,12 +558,12 @@ impl LibraryStore {
         parent_id: Option<String>,
         order: usize,
     ) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
+        self.edit(|guard| {
             if parent_id.as_deref() == Some(id) {
                 return Err(Error::Refused("cannot move a folder inside itself".into()));
             }
-            if let Some(ref pid) = parent_id {
-                if !guard.state.folders.iter().any(|f| &f.id == pid) {
+            if let Some(pid) = &parent_id {
+                if !guard.has_folder(pid) {
                     return Err(Error::Refused("target folder does not exist".into()));
                 }
                 if is_descendant(&guard.state.folders, id, pid) {
@@ -695,28 +572,12 @@ impl LibraryStore {
                     ));
                 }
             }
-            let Some(pos) = guard.state.folders.iter().position(|f| f.id == id) else {
-                return Err(Error::Refused("folder does not exist".into()));
-            };
-            let before = capture_undo("", &guard.state);
-            let prev_parent = guard.state.folders[pos].parent_id.clone();
-            let name = guard.state.folders[pos].name.clone();
-            guard.state.folders[pos].parent_id = parent_id.clone();
-            let order_changed = reorder_siblings(
-                &mut guard.state.folders,
-                |f| &f.id,
-                |f| f.parent_id.as_deref(),
-                |f| &mut f.order,
-                |f| f.name.to_lowercase(),
-                parent_id.as_deref(),
-                id,
-                order,
-            );
-            if prev_parent == parent_id && !order_changed {
-                return Ok((false, HistoryRollback::None));
-            }
-            let rb = push_undo(guard, format!("Move folder {name}"), before);
-            Ok((true, rb))
+            let pos = guard.folder_at(id)?;
+            let folders = &mut guard.state.folders;
+            let moved = folders[pos].parent_id != parent_id;
+            folders[pos].parent_id = parent_id;
+            let reordered = reorder_siblings(folders, pos, order);
+            Ok((moved || reordered).then(|| format!("Move folder {}", folders[pos].name)))
         })
     }
 
@@ -726,7 +587,7 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Read`] when the Library couldn't be read.
     pub fn save_tabs(&self, tabs: OpenTabState) -> Result<(), Error> {
-        let _writer = self.lock_write()?;
+        let _writer = lock(&self.write_lock);
         let mut guard = self.lock()?;
         if guard.state.tabs != tabs {
             guard.state.tabs = tabs;
@@ -740,7 +601,7 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Read`] when writing fails.
     pub fn flush(&self) -> Result<(), Error> {
-        let _writer = self.lock_write()?;
+        let _writer = lock(&self.write_lock);
         let state = {
             let guard = self.lock()?;
             if !guard.tabs_unsaved {
@@ -748,7 +609,9 @@ impl LibraryStore {
             }
             guard.state.clone()
         };
-        self.save(&state)
+        self.save(&state)?;
+        self.lock()?.tabs_unsaved = false;
+        Ok(())
     }
 
     /// Undoes the last Library mutation (folder or repo change).
@@ -756,7 +619,12 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Refused`] when there is nothing to undo.
     pub fn undo(&self) -> Result<LibrarySnapshot, Error> {
-        self.apply_history(true)
+        self.mutate(|guard| {
+            if !guard.undo() {
+                return Err(Error::Refused("nothing to undo in Library".into()));
+            }
+            Ok((true, make_snapshot(guard)))
+        })
     }
 
     /// Redoes the last undone Library mutation.
@@ -764,40 +632,11 @@ impl LibraryStore {
     /// # Errors
     /// [`Error::Refused`] when there is nothing to redo.
     pub fn redo(&self) -> Result<LibrarySnapshot, Error> {
-        self.apply_history(false)
-    }
-
-    fn apply_history(&self, is_undo: bool) -> Result<LibrarySnapshot, Error> {
-        self.mutate_snapshot(|guard| {
-            let entry = if is_undo {
-                guard.undo_stack.pop()
-            } else {
-                guard.redo_stack.pop()
+        self.mutate(|guard| {
+            if !guard.redo() {
+                return Err(Error::Refused("nothing to redo in Library".into()));
             }
-            .ok_or_else(|| {
-                Error::Refused(if is_undo {
-                    "nothing to undo in Library".into()
-                } else {
-                    "nothing to redo in Library".into()
-                })
-            })?;
-            let rollback = if is_undo {
-                HistoryRollback::SwappedUndo {
-                    restored: entry.clone(),
-                }
-            } else {
-                HistoryRollback::SwappedRedo {
-                    restored: entry.clone(),
-                }
-            };
-            let inverse = capture_undo(&entry.action, &guard.state);
-            if is_undo {
-                guard.redo_stack.push(inverse);
-            } else {
-                guard.undo_stack.push(inverse);
-            }
-            restore_snapshot(&mut guard.state, entry);
-            Ok((true, rollback))
+            Ok((true, make_snapshot(guard)))
         })
     }
 
@@ -851,37 +690,13 @@ impl LibraryStore {
             return Ok(Vec::new());
         }
 
-        let results: Mutex<Vec<Option<RepoSummary>>> = Mutex::new(vec![None; targets.len()]);
-        let next = AtomicUsize::new(0);
-        let workers = targets.len().clamp(1, REFRESH_THREADS);
-        std::thread::scope(|s| {
-            for _ in 0..workers {
-                s.spawn(|| {
-                    loop {
-                        let idx = next.fetch_add(1, Ordering::Relaxed);
-                        if idx >= targets.len() {
-                            break;
-                        }
-                        let (ref raw_path, prev) = targets[idx];
-                        let path = Path::new(raw_path);
-                        let summary = match open_at(path) {
-                            Some((repo, status)) => summary_of(path, &repo, Some(&status), prev),
-                            None => inspect_repo_summary(path, prev),
-                        };
-                        if let Ok(mut out) = results.lock() {
-                            out[idx] = Some(summary);
-                        }
-                    }
-                });
+        let summaries = map_bounded(&targets, REFRESH_THREADS, |(path, prev)| {
+            let path = Path::new(path);
+            match open_at(path) {
+                Some((repo, status)) => summary_of(path, &repo, Some(&status), *prev),
+                None => inspect_repo_summary(path, *prev),
             }
         });
-
-        let summaries: Vec<RepoSummary> = results
-            .into_inner()
-            .unwrap_or_default()
-            .into_iter()
-            .flatten()
-            .collect();
 
         let by_key: BTreeMap<String, &RepoSummary> =
             summaries.iter().map(|s| (path_key(&s.path), s)).collect();
@@ -906,7 +721,7 @@ impl LibraryStore {
                     updated = true;
                 }
             }
-            Ok((updated, HistoryRollback::None, ()))
+            Ok((updated, ()))
         })?;
         Ok(summaries)
     }
@@ -939,22 +754,17 @@ impl LibraryStore {
                 fallback_summary = Some(inspect_repo_summary(Path::new(&path), None));
             }
             let applied = self.mutate(|guard| {
-                let Some(repo) = guard
-                    .state
-                    .repos
-                    .iter_mut()
-                    .find(|r| path_key(&r.path) == key)
-                else {
-                    return Ok((false, HistoryRollback::None, true));
+                let Some(repo) = guard.repo_by_key(&key) else {
+                    return Ok((false, true));
                 };
                 let existing = repo.cached.take().or_else(|| fallback_summary.take());
                 let Some(mut summary) = existing else {
-                    return Ok((false, HistoryRollback::None, false));
+                    return Ok((false, false));
                 };
                 summary.locks_held = locks_held;
                 summary.locks_checked_at = checked_at;
                 repo.cached = Some(summary);
-                Ok((true, HistoryRollback::None, true))
+                Ok((true, true))
             })?;
             if applied {
                 return Ok(());
@@ -979,52 +789,40 @@ impl LibraryStore {
         if let Some(why) = &self.broken {
             return Err(Error::Read(why.clone()));
         }
-        self.inner
-            .lock()
-            .map_err(|_| Error::Read("library lock poisoned".into()))
+        Ok(lock(&self.inner))
     }
 
-    fn lock_write(&self) -> Result<std::sync::MutexGuard<'_, ()>, Error> {
-        self.write_lock
-            .lock()
-            .map_err(|_| Error::Read("library lock poisoned".into()))
-    }
-
+    /// Runs `f` on a draft of the Library, which replaces the Library once it is on disk.
+    /// `f` returns whether it changed anything; if not, the draft is dropped.
     fn mutate<T>(
         &self,
-        f: impl FnOnce(&mut StoreInner) -> Result<(bool, HistoryRollback, T), Error>,
+        f: impl FnOnce(&mut StoreInner) -> Result<(bool, T), Error>,
     ) -> Result<T, Error> {
-        let _writer = self.lock_write()?;
-        let (saved_state, saved_next_id, rollback, changed, val, to_save) = {
-            let mut guard = self.lock()?;
-            let saved_state = guard.state.clone();
-            let saved_next_id = guard.next_id;
-            match f(&mut guard) {
-                Ok((changed, rollback, val)) => {
-                    let to_save = changed.then(|| guard.state.clone());
-                    (saved_state, saved_next_id, rollback, changed, val, to_save)
-                }
-                Err(e) => {
-                    guard.state = saved_state;
-                    guard.next_id = saved_next_id;
-                    return Err(e);
-                }
-            }
-        };
-        if !changed {
-            return Ok(val);
-        }
-        if let Some(state) = to_save
-            && let Err(err) = self.save(&state)
-        {
-            if let Ok(mut guard) = self.lock() {
-                guard.state = saved_state;
-                guard.next_id = saved_next_id;
-                apply_rollback(&mut guard, rollback);
-            }
-            return Err(err);
+        let _writer = lock(&self.write_lock);
+        let mut draft = self.lock()?.clone();
+        let (changed, val) = f(&mut draft)?;
+        if changed {
+            self.save(&draft.state)?;
+            draft.tabs_unsaved = false;
+            *self.lock()? = draft;
         }
         Ok(val)
+    }
+
+    /// Makes an undoable change: `f` returns what to call it, or `None` when it changed nothing.
+    fn edit(
+        &self,
+        f: impl FnOnce(&mut StoreInner) -> Result<Option<String>, Error>,
+    ) -> Result<LibrarySnapshot, Error> {
+        self.mutate(|guard| {
+            let before = UndoSnapshot::of(&guard.state);
+            let action = f(guard)?;
+            let changed = action.is_some();
+            if let Some(action) = action {
+                guard.record(action, before);
+            }
+            Ok((changed, make_snapshot(guard)))
+        })
     }
 
     /// Writes `state`. The first save over an existing file copies it to its backup before.
@@ -1041,19 +839,28 @@ impl LibraryStore {
                 Err(e) => return Err(read_err(e)),
             }
         }
-        write_atomic(&self.file, &data, true).map_err(read_err)?;
-        self.lock()?.tabs_unsaved = false;
-        Ok(())
+        write_atomic(&self.file, &data, true).map_err(read_err)
+    }
+}
+
+impl StoreInner {
+    fn repo_at(&self, id: &str) -> Result<usize, Error> {
+        let found = self.state.repos.iter().position(|r| r.id == id);
+        found.ok_or_else(|| Error::Refused("repository is not in the library".into()))
     }
 
-    fn mutate_snapshot(
-        &self,
-        f: impl FnOnce(&mut StoreInner) -> Result<(bool, HistoryRollback), Error>,
-    ) -> Result<LibrarySnapshot, Error> {
-        self.mutate(|guard| {
-            let (changed, rollback) = f(guard)?;
-            Ok((changed, rollback, make_snapshot(guard)))
-        })
+    fn repo_by_key(&mut self, key: &str) -> Option<&mut LibraryRepo> {
+        let repos = &mut self.state.repos;
+        repos.iter_mut().find(|r| path_key(&r.path) == key)
+    }
+
+    fn folder_at(&self, id: &str) -> Result<usize, Error> {
+        let found = self.state.folders.iter().position(|f| f.id == id);
+        found.ok_or_else(|| Error::Refused("folder does not exist".into()))
+    }
+
+    fn has_folder(&self, id: &str) -> bool {
+        self.folder_at(id).is_ok()
     }
 }
 

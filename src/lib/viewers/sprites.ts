@@ -1,4 +1,4 @@
-import type { Sprite, SpriteSheet } from "$lib/api";
+import type { Sprite, SpriteEdit, SpriteSheet } from "$lib/api";
 
 export type SpriteState = "same" | "added" | "removed" | "changed";
 
@@ -36,7 +36,7 @@ export function spriteCaption(sheet: SpriteSheet): { text: string; tone: "" | "a
   const out: { text: string; tone: "" | "add" | "del" | "mod" }[] = [
     { text: b !== undefined && b !== n ? `${b} → ${n} slices` : `${n} slices`, tone: "" },
   ];
-  const of = (k: string) => sheet.changes.filter((c) => c.kinds.includes(k as never));
+  const of = (k: SpriteEdit) => sheet.changes.filter((c) => c.kinds.includes(k));
   const names = (list: { name: string }[]) => list.slice(0, 3).map((c) => c.name).join(", ") + (list.length > 3 ? "…" : "");
   const added = of("added");
   const removed = of("removed");

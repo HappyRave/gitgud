@@ -13,9 +13,10 @@ use gitgud_git::proposals::{
     CreateProposalInput, agent_status, create_proposal, get_proposal, list_proposals,
     wait_for_proposal, withdraw_proposal,
 };
-use gitgud_git::repo::{self, Repo};
+use gitgud_git::repo::{self, Error, Repo};
 use gitgud_git::sync::lock;
 use gitgud_git::worktree::Side;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 const MAX_CONCURRENT_TOOLS: usize = 16;
@@ -257,6 +258,17 @@ fn validate_repo_file_arg(root: &Path, path: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
+    args[name]
+        .as_str()
+        .ok_or_else(|| format!("missing required argument: {name}"))
+}
+
+fn answer<T: Serialize>(result: Result<T, Error>) -> Result<Value, String> {
+    let value = result.map_err(|e| e.to_string())?;
+    serde_json::to_value(value).map_err(|e| e.to_string())
+}
+
 /// Runs tool `name` with `args` (its MCP arguments); the CLI's commands come here too.
 pub(crate) fn execute_tool(ctx: &Ctx, name: &str, args: &Value) -> Result<Value, String> {
     execute_tool_with_cancel(ctx, name, args, &AtomicBool::new(false))
@@ -270,93 +282,54 @@ fn execute_tool_with_cancel(
 ) -> Result<Value, String> {
     let (opened, git_cli) = (&ctx.repo, &ctx.git);
     match name {
-        "status" => {
-            let st = agent_status(opened, git_cli).map_err(|e| e.to_string())?;
-            serde_json::to_value(st).map_err(|e| e.to_string())
-        }
+        "status" => answer(agent_status(opened, git_cli)),
         "diff" => {
-            let path = args["path"]
-                .as_str()
-                .ok_or_else(|| "missing required argument: path".to_owned())?;
+            let path = required(args, "path")?;
             validate_repo_file_arg(opened.root(), path)?;
             let side = if args["staged"].as_bool() == Some(true) {
                 Side::Staged
             } else {
                 Side::Unstaged
             };
-            let d = opened
-                .worktree_file_diff(path, side)
-                .map_err(|e| e.to_string())?;
-            serde_json::to_value(d).map_err(|e| e.to_string())
+            answer(opened.worktree_file_diff(path, side))
         }
         "log" => {
             let count = usize::try_from(args["limit"].as_u64().unwrap_or(20))
                 .unwrap_or(20)
                 .clamp(0, 500);
-            let rows = opened.recent_commits(count).map_err(|e| e.to_string())?;
-            serde_json::to_value(rows).map_err(|e| e.to_string())
+            answer(opened.recent_commits(count))
         }
         "show" => {
-            let commit = args["commit"]
-                .as_str()
-                .ok_or_else(|| "missing required argument: commit".to_owned())?;
-            if let Some(path) = args["path"].as_str() {
-                let d = opened
-                    .commit_file_diff(commit, path)
-                    .map_err(|e| e.to_string())?;
-                serde_json::to_value(d).map_err(|e| e.to_string())
-            } else {
-                let detail = opened.commit_detail(commit).map_err(|e| e.to_string())?;
-                serde_json::to_value(detail).map_err(|e| e.to_string())
+            let commit = required(args, "commit")?;
+            match args["path"].as_str() {
+                Some(path) => answer(opened.commit_file_diff(commit, path)),
+                None => answer(opened.commit_detail(commit)),
             }
         }
         "propose" => {
             let input: CreateProposalInput =
                 serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-            let created = create_proposal(opened, git_cli, &input).map_err(|e| e.to_string())?;
-            serde_json::to_value(created).map_err(|e| e.to_string())
+            answer(create_proposal(opened, git_cli, &input))
         }
-        "proposal" => {
-            if let Some(id) = args["id"].as_str() {
-                let p = get_proposal(opened, id).map_err(|e| e.to_string())?;
-                serde_json::to_value(p).map_err(|e| e.to_string())
-            } else {
-                let list = list_proposals(opened).map_err(|e| e.to_string())?;
-                serde_json::to_value(list).map_err(|e| e.to_string())
-            }
-        }
+        "proposal" => match args["id"].as_str() {
+            Some(id) => answer(get_proposal(opened, id)),
+            None => answer(list_proposals(opened)),
+        },
         "proposal_wait" => {
-            let id = args["id"]
-                .as_str()
-                .ok_or_else(|| "missing required argument: id".to_owned())?;
+            let id = required(args, "id")?;
             let timeout_secs = args["timeoutSecs"].as_u64().unwrap_or(300).clamp(1, 3600);
-            let waited =
-                wait_for_proposal(opened, id, timeout_secs, Duration::from_millis(250), cancel)
-                    .map_err(|e| e.to_string())?;
-            serde_json::to_value(waited).map_err(|e| e.to_string())
+            let poll = Duration::from_millis(250);
+            answer(wait_for_proposal(opened, id, timeout_secs, poll, cancel))
         }
-        "withdraw" => {
-            let id = args["id"]
-                .as_str()
-                .ok_or_else(|| "missing required argument: id".to_owned())?;
-            let w = withdraw_proposal(opened, git_cli, id).map_err(|e| e.to_string())?;
-            serde_json::to_value(w).map_err(|e| e.to_string())
-        }
-        "locks_list" => {
-            let list = lfs::lfs_locks_list(git_cli, opened).map_err(|e| e.to_string())?;
-            serde_json::to_value(list).map_err(|e| e.to_string())
-        }
+        "withdraw" => answer(withdraw_proposal(opened, git_cli, required(args, "id")?)),
+        "locks_list" => answer(lfs::lfs_locks_list(git_cli, opened)),
         "locks_lock" => {
-            let path = args["path"]
-                .as_str()
-                .ok_or_else(|| "missing required argument: path".to_owned())?;
+            let path = required(args, "path")?;
             lfs::lfs_lock(git_cli, opened, path).map_err(|e| e.to_string())?;
             Ok(json!({ "locked": path }))
         }
         "locks_unlock" => {
-            let path = args["path"]
-                .as_str()
-                .ok_or_else(|| "missing required argument: path".to_owned())?;
+            let path = required(args, "path")?;
             let force = args["force"].as_bool() == Some(true);
             lfs::lfs_unlock(git_cli, opened, path, force).map_err(|e| e.to_string())?;
             Ok(json!({ "unlocked": path }))

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::objects::{Group, GroupKind, ref_in};
+use super::objects::{Group, GroupKind, ref_id, ref_in};
 use super::tree::{Doc, File, Map, Scalar, Seq, Val, parse_header};
 use super::{PickChoice, RowPick};
 use crate::repo::Error;
@@ -64,9 +64,27 @@ enum PickMode<'a> {
     },
 }
 
+/// Where a value sits: its document, its path there, and that path as the table shows it.
+#[derive(Clone, Copy)]
+struct Spot<'a> {
+    fid: &'a str,
+    path: &'a str,
+    label: &'a str,
+}
+
+impl<'a> Spot<'a> {
+    /// A part of the document's frame, like `(header)`: picked whole, never edited.
+    fn frame(fid: &'a str, what: &'a str) -> Self {
+        Self {
+            fid,
+            path: what,
+            label: what,
+        }
+    }
+}
+
 pub(crate) struct Engine<'a> {
     mode: PickMode<'a>,
-    collect_only: bool,
     pub rows: Vec<RawRow>,
     pub unresolved: usize,
     /// Grouped docs: which side's version is kept (absent = dropped).
@@ -86,7 +104,6 @@ impl<'a> Engine<'a> {
     pub fn collect() -> Self {
         Self {
             mode: PickMode::None,
-            collect_only: true,
             rows: Vec::new(),
             unresolved: 0,
             version: HashMap::new(),
@@ -101,34 +118,39 @@ impl<'a> Engine<'a> {
                 seen: HashSet::with_capacity(picks.len()),
                 first_err: None,
             },
-            collect_only: false,
             rows: Vec::new(),
             unresolved: 0,
             version: HashMap::new(),
         }
     }
 
-    pub fn finish_picks(self, picks: &[RowPick]) -> Result<(Vec<RawRow>, usize), Error> {
-        match self.mode {
-            PickMode::Raw {
-                path,
-                seen,
-                first_err,
-                ..
-            } => {
-                if let Some(p) = picks.iter().find(|p| !seen.contains(p.id.as_str())) {
-                    let _ = p;
-                    return Err(Error::Refused(format!(
-                        "{path} changed since the merge was read: reopen it"
-                    )));
-                }
-                if let Some(err) = first_err {
-                    return Err(err);
-                }
-                Ok((self.rows, self.unresolved))
+    /// The clashes still without a pick.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] for a pick that names no row, or an edit on a row that can't be edited.
+    pub fn finish_picks(self) -> Result<usize, Error> {
+        if let PickMode::Raw {
+            path,
+            raw,
+            seen,
+            first_err,
+        } = self.mode
+        {
+            if seen.len() < raw.len() {
+                return Err(Error::Refused(format!(
+                    "{path} changed since the merge was read: reopen it"
+                )));
             }
-            PickMode::None => Ok((self.rows, self.unresolved)),
+            if let Some(err) = first_err {
+                return Err(err);
+            }
         }
+        Ok(self.unresolved)
+    }
+
+    /// Whether only the rows are wanted, not the merged file.
+    fn only_rows(&self) -> bool {
+        matches!(self.mode, PickMode::None)
     }
 
     fn decide(&mut self, row: RawRow) -> Decision {
@@ -215,57 +237,37 @@ impl<'a> Engine<'a> {
             }
         }
 
+        let only_rows = self.only_rows();
         let mut docs: Vec<Doc> = Vec::new();
         for doc in &o.docs {
             match self.version.get(&doc.id) {
-                Some(Some(Side::Yours)) => {
-                    if !self.collect_only {
-                        docs.push(doc.clone());
-                    }
-                }
-                Some(Some(Side::Theirs)) => {
-                    if !self.collect_only {
-                        docs.push((*td[doc.id.as_str()]).clone());
-                    }
-                }
+                Some(_) if only_rows => {}
+                Some(Some(Side::Yours)) => docs.push(doc.clone()),
+                Some(Some(Side::Theirs)) => docs.push((*td[doc.id.as_str()]).clone()),
                 Some(None) => {}
                 None => {
                     if let Some(theirs) = td.get(doc.id.as_str()) {
-                        if self.collect_only && doc == *theirs {
+                        if only_rows && doc == *theirs {
                             continue;
                         }
-                        let merged = self.doc(bd.get(doc.id.as_str()).copied(), doc, theirs);
-                        if !self.collect_only {
-                            docs.push(merged);
-                        }
+                        docs.push(self.doc(bd.get(doc.id.as_str()).copied(), doc, theirs));
                     }
                 }
             }
         }
-        if self.collect_only {
-            if o.preamble != t.preamble && o.preamble != b.preamble && t.preamble != b.preamble {
-                let pv = |f: &File| {
-                    Val::Scalar(Scalar {
-                        head: f.preamble.join("\n"),
-                        cont: Vec::new(),
-                    })
-                };
-                self.leaf(
-                    "",
-                    "(file header)",
-                    Some(&pv(b)),
-                    Some(&pv(o)),
-                    Some(&pv(t)),
-                );
-            }
-            return File {
-                preamble: Vec::new(),
-                docs: Vec::new(),
-                crlf: o.crlf,
-                final_newline: o.final_newline,
-            };
+        if !only_rows {
+            docs = self.with_added(docs, &od, t);
         }
-        // Docs only theirs has, after the doc they follow there.
+        File {
+            preamble: self.preamble(b, o, t),
+            docs,
+            crlf: o.crlf,
+            final_newline: o.final_newline,
+        }
+    }
+
+    /// `docs` with those only theirs has, each after the doc it follows there.
+    fn with_added(&self, mut docs: Vec<Doc>, od: &HashSet<&str>, t: &File) -> Vec<Doc> {
         let kept: HashSet<String> = docs.iter().map(|d| d.id.clone()).collect();
         let mut after: HashMap<Option<String>, Vec<Doc>> = HashMap::new();
         let mut prev: Option<String> = None;
@@ -294,49 +296,38 @@ impl<'a> Engine<'a> {
             }
             docs = out;
         }
+        docs
+    }
 
-        let preamble = if o.preamble == t.preamble || t.preamble == b.preamble {
-            o.preamble.clone()
-        } else if o.preamble == b.preamble {
+    /// The lines above the first document. Only a clash gets a row.
+    fn preamble(&mut self, b: &File, o: &File, t: &File) -> Vec<String> {
+        if o.preamble == t.preamble || t.preamble == b.preamble {
+            return o.preamble.clone();
+        }
+        if o.preamble == b.preamble {
+            return t.preamble.clone();
+        }
+        let [bt, ot, tt] = [b, o, t].map(|f| f.preamble.join("\n"));
+        let at = Spot::frame("", "(file header)");
+        if self.line(at, Some(&bt), &ot, &tt) == tt {
             t.preamble.clone()
         } else {
-            let pv = |f: &File| {
-                Val::Scalar(Scalar {
-                    head: f.preamble.join("\n"),
-                    cont: Vec::new(),
-                })
-            };
-            match self.leaf(
-                "",
-                "(file header)",
-                Some(&pv(b)),
-                Some(&pv(o)),
-                Some(&pv(t)),
-            ) {
-                Some(Val::Scalar(s)) if s.head == t.preamble.join("\n") => t.preamble.clone(),
-                _ => o.preamble.clone(),
-            }
-        };
-        File {
-            preamble,
-            docs,
-            crlf: o.crlf,
-            final_newline: o.final_newline,
+            o.preamble.clone()
         }
     }
 
     fn doc(&mut self, b: Option<&Doc>, o: &Doc, t: &Doc) -> Doc {
         let fid = o.id.as_str();
-        let header = self.line(fid, "(header)", b.map(|d| &d.header), &o.header, &t.header);
-        let root = self.line(fid, "(type)", b.map(|d| &d.root), &o.root, &t.root);
+        let at = Spot::frame(fid, "(header)");
+        let header = self.line(at, b.map(|d| &d.header), &o.header, &t.header);
+        let at = Spot::frame(fid, "(type)");
+        let root = self.line(at, b.map(|d| &d.root), &o.root, &t.root);
         let empty = Map {
             indent: 2,
             entries: Vec::new(),
         };
         let body = self.map(
-            fid,
-            "",
-            "",
+            Spot::frame(fid, ""),
             Some(b.map_or(&empty, |d| &d.body)),
             &o.body,
             &t.body,
@@ -351,36 +342,20 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn line(
-        &mut self,
-        fid: &str,
-        what: &str,
-        b: Option<&String>,
-        o: &String,
-        t: &String,
-    ) -> String {
+    fn line(&mut self, at: Spot<'_>, b: Option<&String>, o: &String, t: &String) -> String {
         if o == t {
             return o.clone();
         }
-        let v = |s: &String| {
-            Val::Scalar(Scalar {
-                head: s.clone(),
-                cont: Vec::new(),
-            })
-        };
-        let picked = self.leaf(fid, what, b.map(v).as_ref(), Some(&v(o)), Some(&v(t)));
-        match picked {
+        let b = b.map(Val::line);
+        match self.leaf(at, b.as_ref(), Some(&Val::line(o)), Some(&Val::line(t))) {
             Some(Val::Scalar(s)) if &s.head == t => t.clone(),
             _ => o.clone(),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn val(
         &mut self,
-        fid: &str,
-        path: &str,
-        label: &str,
+        at: Spot<'_>,
         b: Option<&Val>,
         o: Option<&Val>,
         t: Option<&Val>,
@@ -395,7 +370,7 @@ impl<'a> Engine<'a> {
                     Some(Val::Map(m)) => Some(m),
                     _ => None,
                 };
-                return Some(Val::Map(self.map(fid, path, label, bm, om, tm)));
+                return Some(Val::Map(self.map(at, bm, om, tm)));
             }
             (_, Some(ov), Some(tv)) if as_seq(ov).is_some() && as_seq(tv).is_some() => {
                 let bs = b.and_then(as_seq);
@@ -404,35 +379,23 @@ impl<'a> Engine<'a> {
                         as_seq(ov).unwrap_or_default(),
                         as_seq(tv).unwrap_or_default(),
                     );
-                    return self.seq(fid, path, label, b, bs, (ov, os), (tv, ts), indent);
+                    return self.seq(at, b, bs, (ov, os), (tv, ts), indent);
                 }
             }
             (Some(Val::Scalar(bs)), Some(Val::Scalar(os)), Some(Val::Scalar(ts))) => {
-                if let Some(v) = self.flow(fid, path, label, bs, os, ts) {
+                if let Some(v) = self.flow(at, bs, os, ts) {
                     return Some(v);
                 }
             }
             _ => {}
         }
-        self.leaf2(fid, path, label, b, o, t)
+        self.leaf(at, b, o, t)
     }
 
+    /// One row, for a value merged whole.
     fn leaf(
         &mut self,
-        fid: &str,
-        label: &str,
-        b: Option<&Val>,
-        o: Option<&Val>,
-        t: Option<&Val>,
-    ) -> Option<Val> {
-        self.leaf2(fid, label, label, b, o, t)
-    }
-
-    fn leaf2(
-        &mut self,
-        fid: &str,
-        path: &str,
-        label: &str,
+        at: Spot<'_>,
         b: Option<&Val>,
         o: Option<&Val>,
         t: Option<&Val>,
@@ -449,16 +412,16 @@ impl<'a> Engine<'a> {
         };
         let single = |v: Option<&Val>| matches!(v, Some(Val::Scalar(s)) if s.cont.is_empty());
         let row = RawRow {
-            id: format!("{fid}/{path}"),
+            id: format!("{}/{}", at.fid, at.path),
             kind: RowKind::Value,
             source,
-            file_id: fid.to_owned(),
-            label: label.to_owned(),
+            file_id: at.fid.to_owned(),
+            label: at.label.to_owned(),
             base: b.map(Val::summary),
             yours: o.map(Val::summary),
             theirs: t.map(Val::summary),
             // "(header)", "(type)", "(file header)": a document's frame, picked whole.
-            editable: single(o) && single(t) && !label.starts_with('('),
+            editable: single(o) && single(t) && !at.label.starts_with('('),
             yours_order: Vec::new(),
             theirs_order: Vec::new(),
             group: None,
@@ -472,23 +435,12 @@ impl<'a> Engine<'a> {
                     Some(Val::Scalar(s)) if s.head.starts_with(' ') => " ",
                     _ => "",
                 };
-                Some(Val::Scalar(Scalar {
-                    head: format!("{lead}{v}"),
-                    cont: Vec::new(),
-                }))
+                Some(Val::line(format!("{lead}{v}")))
             }
         }
     }
 
-    fn map(
-        &mut self,
-        fid: &str,
-        path: &str,
-        label: &str,
-        b: Option<&Map>,
-        o: &Map,
-        t: &Map,
-    ) -> Map {
+    fn map(&mut self, at: Spot<'_>, b: Option<&Map>, o: &Map, t: &Map) -> Map {
         let (o_keys, o_map) = index_entries(&o.entries);
         let (t_keys, t_map) = index_entries(&t.entries);
         let b_map = b.map(|m| index_entries(&m.entries).1);
@@ -497,21 +449,21 @@ impl<'a> Engine<'a> {
         let mut prev: Option<(&str, usize)> = None;
         for key in t_keys {
             if !keys.contains(&key) {
-                let at = prev
+                let after = prev
                     .and_then(|p| keys.iter().position(|x| *x == p))
                     .map_or(0, |i| i + 1);
-                keys.insert(at, key);
+                keys.insert(after, key);
             }
             prev = Some(key);
         }
         let mut entries = Vec::new();
         for key @ (k, _) in keys {
-            let p = join(path, k);
-            let l = join(label, k);
             let v = self.val(
-                fid,
-                &p,
-                &l,
+                Spot {
+                    fid: at.fid,
+                    path: &join(at.path, k),
+                    label: &join(at.label, k),
+                },
                 b_map.as_ref().and_then(|m| m.get(&key).copied()),
                 o_map.get(&key).copied(),
                 t_map.get(&key).copied(),
@@ -528,15 +480,7 @@ impl<'a> Engine<'a> {
     }
 
     /// `{x: 0, y: 1}` merged per key when all three have the same keys.
-    fn flow(
-        &mut self,
-        fid: &str,
-        path: &str,
-        label: &str,
-        b: &Scalar,
-        o: &Scalar,
-        t: &Scalar,
-    ) -> Option<Val> {
+    fn flow(&mut self, at: Spot<'_>, b: &Scalar, o: &Scalar, t: &Scalar) -> Option<Val> {
         let (bl, bf) = flow_parts(b)?;
         let (_, of) = flow_parts(o)?;
         let (_, tf) = flow_parts(t)?;
@@ -546,19 +490,16 @@ impl<'a> Engine<'a> {
         }
         let mut parts = Vec::new();
         for (i, (k, _)) in of.iter().enumerate() {
-            let sv = |f: &[(String, String)]| {
-                Val::Scalar(Scalar {
-                    head: f[i].1.clone(),
-                    cont: Vec::new(),
-                })
-            };
-            let v = self.leaf2(
-                fid,
-                &join(path, k),
-                &join(label, k),
-                Some(&sv(&bf)),
-                Some(&sv(&of)),
-                Some(&sv(&tf)),
+            let [bv, ov, tv] = [&bf, &of, &tf].map(|f| Val::line(&f[i].1));
+            let v = self.leaf(
+                Spot {
+                    fid: at.fid,
+                    path: &join(at.path, k),
+                    label: &join(at.label, k),
+                },
+                Some(&bv),
+                Some(&ov),
+                Some(&tv),
             );
             let text = match v {
                 Some(Val::Scalar(s)) => {
@@ -573,26 +514,21 @@ impl<'a> Engine<'a> {
             };
             parts.push(format!("{k}: {text}"));
         }
-        Some(Val::Scalar(Scalar {
-            head: format!("{bl}{{{}}}", parts.join(", ")),
-            cont: Vec::new(),
-        }))
+        Some(Val::line(format!("{bl}{{{}}}", parts.join(", "))))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn seq(
         &mut self,
-        fid: &str,
-        path: &str,
-        label: &str,
+        at: Spot<'_>,
         b_raw: Option<&Val>,
         b: Option<Seq>,
         (o_raw, o): (&Val, Seq),
         (t_raw, t): (&Val, Seq),
         indent: usize,
     ) -> Option<Val> {
-        let key = path.rsplit('.').next().unwrap_or(path);
-        let keyed = KEYED_ORDERED.contains(&key) || KEYED_UNORDERED.contains(&key);
+        let key = at.path.rsplit('.').next().unwrap_or(at.path);
+        let ordered = KEYED_ORDERED.contains(&key);
+        let keyed = ordered || KEYED_UNORDERED.contains(&key);
         let seq_indent = [&o, &t]
             .iter()
             .find(|s| !s.items.is_empty())
@@ -603,17 +539,8 @@ impl<'a> Engine<'a> {
                 items: Vec::new(),
             };
             let bs = b.as_ref().unwrap_or(&empty);
-            if let Some(v) = self.keyed(
-                fid,
-                path,
-                label,
-                KEYED_ORDERED.contains(&key),
-                bs,
-                &o,
-                &t,
-                seq_indent,
-            ) {
-                return v;
+            if let Some(v) = self.keyed(at, ordered, bs, &o, &t, seq_indent) {
+                return Some(v);
             }
         } else if let Some(bs) = &b
             && bs.items.len() == o.items.len()
@@ -622,12 +549,12 @@ impl<'a> Engine<'a> {
         {
             let mut items = Vec::new();
             for i in 0..o.items.len() {
-                let p = format!("{path}[{i}]");
-                let l = format!("{label}[{i}]");
                 if let Some(v) = self.val(
-                    fid,
-                    &p,
-                    &l,
+                    Spot {
+                        fid: at.fid,
+                        path: &format!("{}[{i}]", at.path),
+                        label: &format!("{}[{i}]", at.label),
+                    },
                     Some(&bs.items[i]),
                     Some(&o.items[i]),
                     Some(&t.items[i]),
@@ -638,23 +565,20 @@ impl<'a> Engine<'a> {
             }
             return Some(list_val(items, seq_indent));
         }
-        self.leaf2(fid, path, label, b_raw, Some(o_raw), Some(t_raw))
+        self.leaf(at, b_raw, Some(o_raw), Some(t_raw))
     }
 
     /// Lists whose items are identified by content (references) or by target and
     /// property (prefab overrides). `None` when an item repeats: then it's merged whole.
-    #[allow(clippy::too_many_arguments)]
     fn keyed(
         &mut self,
-        fid: &str,
-        path: &str,
-        label: &str,
+        at: Spot<'_>,
         ordered: bool,
         b: &Seq,
         o: &Seq,
         t: &Seq,
         indent: usize,
-    ) -> Option<Option<Val>> {
+    ) -> Option<Val> {
         let (bl, bk) = keys_of(b)?;
         let (ol, ok) = keys_of(o)?;
         let (tl, tk) = keys_of(t)?;
@@ -685,11 +609,14 @@ impl<'a> Engine<'a> {
                 }
                 continue;
             }
-            let item_label = item_label(label, oi.or(ti).or(bi));
-            let p = format!("{path}[{k}]");
+            let item_at = Spot {
+                fid: at.fid,
+                path: &format!("{}[{k}]", at.path),
+                label: &item_label(at.label, oi.or(ti).or(bi)),
+            };
             let v = match (oi, ti) {
-                (Some(_), Some(_)) => self.val(fid, &p, &item_label, bi, oi, ti, indent + 2),
-                _ => self.leaf2(fid, &p, &item_label, bi, oi, ti),
+                (Some(_), Some(_)) => self.val(item_at, bi, oi, ti, indent + 2),
+                _ => self.leaf(item_at, bi, oi, ti),
             };
             if let Some(v) = v {
                 included.insert(k.clone(), v);
@@ -759,7 +686,7 @@ impl<'a> Engine<'a> {
             } else {
                 (&ta, &oa)
             };
-            let at = |anchor: Option<&String>, out: &mut Vec<String>| {
+            let added_after = |anchor: Option<&String>, out: &mut Vec<String>| {
                 for list in [fa, sa] {
                     out.extend(
                         list.iter()
@@ -769,21 +696,21 @@ impl<'a> Engine<'a> {
                 }
             };
             let mut out = Vec::new();
-            at(None, &mut out);
+            added_after(None, &mut out);
             for c in base_order {
                 out.push(c.clone());
-                at(Some(c), &mut out);
+                added_after(Some(c), &mut out);
             }
             out
         };
 
         let first = if ordered && (order_clash || shared_anchor) {
             let row = RawRow {
-                id: format!("{fid}/{path}#order"),
+                id: format!("{}/{}#order", at.fid, at.path),
                 kind: RowKind::Order,
                 source: Source::Clash,
-                file_id: fid.to_owned(),
-                label: format!("{label} (order)"),
+                file_id: at.fid.to_owned(),
+                label: format!("{} (order)", at.label),
                 base: None,
                 yours: None,
                 theirs: None,
@@ -803,7 +730,7 @@ impl<'a> Engine<'a> {
             .into_iter()
             .filter_map(|k| included.remove(&k))
             .collect();
-        Some(Some(list_val(items, indent)))
+        Some(list_val(items, indent))
     }
 }
 
@@ -842,10 +769,7 @@ fn as_seq(v: &Val) -> Option<Seq> {
 
 fn list_val(items: Vec<Val>, indent: usize) -> Val {
     if items.is_empty() {
-        Val::Scalar(Scalar {
-            head: " []".into(),
-            cont: Vec::new(),
-        })
+        Val::line(" []")
     } else {
         Val::Seq(Seq { indent, items })
     }
@@ -871,31 +795,27 @@ fn item_key(item: &Val) -> String {
         if let (Some(target), Some(prop)) = (m.get("target"), m.get("propertyPath")) {
             return format!("{}|{}", target.summary(), prop.summary());
         }
-        if let Some(id) = ["addedObject", "component"]
-            .iter()
-            .find_map(|k| m.get(k))
-            .and_then(|v| match v {
-                Val::Scalar(s) => ref_in(&s.head),
-                _ => None,
-            })
-        {
+        if let Some(id) = placed_doc(m) {
             return format!("added|{id}");
         }
     }
     item.summary()
 }
 
+/// The local object an entry of `m_Component` or `m_Added…` places.
+fn placed_doc(entry: &Map) -> Option<String> {
+    ref_id(
+        ["addedObject", "component"]
+            .iter()
+            .find_map(|k| entry.get(k)),
+    )
+}
+
 /// The local object a list item points at: a child, a component, an added object.
 fn item_doc(item: Option<&Val>) -> Option<String> {
     match item? {
         Val::Scalar(s) => ref_in(&s.head),
-        Val::Map(m) => ["addedObject", "component"]
-            .iter()
-            .find_map(|k| m.get(k))
-            .and_then(|v| match v {
-                Val::Scalar(s) => ref_in(&s.head),
-                _ => None,
-            }),
+        Val::Map(m) => placed_doc(m),
         Val::Seq(_) => None,
     }
 }

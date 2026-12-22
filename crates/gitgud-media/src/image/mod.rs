@@ -8,7 +8,7 @@ pub use image::RgbaImage;
 use image::{DynamicImage, ImageEncoder, ImageFormat, ImageReader};
 
 use decode::{
-    MAX_PIXELS, decode_dds_to_rgba, decode_hdr_format_to_rgba, decode_psd_to_rgba,
+    checked_dimensions, decode_dds_to_rgba, decode_hdr_format_to_rgba, decode_psd_to_rgba,
     decode_tga_to_rgba, decode_tiff_to_rgba,
 };
 use gitgud_git::repo::{Error, Repo};
@@ -151,12 +151,24 @@ impl Texture {
         if !decoded_here(&self.path) {
             return Ok(self.bytes);
         }
-        let p = match self.pixels.into_inner() {
-            Some(p) => p,
-            None => decode_image_rgba(&self.path, &self.bytes)?,
-        };
-        encode_rgba_png(p.width(), p.height(), p.as_raw())
-            .map_err(|e| Error::Read(format!("{}: invalid PNG ({e})", self.path)))
+        self.to_shown()
+    }
+}
+
+/// Reads the texture `path` into `kept` on the first call: `stored` turned into the
+/// file's bytes by `resolve`.
+fn read_once<'t>(
+    kept: &'t std::cell::OnceCell<Texture>,
+    path: &'t str,
+    stored: Vec<u8>,
+    resolve: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, Error> + 't,
+) -> impl FnMut() -> Result<&'t Texture, Error> {
+    let mut unread = Some((stored, resolve));
+    move || {
+        if let Some((stored, resolve)) = unread.take() {
+            let _ = kept.set(Texture::new(path, resolve(stored)?));
+        }
+        Ok(kept.get().expect("a failed read isn't asked again"))
     }
 }
 
@@ -214,12 +226,7 @@ fn check_memory_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    let (w, h) = reader.into_dimensions().map_err(|e| e.to_string())?;
-    let pixels = (w as usize).checked_mul(h as usize);
-    if w == 0 || h == 0 || pixels.is_none_or(|p| p > MAX_PIXELS) {
-        return Err("invalid image dimensions".into());
-    }
-    Ok((w, h))
+    checked_dimensions(reader)
 }
 
 /// `texture` with its longer side at most `max` px, as fast-compressed PNG, for 3D
@@ -278,14 +285,7 @@ pub fn preview_texture(
         Prepared::Shown => PreviewTexture::Original(out),
     };
     let texture = std::cell::OnceCell::new();
-    let mut state = Some((stored, resolve));
-    let mut read = || -> Result<&Texture, Error> {
-        if texture.get().is_none() {
-            let (stored, run) = state.take().expect("read once");
-            let _ = texture.set(Texture::new(path, run(stored)?));
-        }
-        Ok(texture.get().expect("just read"))
-    };
+    let mut read = read_once(&texture, path, stored, resolve);
     let repo_key = repo_cache_key(repo);
     for &(kind, key) in &keys {
         if let Some(out) = prepare_keyed(repo_key, key, max, kind, Some(&disk), &mut read)? {
@@ -293,6 +293,7 @@ pub fn preview_texture(
         }
     }
     read()?;
+    drop(read);
     let texture = texture.into_inner().expect("just read");
     let _permit = preview_permit();
     texture.into_shown().map(PreviewTexture::Original)
@@ -324,21 +325,13 @@ pub fn decode_stored_image(
     let disk = crate::disk_cache::DiskCache::new(repo);
     let key = texture_key_from_hash(xxhash_rust::xxh64::xxh64(&stored, 0), 0, Prepared::Shown);
     let texture = std::cell::OnceCell::new();
-    let mut state = Some((stored, resolve));
-    let mut read = || -> Result<&Texture, Error> {
-        if texture.get().is_none() {
-            let (stored, run) = state.take().expect("read once");
-            let _ = texture.set(Texture::new(path, run(stored)?));
-        }
-        Ok(texture.get().expect("just read"))
-    };
     Ok(prepare_keyed(
         repo_cache_key(repo),
         key,
         0,
         Prepared::Shown,
         Some(&disk),
-        &mut read,
+        &mut read_once(&texture, path, stored, resolve),
     )?
     .expect("Prepared::Shown always returns bytes"))
 }

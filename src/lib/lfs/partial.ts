@@ -21,8 +21,6 @@ export const PART_ABOUT: Record<Part, string> = {
 export const LEVELS: Level[] = ["lean", "auto", "all"];
 export const LEVEL_LABEL: Record<Level, string> = { lean: "Lean", auto: "Auto", all: "All" };
 
-const MESH = /\.(fbx|obj|blend|dae|3ds|dxf|max|ma|mb)$/i;
-
 /** A path's last part without its extension: a scene's or prefab's name. */
 export const stem = (path: string) => fileName(path).replace(/\.[^.]+$/, "");
 
@@ -150,13 +148,10 @@ export function why(pack: Pack, fmt: (bytes: number) => string): string {
 }
 
 /** The control's hint: what the next level costs or frees. */
-export function levelHint(plan: LfsPlan, index: number, fmt: (bytes: number) => string): string {
-  const pack = plan.packs[index];
+export function levelHint(pack: Pack, fmt: (bytes: number) => string): string {
   const cloud = pack.parts.cloud.bytes;
   if (pack.level === "lean") {
-    const meshes = plan.files
-      .filter((f) => f.pack === index && f.part === "cloud" && MESH.test(f.path))
-      .reduce((n, f) => n + f.bytes, 0);
+    const meshes = pack.cloudMeshes.bytes;
     return meshes ? `+${fmt(meshes)} for Auto` : cloud ? `+${fmt(cloud)} for All` : "";
   }
   if (pack.level === "auto") {

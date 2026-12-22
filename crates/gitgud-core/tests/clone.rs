@@ -1,8 +1,9 @@
 use std::net::TcpListener;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gitgud_core::cli::GitCli;
-use gitgud_core::clone::clone_repo;
+use gitgud_core::clone::{CloneSpec, clone_repo};
 use gitgud_core::git;
 use gitgud_core::repo::{self, Error};
 use gitgud_core::task::{Cancel, Progress};
@@ -10,6 +11,15 @@ use gitgud_core::testing::TestRepo;
 
 fn cli() -> GitCli {
     GitCli::new(&git::locate().unwrap())
+}
+
+fn spec<'a>(url: &'a str, dest: &'a Path) -> CloneSpec<'a> {
+    CloneSpec {
+        url,
+        dest,
+        long_paths: false,
+        skip_lfs: false,
+    }
 }
 
 #[test]
@@ -30,10 +40,10 @@ fn clone_local_repo_reports_progress_and_sets_longpaths() {
 
     let cloned = clone_repo(
         &cli(),
-        bare.to_str().unwrap(),
-        &dest,
-        true,
-        false,
+        CloneSpec {
+            long_paths: true,
+            ..spec(bare.to_str().unwrap(), &dest)
+        },
         &Cancel::default(),
         &mut |p| progress.push(p),
     )
@@ -50,10 +60,7 @@ fn clone_local_repo_reports_progress_and_sets_longpaths() {
     // Cloning into a non-empty existing directory is refused cleanly.
     let err = clone_repo(
         &cli(),
-        bare.to_str().unwrap(),
-        &dest,
-        false,
-        false,
+        spec(bare.to_str().unwrap(), &dest),
         &Cancel::default(),
         &mut |_| {},
     )
@@ -76,8 +83,7 @@ fn cancel_clone_kills_process_tree_and_cleans_up_partial_dest() {
     let cancel = Cancel::default();
 
     let result = std::thread::scope(|s| {
-        let handle =
-            s.spawn(|| clone_repo(&cli(), &url, &dest, false, false, &cancel, &mut |_| {}));
+        let handle = s.spawn(|| clone_repo(&cli(), spec(&url, &dest), &cancel, &mut |_| {}));
         // Give git + remote-http time to spawn and connect to the listener.
         let deadline = Instant::now() + Duration::from_millis(400);
         while Instant::now() < deadline && !dest.exists() {
@@ -120,10 +126,7 @@ fn clone_downloads_lfs_files_with_one_meter_after_the_checkout() {
     let mut seen: Vec<Progress> = Vec::new();
     clone_repo(
         &cli(),
-        bare.to_str().unwrap(),
-        &dest,
-        false,
-        false,
+        spec(bare.to_str().unwrap(), &dest),
         &Cancel::default(),
         &mut |p| seen.push(p),
     )
@@ -159,10 +162,7 @@ fn clone_of_an_empty_repo_succeeds() {
     let dest = dest_root.path().join("empty");
     clone_repo(
         &cli(),
-        bare.to_str().unwrap(),
-        &dest,
-        false,
-        false,
+        spec(bare.to_str().unwrap(), &dest),
         &Cancel::default(),
         &mut |_| {},
     )
@@ -176,10 +176,7 @@ fn clone_rejects_option_like_url() {
     let dest = dest_root.path().join("bad");
     let err = clone_repo(
         &cli(),
-        "--upload-pack=evil",
-        &dest,
-        false,
-        false,
+        spec("--upload-pack=evil", &dest),
         &Cancel::default(),
         &mut |_| {},
     )

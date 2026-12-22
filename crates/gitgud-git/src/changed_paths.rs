@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gix::ObjectId;
 use rayon::prelude::*;
 
-use crate::diff::file_change;
+use crate::diff::{file_change, first_parent_tree};
 use crate::repo::{Error, Repo, read_err, shallow_commits};
 use crate::sync::lock;
 use crate::task::Cancel;
@@ -132,15 +132,9 @@ impl Repo {
 fn paths_of(repo: &gix::Repository, id: ObjectId, shallow: &[ObjectId]) -> Result<Arc<str>, Error> {
     let commit = repo.find_commit(id).map_err(read_err)?;
     let new_tree = commit.tree().map_err(read_err)?;
-    let parent = commit.parent_ids().next();
-    let old_tree = match parent.filter(|_| !shallow.contains(&id)) {
-        Some(p) => repo
-            .find_commit(p)
-            .map_err(read_err)?
-            .tree()
-            .map_err(read_err)?,
-        None => repo.empty_tree(),
-    };
+    let parent = commit.parent_ids().next().map(gix::Id::detach);
+    let parent = parent.filter(|_| !shallow.contains(&id));
+    let old_tree = first_parent_tree(repo, parent.as_slice())?;
     let changes = repo
         .diff_tree_to_tree(
             &old_tree,

@@ -1,4 +1,5 @@
-use gitgud_core::merge::{Chunk, Conflict, ConflictKind, ConflictSides, Side, SideInfo};
+use gitgud_core::diff::BinarySide;
+use gitgud_core::merge::{Chunk, Conflict, ConflictKind, ConflictSides, Side};
 use gitgud_core::session::Session;
 use gitgud_core::testing::TestRepo;
 
@@ -189,13 +190,13 @@ fn conflicts_are_grouped_unity_code_binary() {
     assert_eq!(
         repo_.conflict_sides("bin.dat").unwrap(),
         ConflictSides {
-            yours: Some(SideInfo {
+            yours: Some(BinarySide {
                 size: 2,
                 lfs: false,
                 oid: None,
                 hydrated: true,
             }),
-            theirs: Some(SideInfo {
+            theirs: Some(BinarySide {
                 size: 2,
                 lfs: false,
                 oid: None,
@@ -232,7 +233,7 @@ fn lfs_pointers_report_the_real_size() {
     let expected_oid = format!("{:064}", 2);
     assert_eq!(
         sides.theirs,
-        Some(SideInfo {
+        Some(BinarySide {
             size: 2000,
             lfs: true,
             oid: Some(expected_oid.clone()),

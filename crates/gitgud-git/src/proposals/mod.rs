@@ -34,6 +34,14 @@ pub enum ProposalStatus {
     Withdrawn,
 }
 
+impl ProposalStatus {
+    /// Still under review: it can be approved, commented on or closed.
+    #[must_use]
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Pending | Self::ChangesRequested)
+    }
+}
+
 /// Review note attached to a proposal (typically when changes are requested).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -457,12 +465,7 @@ pub fn inbox(repo: &Repo) -> Result<Inbox, Error> {
     if !dir.is_dir() {
         return Ok(Inbox::default());
     }
-    let cur_head = repo
-        .gix()
-        .head_id()
-        .ok()
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "unborn".into());
+    let head = head_base(repo);
     let mut out = Vec::new();
     let mut unreadable = Vec::new();
     for entry in fs::read_dir(&dir).map_err(read_err)? {
@@ -491,10 +494,7 @@ pub fn inbox(repo: &Repo) -> Result<Inbox, Error> {
                 continue;
             }
         };
-        item.head_moved = matches!(
-            item.status,
-            ProposalStatus::Pending | ProposalStatus::ChangesRequested
-        ) && cur_head != item.base_id;
+        item.head_moved = item.status.is_open() && item.base_id != head;
         out.push(item);
     }
     out.sort_by(|a, b| {
@@ -603,17 +603,26 @@ pub fn get_proposal(repo: &Repo, proposal_id: &str) -> Result<ProposalSummary, E
     }
     let body = fs::read_to_string(&path).map_err(read_err)?;
     let mut item: ProposalSummary = serde_json::from_str(&body).map_err(read_err)?;
-    let cur_head = repo
-        .gix()
-        .head_id()
-        .ok()
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "unborn".into());
-    item.head_moved = matches!(
-        item.status,
-        ProposalStatus::Pending | ProposalStatus::ChangesRequested
-    ) && cur_head != item.base_id;
+    item.head_moved = item.status.is_open() && item.base_id != head_base(repo);
     Ok(item)
+}
+
+/// HEAD as [`ProposalSummary::base_id`] names it.
+fn head_base(repo: &Repo) -> String {
+    repo.gix()
+        .head_id()
+        .map_or_else(|_| "unborn".to_owned(), |id| id.to_string())
+}
+
+/// The proposal `id` while it is still open, for a review step that changes it.
+fn open_proposal(repo: &Repo, id: &str) -> Result<ProposalSummary, Error> {
+    let prop = get_proposal(repo, id)?;
+    if !prop.status.is_open() {
+        return Err(Error::Refused(format!(
+            "Proposal '{id}' is already finalized"
+        )));
+    }
+    Ok(prop)
 }
 
 /// Reads the diff for `path` inside a stored proposal commit.
@@ -640,26 +649,10 @@ pub fn request_changes(
         return Err(Error::Refused("Feedback comment cannot be empty".into()));
     }
     let _lock = ProposalLock::acquire(repo, proposal_id)?;
-    let mut prop = get_proposal(repo, proposal_id)?;
-    if !matches!(
-        prop.status,
-        ProposalStatus::Pending | ProposalStatus::ChangesRequested
-    ) {
-        return Err(Error::Refused(format!(
-            "Proposal '{proposal_id}' is already finalized"
-        )));
-    }
+    let mut prop = open_proposal(repo, proposal_id)?;
     let now = now_secs();
-    prop.comments.push(ProposalComment {
-        id: format!("c-{now}-{}", prop.comments.len() + 1),
-        author: reviewer(repo),
-        text: text.to_owned(),
-        path: path
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned),
-        time: now,
-    });
+    let path = path.map(str::trim).filter(|s| !s.is_empty());
+    add_comment(repo, &mut prop, text, path, now);
     prop.status = ProposalStatus::ChangesRequested;
     prop.updated_at = now;
     save_summary(repo, &prop)?;
@@ -717,10 +710,7 @@ pub(crate) fn active_proposal_refs(
         let Ok(item) = serde_json::from_str::<ProposalSummary>(&body) else {
             continue;
         };
-        if !matches!(
-            item.status,
-            ProposalStatus::Pending | ProposalStatus::ChangesRequested
-        ) {
+        if !item.status.is_open() {
             continue;
         }
         let Ok(commit_oid) = ObjectId::from_hex(item.commit_id.as_bytes()) else {
@@ -748,24 +738,10 @@ fn finalize_close(
     reason: Option<&str>,
 ) -> Result<ProposalSummary, Error> {
     let _lock = ProposalLock::acquire(repo, proposal_id)?;
-    let mut prop = get_proposal(repo, proposal_id)?;
-    if !matches!(
-        prop.status,
-        ProposalStatus::Pending | ProposalStatus::ChangesRequested
-    ) {
-        return Err(Error::Refused(format!(
-            "Proposal '{proposal_id}' is already finalized"
-        )));
-    }
+    let mut prop = open_proposal(repo, proposal_id)?;
     let now = now_secs();
     if let Some(note) = reason.map(str::trim).filter(|s| !s.is_empty()) {
-        prop.comments.push(ProposalComment {
-            id: format!("c-{now}-{}", prop.comments.len() + 1),
-            author: reviewer(repo),
-            text: note.to_owned(),
-            path: None,
-            time: now,
-        });
+        add_comment(repo, &mut prop, note, None, now);
     }
     let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
     git.run(repo.root(), &["update-ref", "-d", &ref_name], None)?;
@@ -774,6 +750,16 @@ fn finalize_close(
     prop.head_moved = false;
     save_summary(repo, &prop)?;
     Ok(prop)
+}
+
+fn add_comment(repo: &Repo, prop: &mut ProposalSummary, text: &str, path: Option<&str>, now: i64) {
+    prop.comments.push(ProposalComment {
+        id: format!("c-{now}-{}", prop.comments.len() + 1),
+        author: reviewer(repo),
+        text: text.to_owned(),
+        path: path.map(str::to_owned),
+        time: now,
+    });
 }
 
 /// The reviewer's name for comments: git's `user.name`.

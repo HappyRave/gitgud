@@ -8,25 +8,32 @@ use crate::progress::{Cancel, Progress};
 use crate::repo::Error;
 use crate::task::run_progress;
 
-/// Clones `url` into `dest`, adds it to `library`, optionally downloads partial-LFS build scenes,
-/// and refreshes its summary.
+/// What to clone, and where to.
+#[derive(Debug, Clone, Copy)]
+pub struct CloneSpec<'a> {
+    pub url: &'a str,
+    pub dest: &'a Path,
+    /// Turns `core.longpaths` on in the clone.
+    pub long_paths: bool,
+    /// Leaves the LFS files as pointers.
+    pub skip_lfs: bool,
+}
+
+/// Clones as `spec` says and adds the clone to `library`, in the folder `folder_path`. With
+/// `spec.skip_lfs`, partial LFS is then turned on and what the build's scenes use downloaded.
 ///
 /// # Errors
 /// [`Error::Refused`] on invalid input, library registration failure, or partial-LFS download failure;
 /// [`Error::Cancelled`] on cancel; [`Error::Command`] when git or git-lfs fails.
-#[allow(clippy::too_many_arguments)]
 pub fn clone_into_library(
     git: &GitCli,
     library: &LibraryStore,
-    url: &str,
-    dest: &Path,
+    spec: CloneSpec<'_>,
     folder_path: Option<String>,
-    long_paths: bool,
-    lfs_partial: bool,
     cancel: &Cancel,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<String, Error> {
-    let cloned = clone_repo(git, url, dest, long_paths, lfs_partial, cancel, on_progress)?;
+    let cloned = clone_repo(git, spec, cancel, on_progress)?;
     let path_str = display_path(&cloned);
     library
         .add_repos(&[AddRepoEntry {
@@ -39,7 +46,7 @@ pub fn clone_into_library(
                 "Cloned to {path_str}, but adding it to the Library failed: {e}"
             ))
         })?;
-    if lfs_partial {
+    if spec.skip_lfs {
         // Pointers came down; now what the build's scenes use (R10-B).
         let repo = crate::repo::open(&cloned)?;
         partial_lfs::apply(
@@ -65,7 +72,7 @@ pub fn clone_into_library(
     Ok(path_str)
 }
 
-/// Clones `url` into `dest` with progress and process-tree cancellation. LFS files are left
+/// Clones as `spec` says, with progress and process-tree cancellation. LFS files are left
 /// as pointers by the checkout, then (unless `skip_lfs`) downloaded together with one meter
 /// (files, bytes, speed) and written into the work tree, as a pull does. Removes `dest` if
 /// this clone created it and was cancelled or failed.
@@ -75,14 +82,15 @@ pub fn clone_into_library(
 /// [`Error::Command`] when git or git-lfs fails.
 pub fn clone_repo(
     git: &GitCli,
-    url: &str,
-    dest: &Path,
-    long_paths: bool,
-    skip_lfs: bool,
+    spec: CloneSpec<'_>,
     cancel: &Cancel,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<PathBuf, Error> {
-    let url = reject_option_like(url, "repository URL")?;
+    let dest = spec.dest;
+    let spec = CloneSpec {
+        url: reject_option_like(spec.url, "repository URL")?,
+        ..spec
+    };
     if dest.as_os_str().is_empty() {
         return Err(Error::Refused("destination folder can't be empty".into()));
     }
@@ -105,33 +113,26 @@ pub fn clone_repo(
     std::fs::create_dir_all(parent)
         .map_err(|e| Error::Read(format!("cannot create {}: {e}", parent.display())))?;
 
-    let result = clone_into(
-        git,
-        url,
-        dest,
-        parent,
-        long_paths,
-        skip_lfs,
-        cancel,
-        on_progress,
-    );
+    let result = clone_into(git, spec, parent, cancel, on_progress);
     if result.is_err() && !existed {
         let _ = std::fs::remove_dir_all(dest);
     }
     result.map(|()| dest.to_path_buf())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn clone_into(
     git: &GitCli,
-    url: &str,
-    dest: &Path,
+    spec: CloneSpec<'_>,
     parent: &Path,
-    long_paths: bool,
-    skip_lfs: bool,
     cancel: &Cancel,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<(), Error> {
+    let CloneSpec {
+        url,
+        dest,
+        long_paths,
+        skip_lfs,
+    } = spec;
     let dest_str = dest.to_string_lossy().into_owned();
     let mut args = vec!["clone", "--progress"];
     if long_paths {

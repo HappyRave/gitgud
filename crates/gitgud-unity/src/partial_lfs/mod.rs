@@ -15,8 +15,8 @@ use crate::sync::lock;
 use crate::task::{Cancel, Progress};
 use crate::unity::find_unity_root;
 use crate::unity_yaml::repo_guid_index;
-use include::{include_config_path, restore_include_config, set_fetchinclude};
-use listing::{LfsFile, LfsListingCache, checked_out, lfs_files};
+use include::{include_config_path, set_fetchinclude, write_include_config};
+use listing::{LfsFile, lfs_files};
 use walk::{REFERENCING, Walk};
 
 /// What a partial repo keeps downloaded (R10-B, R17, R18), saved in `.git/gitgud/lfs-partial.json`.
@@ -166,8 +166,8 @@ pub struct Pack {
     pub on_disk: Share,
     /// Downloaded but not wanted: what "Free" gives back.
     pub freeable: Share,
-    /// Every model file in the pack, downloaded or not.
-    pub meshes: Share,
+    /// Its model files that aren't wanted: what Auto adds to a lean pack.
+    pub cloud_meshes: Share,
     /// Followed scenes that use something in it.
     pub used_by: Vec<String>,
     /// Not seen in the dialog before.
@@ -223,7 +223,7 @@ impl LfsPlan {
             p.parts = Parts::default();
             p.on_disk = Share::default();
             p.freeable = Share::default();
-            p.meshes = Share::default();
+            p.cloud_meshes = Share::default();
         }
         for f in &self.files {
             let pack = &mut self.packs[f.pack];
@@ -231,8 +231,8 @@ impl LfsPlan {
             pack.total.add(f.bytes);
             self.parts.add(f.part, f.bytes);
             pack.parts.add(f.part, f.bytes);
-            if is_mesh(&f.path) {
-                pack.meshes.add(f.bytes);
+            if f.part == Part::Cloud && is_mesh(&f.path) {
+                pack.cloud_meshes.add(f.bytes);
             }
             if f.on_disk {
                 self.on_disk.add(f.bytes);
@@ -329,13 +329,12 @@ const ARG_BUDGET: usize = 24_000;
 /// [`Error::Read`] when the state file can't be read or parsed.
 pub fn load_state(repo: &Repo) -> Result<Option<PartialState>, Error> {
     let file = repo.git_dir().join(STATE_FILE);
-    match std::fs::read(&file) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| Error::Read(format!("{}: {e}", file.display()))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(read_err(e)),
-    }
+    let Some(bytes) = read_present(&file)? else {
+        return Ok(None);
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| Error::Read(format!("{}: {e}", file.display())))
 }
 
 /// Saves `state` without downloading anything.
@@ -761,8 +760,7 @@ pub fn plan_with(
     let kept = walk.reach(kept_roots)?;
 
     let mut on_counts: HashMap<&str, usize> = HashMap::new();
-    for (s, reach) in scenes.iter().zip(&reaches).filter(|(s, _)| s.on) {
-        let _ = s;
+    for (_, reach) in scenes.iter().zip(&reaches).filter(|(s, _)| s.on) {
         for path in reach {
             *on_counts.entry(path.as_str()).or_default() += 1;
         }
@@ -824,7 +822,7 @@ pub fn plan_with(
             parts: Parts::default(),
             on_disk: Share::default(),
             freeable: Share::default(),
-            meshes: Share::default(),
+            cloud_meshes: Share::default(),
             used_by: Vec::new(),
             new: !state.seen.is_empty() && !state.seen.contains(&path),
             sandbox: path
@@ -1102,7 +1100,7 @@ pub fn apply(
         let restored = alone(&mut || {
             save_state(repo, prev_state.as_ref())?;
             match &prev_include {
-                Some(body) => restore_include_config(git, repo, body),
+                Some(body) => write_include_config(git, repo, body),
                 None => set_fetchinclude(git, repo, None),
             }
         });
@@ -1214,21 +1212,14 @@ pub fn update(
             on_progress,
             cancel,
         )?;
-        let oid_map: HashMap<String, String> = repo
-            .caches
-            .peek::<LfsListingCache>()
-            .and_then(|slot| {
-                lock(&slot).0.as_ref().map(|(_, list)| {
-                    list.iter()
-                        .map(|(n, oid, _)| (n.clone(), oid.clone()))
-                        .collect()
-                })
-            })
-            .unwrap_or_default();
+        let here: HashSet<String> = lfs_files(git, repo)?
+            .into_iter()
+            .filter(|f| f.checkout)
+            .map(|f| f.name)
+            .collect();
         for f in &mut planned.files {
             if f.part != Part::Cloud && !f.on_disk {
-                let oid = oid_map.get(&f.path).map_or("", String::as_str);
-                let now_here = checked_out(repo, &f.path, oid, f.bytes) || f.edited;
+                let now_here = here.contains(&f.path) || f.edited;
                 if now_here {
                     downloaded.add(f.bytes);
                 }
@@ -1322,7 +1313,7 @@ fn to_pointers(git: &GitCli, repo: &Repo, files: &[&PlanFile]) -> Result<(), Err
 
 #[cfg(test)]
 mod tests {
-    use super::listing::listing_key;
+    use super::listing::{checked_out, listing_key};
     use super::walk::{guids, readable, stream_guids};
     use super::*;
     use crate::lfs::lfs_object_path;

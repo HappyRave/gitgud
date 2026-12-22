@@ -59,7 +59,7 @@ function setup(merge: PropertyMerge = MERGE) {
         ? { unresolved: 0, issues: [] }
         : {
             unresolved: 0,
-            issues: [{ path: merge.path, kind: "missingRef", fileId: "4", detail: "Buoys references a missing child" }],
+            issues: [{ path: merge.path, kind: "missingFileId", fileId: "4", detail: "Buoys references a missing child" }],
           },
   });
   const onresolve = vi.fn();

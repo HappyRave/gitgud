@@ -16,6 +16,17 @@ pub fn path_key(path: &str) -> String {
     }
 }
 
+/// `path` without the `\\?\` prefix Windows gives resolved paths, which many programs refuse.
+#[must_use]
+pub fn plain_path(path: &Path) -> String {
+    let s = path.to_string_lossy();
+    if let Some(share) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{share}")
+    } else {
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned()
+    }
+}
+
 /// Comparison key of a folder on disk, links and short names resolved; one that's gone is
 /// taken as written.
 pub fn folder_key(path: &Path) -> PathBuf {
@@ -196,6 +207,14 @@ mod tests {
         let a = path_key(r"\\?\C:\Work\École\");
         let b = path_key("c:/work/école");
         assert_eq!(a == b, cfg!(windows));
+    }
+
+    #[test]
+    fn plain_paths_lose_the_long_path_prefix() {
+        let plain = |p: &str| plain_path(Path::new(p));
+        assert_eq!(plain(r"\\?\C:\Work\a"), r"C:\Work\a");
+        assert_eq!(plain(r"\\?\UNC\nas\art\a"), r"\\nas\art\a");
+        assert_eq!(plain("/work/a"), "/work/a");
     }
 
     #[cfg(windows)]

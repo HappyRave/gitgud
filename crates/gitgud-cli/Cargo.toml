@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 gitgud-git = { path = "../gitgud-git" }
+serde = "1.0.229"
 serde_json = "1.0.154"
 
 [dev-dependencies]

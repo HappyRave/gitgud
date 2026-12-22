@@ -1,5 +1,7 @@
 pub mod model;
 pub mod partial_lfs;
+mod prefab_override;
+mod scene_labels;
 pub mod scene_watch;
 pub mod unity;
 pub mod unity_merge;

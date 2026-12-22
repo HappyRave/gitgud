@@ -1,4 +1,5 @@
 import type {
+  AgentTarget,
   Editor,
   GitChoice,
   Host,
@@ -10,6 +11,7 @@ import type {
 import { call } from "./client";
 
 export type {
+  AgentTarget,
   AiProviderStatus,
   AppStats,
   CacheKind,
@@ -102,7 +104,7 @@ export const openInEditor = (root: string, path: string | null, editor: Editor) 
 export const aiProviders = () => call("ai_providers", {});
 export const aiDraftCommitMessage = (id: number, provider: string | null = null) =>
   call("ai_draft_commit_message", { id, provider });
-export const agentSetup = (id: number, target: string, withHooks = false) =>
+export const agentSetup = (id: number, target: AgentTarget, withHooks = false) =>
   call("agent_setup", withHooks ? { id, target, withHooks: true } : { id, target });
 export const recentTimings = () => call("recent_timings", {});
 export const repoConfigHealth = (id: number) => call("repo_config_health", { id });

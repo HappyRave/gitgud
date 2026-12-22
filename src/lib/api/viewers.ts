@@ -25,6 +25,7 @@ export type {
   SceneClip,
   Sprite,
   SpriteChange,
+  SpriteEdit,
   SpriteSheet,
   TableDiff,
   TextureSlot,

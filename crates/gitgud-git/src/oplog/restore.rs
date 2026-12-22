@@ -406,21 +406,6 @@ pub(super) fn restore_files(
             remove_worktree_path(&repo.root().join(path)).map_err(read_err)?;
         }
     }
-    if present.is_empty() {
-        return Ok(());
-    }
     let source = format!("--source={tree}");
-    git.run(
-        repo.root(),
-        &[
-            "--literal-pathspecs",
-            "restore",
-            &source,
-            "--worktree",
-            "--pathspec-from-file=-",
-            "--pathspec-file-nul",
-        ],
-        Some(present.join("\0").as_bytes()),
-    )
-    .map(drop)
+    repo.with_paths(git, &["restore", &source, "--worktree"], &present)
 }

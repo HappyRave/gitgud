@@ -173,7 +173,7 @@ function buildMockLfsPlan(state: PartialState, partial: boolean, disk: Set<strin
     parts: { scenes: share(0), always: share(0), kept: share(0), shapes: share(0), cloud: share(0) },
     onDisk: share(0),
     freeable: share(0),
-    meshes: share(0),
+    cloudMeshes: share(0),
     usedBy: [],
     new: path.endsWith("Zombie_27") && state.seen.length > 0 && !state.seen.includes(path),
     sandbox: path.includes("/DEBUG/"),
@@ -232,8 +232,8 @@ function buildMockLfsPlan(state: PartialState, partial: boolean, disk: Set<strin
     add(p.total, f.bytes);
     add(plan.parts[f.part], f.bytes);
     add(p.parts[f.part], f.bytes);
-    if (f.path.endsWith(".fbx")) {
-      add(p.meshes, f.bytes);
+    if (f.part === "cloud" && f.path.endsWith(".fbx")) {
+      add(p.cloudMeshes, f.bytes);
     }
     if (f.onDisk) {
       add(plan.onDisk, f.bytes);

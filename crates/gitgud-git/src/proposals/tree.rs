@@ -7,6 +7,7 @@ use gix::ObjectId;
 use super::{CreateProposalInput, assign_hunk_ids, has_proposal_side};
 use crate::cli::GitCli;
 use crate::diff::is_binary;
+use crate::merge::merge_file;
 use crate::paths::work_tree_path;
 use crate::repo::{EntryKind, Error, Repo, Scratch, Status, read_err};
 use crate::unity_meta::expand_meta_pairs;
@@ -34,34 +35,15 @@ fn staged_entry_state(
     gix_repo: &gix::Repository,
     path: &str,
 ) -> Result<Option<(String, String, Vec<u8>)>, Error> {
-    let out = if idx_env.is_empty() {
-        git.run(
-            root,
-            &[
-                "--literal-pathspecs",
-                "ls-files",
-                "--stage",
-                "-z",
-                "--",
-                path,
-            ],
-            None,
-        )?
-    } else {
-        git.run_env(
-            root,
-            &[
-                "--literal-pathspecs",
-                "ls-files",
-                "--stage",
-                "-z",
-                "--",
-                path,
-            ],
-            None,
-            idx_env,
-        )?
-    };
+    let args = [
+        "--literal-pathspecs",
+        "ls-files",
+        "--stage",
+        "-z",
+        "--",
+        path,
+    ];
+    let out = git.run_env(root, &args, None, idx_env)?;
     let Some(rec) = out.split('\0').find(|r| !r.is_empty()) else {
         return Ok(None);
     };
@@ -92,25 +74,8 @@ pub(super) fn merge_three_way_bytes(
     if is_binary(ours) || is_binary(base) || is_binary(theirs) {
         return Err(Error::Refused(conflict_msg.to_owned()));
     }
-    let scratch = Scratch::new(repo, "proposal-merge")?;
-    let o = scratch.write("ours", ours)?;
-    let b = scratch.write("base", base)?;
-    let t = scratch.write("theirs", theirs)?;
-    let (code, out, err) = git.run_status_bytes(
-        repo.root(),
-        &["merge-file", "-p", "--quiet", &o, &b, &t],
-        None,
-    )?;
-    if code == 0 {
-        Ok(out)
-    } else if code > 0 && code <= 127 {
-        Err(Error::Refused(conflict_msg.to_owned()))
-    } else {
-        Err(crate::cli::command_error(
-            &["merge-file", "-p", "--quiet"],
-            err.trim().to_owned(),
-        ))
-    }
+    merge_file(git, repo, ours, base, theirs)?
+        .ok_or_else(|| Error::Refused(conflict_msg.to_owned()))
 }
 
 fn apply_unstaged_on_partial_index(

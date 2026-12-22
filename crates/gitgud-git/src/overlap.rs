@@ -7,6 +7,7 @@ use crate::change_stats::{Rules, Stamp, stamp};
 use crate::cli::GitCli;
 use crate::clock::now_secs;
 use crate::diff::is_binary;
+use crate::merge::merge_file;
 use crate::repo::{Error, Repo, read_err};
 use crate::sync::lock;
 
@@ -462,26 +463,9 @@ fn text_risk<'r>(
     }
     #[cfg(feature = "test-util")]
     MERGES.set(MERGES.get() + 1);
-    let dir = crate::repo::Scratch::new(repo, "overlap")?;
-    let (m, b, t) = (
-        dir.write("mine", &mine)?,
-        dir.write("base", &old)?,
-        dir.write("theirs", &theirs)?,
-    );
-    let (code, _, err) = git.run_status(
-        repo.root(),
-        &["merge-file", "-p", "--quiet", &m, &b, &t],
-        None,
-    )?;
-    if !(0..=127).contains(&code) {
-        return Err(Error::Read(format!(
-            "git merge-file failed on {path}: {err}"
-        )));
-    }
-    Ok(if code == 0 {
-        Risk::Merges
-    } else {
-        Risk::MayConflict
+    Ok(match merge_file(git, repo, &mine, &old, &theirs)? {
+        Some(_) => Risk::Merges,
+        None => Risk::MayConflict,
     })
 }
 

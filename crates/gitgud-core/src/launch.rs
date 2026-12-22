@@ -3,7 +3,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::inside;
+use crate::paths::{inside, plain_path};
 use crate::repo::Error;
 
 /// The terminal "Open terminal here" starts (Settings › Tools).
@@ -414,15 +414,7 @@ pub fn spawn(launch: &Launch) -> Result<(), Error> {
 }
 
 fn windows_path(p: &Path) -> String {
-    let s = p.to_string_lossy();
-    let stripped = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-        format!("\\\\{rest}")
-    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
-        rest.to_owned()
-    } else {
-        s.into_owned()
-    };
-    stripped.replace('/', "\\")
+    plain_path(p).replace('/', "\\")
 }
 
 fn split_command_line(raw: &str) -> Vec<String> {

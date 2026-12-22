@@ -571,11 +571,11 @@ fn non_ascii_refs_work_and_option_injection_is_refused() {
     assert!(matches!(
         r.push(
             &git,
-            "--delete",
-            "main",
-            "main",
-            false,
-            false,
+            gitgud_core::remote::PushSpec {
+                remote: "--delete",
+                branch: "main",
+                ..Default::default()
+            },
             &mut |_| {},
             &gitgud_core::task::Cancel::default()
         ),

@@ -1,11 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
-use super::{Entry, State};
-use crate::repo::Repo;
+use super::Entry;
+use crate::lfs::lfs_pointer_blob;
+use crate::repo::{Repo, hash_ref_tips};
 use crate::sync::lock;
-
-const MAX_LFS_POINTER_BYTES: u64 = 512;
 
 /// Bytes of local LFS objects only the op log still names: in all, and what pruning
 /// the oldest `prune_end` entries would free.
@@ -16,43 +15,8 @@ pub(super) fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: us
     }
 
     let mut blob_cache: HashMap<gix::ObjectId, Option<String>> = HashMap::new();
-    let mut prunable_trees_seen = HashSet::new();
-    let mut kept_trees_seen = HashSet::new();
-    let mut prunable_oids = HashSet::new();
-    let mut kept_oids = HashSet::new();
-
-    for e in &entries[..prune_end] {
-        collect_state_lfs_oids(
-            gix,
-            &e.before,
-            &mut prunable_trees_seen,
-            &mut blob_cache,
-            &mut prunable_oids,
-        );
-        collect_state_lfs_oids(
-            gix,
-            &e.after,
-            &mut prunable_trees_seen,
-            &mut blob_cache,
-            &mut prunable_oids,
-        );
-    }
-    for e in &entries[prune_end..] {
-        collect_state_lfs_oids(
-            gix,
-            &e.before,
-            &mut kept_trees_seen,
-            &mut blob_cache,
-            &mut kept_oids,
-        );
-        collect_state_lfs_oids(
-            gix,
-            &e.after,
-            &mut kept_trees_seen,
-            &mut blob_cache,
-            &mut kept_oids,
-        );
-    }
+    let prunable_oids = snapshot_lfs_oids(gix, &entries[..prune_end], &mut blob_cache);
+    let kept_oids = snapshot_lfs_oids(gix, &entries[prune_end..], &mut blob_cache);
 
     let mut snapshot_sizes: HashMap<String, u64> = HashMap::new();
     for oid in prunable_oids.iter().chain(kept_oids.iter()) {
@@ -137,19 +101,7 @@ pub(super) fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: us
 fn ref_tips_key(gix: &gix::Repository) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    let mut tips: Vec<(String, String)> = Vec::new();
-    if let Ok(refs) = gix.references()
-        && let Ok(iter) = refs.all()
-    {
-        for r in iter.flatten() {
-            if r.name().as_bstr().starts_with(b"refs/gitgud/") {
-                continue;
-            }
-            tips.push((r.name().as_bstr().to_string(), format!("{:?}", r.target())));
-        }
-    }
-    tips.sort();
-    tips.hash(&mut h);
+    hash_ref_tips(gix, &mut h);
     gix.head_id().ok().map(|id| id.detach()).hash(&mut h);
     h.finish()
 }
@@ -240,24 +192,24 @@ fn unreachable_lfs_refs(
     remaining
 }
 
-fn collect_state_lfs_oids(
+/// The LFS oids named in the work-tree snapshots of `entries`.
+fn snapshot_lfs_oids(
     gix: &gix::Repository,
-    state: &State,
-    seen_trees: &mut HashSet<gix::ObjectId>,
+    entries: &[Entry],
     blob_cache: &mut HashMap<gix::ObjectId, Option<String>>,
-    out: &mut HashSet<String>,
-) {
-    let Some(tree_hex) = &state.worktree else {
-        return;
-    };
-    let Ok(tree_id) = gix::ObjectId::from_hex(tree_hex.as_bytes()) else {
-        return;
-    };
-    let mut stack = vec![tree_id];
-    walk_trees_for_lfs(gix, &mut stack, seen_trees, blob_cache, |oid| {
-        out.insert(oid.to_owned());
+) -> HashSet<String> {
+    let mut trees: Vec<_> = entries
+        .iter()
+        .flat_map(|e| [&e.before.worktree, &e.after.worktree])
+        .flatten()
+        .filter_map(|hex| gix::ObjectId::from_hex(hex.as_bytes()).ok())
+        .collect();
+    let mut oids = HashSet::new();
+    walk_trees_for_lfs(gix, &mut trees, &mut HashSet::new(), blob_cache, |oid| {
+        oids.insert(oid.to_owned());
         true
     });
+    oids
 }
 
 fn walk_trees_for_lfs(
@@ -295,16 +247,10 @@ fn blob_lfs_oid(
     if let Some(cached) = blob_cache.get(&id) {
         return cached.clone();
     }
-    let header_ok = gix
-        .find_header(id)
-        .is_ok_and(|h| h.kind() == gix::object::Kind::Blob && h.size() <= MAX_LFS_POINTER_BYTES);
-    let parsed = if header_ok {
-        gix.find_blob(id)
-            .ok()
-            .and_then(|blob| crate::lfs::parse_lfs_pointer(&blob.data).map(|(oid, _)| oid))
-    } else {
-        None
-    };
+    let parsed = lfs_pointer_blob(gix, &id)
+        .ok()
+        .flatten()
+        .map(|(oid, _)| oid);
     blob_cache.insert(id, parsed.clone());
     parsed
 }

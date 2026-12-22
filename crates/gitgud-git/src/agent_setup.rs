@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::Path;
+use std::str::FromStr;
 
 use gix::ObjectId;
+use serde::{Deserialize, Serialize};
 
 use crate::atomic_file::write_atomic;
 use crate::cli::GitCli;
@@ -12,14 +14,42 @@ use crate::proposals::{
 };
 use crate::repo::{Error, Repo, read_err};
 
-/// Relative file path for writing coding agent instructions for `target`.
-#[must_use]
-pub fn agent_setup_rel_path(target: &str) -> &'static str {
-    match target {
-        "claude" => ".claude/skills/gitgud/SKILL.md",
-        "codex" => ".codex/skills/gitgud/SKILL.md",
-        "cursor" => ".cursor/rules/gitgud.mdc",
-        _ => "GITGUD_AGENT.md",
+/// The coding agent instructions are written for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentTarget {
+    Claude,
+    Codex,
+    Cursor,
+    Generic,
+}
+
+impl AgentTarget {
+    /// Where its instructions go, from the repo's root.
+    #[must_use]
+    pub fn rel_path(self) -> &'static str {
+        match self {
+            Self::Claude => ".claude/skills/gitgud/SKILL.md",
+            Self::Codex => ".codex/skills/gitgud/SKILL.md",
+            Self::Cursor => ".cursor/rules/gitgud.mdc",
+            Self::Generic => "GITGUD_AGENT.md",
+        }
+    }
+}
+
+impl FromStr for AgentTarget {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        match name {
+            "claude" => Ok(Self::Claude),
+            "codex" => Ok(Self::Codex),
+            "cursor" => Ok(Self::Cursor),
+            "generic" => Ok(Self::Generic),
+            _ => Err(format!(
+                "unknown agent target {name}: expected claude, codex, cursor or generic"
+            )),
+        }
     }
 }
 
@@ -75,7 +105,7 @@ fn contains_gitgud_hook(val: &serde_json::Value) -> bool {
 ///
 /// # Errors
 /// [`Error::Read`] if reading, parsing, or writing `.claude/settings.local.json` fails.
-pub fn write_claude_stop_hook(repo_root: &Path) -> Result<String, Error> {
+fn write_claude_stop_hook(repo_root: &Path) -> Result<String, Error> {
     let rel = ".claude/settings.local.json";
     let dest = repo_root.join(rel);
 
@@ -183,13 +213,19 @@ pub fn run_agent_hook(
     Ok(Some(summary))
 }
 
-/// Writes coding agent instructions for `target` inside `repo_root` and returns the relative path written.
+/// Writes `target`'s instructions inside `repo_root` and, `with_hooks`, Claude's Stop hook
+/// (other agents have none). Returns the hook file's relative path when it wrote one.
 ///
 /// # Errors
-/// [`Error::Read`] if creating parent folders or writing the file fails.
-pub fn write_agent_setup(repo_root: &Path, target: &str) -> Result<String, Error> {
-    let rel = agent_setup_rel_path(target);
-    let dest = repo_root.join(rel);
+/// [`Error::Read`] when a file can't be read or written.
+pub fn write_agent_setup(
+    repo_root: &Path,
+    target: AgentTarget,
+    with_hooks: bool,
+) -> Result<Option<String>, Error> {
+    let dest = repo_root.join(target.rel_path());
     write_atomic(&dest, agent_setup_text().as_bytes(), true).map_err(read_err)?;
-    Ok(rel.to_owned())
+    (with_hooks && target == AgentTarget::Claude)
+        .then(|| write_claude_stop_hook(repo_root))
+        .transpose()
 }

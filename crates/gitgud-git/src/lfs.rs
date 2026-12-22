@@ -8,10 +8,13 @@ use crate::branches::reject_option_like;
 use crate::cli::GitCli;
 use crate::progress::{Cancel, Progress};
 use crate::remote_url::HostKind;
-use crate::repo::{Error, Repo};
+use crate::repo::{Error, Repo, read_err};
 
 const LFS_HEADER: &[u8] = b"version https://git-lfs.github.com/spec/v1\n";
 const LFS_HEADER_CRLF: &[u8] = b"version https://git-lfs.github.com/spec/v1\r\n";
+
+/// Blobs above this are never pointer files, so they needn't be read to know.
+const MAX_POINTER_BYTES: u64 = 512;
 
 /// Whether `bytes` start like an LFS pointer file (LF or CRLF line ends): a
 /// cheap test before [`parse_lfs_pointer`].
@@ -69,6 +72,22 @@ struct RawLock {
     locked_at: Option<String>,
 }
 
+impl RawLock {
+    fn into_lock(self, is_ours: impl FnOnce(&str) -> bool) -> LfsLock {
+        let owner = self
+            .owner
+            .and_then(|o| o.name)
+            .unwrap_or_else(|| "unknown".into());
+        LfsLock {
+            id: self.id.unwrap_or_default(),
+            path: self.path.replace('\\', "/"),
+            ours: is_ours(&owner),
+            owner,
+            locked_at: self.locked_at.unwrap_or_default(),
+        }
+    }
+}
+
 /// Returns true when `bytes` is a Git LFS pointer file.
 #[must_use]
 pub fn is_lfs_pointer(bytes: &[u8]) -> bool {
@@ -95,6 +114,25 @@ pub fn parse_lfs_pointer(bytes: &[u8]) -> Option<(String, u64)> {
         }
     }
     Some((oid?, size?))
+}
+
+/// The pointer blob `id` holds, as [`parse_lfs_pointer`]; `None` for any other object, or
+/// one that isn't here.
+///
+/// # Errors
+/// [`Error::Read`] when a blob small enough to be a pointer can't be read.
+pub fn lfs_pointer_blob(
+    repo: &gix::Repository,
+    id: &gix::hash::oid,
+) -> Result<Option<(String, u64)>, Error> {
+    let small = repo
+        .find_header(id)
+        .is_ok_and(|h| h.kind() == gix::object::Kind::Blob && h.size() <= MAX_POINTER_BYTES);
+    if !small {
+        return Ok(None);
+    }
+    let blob = repo.find_blob(id).map_err(read_err)?;
+    Ok(parse_lfs_pointer(&blob.data))
 }
 
 /// Path in the LFS store where `oid` lives when hydrated locally.
@@ -265,16 +303,8 @@ pub fn parse_verified_locks_json(json_str: &str) -> Result<Vec<LfsLock>, Error> 
     let v: Verified = serde_json::from_str(json_str.trim())
         .map_err(|e| Error::Read(format!("LFS locks JSON: {e}")))?;
     let side = |locks: Option<Vec<RawLock>>, ours: bool| {
-        locks.unwrap_or_default().into_iter().map(move |r| LfsLock {
-            id: r.id.unwrap_or_default(),
-            path: r.path.replace('\\', "/"),
-            owner: r
-                .owner
-                .and_then(|o| o.name)
-                .unwrap_or_else(|| "unknown".into()),
-            locked_at: r.locked_at.unwrap_or_default(),
-            ours,
-        })
+        let locks = locks.unwrap_or_default().into_iter();
+        locks.map(move |r| r.into_lock(|_| ours))
     };
     Ok(side(v.ours, true).chain(side(v.theirs, false)).collect())
 }
@@ -290,23 +320,10 @@ pub fn parse_locks_json(json_str: &str, current_user: Option<&str>) -> Result<Ve
     }
     let raw: Vec<RawLock> =
         serde_json::from_str(trimmed).map_err(|e| Error::Read(format!("LFS locks JSON: {e}")))?;
+    let me = current_user.filter(|me| !me.is_empty());
     Ok(raw
         .into_iter()
-        .map(|r| {
-            let owner = r
-                .owner
-                .and_then(|o| o.name)
-                .unwrap_or_else(|| "unknown".into());
-            let ours =
-                current_user.is_some_and(|me| !me.is_empty() && me.eq_ignore_ascii_case(&owner));
-            LfsLock {
-                id: r.id.unwrap_or_default(),
-                path: r.path.replace('\\', "/"),
-                owner,
-                locked_at: r.locked_at.unwrap_or_default(),
-                ours,
-            }
-        })
+        .map(|r| r.into_lock(|owner| me.is_some_and(|me| me.eq_ignore_ascii_case(owner))))
         .collect())
 }
 

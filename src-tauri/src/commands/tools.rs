@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use gitgud_core::agent_setup::AgentTarget;
 use gitgud_core::ai::{AiProviderStatus, detect_ai_providers};
 use gitgud_core::app_stats::{AppStats, ProcessMonitor};
 use gitgud_core::caches::{CacheStats, RepoCache};
@@ -183,8 +184,8 @@ session_cmd!(ai_providers() -> AiProviderStatus => |_s| Ok(detect_ai_providers()
 session_cmd!(ai_draft_commit_message(id: u32, provider: Option<String>) -> String => |s| {
     s.ai_draft_commit_message(id, provider.as_deref())
 });
-session_cmd!(agent_setup(id: u32, target: String, with_hooks: Option<bool>) -> String => |s| {
-    s.agent_setup(id, &target, with_hooks.unwrap_or(false))
+session_cmd!(agent_setup(id: u32, target: AgentTarget, with_hooks: Option<bool>) -> String => |s| {
+    s.agent_setup(id, target, with_hooks.unwrap_or(false))
 });
 session_cmd!(repo_config_health(id: u32) -> RepoConfigHealth => |s| s.repo_config_health(id));
 session_cmd!(fix_repo_config(id: u32, fix: ConfigFix) -> RepoConfigHealth => |s| match fix {

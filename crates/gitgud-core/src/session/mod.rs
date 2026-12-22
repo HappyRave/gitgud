@@ -38,12 +38,12 @@ use crate::watch::RepoWatcher;
 use keeper::Shown;
 use network::Tasks;
 use slot::RepoSlot;
-use status::StatusScan;
+use status::{FileStamp, StatusScan, file_stamp};
 use upkeep::{prune_disk_cache, warm_guid_index};
 
 pub use history::{PlanPreview, Reverted};
 pub use keeper::{Keeper, News, Pace};
-pub use library::FetchManyUpdate;
+pub use library::FetchManyProgress;
 pub use merge::Remerged;
 pub use network::{PARALLEL_NETWORK, PullResult, PushResult};
 pub use previews::{FileRange, WarmSide};
@@ -91,9 +91,8 @@ pub struct Session {
     index_stat_refreshes: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
-fn config_stamp(repo: &Repo) -> Option<(std::time::SystemTime, u64)> {
-    let meta = std::fs::metadata(repo.gix().common_dir().join("config")).ok()?;
-    Some((meta.modified().ok()?, meta.len()))
+fn config_stamp(repo: &Repo) -> FileStamp {
+    file_stamp(&repo.gix().common_dir().join("config"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]

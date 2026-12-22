@@ -302,8 +302,6 @@
             <LfsPackCard
               {repoId}
               {pack}
-              index={i}
-              {plan}
               {inCloud}
               signal={pictures.signal}
               workingLabel={packBusy ? (working?.label ?? null) : null}
@@ -323,8 +321,7 @@
           {@const pack = plan.packs[openIndex]}
           <LfsPackTree
             {pack}
-            index={openIndex}
-            {plan}
+            {partial}
             files={openPackFiles}
             disabled={!draft || working?.pack === null}
             {cancelling}

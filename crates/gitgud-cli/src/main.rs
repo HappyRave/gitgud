@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gitgud_git::agent_setup::{
-    agent_setup_rel_path, agent_setup_text, claude_stop_hook_snippet, run_agent_hook,
-    write_agent_setup, write_claude_stop_hook,
+    AgentTarget, agent_setup_text, claude_stop_hook_snippet, run_agent_hook, write_agent_setup,
 };
 use gitgud_git::cli::GitCli;
 use gitgud_git::git;
@@ -285,7 +284,7 @@ fn handle_agent(repo_root: &Path, args: &[String], json_out: bool) -> Result<(),
 }
 
 fn handle_agent_setup(repo_root: &Path, args: &[String], json_out: bool) -> Result<(), String> {
-    let mut target = "generic";
+    let mut target = AgentTarget::Generic;
     let mut write_file = false;
     let mut with_hooks = false;
     let mut i = 0;
@@ -293,10 +292,7 @@ fn handle_agent_setup(repo_root: &Path, args: &[String], json_out: bool) -> Resu
         match args[i].as_str() {
             "--target" => {
                 i += 1;
-                target = args
-                    .get(i)
-                    .map(String::as_str)
-                    .ok_or("--target requires a value")?;
+                target = args.get(i).ok_or("--target requires a value")?.parse()?;
             }
             "--write" => write_file = true,
             "--with-hooks" => with_hooks = true,
@@ -304,21 +300,16 @@ fn handle_agent_setup(repo_root: &Path, args: &[String], json_out: bool) -> Resu
         }
         i += 1;
     }
-    if with_hooks && target != "claude" {
+    if with_hooks && target != AgentTarget::Claude {
         return Err("--with-hooks currently supports --target claude only".into());
     }
 
     let opened = repo::open(repo_root).map_err(|e| e.to_string())?;
     let root = opened.root();
     let skill_text = agent_setup_text();
-    let rel = agent_setup_rel_path(target);
-    let dest = root.join(rel);
-
-    if write_file {
-        write_agent_setup(root, target).map_err(|e| e.to_string())?;
-    }
-    let hook_rel = if with_hooks && write_file {
-        Some(write_claude_stop_hook(root).map_err(|e| e.to_string())?)
+    let dest = root.join(target.rel_path());
+    let hook_rel = if write_file {
+        write_agent_setup(root, target, with_hooks).map_err(|e| e.to_string())?
     } else {
         None
     };

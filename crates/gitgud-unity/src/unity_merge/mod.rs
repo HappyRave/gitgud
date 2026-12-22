@@ -151,15 +151,8 @@ fn collect_rows(p: &Parsed) -> Vec<RawRow> {
     engine.rows
 }
 
-/// Every change between the common version and each side of a conflicted Unity YAML file.
-///
-/// # Errors
-/// [`Error::Refused`] when a version isn't Unity YAML gitgud can write back exactly.
-/// The counts of [`analyze`] (yours, theirs, clashes, objects), without naming
+/// The counts of [`analyze_parsed`] (yours, theirs, clashes, objects), without naming
 /// every row: the side picker's offer only shows these.
-///
-/// # Errors
-/// As [`analyze`].
 pub(crate) fn counts_parsed(parsed: &Parsed) -> (usize, usize, usize, usize) {
     let raw = collect_rows(parsed);
     let count = |s: Source| raw.iter().filter(|r| r.source == s).count();
@@ -171,6 +164,7 @@ pub(crate) fn counts_parsed(parsed: &Parsed) -> (usize, usize, usize, usize) {
     )
 }
 
+/// Every change between the common version and each side of a conflicted Unity YAML file.
 pub(crate) fn analyze_parsed(parsed: &Parsed, path: &str, guids: &GuidIndex) -> PropertyMerge {
     let raw = collect_rows(parsed);
     let names = Names::new(parsed, guids);
@@ -213,7 +207,7 @@ pub(crate) fn merge_parsed(
     let groups = objects::groups(&parsed.b, &parsed.o, &parsed.t);
     let mut engine = Engine::with_picks(path, picks);
     let file = engine.merge(&parsed.b, &parsed.o, &parsed.t, groups);
-    let (_, unresolved) = engine.finish_picks(picks)?;
+    let unresolved = engine.finish_picks()?;
     let text = tree::emit(&file);
     let issues = check_file_integrity(path, &text, guids);
     Ok(MergedFile {

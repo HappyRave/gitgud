@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::cli::GitCli;
-use crate::lfs::{lfs_is_hydrated, lfs_object_path, parse_lfs_pointer};
+use crate::lfs::{lfs_is_hydrated, lfs_object_path, lfs_pointer_blob, parse_lfs_pointer};
 use crate::repo::{Error, Repo, read_err};
 use crate::sync::lock;
 
@@ -70,16 +70,7 @@ pub(super) fn listing_key(repo: &Repo) -> Result<u64, Error> {
     let head_id = gix.head_id().ok().map(|id| id.detach());
     head_id.hash(&mut h);
     let index = repo.cached_index()?;
-    let is_lfs_blob = |oid: &gix::hash::oid| -> bool {
-        gix.find_header(oid)
-            .ok()
-            .is_some_and(|hdr| hdr.size() <= 512)
-            && gix
-                .find_blob(oid)
-                .ok()
-                .and_then(|b| parse_lfs_pointer(&b.data))
-                .is_some()
-    };
+    let is_lfs_blob = |id: &gix::hash::oid| matches!(lfs_pointer_blob(&gix, id), Ok(Some(_)));
     if let Ok(commit) = gix.head_commit()
         && let Ok(tree) = commit.tree()
     {

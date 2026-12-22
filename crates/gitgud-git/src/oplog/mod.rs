@@ -15,7 +15,7 @@ use crate::branches::local_branches;
 use crate::cli::GitCli;
 use crate::clock::now_secs;
 use crate::oplog_files::{OpLogFiles, is_packed, paths_name};
-use crate::paths::folder_key;
+use crate::paths::{folder_key, read_present};
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
 use lfs_usage::oplog_only_lfs_bytes;
@@ -25,9 +25,9 @@ use restore::{
 };
 
 /// Entries are kept for at least this long...
-const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub const KEEP_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// ...or at least this many, whichever keeps more (spec §3.3).
-const KEEP_ENTRIES: usize = 2000;
+pub const KEEP_ENTRIES: usize = 2000;
 /// Past this size the oldest entries go, whatever their age...
 const KEEP_BYTES: u64 = 500 * 1024 * 1024;
 /// ...but never the newest ones.
@@ -594,7 +594,7 @@ impl OpLog {
         if let Some((.., paths)) = &files {
             ensure_replaceable(repo, paths, verb, &entry.action)?;
         }
-        let index_now = read_bytes(&self.git_dir.join("index"))?;
+        let index_now = read_present(&self.git_dir.join("index"))?;
         let message = format!("gitgud: {verb} {}", entry.action);
         let roll_back = || {
             let refs = place_refs(repo, git, from, &moved, stash_moved, &message);
@@ -679,10 +679,8 @@ impl OpLog {
     fn merge_files(&self) -> Result<Vec<(String, MergeContent)>, Error> {
         let mut found = Vec::new();
         for name in MERGE_FILES {
-            match fs::read(self.git_dir.join(name)) {
-                Ok(bytes) => found.push((name.to_owned(), MergeContent::from_bytes(bytes))),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(read_err(e)),
+            if let Some(bytes) = read_present(&self.git_dir.join(name))? {
+                found.push((name.to_owned(), MergeContent::from_bytes(bytes)));
             }
         }
         let mut files = Vec::new();
@@ -775,7 +773,7 @@ impl OpLog {
         };
         let hash_kind = repo.gix().object_hash();
         let here = head_state(repo)?;
-        let index_now = read_bytes(&self.git_dir.join("index"))?.unwrap_or_default();
+        let index_now = read_present(&self.git_dir.join("index"))?.unwrap_or_default();
         let index_then = match &expected.index {
             Some(name) => self.files.read_index(name)?,
             None => Vec::new(),
@@ -860,7 +858,7 @@ impl OpLog {
         Ok(self.compute_stats(repo, &entries, keep_min, max_age_secs))
     }
 
-    /// Prunes entries exceeding both `keep_min` and `max_age_secs` (defaults: 2000, 30 days)
+    /// Prunes entries exceeding both `keep_min` and `max_age_secs`
     /// and the oldest ones past the op log's size limit,
     /// unlinks dropped snapshot trees from [`crate::snapshot::SNAPSHOT_REF`], runs auto-gc,
     /// and returns updated storage stats.
@@ -999,11 +997,7 @@ impl OpLog {
     }
 
     fn load(&self) -> Result<Vec<Entry>, Error> {
-        match fs::read(self.files.path("log.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(read_err),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(read_err(e)),
-        }
+        load_entries(&self.files.path("log.json"))
     }
 
     fn save(&self, entries: &[Entry]) -> Result<(), Error> {
@@ -1173,13 +1167,15 @@ pub fn index_entries(
         .collect())
 }
 
+fn load_entries(log_path: &Path) -> Result<Vec<Entry>, Error> {
+    match read_present(log_path)? {
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(read_err),
+        None => Ok(Vec::new()),
+    }
+}
+
 pub(crate) fn snapshot_trees_in_log(log_path: &Path) -> Result<Vec<String>, Error> {
-    let entries: Vec<Entry> = match fs::read(log_path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(read_err)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(read_err(e)),
-    };
-    Ok(kept_snapshot_trees(&entries))
+    Ok(kept_snapshot_trees(&load_entries(log_path)?))
 }
 
 fn walk_merge_dir(
@@ -1338,14 +1334,6 @@ fn stash_changed(entry: &Entry) -> bool {
 fn read_optional(path: &Path) -> Result<Option<String>, Error> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(read_err(e)),
-    }
-}
-
-fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, Error> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(read_err(e)),
     }
