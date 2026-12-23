@@ -224,13 +224,19 @@ impl Session {
                 .iter()
                 .position(|w| w.job == job.id())
                 .expect("a waiter stays queued until it leaves");
-            let skip = tasks.queue[at].after.as_ref().and_then(|(ahead, title)| {
-                matches!(
-                    self.jobs.state_of(*ahead),
-                    Some(JobState::Failed | JobState::Cancelled)
-                )
-                .then(|| format!("Skipped: {title} didn't finish"))
-            });
+            // Read once: the job ahead can end between two reads.
+            let ahead = tasks.queue[at]
+                .after
+                .as_ref()
+                .and_then(|(id, title)| Some((self.jobs.state_of(*id)?, title)));
+            let skip = ahead
+                .filter(|(state, _)| matches!(state, JobState::Failed | JobState::Cancelled))
+                .map(|(_, title)| format!("Skipped: {title} didn't finish"));
+            // The job ahead leaves its slot a moment before it is marked ended:
+            // until then, whether this one runs or is skipped isn't known.
+            let ahead_live = ahead
+                .filter(|(state, _)| !state.ended())
+                .map(|(_, title)| format!("after {title}"));
             if skip.is_some() || cancel.is_cancelled() {
                 tasks.queue.remove(at);
                 drop(tasks);
@@ -240,14 +246,6 @@ impl Session {
                 }
                 return Err(Error::Cancelled);
             }
-            // The job ahead leaves its slot a moment before it is marked ended:
-            // until then, whether this one runs or is skipped isn't known.
-            let ahead_live = tasks.queue[at].after.as_ref().and_then(|(ahead, title)| {
-                self.jobs
-                    .state_of(*ahead)
-                    .is_some_and(|s| !s.ended())
-                    .then(|| format!("after {title}"))
-            });
             match tasks.holds(at).or(ahead_live) {
                 None => {
                     if let Some(bg) = tasks.running.get(&key) {
@@ -399,6 +397,33 @@ mod tests {
             assert!(matches!(waiting.join().unwrap(), Err(Error::Cancelled)));
         });
         second.finish(&Err::<(), _>(Error::Cancelled));
+    }
+
+    #[test]
+    fn a_queued_task_never_runs_after_a_cancelled_one_whenever_it_ends() {
+        let session = Session::default();
+        let (_repos, ids) = open_repos(&session, 1);
+        for round in 0..100 {
+            let first = session.jobs.add(net("Pull origin/main"));
+            let (slot, _) = session.start_task(ids[0], Slot::Queue(&first)).unwrap();
+            let second = session.jobs.add(net("Push main"));
+            let ran = std::thread::scope(|s| {
+                let waiting =
+                    s.spawn(|| session.start_task(ids[0], Slot::Queue(&second)).map(drop));
+                while lock(&session.tasks).queue.is_empty() {
+                    std::thread::yield_now();
+                }
+                drop(slot);
+                let end = Instant::now() + Duration::from_nanos(round * 100);
+                while Instant::now() < end {
+                    std::hint::spin_loop();
+                }
+                first.finish(&Err::<(), _>(Error::Cancelled));
+                waiting.join().unwrap().is_ok()
+            });
+            assert!(!ran, "round {round}");
+            second.finish(&Err::<(), _>(Error::Cancelled));
+        }
     }
 
     #[test]

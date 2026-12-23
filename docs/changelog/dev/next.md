@@ -1,0 +1,1 @@
+- A fetch, pull or push queued behind one that fails or is cancelled is always skipped; it could run anyway if the first ended at the wrong moment
