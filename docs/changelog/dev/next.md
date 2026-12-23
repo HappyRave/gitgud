@@ -1,8 +1,3 @@
----
-date: 2026-12-23
-built: actions
----
-
 - A commit that would undo an earlier commit, or some lines of someone else's, waits for your confirmation, naming the commits and files; so does approving a proposal
 - Undo no longer moves a branch that is checked out in another worktree
 - A proposal whose approval couldn't finish stays open
@@ -12,7 +7,7 @@ built: actions
 - Reset to a newer commit offers a fast-forward, and Soft and Mixed say what they leave behind
 - Restore these files asks first on a pull, merge or checkout, whose commits stay
 - Applying, popping or dropping a stash acts on the one you picked, even if the list moved meanwhile
-- Pruning LFS files keeps the ones an undo still needs, and an update waits for the jobs you started
+- Pruning LFS files keeps the ones an undo still needs, and the count of files it can free is right; an update waits for the jobs you started
 - A clone that is cancelled or fails leaves its folder as it was
 - Opening files in Explorer, a terminal or your editor works with commas and semicolons in the path, and trusting an SSH server follows the aliases in your SSH config
 - The Unity check reports objects with two parents or inside themselves

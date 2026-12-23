@@ -286,7 +286,7 @@ fn pruning_the_lfs_store_keeps_what_an_undo_still_needs() {
         (dir.join(&oid), oid)
     };
     let (undoable, undoable_oid) = object('2');
-    let (unused, _) = object('3');
+    let unused = ['1', '3', '4', '5'].map(|fill| object(fill).0);
     repo.write("a.txt", "1\n").commit_all("init");
     let r = gitgud_core::repo::open(repo.path()).unwrap();
     let git = gitgud_core::cli::GitCli::new(&gitgud_core::git::locate().unwrap());
@@ -305,8 +305,8 @@ fn pruning_the_lfs_store_keeps_what_an_undo_still_needs() {
 
     let (session, id) = open(&repo);
     let stats = session.lfs_cache_stats(id).unwrap();
-    assert_eq!((stats.object_count, stats.prunable_count), (2, 1));
+    assert_eq!((stats.object_count, stats.prunable_count), (5, 4));
     let left = session.lfs_prune(id).unwrap();
     assert_eq!((left.object_count, left.prunable_count), (1, 0));
-    assert!(undoable.exists() && !unused.exists());
+    assert!(undoable.exists() && unused.iter().all(|path| !path.exists()));
 }

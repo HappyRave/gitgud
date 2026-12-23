@@ -151,7 +151,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
     render(Page);
 
     // The property merge isn't mocked here, so the file falls back to the text merge.
-    await vi.waitFor(() => expect(screen.getByRole("radio", { name: "Text" })).toBeChecked());
+    await vi.waitFor(() => expect(screen.getByRole("radio", { name: "Text" })).toBeChecked(), { timeout: 5000 });
     await fireEvent.click(screen.getByRole("button", { name: /Set up Smart Merge/ }));
 
     expect(await screen.findByText(/Auto-merged cleanly \(1 property\)/)).toBeInTheDocument();

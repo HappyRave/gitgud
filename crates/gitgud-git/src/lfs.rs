@@ -458,7 +458,9 @@ fn prunable_lfs_oids(
     if sizes.is_empty() {
         return Ok(HashSet::new());
     }
-    let args = ["lfs", "prune", "--dry-run", "--verbose"];
+    // Into a pipe, git-lfs only lists the last object unless progress is forced.
+    let force = "lfs.forceprogress=true";
+    let args = ["-c", force, "lfs", "prune", "--dry-run", "--verbose"];
     let listing = git.run(repo.root(), &args, None)?;
     let mut oids = parse_lfs_prune_dry_run(&listing);
     oids.retain(|oid| sizes.contains_key(oid) && !keep.contains(oid));

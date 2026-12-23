@@ -839,6 +839,8 @@ fn a_submodule_left_where_it_is_stops_nothing() {
     repo.git(&["checkout", "-q", "-b", "newer"]);
     let lib = repo.path().join("lib");
     let lib = lib.to_str().unwrap();
+    repo.git(&["-C", lib, "config", "user.name", "gitgud tests"]);
+    repo.git(&["-C", lib, "config", "user.email", "tests@gitgud.invalid"]);
     repo.git(&["-C", lib, "commit", "-q", "--allow-empty", "-m", "two"]);
     repo.commit_all("newer library");
     repo.git(&["checkout", "-q", "main"]);
