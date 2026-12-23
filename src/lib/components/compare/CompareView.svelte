@@ -73,7 +73,7 @@
     busy?: boolean;
     suspended?: boolean;
     /** "Take B's version of this file" (R12 Q3). */
-    ontake: (rev: string, path: string) => void;
+    ontake: (commit: string, label: string, path: string) => void;
     onclose: () => void;
   } = $props();
 
@@ -366,7 +366,7 @@
                   class="sm"
                   disabled={busy}
                   title="Make the working copy's {path} what it is in {takeFrom}, staged (Ctrl+Z undoes it)"
-                  onclick={() => ontake(takeFrom, path)}>Take B's version</button
+                  onclick={() => ontake(points.c.b, takeFrom, path)}>Take B's version</button
                 >
               {/if}
             {/snippet}

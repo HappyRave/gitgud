@@ -25,6 +25,7 @@
   import { type Failure, failure } from "$lib/failure";
   import { LazyComponent } from "$lib/lazy.svelte";
   import { listenWhileMounted } from "$lib/listen";
+  import { followRepoChanges, followRepoNews } from "$lib/repo/events";
   import CloneDialog from "$lib/components/dialogs/CloneDialog.svelte";
   import CommandPalette from "$lib/components/chrome/CommandPalette.svelte";
   import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
@@ -407,6 +408,8 @@
   });
 
   listenWhileMounted(jobCenter.follow());
+  listenWhileMounted(followRepoChanges());
+  listenWhileMounted(followRepoNews());
   listenWhileMounted(
     onFetchManyProgress((p) => {
       if (!fetchingMany) {

@@ -8,7 +8,7 @@ use crate::cli::GitCli;
 use crate::diff::is_binary;
 use crate::lfs;
 use crate::repo::{Repo, Status};
-use crate::unity_meta::{MetaIssueKind, check_meta_issues};
+use crate::unity_meta::{MetaIssueKind, check_meta_issues, forget_guid_index};
 
 pub(super) fn compute_risk_flags(
     repo: &Repo,
@@ -16,6 +16,8 @@ pub(super) fn compute_risk_flags(
     status: &Status,
     only_paths: Option<&BTreeSet<String>>,
 ) -> Vec<RiskFlag> {
+    // The MCP server keeps one repo open for hours, with no watcher to do this.
+    forget_guid_index(repo);
     let mut flags = Vec::new();
     let in_scope = |p: &str| only_paths.is_none_or(|set| set.contains(p));
 

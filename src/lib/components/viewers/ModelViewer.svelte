@@ -111,10 +111,6 @@
     return b > a ? `+${fmt(b - a)}` : `−${fmt(a - b)}`;
   }
 
-  function disposeLoaded(m: Parameters<typeof disposeLoadedModel>[0]) {
-    disposeLoadedModel(m);
-  }
-
   /** The load under way: aborted by the next one, or the viewer's end, so it asks for nothing more. */
   let run: AbortController | null = null;
 
@@ -153,15 +149,15 @@
     ]);
     const stageModule = await staged;
     if (token !== seq) {
-      disposeLoaded(b?.model);
-      disposeLoaded(a.model);
+      disposeLoadedModel(b?.model);
+      disposeLoadedModel(a.model);
       return;
     }
     errors = { before: b?.error?.kind === "notInVersion" ? null : (b?.error ?? null), after: a.error };
     lfsMissing = errors.before?.kind === "notDownloaded" || errors.after?.kind === "notDownloaded";
     if (!a.model || !canvas) {
-      disposeLoaded(b?.model);
-      disposeLoaded(a.model);
+      disposeLoadedModel(b?.model);
+      disposeLoadedModel(a.model);
       stage?.clear();
       loading = false;
       return;

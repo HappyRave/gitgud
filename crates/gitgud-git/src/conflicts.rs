@@ -68,6 +68,8 @@ pub enum Chunk {
 /// Both sides of a conflict as the side picker shows them; `None` sides were deleted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct ConflictSides {
+    /// The ids of the three versions: another key is another conflict.
+    pub key: String,
     pub yours: Option<BinarySide>,
     pub theirs: Option<BinarySide>,
 }
@@ -202,8 +204,12 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] when `path` isn't conflicted.
     pub fn conflict_sides(&self, path: &str) -> Result<ConflictSides, Error> {
+        let ids = self.stage_oids(path)?;
         let [_, yours, theirs] = self.stages(path)?;
         Ok(ConflictSides {
+            key: ids
+                .map(|id| id.map_or_else(String::new, |id| id.to_string()))
+                .join(":"),
             yours: yours.as_deref().map(|b| binary_side_info(Some(self), b)),
             theirs: theirs.as_deref().map(|b| binary_side_info(Some(self), b)),
         })

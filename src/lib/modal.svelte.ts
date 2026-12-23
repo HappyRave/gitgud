@@ -58,6 +58,10 @@ export function useFocusTrap(getEl: () => HTMLElement | null, isOpen: () => bool
       return;
     }
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Keys pressed before the first Tab would still act on what's behind.
+    if (!el.contains(document.activeElement)) {
+      el.focus({ preventScroll: true });
+    }
 
     function onKeydown(event: KeyboardEvent) {
       if (event.key !== "Tab" || !el) {

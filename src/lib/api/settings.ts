@@ -76,9 +76,9 @@ export const remoteRemove = (id: number, name: string) =>
   call("remote_mutate", { id, op: { kind: "remove", name } });
 export const sshOverview = (id: number | null) => call("ssh_overview", { id });
 export const sshTest = (target: SshTarget, key: string | null = null) => call("ssh_test", { target, key });
-export const sshScanHost = (host: string, port: number | null) => call("ssh_scan_host", { host, port });
-export const sshTrustHost = (host: string, port: number | null, lines: string[]) =>
-  call("ssh_configure", { op: { kind: "trustHost", host, port, lines } });
+export const sshScanHost = (target: SshTarget) => call("ssh_scan_host", { target });
+export const sshTrustHost = (target: SshTarget, lines: string[]) =>
+  call("ssh_configure", { op: { kind: "trustHost", target, lines } });
 export const sshUseKey = (host: string, key: string) =>
   call("ssh_configure", { op: { kind: "useKey", host, key } });
 export const sshGenerate = (name: string, comment: string) => call("ssh_generate", { name, comment });

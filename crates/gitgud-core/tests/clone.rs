@@ -171,6 +171,30 @@ fn clone_of_an_empty_repo_succeeds() {
 }
 
 #[test]
+fn a_failed_clone_empties_the_folder_you_made_for_it() {
+    let origin = TestRepo::init();
+    origin.git(&["lfs", "install", "--local"]);
+    origin
+        .write(".gitattributes", "*.bin filter=lfs -text\n")
+        .write("one.bin", "bytes the bare repo below won't have")
+        .commit_all("art");
+    let bare_dir = tempfile::tempdir().unwrap();
+    let bare = bare_dir.path().join("origin.git");
+    origin.git(&["clone", "-q", "--bare", ".", bare.to_str().unwrap()]);
+    let dest = tempfile::tempdir().unwrap();
+
+    let err = clone_repo(
+        &cli(),
+        spec(bare.to_str().unwrap(), dest.path()),
+        &Cancel::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(!matches!(err, Error::Refused(_)), "{err:?}");
+    assert_eq!(std::fs::read_dir(dest.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn clone_rejects_option_like_url() {
     let dest_root = tempfile::tempdir().unwrap();
     let dest = dest_root.path().join("bad");

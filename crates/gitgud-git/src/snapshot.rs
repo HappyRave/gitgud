@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use gix::object::tree::EntryKind;
@@ -15,9 +15,6 @@ pub const SNAPSHOT_REF: &str = "refs/gitgud/snapshots";
 
 /// Records the whole work tree (tracked and untracked files, not ignored ones)
 /// as a git tree, without touching the real index (spec §3.3, spike 4.8).
-///
-/// A persistent snapshot index keeps stat data between snapshots, so files that
-/// were only touched (a Unity reimport) aren't hashed again.
 pub struct Snapshots {
     index: PathBuf,
 }
@@ -29,17 +26,34 @@ impl Snapshots {
         }
     }
 
-    /// Snapshots the work tree and returns the tree id.
-    ///
-    /// # Errors
-    /// [`Error::Command`] when a git step fails.
-    pub fn take(&self, repo: &Repo, git: &GitCli) -> Result<String, Error> {
+    /// Snapshots the work tree, `ignored` files included, and returns the tree id.
+    fn take(&self, repo: &Repo, git: &GitCli, ignored: &[&str]) -> Result<String, Error> {
         if let Some(dir) = self.index.parent() {
-            std::fs::create_dir_all(dir).map_err(crate::repo::read_err)?;
+            std::fs::create_dir_all(dir).map_err(read_err)?;
+        }
+        // Starting from the repo's index keeps tracked files a .gitignore matches, and its
+        // stat data: unchanged files aren't hashed.
+        let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+        match std::fs::copy(repo.gix().index_path(), &self.index) {
+            Err(e) if gone(&e) => match std::fs::remove_file(&self.index) {
+                Err(e) if !gone(&e) => return Err(read_err(e)),
+                _ => {}
+            },
+            copied => drop(copied.map_err(read_err)?),
         }
         let env = [("GIT_INDEX_FILE", self.index.as_path())];
         let root = repo.root();
         git.run_env(root, &["add", "-A", "--", "."], None, &env)?;
+        if !ignored.is_empty() {
+            let args = [
+                "--literal-pathspecs",
+                "add",
+                "-f",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ];
+            git.run_env(root, &args, Some(ignored.join("\0").as_bytes()), &env)?;
+        }
         let tree = git
             .run_env(root, &["write-tree"], None, &env)?
             .trim()
@@ -51,8 +65,7 @@ impl Snapshots {
     /// Snapshots `paths` quickly for destructive actions (`pull`, `checkout`,
     /// `discard`, ...): reuses `HEAD^{tree}` when none of `paths` differ from HEAD,
     /// or patches only the dirty paths onto `HEAD^{tree}` in-process, falling back to
-    /// [`Snapshots::take`] for unborn HEAD, full-tree ops (`paths` empty), or large
-    /// dirty sets.
+    /// the whole work tree for unborn HEAD or large dirty sets.
     ///
     /// # Errors
     /// [`Error::Command`] or [`Error::Read`] when git or tree editing fails.
@@ -62,14 +75,17 @@ impl Snapshots {
         git: &GitCli,
         paths: &[String],
     ) -> Result<String, Error> {
-        if paths.is_empty() || !paths.iter().all(|p| is_repo_path(p)) {
-            return self.take(repo, git);
+        if !paths.iter().all(|p| is_repo_path(p)) {
+            return self.take(repo, git, &[]);
         }
         let gix_repo = repo.gix();
         let Ok(head_tree) = gix_repo.head_tree() else {
-            return self.take(repo, git);
+            return self.take(repo, git, &[]);
         };
         let head_tree_id = head_tree.id;
+        if paths.is_empty() {
+            return pin_tree(repo, head_tree_id);
+        }
 
         let path_set: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let status = if path_set.len() <= 64 {
@@ -78,18 +94,21 @@ impl Snapshots {
         } else {
             repo.status()?
         };
-        let dirty: Vec<&str> = status
+        let mut dirty: Vec<&str> = status
             .entries
             .iter()
             .map(|e| e.path.as_str())
             .filter(|p| path_set.contains(p))
             .collect();
+        let ignored = ignored_files(repo, &path_set, &dirty)?;
+        dirty.extend(&ignored);
+        let take_all = || self.take(repo, git, &ignored);
 
         if dirty.is_empty() {
             return pin_tree(repo, head_tree_id);
         }
         if dirty.len() > MAX_SCOPED_DIRTY {
-            return self.take(repo, git);
+            return take_all();
         }
 
         let mut to_remove: Vec<&str> = Vec::new();
@@ -103,22 +122,22 @@ impl Snapshots {
                     to_remove.push(path);
                     continue;
                 }
-                Err(_) => return self.take(repo, git),
+                Err(_) => return take_all(),
             };
             let ft = meta.file_type();
             if ft.is_symlink() {
                 let Ok(target) = std::fs::read_link(&abs) else {
-                    return self.take(repo, git);
+                    return take_all();
                 };
                 to_symlink.push((path, symlink_git_bytes(&target)));
             } else if ft.is_file() {
                 if path.contains(['\n', '\r', '"']) {
-                    return self.take(repo, git);
+                    return take_all();
                 }
                 let kind = file_entry_kind(&meta, &head_tree, path);
                 to_hash.push((path, kind));
             } else {
-                return self.take(repo, git);
+                return take_all();
             }
         }
 
@@ -239,6 +258,35 @@ impl Snapshots {
         let _ = std::fs::remove_file(&log_path);
         Ok(true)
     }
+}
+
+/// Those of `paths` that are here as ignored files: a checkout overwrites them without
+/// asking, and no status lists them.
+fn ignored_files<'a>(
+    repo: &Repo,
+    paths: &HashSet<&'a str>,
+    dirty: &[&str],
+) -> Result<Vec<&'a str>, Error> {
+    let index = repo.cached_index()?;
+    let dirty: HashSet<&str> = dirty.iter().copied().collect();
+    let found: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|p| !dirty.contains(p) && index.entry_by_path((*p).into()).is_none())
+        .filter(|p| std::fs::symlink_metadata(repo.root().join(p)).is_ok_and(|meta| !meta.is_dir()))
+        .collect();
+    if found.is_empty() {
+        return Ok(found);
+    }
+    // A rename that only changes case: where the disk ignores case, that's the tracked file.
+    let mut spellings: HashMap<String, usize> = HashMap::new();
+    for path in paths {
+        *spellings.entry(path.to_lowercase()).or_default() += 1;
+    }
+    Ok(found
+        .into_iter()
+        .filter(|p| spellings[&p.to_lowercase()] == 1)
+        .collect())
 }
 
 fn file_entry_kind(meta: &std::fs::Metadata, head_tree: &gix::Tree<'_>, path: &str) -> EntryKind {

@@ -176,6 +176,41 @@ fn skip_drops_the_commit_and_abort_goes_back_undoably() {
 }
 
 #[test]
+fn a_repo_with_a_stopped_git_am_opens_and_says_what_is_in_the_way() {
+    let (repo, _, _) = diverged(true);
+    let patch = repo.git(&["format-patch", "-1", "--stdout", "main"]);
+    repo.write("m1.patch", &patch);
+    assert!(!repo.git_ok(&["am", "m1.patch"]));
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    assert_eq!(session.rebase_state(id).unwrap(), None);
+    let refused = session.rebase(id, "main").unwrap_err().to_string();
+    assert!(
+        refused.contains("git am is already in progress"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_repo_whose_rebase_todo_is_still_open_in_a_terminal_opens() {
+    let (repo, _, _) = diverged(false);
+    let dir = repo.path().join(".git/rebase-merge");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("head-name"), "refs/heads/feature\n").unwrap();
+    std::fs::write(dir.join("git-rebase-todo"), "pick HEAD\n").unwrap();
+
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    assert_eq!(session.rebase_state(id).unwrap(), None);
+    let refused = session.merge(id, "main").unwrap_err().to_string();
+    assert!(
+        refused.contains("rebase is already in progress"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn merge_and_rebase_refuse_while_the_other_is_in_progress() {
     let (_repo, session, id) = diverged(true);
     session.rebase(id, "main").unwrap();

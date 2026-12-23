@@ -424,23 +424,29 @@ pub fn check_meta_issues(repo: &Repo, status: &Status) -> Vec<MetaIssue> {
     // Per folder: the lowercased names more than one file shares on disk or in the git index.
     let mut clashing_in: HashMap<PathBuf, HashSet<String>> = HashMap::new();
     let mut index_siblings: HashMap<String, HashSet<String>> = HashMap::new();
-    if let Ok(index) = repo.cached_index() {
-        let mut seen_by_dir: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut names_in: HashMap<&str, HashSet<String>> = status
+        .entries
+        .iter()
+        .filter(|e| e.path.starts_with(&assets_prefix))
+        .filter_map(|e| Some((e.path.rsplit_once('/')?.0, HashSet::new())))
+        .collect();
+    if !names_in.is_empty()
+        && let Ok(index) = repo.cached_index()
+    {
         for ie in index.entries() {
             let p = String::from_utf8_lossy(ie.path(&index));
-            if !p.starts_with(&assets_prefix) {
+            let Some((dir, name)) = p.rsplit_once('/') else {
                 continue;
-            }
-            let (dir, fname) = match p.rsplit_once('/') {
-                Some((d, f)) => (d.to_owned(), f.to_ascii_lowercase()),
-                None => (String::new(), p.to_ascii_lowercase()),
             };
-            if !seen_by_dir
-                .entry(dir.clone())
-                .or_default()
-                .insert(fname.clone())
-            {
-                index_siblings.entry(dir).or_default().insert(fname);
+            let Some(names) = names_in.get_mut(dir) else {
+                continue;
+            };
+            let lower = name.to_ascii_lowercase();
+            if !names.insert(lower.clone()) {
+                index_siblings
+                    .entry(dir.to_owned())
+                    .or_default()
+                    .insert(lower);
             }
         }
     }

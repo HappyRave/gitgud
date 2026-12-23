@@ -51,6 +51,24 @@ describe("ModelCache", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it("loads again what a texture failed to load for", async () => {
+    const cache = new ModelCache();
+    const load = vi.fn(async () => model(1));
+    const first = await cache.model("k", load);
+    meshOf(first).material.map!.userData.failed = true;
+    const again = await cache.model("k", load);
+    expect(again).not.toBe(first);
+    expect(await cache.model("k", load)).toBe(again);
+    expect(load).toHaveBeenCalledTimes(2);
+
+    const make = vi.fn(() => new MeshStandardMaterial({ map: image(1, 1) }));
+    const blank = cache.material("m", make) as MeshStandardMaterial;
+    expect(cache.material("m", make)).toBe(blank);
+    blank.map!.userData.failed = true;
+    expect(cache.material("m", make)).not.toBe(blank);
+    expect(make).toHaveBeenCalledTimes(2);
+  });
+
   it("drops the least recently used entry when over budget, and frees it", async () => {
     const cache = new ModelCache();
     cache.budget = 3 * 1200;
@@ -249,6 +267,15 @@ describe("loadShared", () => {
     await loadShared(src(null), cache);
     await loadShared(src(null), cache);
     expect(loadModel).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps a whole file per version, as the files it names can differ, but its meshes by content", async () => {
+    const cache = new ModelCache();
+    const head = { ...src("blob1"), url: "m://head/a.fbx" };
+    const worktree = { ...src("blob1"), url: "m://worktree/a.fbx" };
+    expect(await loadShared(worktree, cache)).not.toBe(await loadShared(head, cache));
+    const meshes = (s: typeof head) => loadShared({ ...s, geometryOnly: true }, cache);
+    expect(await meshes(worktree)).toBe(await meshes(head));
   });
 });
 

@@ -176,49 +176,39 @@ impl Drop for ReservedProposal {
     }
 }
 
-struct ProposalLock(PathBuf);
+/// Held by the open file, so a crash gives it back. The file itself stays: deleting it would let
+/// one process lock the deleted file and another a new one.
+struct ProposalLock(#[allow(dead_code)] fs::File);
 
 impl ProposalLock {
     fn acquire(repo: &Repo, proposal_id: &str) -> Result<Self, Error> {
         let dir = proposals_dir(repo);
         fs::create_dir_all(&dir).map_err(read_err)?;
-        let lock_path = dir.join(format!(".{proposal_id}.lock"));
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join(format!(".{proposal_id}.lock")))
+            .map_err(read_err)?;
         let start = Instant::now();
         loop {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock_path)
-            {
-                Ok(_) => return Ok(Self(lock_path)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if let Ok(meta) = fs::metadata(&lock_path)
-                        && let Ok(modified) = meta.modified()
-                        && modified.elapsed().unwrap_or_default() > Duration::from_secs(120)
-                    {
-                        let _ = fs::remove_file(&lock_path);
-                        continue;
-                    }
-                    if start.elapsed() >= Duration::from_secs(5) {
-                        return Err(Error::Refused(format!(
-                            "Proposal '{proposal_id}' is busy; try again"
-                        )));
-                    }
+            match file.try_lock() {
+                Ok(()) => return Ok(Self(file)),
+                Err(fs::TryLockError::WouldBlock) if start.elapsed() < Duration::from_secs(5) => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(e) => return Err(read_err(e)),
+                Err(fs::TryLockError::WouldBlock) => {
+                    return Err(Error::Refused(format!(
+                        "Proposal '{proposal_id}' is busy; try again"
+                    )));
+                }
+                Err(fs::TryLockError::Error(e)) => return Err(read_err(e)),
             }
         }
     }
 }
 
-impl Drop for ProposalLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-fn hash_hunk_id(prefix: Option<&[u8]>, path: &str, hunk: &Hunk, occurrence: usize) -> String {
+fn hash_hunk_id(side: Side, path: &str, hunk: &Hunk, occurrence: usize) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for &b in bytes {
@@ -226,10 +216,11 @@ fn hash_hunk_id(prefix: Option<&[u8]>, path: &str, hunk: &Hunk, occurrence: usiz
             hash = hash.wrapping_mul(0x0100_0000_01b3);
         }
     };
-    if let Some(tag) = prefix {
-        feed(tag);
-        feed(b"\0");
-    }
+    feed(match side {
+        Side::Staged => b"staged",
+        Side::Unstaged => b"unstaged",
+    });
+    feed(b"\0");
     feed(path.as_bytes());
     feed(b"\0");
     for line in &hunk.lines {
@@ -255,35 +246,20 @@ fn hash_hunk_id(prefix: Option<&[u8]>, path: &str, hunk: &Hunk, occurrence: usiz
     format!("{hash:012x}").chars().take(12).collect()
 }
 
-/// Deterministic 12-hex-char hunk identifier derived from `path`, changed lines (line-shift
-/// invariant), and zero-based duplicate-content `occurrence` index within the same file.
-#[must_use]
-pub fn stable_hunk_id_at(path: &str, hunk: &Hunk, occurrence: usize) -> String {
-    hash_hunk_id(None, path, hunk, occurrence)
-}
-
-fn side_tag(side: Side) -> &'static [u8] {
-    match side {
-        Side::Staged => b"staged",
-        Side::Unstaged => b"unstaged",
-    }
-}
-
 fn assign_hunk_ids<'a>(
     path: &str,
     side: Side,
     hunks: impl IntoIterator<Item = &'a Hunk>,
 ) -> Vec<String> {
-    let tag = Some(side_tag(side));
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut ids = Vec::new();
     for hunk in hunks {
-        let base = hash_hunk_id(tag, path, hunk, 0);
+        let base = hash_hunk_id(side, path, hunk, 0);
         let occ = seen.entry(base.clone()).or_insert(0);
         let id = if *occ == 0 {
             base
         } else {
-            hash_hunk_id(tag, path, hunk, *occ)
+            hash_hunk_id(side, path, hunk, *occ)
         };
         *occ += 1;
         ids.push(id);
@@ -359,9 +335,6 @@ pub(crate) fn commit_prepared_proposal(
         .trim()
         .to_owned();
 
-    let ref_name = format!("{PROPOSAL_REF_PREFIX}{id}");
-    git.run(root, &["update-ref", &ref_name, &commit_oid], None)?;
-
     let filter: BTreeSet<String> = prepared.selected_paths.iter().cloned().collect();
     let risk_flags = compute_risk_flags(repo, git, status, Some(&filter));
 
@@ -387,7 +360,10 @@ pub(crate) fn commit_prepared_proposal(
         comments: Vec::new(),
         head_moved: false,
     };
+    // The ref comes last: a failure before it leaves only what the reservation takes back.
     save_summary(repo, &summary)?;
+    let ref_name = format!("{PROPOSAL_REF_PREFIX}{id}");
+    git.run(root, &["update-ref", &ref_name, &summary.commit_id], None)?;
     Ok(summary)
 }
 

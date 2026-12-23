@@ -1,13 +1,16 @@
 use std::borrow::Cow;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
+use super::branch_config::{self, BranchValue};
 use super::{Entry, OpLog};
 use crate::branches::local_branches;
 use crate::cli::GitCli;
+use crate::index_copy::read_index_copy;
 use crate::paths::read_present;
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
@@ -91,12 +94,28 @@ pub(super) struct State {
     /// other branches (`rebase --update-refs`, rename, create) undo them too.
     #[serde(default)]
     pub(super) branches: Vec<(String, String)>,
+    /// The config (upstream...) of the branches the action created or deleted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) branch_config: Vec<BranchValue>,
     /// `refs/stash` tip OID, saved when present.
     #[serde(default)]
     pub(super) stash_ref: Option<String>,
     /// Contents of `.git/logs/refs/stash` so stash stack entries survive undo/redo.
     #[serde(default)]
     pub(super) stash_log: Option<String>,
+}
+
+impl State {
+    /// Whether git is in the middle of a merge, rebase, cherry-pick or revert. Messages and
+    /// gitgud's own records can outlive one that ended in a terminal.
+    pub(super) fn in_progress(&self) -> bool {
+        self.merge.iter().any(|(name, _)| {
+            ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].contains(&name.as_str())
+                || MERGE_DIRS
+                    .iter()
+                    .any(|dir| name.split('/').next() == Some(*dir))
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,12 +137,9 @@ impl OpLog {
         repo: &Repo,
         snapshot: Option<(&GitCli, &[String])>,
     ) -> Result<State, Error> {
-        let index = self.git_dir.join("index");
-        let copy = if index.exists() {
-            Some(self.files.store_index(&index)?)
-        } else {
-            None
-        };
+        let copy = read_index_copy(&self.git_dir.join("index"), repo.gix().object_hash())?
+            .map(|bytes| self.files.store_index(&bytes))
+            .transpose()?;
         let worktree = snapshot
             .map(|(git, paths)| Snapshots::for_repo(repo).take_scoped(repo, git, paths))
             .transpose()?;
@@ -147,6 +163,7 @@ impl OpLog {
             merge,
             rebasing,
             branches: branch_tips(repo)?,
+            branch_config: branch_config::read(repo)?,
             stash_ref: branch_tip(repo, "refs/stash")?,
             stash_log: stash_log(repo)?,
         })
@@ -253,7 +270,7 @@ fn walk_merge_dir(
 }
 
 /// Branches an entry moved, created or deleted.
-pub(super) fn moved_branches(entry: &Entry) -> Vec<String> {
+fn moved_branches(entry: &Entry) -> Vec<String> {
     let mut names: Vec<String> = entry
         .before
         .branches
@@ -265,6 +282,50 @@ pub(super) fn moved_branches(entry: &Entry) -> Vec<String> {
     names.dedup();
     names.retain(|n| tip_in(&entry.before, n) != tip_in(&entry.after, n));
     names
+}
+
+/// The [`moved_branches`] undo and redo may move: another worktree's branch belongs to
+/// whoever works there, and moved on its own.
+///
+/// # Errors
+/// [`Error::Refused`] when `entry` renamed one.
+pub(super) fn branches_to_move(repo: &Repo, entry: &Entry) -> Result<Vec<String>, Error> {
+    let mut moved = moved_branches(entry);
+    if moved.is_empty() {
+        return Ok(moved);
+    }
+    let elsewhere = branches_elsewhere(repo)?;
+    let (before, after) = (&entry.before, &entry.after);
+    let is_new = |name: &String| tip_in(before, name).is_none();
+    for name in moved.iter().filter(|n| elsewhere.contains(*n) && is_new(n)) {
+        let renamed = |old: &&String| {
+            tip_in(after, old).is_none() && tip_in(before, old) == tip_in(after, name)
+        };
+        if moved.iter().any(|old| renamed(&old)) {
+            let short = name.strip_prefix("refs/heads/").unwrap_or(name);
+            return Err(Error::Refused(format!(
+                "\"{}\" can't be taken back: {short} is checked out in another worktree",
+                entry.action
+            )));
+        }
+    }
+    moved.retain(|name| !elsewhere.contains(name));
+    Ok(moved)
+}
+
+/// The branches the repo's other worktrees are on.
+fn branches_elsewhere(repo: &Repo) -> Result<HashSet<String>, Error> {
+    let gix = repo.gix();
+    let mut names = HashSet::new();
+    for worktree in gix.worktrees_including_main().map_err(read_err)? {
+        let worktree = worktree.map_err(read_err)?;
+        if worktree.git_dir() != gix.git_dir()
+            && let Some(name) = worktree.head().map_err(read_err)?.referent_name()
+        {
+            names.insert(name.as_bstr().to_string());
+        }
+    }
+    Ok(names)
 }
 
 pub(super) fn tip_in<'a>(state: &'a State, name: &str) -> Option<&'a str> {
@@ -316,21 +377,53 @@ pub(super) fn stash_log(repo: &Repo) -> Result<Option<String>, Error> {
     }
 }
 
-/// What an index stages, ignoring the stat data `git status` rewrites.
-pub fn index_entries(
-    bytes: &[u8],
-    hash_kind: gix::hash::Kind,
-) -> Result<Vec<(String, String, u32, u32)>, Error> {
+fn parse_index(bytes: &[u8], hash_kind: gix::hash::Kind) -> Result<gix::index::State, Error> {
     if bytes.is_empty() {
-        return Ok(Vec::new());
+        return Ok(gix::index::State::new(hash_kind));
     }
-    let (file, _) = gix::index::State::from_bytes(
+    gix::index::State::from_bytes(
         bytes,
         filetime::FileTime::zero(),
         hash_kind,
         Default::default(),
     )
-    .map_err(read_err)?;
+    .map(|(state, _)| state)
+    .map_err(read_err)
+}
+
+/// The paths staged differently in `then` and `now`, each with the blob `then` had.
+pub(super) fn index_changes(
+    then: &[u8],
+    now: &[u8],
+    hash_kind: gix::hash::Kind,
+) -> Result<Vec<(String, Option<String>)>, Error> {
+    let (then, now) = (parse_index(then, hash_kind)?, parse_index(now, hash_kind)?);
+    fn staged(index: &gix::index::State) -> HashSet<(&gix::bstr::BStr, gix::ObjectId, u32, u32)> {
+        index
+            .entries()
+            .iter()
+            .map(|e| (e.path(index), e.id, e.mode.bits(), e.stage_raw()))
+            .collect()
+    }
+    let paths: BTreeSet<_> = staged(&then)
+        .symmetric_difference(&staged(&now))
+        .map(|(path, ..)| *path)
+        .collect();
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            let blob = then.entry_by_path_and_stage(path, gix::index::entry::Stage::Unconflicted);
+            (path.to_string(), blob.map(|e| e.id.to_string()))
+        })
+        .collect())
+}
+
+/// What an index stages, ignoring the stat data `git status` rewrites.
+pub fn index_entries(
+    bytes: &[u8],
+    hash_kind: gix::hash::Kind,
+) -> Result<Vec<(String, String, u32, u32)>, Error> {
+    let file = parse_index(bytes, hash_kind)?;
     Ok(file
         .entries()
         .iter()

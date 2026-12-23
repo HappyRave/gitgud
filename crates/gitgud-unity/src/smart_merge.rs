@@ -69,7 +69,7 @@ pub fn configure_smart_merge(
         None,
     )?;
 
-    let info_dir = repo.git_dir().join("info");
+    let info_dir = repo.gix().common_dir().join("info");
     fs::create_dir_all(&info_dir).map_err(read_err)?;
     let rules: Vec<String> = UNITY_YAML_EXTENSIONS
         .iter()
@@ -334,7 +334,7 @@ pub(crate) fn read_smart_merge_driver(git: &GitCli, root: &Path) -> Result<Optio
 }
 
 pub(crate) fn has_unity_merge_attributes(repo: &Repo) -> bool {
-    let info_ok = fs::read_to_string(repo.git_dir().join("info/attributes"))
+    let info_ok = fs::read_to_string(repo.gix().common_dir().join("info/attributes"))
         .map(|s| s.contains("merge=unityyamlmerge"))
         .unwrap_or(false);
     info_ok

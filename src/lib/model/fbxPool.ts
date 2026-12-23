@@ -29,7 +29,7 @@ interface Job {
   reject: (e: Error) => void;
 }
 
-function abortError(signal: AbortSignal): Error {
+export function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Failure(String(signal.reason ?? "cancelled"), "cancelled");
 }
 

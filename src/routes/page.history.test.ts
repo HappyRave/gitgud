@@ -58,7 +58,7 @@ describe("start page: merge", () => {
         return OPENED;
       },
       conflict_text: () => TEXT,
-      conflict_sides: () => ({ yours: { size: 2048, lfs: true, hydrated: true }, theirs: { size: 4096, lfs: true, hydrated: true } }),
+      conflict_sides: ({ path }) => ({ key: path, yours: { size: 2048, lfs: true, hydrated: true }, theirs: { size: 4096, lfs: true, hydrated: true } }),
       resolve_conflict: ({ path, how }) => resolve(path, how.kind === "with" ? how.how : how.kind === "side" ? `keep ${how.side}` : "merged"),
       ...extra,
     });
@@ -595,6 +595,7 @@ describe("start page: Milestone 1 workflows", () => {
       push_info: () => ({
         branch: "main",
         upstream: "origin/main",
+        upstreamId: "d".repeat(40),
         remote: "origin",
         remotes: ["origin"],
         remoteBranch: "main",
@@ -639,7 +640,7 @@ describe("start page: Milestone 1 workflows", () => {
       branch: "main",
       remoteBranch: "main",
       setUpstream: false,
-      forceWithLease: false,
+      lease: null,
       unlock: [],
     });
 
@@ -663,7 +664,7 @@ describe("start page: Milestone 1 workflows", () => {
     await fireEvent.click(within(forceDlg).getByRole("button", { name: "Force-push with lease" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Force-pushed main to origin/main"));
     const pushes = calls.filter((c): c is { cmd: "push"; args: Commands["push"]["args"] } => c.cmd === "push");
-    expect(pushes.at(-1)?.args.forceWithLease).toBe(true);
+    expect(pushes.at(-1)?.args.lease).toBe("d".repeat(40));
   });
 
   it("Detached HEAD offers Create branch… and creates it", async () => {
@@ -914,12 +915,12 @@ describe("start page: Milestone 1 workflows", () => {
     await vi.waitFor(() => expect(within(detail).getByRole("button", { name: "Apply" })).toBeEnabled());
     await fireEvent.click(within(detail).getByRole("button", { name: "Apply" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Applied stash@{0}"));
-    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "apply", index: 0 } });
+    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "apply", stash: STASH.id } });
 
     await vi.waitFor(() => expect(within(detail).getByRole("button", { name: "Drop" })).toBeEnabled());
     await fireEvent.click(within(detail).getByRole("button", { name: "Drop" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Dropped stash@{0}"));
-    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "drop", index: 0 } });
+    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "drop", stash: STASH.id } });
 
     await fireEvent.click(within(screen.getByRole("region", { name: "Stashes" })).getByRole("button", { name: /WIP shader/ }));
     const detail2 = await screen.findByRole("region", { name: "Stash" });
@@ -927,6 +928,6 @@ describe("start page: Milestone 1 workflows", () => {
     await vi.waitFor(() => expect(within(detail2).getByRole("button", { name: "Pop" })).toBeEnabled());
     await fireEvent.click(within(detail2).getByRole("button", { name: "Pop" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Popped stash@{0}"));
-    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "pop", index: 0 } });
+    expect(calls.filter((c) => c.cmd === "stash_op").at(-1)?.args).toEqual({ id: 1, op: { kind: "pop", stash: STASH.id } });
   });
 });

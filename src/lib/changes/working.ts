@@ -206,7 +206,7 @@ export function extendFileSelection(order: FileRef[], current: FileSelection, de
 }
 
 /** The newest stash "Stash and switch" made on `branch`, and where it was switching to. */
-export function leftStash(stashes: StashEntry[], branch: string): { index: number; to: string } | null {
-  const left = stashes.find((s) => s.branch === branch && s.leftFor);
-  return left?.leftFor ? { index: left.index, to: left.leftFor } : null;
+export function leftStash(stashes: StashEntry[], branch: string): { stash: StashEntry; to: string } | null {
+  const stash = stashes.find((s) => s.branch === branch && s.leftFor);
+  return stash?.leftFor ? { stash, to: stash.leftFor } : null;
 }

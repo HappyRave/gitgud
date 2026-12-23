@@ -138,6 +138,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remote: "origin",
         remoteBranch: "main",
         upstream: "origin/main",
+        upstreamId: "d".repeat(40),
         ahead: 1,
         behind: 0,
         needsForce: false,
@@ -231,6 +232,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         remote: "origin",
         remoteBranch: "main",
         upstream: "origin/main",
+        upstreamId: "d".repeat(40),
         ahead: 1,
         behind: 0,
         needsForce: false,
@@ -334,7 +336,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
           text: "export const ok = true;",
         },
       ],
-      op_log: () => [{ id: 1, time: 1_700_000_000, action: "Stage src/app.ts", undone: false, paths: [] }],
+      op_log: () => [{ id: 1, time: 1_700_000_000, action: "Stage src/app.ts", undone: false, paths: [], movedHead: false }],
       op_log_maintenance: ({ prune }) => {
         if (prune) {
           pruned = true;
@@ -519,6 +521,7 @@ describe("Unity, LFS locks, Smart Merge verify, and open-editor guard", () => {
         conflicts: [{ path, kind: "binary", lfs: false, resolved }],
       }),
       conflict_sides: () => ({
+        key: path,
         yours: { size: 900, lfs: true, oid: "a".repeat(64), hydrated: true },
         theirs: { size: 910, lfs: true, oid: "b".repeat(64), hydrated: true },
       }),

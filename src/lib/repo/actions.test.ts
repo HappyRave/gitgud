@@ -140,6 +140,56 @@ describe("a repo tab", () => {
     expect(nav.inspector).toBe("working");
   });
 
+  it("an open proposal stays open when refs move, a stash doesn't: its number may name another", () => {
+    const { nav, session } = makeTab();
+    const moved = game({ graphVersion: 2 });
+    nav.detail = { kind: "proposal", id: "p-1" };
+    nav.beforeShow(moved, repoState());
+    expect(nav.detail?.kind).toBe("proposal");
+    nav.detail = { kind: "stash", id: "abc", index: 0 };
+    nav.beforeShow(moved, repoState());
+    expect(nav.detail).toBeNull();
+    expect(session.opened?.graphVersion).toBe(1);
+  });
+
+  it("approving a proposal leaves what you opened meanwhile", async () => {
+    let land = () => {};
+    mockCommands({
+      proposal_op: () => new Promise((resolve) => (land = () => resolve({ ...game(), state: repoState() }))),
+    });
+    const { actions, nav } = makeTab();
+    nav.detail = { kind: "proposal", id: "p-1" };
+    const approving = actions.approveProposal("p-1", "message", ["a.cs"]);
+    await vi.waitFor(() => expect(nav.detail).not.toBeNull());
+    nav.detail = { kind: "commit", id: "abc" };
+    land();
+    await approving;
+    expect(nav.detail).toEqual({ kind: "commit", id: "abc" });
+  });
+
+  it("approving a proposal that undoes a commit asks, then goes on", async () => {
+    const reversions = [{ commit: "d".repeat(40), shortId: "ddddddd", subject: "Horde", author: "JG", paths: ["a.cs"] }];
+    const calls = mockCommands({
+      proposal_op: ({ op }) => {
+        if (op.kind === "approve" && op.undoCommits) {
+          return { ...game(), state: repoState() };
+        }
+        throw { kind: "undoesCommits", message: "undoes", reversions };
+      },
+    });
+    const { actions, nav, session } = makeTab();
+    nav.detail = { kind: "proposal", id: "p-1" };
+    await actions.approveProposal("p-1", "message", ["a.cs"]);
+    expect(session.error).toBeNull();
+    expect(nav.detail).not.toBeNull();
+    expect(nav.ask).toMatchObject({ kind: "undoCommits", reversions });
+    if (nav.ask?.kind === "undoCommits") {
+      nav.ask.run();
+    }
+    await vi.waitFor(() => expect(nav.detail).toBeNull());
+    expect(calls.filter((c) => c.cmd === "proposal_op")).toHaveLength(2);
+  });
+
   it("Commit, then pull goes to the commit box, out of the drawer and the history", () => {
     const { actions, nav } = makeTab();
     nav.sideOpen = true;
@@ -199,6 +249,27 @@ describe("a repo tab", () => {
     expect(actions.heldSwitch).toBeNull();
   });
 
+  it("fast-forwards from the Reset dialog, asking first when Unity has the assets open", async () => {
+    const { actions, nav, session } = makeTab();
+    let unityOpen = true;
+    const calls = mockCommands({
+      unity_check_open_assets: () => unityOpen,
+      fast_forward: () => session.opened!,
+      repo_state: () => repoState({ status: session.status! }),
+    });
+    const moved = () => calls.filter((c) => c.cmd === "fast_forward").map((c) => c.args);
+    const target = { kind: "reset", id: "a".repeat(40), shortId: "aaaaaaa", subject: "Tweak" } as const;
+
+    actions.dialogActions.reset(target, "fastForward");
+    await vi.waitFor(() => expect(nav.ask).toMatchObject({ kind: "openAssets", label: "Fast-forward to aaaaaaa" }));
+    expect(moved()).toEqual([]);
+
+    unityOpen = false;
+    actions.dialogActions.reset(target, "fastForward");
+    await vi.waitFor(() => expect(session.notice).toBe("Fast-forwarded to aaaaaaa · Ctrl+Z undoes it"));
+    expect(moved()).toEqual([{ id: session.id, commit: target.id }]);
+  });
+
   it("says why a commit's entries can't run", () => {
     const { menus, session } = makeTab();
     const why = (row: Row) => Object.fromEntries(menus.menuItems(row, 0, 0).flatMap((m) => (m.why ? [[m.label, m.why]] : [])));
@@ -213,6 +284,14 @@ describe("a repo tab", () => {
 
     session.sequencer = { kind: "revert", commit: "c", shortId: "c", subject: "s", message: "", conflicts: [] };
     expect(why(sampleRow())).toMatchObject({ "Check out": "a revert is in progress", "Cherry-pick…": "a revert is in progress" });
+  });
+
+  it("Stage everything leaves conflicted files for you to resolve", async () => {
+    const calls = mockCommands({ worktree_mutate: () => game(), repo_state: () => repoState() });
+    const { actions, session } = makeTab();
+    session.status!.entries.push({ path: "Assets/clash.cs", index: null, worktree: "modified", kind: "conflicted" });
+    actions.stageEverything();
+    await vi.waitFor(() => expect(calls.find((c) => c.cmd === "worktree_mutate")?.args).toEqual({ id: 7, action: { kind: "stage", paths: ["Assets/a.cs"] } }));
   });
 
   it("keeps each staged / unstaged file pending until its write lands, then settles it; a later click on a file keeps it pending", async () => {
@@ -280,7 +359,7 @@ describe("a repo tab", () => {
     const { actions, edits } = makeTab();
     const done = { branch: "main", before: 2, after: 1, changed: 0, dependents: [], pushed: "origin/main" };
     const push = (branch: string) =>
-      actions.startPush({ remote: "origin", branch, remoteBranch: branch, setUpstream: false, forceWithLease: true, unlockPaths: [] });
+      actions.startPush({ remote: "origin", branch, remoteBranch: branch, setUpstream: false, lease: "b".repeat(40), unlockPaths: [] });
 
     edits.done = done as unknown as typeof edits.done;
     await push("other");
@@ -328,7 +407,7 @@ describe("a repo tab", () => {
       branch: "main",
       remoteBranch: "main",
       setUpstream: false,
-      forceWithLease: false,
+      lease: null,
       unlockPaths: ["Assets/a.png", "Assets/b.png"],
     });
     expect(ok).toBe(true);

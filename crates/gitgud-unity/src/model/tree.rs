@@ -26,7 +26,40 @@ pub(crate) struct Files<'a> {
 }
 
 #[derive(Default)]
-pub struct ListingsCache(pub Vec<(Origin, Arc<Listed>)>);
+pub struct ListingsCache {
+    pub(super) kept: Vec<(Origin, Arc<Listed>)>,
+    /// Bumped whenever live listings are dropped, so one built meanwhile isn't kept.
+    generation: u64,
+}
+
+impl ListingsCache {
+    /// Drops the listings that aren't of a commit.
+    pub fn forget_live(&mut self) {
+        self.generation += 1;
+        self.kept.retain(|(o, _)| matches!(o, Origin::Tree(_)));
+    }
+
+    /// The listing of `key`, now the last used.
+    fn get(&mut self, key: &Origin) -> Option<Arc<Listed>> {
+        let pos = self.kept.iter().position(|(k, _)| k == key)?;
+        let entry = self.kept.remove(pos);
+        let hit = entry.1.clone();
+        self.kept.push(entry);
+        Some(hit)
+    }
+
+    /// Keeps `listed`, unless live listings were dropped since `generation` was read.
+    fn put(&mut self, key: Origin, listed: Arc<Listed>, generation: u64) {
+        if matches!(key, Origin::Live(_)) && generation != self.generation {
+            return;
+        }
+        self.kept.retain(|(k, _)| *k != key);
+        if self.kept.len() >= KEPT_LISTINGS {
+            self.kept.remove(0);
+        }
+        self.kept.push((key, listed));
+    }
+}
 
 /// A version's file list with a lookup by file name; built once per commit tree (and
 /// once for the index until the next refresh), since a scene asks for it per model.
@@ -341,15 +374,13 @@ pub(crate) fn origin(repo: &Repo, version: &Version) -> Result<Origin, Error> {
 fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
     let key = origin(repo, version)?;
     let cache = repo.caches.get::<ListingsCache>();
-    {
-        let mut kept = lock(&cache);
-        if let Some(pos) = kept.0.iter().position(|(k, _)| *k == key) {
-            let entry = kept.0.remove(pos);
-            let hit = entry.1.clone();
-            kept.0.push(entry);
+    let generation = {
+        let mut cache = lock(&cache);
+        if let Some(hit) = cache.get(&key) {
             return Ok(hit);
         }
-    }
+        cache.generation
+    };
     let Listing { paths, blobs, tree } = paths_at(repo, version)?;
     let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, p) in paths.iter().enumerate() {
@@ -365,12 +396,7 @@ fn listed(repo: &Repo, version: &Version) -> Result<Arc<Listed>, Error> {
         tree,
         live_guids: OnceLock::new(),
     });
-    let mut kept = lock(&cache);
-    kept.0.retain(|(k, _)| *k != key);
-    if kept.0.len() >= KEPT_LISTINGS {
-        kept.0.remove(0);
-    }
-    kept.0.push((key, built.clone()));
+    lock(&cache).put(key, built.clone(), generation);
     Ok(built)
 }
 
@@ -458,6 +484,24 @@ fn shared_dirs(a: &str, b: &str) -> usize {
 mod tests {
     use super::*;
     use crate::testing::TestRepo;
+
+    #[test]
+    fn a_listing_built_across_a_refresh_isnt_kept() {
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a").commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let worktree = listed(&r, &Version::Worktree).unwrap();
+        let mut cache = ListingsCache::default();
+        let before = cache.generation;
+        cache.forget_live();
+        cache.put(Origin::Live("worktree"), worktree.clone(), before);
+        assert!(cache.kept.is_empty());
+        cache.put(Origin::Live("worktree"), worktree.clone(), cache.generation);
+        let tree = Origin::Tree(gix::hash::Kind::Sha1.null());
+        cache.put(tree.clone(), worktree, before);
+        assert_eq!(cache.kept.len(), 2, "a commit's never goes stale");
+        assert!(cache.get(&tree).is_some());
+    }
 
     #[test]
     fn finds_referenced_files_near_the_model() {

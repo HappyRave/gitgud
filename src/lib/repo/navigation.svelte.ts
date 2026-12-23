@@ -5,7 +5,7 @@ import type { paneKey } from "$lib/keys";
 import type { OpenMenu } from "$lib/menu";
 import type { HistoryEdits } from "$lib/plan/edits.svelte";
 import type { BodyLayout } from "$lib/windowFit";
-import { detailCommit, type Detail, type ProposalFocus } from "./detail";
+import { detailCommit, type Detail, type ProposalFocus, type StashRef } from "./detail";
 import type { Ask } from "./dialogs";
 import type { RepoExtras } from "./extras.svelte";
 import type { RepoSession } from "./session.svelte";
@@ -86,7 +86,7 @@ export class RepoNavigation {
 
   private keepDetail(id: number) {
     this.selectedRow = null;
-    if (this.detail?.kind === "stash" || this.detail?.kind === "proposal") {
+    if (this.detail?.kind === "stash") {
       this.detail = null;
     }
     const commitId = this.selectedCommit;
@@ -264,8 +264,8 @@ export class RepoNavigation {
 
   selectTagFromDrawer = this.fromDrawer((id: string) => this.inspectCommit(id));
   selectProposalFromDrawer = this.fromDrawer((id: string) => this.showProposal(id));
-  selectStashFromDrawer = this.fromDrawer((index: number) => {
-    this.detail = { kind: "stash", index };
+  selectStashFromDrawer = this.fromDrawer(({ id, index }: StashRef) => {
+    this.detail = { kind: "stash", id, index };
     this.deps.edits.done = null;
   });
   openWorkingFromDrawer = this.fromDrawer(() => {
@@ -282,7 +282,7 @@ export class RepoNavigation {
     if (row?.proposal) {
       this.detail = { kind: "proposal", id: row.proposal };
     } else if (row?.stash != null) {
-      this.detail = { kind: "stash", index: row.stash };
+      this.detail = { kind: "stash", id: row.id, index: row.stash };
     } else {
       this.detail = row && !row.wip ? { kind: "commit", id: row.id } : null;
       if (row?.wip) {

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
-import type { Branches, ProposalSummary, StashEntry } from "$lib/api";
+import type { Branches, ProposalSummary, StashEntry, TagInfo } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import { fakeRepoTab } from "$lib/test/repoTab.svelte";
 import Sidebar from "./Sidebar.svelte";
@@ -18,6 +18,7 @@ const DATA: Branches = {
 
 interface SidebarOpts {
   data?: Branches | null;
+  tags?: TagInfo[];
   stashList?: StashEntry[];
   stashError?: string | null;
   stopped?: string | null;
@@ -37,6 +38,7 @@ function mount(opts: SidebarOpts = {}) {
   const workingOpen = opts.workingOpen ?? true;
   const oplogOpen = opts.oplogOpen ?? false;
   const selectedProposal = opts.selectedProposal ?? null;
+  const branchData = opts.data === undefined ? DATA : opts.data;
   const { tab, context } = fakeRepoTab({
     session: {
       id: 4,
@@ -55,7 +57,9 @@ function mount(opts: SidebarOpts = {}) {
       view: stopped ? ({} as never) : null,
     },
     extras: {
-      branchData: opts.data === undefined ? DATA : opts.data,
+      branchData,
+      currentBranch: branchData?.local.find((b) => b.current) ?? null,
+      tagList: opts.tags ?? [],
       stashList: opts.stashList ?? [],
       stashError: opts.stashError ?? null,
       activeProposals: opts.proposals ?? [],
@@ -73,6 +77,14 @@ const branchRows = () =>
     .map((b) => b.textContent);
 
 describe("Sidebar", () => {
+  it("draws only the first of thousands of tags", () => {
+    const tags = Array.from({ length: 5000 }, (_, i) => ({ name: `v${i}`, target: `t${i}`, shortTarget: `t${i}`, annotated: false }) as TagInfo);
+    mount({ tags });
+    const section = screen.getByRole("region", { name: "Tags" });
+    expect(section).toHaveTextContent("5000");
+    expect(within(section).getAllByRole("button", { name: /^v\d/ })).toHaveLength(400);
+  });
+
   it("shows branches in folders with the current one ticked and ahead / behind", async () => {
     const { calls } = mount();
     await screen.findByText("stack");
@@ -276,26 +288,25 @@ describe("Sidebar", () => {
   });
 
   it("shows stashes section and handles select, pop, apply and drop", async () => {
-    const { nav, actions } = mount({
-      stashList: [{ index: 0, shortId: "stash@{0}", id: "s0".repeat(20), parentId: "b0".repeat(20), branch: "master", message: "WIP lighting", time: 1_700_000_000 }],
-    });
+    const stash = { index: 0, shortId: "stash@{0}", id: "s0".repeat(20), parentId: "b0".repeat(20), branch: "master", message: "WIP lighting", time: 1_700_000_000 };
+    const { nav, actions } = mount({ stashList: [stash] });
 
     const stashes = await screen.findByRole("region", { name: "Stashes" });
     const row = within(stashes).getByRole("button", { name: /WIP lighting/ });
     await fireEvent.click(row);
-    expect(nav.selectStashFromDrawer).toHaveBeenCalledWith(0);
+    expect(nav.selectStashFromDrawer).toHaveBeenCalledWith(stash);
 
     await fireEvent.contextMenu(row);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Pop" }));
-    expect(actions.stashPop).toHaveBeenCalledWith(0);
+    expect(actions.stashPop).toHaveBeenCalledWith(stash);
 
     await fireEvent.contextMenu(row);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Apply, and keep it" }));
-    expect(actions.stashApply).toHaveBeenCalledWith(0);
+    expect(actions.stashApply).toHaveBeenCalledWith(stash);
 
     await fireEvent.contextMenu(row);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Drop" }));
-    expect(actions.stashDrop).toHaveBeenCalledWith(0);
+    expect(actions.stashDrop).toHaveBeenCalledWith(stash);
   });
 
   describe("Inbox", () => {

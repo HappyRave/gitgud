@@ -482,10 +482,12 @@ mod tests {
         let session = Session::default();
         let id = session.open_watched(repo.path(), |_| {}).unwrap().id;
         let slot = session.get(id).unwrap().slot;
-        let running = [(); 3].map(|()| Cancel::default());
+        let running = [(); 4].map(|()| Cancel::default());
         slot.prediction.start(&running[0]);
         slot.lfs_plan.start(&running[1]);
         slot.warming.start(&running[2]);
+        slot.follow_plan.start(&running[3]);
+        assert!(!running.iter().any(Cancel::is_cancelled));
 
         session.close(id).unwrap();
         assert!(running.iter().all(Cancel::is_cancelled));

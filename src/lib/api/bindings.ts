@@ -257,8 +257,12 @@ export type CommitList = {
 /**  Options for creating or amending a commit (spec §3.2). */
 export type CommitOptions = {
 	amend?: boolean,
+	/**  The commit an amend is meant for: refused once HEAD is another one. */
+	expected?: string | null,
 	signoff?: boolean,
 	noVerify?: boolean,
+	/**  Commit even when it undoes earlier commits. */
+	undoCommits?: boolean,
 };
 
 export type CompareCommit = {
@@ -307,6 +311,8 @@ export type ConflictResolution = { kind: "with"; content: string; how: string } 
 
 /**  Both sides of a conflict as the side picker shows them; `None` sides were deleted. */
 export type ConflictSides = {
+	/**  The ids of the three versions: another key is another conflict. */
+	key: string,
 	yours: BinarySide | null,
 	theirs: BinarySide | null,
 };
@@ -362,6 +368,12 @@ export type DataTables = {
 
 export type DiffTarget = { kind: "commit"; commit: string } | { kind: "worktree"; side: Side } | { kind: "stash"; index: number } | { kind: "compare"; from: Point; to: Point } | { kind: "proposal"; proposalId: string };
 
+/**  How many commits only HEAD has, and how many only the other side has. */
+export type Distance = {
+	ahead: number,
+	behind: number,
+};
+
 /**  The editor "Open in editor" starts (Settings › Tools). */
 export type Editor = { kind: "vsCode" } | { kind: "rider" } | { kind: "visualStudio" } | 
 /**  Any program, given the file (or the folder) as its one argument. */
@@ -389,7 +401,9 @@ export type Failure = { kind: "cancelled" } | { kind: "notDownloaded" } | { kind
 /**  Edited `files` a switch would overwrite (not listed when a merge would). */
 { kind: "editsInTheWay"; files: string[] } | 
 /**  New `files` a switch would overwrite (not listed when a merge would). */
-{ kind: "newFilesInTheWay"; files: string[] } | { kind: "noIdentity" } | { kind: "notARepo" } | { kind: "detached" } | { kind: "conflicts" } | { kind: "noUpstream" } | { kind: "unreachable"; host: string | null } | { kind: "notFullyMerged" } | { kind: "fileGone" } | { kind: "unknownRevision" } | { kind: "submoduleChanged" } | { kind: "lfs" } | { kind: "inProgress" } | { kind: "nothingStaged" } | { kind: "ownership" } | { kind: "other" };
+{ kind: "newFilesInTheWay"; files: string[] } | { kind: "noIdentity" } | { kind: "notARepo" } | { kind: "detached" } | { kind: "conflicts" } | { kind: "noUpstream" } | { kind: "unreachable"; host: string | null } | { kind: "notFullyMerged" } | { kind: "fileGone" } | { kind: "unknownRevision" } | { kind: "submoduleChanged" } | { kind: "lfs" } | { kind: "inProgress" } | { kind: "nothingStaged" } | 
+/**  A commit that would put files back to before `reversions`' commits. */
+{ kind: "undoesCommits"; reversions: Reversion[] } | { kind: "ownership" } | { kind: "other" };
 
 /**  Progress emitted per completed repository during [`Session::fetch_paths`]. */
 export type FetchManyProgress = {
@@ -565,6 +579,12 @@ export type Head = { kind: "branch"; name: string } |
 /**  A commit, by its 7-character id. */
 { kind: "detached"; id: string };
 
+/**  The commit an amend would replace. */
+export type HeadMessage = {
+	id: string,
+	message: string,
+};
+
 export type HistoryEditOp = { kind: "runPlan"; onto: string; base: string; steps: PlanStep[]; updateRefs: boolean } | { kind: "rewordTip"; commit: string; subject: string } | { kind: "quickEdit"; commit: string; action: Action };
 
 /**  A history plan as it opens: the commits from one up to HEAD. */
@@ -638,7 +658,7 @@ export type Inbox = {
 	unreadable: UnreadableProposal[],
 };
 
-export type IntegrityKind = "duplicateFileId" | "missingFileId" | "missingGuid";
+export type IntegrityKind = "duplicateFileId" | "missingFileId" | "missingGuid" | "brokenHierarchy";
 
 /**  A job with its files and log, for the drawer's detail. */
 export type JobDetail = {
@@ -1102,6 +1122,8 @@ export type OpEntry = {
 	undone: boolean,
 	/**  Files a destructive action changed, which "Restore these files" puts back. */
 	paths: string[],
+	/**  It moved HEAD too, which "Restore these files" leaves where it is. */
+	movedHead: boolean,
 };
 
 /**  Disk footprint and prunable count of a repository's op log. */
@@ -1339,7 +1361,9 @@ export type ProposalComment = {
 	time: number,
 };
 
-export type ProposalOp = { kind: "approve"; proposalId: string; message?: string | null; selectedPaths: string[] } | { kind: "reject"; proposalIds: string[]; reason?: string | null } | { kind: "remove"; proposalId: string };
+export type ProposalOp = { kind: "approve"; proposalId: string; message?: string | null; selectedPaths: string[]; 
+/**  Approve even when it undoes earlier commits. */
+undoCommits?: boolean } | { kind: "reject"; proposalIds: string[]; reason?: string | null } | { kind: "remove"; proposalId: string };
 
 /**  Current review state of an agent proposal. */
 export type ProposalStatus = "pending" | "changesRequested" | "approved" | "rejected" | "withdrawn";
@@ -1390,6 +1414,8 @@ export type PushInfo = {
 	remote: string | null,
 	remoteBranch: string,
 	upstream: string | null,
+	/**  The commit `upstream` was at for these counts: what a force-push may overwrite. */
+	upstreamId: string | null,
 	ahead: number,
 	behind: number,
 	needsForce: boolean,
@@ -1587,6 +1613,15 @@ export type RepoSummary = {
 
 /**  How `git reset` moves HEAD, the index and the working tree. */
 export type ResetMode = "soft" | "mixed" | "hard";
+
+/**  Staged files that take back what `commit` did to them: committing them undoes it. */
+export type Reversion = {
+	commit: string,
+	shortId: string,
+	subject: string,
+	author: string,
+	paths: string[],
+};
 
 export type RevertTarget = { kind: "undo" } | { kind: "redo" } | { kind: "to"; entry: number };
 
@@ -1787,7 +1822,7 @@ export type SpriteSheet = {
 	changes: SpriteChange[],
 };
 
-export type SshConfigOp = { kind: "trustHost"; host: string; port?: number | null; lines: string[] } | { kind: "useKey"; host: string; key: string };
+export type SshConfigOp = { kind: "trustHost"; target: SshTarget; lines: string[] } | { kind: "useKey"; host: string; key: string };
 
 /**  A host git reaches over SSH: a remote's, or one `~/.ssh/config` names. */
 export type SshHost = {
@@ -1866,7 +1901,9 @@ export type StashEntry = {
 	leftFor?: string,
 };
 
-export type StashOp = { kind: "save"; message?: string | null; includeUntracked: boolean } | { kind: "files"; message?: string | null; paths: string[] } | { kind: "apply"; index: number } | { kind: "pop"; index: number } | { kind: "drop"; index: number };
+export type StashOp = { kind: "save"; message?: string | null; includeUntracked: boolean } | { kind: "files"; message?: string | null; paths: string[] } | 
+/**  `stash`: the stash commit's id, since `stash@{n}` moves with every new stash. */
+{ kind: "apply"; stash: string } | { kind: "pop"; stash: string } | { kind: "drop"; stash: string };
 
 export type StatsTarget = { kind: "commit"; commit: string } | { kind: "stash"; index: number } | { kind: "compare"; from: Point; to: Point };
 
@@ -2165,9 +2202,12 @@ export interface BackendCommands {
   set_repo_shown: { args: { id: number; shown: boolean; lfsPrefetch?: boolean | null }; result: null };
   refresh_locks: { args: { id: number }; result: null };
   set_graph_order: { args: { order: GraphOrder }; result: null };
-  commit: { args: { id: number; message: string; amend?: boolean | null; signoff?: boolean | null; noVerify?: boolean | null }; result: Opened };
-  head_commit_message: { args: { id: number }; result: string | null };
+  commit: { args: { id: number; message: string; amend?: boolean | null; expected?: string | null; signoff?: boolean | null; noVerify?: boolean | null; undoCommits?: boolean | null }; result: Opened };
+  head_commit_message: { args: { id: number }; result: HeadMessage | null };
+  staged_reversions: { args: { id: number }; result: Reversion[] };
+  head_distance: { args: { id: number; commit: string }; result: Distance };
   reset: { args: { id: number; target: string; mode: ResetMode }; result: Opened };
+  fast_forward: { args: { id: number; commit: string }; result: Opened };
   revert_op: { args: { id: number; target: RevertTarget }; result: Reverted };
   fetch: { args: { id: number; prune?: boolean | null }; result: Opened };
   cancel_task: { args: { id: number }; result: boolean };
@@ -2177,7 +2217,7 @@ export interface BackendCommands {
   jobs_dismiss: { args: { ids?: number[] | null }; result: null };
   pull: { args: { id: number; strategy: PullStrategy; remember?: boolean | null }; result: PullResult };
   push_info: { args: { id: number; remote?: string | null }; result: PushInfo };
-  push: { args: { id: number; remote: string; branch: string; remoteBranch?: string | null; setUpstream: boolean; forceWithLease: boolean; unlock: string[] }; result: PushResult };
+  push: { args: { id: number; remote: string; branch: string; remoteBranch?: string | null; setUpstream: boolean; lease?: string | null; unlock: string[] }; result: PushResult };
   op_log: { args: { id: number }; result: OpEntry[] };
   restore_files: { args: { id: number; entry: number }; result: Opened };
   branch_times: { args: { id: number }; result: { [key in string]: number } };
@@ -2224,7 +2264,7 @@ export interface BackendCommands {
   remote_mutate: { args: { id: number; op: RemoteOp }; result: RemoteInfo[] };
   ssh_overview: { args: { id?: number | null }; result: SshOverview };
   ssh_test: { args: { target: SshTarget; key?: string | null }; result: SshTest };
-  ssh_scan_host: { args: { host: string; port?: number | null }; result: HostKey[] };
+  ssh_scan_host: { args: { target: SshTarget }; result: HostKey[] };
   ssh_configure: { args: { op: SshConfigOp }; result: null };
   ssh_generate: { args: { name: string; comment: string }; result: SshKey };
   unity_meta_issues: { args: { id: number }; result: MetaIssue[] };

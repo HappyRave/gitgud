@@ -140,6 +140,29 @@ fn smart_merge_setup_keeps_the_attributes_already_there_byte_for_byte() {
 }
 
 #[test]
+fn smart_merge_set_up_in_a_linked_worktree_reaches_git() {
+    let repo = TestRepo::init();
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.12f1\n",
+    )
+    .commit_all("init");
+    let dir = tempfile::tempdir().unwrap();
+    let linked = dir.path().join("linked");
+    repo.git(&["worktree", "add", "-q", linked.to_str().unwrap()]);
+    let exe = fake_merge_tool(dir.path());
+    let git = GitCli::new(&locate().unwrap());
+    let opened = gitgud_core::repo::open(&linked).unwrap();
+
+    let info = configure_smart_merge(&git, &opened, Some(exe.to_str().unwrap())).unwrap();
+    assert!(info.smart_merge_configured);
+    let attr = git
+        .run(&linked, &["check-attr", "merge", "Main.unity"], None)
+        .unwrap();
+    assert_eq!(attr.trim(), "Main.unity: merge: unityyamlmerge");
+}
+
+#[test]
 fn repo_setup_reads_any_encoding_and_a_package_rule_isnt_the_scene_rule() {
     let repo = TestRepo::init();
     repo.write(
@@ -174,6 +197,33 @@ fn repo_setup_reads_any_encoding_and_a_package_rule_isnt_the_scene_rule() {
         "{:?}",
         status.gitignore_missing
     );
+}
+
+#[test]
+fn repo_setup_ignores_the_folders_of_a_project_in_a_subfolder() {
+    let repo = TestRepo::init();
+    repo.write("Client/ProjectSettings/ProjectVersion.txt", "6000\n")
+        .write(
+            ".gitignore",
+            "/Library/\n/client/[Tt]emp/\n[Ll]ogs/\n# obj\n",
+        )
+        .write("Client/Library/a", "a")
+        .write("Client/Obj/a", "a");
+    let opened = gitgud_core::repo::open(repo.path()).unwrap();
+    let status = gitgud_core::repo_setup::unity_repo_setup_status(&opened).unwrap();
+    assert_eq!(
+        status.gitignore_missing,
+        ["/[Ll]ibrary/", "/[Oo]bj/", "/[Uu]ser[Ss]ettings/"]
+    );
+
+    let after = gitgud_core::repo_setup::apply_unity_repo_setup(&opened, true, false).unwrap();
+    assert!(
+        after.gitignore_missing.is_empty(),
+        "{:?}",
+        after.gitignore_missing
+    );
+    assert!(repo.git_ok(&["check-ignore", "-q", "Client/Library/a"]));
+    assert!(repo.git_ok(&["check-ignore", "-q", "Client/Obj/a"]));
 }
 
 #[test]

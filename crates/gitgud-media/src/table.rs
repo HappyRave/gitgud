@@ -134,6 +134,8 @@ impl<'de> Deserialize<'de> for OrderedJson {
 /// Rows sent for one table; a bigger table is cut with a note.
 pub const MAX_ROWS: usize = 20_000;
 pub const MAX_COLS: usize = 512;
+/// Values read of one record: some may fall outside the first [`MAX_COLS`] columns.
+pub const MAX_FIELDS: usize = MAX_COLS * 2;
 pub const MAX_FLATTEN_DEPTH: usize = 32;
 
 /// One grid read from a file: CSV / TSV, a JSON list, or a ScriptableObject list.
@@ -295,8 +297,7 @@ fn json_tables(text: &str) -> Result<Vec<Table>, String> {
                     {
                         tables.push(records(k, items.iter().map(Record::Json)));
                     }
-                    _ if fields.len() <= MAX_ROWS => flatten_json(k, v, 0, &mut fields),
-                    _ => {}
+                    _ => flatten_json(k, v, 0, MAX_ROWS + 1, &mut fields),
                 }
             }
             if !fields.is_empty() {
@@ -305,7 +306,7 @@ fn json_tables(text: &str) -> Result<Vec<Table>, String> {
         }
         other => {
             let mut fields = Vec::new();
-            flatten_json("value", other, 0, &mut fields);
+            flatten_json("value", other, 0, MAX_ROWS + 1, &mut fields);
             tables.push(key_values(fields));
         }
     }
@@ -331,8 +332,8 @@ pub fn records<'a>(name: &str, items: impl Iterator<Item = Record<'a>>) -> Table
             Record::Json(OrderedJson::Object(map)) => {
                 let mut f = Vec::new();
                 for (k, v) in map {
-                    flatten_json(k, v, 0, &mut f);
-                    if f.len() >= MAX_COLS * 2 {
+                    flatten_json(k, v, 0, MAX_FIELDS, &mut f);
+                    if f.len() >= MAX_FIELDS {
                         break;
                     }
                 }
@@ -340,7 +341,7 @@ pub fn records<'a>(name: &str, items: impl Iterator<Item = Record<'a>>) -> Table
             }
             Record::Json(v) => {
                 let mut f = Vec::new();
-                flatten_json("value", v, 0, &mut f);
+                flatten_json("value", v, 0, MAX_FIELDS, &mut f);
                 f
             }
             Record::Flat(f) => f,
@@ -387,8 +388,15 @@ pub fn key_values(fields: Vec<(String, String)>) -> Table {
     }
 }
 
-fn flatten_json(prefix: &str, v: &OrderedJson, depth: usize, out: &mut Vec<(String, String)>) {
-    if out.len() >= MAX_COLS * 2 {
+/// Adds `v`'s values to `out`, up to `max` in all.
+fn flatten_json(
+    prefix: &str,
+    v: &OrderedJson,
+    depth: usize,
+    max: usize,
+    out: &mut Vec<(String, String)>,
+) {
+    if out.len() >= max {
         return;
     }
     if depth >= MAX_FLATTEN_DEPTH {
@@ -398,18 +406,18 @@ fn flatten_json(prefix: &str, v: &OrderedJson, depth: usize, out: &mut Vec<(Stri
     match v {
         OrderedJson::Object(map) if !map.is_empty() => {
             for (k, v) in map {
-                if out.len() >= MAX_COLS * 2 {
+                if out.len() >= max {
                     break;
                 }
-                flatten_json(&format!("{prefix}.{k}"), v, depth + 1, out);
+                flatten_json(&format!("{prefix}.{k}"), v, depth + 1, max, out);
             }
         }
         OrderedJson::Array(items) if !items.is_empty() => {
             for (i, v) in items.iter().enumerate() {
-                if out.len() >= MAX_COLS * 2 {
+                if out.len() >= max {
                     break;
                 }
-                flatten_json(&format!("{prefix}[{i}]"), v, depth + 1, out);
+                flatten_json(&format!("{prefix}[{i}]"), v, depth + 1, max, out);
             }
         }
         OrderedJson::String(s) => out.push((prefix.to_owned(), s.clone())),
@@ -724,6 +732,14 @@ mod tests {
         let d = diff_tables(Some(&before), &after);
         assert_eq!(d.len(), 2);
         assert_eq!((d[1].name.as_str(), d[1].removed), ("b", 1));
+    }
+
+    #[test]
+    fn a_long_json_list_of_values_is_read_whole() {
+        let costs: Vec<String> = (0..3000).map(|i| i.to_string()).collect();
+        let json = format!(r#"{{"costs":[{}]}}"#, costs.join(","));
+        let tables = read_tables(json.as_bytes(), "costs.json").unwrap();
+        assert_eq!(tables[0].rows.len(), 3000);
     }
 
     #[test]

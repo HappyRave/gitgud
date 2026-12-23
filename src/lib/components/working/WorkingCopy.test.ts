@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Branch, FileDiff, LfsLock, MetaIssue, Overlap, StashEntry, Status } from "$lib/api";
+import type { Branch, FileDiff, LfsLock, MetaIssue, Overlap, Reversion, StashEntry, Status } from "$lib/api";
 import { paneLists } from "$lib/changes/rows";
 import { changesFilterFor } from "$lib/changes/state.svelte";
 import { prefs, setChangesView } from "$lib/prefs.svelte";
@@ -57,6 +57,7 @@ interface WorkingCopyOpts {
   branch?: string;
   lastAction?: string | null;
   metaIssues?: MetaIssue[];
+  reversions?: Reversion[];
   locks?: LfsLock[];
   locksSupported?: boolean;
   overlap?: Overlap | null;
@@ -84,6 +85,7 @@ function mount(opts: WorkingCopyOpts = {}) {
     },
     extras: {
       metaIssues: opts.metaIssues ?? [],
+      reversions: opts.reversions ?? [],
       locks: opts.locks ?? [],
       locksSupported: opts.locksSupported ?? false,
       currentBranch,
@@ -358,8 +360,8 @@ describe("WorkingCopy layout", () => {
   type Extra = WorkingCopyOpts;
   function show(extra: Extra = {}, status: Status = STATUS) {
     mockCommands({ file_diff: ({ path }) => ({ ...DIFF, path }) });
-    const { view, nav, actions } = mount({ ...extra, status });
-    return { ...view, nav, actions };
+    const { view, tab, nav, actions } = mount({ ...extra, status });
+    return { ...view, tab, nav, actions };
   }
 
   it("names the branch and the repo root in its header", () => {
@@ -398,6 +400,45 @@ describe("WorkingCopy layout", () => {
     expect(screen.queryByText(/also changed on/)).not.toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "1 more notice" }));
     expect(within(screen.getByRole("group", { name: "More notices" })).getByText("1 of your files also changed on origin/main")).toBeInTheDocument();
+  });
+
+  it("warns first when staged files go back to an older version, until they leave the index", async () => {
+    const undone = (subject: string, ...paths: string[]) => ({ commit: "d".repeat(40), shortId: "ddddddd", subject, author: "JG", paths });
+    const { tab } = show({
+      overlap: overlaps("both.txt"),
+      reversions: [undone("Tweak horde", "both.txt"), undone("Older tweak", "unstaged-since.txt")],
+    });
+    const notice = screen.getByRole("status", { name: "Going back to an older version" });
+    expect(notice).toHaveTextContent(`Older version both.txt undoes JG's "Tweak horde"`);
+
+    await fireEvent.click(within(notice).getByRole("button", { name: "Show" }));
+    expect(tab.nav.selectedFile).toEqual({ path: "both.txt", side: "staged" });
+
+    tab.session.status = { ...STATUS, entries: [{ path: "both.txt", kind: "tracked", index: null, worktree: "modified" }] };
+    await tick();
+    expect(screen.queryByRole("status", { name: "Going back to an older version" })).toBeNull();
+  });
+
+  it("sums up older versions undoing several commits, and shows the commit when the filter hides the files", async () => {
+    const entries = ["a.txt", "b.txt", "c.txt"].map((path) => ({ path, kind: "tracked" as const, index: "modified" as const, worktree: null }));
+    const commit = "d".repeat(40);
+    const { nav } = show(
+      {
+        reversions: [
+          { commit, shortId: "ddddddd", subject: "Newest", author: "JG", paths: ["a.txt", "b.txt"] },
+          { commit: "e".repeat(40), shortId: "eeeeeee", subject: "Older", author: "MM", paths: ["c.txt"] },
+        ],
+      },
+      { ...STATUS, entries },
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(`3 staged files undo JG's "Newest" and 1 more commit`);
+
+    const filter = changesFilterFor(STATUS.root);
+    filter.text = "nothing-like-it";
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(nav.revealInGraph).toHaveBeenCalledWith(commit);
+    filter.clear();
   });
 
   it("Show on the overlap line selects the files, or the remote's change when they're all committed", async () => {
@@ -442,7 +483,7 @@ describe("WorkingCopy layout", () => {
 
     it("Amend last commit fills its message in and puts the cursor there", async () => {
       clean({ currentBranch: branch({ ahead: 1 }) });
-      mockCommands({ head_commit_message: () => "Tune foam" });
+      mockCommands({ head_commit_message: () => ({ id: "h", message: "Tune foam" }) });
       await fireEvent.click(screen.getByRole("button", { name: "Amend last commit" }));
       const box = screen.getByRole("textbox", { name: "Commit message" });
       expect(box).toHaveFocus();
@@ -476,8 +517,8 @@ describe("WorkingCopy layout", () => {
     expect(screen.getByText("Stashed here before switching to topic")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Show" }));
     await fireEvent.click(screen.getByRole("button", { name: "Pop" }));
-    expect(nav.selectStashFromDrawer).toHaveBeenCalledWith(2);
-    expect(actions.stashPop).toHaveBeenCalledWith(2);
+    expect(nav.selectStashFromDrawer).toHaveBeenCalledWith(expect.objectContaining({ id: "2", index: 2 }));
+    expect(actions.stashPop).toHaveBeenCalledWith(expect.objectContaining({ id: "2", index: 2 }));
   });
 
   it("suggests locking an unlocked LFS file in the lane once it's selected", async () => {

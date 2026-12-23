@@ -39,7 +39,8 @@ export const updates = $state({
  * skips the version the user skipped and only logs its errors; a manual one always offers and reports.
  */
 export async function checkForUpdates(manual: boolean) {
-  if (updates.checking) {
+  // The backend installs what it last found: a timed check must not change it under an offer.
+  if (updates.checking || (!manual && updates.offer)) {
     return;
   }
   updates.checking = true;

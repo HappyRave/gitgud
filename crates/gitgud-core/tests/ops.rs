@@ -344,26 +344,27 @@ fn commit_options_amend_signoff_no_verify_and_reset_undo() {
             id,
             "second",
             CommitOptions {
-                amend: false,
                 signoff: true,
                 no_verify: true,
+                ..CommitOptions::default()
             },
         )
         .unwrap();
     let body = repo.git(&["log", "-1", "--format=%B"]);
     assert!(body.contains("Signed-off-by: gitgud tests"), "{body}");
 
-    // Amend rewrites commit and undo brings original back.
+    // Amend rewrites the commit it was ticked for, and undo brings the original back.
+    let amend_of = |expected: &str| CommitOptions {
+        amend: true,
+        expected: Some(expected.trim().to_owned()),
+        no_verify: true,
+        ..CommitOptions::default()
+    };
+    let another = repo.git(&["rev-parse", "HEAD~1"]);
+    assert!(session.commit_with(id, "no", amend_of(&another)).is_err());
+    let last = repo.git(&["rev-parse", "HEAD"]);
     session
-        .commit_with(
-            id,
-            "second amended",
-            CommitOptions {
-                amend: true,
-                signoff: false,
-                no_verify: true,
-            },
-        )
+        .commit_with(id, "second amended", amend_of(&last))
         .unwrap();
     assert_eq!(
         repo.git(&["log", "-1", "--format=%s"]).trim(),

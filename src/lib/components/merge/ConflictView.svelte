@@ -11,6 +11,7 @@
     type RowPick,
     type UnityIntegrityIssue,
   } from "$lib/api";
+  import { StopPicks } from "$lib/merge/heldPicks";
   import { groupByKind } from "$lib/merge/resolve";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { isUnityYaml } from "$lib/unity";
@@ -28,6 +29,7 @@
   let {
     repoId,
     merge,
+    stop = "",
     revision,
     branch,
     message = $bindable(),
@@ -49,6 +51,8 @@
     whenResolved?: Snippet;
     repoId: number;
     merge: MergeState;
+    /** The rebase step or picked commit it stopped on: picks don't carry over to the next. */
+    stop?: string;
     revision: number;
     /** The current branch: "yours". */
     branch: string;
@@ -87,10 +91,15 @@
   const propertyRefusals = new SvelteMap<string, string>();
   /** LFS Unity YAML files the user chose to merge by property (R9). */
   const propertyMode = new SvelteSet<string>();
+  const stopKey = $derived(`${repoId}:${stop}:${merge.theirs ?? ""}:${merge.conflicts.map((c) => c.path).join("\0")}`);
+  const picks = $derived.by(() => {
+    void stopKey;
+    return new StopPicks();
+  });
   let lastMergeKey = "";
 
   $effect(() => {
-    const key = `${repoId}:${merge.theirs ?? ""}:${merge.conflicts.map((c) => c.path).join("\0")}`;
+    const key = stopKey;
     untrack(() => {
       if (key !== lastMergeKey) {
         lastMergeKey = key;
@@ -155,6 +164,9 @@
 
   /** After a pick, the next file still waiting (after this one, then from the top). */
   function advance(from: string) {
+    if (chosen !== null && chosen !== from) {
+      return;
+    }
     const at = ordered.findIndex((c) => c.path === from);
     const next = [...ordered.slice(at + 1), ...ordered.slice(0, at)].find((c) => !c.resolved);
     chosen = next?.path ?? null;
@@ -335,7 +347,7 @@
           <span><button onclick={() => advance(selected.path)}>Next conflict</button></span>
         </div>
       {:else if selected}
-        {#key selected.path}
+        {#key `${stopKey}:${selected.path}`}
           {#if selected.kind === "binary" && onresolveunity && propertyMode.has(selected.path)}
             <UnityMergeTable
               {repoId}
@@ -345,7 +357,8 @@
               {theirsLabel}
               {busy}
               {suspended}
-              onresolve={(picks) => withUnityPicks(selected.path, picks)}
+              held={picks.property(selected.path)}
+              onresolve={(chosenRows) => withUnityPicks(selected.path, chosenRows)}
               onback={() => propertyMode.delete(selected.path)}
               onfallbacktext={(reason) => {
                 propertyMode.delete(selected.path);
@@ -377,7 +390,8 @@
               {theirsLabel}
               {busy}
               {suspended}
-              onresolve={(picks) => withUnityPicks(selected.path, picks)}
+              held={picks.property(selected.path)}
+              onresolve={(chosenRows) => withUnityPicks(selected.path, chosenRows)}
               tools={unityTools}
               onfallbacktext={(reason) => propertyRefusals.set(selected.path, reason)}
             />
@@ -392,6 +406,7 @@
               {theirsLabel}
               {busy}
               {suspended}
+              held={picks.text(selected.path)}
               onsave={(content, label) => withText(selected.path, content, label)}
               onunmergeable={(file) => sidePickOnly.add(file)}
             />

@@ -94,7 +94,7 @@ export class RepoSession {
   /** A write runs or waits. */
   readonly writing = $derived(this.#pending > 0);
   /** A write or a pull, which moves the branch and its files too: nothing else that writes may start. */
-  readonly busy = $derived(this.writing || this.fetching?.op === "pull");
+  readonly busy = $derived(this.writing || this.#networks.some((n) => n.op === "pull"));
   activeActivity = $state<string | null>(null);
   readonly id = $derived(this.opened?.id ?? null);
   readonly root = $derived(this.opened?.root ?? "");
@@ -167,6 +167,8 @@ export class RepoSession {
     if (this.#destroyed || state.read < this.#shownRead) {
       return;
     }
+    // The graph's version also moves when another read (a fetch) saw the refs move first.
+    const refsMoved = !statusOnly || next.refsMoved || next.graphVersion !== this.opened?.graphVersion;
     // A fetch showed a newer graph meanwhile: that graph stays, with this status.
     if (this.opened && next.id === this.opened.id && next.graphVersion < this.opened.graphVersion) {
       next = this.opened;
@@ -181,7 +183,7 @@ export class RepoSession {
     this.lastAction = state.undo;
     this.nextRedo = state.redo;
     this.revision++;
-    if (!statusOnly) {
+    if (refsMoved) {
       this.refsRevision++;
     }
     this.#endRebuild(next);
@@ -460,9 +462,7 @@ export class RepoSession {
         if (this.#destroyed || !this.current(id)) {
           break;
         }
-        // The graph's version also moves when another read (a fetch) saw the refs move first.
-        const refsMoved = next.refsMoved || next.graphVersion !== this.opened?.graphVersion;
-        await this.present(next, !refsMoved);
+        await this.present(next, true);
       } while (this.#refreshAgain && !this.#destroyed && this.current(id));
     } catch (err) {
       if (!this.#destroyed) {

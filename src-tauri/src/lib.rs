@@ -3,6 +3,7 @@ use gitgud_core::library::LibraryStore;
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 mod commands;
 mod protocol;
@@ -106,7 +107,10 @@ fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::repo::set_graph_order::<R>,
             commands::repo::commit::<R>,
             commands::repo::head_commit_message::<R>,
+            commands::repo::staged_reversions::<R>,
+            commands::repo::head_distance::<R>,
             commands::repo::reset::<R>,
+            commands::repo::fast_forward::<R>,
             commands::repo::revert_op::<R>,
             commands::git::fetch::<R>,
             commands::git::cancel_task,
@@ -280,10 +284,7 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
 pub fn run() {
     let mut builder = Builder::default();
     // e2e runs (isolated by GITGUD_LIBRARY) keep the default window size.
-    if std::env::var_os("GITGUD_LIBRARY").is_none() {
-        // Decorations stay as tauri.conf.json sets them: the tab bar is the title bar.
-        let flags = tauri_plugin_window_state::StateFlags::all()
-            - tauri_plugin_window_state::StateFlags::DECORATIONS;
+    if let Some(flags) = window_state_flags() {
         builder = builder.plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(flags)
@@ -331,10 +332,30 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                commands::library::flush_library(app);
-                gitgud_core::open_copies::clean_open_copies();
+                before_exit(app);
             }
         });
+}
+
+pub(crate) fn before_exit<R: Runtime>(app: &AppHandle<R>) {
+    commands::library::flush_library(app);
+    gitgud_core::open_copies::clean_open_copies();
+}
+
+/// What the window-state plugin keeps; `None` when it isn't loaded (tests bring their own library).
+fn window_state_flags() -> Option<StateFlags> {
+    // Decorations stay as tauri.conf.json sets them: the tab bar is the title bar.
+    std::env::var_os("GITGUD_LIBRARY")
+        .is_none()
+        .then(|| StateFlags::all() - StateFlags::DECORATIONS)
+}
+
+pub(crate) fn save_window_state<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(flags) = window_state_flags()
+        && let Err(e) = app.save_window_state(flags)
+    {
+        eprintln!("gitgud: cannot save the window's place: {e}");
+    }
 }
 
 #[cfg(test)]

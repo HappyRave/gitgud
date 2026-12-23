@@ -31,6 +31,8 @@ describe("paneKey", () => {
     expect(key({ key: "2", ctrlKey: true })).toBe("graph");
     expect(key({ key: "3", ctrlKey: true })).toBe("oplog");
     expect(key({ key: "4", ctrlKey: true })).toBeNull();
+    expect(key({ key: "&", code: "Digit1", ctrlKey: true }), "AZERTY").toBe("working");
+    expect(key({ key: "End", code: "Numpad1", ctrlKey: true }), "Num Lock off").toBeNull();
     expect(key({ key: "3" })).toBeNull();
     expect(key({ key: "3", ctrlKey: true, shiftKey: true })).toBeNull();
   });
@@ -192,6 +194,7 @@ describe("sideKey", () => {
     expect(sideKey(event({ key: "1" }))).toBe("yours");
     expect(sideKey(event({ key: "2" }))).toBe("theirs");
     expect(sideKey(event({ key: "2", ctrlKey: true }))).toBeNull();
+    expect(sideKey(event({ key: "é", code: "Digit2" })), "AZERTY").toBe("theirs");
     expect(sideKey(event({ key: "1" }, document.createElement("input")))).toBeNull();
   });
 });

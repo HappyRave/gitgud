@@ -257,7 +257,14 @@ export function mockRepoHandlers(ctx: MockContext) {
       }
       return ctx.opened();
     },
-    commit: () => ctx.opened(),
+    commit: ({ undoCommits }) => {
+      if (!undoCommits) {
+        const { id: commit, shortId, subject, author } = ctx.rows[5];
+        const reversions = [{ commit, shortId, subject, author, paths: ["Assets/Scripts/Boat/Engine.cs"] }];
+        throw new Failure(`this commit would undo ${shortId} "${subject}" by ${author}`, "undoesCommits", { reversions });
+      }
+      return ctx.opened();
+    },
     branch_op: ({ op }) => {
       if (op.kind === "checkout" && op.branch === "hotfix/buoyancy") {
         throw new Failure("error: Your local changes to the following files would be overwritten by checkout:\n\tAssets/Scripts/Boat/Engine.cs\nAborting", "editsInTheWay", {
@@ -293,6 +300,7 @@ export function mockRepoHandlers(ctx: MockContext) {
       remote: "origin",
       remoteBranch: "master",
       upstream: "origin/master",
+      upstreamId: "d".repeat(40),
       ahead: 1,
       behind: 0,
       needsForce: false,
@@ -305,8 +313,22 @@ export function mockRepoHandlers(ctx: MockContext) {
       { kind: "switch", branch: "main" },
       { kind: "detach", commit },
     ],
-    head_commit_message: () => "Raise ClearShot camera rig",
+    head_commit_message: () => ({ id: "95e25c8".padEnd(40, "0"), message: "Raise ClearShot camera rig" }),
+    staged_reversions: () => [
+      {
+        commit: ctx.rows[5].id,
+        shortId: ctx.rows[5].shortId,
+        subject: ctx.rows[5].subject,
+        author: ctx.rows[5].author,
+        paths: ["Assets/Scripts/Boat/Engine.cs"],
+      },
+    ],
+    head_distance: ({ commit }) => {
+      const at = ctx.rows.findIndex((r) => r.id === commit);
+      return ctx.rows[at]?.layout.node === 1 ? { ahead: 2, behind: 3 } : { ahead: at - 2, behind: 0 };
+    },
     reset: () => ctx.opened(),
+    fast_forward: () => ctx.opened(),
     stash_detail: () => ({
       id: "0".repeat(40),
       shortId: "0000000",

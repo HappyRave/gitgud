@@ -1,10 +1,22 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
-use super::Entry;
+use super::retention::{all_kept_snapshot_trees, kept_snapshot_trees};
+use super::{Entry, OpLog};
 use crate::lfs::lfs_pointer_blob;
-use crate::repo::{Repo, hash_ref_tips};
+use crate::repo::{Error, Repo, hash_ref_tips};
 use crate::sync::lock;
+
+impl OpLog {
+    /// The LFS objects undo needs: those its snapshots name, in every worktree's log.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when a log can't be read.
+    pub fn lfs_oids(&self, repo: &Repo) -> Result<HashSet<String>, Error> {
+        let trees = all_kept_snapshot_trees(repo, &self.load()?)?;
+        Ok(lfs_oids_in(&repo.gix(), &trees, &mut HashMap::new()))
+    }
+}
 
 /// Bytes of local LFS objects only the op log still names: in all, and what pruning
 /// the oldest `prune_end` entries would free.
@@ -15,8 +27,9 @@ pub(super) fn oplog_only_lfs_bytes(repo: &Repo, entries: &[Entry], prune_end: us
     }
 
     let mut blob_cache: HashMap<gix::ObjectId, Option<String>> = HashMap::new();
-    let prunable_oids = snapshot_lfs_oids(gix, &entries[..prune_end], &mut blob_cache);
-    let kept_oids = snapshot_lfs_oids(gix, &entries[prune_end..], &mut blob_cache);
+    let (prunable, kept) = entries.split_at(prune_end);
+    let prunable_oids = lfs_oids_in(gix, &kept_snapshot_trees(prunable), &mut blob_cache);
+    let kept_oids = lfs_oids_in(gix, &kept_snapshot_trees(kept), &mut blob_cache);
 
     let mut snapshot_sizes: HashMap<String, u64> = HashMap::new();
     for oid in prunable_oids.iter().chain(kept_oids.iter()) {
@@ -192,16 +205,14 @@ fn unreachable_lfs_refs(
     remaining
 }
 
-/// The LFS oids named in the work-tree snapshots of `entries`.
-fn snapshot_lfs_oids(
+/// The LFS oids named in the snapshot `trees`.
+fn lfs_oids_in(
     gix: &gix::Repository,
-    entries: &[Entry],
+    trees: &[String],
     blob_cache: &mut HashMap<gix::ObjectId, Option<String>>,
 ) -> HashSet<String> {
-    let mut trees: Vec<_> = entries
+    let mut trees: Vec<_> = trees
         .iter()
-        .flat_map(|e| [&e.before.worktree, &e.after.worktree])
-        .flatten()
         .filter_map(|hex| gix::ObjectId::from_hex(hex.as_bytes()).ok())
         .collect();
     let mut oids = HashSet::new();

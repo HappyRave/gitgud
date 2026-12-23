@@ -270,81 +270,13 @@ fn validate_pagination_url(base_api: &str, candidate: &str) -> Result<(), Error>
 
 /// The `rel="next"` URL of a GitHub RFC 8288 `Link` header.
 fn next_link(header: &str) -> Option<String> {
-    let bytes = header.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        while i < bytes.len() && (bytes[i] == b',' || bytes[i].is_ascii_whitespace()) {
-            i += 1;
-        }
-        if i >= bytes.len() || bytes[i] != b'<' {
-            i += 1;
-            continue;
-        }
-        i += 1;
-        let start = i;
-        while i < bytes.len() && bytes[i] != b'>' {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        let url = header[start..i].trim();
-        i += 1;
-
-        let param_start = i;
-        let mut in_quotes = false;
-        let mut escaped = false;
-        while i < bytes.len() {
-            let b = bytes[i];
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' && in_quotes {
-                escaped = true;
-            } else if b == b'"' {
-                in_quotes = !in_quotes;
-            } else if b == b',' && !in_quotes {
-                break;
-            }
-            i += 1;
-        }
-        if has_rel_next(&header[param_start..i]) {
-            return Some(url.to_owned());
-        }
-    }
-    None
-}
-
-fn has_rel_next(params: &str) -> bool {
-    let mut in_quotes = false;
-    let mut escaped = false;
-    let mut start = 0usize;
-    for (idx, ch) in params.char_indices() {
-        if escaped {
-            escaped = false;
-        } else if ch == '\\' && in_quotes {
-            escaped = true;
-        } else if ch == '"' {
-            in_quotes = !in_quotes;
-        } else if ch == ';' && !in_quotes {
-            if is_rel_next_param(&params[start..idx]) {
-                return true;
-            }
-            start = idx + 1;
-        }
-    }
-    is_rel_next_param(&params[start..])
-}
-
-fn is_rel_next_param(param: &str) -> bool {
-    let Some((k, v)) = param.split_once('=') else {
-        return false;
-    };
-    if !k.trim().eq_ignore_ascii_case("rel") {
-        return false;
-    }
-    let val = v.trim().trim_matches('"');
-    val.split_whitespace()
-        .any(|tok| tok.eq_ignore_ascii_case("next"))
+    header.split('<').skip(1).find_map(|link| {
+        let (url, params) = link.split_once('>')?;
+        params
+            .split([';', ','])
+            .any(|p| p.trim().replace('"', "").eq_ignore_ascii_case("rel=next"))
+            .then(|| url.to_owned())
+    })
 }
 
 fn text(v: &Value, key: &str) -> String {

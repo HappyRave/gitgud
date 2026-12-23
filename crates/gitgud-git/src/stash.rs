@@ -9,7 +9,7 @@ use crate::diff::{
     CommitDetail, FileDiff, Person, blob_at, commit_tree, file_diff_in_repo, find_commit,
     first_parent_tree, tree_files,
 };
-use crate::repo::{EntryKind, Error, Repo, read_err};
+use crate::repo::{EntryKind, Error, Repo, Scratch, read_err};
 
 /// One entry from `refs/stash` (`stash@{index}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -176,6 +176,18 @@ impl Repo {
         Ok(commit.parent_ids().nth(2).map(|p| p.to_string()))
     }
 
+    /// Where the stash commit `id` is in the list now.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] when it's gone; [`Error::Read`] otherwise.
+    pub fn stash_index(&self, id: &str) -> Result<usize, Error> {
+        self.stash_entries()?
+            .into_iter()
+            .find(|e| e.id == id)
+            .map(|e| e.index)
+            .ok_or_else(|| Error::Refused("that stash isn't in the list any more".into()))
+    }
+
     fn stash_entry(&self, index: usize) -> Result<StashEntry, Error> {
         self.stashes()?
             .into_iter()
@@ -295,24 +307,44 @@ impl Repo {
         Ok(paths)
     }
 
-    /// Paths touched by `stash@{index}`, so [`Repo::stash_apply`] / [`Repo::stash_pop`]
-    /// can snapshot them before writing.
+    /// Paths touched by `stash@{index}`, under the names they have now too, so
+    /// [`Repo::stash_apply`] / [`Repo::stash_pop`] can snapshot them before writing.
     ///
     /// # Errors
-    /// See [`Repo::stash_detail`].
-    pub fn stash_paths(&self, index: usize) -> Result<Vec<String>, Error> {
-        Ok(self
-            .stash_detail(index)?
-            .files
-            .into_iter()
-            .map(|f| f.path)
-            .collect())
+    /// See [`Repo::stash_detail`]; git's error.
+    pub fn stash_paths(&self, git: &GitCli, index: usize) -> Result<Vec<String>, Error> {
+        let detail = self.stash_detail(index)?;
+        let mut paths: Vec<String> = detail.files.into_iter().map(|f| f.path).collect();
+        if let Some(base) = detail.parents.first() {
+            let renamed = git.run(
+                self.root(),
+                &[
+                    "diff",
+                    "--name-status",
+                    "-M",
+                    "--diff-filter=R",
+                    "-z",
+                    base,
+                    "HEAD",
+                    "--",
+                ],
+                None,
+            )?;
+            let fields: Vec<&str> = renamed.split('\0').collect();
+            let stashed: HashSet<String> = paths.iter().cloned().collect();
+            for rename in fields.as_chunks::<3>().0 {
+                if stashed.contains(rename[1]) {
+                    paths.push(rename[2].to_owned());
+                }
+            }
+        }
+        Ok(paths)
     }
 
     /// Saves working-copy changes into a new stash.
     ///
     /// # Errors
-    /// [`Error::Command`] with git's message.
+    /// [`Error::Refused`] when git found nothing to stash; [`Error::Command`] with git's message.
     pub fn stash_save(
         &self,
         git: &GitCli,
@@ -325,13 +357,28 @@ impl Repo {
         }
         let msg_flag = message_flag(message);
         args.extend(msg_flag.as_deref());
-        git.run(self.root(), &args, None).map(drop)
+        self.making_a_stash(|| git.run(self.root(), &args, None).map(drop))
+    }
+
+    /// Runs `push`, which must add a stash: git exits with 0 when it found nothing to save.
+    fn making_a_stash(&self, push: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
+        let tip = || -> Result<Option<ObjectId>, Error> {
+            let repo = self.gix();
+            let stash = repo.try_find_reference("refs/stash").map_err(read_err)?;
+            Ok(stash.and_then(|r| r.try_id().map(gix::Id::detach)))
+        };
+        let before = tip()?;
+        push()?;
+        if tip()? == before {
+            return Err(Error::Refused("git found nothing to stash".into()));
+        }
+        Ok(())
     }
 
     /// Saves only `paths`' changes, staged, unstaged or untracked, into a new stash.
     ///
     /// # Errors
-    /// [`Error::Command`] with git's message.
+    /// As [`Repo::stash_save`].
     pub fn stash_files(
         &self,
         git: &GitCli,
@@ -341,7 +388,27 @@ impl Repo {
         let mut args = vec!["stash", "push", "-q", "--include-untracked"];
         let msg_flag = message_flag(message);
         args.extend(msg_flag.as_deref());
-        self.with_paths(git, &args, paths)
+        let staged = git.run(
+            self.root(),
+            &["diff", "--cached", "--name-only", "--no-renames", "-z"],
+            None,
+        )?;
+        let wanted: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let others: Vec<&str> = staged
+            .split('\0')
+            .filter(|p| !p.is_empty() && !wanted.contains(p))
+            .collect();
+        if others.is_empty() {
+            return self.making_a_stash(|| self.with_paths(git, &args, paths));
+        }
+        // git stashes everything staged whatever the paths: it works on an index without the rest.
+        let scratch = Scratch::new(self, "stash")?;
+        let index = scratch.path("index");
+        fs::copy(self.gix().index_path(), &index).map_err(read_err)?;
+        let env = [("GIT_INDEX_FILE", index.as_path())];
+        self.with_paths_env(git, &["reset", "-q"], &others, &env)?;
+        self.making_a_stash(|| self.with_paths_env(git, &args, paths, &env))?;
+        self.with_paths(git, &["reset", "-q"], paths)
     }
 
     /// Applies `stash@{index}` to the working copy. Returns `Ok` even when the

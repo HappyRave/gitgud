@@ -10,9 +10,18 @@
 
   ClearErrors
   ReadRegStr $0 HKCU "Environment" "Path"
-  IfErrors 0 +2
-    StrCpy $0 ""
+  IfErrors 0 _gg_pi_read
 
+  ; A PATH longer than an NSIS string reads as an error too: writing over it would erase it.
+  StrCpy $1 0
+  _gg_pi_find:
+    EnumRegValue $2 HKCU "Environment" $1
+    StrCmp $2 "" _gg_pi_empty
+    StrCmp $2 "Path" _gg_pi_done
+    IntOp $1 $1 + 1
+    Goto _gg_pi_find
+
+  _gg_pi_read:
   StrCmp $0 "" _gg_pi_empty
 
   StrCpy $1 ";$0;"
@@ -34,6 +43,12 @@
     Goto _gg_pi_write
 
   _gg_pi_append:
+    ; Skipped when the result wouldn't fit in an NSIS string.
+    StrLen $3 "$INSTDIR"
+    StrLen $4 $0
+    IntOp $4 $4 + $3
+    IntOp $4 $4 + 2
+    IntCmp $4 ${NSIS_MAX_STRLEN} 0 0 _gg_pi_done
     StrCpy $5 $0 "" -1
     StrCmp $5 ";" 0 +3
       StrCpy $0 "$0$INSTDIR"
@@ -66,6 +81,9 @@
   ReadRegStr $0 HKCU "Environment" "Path"
   IfErrors _gg_pu_done
   StrCmp $0 "" _gg_pu_done
+  StrLen $1 $0
+  IntOp $1 $1 + 3
+  IntCmp $1 ${NSIS_MAX_STRLEN} 0 0 _gg_pu_done
 
   StrCpy $1 ";$0;"
   StrCpy $2 ";$INSTDIR;"

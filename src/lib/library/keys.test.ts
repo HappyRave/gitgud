@@ -34,6 +34,13 @@ describe("libraryKey", () => {
     expect(press("Enter", { selectedId: null })).toBeNull();
   });
 
+  it("Enter on a focused row opens the selected one, and leaves a button to itself", () => {
+    const row = document.createElement("div");
+    row.className = "lr";
+    expect(press("Enter", { selectedId: "c" }, {}, row)).toEqual({ kind: "open", path: "C:/c" });
+    expect(press("Enter", { selectedId: "c" }, {}, document.createElement("button"))).toBeNull();
+  });
+
   it("removes with Del and clears a filter with Esc", () => {
     expect(press("Delete")).toEqual({ kind: "remove", id: "a" });
     expect(press("Escape", { query: "boat" })).toEqual({ kind: "clearQuery" });

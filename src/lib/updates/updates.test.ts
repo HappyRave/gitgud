@@ -101,6 +101,15 @@ describe("update checks", () => {
     }
   });
 
+  it("a timed check leaves an offer still on screen alone, as Install takes what was last found", async () => {
+    const calls = mockCommands({ update_check: () => OFFER });
+    await checkForUpdates(false);
+    await checkForUpdates(false);
+    expect(calls).toHaveLength(1);
+    await checkForUpdates(true);
+    expect(calls).toHaveLength(2);
+  });
+
   it("a startup check only logs its error", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     mockCommands({

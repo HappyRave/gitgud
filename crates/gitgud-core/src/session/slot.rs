@@ -48,6 +48,8 @@ pub(super) struct RepoSlot {
     pub predicted: Mutex<Option<(PlanKey, PlanPrediction)>>,
     pub prediction: Newest,
     pub lfs_plan: Newest,
+    /// The keeper's own plans, so they never cancel one you asked for.
+    pub follow_plan: Newest,
     pub warming: Newest,
     /// Find in history's file paths.
     pub finding: Newest,
@@ -139,6 +141,7 @@ impl RepoSlot {
         lock(&self.keeper).take();
         self.prediction.stop();
         self.lfs_plan.stop();
+        self.follow_plan.stop();
         self.warming.stop();
         self.finding.stop();
     }

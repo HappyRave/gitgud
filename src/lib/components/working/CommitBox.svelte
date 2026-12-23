@@ -1,16 +1,18 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { headCommitMessage, type CommitOptions } from "$lib/api";
+  import { headCommitMessage, type CommitOptions, type Reversion } from "$lib/api";
   import { draftOf, keepDraft, rememberSent, sentMessages } from "$lib/changes/commitMessages";
   import { joinMessage, splitMessage, SUMMARY_MAX } from "$lib/changes/commitText";
   import { dismissOnOutside } from "$lib/dismiss";
   import { clampCommit, commitHeight } from "$lib/changes/inspector";
+  import { failure } from "$lib/failure";
   import { LayoutMorph } from "$lib/layoutMorph";
   import { morphOnChange } from "$lib/morphOnChange.svelte";
   import { prefs, setPaneSize } from "$lib/prefs.svelte";
   import { windowSize } from "$lib/windowSize.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import Splitter from "$lib/components/chrome/Splitter.svelte";
+  import UndoCommitsDialog from "$lib/components/dialogs/UndoCommitsDialog.svelte";
 
   let {
     repoId,
@@ -106,6 +108,8 @@
 
   /** What Amend filled in: taken back, unless edited, when it's unticked or the box closes. */
   let prefilled: string | null = null;
+  /** The last commit when Amend was ticked. */
+  let amended: string | undefined;
 
   function dropPrefill() {
     if (prefilled !== null && message === prefilled) {
@@ -118,16 +122,21 @@
 
   async function toggleAmend(checked: boolean) {
     amend = checked;
+    amended = undefined;
     if (!checked) {
       dropPrefill();
       return;
     }
-    if (repoId !== undefined && message.trim() === "") {
+    if (repoId !== undefined) {
       try {
         const last = await headCommitMessage(repoId);
         // Unticked meanwhile: the old message would turn a new commit into a copy of the last.
-        if (last && amend && message.trim() === "") {
-          setMessage(last);
+        if (!last || !amend) {
+          return;
+        }
+        amended = last.id;
+        if (message.trim() === "") {
+          setMessage(last.message);
           prefilled = message;
         }
       } catch (err) {
@@ -137,15 +146,19 @@
     }
   }
 
-  async function submit() {
+  /** The earlier commits this one would undo, until it's confirmed or cancelled. */
+  let undoes = $state.raw<Reversion[]>([]);
+
+  async function submit(undoCommits = false) {
     if (!ready) {
       return;
     }
-    const hasOptions = amend || signoff || noVerify;
+    undoes = [];
+    const hasOptions = amend || signoff || noVerify || undoCommits;
     const sent = message;
     try {
       if (hasOptions) {
-        await oncommit(sent, { amend, signoff, noVerify });
+        await oncommit(sent, { amend, expected: amended, signoff, noVerify, ...(undoCommits ? { undoCommits } : {}) });
       } else {
         await oncommit(sent);
       }
@@ -162,11 +175,16 @@
       readyDraft = null;
       historyAt = -1;
       amend = false;
+      amended = undefined;
       signoff = false;
       noVerify = false;
       showOptions = false;
-    } catch {
-      // The caller shows the error; the message stays for another try.
+    } catch (err) {
+      // The caller shows any other error; the message stays for another try.
+      const { kind, reversions } = failure(err);
+      if (kind === "undoesCommits") {
+        undoes = reversions;
+      }
     }
   }
 
@@ -389,6 +407,10 @@
     </button>
   </div>
 </form>
+
+{#if undoes.length}
+  <UndoCommitsDialog reversions={undoes} {amend} {busy} onconfirm={() => submit(true)} oncancel={() => (undoes = [])} />
+{/if}
 
 <style>
   form {

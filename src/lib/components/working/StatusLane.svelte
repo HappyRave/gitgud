@@ -46,7 +46,7 @@
 {#snippet notice(n: LaneNotice)}
   <span class="n" role="status" aria-label={n.label}>
     {#if n.quiet}<span class="mark" class:plain={n.icon}><Icon name={n.icon ?? "warning"} /></span>{/if}
-    <span class="t" title={n.quiet ? n.text : undefined}>
+    <span class="t" title={n.text}>
       {#if n.strong}<b>{n.strong}</b>{/if}
       {n.text}
     </span>

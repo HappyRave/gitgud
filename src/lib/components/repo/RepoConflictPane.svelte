@@ -53,6 +53,7 @@
 <ConflictView
   {repoId}
   {merge}
+  stop={merging ? "" : rebasing ? `step ${rebasing.step}` : (sequencer?.commit ?? "")}
   revision={session.revision}
   branch={rebasing && !merging ? `${rebasing.onto} (rebased so far)` : session.branchName}
   bind:message={() => conflicts.draft, (v) => { conflicts.messageEdit = v; }}

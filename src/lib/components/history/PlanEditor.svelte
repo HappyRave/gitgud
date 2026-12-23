@@ -85,6 +85,7 @@
     const mine = ++request;
     if (shape !== predictedShape) {
       predicted = false;
+      conflictSeq += 1;
     }
     const timer = setTimeout(() => {
       repoProgress.activity("Predicting history rewrite…", () => planPreview(repoId, ask.onto, plan.base, ask.list)).then(
@@ -158,16 +159,13 @@
       return;
     }
     const mine = ++conflictSeq;
+    const { step } = conflict;
     const path = conflict.outcome.paths[0];
     const tree = conflict.outcome.tree;
     try {
       const text = await repoProgress.activity("Loading predicted conflict…", () => predictedFile(repoId, tree, path));
       if (mine === conflictSeq) {
-        showing = {
-          step: conflict.step,
-          path,
-          text,
-        };
+        showing = { step, path, text };
       }
     } catch (err) {
       if (mine === conflictSeq) {

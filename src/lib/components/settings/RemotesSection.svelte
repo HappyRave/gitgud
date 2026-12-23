@@ -19,10 +19,12 @@
   let newUrl = $state("");
   const action = new Action((m) => onerror(m));
 
-  function show(list: RemoteInfo[]) {
+  /** Shows `list`, keeping what is typed for the remotes other than the one just `saved`. */
+  function show(list: RemoteInfo[], saved?: string) {
+    const typed = new Map((remotes ?? []).filter((r) => r.name !== saved && changed(r)).map((r) => [r.name, drafts[r.name]]));
     loadError = null;
     remotes = list;
-    drafts = Object.fromEntries(list.map((r) => [r.name, { name: r.name, url: r.url, pushUrl: r.pushUrl ?? "" }]));
+    drafts = Object.fromEntries(list.map((r) => [r.name, typed.get(r.name) ?? { name: r.name, url: r.url, pushUrl: r.pushUrl ?? "" }]));
     removing = null;
   }
 
@@ -47,12 +49,12 @@
         }
       } catch (err) {
         if (list) {
-          show(list);
+          show(list, r.name);
         }
         throw err;
       }
       if (list) {
-        show(list);
+        show(list, r.name);
       }
     });
   }
@@ -67,7 +69,7 @@
   }
 
   onMount(() => {
-    remoteList(repoId).then(show, (err) => {
+    remoteList(repoId).then((list) => show(list), (err) => {
       loadError = String(err);
       onerror(loadError);
     });
@@ -100,7 +102,7 @@
               type="button"
               disabled={action.running}
               title={r.swapped}
-              onclick={() => action.run(async () => show(await remoteSetUrl(repoId, r.name, r.swapped!)))}
+              onclick={() => action.run(async () => show(await remoteSetUrl(repoId, r.name, r.swapped!), r.name))}
             >
               Switch to {r.transport === "ssh" ? "HTTPS" : "SSH"}
             </button>
@@ -112,7 +114,7 @@
               type="button"
               class="pri bad"
               disabled={action.running}
-              onclick={() => action.run(async () => show(await remoteRemove(repoId, r.name)))}>Remove</button
+              onclick={() => action.run(async () => show(await remoteRemove(repoId, r.name), r.name))}>Remove</button
             >
             <button type="button" onclick={() => (removing = null)}>Keep</button>
           {:else}

@@ -1,6 +1,6 @@
 import { BoxGeometry, Group, type InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { instance } from "./instancing";
+import { instance, shownInScene } from "./instancing";
 
 describe("instance", () => {
   it("draws copies of a mesh as one instanced mesh, leaving lone, hidden and turned-down ones", () => {
@@ -22,7 +22,7 @@ describe("instance", () => {
     changed.userData.changed = true;
 
     const done = instance(root, (m) => !m.userData.changed);
-    expect(done.meshes).toBe(3);
+    expect([...done.hidden]).toEqual(copies);
     expect(done.group.children).toHaveLength(1);
     const batch = done.group.children[0] as InstancedMesh;
     expect(batch.count).toBe(3);
@@ -31,6 +31,10 @@ describe("instance", () => {
     expect(new Vector3().setFromMatrixPosition(m).x).toBe(3);
     expect(copies.every((c) => !c.visible)).toBe(true);
     expect([lone.visible, changed.visible, off.visible]).toEqual([true, true, false]);
+    expect([copies[0], lone, off].map((o) => shownInScene(o, done.hidden))).toEqual([true, true, false]);
+    root.visible = false;
+    expect(shownInScene(copies[0], done.hidden)).toBe(false);
+    root.visible = true;
 
     done.undo();
     expect(copies.every((c) => c.visible)).toBe(true);

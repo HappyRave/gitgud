@@ -42,6 +42,9 @@
 
   let everOpened = $state(untrack(() => open));
   let prevOpen = untrack(() => open);
+  let prevRepo = untrack(() => activeRepoId);
+  /** Counts the openings and the repos shown: what reads its values on mount starts over with each. */
+  let showing = $state(0);
   let loadSeq = 0;
 
   let activeSection = $state("sec-identity");
@@ -189,12 +192,14 @@
       prevOpen = false;
       return;
     }
-    const reopened = everOpened && !prevOpen;
+    const again = everOpened && (!prevOpen || repoId !== prevRepo);
     everOpened = true;
     prevOpen = true;
-    if (reopened) {
+    prevRepo = repoId;
+    if (again) {
       error = null;
       query = "";
+      untrack(() => (showing += 1));
     }
     tick().then(() => {
       if (open) {
@@ -253,13 +258,13 @@
           {#if hits?.size === 0}<p class="none">No setting mentions “{query.trim()}”.</p>{/if}
           <p class="group-h" hidden={appSections.every((s) => out(s.id))}>App</p>
           <section id="sec-identity" class="sec kit" hidden={out("sec-identity")}>
-            <IdentitySection {activeRepoId} {activeRepoName} onerror={report} />
+            {#key showing}<IdentitySection {activeRepoId} {activeRepoName} onerror={report} />{/key}
           </section>
           <section id="sec-git" class="sec kit" aria-label="Git" hidden={out("sec-git")}>
             <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} onchoice={ongitchoice} />
           </section>
         <section id="sec-ssh" class="sec kit" aria-label="SSH" hidden={out("sec-ssh")}>
-          <SshSection {activeRepoId} onerror={report} />
+          {#key showing}<SshSection {activeRepoId} onerror={report} />{/key}
         </section>
         <section id="sec-appearance" class="sec kit" hidden={out("sec-appearance")}>
           <AppearanceSection />
@@ -291,7 +296,7 @@
           </div>
         </section>
         <section id="sec-radar" class="sec kit" hidden={out("sec-radar")}>
-          <RadarSection {activeRepoId} {activeRepoName} onerror={report} />
+          {#key showing}<RadarSection {activeRepoId} {activeRepoName} onerror={report} />{/key}
         </section>
         <section id="sec-launch" class="sec kit" hidden={out("sec-launch")}>
           <LaunchSection />
@@ -300,7 +305,7 @@
           <UpdatesSection {onclose} />
         </section>
         <section id="sec-tools" class="sec kit" hidden={out("sec-tools")}>
-          <ToolsSection {activeRepoId} onerror={report} onupdates={() => jumpTo("sec-updates")} />
+          {#key showing}<ToolsSection {activeRepoId} onerror={report} onupdates={() => jumpTo("sec-updates")} />{/key}
         </section>
 
         {#if activeRepoId != null}
@@ -308,10 +313,10 @@
             Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
           </p>
           <section id="sec-remotes" class="sec kit" aria-label="Remotes" hidden={out("sec-remotes")}>
-            <RemotesSection repoId={activeRepoId} onerror={report} />
+            {#key showing}<RemotesSection repoId={activeRepoId} onerror={report} />{/key}
           </section>
           <section id="sec-caches" class="sec kit" aria-label="Caches" hidden={out("sec-caches")}>
-            <CachesSection repoId={activeRepoId} {lfsInstalled} onerror={report} />
+            {#key showing}<CachesSection repoId={activeRepoId} {lfsInstalled} onerror={report} />{/key}
           </section>
           {#if unitySetup?.isUnity}
             <section id="sec-unity" class="sec kit" aria-label="Unity Project Setup" hidden={out("sec-unity")}>
@@ -329,7 +334,7 @@
             </section>
           {/if}
           <section id="sec-agents" class="sec kit" aria-label="Coding Agents" hidden={out("sec-agents")}>
-            <AgentsSection repoId={activeRepoId} onerror={report} />
+            {#key showing}<AgentsSection repoId={activeRepoId} onerror={report} />{/key}
           </section>
         {/if}
         </div>

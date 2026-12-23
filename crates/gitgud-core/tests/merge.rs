@@ -179,9 +179,18 @@ fn conflicts_are_grouped_unity_code_binary() {
     );
 
     let repo_ = session.get(id).unwrap().repo.clone();
+    let sides = repo_.conflict_sides("bin.dat").unwrap();
     assert_eq!(
-        repo_.conflict_sides("bin.dat").unwrap(),
+        sides.key,
+        [":1", ":2", ":3"]
+            .map(|stage| repo.git(&["rev-parse", &format!("{stage}:bin.dat")]))
+            .map(|id| id.trim().to_owned())
+            .join(":")
+    );
+    assert_eq!(
+        sides,
         ConflictSides {
+            key: sides.key.clone(),
             yours: Some(BinarySide {
                 size: 2,
                 lfs: false,

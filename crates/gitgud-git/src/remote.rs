@@ -62,6 +62,8 @@ pub struct PushInfo {
     pub remote: Option<String>,
     pub remote_branch: String,
     pub upstream: Option<String>,
+    /// The commit `upstream` was at for these counts: what a force-push may overwrite.
+    pub upstream_id: Option<String>,
     pub ahead: u32,
     pub behind: u32,
     pub needs_force: bool,
@@ -78,8 +80,9 @@ pub struct PushSpec<'a> {
     /// Its name on the remote; empty for the same one.
     pub remote_branch: &'a str,
     pub set_upstream: bool,
-    /// Overwrites the remote branch, unless it moved since the last fetch.
-    pub force_with_lease: bool,
+    /// Overwrites the remote branch only while it is at this commit id; when empty, only
+    /// while the remote has no such branch.
+    pub lease: Option<&'a str>,
 }
 
 impl Repo {
@@ -222,6 +225,7 @@ impl Repo {
                 "merge",
                 "--ff-only",
                 "--no-stat",
+                "--no-autostash",
                 "--progress",
                 "--end-of-options",
                 upstream,
@@ -313,10 +317,12 @@ impl Repo {
                 .map(|r| map_remote_tracking_ref(&repo, r, &remote_branch))
         };
 
+        let mut upstream_id = None;
         let (upstream, ahead, behind, commits) = if let Some(full) = &upstream_full
             && let Some(mut u) = repo.try_find_reference(full.as_str()).map_err(read_err)?
         {
             let up_id = u.peel_to_id().map_err(read_err)?.detach();
+            upstream_id = Some(up_id.to_string());
             let short_up = Some(u.name().shorten().to_string());
             if tip == up_id {
                 (short_up, 0, 0, Vec::new())
@@ -357,6 +363,7 @@ impl Repo {
             remote,
             remote_branch,
             upstream,
+            upstream_id,
             ahead,
             behind,
             needs_force: behind > 0,
@@ -390,9 +397,10 @@ impl Repo {
         if push.set_upstream {
             args.push("--set-upstream");
         }
-        if push.force_with_lease {
-            args.push("--force-with-lease");
-        }
+        let lease = push
+            .lease
+            .map(|id| format!("--force-with-lease=refs/heads/{target}:{id}"));
+        args.extend(lease.as_deref());
         args.push("--end-of-options");
         args.push(remote);
         args.push(&refspec);

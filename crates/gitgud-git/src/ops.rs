@@ -1,20 +1,35 @@
 use std::collections::HashSet;
+use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cli::{GitCli, command_error, failure_message};
 use crate::repo::{EntryKind, Error, Repo, read_err};
 
 /// Options for creating or amending a commit (spec §3.2).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitOptions {
     #[serde(default)]
     pub amend: bool,
+    /// The commit an amend is meant for: refused once HEAD is another one.
+    #[serde(default)]
+    pub expected: Option<String>,
     #[serde(default)]
     pub signoff: bool,
     #[serde(default)]
     pub no_verify: bool,
+    /// Commit even when it undoes earlier commits.
+    #[serde(default)]
+    pub undo_commits: bool,
+}
+
+/// The commit an amend would replace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadMessage {
+    pub id: String,
+    pub message: String,
 }
 
 /// How `git reset` moves HEAD, the index and the working tree.
@@ -63,7 +78,7 @@ impl Repo {
     /// [`Error::Command`] with git's message: nothing staged, an empty message,
     /// a rejecting hook.
     pub fn commit(&self, git: &GitCli, message: &str) -> Result<(), Error> {
-        self.commit_with(git, message, CommitOptions::default())
+        self.commit_with(git, message, &CommitOptions::default())
     }
 
     /// Commits or amends the index with `message` and `options`.
@@ -74,10 +89,20 @@ impl Repo {
         &self,
         git: &GitCli,
         message: &str,
-        options: CommitOptions,
+        options: &CommitOptions,
     ) -> Result<(), Error> {
         let mut args = vec!["commit", "-q", "--file=-"];
         if options.amend {
+            if let Some(expected) = &options.expected
+                && self
+                    .head_commit_message()?
+                    .is_none_or(|h| h.id != *expected)
+            {
+                return Err(Error::Refused(
+                    "the last commit isn't the one Amend was ticked for: untick it and tick it again"
+                        .into(),
+                ));
+            }
             args.push("--amend");
         }
         if options.signoff {
@@ -90,18 +115,21 @@ impl Repo {
             .map(drop)
     }
 
-    /// Full commit message of HEAD, or `None` when HEAD is unborn.
+    /// HEAD's commit and full message, or `None` when HEAD is unborn.
     ///
     /// # Errors
     /// [`Error::Read`] when HEAD can't be read.
-    pub fn head_commit_message(&self) -> Result<Option<String>, Error> {
+    pub fn head_commit_message(&self) -> Result<Option<HeadMessage>, Error> {
         let repo = self.gix();
         if repo.head().map_err(read_err)?.is_unborn() {
             return Ok(None);
         }
         let commit = repo.head_commit().map_err(read_err)?;
         let raw = commit.message_raw().map_err(read_err)?;
-        Ok(Some(raw.to_string().trim_end_matches('\n').to_owned()))
+        Ok(Some(HeadMessage {
+            id: commit.id.to_string(),
+            message: raw.to_string().trim_end_matches('\n').to_owned(),
+        }))
     }
 
     /// Resets the current branch to `target` with `mode`.
@@ -128,7 +156,15 @@ impl Repo {
     /// # Errors
     /// [`Error::Command`] when `target` doesn't resolve, or [`Error::Read`].
     pub fn reset_hard_paths(&self, git: &GitCli, target: &str) -> Result<Vec<String>, Error> {
-        let mut paths = self.checkout_rev_paths(git, target)?;
+        self.with_tracked_changes(self.checkout_rev_paths(git, target)?)
+    }
+
+    /// `paths` and every tracked file with local changes: what git overwrites when it
+    /// throws an operation in progress or local work away.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when the status can't be read.
+    pub fn with_tracked_changes(&self, mut paths: Vec<String>) -> Result<Vec<String>, Error> {
         for entry in self.status()?.entries {
             if entry.kind != EntryKind::Untracked {
                 paths.push(entry.path);
@@ -227,6 +263,17 @@ impl Repo {
         args: &[&str],
         paths: &[P],
     ) -> Result<(), Error> {
+        self.with_paths_env(git, args, paths, &[])
+    }
+
+    /// As [`Repo::with_paths`], with extra environment variables.
+    pub(crate) fn with_paths_env<P: AsRef<str>>(
+        &self,
+        git: &GitCli,
+        args: &[&str],
+        paths: &[P],
+        env: &[(&str, &Path)],
+    ) -> Result<(), Error> {
         if paths.is_empty() {
             return Ok(());
         }
@@ -235,7 +282,8 @@ impl Repo {
         full.extend_from_slice(args);
         full.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
         let paths: Vec<&str> = paths.iter().map(AsRef::as_ref).collect();
-        git.run(self.root(), &full, Some(paths.join("\0").as_bytes()))
+        let stdin = paths.join("\0");
+        git.run_env(self.root(), &full, Some(stdin.as_bytes()), env)
             .map(drop)
     }
 }

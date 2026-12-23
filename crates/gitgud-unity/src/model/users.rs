@@ -109,7 +109,7 @@ fn files_naming(
         Version::Parent(id) => Some(format!("{id}^")),
         _ => None,
     };
-    let mut args = vec!["grep", "-l", "-F", "-e", guid.as_str()];
+    let mut args = vec!["grep", "-l", "-z", "-F", "-e", guid.as_str()];
     if matches!(version, Version::Index) {
         args.push("--cached");
     }
@@ -127,7 +127,7 @@ fn files_naming(
     }
     let prefix = rev.map(|r| format!("{r}:")).unwrap_or_default();
     Ok(out
-        .lines()
+        .split_terminator('\0')
         .map(|l| l.strip_prefix(&prefix).unwrap_or(l).to_owned())
         .collect())
 }

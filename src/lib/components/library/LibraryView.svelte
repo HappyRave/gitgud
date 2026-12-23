@@ -221,7 +221,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (!active || suspended || draft || menu || more) {
+    if (event.defaultPrevented || !active || suspended || draft || menu || more) {
       return;
     }
     if (event.key === "Escape" && sideOpen) {

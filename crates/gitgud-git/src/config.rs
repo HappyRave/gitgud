@@ -136,8 +136,8 @@ fn parse_stale_lfs_verify_url(line: &[u8]) -> Option<String> {
 }
 
 fn is_section_header(line: &[u8]) -> bool {
-    let trimmed = line.trim_ascii();
-    trimmed.starts_with(b"[") && trimmed.ends_with(b"]")
+    // A key or a comment can follow on the same line.
+    line.trim_ascii_start().starts_with(b"[")
 }
 
 fn url_origin(url: &str) -> Option<String> {
@@ -470,6 +470,18 @@ mod tests {
                 user_email: None,
             }
         );
+    }
+
+    #[test]
+    fn a_section_header_can_have_a_comment_or_a_key_behind_it() {
+        for line in [
+            "[core]\n",
+            "\t[remote \"a\"] # mine\n",
+            "[core] bare = true\n",
+        ] {
+            assert!(is_section_header(line.as_bytes()), "{line}");
+        }
+        assert!(!is_section_header(b"url = a[0]\n"));
     }
 
     #[test]

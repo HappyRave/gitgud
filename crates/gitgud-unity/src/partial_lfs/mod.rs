@@ -379,8 +379,24 @@ pub fn follow_key(git: &GitCli, repo: &Repo, worktree: Vec<String>) -> Result<St
     Ok(key)
 }
 
+/// Writes `bytes` over `file`; a read-only one (an LFS file nobody locked) stays read-only.
+fn overwrite(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let perms = std::fs::metadata(file)?.permissions();
+    if !perms.readonly() {
+        return std::fs::write(file, bytes);
+    }
+    let mut writable = perms.clone();
+    #[allow(clippy::permissions_set_readonly_false)]
+    writable.set_readonly(false);
+    std::fs::set_permissions(file, writable)?;
+    let written = std::fs::write(file, bytes);
+    std::fs::set_permissions(file, perms)?;
+    written
+}
+
 /// Writes the pointer back over each of `files` whose object is in the store and that
-/// has no change, staged or not, then refreshes their index entries (same blob).
+/// has no change, staged or not, then refreshes their index entries (same blob). One that
+/// can't be written stays downloaded, logged.
 fn to_pointers(git: &GitCli, repo: &Repo, files: &[&PlanFile]) -> Result<(), Error> {
     if files.is_empty() {
         return Ok(());
@@ -403,8 +419,10 @@ fn to_pointers(git: &GitCli, repo: &Repo, files: &[&PlanFile]) -> Result<(), Err
         if !lfs_is_hydrated(repo, &oid) {
             continue;
         }
-        std::fs::write(repo.root().join(&f.path), &pointer).map_err(read_err)?;
-        done.push(f.path.clone());
+        match overwrite(&repo.root().join(&f.path), &pointer) {
+            Ok(()) => done.push(f.path.clone()),
+            Err(e) => eprintln!("gitgud: {} stays downloaded: {e}", f.path),
+        }
     }
     if done.is_empty() {
         return Ok(());

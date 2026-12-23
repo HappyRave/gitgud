@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  import { SvelteSet } from "svelte/reactivity";
   import { tick, untrack, type Snippet } from "svelte";
   import { conflictText, type Chunk, type ConflictText } from "$lib/api";
   import { failure } from "$lib/failure";
   import { conflictKey } from "$lib/keys";
+  import { HeldPicks, type TextPicks } from "$lib/merge/heldPicks";
   import { conflictIndices, describePicks, foldSame, pickLines, resultText, type Pick } from "$lib/merge/resolve";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { sameData } from "$lib/util";
   import FileName from "$lib/components/chrome/FileName.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -20,6 +22,7 @@
     theirsLabel,
     busy = false,
     suspended = false,
+    held = new HeldPicks(),
     onsave,
     onunmergeable,
   }: {
@@ -34,6 +37,8 @@
     theirsLabel: string;
     busy?: boolean;
     suspended?: boolean;
+    /** The file's picks, kept by the parent while another file shows. */
+    held?: TextPicks;
     onsave: (content: string, how: string) => void;
     /** The file can't be merged as text (binary, deleted on one side): pick a side instead. */
     onunmergeable: (path: string) => void;
@@ -44,7 +49,7 @@
   let text = $state.raw<ConflictText | null>(null);
   let error = $state<string | null>(null);
   const repoProgress = getRepoProgress();
-  const picks = new SvelteMap<number, Pick>();
+  const picks = $derived(held.picks);
   /** Folded runs the user opened, by chunk index. */
   const unfolded = new SvelteSet<number>();
   const CHUNK_BLOCK = 80;
@@ -97,7 +102,6 @@
       if (fileKey !== loadedKey) {
         loadedKey = fileKey;
         text = null;
-        picks.clear();
         unfolded.clear();
         editing = null;
         current = 0;
@@ -109,12 +113,14 @@
         if (stale) {
           return;
         }
-        if (text?.chunks.length !== t.chunks.length) {
+        if (!sameData(held.on, t)) {
           picks.clear();
           unfolded.clear();
+          editing = null;
           current = 0;
+          held.on = t;
         }
-        text = t;
+        text = held.on;
       },
       (err) => {
         if (stale) {

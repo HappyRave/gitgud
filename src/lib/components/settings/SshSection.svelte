@@ -63,12 +63,14 @@
     const label = hostLabel(h.target);
     const keys = usableKeys(ssh?.keys ?? []);
     tries[label] = Object.fromEntries(keys.map((k) => [k.name, "running" as const]));
+    // Testing the host meanwhile takes the list away.
+    const results = tries[label];
     await Promise.all(
       keys.map(async (k) => {
         try {
-          tries[label][k.name] = await sshTest(h.target, k.name);
+          results[k.name] = await sshTest(h.target, k.name);
         } catch (err) {
-          tries[label][k.name] = { ok: false, unknownHost: false, message: String(err) };
+          results[k.name] = { ok: false, unknownHost: false, message: String(err) };
         }
       }),
     );
@@ -85,7 +87,7 @@
   function trust(h: SshHost) {
     const label = hostLabel(h.target);
     action.run(async () => {
-      await sshTrustHost(h.target.host, h.target.port, scans[label].map((k) => k.line));
+      await sshTrustHost(h.target, scans[label].map((k) => k.line));
       delete scans[label];
       await load();
       await test(h);
@@ -185,7 +187,7 @@
                 disabled={action.running}
                 onclick={() =>
                   action.run(async () => {
-                    scans[label] = await sshScanHost(h.target.host, h.target.port);
+                    scans[label] = await sshScanHost(h.target);
                   })}
                 >Check host key…</button
               >

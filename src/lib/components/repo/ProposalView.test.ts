@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { FileDiff, ProposalSummary } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
@@ -46,7 +46,7 @@ function setup(proposal: ProposalSummary = PROPOSAL) {
     file_diff: ({ path }) => diffOf(path),
   });
   const onapprove = vi.fn();
-  const onrequestchanges = vi.fn();
+  const onrequestchanges = vi.fn(() => Promise.resolve(true));
   const onreject = vi.fn();
   const onclose = vi.fn();
   render(ProposalView, {
@@ -113,10 +113,24 @@ describe("ProposalView", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
 
     expect(onrequestchanges).toHaveBeenCalledWith("Include Engine.cs.meta too");
-    expect(input.value).toBe("");
+    await waitFor(() => expect(input.value).toBe(""));
 
     await fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     expect(onreject).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the feedback that couldn't be sent, and sends it once", async () => {
+    const { onrequestchanges } = setup();
+    let answer = (_sent: boolean) => {};
+    onrequestchanges.mockImplementation(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const input = screen.getByLabelText("Change request feedback") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Include the meta" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onrequestchanges).toHaveBeenCalledTimes(1);
+    answer(false);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Request changes" })).toBeEnabled());
+    expect(input.value).toBe("Include the meta");
   });
 
   it("ignores Ctrl+Enter and Ctrl+Shift+X while suspended", async () => {

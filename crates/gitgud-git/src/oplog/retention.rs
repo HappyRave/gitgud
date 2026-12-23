@@ -233,6 +233,7 @@ mod tests {
             merge: Vec::new(),
             rebasing: None,
             branches: Vec::new(),
+            branch_config: Vec::new(),
             stash_ref: None,
             stash_log: None,
         };

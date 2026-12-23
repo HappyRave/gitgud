@@ -2,12 +2,13 @@
   import { setGraphOrder, type GraphOrder } from "$lib/api";
   import { graphOrderOp } from "$lib/graph/order.svelte";
   import { prefs, setGraphOrderPref } from "$lib/prefs.svelte";
+  import Seg from "$lib/components/chrome/Seg.svelte";
 
   let { onerror }: { onerror: (err: unknown) => void } = $props();
 
-  const options: { order: GraphOrder; label: string; title: string }[] = [
-    { order: "date", label: "Date", title: "Date order: commits by time, branches interleaved" },
-    { order: "ancestor", label: "Ancestor", title: "Ancestor order: each branch's commits kept together" },
+  const options: { value: GraphOrder; label: string; title: string }[] = [
+    { value: "date", label: "Date", title: "Date order: commits by time, branches interleaved" },
+    { value: "ancestor", label: "Ancestor", title: "Ancestor order: each branch's commits kept together" },
   ];
 
   async function choose(order: GraphOrder) {
@@ -35,22 +36,17 @@
   }
 </script>
 
-<span class="seg order" role="group" aria-label="Graph order">
-  {#each options as o (o.order)}
-    <button type="button" class="tbtn" class:on={prefs.graphOrder === o.order} aria-pressed={prefs.graphOrder === o.order} title={o.title} onclick={() => choose(o.order)}
-      >{o.label}</button
-    >
-  {/each}
-</span>
+<span class="order"><Seg label="Graph order" {options} value={prefs.graphOrder} onpick={choose} /></span>
 
 <style>
   .order {
+    display: inline-flex;
     text-transform: none;
     letter-spacing: 0;
     font-weight: 400;
     flex: none;
   }
-  .tbtn {
+  .order :global(.tbtn) {
     display: inline-block;
     align-content: center;
     height: 18px;

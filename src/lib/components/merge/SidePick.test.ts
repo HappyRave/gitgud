@@ -2,11 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { font } from "$lib/test/font";
 import { mockCommands } from "$lib/test/ipc";
+import { mountLive } from "$lib/test/liveProps.svelte";
 import SidePick from "./SidePick.svelte";
 
 describe("SidePick merge by property offer (R9)", () => {
   const path = "Assets/Boat.controller";
   const sides = () => ({
+    key: "1",
     yours: { size: 900, lfs: true, oid: "aa".repeat(32), hydrated: true },
     theirs: { size: 910, lfs: true, oid: "bb".repeat(32), hydrated: true },
   });
@@ -66,6 +68,32 @@ describe("SidePick merge by property offer (R9)", () => {
     expect(await screen.findByText("1 only main")).toBeInTheDocument();
   });
 
+  it("a status read during the fetch leaves the view as it is, and the button comes back", async () => {
+    let land = () => {};
+    const calls = mockCommands({
+      conflict_sides: sides,
+      property_merge_offer: () => ({ kind: "needsFetch", missing: [{ side: "theirs", oid: "cc".repeat(32), size: 2048 }] }),
+      lfs_fetch_object: () => new Promise((_, reject) => (land = () => reject("offline"))),
+    });
+    const view = mountLive(SidePick, {
+      repoId: 1,
+      path,
+      revision: 0,
+      yoursLabel: "main",
+      theirsLabel: "lighting",
+      onpick: vi.fn(),
+      onmergebyproperty: vi.fn(),
+    });
+    await fireEvent.click(await screen.findByRole("button", { name: /^Fetch it \(/ }));
+    view.props.revision = 1;
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "conflict_sides")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Fetching…" })).toBeDisabled();
+    expect(calls.filter((c) => c.cmd === "property_merge_offer"), "nothing to count again").toHaveLength(1);
+    land();
+    expect(await screen.findByText("offline")).toBeInTheDocument();
+    view.destroy();
+  });
+
   it("says why it can't", async () => {
     mockCommands({
       conflict_sides: sides,
@@ -83,6 +111,7 @@ describe("SidePick", () => {
     let theirsHydrated = false;
     const calls = mockCommands({
       conflict_sides: () => ({
+        key: "1",
         yours: { size: 1024, lfs: true, oid: oidYours, hydrated: true },
         theirs: { size: 30 * 1024 * 1024, lfs: true, oid: oidTheirs, hydrated: theirsHydrated },
       }),
@@ -132,7 +161,7 @@ describe("SidePick", () => {
     );
     Object.defineProperty(document, "fonts", { configurable: true, value: { add: vi.fn(), delete: vi.fn() } });
     const calls = mockCommands({
-      conflict_sides: () => ({ yours: { size: 2048, lfs: false, hydrated: true }, theirs: null }),
+      conflict_sides: () => ({ key: "1", yours: { size: 2048, lfs: false, hydrated: true }, theirs: null }),
       font_info: () => font({ A: 1 }),
     });
     render(SidePick, {

@@ -6,75 +6,12 @@ export interface RepoEventHandlers {
 }
 
 const byRepo = new Map<number, Set<RepoEventHandlers>>();
-let refs = 0;
-let gen = 0;
-let stopChanged: (() => void) | null = null;
-let stopNews: (() => void) | null = null;
 
-function subscribe() {
-  const token = ++gen;
-  onRepoChanged((id, changes) => {
-    const handlers = byRepo.get(id);
-    if (!handlers) {
-      return;
-    }
-    for (const h of handlers) {
-      h.onChanged(changes);
-    }
-  }).then(
-    (unlisten) => {
-      if (token === gen && refs > 0) {
-        stopChanged = unlisten;
-      } else {
-        unlisten();
-      }
-    },
-    (err) => console.error("listen repo-changed:", err),
-  );
-  onRepoNews((news) => {
-    const handlers = byRepo.get(news.id);
-    if (!handlers) {
-      return;
-    }
-    for (const h of handlers) {
-      h.onNews(news);
-    }
-  }).then(
-    (unlisten) => {
-      if (token === gen && refs > 0) {
-        stopNews = unlisten;
-      } else {
-        unlisten();
-      }
-    },
-    (err) => console.error("listen repo-news:", err),
-  );
-}
+/** Hands `repo-changed` events to the repos registered; one subscription serves every tab. */
+export const followRepoChanges = () => onRepoChanged((id, changes) => byRepo.get(id)?.forEach((h) => h.onChanged(changes)));
 
-/** Keeps one app-level `repo-changed` / `repo-news` subscription shared across mounted repo tabs. */
-export function acquireRepoEvents(): () => void {
-  let released = false;
-  if (refs === 0) {
-    refs = 1;
-    subscribe();
-  } else {
-    refs += 1;
-  }
-  return () => {
-    if (released) {
-      return;
-    }
-    released = true;
-    refs = Math.max(0, refs - 1);
-    if (refs === 0) {
-      gen += 1;
-      stopChanged?.();
-      stopChanged = null;
-      stopNews?.();
-      stopNews = null;
-    }
-  };
-}
+/** Hands `repo-news` events to the repos registered; one subscription serves every tab. */
+export const followRepoNews = () => onRepoNews((news) => byRepo.get(news.id)?.forEach((h) => h.onNews(news)));
 
 /** Routes `repo-changed` and `repo-news` events for `id` to `handlers` until the returned cleanup runs. */
 export function registerRepo(id: number, handlers: RepoEventHandlers): () => void {

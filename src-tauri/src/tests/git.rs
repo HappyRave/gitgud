@@ -208,7 +208,7 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     .unwrap();
     ipc.call(
         "stash_op",
-        json!({ "id": id, "op": { "kind": "pop", "index": 0 } }),
+        json!({ "id": id, "op": { "kind": "pop", "stash": repo.git(&["rev-parse", "stash"]).trim() } }),
     )
     .unwrap();
     ipc.call(
@@ -248,7 +248,7 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     assert!(!diff["hunks"].as_array().unwrap().is_empty());
     ipc.call(
         "stash_op",
-        json!({ "id": id, "op": { "kind": "pop", "index": 0 } }),
+        json!({ "id": id, "op": { "kind": "pop", "stash": list[0]["id"] } }),
     )
     .unwrap();
     assert_eq!(
@@ -268,7 +268,7 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
     .unwrap();
     assert!(
         ipc.call("head_commit_message", json!({ "id": id }))
-            .unwrap()
+            .unwrap()["message"]
             .as_str()
             .unwrap()
             .contains("Signed-off-by:")
@@ -291,6 +291,39 @@ fn branch_ops_commit_options_reset_and_stash_through_ipc() {
         json!({ "id": id, "op": { "kind": "delete", "name": "feat/b", "force": false } }),
     )
     .unwrap();
+}
+
+#[test]
+fn reversions_head_distance_and_fast_forward_through_ipc() {
+    let ipc = Ipc::new();
+    let repo = TestRepo::init();
+    repo.write("a.txt", "old").commit_all("base");
+    repo.write("a.txt", "new").commit_all("tweak");
+    let tweak = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    let id = open(&ipc, &repo)["id"].clone();
+
+    let target = json!({ "id": id, "commit": tweak });
+    assert_eq!(
+        ipc.call("head_distance", target.clone()).unwrap(),
+        json!({ "ahead": 0, "behind": 1 })
+    );
+    ipc.call("fast_forward", target).unwrap();
+    let file = repo.path().join("a.txt");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+
+    std::fs::write(&file, "old").unwrap();
+    ipc.call(
+        "worktree_mutate",
+        json!({ "id": id, "action": { "kind": "stage", "paths": ["a.txt"] } }),
+    )
+    .unwrap();
+    let found = ipc.call("staged_reversions", json!({ "id": id })).unwrap();
+    assert_eq!(found.as_array().unwrap().len(), 1);
+    assert_eq!(found[0]["commit"], json!(tweak));
+    assert_eq!(found[0]["shortId"], json!(tweak[..7]));
+    assert_eq!(found[0]["subject"], "tweak");
+    assert_eq!(found[0]["paths"], json!(["a.txt"]));
 }
 
 #[test]
@@ -415,7 +448,7 @@ fn pull_push_sequencer_and_pr_url_through_ipc() {
     local.write("p.txt", "p").commit_all("pushable");
     ipc.call(
         "push",
-        json!({ "id": id, "remote": "origin", "branch": "main", "remoteBranch": "main", "setUpstream": false, "forceWithLease": false, "unlock": [] }),
+        json!({ "id": id, "remote": "origin", "branch": "main", "remoteBranch": "main", "setUpstream": false, "lease": info["upstreamId"], "unlock": [] }),
     )
     .unwrap();
     assert_eq!(

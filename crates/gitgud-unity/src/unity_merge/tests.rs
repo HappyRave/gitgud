@@ -360,6 +360,117 @@ fn a_list_resized_on_both_sides_is_one_clash() {
     assert!(!m.rows[0].editable);
 }
 
+fn records(items: &[(&str, u32)]) -> String {
+    let items: String = items
+        .iter()
+        .map(|(name, speed)| format!("  - name: {name}\n    hp: 1\n    speed: {speed}\n"))
+        .collect();
+    format!("--- !u!114 &1\nMonoBehaviour:\n  enemies:\n{items}")
+}
+
+#[test]
+fn records_moved_on_one_side_and_edited_on_the_other_are_one_clash() {
+    let base = records(&[("a", 5), ("b", 5), ("c", 5)]);
+    let edited = records(&[("a", 5), ("b", 5), ("c", 9)]);
+    for moved in [
+        records(&[("b", 5), ("a", 5), ("c", 5)]),
+        records(&[("b", 5), ("c", 5), ("d", 5)]),
+    ] {
+        for (ours, theirs) in [(&moved, &edited), (&edited, &moved)] {
+            let m = analyzed(&base, ours, theirs);
+            assert_eq!(m.rows.len(), 1, "{:#?}", m.rows);
+            assert_eq!((m.clashes, m.rows[0].property.as_str()), (1, "enemies"));
+        }
+    }
+
+    let other = records(&[("a", 7), ("b", 5), ("c", 5)]);
+    let both = records(&[("a", 7), ("b", 5), ("c", 9)]);
+    assert_eq!(merged(&base, &edited, &other, &[]).text, both);
+}
+
+/// A GameObject `id`0 and its transform `id`, under transform `father`.
+fn node(id: u32, father: u32, children: &[u32]) -> String {
+    let children = match children {
+        [] => " []\n".to_owned(),
+        ids => {
+            let ids: Vec<String> = ids.iter().map(|c| format!("  - {{fileID: {c}}}")).collect();
+            format!("\n{}\n", ids.join("\n"))
+        }
+    };
+    format!(
+        "--- !u!1 &{id}0\nGameObject:\n  m_Component:\n  - component: {{fileID: {id}}}\n  m_Name: G{id}\n\
+         --- !u!4 &{id}\nTransform:\n  m_GameObject: {{fileID: {id}0}}\n  m_Children:{children}  m_Father: {{fileID: {father}}}\n"
+    )
+}
+
+fn scene_with_roots(roots: &[u32]) -> String {
+    let nodes: String = roots.iter().map(|id| node(*id, 0, &[])).collect();
+    let list: String = roots
+        .iter()
+        .map(|id| format!("  - {{fileID: {id}}}\n"))
+        .collect();
+    format!("{nodes}--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n{list}")
+}
+
+#[test]
+fn scene_roots_added_on_both_sides_both_stay_in_the_scene() {
+    let (base, ours, theirs) = (
+        scene_with_roots(&[1, 2]),
+        scene_with_roots(&[1, 2, 3]),
+        scene_with_roots(&[1, 2, 4]),
+    );
+    let m = analyzed(&base, &ours, &theirs);
+    let order = m.rows.iter().find(|r| r.kind == RowKind::Order).unwrap();
+    let out = merged(&base, &ours, &theirs, &[pick(&order.id, PickChoice::Yours)]);
+    assert_eq!(out.unresolved, 0);
+    let roots = out.text.split("m_Roots:\n").nth(1).unwrap();
+    assert_eq!(
+        roots,
+        "  - {fileID: 1}\n  - {fileID: 2}\n  - {fileID: 3}\n  - {fileID: 4}\n"
+    );
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+}
+
+#[test]
+fn an_object_both_sides_moved_keeps_the_picked_parent_only() {
+    let scene = |father: u32, children: [&[u32]; 3]| {
+        node(1, 0, children[0])
+            + &node(2, 0, children[1])
+            + &node(3, 0, children[2])
+            + &node(4, father, &[])
+    };
+    let base = scene(1, [&[4], &[], &[]]);
+    let ours = scene(2, [&[], &[4], &[]]);
+    let theirs = scene(3, [&[], &[], &[4]]);
+    for (choice, expected) in [(PickChoice::Yours, &ours), (PickChoice::Theirs, &theirs)] {
+        let out = merged(&base, &ours, &theirs, &[pick("4/m_Father", choice)]);
+        assert_eq!((&out.text, out.unresolved), (expected, 0));
+        assert!(out.issues.is_empty(), "{:?}", out.issues);
+    }
+}
+
+#[test]
+fn a_component_added_to_a_prefab_instance_goes_and_stays_with_it() {
+    let keep = "--- !u!21 &9\nMaterial:\n  m_A: 1\n";
+    let instance = |name: &str| {
+        format!(
+            "{keep}--- !u!1001 &500\nPrefabInstance:\n  m_Name: {name}\n  m_SourcePrefab: {{fileID: 0}}\n\
+             --- !u!1 &501 stripped\nGameObject:\n  m_PrefabInstance: {{fileID: 500}}\n\
+             --- !u!65 &502\nBoxCollider:\n  m_GameObject: {{fileID: 501}}\n"
+        )
+    };
+    let (base, theirs) = (instance("a"), instance("b"));
+    let m = analyzed(&base, keep, &theirs);
+    assert_eq!((m.rows.len(), m.clashes), (1, 1), "{:#?}", m.rows);
+    let kept = merged(
+        &base,
+        keep,
+        &theirs,
+        &[pick(&m.rows[0].id, PickChoice::Theirs)],
+    );
+    assert_eq!((kept.text, kept.unresolved), (theirs, 0));
+}
+
 const PREFAB_INSTANCE: &str = "%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!1001 &500

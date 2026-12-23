@@ -1,5 +1,6 @@
 import { NO_STATS } from "$lib/changes/rows";
 import { repoTabContext, type RepoTab } from "$lib/repo/context";
+import { RepoMenus, type RepoMenusDeps } from "$lib/repo/menus";
 import { vi, type Mock } from "vitest";
 
 type Fake<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K] };
@@ -28,7 +29,7 @@ function part(defaults: object = {}, over: object = {}): object {
 
 /** A reactive repo tab for components under test: `parts` sets members, the rest are defaults or mocks. */
 export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: Map<symbol, RepoTab> } {
-  const tab = {
+  const tab: FakeTab = {
     session: part(
       {
         id: 1,
@@ -72,7 +73,7 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
       },
       parts.commands,
     ),
-    menus: part({}, parts.menus),
+    menus: part({ refs: () => new RepoMenus(tab as unknown as RepoMenusDeps).refs() }, parts.menus),
     extras: part(
       {
         branchData: null,
@@ -92,6 +93,7 @@ export function fakeRepoTab(parts: FakeTabParts = {}): { tab: FakeTab; context: 
         linkedWorktrees: [],
         stackList: [],
         metaIssues: [],
+        reversions: [],
         stats: NO_STATS,
         opLogBump: 0,
         opStats: null,

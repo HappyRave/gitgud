@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { toggleSet } from "$lib/util";
   import { lfsLocksInPush, openExternalUrl, pushInfo, type LfsLock, type PushInfo } from "$lib/api";
+  import type { PushOptions } from "$lib/repo/dialogs";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -19,14 +20,7 @@
     initialForce?: boolean;
     locksSupported?: boolean;
     busy?: boolean;
-    onpush: (opts: {
-      remote: string;
-      branch: string;
-      remoteBranch: string;
-      setUpstream: boolean;
-      forceWithLease: boolean;
-      unlockPaths: string[];
-    }) => void;
+    onpush: (opts: PushOptions) => void;
     oncancel: () => void;
   } = $props();
 
@@ -41,12 +35,20 @@
   let cancelButton = $state<HTMLButtonElement | null>(null);
   let pushButton = $state<HTMLButtonElement | null>(null);
 
+  const target = $derived(remoteBranch.trim() || (info?.branch ?? ""));
+  /** Another branch was typed in: the counts, the lease and the locks aren't about it. */
+  const retyped = $derived(!!info && target !== info.remoteBranch);
+  const force = $derived(forceWithLease && !retyped);
+  const upToDate = $derived(!!info?.upstream && !retyped && info.ahead === 0);
+
   /** Taken per remote picked: a slower answer for an earlier pick is dropped. */
   let loadSeq = 0;
 
   function load(targetRemote?: string) {
     const mine = ++loadSeq;
     error = null;
+    info = null;
+    pushLocks = [];
     pushInfo(repoId, targetRemote).then(
       async (res) => {
         if (mine !== loadSeq) {
@@ -69,12 +71,7 @@
                 unlockSelection.add(l.path);
               }
             })
-            .catch((err) => {
-              console.error("locks in push:", err);
-              if (mine === loadSeq) {
-                pushLocks = [];
-              }
-            });
+            .catch((err) => console.error("locks in push:", err));
         }
         await tick();
         if (mine !== loadSeq) {
@@ -108,10 +105,10 @@
     onpush({
       remote,
       branch: info.branch,
-      remoteBranch: remoteBranch.trim() || info.branch,
+      remoteBranch: target,
       setUpstream,
-      forceWithLease,
-      unlockPaths: pushLocks.filter((l) => unlockSelection.has(l.path)).map((l) => l.path),
+      lease: force ? (info.upstreamId ?? "") : null,
+      unlockPaths: retyped ? [] : pushLocks.filter((l) => unlockSelection.has(l.path)).map((l) => l.path),
     });
   }
 </script>
@@ -143,16 +140,16 @@
       </label>
     </div>
 
-    {#if info.behind > 0}
+    {#if !retyped && info.behind > 0}
       <div class="flag bad">
         <b>{info.upstream ?? `${remote}/${remoteBranch}`}</b> has <b>{info.behind}</b>
         {info.behind === 1 ? "commit" : "commits"} not on <b>{info.branch}</b>. Force-pushing with lease replaces them on the remote.
       </div>
     {/if}
 
-    {#if info.ahead === 0 && !forceWithLease}
-      <p class="ok"><Icon name="check" /> Nothing new to push ({info.upstream ?? `${remote}/${remoteBranch}`} is up to date).</p>
-    {:else if info.ahead > 0}
+    {#if upToDate && !force}
+      <p class="ok"><Icon name="check" /> Nothing new to push ({info.upstream} is up to date).</p>
+    {:else if !retyped && info.ahead > 0}
       <p class="ab">
         {info.ahead} {info.ahead === 1 ? "commit" : "commits"} to send to <b>{remote}/{remoteBranch}</b>:
       </p>
@@ -173,13 +170,13 @@
           <span>Set upstream tracking (<code>--set-upstream</code>)</span>
         </label>
       {/if}
-      {#if initialForce || info.needsForce}
+      {#if !retyped && (initialForce || info.needsForce)}
         <label class="chk">
           <input type="checkbox" bind:checked={forceWithLease} />
           <span>Force-push safely (<code>--force-with-lease</code>)</span>
         </label>
       {/if}
-      {#if pushLocks.length > 0}
+      {#if !retyped && pushLocks.length > 0}
         <div class="locklist" aria-label="LFS locks in push">
           <div class="ab">Unlock LFS files after push:</div>
           {#each pushLocks as lock (lock.path)}
@@ -207,13 +204,13 @@
     <button bind:this={cancelButton} onclick={oncancel}><span class="run">Cancel <span class="k">Esc</span></span></button>
     <button
       class="pri"
-      class:bad={forceWithLease}
+      class:bad={force}
       bind:this={pushButton}
-      disabled={!info || !remote || busy || (info.ahead === 0 && !forceWithLease)}
+      disabled={!info || !remote || busy || (upToDate && !force)}
       onclick={submit}
     >
       <span class="run"
-        >{forceWithLease ? "Force-push with lease" : info?.upstream ? "Push" : "Publish branch"} <span class="k"><Icon name="kEnter" /></span></span
+        >{force ? "Force-push with lease" : info?.upstream ? "Push" : "Publish branch"} <span class="k"><Icon name="kEnter" /></span></span
       >
     </button>
   {/snippet}

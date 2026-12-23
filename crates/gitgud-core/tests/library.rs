@@ -417,6 +417,8 @@ fn library_crud_persistence_and_undo_redo() {
             .pinned
     );
 
+    assert!(store.rename_folder(&vr_id, "VR/AR").is_err());
+    assert!(store.create_folder("VR/AR", None).is_err());
     let snap = store.rename_folder(&vr_id, "Virtual Reality").unwrap();
     assert!(
         snap.state

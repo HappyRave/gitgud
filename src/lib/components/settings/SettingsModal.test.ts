@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { type ComponentProps, tick } from "svelte";
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { CacheStats } from "$lib/api";
@@ -16,6 +17,7 @@ import {
   storeTextSize,
 } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
+import { mountLive } from "$lib/test/liveProps.svelte";
 import SettingsModal from "./SettingsModal.svelte";
 
 const stats = (over: Partial<CacheStats> = {}): CacheStats => ({
@@ -154,6 +156,32 @@ describe("SettingsModal", () => {
     expect(box.checked).toBe(false);
   });
 
+  it("puts the radar's main-branch box back when saving it fails", async () => {
+    mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      overlap_main_check: ({ set }) => {
+        if (set != null) {
+          throw "config is locked";
+        }
+        return true;
+      },
+    });
+    render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
+    const box = await screen.findByRole("checkbox", { name: /Also check the main branch/ });
+    await fireEvent.click(box);
+    expect(await screen.findByText(/config is locked/)).toBeInTheDocument();
+    expect(box).toBeChecked();
+  });
+
+  it("won't save an identity before the picked scope's own is read", async () => {
+    mockCommands({ config_get_identity: ({ id }) => (id === null ? { userName: "Max", userEmail: "m@x" } : new Promise<never>(() => {})) });
+    render(SettingsModal, { activeRepoId: 7, activeRepoName: "boat", onclose: vi.fn() });
+    const save = screen.getByRole("button", { name: "Save identity" });
+    await vi.waitFor(() => expect(save).toBeEnabled());
+    await fireEvent.click(screen.getByRole("radio", { name: "boat" }));
+    expect(save).toBeDisabled();
+  });
+
   it("holds each loading section's place with a skeleton until its data arrives", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -201,6 +229,30 @@ describe("SettingsModal", () => {
     await vi.waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());
     expect(screen.getByLabelText("Also check the main branch's last week in boat")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Unity Setup" })).not.toBeInTheDocument();
+  });
+
+  it("reads the remotes again on each opening, and those of the repo then active", async () => {
+    let url = "one";
+    const calls = mockCommands({
+      config_get_identity: () => ({ userName: "Max", userEmail: "max@example.com" }),
+      remote_list: ({ id }) => [{ name: "origin", url: `${id}-${url}`, pushUrl: null, transport: "https", swapped: null, web: null }],
+    });
+    const view = mountLive(SettingsModal, { onclose: () => {}, open: true, activeRepoId: 1 } as ComponentProps<typeof SettingsModal>);
+    const reads = () => calls.filter((c) => c.cmd === "remote_list").length;
+    expect(await screen.findByDisplayValue("1-one")).toBeInTheDocument();
+    expect(reads()).toBe(1);
+    url = "two";
+    view.props.open = false;
+    await tick();
+    view.props.open = true;
+    expect(await screen.findByDisplayValue("1-two")).toBeInTheDocument();
+    view.props.open = false;
+    await tick();
+    view.props.activeRepoId = 2;
+    view.props.open = true;
+    expect(await screen.findByDisplayValue("2-two")).toBeInTheDocument();
+    expect(reads()).toBe(3);
+    view.destroy();
   });
 
   it("hides the main-branch check without a repo", async () => {
@@ -271,7 +323,7 @@ describe("SettingsModal", () => {
     expect(await screen.findByText("2.56.1")).toBeInTheDocument();
     expect((screen.getByLabelText("user.name") as HTMLInputElement).value).toBe("Global Max");
 
-    await fireEvent.click(screen.getByRole("button", { name: "boat" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "boat" }));
     expect((await screen.findByDisplayValue("Local Max")) as HTMLInputElement).toBeInTheDocument();
 
     await fireEvent.input(screen.getByLabelText("user.name"), { target: { value: "New Name" } });

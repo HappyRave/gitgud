@@ -183,7 +183,7 @@ fn parse_remote(url: &str) -> Option<ParsedRemote> {
         return None;
     };
 
-    let host_lower = host.to_ascii_lowercase();
+    let host_lower = web_host(host);
     let host_kind = if host_lower == "github.com" {
         HostKind::GitHub
     } else if host_lower == "bitbucket.org" {
@@ -209,6 +209,16 @@ fn parse_remote(url: &str) -> Option<ParsedRemote> {
         host_kind,
         repo_path,
     })
+}
+
+/// The lowercased host `host` stands for: GitHub and Bitbucket serve SSH on port 443 under
+/// other names.
+fn web_host(host: &str) -> String {
+    match host.to_ascii_lowercase().as_str() {
+        "ssh.bitbucket.org" | "altssh.bitbucket.org" => "bitbucket.org".to_owned(),
+        "ssh.github.com" => "github.com".to_owned(),
+        other => other.to_owned(),
+    }
 }
 
 /// How a remote URL reaches its server.
@@ -313,12 +323,7 @@ pub fn swap_protocol(url: &str) -> Option<String> {
         let (org_proj, repo) = rest.rsplit_once('/')?;
         return Some(format!("https://dev.azure.com/{org_proj}/_git/{repo}"));
     }
-    let host = match target.host.to_ascii_lowercase().as_str() {
-        "ssh.bitbucket.org" | "altssh.bitbucket.org" => "bitbucket.org".to_owned(),
-        "ssh.github.com" => "github.com".to_owned(),
-        _ => target.host,
-    };
-    (!path.is_empty()).then(|| format!("https://{host}/{path}"))
+    (!path.is_empty()).then(|| format!("https://{}/{path}", web_host(&target.host)))
 }
 
 /// The repository's page in a browser, `None` for a URL that isn't HTTPS or SSH.
@@ -387,6 +392,7 @@ mod tests {
             "git@github.com:Max/boat.git",
             "ssh://git@github.com/Max/boat",
             "https://user@github.com/Max/boat",
+            "ssh://git@ssh.github.com:443/Max/boat.git",
         ] {
             assert_eq!(detect_host(url), HostKind::GitHub, "{url}");
             assert_eq!(
@@ -399,6 +405,7 @@ mod tests {
             "https://max@bitbucket.org/studio/arcade.git",
             "git@bitbucket.org:studio/arcade.git",
             "ssh://git@bitbucket.org:22/studio/arcade.git",
+            "ssh://git@altssh.bitbucket.org:443/studio/arcade.git",
         ] {
             assert_eq!(detect_host(url), HostKind::Bitbucket, "{url}");
             assert_eq!(

@@ -76,10 +76,13 @@ fn merge_with_conflicts_through_ipc() {
         json!({ "id": id2, "op": { "kind": "merge", "branch": "other" } }),
     )
     .unwrap();
+    let mut sides = ipc
+        .call("conflict_sides", json!({ "id": id2, "path": "f.txt" }))
+        .unwrap();
+    assert!(sides["key"].take().is_string());
     assert_eq!(
-        ipc.call("conflict_sides", json!({ "id": id2, "path": "f.txt" }))
-            .unwrap(),
-        json!({ "yours": { "size": 2, "lfs": false, "hydrated": true }, "theirs": { "size": 2, "lfs": false, "hydrated": true } })
+        sides,
+        json!({ "key": null, "yours": { "size": 2, "lfs": false, "hydrated": true }, "theirs": { "size": 2, "lfs": false, "hydrated": true } })
     );
     ipc.call(
         "resolve_conflict",

@@ -114,6 +114,7 @@ describe("RepoExtras", () => {
         }),
       repo_status_extras: () => statusExtras(),
       unity_meta_issues: () => [{ kind: "missingMeta", path: "Assets/a.png", detail: "missing" }],
+      staged_reversions: () => [{ commit: "d".repeat(40), shortId: "ddddddd", subject: "tweak", author: "JG", paths: ["a.cs"] }],
     });
 
     const session = new RepoSession();
@@ -141,6 +142,7 @@ describe("RepoExtras", () => {
       flushSync();
       await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "repo_status_extras")).toHaveLength(1));
       expect(calls.filter((c) => c.cmd === "unity_meta_issues")).toHaveLength(0);
+      await vi.waitFor(() => expect(extras.reversions.map((r) => r.subject)).toEqual(["tweak"]));
 
       resolveUnity({
         isUnity: true,

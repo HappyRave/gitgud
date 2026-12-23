@@ -2,6 +2,7 @@ use serde::{Serialize, Serializer};
 use specta::Type;
 
 use crate::repo::Error;
+use crate::reversions::Reversion;
 
 /// What kind of error this is, so the UI can explain it or act on it without reading its
 /// text. `Other`: its message says it all.
@@ -42,6 +43,10 @@ pub enum Failure {
     Lfs,
     InProgress,
     NothingStaged,
+    /// A commit that would put files back to before `reversions`' commits.
+    UndoesCommits {
+        reversions: Vec<Reversion>,
+    },
     Ownership,
     Other,
 }
@@ -78,6 +83,9 @@ impl Error {
             Self::NotInVersion(_) => Failure::NotInVersion,
             Self::NotText(_) => Failure::NotText,
             Self::NotARepo(_) => Failure::NotARepo,
+            Self::UndoesCommits(reversions) => Failure::UndoesCommits {
+                reversions: reversions.clone(),
+            },
             Self::Stale(_) | Self::UnknownRepo(_) | Self::Bare(_) => Failure::Other,
             Self::Read(_) | Self::Refused(_) | Self::Git(_) | Self::Command { .. } => {
                 of_text(&self.to_string())

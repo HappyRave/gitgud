@@ -34,7 +34,12 @@ A preview's controls are in its bar instead of floating over the picture, and wh
 - Click **+N** on a commit to see all its branches and tags.
 - Merging by property only boxes the values you still have to pick.
 - The undo history takes far less disk space, at most 500 MB per repository.
-- Undo tells you which file another program is using instead of stopping halfway.
+- A commit that would undo someone's earlier commit, even just a few lines of it, is held until you confirm it, and names what it undoes. Approving a proposal asks too.
+- Undo no longer moves a branch that is checked out in another worktree.
+- Switching, pulling, merging and every other action that rewrites files now happens whole or not at all: if another program is using a file, gitgud names it and changes nothing. If a file gets locked midway and stays locked, gitgud says what it couldn't put back.
+- Undo and redo no longer leave a file at the wrong version when both versions were written within the same second.
+- Resetting to a newer commit offers a fast-forward, which updates your files too.
+- Restoring only the files of a pull asks first, since the pulled commits stay.
 - A file you save while gitgud is staging no longer goes missing from the list.
 - You can stage and commit while LFS files download for your scenes.
 - LFS files are recognised with git's own rules, and found in a custom LFS folder.

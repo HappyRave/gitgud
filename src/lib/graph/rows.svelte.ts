@@ -5,6 +5,18 @@ type Fetch = (start: number, count: number) => Promise<Row[]>;
 
 const MAX_CHUNKS = 64;
 
+/** Puts `chunk` last in `chunks`, and drops the first ones over the limit. */
+function keep(chunks: Map<number, Row[]>, chunk: number, rows: Row[]) {
+  chunks.delete(chunk);
+  chunks.set(chunk, rows);
+  for (const oldest of chunks.keys()) {
+    if (chunks.size <= MAX_CHUNKS) {
+      break;
+    }
+    chunks.delete(oldest);
+  }
+}
+
 /** Graph rows fetched on demand in chunks; each chunk is requested once, bounded by LRU eviction. */
 export class RowStore {
   #chunks = new Map<number, Row[]>();
@@ -49,7 +61,9 @@ export class RowStore {
   /** Marks every chunk out of date (a rebuilt graph, a plan preview); `shown` keeps each until its new rows land. */
   refresh() {
     this.#generation++;
-    this.#stale = this.#chunks;
+    for (const [chunk, rows] of this.#chunks) {
+      keep(this.#stale, chunk, rows);
+    }
     this.#chunks = new Map();
     this.#pending.clear();
     this.error = null;
@@ -66,15 +80,7 @@ export class RowStore {
       if (generation === this.#generation) {
         this.error = null;
         this.#stale.delete(chunk);
-        this.#chunks.delete(chunk);
-        this.#chunks.set(chunk, rows);
-        while (this.#chunks.size > MAX_CHUNKS) {
-          const oldest = this.#chunks.keys().next().value;
-          if (oldest === undefined) {
-            break;
-          }
-          this.#chunks.delete(oldest);
-        }
+        keep(this.#chunks, chunk, rows);
         this.version++;
       }
     } catch (err) {

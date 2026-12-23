@@ -5,14 +5,15 @@ import { pushTo } from "$lib/util";
 export interface Instanced {
   /** The instanced meshes, to add to the scene beside the model. */
   group: Group;
-  /** How many meshes they stand for. */
-  meshes: number;
+  /** The meshes they stand for. */
+  hidden: Set<Object3D>;
   undo: () => void;
 }
 
-function shownInScene(o: Object3D): boolean {
+/** Whether `o` shows, itself or through the instanced mesh drawn for it when it's in `instanced`. */
+export function shownInScene(o: Object3D, instanced?: Set<Object3D>): boolean {
   for (let p: Object3D | null = o; p; p = p.parent) {
-    if (!p.visible) {
+    if (!p.visible && !instanced?.has(p)) {
       return false;
     }
   }
@@ -44,7 +45,7 @@ export function instance(root: Object3D, eligible: (mesh: Mesh) => boolean): Ins
 
   const group = new Group();
   group.name = "(instanced)";
-  const hidden: Mesh[] = [];
+  const hidden = new Set<Object3D>();
   for (const list of kinds.values()) {
     if (list.length < 2) {
       continue;
@@ -54,7 +55,7 @@ export function instance(root: Object3D, eligible: (mesh: Mesh) => boolean): Ins
     list.forEach((m, i) => {
       batch.setMatrixAt(i, m.matrixWorld);
       m.visible = false;
-      hidden.push(m);
+      hidden.add(m);
     });
     batch.instanceMatrix.needsUpdate = true;
     batch.computeBoundingSphere();
@@ -64,7 +65,7 @@ export function instance(root: Object3D, eligible: (mesh: Mesh) => boolean): Ins
   }
   return {
     group,
-    meshes: hidden.length,
+    hidden,
     undo: () => {
       for (const m of hidden) {
         m.visible = true;

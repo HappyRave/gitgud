@@ -104,6 +104,65 @@ test("the op log panel lists actions and restores an old discard", async (t) => 
   await page.screenshot({ path: join(import.meta.dirname, "out", "oplog.png") });
 });
 
+test("resetting forward warns, then the stale files are flagged with the commit they undo", async (t) => {
+  const repo = new TestRepo();
+  t.after(() => repo.remove());
+  repo.write("a.txt", "old\n").commitAll("base");
+  repo.write("a.txt", "new\n").commitAll("teammate tweak");
+  const tweak = repo.git("rev-parse", "HEAD").trim();
+  repo.git("branch", "theirs");
+  repo.git("reset", "-q", "--hard", "HEAD~1");
+  const read = (p: string) => readFileSync(join(repo.path, p), "utf8");
+
+  const app = await launchApp({ GITGUD_OPEN: repo.path });
+  t.after(() => app.close());
+  const { page } = app;
+
+  const openReset = async () => {
+    await page.getByRole("listbox", { name: "Commits" }).getByText("teammate tweak").click({ button: "right", timeout: 10_000 });
+    await page.getByRole("menuitem", { name: "Reset main to here…" }).click();
+    const dialog = page.getByRole("dialog", { name: `Reset main to ${tweak.slice(0, 7)}` });
+    await dialog.getByRole("radio", { name: /Fast-forward/ }).waitFor();
+    return dialog;
+  };
+
+  const reset = await openReset();
+  await reset.getByRole("radio", { name: /Mixed/ }).check();
+  await reset.getByText(/would undo that commit/).waitFor();
+  await reset.getByRole("button", { name: "Reset (mixed)" }).click();
+  await page.getByRole("status").filter({ hasText: "Reset (mixed) to" }).waitFor({ timeout: 10_000 });
+  await page.keyboard.press("Control+1");
+  await page.getByRole("button", { name: "Stage all (Changes)" }).click({ timeout: 10_000 });
+  const notice = page.getByRole("status", { name: "Going back to an older version" });
+  await notice.filter({ hasText: 'a.txt undoes' }).filter({ hasText: "teammate tweak" }).waitFor({ timeout: 10_000 });
+  await page.screenshot({ path: join(import.meta.dirname, "out", "older-version.png") });
+
+  const message = page.getByRole("textbox", { name: "Commit message" });
+  await message.fill("my work");
+  await page.getByRole("button", { name: "Commit 1 file" }).click();
+  const held = page.getByRole("dialog", { name: "This commit undoes an earlier commit" });
+  await held.filter({ hasText: "teammate tweak" }).filter({ hasText: "a.txt" }).waitFor({ timeout: 10_000 });
+  await page.screenshot({ path: join(import.meta.dirname, "out", "undoes-commit.png") });
+  await held.getByRole("button", { name: /Cancel/ }).click();
+  await held.waitFor({ state: "detached" });
+  assert.equal(repo.git("rev-parse", "main").trim(), tweak, "nothing was committed");
+  assert.equal(await message.inputValue(), "my work");
+  assert.equal(await page.getByText('Commit "my work" failed').count(), 0, "holding it is no failure");
+
+  await page.getByRole("listbox", { name: "Commits" }).focus();
+  await page.keyboard.press("Control+z");
+  await notice.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+z");
+  await page.getByRole("status").filter({ hasText: "Undid: Reset (mixed)" }).waitFor({ timeout: 10_000 });
+
+  const forward = await openReset();
+  await page.screenshot({ path: join(import.meta.dirname, "out", "reset-forward.png") });
+  await forward.getByRole("button", { name: "Fast-forward" }).click();
+  await page.getByRole("status").filter({ hasText: "Fast-forwarded to" }).waitFor({ timeout: 10_000 });
+  assert.equal(repo.git("rev-parse", "main").trim(), tweak);
+  assert.equal(read("a.txt"), "new\n");
+});
+
 test("double-clicking a branch checks it out and Ctrl+Z switches back", async (t) => {
   const repo = new TestRepo();
   t.after(() => repo.remove());

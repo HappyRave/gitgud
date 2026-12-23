@@ -117,6 +117,16 @@ describe("FindBar", () => {
     await countSays("3 of 3");
   });
 
+  it("keeps Esc from the views around it", async () => {
+    const { onclose } = setup();
+    const around = vi.fn();
+    window.addEventListener("keydown", around);
+    await fireEvent.keyDown(field(), { key: "Escape" });
+    window.removeEventListener("keydown", around);
+    expect(onclose).toHaveBeenCalled();
+    expect(around).not.toHaveBeenCalled();
+  });
+
   it("says when nothing matches; Esc closes", async () => {
     const { onclose, onreveal } = setup([]);
     await fireEvent.input(field(), { target: { value: "zzz" } });

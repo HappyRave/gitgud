@@ -757,6 +757,10 @@ impl JobRun {
         let (state, error) = match result {
             Ok(_) => (JobState::Done, None),
             Err(Error::Cancelled) => (JobState::Cancelled, None),
+            Err(Error::UndoesCommits(_)) => (
+                JobState::Cancelled,
+                Some("held, it would undo an earlier commit".into()),
+            ),
             Err(e) => (JobState::Failed, Some(e.to_string())),
         };
         self.end(state, error);
@@ -981,11 +985,15 @@ mod tests {
         jobs.start(spec()).finish(&Err::<(), _>(Error::Cancelled));
         jobs.start(spec())
             .finish(&Err::<(), _>(Error::Refused("no".into())));
+        jobs.start(spec())
+            .finish(&Err::<(), _>(Error::UndoesCommits(Vec::new())));
         let list = jobs.list();
-        assert_eq!(list[0].state, JobState::Failed);
-        assert_eq!(list[0].error.as_deref(), Some("no"));
-        assert_eq!(list[1].state, JobState::Cancelled);
-        assert_eq!(list[1].error, None);
+        assert_eq!(list[0].state, JobState::Cancelled);
+        assert!(list[0].error.as_deref().unwrap().starts_with("held"));
+        assert_eq!(list[1].state, JobState::Failed);
+        assert_eq!(list[1].error.as_deref(), Some("no"));
+        assert_eq!(list[2].state, JobState::Cancelled);
+        assert_eq!(list[2].error, None);
     }
 
     #[test]

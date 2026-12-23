@@ -348,7 +348,7 @@ describe("compare view (R12-B)", () => {
 
     await fireEvent.click(await within(view).findByRole("button", { name: "Take B's version" }));
     await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Took a.txt from main · Ctrl+Z undoes it"));
-    expect(calls.find((c) => c.cmd === "take_version")?.args).toEqual({ id: 1, rev: "main", path: "a.txt" });
+    expect(calls.find((c) => c.cmd === "take_version")?.args).toEqual({ id: 1, rev: "b".repeat(40), path: "a.txt" });
 
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(await screen.findByRole("listbox", { name: "Commits" })).toBeInTheDocument();
@@ -426,6 +426,38 @@ describe("overlap radar (R11-B)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "pull")).toBe(true));
     expect(calls.findIndex((c) => c.cmd === "commit")).toBeLessThan(calls.findIndex((c) => c.cmd === "pull"));
+  });
+
+  it("holds the pull until a commit that undoes another is confirmed", async () => {
+    const reversions = [{ commit: "d".repeat(40), shortId: "ddddddd", subject: "Horde spawn", author: "JG", paths: ["a.txt"] }];
+    const calls = app({
+      launch_path: () => "C:/work/repo",
+      repo_status: () => ({ ...STATUS, entries: [{ path: "a.txt", kind: "tracked", index: "modified", worktree: null }] }),
+      news: [radar()],
+      commit: ({ undoCommits }: Commands["commit"]["args"]) => {
+        if (!undoCommits) {
+          throw { kind: "undoesCommits", reversions, message: "this commit would undo ddddddd" };
+        }
+        return mkOpened();
+      },
+      pull: () => ({ opened: mkOpened(), outcome: { kind: "upToDate" }, lfs: null }),
+    });
+    const ran = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
+    render(Page);
+    await screen.findByText("first commit");
+
+    const toast = await screen.findByRole("alert", { name: "Overlap heads-up" });
+    await fireEvent.click(within(toast).getByRole("button", { name: "Commit, then pull" }));
+    await fireEvent.input(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "MD - lobby" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "This commit undoes an earlier commit" });
+    expect(screen.queryByText(/would undo ddddddd/)).toBeNull();
+    expect(ran("pull")).toBe(0);
+
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Commit anyway" }));
+    await vi.waitFor(() => expect(ran("pull")).toBe(1));
+    expect(ran("commit")).toBe(2);
   });
 
   it("says it again when origin changes the file again", async () => {

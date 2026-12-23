@@ -40,7 +40,8 @@ export function libraryKey(event: KeyboardEvent, s: LibraryKeyState): LibraryKey
   if (event.key === "ArrowUp" && s.rows.length > 0) {
     return { kind: "select", id: s.rows[Math.max(0, at < 0 ? 0 : at - 1)].id };
   }
-  if (event.key === "Enter" && (inFilter || target === document.body)) {
+  const onRow = target instanceof Element && target.matches(".lr");
+  if (event.key === "Enter" && (inFilter || onRow || target === document.body)) {
     const row = s.rows[at];
     return row && !row.missing ? { kind: "open", path: row.path } : null;
   }

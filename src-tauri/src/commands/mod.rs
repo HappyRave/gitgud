@@ -1,5 +1,6 @@
 macro_rules! session_cmd {
-    ($name:ident ( $($arg:ident : $ty:ty),* $(,)? ) -> $ret:ty => |$session:ident| $body:expr) => {
+    ($(#[$attr:meta])* $name:ident ( $($arg:ident : $ty:ty),* $(,)? ) -> $ret:ty => |$session:ident| $body:expr) => {
+        $(#[$attr])*
         #[tauri::command]
         pub async fn $name<R: tauri::Runtime>(
             app: tauri::AppHandle<R>,

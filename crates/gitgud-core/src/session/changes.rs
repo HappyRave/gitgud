@@ -2,7 +2,7 @@ use super::{OpenRepo, Opened, Session};
 use crate::cli::GitCli;
 use crate::ignore::{GITIGNORE, IgnoreScope};
 use crate::oplog::{OpLog, label_paths};
-use crate::repo::Error;
+use crate::repo::{Error, Repo};
 use crate::unity;
 use crate::unity_yaml::{self, UnityYamlDiff};
 use crate::worktree::LineSelect;
@@ -97,41 +97,52 @@ impl Session {
         )
     }
 
-    /// Applies `stash@{index}` to the working copy; undoable with Ctrl+Z.
+    /// Applies the stash commit `stash` to the working copy; undoable with Ctrl+Z.
     ///
     /// # Errors
-    /// See [`Repo::stash_apply`].
-    pub fn stash_apply(&self, id: u32, index: usize) -> Result<Opened, Error> {
-        let action = format!("Apply stash@{{{index}}}");
-        self.write_destructive_with(
-            id,
-            &action,
-            |repo, _| repo.stash_paths(index),
-            |repo, git| repo.stash_apply(git, index),
-        )
+    /// See [`Repo::stash_index`] and [`Repo::stash_apply`].
+    pub fn stash_apply(&self, id: u32, stash: &str) -> Result<Opened, Error> {
+        self.unstash(id, stash, "Apply", Repo::stash_apply)
     }
 
-    /// Applies `stash@{index}` and removes it on success; undoable with Ctrl+Z.
+    /// Applies the stash commit `stash` and removes it on success; undoable with Ctrl+Z.
     ///
     /// # Errors
-    /// See [`Repo::stash_pop`].
-    pub fn stash_pop(&self, id: u32, index: usize) -> Result<Opened, Error> {
-        let action = format!("Pop stash@{{{index}}}");
-        self.write_destructive_with(
-            id,
-            &action,
-            |repo, _| repo.stash_paths(index),
-            |repo, git| repo.stash_pop(git, index),
-        )
+    /// See [`Repo::stash_index`] and [`Repo::stash_pop`].
+    pub fn stash_pop(&self, id: u32, stash: &str) -> Result<Opened, Error> {
+        self.unstash(id, stash, "Pop", Repo::stash_pop)
     }
 
-    /// Drops `stash@{index}`; undoable with Ctrl+Z.
+    fn unstash(
+        &self,
+        id: u32,
+        stash: &str,
+        verb: &str,
+        run: impl FnOnce(&Repo, &GitCli, usize) -> Result<(), Error>,
+    ) -> Result<Opened, Error> {
+        self.write_with(id, &format!("{verb} stash"), |open, git| {
+            let repo = &open.repo;
+            let index = repo.stash_index(stash)?;
+            let action = format!("{verb} stash@{{{index}}}");
+            let paths = repo.stash_paths(git, index)?;
+            OpLog::for_repo(repo)
+                .record_destructive(repo, git, &action, &paths, || run(repo, git, index))?;
+            Ok(action)
+        })
+    }
+
+    /// Drops the stash commit `stash`; undoable with Ctrl+Z.
     ///
     /// # Errors
-    /// See [`Repo::stash_drop`].
-    pub fn stash_drop(&self, id: u32, index: usize) -> Result<Opened, Error> {
-        let action = format!("Drop stash@{{{index}}}");
-        self.write(id, &action, |repo, git| repo.stash_drop(git, index))
+    /// See [`Repo::stash_index`] and [`Repo::stash_drop`].
+    pub fn stash_drop(&self, id: u32, stash: &str) -> Result<Opened, Error> {
+        self.write_with(id, "Drop stash", |open, git| {
+            let repo = &open.repo;
+            let index = repo.stash_index(stash)?;
+            let action = format!("Drop stash@{{{index}}}");
+            OpLog::for_repo(repo).record(repo, git, &action, || repo.stash_drop(git, index))?;
+            Ok(action)
+        })
     }
 
     /// Stages `hunk` of `path` in repo `id`, undoable via Ctrl+Z.

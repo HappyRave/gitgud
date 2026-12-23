@@ -37,6 +37,10 @@ export function packName(pack: Pack): string {
   return pack.sandbox ? parts.slice(-2).join("/") : parts[parts.length - 1];
 }
 
+/** The level `pack` has in `state`. */
+export const levelIn = (state: PartialState, pack: string): Level =>
+  state.kept.includes(pack) ? "all" : state.lean.includes(pack) ? "lean" : "auto";
+
 /** `state` with `pack` set to `level`: All keeps it whole, Lean leaves its meshes in the cloud. */
 export function withLevel(state: PartialState, pack: string, level: Level): PartialState {
   return {

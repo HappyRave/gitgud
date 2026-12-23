@@ -20,12 +20,14 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  type WebGLRenderTarget,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { type Comparison, type MergeSource, bySource, compare, type Status } from "./compare";
+import { disposeLoadedModel } from "./cache";
 import type { LoadedModel } from "./load";
-import { type Instanced, instance } from "./instancing";
+import { type Instanced, instance, shownInScene } from "./instancing";
 import { ShadingKit, textureEvents } from "./materials";
 import { FOV, fitDistance, framingCamera } from "./runtime";
 
@@ -86,7 +88,7 @@ export class ModelStage {
 
   private sides: [Side | null, Side | null] = [null, null];
   private readonly kit = new ShadingKit();
-  private readonly envTarget;
+  private envTarget: WebGLRenderTarget;
   private width = 0;
   private height = 0;
   private flight: Fly | null = null;
@@ -121,11 +123,7 @@ export class ModelStage {
     r.shadowMap.type = PCFShadowMap;
     // Shadows come from the light, not the camera: redrawn only when the models change or move.
     r.shadowMap.autoUpdate = false;
-    const pmrem = new PMREMGenerator(r);
-    const room = new RoomEnvironment();
-    this.envTarget = pmrem.fromScene(room, 0.04);
-    room.dispose();
-    pmrem.dispose();
+    this.envTarget = this.environment();
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.addEventListener("change", () => (this.dirty = true));
@@ -136,6 +134,7 @@ export class ModelStage {
       canvas.addEventListener(type, this.wake);
     }
     canvas.addEventListener("webglcontextlost", this.onContextLost);
+    canvas.addEventListener("webglcontextrestored", this.onContextRestored);
     this.wake();
     textureEvents.addEventListener("load", this.redraw);
   }
@@ -145,6 +144,28 @@ export class ModelStage {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
   };
+
+  /** three uploads the models again by itself; what was rendered on the GPU has to be redone. */
+  private readonly onContextRestored = () => {
+    this.envTarget.dispose();
+    this.envTarget = this.environment();
+    for (const s of this.sides) {
+      if (s) {
+        s.scene.environment = this.envTarget.texture;
+      }
+    }
+    this.shadowsStale = true;
+    this.dirty = true;
+  };
+
+  private environment(): WebGLRenderTarget {
+    const pmrem = new PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    const target = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    return target;
+  }
 
   /** Something will change on screen: frames run again until it settles. */
   private readonly wake = () => {
@@ -490,15 +511,8 @@ export class ModelStage {
     }
     const ray = new Raycaster();
     ray.setFromCamera(new Vector2(u * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
-    const isVisibleChain = (obj: Object3D | null) => {
-      for (let cur = obj; cur; cur = cur.parent) {
-        if (!cur.visible) {
-          return false;
-        }
-      }
-      return true;
-    };
-    const hit = ray.intersectObject(side.model.root, true).find((h) => isVisibleChain(h.object));
+    const instanced = side.instanced?.hidden;
+    const hit = ray.intersectObject(side.model.root, true).find((h) => shownInScene(h.object, instanced));
     if (hit) {
       this.frame(hit.object);
     } else {
@@ -517,6 +531,7 @@ export class ModelStage {
       this.renderer.domElement.removeEventListener(type, this.wake);
     }
     this.renderer.domElement.removeEventListener("webglcontextlost", this.onContextLost);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.onContextRestored);
     for (const s of this.sides) {
       if (s) {
         this.release(s);
@@ -534,35 +549,19 @@ export class ModelStage {
   private release(side: Side) {
     side.mixer.stopAllAction();
     side.instanced?.undo();
-    const textures = new Set<{ dispose(): void }>();
-    side.scene.traverse((o) => {
-      // The rig's key light owns a shadow map render target.
-      (o as DirectionalLight).shadow?.dispose();
+    this.clearRig(side);
+    disposeLoadedModel(side.model);
+  }
+
+  private clearRig(side: Side) {
+    side.rig.traverse((o) => {
       const mesh = o as Mesh;
-      if (mesh.geometry && !mesh.geometry.userData.shared) {
-        mesh.geometry.dispose();
-      }
-      const mats = [o.userData.lit ?? mesh.material].flat().filter(Boolean) as Material[];
-      for (const m of mats) {
-        if (m.userData.shared) {
-          continue;
-        }
-        for (const v of Object.values(m)) {
-          if (
-            v &&
-            typeof v === "object" &&
-            (v as { isTexture?: boolean }).isTexture &&
-            !(v as { userData?: { shared?: boolean } }).userData?.shared
-          ) {
-            textures.add(v as { dispose(): void });
-          }
-        }
-        m.dispose();
-      }
+      mesh.geometry?.dispose();
+      (mesh.material as Material | undefined)?.dispose();
+      // The key light owns a shadow map render target.
+      (o as DirectionalLight).shadow?.dispose();
     });
-    for (const t of textures) {
-      t.dispose();
-    }
+    side.rig.clear();
   }
 
   /** One version's scene; `box` spans both versions, so floor, grid and light match across sides. */
@@ -578,13 +577,7 @@ export class ModelStage {
 
   /** (Re)builds a side's lights, floor and grid for `box`, and lets its meshes cast shadows. */
   private fit(side: Side, box: Box3) {
-    side.rig.traverse((o) => {
-      const mesh = o as Mesh;
-      mesh.geometry?.dispose();
-      (mesh.material as Material | undefined)?.dispose();
-      (o as DirectionalLight).shadow?.dispose();
-    });
-    side.rig.clear();
+    this.clearRig(side);
     const size = box.isEmpty() ? 1 : box.getSize(new Vector3()).length();
     const floorY = box.isEmpty() ? 0 : box.min.y;
     const hemi = new HemisphereLight("#ffffff", "#5a6070", 0.5);

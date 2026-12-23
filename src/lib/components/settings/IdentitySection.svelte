@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { configGetIdentity, configSetIdentity } from "$lib/api";
+  import Seg from "$lib/components/chrome/Seg.svelte";
   import { Action } from "./action.svelte";
 
   let {
@@ -16,11 +17,14 @@
   let scope = $state<"global" | "local">("global");
   let userName = $state("");
   let userEmail = $state("");
+  /** The fields hold what `scope` has saved; until then they may be the other scope's. */
+  let loaded = $state(false);
   let savedMsg = $state<string | null>(null);
   const save = new Action((m) => onerror(m));
 
   async function load(nextScope: "global" | "local") {
     scope = nextScope;
+    loaded = false;
     savedMsg = null;
     onerror(null);
     try {
@@ -29,6 +33,7 @@
       if (scope === nextScope) {
         userName = cfg.userName ?? "";
         userEmail = cfg.userEmail ?? "";
+        loaded = true;
       }
     } catch (err) {
       if (scope === nextScope) {
@@ -53,19 +58,16 @@
 
 <div class="sec-h">
   <h3>Git Identity</h3>
-  <div class="seg" role="group" aria-label="Identity scope">
-    <button type="button" class="sm" class:on={scope === "global"} aria-pressed={scope === "global"} onclick={() => load("global")}
-      >Global</button
-    >
-    <button
-      type="button"
-      class="sm"
-      class:on={scope === "local"}
-      aria-pressed={scope === "local"}
-      disabled={activeRepoId === null}
-      onclick={() => load("local")}>{activeRepoName ?? "Current repo"}</button
-    >
-  </div>
+  <Seg
+    label="Identity scope"
+    size="sm"
+    options={[
+      { value: "global", label: "Global" },
+      { value: "local", label: activeRepoName ?? "Current repo", disabled: activeRepoId === null },
+    ]}
+    value={scope}
+    onpick={load}
+  />
 </div>
 <form class="idform" onsubmit={submit}>
   <label>
@@ -77,7 +79,7 @@
     <input type="email" bind:value={userEmail} placeholder="you@example.com" />
   </label>
   <div class="idact">
-    <button type="submit" class="pri" disabled={save.running}>{save.running ? "Saving…" : "Save identity"}</button>
+    <button type="submit" class="pri" disabled={save.running || !loaded}>{save.running ? "Saving…" : "Save identity"}</button>
     {#if savedMsg}<span class="ok">{savedMsg}</span>{/if}
   </div>
 </form>

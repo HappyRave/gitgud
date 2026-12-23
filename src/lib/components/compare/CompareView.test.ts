@@ -183,7 +183,7 @@ describe("CompareView", () => {
     await diffShown();
 
     await fireEvent.click(screen.getByRole("button", { name: "Take B's version" }));
-    expect(ontake).toHaveBeenCalledWith("Feature", "src/a.txt");
+    expect(ontake).toHaveBeenCalledWith("b".repeat(40), "Feature", "src/a.txt");
 
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(onclose).toHaveBeenCalled();

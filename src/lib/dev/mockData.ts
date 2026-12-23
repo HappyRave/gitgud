@@ -446,9 +446,10 @@ export function createMockContext(scenario: string): MockContext {
     manyTabs,
     rows,
     log: [
-      { id: 3, time: now - 300, action: "Stage Assets/Scripts/Boat/Engine.cs", undone: false, paths: [] },
-      { id: 2, time: now - 900, action: "Discard Assets/Scripts/Boat/Old.cs", undone: false, paths: ["Assets/Scripts/Boat/Old.cs"] },
-      { id: 1, time: now - 1800, action: "Commit \"Raise ClearShot camera rig\"", undone: false, paths: [] },
+      { id: 4, time: now - 300, action: "Stage Assets/Scripts/Boat/Engine.cs", undone: false, paths: [], movedHead: false },
+      { id: 3, time: now - 900, action: "Discard Assets/Scripts/Boat/Old.cs", undone: false, paths: ["Assets/Scripts/Boat/Old.cs"], movedHead: false },
+      { id: 2, time: now - 1800, action: "Commit \"Raise ClearShot camera rig\"", undone: false, paths: [], movedHead: true },
+      { id: 1, time: now - 7200, action: "Pull origin/master", undone: false, paths: ["Assets/Scripts/Boat/Engine.cs", "Assets/Shaders/Foam.shader"], movedHead: true },
     ],
     plan: {
       branch: "feature/stack",

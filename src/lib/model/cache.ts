@@ -23,6 +23,8 @@ export interface ModelCacheStats {
 
 const isTexture = (v: unknown): v is Texture => !!v && typeof v === "object" && (v as Texture).isTexture === true;
 
+const failedToLoad = (t: Texture) => t.userData.failed === true;
+
 function texturesOf(m: Material): Texture[] {
   return Object.values(m).filter(isTexture);
 }
@@ -215,16 +217,18 @@ export class ModelCache {
     this.cancelIdle();
   }
 
-  /** The model `key` names, loaded once with `load`. A failed load isn't kept. */
+  /** The model `key` names, loaded once with `load`. A failed load isn't kept, nor one a texture is missing from. */
   model(key: string, load: () => Promise<LoadedModel>): Promise<LoadedModel> {
     const hit = this.models.get(key);
-    if (hit) {
+    if (hit && !this.loaded.get(key)?.textures.some(failedToLoad)) {
       hit.used = ++this.clock;
       this.models.delete(key);
       this.models.set(key, hit);
       return hit.value;
     }
     const entry: Entry<Promise<LoadedModel>> = { value: load(), used: ++this.clock };
+    this.models.delete(key);
+    this.loaded.delete(key);
     this.models.set(key, entry);
     this.updateIdle();
     entry.value.then(
@@ -251,10 +255,10 @@ export class ModelCache {
     return entry.value;
   }
 
-  /** The material `key` names, made once with `make`. */
+  /** The material `key` names, made once with `make`, or again when one of its textures couldn't load. */
   material(key: string, make: () => Material): Material {
     const hit = this.materials.get(key);
-    if (hit) {
+    if (hit && !hit.textures.some(failedToLoad)) {
       hit.used = ++this.clock;
       this.materials.delete(key);
       this.materials.set(key, hit);
@@ -262,6 +266,7 @@ export class ModelCache {
     }
     const m = make();
     markShared([], [m]);
+    this.materials.delete(key);
     this.materials.set(key, { value: m, used: ++this.clock, textures: texturesOf(m) });
     this.scheduleTrim();
     this.updateIdle();

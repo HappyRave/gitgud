@@ -93,7 +93,14 @@ pub fn draft_commit_message(
     // Plain diffs, whatever color.diff or diff.external the user set.
     let stat = git.run(
         repo.root(),
-        &["diff", "--cached", "--stat", "--no-color", "--no-ext-diff"],
+        &[
+            "diff",
+            "--cached",
+            "--stat",
+            "--stat-count=200",
+            "--no-color",
+            "--no-ext-diff",
+        ],
         None,
     )?;
     let diff = read_diff_prefix(git, repo.root(), MAX_DIFF_BYTES + 4)?;
@@ -122,7 +129,8 @@ pub fn draft_commit_message(
     // command line stops at 8,191 characters.
     let (args, stdin): (Vec<&str>, &str) = match chosen {
         "claude" | "gemini" => (vec!["-p", INSTRUCTIONS], &changes),
-        "codex" => (vec!["exec", "-"], &full),
+        // It refuses to run outside a repo it trusts, and `run_cli` starts it in an empty folder.
+        "codex" => (vec!["exec", "--skip-git-repo-check", "-"], &full),
         other => {
             return Err(Error::Refused(format!(
                 "Unsupported AI provider '{other}'; expected claude, codex, or gemini"

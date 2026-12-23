@@ -27,6 +27,7 @@ function useDds(texture: Texture, dds: ArrayBuffer) {
  * and freeze the window for seconds. The bitmap is flipped while decoding (WebGL ignores
  * `flipY` for bitmaps), so UVs match `TextureLoader`'s. A GPU-compressed answer (DDS)
  * is uploaded as is. `flip: false` keeps the image as stored, for glTF's UVs.
+ * A texture that couldn't load is marked `userData.failed`, so the model cache tries it again.
  */
 export class BitmapTextureLoader extends Loader<Texture> {
   private readonly flip: boolean;
@@ -43,6 +44,7 @@ export class BitmapTextureLoader extends Loader<Texture> {
     texture.flipY = false;
     const resolved = this.manager.resolveURL(url);
     if (this.signal?.aborted) {
+      texture.userData.failed = true;
       queueMicrotask(() => onError?.(this.signal!.reason));
       return texture;
     }
@@ -76,6 +78,7 @@ export class BitmapTextureLoader extends Loader<Texture> {
         this.manager.itemEnd(resolved);
       },
       (e) => {
+        texture.userData.failed = true;
         if (!this.signal?.aborted) {
           console.error(`Texture failed to load: ${resolved}`, e);
         }

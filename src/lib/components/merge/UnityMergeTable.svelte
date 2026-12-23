@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
   import {
     propertyMerge,
     propertyMergeCheck,
@@ -11,6 +10,7 @@
     type RowPick,
   } from "$lib/api";
   import { inTextField } from "$lib/keys";
+  import { HeldPicks, type PropertyPicks } from "$lib/merge/heldPicks";
   import { type Choice, type Filter, choiceOf, matches, picksSince, resultText, toPicks } from "$lib/merge/property";
   import { ResultDraft } from "$lib/merge/resultDraft.svelte";
   import { setModelShading } from "$lib/prefs.svelte";
@@ -30,6 +30,7 @@
     theirsLabel,
     busy = false,
     suspended = false,
+    held = new HeldPicks(),
     onresolve,
     tools,
     onback,
@@ -42,6 +43,8 @@
     theirsLabel: string;
     busy?: boolean;
     suspended?: boolean;
+    /** The file's picks, kept by the parent while another file shows. */
+    held?: PropertyPicks;
     onresolve: (picks: RowPick[]) => void;
     /** More controls for the file's bar. */
     tools?: Snippet;
@@ -56,10 +59,10 @@
   const CLASH_STEP = 200;
 
   let merge = $state<PropertyMerge | null>(null);
-  const picks = new SvelteMap<string, Choice>();
+  const picks = $derived(held.picks);
   let filter = $state<Filter>("all");
   let currentId = $state<string | null>(null);
-  let editing = $state<{ id: string; value: string } | null>(null);
+  let editing = $state<{ id: string; opened: string; value: string } | null>(null);
   let showAll = $state(false);
   let clashLimit = $state(CLASH_STEP);
   let check = $state<MergeCheck | null>(null);
@@ -142,7 +145,6 @@
         loadedFileKey = fileKey;
         editing = null;
         merge = null;
-        picks.clear();
         filter = "all";
         showAll = false;
         clashLimit = CLASH_STEP;
@@ -161,14 +163,19 @@
         if (sameData(m, merge)) {
           return;
         }
-        const ids = new Set(m.rows.map((r) => r.id));
+        const byId = new Map(m.rows.map((r) => [r.id, r]));
+        const pickedOn = new Map(held.on?.path === m.path ? held.on.rows.map((r) => [r.id, r]) : []);
         for (const id of [...picks.keys()]) {
-          if (!ids.has(id)) {
+          if (!byId.has(id) || !sameData(byId.get(id), pickedOn.get(id))) {
             picks.delete(id);
           }
         }
+        held.on = m;
         merge = m;
-        if (!currentId || !ids.has(currentId)) {
+        if (editing && !byId.has(editing.id)) {
+          editing = null;
+        }
+        if (!currentId || !byId.has(currentId)) {
           currentId = m.rows[0]?.id ?? null;
         }
         draft.reset();
@@ -263,7 +270,7 @@
     const c = choiceOf(row, picks);
     const value =
       typeof c === "object" && c !== null ? c.custom : ((c === "theirs" ? row.theirsRaw : row.yoursRaw) ?? "").trim();
-    editing = { id: row.id, value };
+    editing = { id: row.id, opened: value, value };
     tick().then(() => editInput?.focus());
   }
 
@@ -273,6 +280,15 @@
     }
     picks.set(row.id, { custom: editing.value });
     editing = null;
+  }
+
+  /** Clicking away keeps what was typed; an untouched box only closes. */
+  function leaveEdit(row: MergeRow) {
+    if (editing && editing.value !== editing.opened) {
+      commitEdit(row);
+    } else {
+      editing = null;
+    }
   }
 
   function save() {
@@ -401,8 +417,9 @@
                 editing = null;
               }
             }}
+            onblur={() => leaveEdit(row)}
           />
-          <button type="button" class="sm" onclick={() => commitEdit(row)}>Set</button>
+          <button type="button" class="sm" onmousedown={(e) => e.preventDefault()} onclick={() => commitEdit(row)}>Set</button>
         </span>
       {:else if result === null}
         <span class="v need">pick 1 · 2{row.editable ? " · E" : ""}</span>

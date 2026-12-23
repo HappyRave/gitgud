@@ -92,6 +92,8 @@ describe("RowStore", () => {
     store.refresh();
     expect(store.get(3)).toBeUndefined();
     expect(store.shown(3)?.subject).toBe("commit 3");
+    store.refresh();
+    expect(store.shown(3)?.subject, "refreshed again before the rows came").toBe("commit 3");
 
     store.reset();
     expect(store.shown(3)).toBeUndefined();

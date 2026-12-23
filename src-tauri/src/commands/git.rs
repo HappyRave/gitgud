@@ -102,14 +102,15 @@ pub enum StashOp {
         message: Option<String>,
         paths: Vec<String>,
     },
+    /// `stash`: the stash commit's id, since `stash@{n}` moves with every new stash.
     Apply {
-        index: usize,
+        stash: String,
     },
     Pop {
-        index: usize,
+        stash: String,
     },
     Drop {
-        index: usize,
+        stash: String,
     },
 }
 
@@ -178,7 +179,7 @@ pub async fn push<R: Runtime>(
     branch: String,
     remote_branch: Option<String>,
     set_upstream: bool,
-    force_with_lease: bool,
+    lease: Option<String>,
     unlock: Vec<String>,
 ) -> Result<PushResult, JobError> {
     crate::with_job_error(app, move |s| {
@@ -187,7 +188,7 @@ pub async fn push<R: Runtime>(
             branch: &branch,
             remote_branch: remote_branch.as_deref().unwrap_or(&branch),
             set_upstream,
-            force_with_lease,
+            lease: lease.as_deref(),
         };
         s.push(id, push, &unlock)
     })
@@ -295,9 +296,9 @@ session_cmd!(stash_detail(id: u32, index: usize) -> CommitDetail => |s| s.get(id
 session_cmd!(stash_op(id: u32, op: StashOp) -> Opened => |s| match op {
     StashOp::Save { message, include_untracked } => s.stash_save(id, message.as_deref(), include_untracked),
     StashOp::Files { message, paths } => s.stash_files(id, message.as_deref(), &paths),
-    StashOp::Apply { index } => s.stash_apply(id, index),
-    StashOp::Pop { index } => s.stash_pop(id, index),
-    StashOp::Drop { index } => s.stash_drop(id, index),
+    StashOp::Apply { stash } => s.stash_apply(id, &stash),
+    StashOp::Pop { stash } => s.stash_pop(id, &stash),
+    StashOp::Drop { stash } => s.stash_drop(id, &stash),
 });
 session_cmd!(ignore_path(id: u32, path: String, scope: IgnoreScope) -> Opened => |s| s.ignore(id, &path, scope));
 session_cmd!(push_info(id: u32, remote: Option<String>) -> PushInfo => |s| s.get(id)?.repo.push_info(remote.as_deref()));

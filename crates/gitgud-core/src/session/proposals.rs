@@ -44,13 +44,39 @@ impl Session {
     /// Approves an agent proposal (applying & committing onto current HEAD via `git commit`, undoable via Ctrl+Z).
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`], [`Error::Refused`], or [`Error::Command`].
+    /// [`Error::UnknownRepo`], [`Error::Refused`], or [`Error::Command`];
+    /// [`Error::UndoesCommits`] when it would.
     pub fn proposal_approve(
         &self,
         id: u32,
         proposal_id: &str,
         message: Option<&str>,
         selected_paths: &[String],
+    ) -> Result<Opened, Error> {
+        self.approve(id, proposal_id, message, selected_paths, false)
+    }
+
+    /// As [`Session::proposal_approve`], even when it undoes earlier commits.
+    ///
+    /// # Errors
+    /// As [`Session::proposal_approve`].
+    pub fn proposal_approve_anyway(
+        &self,
+        id: u32,
+        proposal_id: &str,
+        message: Option<&str>,
+        selected_paths: &[String],
+    ) -> Result<Opened, Error> {
+        self.approve(id, proposal_id, message, selected_paths, true)
+    }
+
+    fn approve(
+        &self,
+        id: u32,
+        proposal_id: &str,
+        message: Option<&str>,
+        selected_paths: &[String],
+        undo_commits: bool,
     ) -> Result<Opened, Error> {
         self.write_with(id, "Approve proposal", |open, git| {
             let prop = proposals::get_proposal(&open.repo, proposal_id)?;
@@ -72,6 +98,7 @@ impl Session {
                         proposal_id,
                         message,
                         selected_paths,
+                        undo_commits,
                     )
                     .map(drop)
                 },

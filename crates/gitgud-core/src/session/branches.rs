@@ -2,8 +2,8 @@ use super::history::short_ref;
 use super::write::RefreshKind;
 use super::{Opened, Session};
 use crate::branches::CheckoutOption;
-use crate::oplog::OpLog;
-use crate::repo::Error;
+use crate::cli::GitCli;
+use crate::repo::{Error, Repo};
 use crate::stacks::BranchStack;
 use crate::tags::TagInfo;
 
@@ -38,27 +38,16 @@ impl Session {
     ) -> Result<Opened, Error> {
         let trimmed = name.trim();
         let action = format!("Create branch {trimmed}");
-        self.write_with(id, &action, |open, git| {
-            let paths = if checkout {
-                match at {
-                    Some(target) => open.repo.checkout_rev_paths(git, target)?,
-                    None => Vec::new(),
-                }
-            } else {
-                Vec::new()
-            };
-            let log = OpLog::for_repo(&open.repo);
-            if paths.is_empty() {
-                log.record(&open.repo, git, &action, || {
-                    open.repo.create_branch(git, trimmed, at, checkout)
-                })?;
-            } else {
-                log.record_destructive(&open.repo, git, &action, &paths, || {
-                    open.repo.create_branch(git, trimmed, at, checkout)
-                })?;
-            }
-            Ok(&action)
-        })
+        let create = |repo: &Repo, git: &GitCli| repo.create_branch(git, trimmed, at, checkout);
+        match at {
+            Some(target) if checkout => self.write_destructive_with(
+                id,
+                &action,
+                |repo, git| repo.checkout_rev_paths(git, target),
+                create,
+            ),
+            _ => self.write(id, &action, create),
+        }
     }
 
     /// Renames local branch `old` to `new`; undoable with Ctrl+Z.
@@ -145,6 +134,20 @@ impl Session {
             &action,
             |repo, git| repo.checkout_rev_paths(git, rev),
             |repo, git| repo.run_checkout(git, option),
+        )
+    }
+
+    /// Moves the current branch forward to `commit`, updating the files; undoable with Ctrl+Z.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] when another program holds a file it changes, or
+    /// [`Error::Command`] when `commit` isn't ahead or uncommitted edits are in the way.
+    pub fn fast_forward(&self, id: u32, commit: &str) -> Result<Opened, Error> {
+        self.write_destructive_with(
+            id,
+            &format!("Fast-forward to {}", short_ref(commit)),
+            |repo, git| repo.merge_paths(git, commit),
+            |repo, git| repo.fast_forward(git, commit, &mut |_| {}),
         )
     }
 

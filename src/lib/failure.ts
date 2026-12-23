@@ -1,4 +1,4 @@
-import type { Wire } from "$lib/api/bindings";
+import type { Reversion, Wire } from "$lib/api/bindings";
 
 /** What kind of error it is, as Rust sorts them (`failure.rs`); `other` when its message says it all. */
 export type FailureKind = Wire["kind"];
@@ -9,6 +9,8 @@ export interface WireFailure {
   message: string;
   /** The files a switch would overwrite. */
   files?: string[];
+  /** The commits a commit would undo. */
+  reversions?: Reversion[];
   /** The host that couldn't be reached. */
   host?: string | null;
   /** The job it failed in, whose log tells more. */
@@ -19,13 +21,19 @@ export interface WireFailure {
 export class Failure extends Error {
   readonly kind: FailureKind;
   readonly files: string[];
+  readonly reversions: Reversion[];
   readonly host: string | null;
   readonly job: number | null;
 
-  constructor(message: string, kind: FailureKind = "other", { files = [], host = null, job = null }: Pick<WireFailure, "files" | "host" | "job"> = {}) {
+  constructor(
+    message: string,
+    kind: FailureKind = "other",
+    { files = [], reversions = [], host = null, job = null }: Omit<WireFailure, "kind" | "message"> = {},
+  ) {
     super(message);
     this.kind = kind;
     this.files = files;
+    this.reversions = reversions;
     this.host = host;
     this.job = job;
   }

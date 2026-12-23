@@ -1,3 +1,5 @@
+mod branch_config;
+mod half_done;
 mod lfs_usage;
 mod restore;
 mod retention;
@@ -13,18 +15,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
 use crate::clock::now_secs;
+use crate::index_copy::read_index_copy;
 use crate::oplog_files::{OpLogFiles, is_packed, paths_name};
 use crate::paths::read_present;
 use crate::repo::{Error, Repo, read_err};
 use crate::snapshot::Snapshots;
+use crate::worktree::in_use_by;
+use half_done::{LeftBehind, left_behind, left_changed, patiently, unchecked, unknown_to_git};
 use restore::{
-    IndexLock, blob_in, changed, ensure_replaceable, move_refs, place_refs, put_back,
-    restore_files, restore_stash_log, worktree_blobs,
+    IndexLock, blob_in, changed, move_refs, place_refs, put_back, restore_files, restore_stash_log,
 };
 pub use retention::{KEEP_ENTRIES, KEEP_SECONDS};
 use retention::{all_kept_snapshot_trees, kept_snapshot_trees};
 pub use state::index_entries;
-use state::{MergeContent, State, branch_tip, head_state, moved_branches, stash_log, tip_in};
+use state::{
+    MergeContent, State, branch_tip, branches_to_move, head_state, index_changes, stash_log, tip_in,
+};
 
 /// Tiny cached summary of [`OpLog`]'s current undo/redo labels, invalidated by `log.json` length/mtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +47,30 @@ struct HeadSummary {
 pub struct OpLog {
     files: OpLogFiles,
     git_dir: PathBuf,
+}
+
+/// What an action can rewrite in the work tree.
+#[derive(Clone, Copy)]
+enum Touches<'a> {
+    NoFiles,
+    Files(&'a [String]),
+    /// Commit hooks may change them too.
+    FilesOrHooks(&'a [String]),
+}
+
+impl<'a> Touches<'a> {
+    fn paths(self) -> Option<&'a [String]> {
+        match self {
+            Self::NoFiles => None,
+            Self::Files(paths) | Self::FilesOrHooks(paths) => Some(paths),
+        }
+    }
+}
+
+/// How an action ended once [`OpLog::settle`] looked at the work tree.
+enum Settled<T> {
+    Stays(Result<T, Error>),
+    TakenBack(Error),
 }
 
 /// One recorded action, newest last.
@@ -63,6 +93,7 @@ pub struct Entry {
 
 /// What the op-log panel shows of an entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct OpEntry {
     pub id: u64,
     pub time: i64,
@@ -70,6 +101,8 @@ pub struct OpEntry {
     pub undone: bool,
     /// Files a destructive action changed, which "Restore these files" puts back.
     pub paths: Vec<String>,
+    /// It moved HEAD too, which "Restore these files" leaves where it is.
+    pub moved_head: bool,
 }
 
 /// Disk footprint and prunable count of a repository's op log.
@@ -90,6 +123,7 @@ impl From<&Entry> for OpEntry {
             action: e.action.clone(),
             undone: e.undone,
             paths: e.paths.clone(),
+            moved_head: e.before.head != e.after.head,
         }
     }
 }
@@ -137,15 +171,16 @@ impl OpLog {
         action: &str,
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.record_inner(repo, git, action, None, op)
+        self.record_inner(repo, git, action, Touches::NoFiles, op)
     }
 
     /// As [`OpLog::record`], for an action that can lose work-tree content in
     /// `paths` (discard, ...): the work tree is snapshotted before and after, so
-    /// undo can put those files back.
+    /// undo can put those files back. One that stops halfway is taken back at once.
     ///
     /// # Errors
-    /// As [`OpLog::record`], or a snapshot's git error (then `op` doesn't run).
+    /// As [`OpLog::record`], a snapshot's git error, or [`Error::Refused`] when another
+    /// program holds one of `paths` (then `op` doesn't run, or is taken back).
     pub fn record_destructive<T>(
         &self,
         repo: &Repo,
@@ -154,7 +189,23 @@ impl OpLog {
         paths: &[String],
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.record_inner(repo, git, action, Some(paths), op)
+        self.record_inner(repo, git, action, Touches::Files(paths), op)
+    }
+
+    /// As [`OpLog::record_destructive`], for continuing a rebase, cherry-pick or revert: files
+    /// a commit hook changed while refusing the commit stay, to be staged.
+    ///
+    /// # Errors
+    /// As [`OpLog::record_destructive`].
+    pub fn record_continue<T>(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        action: &str,
+        paths: &[String],
+        op: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.record_inner(repo, git, action, Touches::FilesOrHooks(paths), op)
     }
 
     fn record_inner<T>(
@@ -162,10 +213,17 @@ impl OpLog {
         repo: &Repo,
         git: &GitCli,
         action: &str,
-        destructive: Option<&[String]>,
+        touches: Touches,
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
         crate::jobs::name_write(action);
+        let destructive = touches.paths();
+        // An abort resets more files than it rewrites: those are only checked afterwards.
+        if let Some(paths) = destructive
+            && repo.ensure_idle().is_ok()
+        {
+            repo.ensure_replaceable(paths, &lowercase_first(action))?;
+        }
         // Undone entries are dropped by a new action, but only once the log that
         // forgets them is saved: an action that fails leaves redo as it was.
         let (undone, mut entries): (Vec<Entry>, Vec<Entry>) =
@@ -176,22 +234,22 @@ impl OpLog {
             .map(|e| e.id)
             .max()
             .map_or(1, |n| n + 1);
-        let snapshot = destructive.map(|paths| (git, paths));
-        let before = self.capture(repo, snapshot)?;
-        let (value, label) = match op() {
-            Ok(v) => (Ok(v), action.to_owned()),
-            Err(e) => (Err(e), format!("{action} (failed)")),
-        };
-        let after = match self.capture(repo, snapshot) {
-            Ok(after) => after,
-            Err(capture) => {
+        let before = self.capture(repo, destructive.map(|paths| (git, paths)))?;
+        let value = op();
+        let looked = patiently(|| self.look_after(repo, git, &before, destructive, value.is_err()));
+        let (paths, saved, after) = match looked {
+            Ok(looked) => looked,
+            Err(look) => {
                 self.remove_unnamed(before.index, entries.iter().chain(&undone));
-                return value.and(Err(capture));
+                let Some(paths) = destructive else {
+                    return value.and(Err(look));
+                };
+                return Err(unchecked(repo, action, paths, value.err(), &look));
             }
         };
         let hash_kind = repo.gix().object_hash();
-        // A failed action that changed nothing isn't worth an entry; one that
-        // stopped halfway is, so Ctrl+Z can take back what it did.
+        // A failed action that changed nothing isn't worth an entry; one that changed
+        // something and stays is, so Ctrl+Z can take back what it did.
         if value.is_err() && self.same_state(&before, &after, hash_kind)? {
             let copies = before.index.into_iter().chain(after.index);
             self.remove_unnamed(copies, entries.iter().chain(&undone));
@@ -200,6 +258,7 @@ impl OpLog {
         let mut before = before;
         let mut after = after;
         prune_unchanged_branches(&mut before.branches, &mut after.branches);
+        branch_config::prune_kept_branches(&mut before, &mut after);
         if before.stash_ref == after.stash_ref && before.stash_log == after.stash_log {
             for s in [&mut before, &mut after] {
                 (s.stash_ref, s.stash_log) = (None, None);
@@ -208,12 +267,22 @@ impl OpLog {
         let mut entry = Entry {
             id,
             time: now_secs(),
-            action: label,
+            action: action.to_owned(),
             undone: false,
-            paths: destructive.map(<[String]>::to_vec).unwrap_or_default(),
+            paths,
             before,
             after,
         };
+        let value = match self.settle(repo, git, &mut entry, touches, saved, value) {
+            Settled::Stays(value) => value,
+            Settled::TakenBack(error) => {
+                self.remove_unnamed(entry.files(), entries.iter().chain(&undone));
+                return Err(error);
+            }
+        };
+        if value.is_err() {
+            entry.action = format!("{action} (failed)");
+        }
         let saved = self.split_paths(&mut entry).and_then(|()| {
             entries.push(entry);
             let pruned = self.prune_collect(&mut entries);
@@ -230,10 +299,116 @@ impl OpLog {
         };
         let gone: Vec<Entry> = pruned.into_iter().chain(undone).collect();
         self.remove_unnamed(gone.iter().flat_map(Entry::files), &entries);
-        if !kept_snapshot_trees(&gone).is_empty() {
-            Snapshots::sync_kept(repo, git, &all_kept_snapshot_trees(repo, &entries)?)?;
+        // The action is done and recorded: leftovers only cost disk until the next clean-up.
+        if !kept_snapshot_trees(&gone).is_empty()
+            && let Err(e) = all_kept_snapshot_trees(repo, &entries)
+                .and_then(|kept| Snapshots::sync_kept(repo, git, &kept))
+        {
+            eprintln!("gitgud: can't drop old undo snapshots: {e}");
         }
         value
+    }
+
+    /// Takes `entry` back at once when its action stopped halfway, whatever git said: some
+    /// files would be at one version and some at the other, ready to be committed. Left as
+    /// it is when something else `saved` one of the files meanwhile.
+    fn settle<T>(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        entry: &mut Entry,
+        touches: Touches,
+        mut saved: Option<String>,
+        value: Result<T, Error>,
+    ) -> Settled<T> {
+        let error = match value {
+            Ok(value) => match left_behind(repo, &entry.before, &entry.after, &entry.paths) {
+                Ok(Some(LeftBehind { path, saved: other })) => {
+                    saved = other;
+                    in_use_by(&lowercase_first(&entry.action), &path)
+                }
+                Ok(None) => return Settled::Stays(Ok(value)),
+                Err(e) => return Settled::Stays(Err(e)),
+            },
+            Err(e) => match Self::stopped_halfway(repo, entry, touches) {
+                Ok(true) => e,
+                Ok(false) => return Settled::Stays(Err(e)),
+                Err(check) => {
+                    eprintln!("gitgud: can't tell what a failed action left: {check}");
+                    return Settled::Stays(Err(e));
+                }
+            },
+        };
+        if let Some(path) = saved {
+            return Settled::Stays(Err(Error::Refused(format!(
+                "{error}\nIt stopped halfway, and was left there because {path} was saved meanwhile. Undo puts every file back, that one too"
+            ))));
+        }
+        let back = self.take_back(repo, git, entry);
+        entry.undone = false;
+        match back {
+            Ok(()) => Settled::TakenBack(error),
+            Err(back) => Settled::Stays(Err(Error::Refused(format!(
+                "{error}\nIt stopped halfway, and the files it changed couldn't all be put back: {back}"
+            )))),
+        }
+    }
+
+    /// Undoes `entry` right after its action, waiting for files held for a moment only.
+    fn take_back(&self, repo: &Repo, git: &GitCli, entry: &mut Entry) -> Result<(), Error> {
+        self.split_paths(entry)?;
+        patiently(|| {
+            if !entry.undone {
+                let entries = std::slice::from_mut(&mut *entry);
+                return self.step_entry(repo, git, entries, 0, true).map(drop);
+            }
+            // The refs and the index are back already, only files are missing.
+            let Some(tree) = &entry.before.worktree else {
+                return Ok(());
+            };
+            let paths = self.paths_of(entry)?;
+            if let Some(path) = unknown_to_git(repo, git, &paths)? {
+                return Err(Error::Refused(format!("{path} was saved meanwhile")));
+            }
+            put_back(repo, git, tree, &paths)
+        })
+    }
+
+    /// Every path an action wrote, a file something else saved while it was failing, and
+    /// where the repo is now.
+    fn look_after(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        before: &State,
+        destructive: Option<&[String]>,
+        failed: bool,
+    ) -> Result<(Vec<String>, Option<String>, State), Error> {
+        let mut paths = destructive.unwrap_or_default().to_vec();
+        paths.extend(self.unlisted_paths(repo, before, &paths)?);
+        // Looked for first: the capture gives git whatever is on disk.
+        let saved = if failed && !paths.is_empty() {
+            unknown_to_git(repo, git, &paths)?
+        } else {
+            None
+        };
+        let after = self.capture(repo, destructive.map(|_| (git, paths.as_slice())))?;
+        Ok((paths, saved, after))
+    }
+
+    /// Whether the failed `entry` left files git was in the middle of writing, rather than
+    /// a place to go on from (a rebase stopped at a commit, a switch its hook complained about).
+    fn stopped_halfway(repo: &Repo, entry: &Entry, touches: Touches) -> Result<bool, Error> {
+        let (before, after) = (&entry.before, &entry.after);
+        let still_there = before.head == after.head
+            && before.branches == after.branches
+            && before.merge == after.merge;
+        match touches {
+            Touches::NoFiles => Ok(false),
+            Touches::Files(_) if still_there => Ok(true),
+            Touches::FilesOrHooks(_) if still_there => Ok(false),
+            _ => Ok(!left_changed(repo, before, after, &entry.paths)?.is_empty()),
+        }
     }
 
     /// Whether nothing the op log tracks differs between `a` and `b`.
@@ -391,7 +566,7 @@ impl OpLog {
 
     /// Undoes (`undo`) or redoes one entry. Everything that can refuse runs before
     /// anything moves: the index lock is taken first and held until the index is
-    /// written, and the refs move in one transaction, so a refusal changes nothing.
+    /// written, and refs that can't all move go back, so a refusal changes nothing.
     fn step(&self, repo: &Repo, git: &GitCli, undo: bool) -> Result<String, Error> {
         let mut entries = self.load_packed()?;
         let found = if undo {
@@ -427,7 +602,7 @@ impl OpLog {
         } else {
             (&entry.before, &entry.after)
         };
-        let moved = moved_branches(entry);
+        let moved = branches_to_move(repo, entry)?;
         let stash_moved = stash_changed(entry);
         let all_paths = self.paths_of(entry)?;
         let lock = IndexLock::take(&self.git_dir)?;
@@ -452,9 +627,9 @@ impl OpLog {
             _ => None,
         };
         if let Some((.., paths)) = &files {
-            ensure_replaceable(repo, paths, verb, &entry.action)?;
+            repo.ensure_replaceable(paths, &format!("{verb} \"{}\"", entry.action))?;
         }
-        let index_now = read_present(&self.git_dir.join("index"))?;
+        let index_now = read_index_copy(&self.git_dir.join("index"), repo.gix().object_hash())?;
         let message = format!("gitgud: {verb} {}", entry.action);
         let roll_back = || {
             let refs = place_refs(repo, git, from, &moved, stash_moved, &message);
@@ -463,7 +638,8 @@ impl OpLog {
             } else {
                 Ok(())
             };
-            for failed in [refs, stash, self.restore_merge_files(from)] {
+            let config = branch_config::restore(repo, git, to, from, &moved);
+            for failed in [refs, config, stash, self.restore_merge_files(from)] {
                 if let Err(e) = failed {
                     eprintln!("gitgud: a failed {verb} wasn't put back whole: {e}");
                 }
@@ -471,6 +647,7 @@ impl OpLog {
         };
         move_refs(repo, git, from, to, &moved, stash_moved, &message)?;
         let restore_state = || -> Result<(), Error> {
+            branch_config::restore(repo, git, from, to, &moved)?;
             if stash_moved {
                 restore_stash_log(repo, to)?;
             }
@@ -497,7 +674,12 @@ impl OpLog {
                 "\"{action}\" was {done}, but its files couldn't be put back: {e}"
             )));
         }
+        let in_progress = !to.merge.is_empty();
         entries[pos].undone = undo;
+        if in_progress {
+            // git won't abort an operation while the index has other dates for its files.
+            git.run_status(repo.root(), &["update-index", "-q", "--refresh"], None)?;
+        }
         Ok(action)
     }
 
@@ -575,14 +757,41 @@ impl OpLog {
             return Err(refused());
         }
         if let (Some(tree), false) = (&expected.worktree, paths.is_empty()) {
-            let now = worktree_blobs(repo, git, paths)?;
-            for (path, now) in paths.iter().zip(now) {
-                if now != blob_in(repo, tree, path)? {
-                    return Err(refused());
-                }
+            let now = Snapshots::for_repo(repo).take_scoped(repo, git, paths)?;
+            if !changed(repo, paths, &now, tree)?.is_empty() {
+                return Err(refused());
             }
         }
         Ok(())
+    }
+
+    /// Files the action wrote though its `paths` don't name them: a merge follows our
+    /// renames. git only writes those it finds clean, so `before`'s tree has them as they were.
+    fn unlisted_paths(
+        &self,
+        repo: &Repo,
+        before: &State,
+        paths: &[String],
+    ) -> Result<Vec<String>, Error> {
+        let Some(tree) = &before.worktree else {
+            return Ok(Vec::new());
+        };
+        let then = match &before.index {
+            Some(name) => self.files.read_index(name)?,
+            None => Vec::new(),
+        };
+        let now = read_present(&self.git_dir.join("index"))?.unwrap_or_default();
+        if then == now {
+            return Ok(Vec::new());
+        }
+        let listed: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let mut unlisted = Vec::new();
+        for (path, staged) in index_changes(&then, &now, repo.gix().object_hash())? {
+            if !listed.contains(path.as_str()) && blob_in(repo, tree, &path)? == staged {
+                unlisted.push(path);
+            }
+        }
+        Ok(unlisted)
     }
 
     /// The work-tree paths `entry` changed.
@@ -746,6 +955,15 @@ fn prune_unchanged_branches(before: &mut Vec<(String, String)>, after: &mut Vec<
         .collect();
     before.retain(|(n, _)| changed.contains(n));
     after.retain(|(n, _)| changed.contains(n));
+}
+
+/// `action` as the middle of a sentence.
+fn lowercase_first(action: &str) -> String {
+    let mut chars = action.chars();
+    chars
+        .next()
+        .map(|c| c.to_lowercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 fn stash_changed(entry: &Entry) -> bool {

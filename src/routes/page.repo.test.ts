@@ -349,8 +349,8 @@ describe("start page: sidebar", () => {
 });
 
 describe("start page: op log panel", () => {
-  const ENTRY = { id: 7, time: 1_700_000_000, action: "Discard a.txt", undone: false, paths: ["a.txt"] };
-  const OLDER = { id: 6, time: 1_699_999_000, action: "Stage b.txt", undone: false, paths: [] };
+  const ENTRY = { id: 7, time: 1_700_000_000, action: "Discard a.txt", undone: false, paths: ["a.txt"], movedHead: false };
+  const OLDER = { id: 6, time: 1_699_999_000, action: "Stage b.txt", undone: false, paths: [], movedHead: false };
 
   it("Ctrl+3 opens it in the side pane and Ctrl+1 goes back", async () => {
     app({ launch_path: () => "C:/work/repo", op_log: () => [ENTRY] });
@@ -519,6 +519,30 @@ describe("start page: op log panel", () => {
     // The panel reloads; the toolbar's Undo label comes with the repo state.
     await vi.waitFor(() => expect(calls.filter((c) => c.cmd === "op_log").length).toBe(before + 1));
     expect(calls.filter((c) => c.cmd === "repo_state").length).toBe(states + 1);
+  });
+
+  it("Restore these files asks first on a pull, whose commits would stay", async () => {
+    const PULL = { ...ENTRY, action: "Pull origin/main", paths: ["a.txt", "b.txt"], movedHead: true };
+    const calls = app({ launch_path: () => "C:/work/repo", op_log: () => [PULL], restore_files: () => mkOpened() });
+    const restored = () => calls.filter((c) => c.cmd === "restore_files");
+    render(Page);
+    await screen.findByText("first commit");
+    await fireEvent.keyDown(window, { key: "3", ctrlKey: true });
+    const panel = await screen.findByRole("region", { name: "Op log" });
+    await fireEvent.click(await within(panel).findByRole("button", { name: /Pull origin/ }));
+
+    const ask = async () => {
+      await fireEvent.click(within(panel).getByRole("button", { name: "Restore these files" }));
+      return screen.findByRole("dialog", { name: "Restore only the files of “Pull origin/main”?" });
+    };
+    const dialog = await ask();
+    expect(dialog).toHaveTextContent("2 files would go back to before it, but the commits it brought in stay.");
+    await fireEvent.click(within(dialog).getByRole("button", { name: /Cancel/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(restored()).toEqual([]);
+
+    await fireEvent.click(within(await ask()).getByRole("button", { name: "Restore files" }));
+    await vi.waitFor(() => expect(restored().map((c) => c.args)).toEqual([{ id: 1, entry: 7 }]));
   });
 
   it("the toolbar's Undo names the action it would undo", async () => {

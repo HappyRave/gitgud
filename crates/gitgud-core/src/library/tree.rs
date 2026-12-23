@@ -5,6 +5,7 @@ use super::{
     AddRepoEntry, LibraryFolder, LibraryRepo, StoreInner, display_path, repo_display_name,
 };
 use crate::paths::path_key;
+use crate::repo::Error;
 
 /// Adds `entries` not already in the Library; returns how many were added.
 pub(super) fn insert_repos(guard: &mut StoreInner, entries: &[AddRepoEntry]) -> usize {
@@ -78,6 +79,18 @@ pub(super) fn folder_label(folders: &[LibraryFolder], folder_id: &str) -> String
     }
     names.reverse();
     names.join(" / ")
+}
+
+/// `name` trimmed, refused when empty or when [`ensure_folder_path`] would read it as two folders.
+pub(super) fn folder_name(name: &str) -> Result<&str, Error> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Refused("folder name can't be empty".into()));
+    }
+    if name.contains('/') {
+        return Err(Error::Refused("folder name can't contain /".into()));
+    }
+    Ok(name)
 }
 
 fn ensure_folder_path(guard: &mut StoreInner, folder_path: &str) -> Option<String> {

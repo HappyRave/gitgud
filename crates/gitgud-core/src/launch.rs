@@ -3,6 +3,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cli::no_console_window;
 use crate::paths::{inside, plain_path};
 use crate::repo::Error;
 
@@ -31,10 +32,12 @@ pub enum Editor {
 }
 
 /// One process to start: what the launchers below decide, before anything runs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<String>,
+    /// `args` go as written, already quoted: Explorer splits its command line at commas.
+    pub raw_args: bool,
     /// Working directory of the new process.
     pub cwd: PathBuf,
     /// A console program that needs its own window (PowerShell, cmd).
@@ -106,15 +109,16 @@ fn existing_dir(root: &Path, target: &Path) -> PathBuf {
 #[must_use]
 pub fn reveal(root: &Path, target: &Path) -> Launch {
     let args = if target.is_file() {
-        vec!["/select,".to_owned(), windows_path(target)]
+        vec![format!("/select,{}", quoted(target))]
     } else {
-        vec![windows_path(&existing_dir(root, target))]
+        vec![quoted(&existing_dir(root, target))]
     };
     Launch {
         program: "explorer.exe".into(),
         args,
+        raw_args: true,
         cwd: root.to_path_buf(),
-        new_console: false,
+        ..Launch::default()
     }
 }
 
@@ -129,20 +133,21 @@ pub fn terminal(
     target: &Path,
 ) -> Result<Launch, Error> {
     let dir = existing_dir(root, target);
-    let shown = windows_path(&dir);
     let powershell = || Launch {
         program: "powershell.exe".into(),
         args: vec!["-NoExit".into(), "-NoLogo".into()],
         cwd: dir.clone(),
         new_console: true,
+        ..Launch::default()
     };
     Ok(match terminal {
         Terminal::WindowsTerminal => match (finder.on_path)("wt.exe") {
+            // Not the folder itself: wt splits its command line at `;`, even in quotes.
             Some(wt) => Launch {
                 program: wt,
-                args: vec!["-d".into(), shown],
+                args: vec!["-d".into(), ".".into()],
                 cwd: dir.clone(),
-                new_console: false,
+                ..Launch::default()
             },
             None => powershell(),
         },
@@ -151,15 +156,16 @@ pub fn terminal(
             program: finder.git_bash.clone().ok_or_else(|| {
                 Error::Refused("Git Bash isn't installed (it comes with Git for Windows)".into())
             })?,
-            args: vec![format!("--cd={shown}")],
+            args: vec![format!("--cd={}", windows_path(&dir))],
             cwd: dir.clone(),
-            new_console: false,
+            ..Launch::default()
         },
         Terminal::Cmd => Launch {
             program: "cmd.exe".into(),
             args: vec!["/K".into()],
             cwd: dir.clone(),
             new_console: true,
+            ..Launch::default()
         },
     })
 }
@@ -192,7 +198,7 @@ pub fn editor(
         program,
         args,
         cwd: root.to_path_buf(),
-        new_console: false,
+        ..Launch::default()
     };
     Ok(match editor {
         Editor::VsCode => {
@@ -234,8 +240,9 @@ pub fn editor(
                         "set the editor's program in Settings › Tools".into(),
                     ));
                 }
-                let exe = PathBuf::from(tokens.remove(0));
-                (exe, tokens)
+                // Finds `code.cmd` for `code`, which starting it by name wouldn't.
+                let exe = tokens.remove(0);
+                (which(&exe).unwrap_or_else(|| exe.into()), tokens)
             };
             args.push(file.unwrap_or(folder));
             launch(exe, args)
@@ -270,8 +277,9 @@ fn spawn_os_open(arg: &std::ffi::OsStr, kind: &str, url_handler: bool) -> Result
         c.arg("url.dll,FileProtocolHandler").arg(arg);
         c
     } else {
+        use std::os::windows::process::CommandExt;
         let mut c = Command::new("explorer");
-        c.arg(arg);
+        c.raw_arg(arg);
         c
     };
     #[cfg(target_os = "macos")]
@@ -325,7 +333,7 @@ pub fn open_external_url(url: &str) -> Result<(), Error> {
 /// [`Error::Refused`] when the file cannot be opened.
 pub fn open_in_default_app(file: &Path) -> Result<(), Error> {
     #[cfg(windows)]
-    let arg = std::ffi::OsString::from(windows_path(file));
+    let arg = std::ffi::OsString::from(quoted(file));
     #[cfg(not(windows))]
     let arg = file.as_os_str().to_os_string();
     spawn_os_open(&arg, &file.display().to_string(), false)
@@ -392,20 +400,29 @@ pub fn open_editor_in_repo(
 /// # Errors
 /// [`Error::Refused`] with the OS error when it can't start.
 pub fn spawn(launch: &Launch) -> Result<(), Error> {
-    let mut cmd = Command::new(&launch.program);
-    cmd.args(&launch.args)
-        .current_dir(&launch.cwd)
+    let mut cmd = if launch.new_console {
+        // `start` gives the program its new console's own input; started from here, it would
+        // get this process's (none) and close at once.
+        let mut start = Command::new("cmd.exe");
+        start.args(["/C", "start", ""]).arg(&launch.program);
+        no_console_window(&mut start);
+        start
+    } else {
+        Command::new(&launch.program)
+    };
+    #[cfg(windows)]
+    if launch.raw_args {
+        use std::os::windows::process::CommandExt;
+        cmd.raw_arg(launch.args.join(" "));
+    } else {
+        cmd.args(&launch.args);
+    }
+    #[cfg(not(windows))]
+    cmd.args(&launch.args);
+    cmd.current_dir(&launch.cwd)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        if launch.new_console {
-            cmd.creation_flags(CREATE_NEW_CONSOLE);
-        }
-    }
     let child = cmd
         .spawn()
         .map_err(|e| Error::Refused(format!("couldn't start {}: {e}", launch.program.display())))?;
@@ -415,6 +432,11 @@ pub fn spawn(launch: &Launch) -> Result<(), Error> {
 
 fn windows_path(p: &Path) -> String {
     plain_path(p).replace('/', "\\")
+}
+
+/// `p` in quotes, for Explorer.
+fn quoted(p: &Path) -> String {
+    format!("\"{}\"", windows_path(p))
 }
 
 fn split_command_line(raw: &str) -> Vec<String> {
@@ -441,9 +463,7 @@ fn split_command_line(raw: &str) -> Vec<String> {
 }
 
 fn which(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file())
+    which::which(name).ok()
 }
 
 fn find_git_bash() -> Option<PathBuf> {
@@ -529,7 +549,7 @@ fn find_visual_studio() -> Option<PathBuf> {
         .find(|p| p.is_file())?;
     let mut cmd = Command::new(installer);
     cmd.args(["-latest", "-property", "productPath"]);
-    crate::cli::no_console_window(&mut cmd);
+    no_console_window(&mut cmd);
     let out = cmd.output().ok()?;
     let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
     path.is_file().then_some(path)
@@ -579,15 +599,49 @@ mod tests {
         let dir = repo();
         let root = dir.path();
         let file = root.join("Assets/Scenes/Lobby.unity");
+        let selected = reveal(root, &file);
+        assert!(selected.raw_args);
         assert_eq!(
-            reveal(root, &file).args,
-            ["/select,".to_owned(), windows_path(&file)]
+            selected.args,
+            [format!("/select,\"{}\"", windows_path(&file))]
         );
         let gone = root.join("Assets/Scenes/Gone/Old.unity");
         assert_eq!(
             reveal(root, &gone).args,
-            [windows_path(&root.join("Assets/Scenes"))]
+            [format!("\"{}\"", windows_path(&root.join("Assets/Scenes")))]
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_console_reads_its_own_keyboard() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("check.ps1"),
+            "[Console]::IsInputRedirected | Out-File -Encoding ascii part.txt\nMove-Item part.txt out.txt",
+        )
+        .unwrap();
+        let args = [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "check.ps1",
+        ];
+        spawn(&Launch {
+            program: "powershell.exe".into(),
+            args: args.map(str::to_owned).to_vec(),
+            cwd: dir.path().to_path_buf(),
+            new_console: true,
+            ..Launch::default()
+        })
+        .unwrap();
+        let out = dir.path().join("out.txt");
+        let started = std::time::Instant::now();
+        while !out.exists() && started.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(std::fs::read_to_string(out).unwrap().trim(), "False");
     }
 
     #[test]
@@ -597,10 +651,8 @@ mod tests {
         let file = root.join("Assets/Scenes/Lobby.unity");
         let wt = terminal(&finder(&["wt.exe"]), Terminal::WindowsTerminal, root, &file).unwrap();
         assert_eq!(wt.program, PathBuf::from("C:\\bin\\wt.exe"));
-        assert_eq!(
-            wt.args,
-            ["-d".to_owned(), windows_path(&root.join("Assets/Scenes"))]
-        );
+        assert_eq!(wt.args, ["-d", "."]);
+        assert_eq!(wt.cwd, root.join("Assets/Scenes"));
         let fallback = terminal(&finder(&[]), Terminal::WindowsTerminal, root, &file).unwrap();
         assert_eq!(fallback.program, PathBuf::from("powershell.exe"));
         assert!(fallback.new_console);

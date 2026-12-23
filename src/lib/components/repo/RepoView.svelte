@@ -43,7 +43,7 @@
   import { setRepoProgress } from "$lib/repo/activity";
   import { RepoCommands } from "$lib/repo/commands.svelte";
   import { setRepoTab } from "$lib/repo/context";
-  import { acquireRepoEvents, registerRepo } from "$lib/repo/events";
+  import { registerRepo } from "$lib/repo/events";
   import { attachRepoEffects, RepoExtras } from "$lib/repo/extras.svelte";
   import { RepoMenus } from "$lib/repo/menus";
   import { RepoNavigation } from "$lib/repo/navigation.svelte";
@@ -289,16 +289,8 @@
     }
   });
 
-  let releaseRepoEvents: (() => void) | null = null;
-  onMount(() => {
-    releaseRepoEvents = acquireRepoEvents();
-    void session.load(path, onopenfail);
-  });
-  onDestroy(() => {
-    releaseRepoEvents?.();
-    releaseRepoEvents = null;
-    session.destroy();
-  });
+  onMount(() => void session.load(path, onopenfail));
+  onDestroy(() => session.destroy());
 </script>
 
 <svelte:window onkeydown={commands.handleKeydown} />

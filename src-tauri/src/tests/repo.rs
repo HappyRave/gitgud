@@ -166,6 +166,31 @@ fn a_failed_commit_returns_gits_message() {
 }
 
 #[test]
+fn a_commit_undoing_another_names_it_until_told_to_go_on() {
+    let ipc = Ipc::new();
+    let repo = history();
+    repo.write("undone.txt", "old\n").commit_all("base");
+    repo.write("undone.txt", "new\n").commit_all("tweak");
+    repo.write("undone.txt", "old\n");
+    repo.git(&["add", "undone.txt"]);
+    let id = open(&ipc, &repo)["id"].clone();
+
+    let err = ipc
+        .call("commit", json!({ "id": id, "message": "mine" }))
+        .unwrap_err();
+    assert_eq!(err["kind"], "undoesCommits");
+    assert_eq!(err["reversions"][0]["subject"], "tweak");
+    assert_eq!(err["reversions"][0]["paths"], json!(["undone.txt"]));
+
+    ipc.call(
+        "commit",
+        json!({ "id": id, "message": "mine", "undoCommits": true }),
+    )
+    .unwrap();
+    assert_eq!(repo.git(&["log", "-1", "--format=%s"]).trim(), "mine");
+}
+
+#[test]
 fn refresh_repo_picks_up_outside_commits() {
     let ipc = Ipc::new();
     let repo = history();
@@ -399,7 +424,8 @@ fn op_log_and_restores_through_ipc() {
     assert_eq!(entry["undone"], false);
     assert_eq!(entry["paths"], json!(["a.txt"]));
     assert!(entry["time"].is_i64());
-    assert_eq!(entry.as_object().unwrap().len(), 5);
+    assert_eq!(entry["movedHead"], false);
+    assert_eq!(entry.as_object().unwrap().len(), 6);
 
     ipc.call("restore_files", json!({ "id": id, "entry": entry["id"] }))
         .unwrap();

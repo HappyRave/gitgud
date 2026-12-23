@@ -11,13 +11,11 @@
   import SuggestInput from "$lib/components/chrome/SuggestInput.svelte";
 
   let {
-    initialFolderPath = "",
     folders = [],
     error = null,
     onstart,
     oncancel,
   }: {
-    initialFolderPath?: string;
     /** Existing Library folder labels, offered as the field's suggestions. */
     folders?: string[];
     /** Why the last clone failed. */
@@ -50,9 +48,6 @@
   }
 
   onMount(() => {
-    if (!running) {
-      folderPath = initialFolderPath;
-    }
     requestAnimationFrame(() => urlInput?.focus());
   });
 

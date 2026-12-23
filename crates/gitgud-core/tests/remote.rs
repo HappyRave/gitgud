@@ -1,7 +1,7 @@
 use gitgud_core::remote::{PullOutcome, PullStrategy, PushSpec};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, rev};
 
 fn with_remote() -> (TestRepo, tempfile::TempDir, TestRepo) {
     let local = TestRepo::init();
@@ -164,10 +164,16 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
     assert!(rewritten.needs_force);
     assert_eq!((rewritten.ahead, rewritten.behind), (1, 1));
 
+    let seen = rewritten.upstream_id.unwrap();
     let forced = PushSpec {
-        force_with_lease: true,
+        lease: Some(&seen),
         ..to_origin("feature/ui")
     };
+    let unseen = PushSpec {
+        lease: Some(""),
+        ..to_origin("feature/ui")
+    };
+    assert!(session.push(id, unseen, &[]).is_err(), "the branch exists");
     session.push(id, forced, &[]).unwrap();
 
     other.git(&["fetch", "-q", "origin"]);
@@ -188,7 +194,45 @@ fn push_publish_force_with_lease_and_delete_remote_branch() {
         "origin",
         "feature/ui"
     ]));
-    let _ = Error::Cancelled;
+}
+
+#[test]
+fn a_force_push_refuses_commits_fetched_after_it_was_offered() {
+    let (local, _origin, other) = with_remote();
+    local.git(&["commit", "-q", "--amend", "-m", "rewritten"]);
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    let offered = session.get(id).unwrap().repo.push_info(None).unwrap();
+
+    other.write("b.txt", "2\n").commit_all("theirs");
+    other.git(&["push", "-q", "origin", "main"]);
+    session.fetch(id, false).unwrap();
+    let forced = PushSpec {
+        lease: offered.upstream_id.as_deref(),
+        ..to_origin("main")
+    };
+    assert!(session.push(id, forced, &[]).is_err());
+    other.git(&["fetch", "-q", "origin"]);
+    assert_eq!(rev(&other, "origin/main"), rev(&other, "main"));
+}
+
+#[test]
+fn a_pull_refuses_when_the_branch_changed_while_it_fetched() {
+    let (local, _origin, other) = with_remote();
+    local.git(&["branch", "-q", "mine"]);
+    other.write("b.txt", "2\n").commit_all("theirs");
+    other.git(&["push", "-q", "origin", "main"]);
+    local.write(
+        ".git/hooks/reference-transaction",
+        "#!/bin/sh\nwhile read old new ref; do\n  if [ \"$1 $ref\" = \"committed refs/remotes/origin/main\" ]; then\n    git symbolic-ref HEAD refs/heads/mine\n  fi\ndone\n",
+    );
+    let session = Session::default();
+    let id = session.open(local.path()).unwrap().id;
+    let before = rev(&local, "mine");
+    let pulled = session.pull(id, PullStrategy::Merge, false);
+    assert_eq!(local.git(&["branch", "--show-current"]).trim(), "mine");
+    assert!(matches!(pulled, Err(Error::Refused(_))), "{pulled:?}");
+    assert_eq!(rev(&local, "mine"), before);
 }
 
 #[test]

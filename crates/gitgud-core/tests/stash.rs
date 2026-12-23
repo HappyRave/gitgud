@@ -2,7 +2,7 @@ use gitgud_core::branches::CheckoutOption;
 use gitgud_core::graph::RefLabel;
 use gitgud_core::ops::CommitOptions;
 use gitgud_core::session::Session;
-use gitgud_core::testing::{TestRepo, read};
+use gitgud_core::testing::{TestRepo, read, rev};
 
 #[test]
 fn a_stash_shows_the_same_entry_apply_acts_on_when_one_cant_be_read() {
@@ -62,6 +62,7 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
     // Stash shows up as a graph row with a stash label.
     let rows = open.graph.rows(&open.repo, 0, 10).unwrap();
     let stash_row = rows.iter().find(|r| r.stash == Some(0)).unwrap();
+    assert_eq!(stash_row.id, stashes[0].id);
     assert!(stash_row.labels.contains(&RefLabel::Stash {
         name: "stash@{0}".into()
     }));
@@ -78,13 +79,14 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
     assert_eq!(read(&repo, "a.txt").unwrap(), "base\n");
 
     // Apply, undo apply, then pop, undo pop, then drop, undo drop.
-    session.stash_apply(id, 0).unwrap();
+    let stash = rev(&repo, "stash");
+    session.stash_apply(id, &stash).unwrap();
     assert_eq!(read(&repo, "a.txt").unwrap(), "edited\n");
     assert_eq!(read(&repo, "new.txt").unwrap(), "untracked\n");
     session.undo(id).unwrap();
     assert_eq!(read(&repo, "a.txt").unwrap(), "base\n");
 
-    session.stash_pop(id, 0).unwrap();
+    session.stash_pop(id, &stash).unwrap();
     assert_eq!(read(&repo, "a.txt").unwrap(), "edited\n");
     assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
 
@@ -92,7 +94,7 @@ fn stash_save_inspect_apply_pop_drop_and_undo_all() {
     assert_eq!(read(&repo, "a.txt").unwrap(), "base\n");
     assert_eq!(session.get(id).unwrap().repo.stashes().unwrap().len(), 1);
 
-    session.stash_drop(id, 0).unwrap();
+    session.stash_drop(id, &stash).unwrap();
     assert!(session.get(id).unwrap().repo.stashes().unwrap().is_empty());
     session.undo(id).unwrap();
     assert_eq!(session.get(id).unwrap().repo.stashes().unwrap().len(), 1);
@@ -246,6 +248,94 @@ fn stashing_one_file_takes_its_meta_and_leaves_the_rest_as_it_was() {
         .unwrap();
     assert_eq!(read(&repo, "Assets/new.txt"), None);
     assert_eq!(read(&repo, "Assets/a.txt").unwrap(), "edited\n");
+}
+
+#[test]
+fn a_stash_is_popped_or_dropped_by_what_it_is_not_by_its_place() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "base\n").commit_all("init");
+    repo.write("a.txt", "mine\n");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    session.stash_save(id, Some("mine"), false).unwrap();
+    let mine = rev(&repo, "stash");
+    repo.write("a.txt", "newer\n");
+    repo.git(&["stash", "push", "-q", "-m", "from a terminal"]);
+
+    session.stash_pop(id, &mine).unwrap();
+    assert_eq!(read(&repo, "a.txt").unwrap(), "mine\n");
+    assert!(session.stash_drop(id, &mine).is_err(), "it's gone");
+    assert_eq!(repo.git(&["stash", "list"]).lines().count(), 1);
+}
+
+#[test]
+fn stashing_one_file_leaves_what_else_is_staged_out_of_the_stash() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "base\n")
+        .write("b.txt", "base\n")
+        .commit_all("init");
+    repo.write("a.txt", "edited\n")
+        .write("b.txt", "edited\n")
+        .write("added.txt", "new\n");
+    repo.git(&["add", "."]);
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    session.stash_files(id, None, &["a.txt".into()]).unwrap();
+
+    let detail = session.get(id).unwrap().repo.stash_detail(0).unwrap();
+    let names: Vec<_> = detail.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(names, ["a.txt"]);
+    assert_eq!(
+        repo.git(&["status", "--porcelain"]),
+        "A  added.txt\nM  b.txt\n"
+    );
+    session.stash_pop(id, &rev(&repo, "stash")).unwrap();
+    assert_eq!(read(&repo, "a.txt").unwrap(), "edited\n");
+    assert_eq!(
+        repo.git(&["diff", "--cached", "--name-only"]),
+        "added.txt\nb.txt\n"
+    );
+}
+
+#[test]
+fn a_stash_that_saved_nothing_says_so() {
+    let sub = TestRepo::init();
+    sub.write("s.txt", "1\n").commit_all("sub");
+    let repo = TestRepo::init();
+    repo.write("a.txt", "base\n").commit_all("init");
+    repo.git(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        sub.path().to_str().unwrap(),
+        "sub",
+    ]);
+    repo.commit_all("add sub");
+    repo.write("sub/s.txt", "edited\n");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    assert!(session.stash_save(id, None, false).is_err());
+    assert_eq!(repo.git(&["stash", "list"]), "");
+}
+
+#[test]
+fn undoing_an_apply_cleans_the_file_it_followed_through_a_rename() {
+    let repo = TestRepo::init();
+    let lines: String = (0..20).map(|n| format!("line {n}\n")).collect();
+    repo.write("old.txt", &lines).commit_all("init");
+    repo.write("old.txt", &lines.replace("line 3\n", "stashed\n"));
+    repo.git(&["stash", "push", "-q"]);
+    repo.git(&["mv", "old.txt", "new.txt"]);
+    repo.commit_all("rename");
+    let session = Session::default();
+    let id = session.open(repo.path()).unwrap().id;
+    session.stash_apply(id, &rev(&repo, "stash")).unwrap();
+    assert!(read(&repo, "new.txt").unwrap().contains("stashed"));
+    session.undo(id).unwrap();
+    assert_eq!(read(&repo, "new.txt").unwrap(), lines);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
 }
 
 #[test]

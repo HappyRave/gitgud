@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RemoteInfo } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import RemotesSection from "./RemotesSection.svelte";
@@ -49,5 +49,25 @@ describe("RemotesSection", () => {
     await fireEvent.input(screen.getByLabelText("New remote URL"), { target: { value: "git@github.com:max/boat.git" } });
     await fireEvent.click(screen.getByRole("button", { name: "Add remote" }));
     expect(await screen.findByLabelText("Name of origin")).toBeInTheDocument();
+  });
+
+  it("keeps what is typed for one remote while another is saved", async () => {
+    let list = [https, { ...ssh, name: "fork" }];
+    mockCommands({
+      remote_list: () => list,
+      remote_mutate: ({ op }) => {
+        if (op.kind === "setUrl") {
+          list = list.map((r) => (r.name === op.name ? { ...r, url: op.url } : r));
+        }
+        return list;
+      },
+    });
+    render(RemotesSection, { repoId: 7, onerror: (m: string | null) => m && expect.fail(m) });
+    await fireEvent.input(await screen.findByLabelText("Name of fork"), { target: { value: "mine" } });
+    await fireEvent.input(screen.getByLabelText("URL of origin"), { target: { value: "https://example.com/boat.git" } });
+    await fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await vi.waitFor(() => expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1));
+    expect(screen.getByLabelText("Name of fork")).toHaveValue("mine");
+    expect(screen.getByLabelText("URL of origin")).toHaveValue("https://example.com/boat.git");
   });
 });

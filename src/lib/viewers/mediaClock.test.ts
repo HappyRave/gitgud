@@ -31,6 +31,24 @@ describe("MediaClock", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reports a player that can't play, not one paused before it began", async () => {
+    const lead = player(10);
+    const onfail = vi.fn();
+    const clock = new MediaClock({ players: () => [lead], span: () => 10, onfail });
+    lead.play.mockRejectedValueOnce(new DOMException("interrupted by pause()", "AbortError"));
+    clock.start();
+    clock.stop();
+    clock.start();
+    await new Promise((r) => setTimeout(r));
+    expect(onfail).not.toHaveBeenCalled();
+    expect(clock.playing).toBe(true);
+    clock.stop();
+    lead.play.mockRejectedValueOnce(new DOMException("no codec", "NotSupportedError"));
+    clock.start();
+    await vi.waitFor(() => expect(onfail).toHaveBeenCalledTimes(1));
+    expect(clock.playing).toBe(false);
+  });
+
   it("follows the lead, keeps followers within the drift, and stops at the end", () => {
     const lead = player(10);
     const follower = player(12);

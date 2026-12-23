@@ -20,6 +20,7 @@ pub enum IntegrityKind {
     DuplicateFileId,
     MissingFileId,
     MissingGuid,
+    BrokenHierarchy,
 }
 
 /// Reference or duplicate-ID hazard found by post-merge integrity verification.
@@ -32,7 +33,8 @@ pub struct UnityIntegrityIssue {
     pub detail: String,
 }
 
-/// Checks a resolved Unity YAML file for duplicate `&fileId` headers, missing internal refs, and unknown external GUIDs.
+/// Checks a resolved Unity YAML file for duplicate `&fileId` headers, missing internal refs,
+/// unknown external GUIDs, and transforms with two parents or that are their own ancestor.
 #[must_use]
 pub fn check_file_integrity(
     path: &str,
@@ -63,12 +65,21 @@ pub fn check_file_integrity(
 
     let mut reported_missing_fid = HashSet::new();
     let mut reported_missing_guid = HashSet::new();
+    // Unity wraps a long reference after a comma.
+    let mut wrapped = String::new();
     for raw in content.lines() {
         let line = raw.trim_end_matches('\r');
         if line.starts_with("--- !u!") || line.trim_start().starts_with('#') {
+            wrapped.clear();
             continue;
         }
-        for (fid, guid) in inline_refs(line) {
+        wrapped.push_str(line);
+        let (refs, open) = inline_refs(&wrapped);
+        if open && line.ends_with(',') {
+            continue;
+        }
+        wrapped.clear();
+        for (fid, guid) in refs {
             if let Some(g) = guid {
                 let gl = g.to_ascii_lowercase();
                 if !guids.is_empty()
@@ -97,11 +108,63 @@ pub fn check_file_integrity(
         }
     }
 
+    for (file_id, problem) in hierarchy_problems(content) {
+        issues.push(UnityIntegrityIssue {
+            path: path.to_owned(),
+            kind: IntegrityKind::BrokenHierarchy,
+            detail: format!("Transform &{file_id} {problem} in {path}"),
+            file_id: Some(file_id),
+        });
+    }
     issues
 }
 
-/// The `{fileID: …, guid: …}` references written on `line`, outside quoted strings.
-fn inline_refs(line: &str) -> Vec<(String, Option<String>)> {
+/// The transforms whose `m_Father` and place in an `m_Children` disagree, or loop.
+fn hierarchy_problems(content: &str) -> Vec<(String, String)> {
+    let mut father: BTreeMap<String, String> = BTreeMap::new();
+    let mut listed: Vec<(String, String)> = Vec::new();
+    let mut doc = String::new();
+    let mut in_children = false;
+    for line in content.lines() {
+        let reference = |text: &str| parse_inline_ref(text).map(|(fid, _)| fid);
+        if let Some((_, fid, _)) = parse_doc_header(line) {
+            doc = fid;
+        } else if let Some(parent) = line.strip_prefix("  m_Father:").and_then(reference) {
+            father.insert(doc.clone(), parent);
+        } else if in_children && let Some(child) = line.strip_prefix("  - ").and_then(reference) {
+            listed.push((doc.clone(), child));
+            continue;
+        }
+        in_children = line.trim_end() == "  m_Children:";
+    }
+
+    let mut problems = Vec::new();
+    for (parent, child) in listed {
+        if let Some(named) = father.get(&child).filter(|named| **named != parent) {
+            let problem = format!("is a child of &{parent}, but its parent is &{named}");
+            problems.push((child, problem));
+        }
+    }
+    let mut clear: HashSet<&String> = HashSet::new();
+    for start in father.keys() {
+        let mut chain = Vec::new();
+        let mut next = Some(start);
+        while let Some(id) = next.filter(|id| !clear.contains(id)) {
+            if chain.contains(&id) {
+                problems.push((id.clone(), "is its own ancestor".into()));
+                break;
+            }
+            chain.push(id);
+            next = father.get(id);
+        }
+        clear.extend(chain);
+    }
+    problems
+}
+
+/// The `{fileID: …, guid: …}` references written on `line`, outside quoted strings, and
+/// whether its last brace is still open.
+fn inline_refs(line: &str) -> (Vec<(String, Option<String>)>, bool) {
     let mut refs = Vec::new();
     let mut brace_start: Option<usize> = None;
     let mut depth = 0usize;
@@ -145,7 +208,7 @@ fn inline_refs(line: &str) -> Vec<(String, Option<String>)> {
             _ => {}
         }
     }
-    refs
+    (refs, depth > 0)
 }
 
 /// Runs post-merge Unity YAML integrity verification over all resolved Unity files in `repo`.
@@ -204,6 +267,48 @@ MonoBehaviour:
         ] {
             assert!(issues.iter().any(|i| i.kind == kind), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn reads_a_reference_wrapped_over_two_lines() {
+        let yaml = "--- !u!114 &1\nMonoBehaviour:\n  m_Ref: {fileID: 77,\n    type: 3}\n";
+        let issues = check_file_integrity("a.asset", yaml, &GuidIndex::default());
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].kind, IntegrityKind::MissingFileId);
+    }
+
+    #[test]
+    fn two_parents_and_loops_are_reported() {
+        let transform = |id: u32, father: u32, children: &[u32]| {
+            let children: String = children
+                .iter()
+                .map(|c| format!("  - {{fileID: {c}}}\n"))
+                .collect();
+            format!(
+                "--- !u!4 &{id}\nTransform:\n  m_Children:\n{children}  m_Father: {{fileID: {father}}}\n"
+            )
+        };
+        let details = |yaml: String| -> Vec<String> {
+            check_file_integrity("a.unity", &yaml, &GuidIndex::default())
+                .into_iter()
+                .map(|i| {
+                    assert_eq!(i.kind, IntegrityKind::BrokenHierarchy);
+                    i.detail
+                })
+                .collect()
+        };
+        let fine = transform(1, 0, &[2]) + &transform(2, 1, &[3]) + &transform(3, 2, &[]);
+        assert!(details(fine).is_empty());
+        let two_parents = transform(1, 0, &[3]) + &transform(2, 0, &[3]) + &transform(3, 2, &[]);
+        assert_eq!(
+            details(two_parents),
+            ["Transform &3 is a child of &1, but its parent is &2 in a.unity"]
+        );
+        let looped = transform(1, 2, &[2]) + &transform(2, 1, &[1]);
+        assert_eq!(
+            details(looped),
+            ["Transform &1 is its own ancestor in a.unity"]
+        );
     }
 
     #[test]

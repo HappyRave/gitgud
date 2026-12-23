@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::ignore::{GITIGNORE, append_lines};
 use crate::paths::read_present;
 use crate::repo::{Error, Repo};
-use crate::unity_scan::find_unity_root;
+use crate::unity_scan::{find_unity_root, project_prefix};
 
 const GITIGNORE_REQUIRED: [(&str, &str); 5] = [
     ("library", "/[Ll]ibrary/"),
@@ -53,13 +53,28 @@ pub fn unity_repo_setup_status(repo: &Repo) -> Result<UnityRepoSetupStatus, Erro
         });
     };
 
-    let gitignore = read_present(&root.join(GITIGNORE))?;
-    let has_gitignore = gitignore.is_some();
-    let gitignore_body =
-        String::from_utf8_lossy(&gitignore.unwrap_or_default()).to_ascii_lowercase();
+    let prefix = project_prefix(root)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mut gitignores = vec![(read_present(&root.join(GITIGNORE))?, prefix.as_str())];
+    if !prefix.is_empty() {
+        gitignores.push((read_present(&project.join(GITIGNORE))?, ""));
+    }
+    let has_gitignore = gitignores.iter().any(|(bytes, _)| bytes.is_some());
+    let gitignores: Vec<(String, &str)> = gitignores
+        .into_iter()
+        .filter_map(|(bytes, prefix)| {
+            let text = String::from_utf8_lossy(&bytes?).to_ascii_lowercase();
+            Some((text, prefix))
+        })
+        .collect();
     let gitignore_missing = GITIGNORE_REQUIRED
         .iter()
-        .filter(|(needle, _)| !gitignore_has_folder(&gitignore_body, needle))
+        .filter(|(folder, line)| {
+            !gitignores
+                .iter()
+                .any(|(text, prefix)| ignores_folder(text, prefix, folder, line))
+        })
         .map(|(_, line)| (*line).to_owned())
         .collect();
 
@@ -108,8 +123,11 @@ pub fn apply_unity_repo_setup(
         return Ok(status);
     }
     let root = repo.root();
-    if write_gitignore && !status.gitignore_missing.is_empty() {
-        append_lines(&root.join(GITIGNORE), &status.gitignore_missing)?;
+    if write_gitignore
+        && !status.gitignore_missing.is_empty()
+        && let Some(project) = find_unity_root(root)
+    {
+        append_lines(&project.join(GITIGNORE), &status.gitignore_missing)?;
     }
     if write_gitattributes && !status.gitattributes_missing.is_empty() {
         append_lines(&root.join(".gitattributes"), &status.gitattributes_missing)?;
@@ -117,18 +135,19 @@ pub fn apply_unity_repo_setup(
     unity_repo_setup_status(repo)
 }
 
-fn gitignore_has_folder(lower_body: &str, folder_lower: &str) -> bool {
-    let bracketed = match folder_lower {
-        "library" => "[ll]ibrary",
-        "temp" => "[tt]emp",
-        "obj" => "[oo]bj",
-        "logs" => "[ll]ogs",
-        "usersettings" => "[uu]ser[ss]ettings",
-        _ => folder_lower,
-    };
-    lower_body.lines().any(|raw| {
-        let l = raw.trim().trim_start_matches('/').trim_end_matches('/');
-        !l.starts_with('#') && (l == folder_lower || l == bracketed)
+/// Whether a `.gitignore`, lowercased, ignores the project's `folder`, plain or spelled as in
+/// `line`. `prefix` is where the project sits from that file.
+fn ignores_folder(gitignore: &str, prefix: &str, folder: &str, line: &str) -> bool {
+    let bracketed = line.trim_matches('/').to_ascii_lowercase();
+    gitignore.lines().any(|raw| {
+        let rule = raw.trim().trim_end_matches('/');
+        // A rule without a slash holds at any depth.
+        let name = if rule.contains('/') {
+            rule.trim_start_matches('/').strip_prefix(prefix)
+        } else {
+            Some(rule)
+        };
+        name.is_some_and(|n| n == folder || n == bracketed)
     })
 }
 

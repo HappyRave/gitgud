@@ -32,13 +32,15 @@ fn reset_index_to_head(root: &Path, git: &GitCli, has_head: bool) -> Result<(), 
 /// hooks/signing run), updates proposal status, and cleans up the hidden ref.
 ///
 /// # Errors
-/// [`Error::Refused`] or [`Error::Command`] on conflict/empty message/invalid path.
+/// [`Error::Refused`] or [`Error::Command`] on conflict/empty message/invalid path;
+/// [`Error::UndoesCommits`] when it would, without `undo_commits`.
 pub fn approve_proposal(
     repo: &Repo,
     git: &GitCli,
     proposal_id: &str,
     message_override: Option<&str>,
     selected_paths: &[String],
+    undo_commits: bool,
 ) -> Result<ProposalSummary, Error> {
     let _lock = ProposalLock::acquire(repo, proposal_id)?;
     let mut prop = get_proposal(repo, proposal_id)?;
@@ -132,6 +134,12 @@ pub fn approve_proposal(
     }
 
     let commit = || -> Result<_, Error> {
+        if !undo_commits {
+            let undone = repo.commits_undone(git, false)?;
+            if !undone.is_empty() {
+                return Err(Error::UndoesCommits(undone));
+            }
+        }
         let applied = gix::open(root).map_err(read_err)?;
         let plan = plan_sync(repo, git, &applied, &paths, &old_head_blobs)?;
         git.run(root, &["commit", "-m", &final_msg], None)?;
@@ -143,13 +151,13 @@ pub fn approve_proposal(
         }
     })?;
 
+    sync_worktree(root, git, &applied, sync_plan)?;
+
     prop.status = ProposalStatus::Approved;
     prop.message = final_msg;
     prop.updated_at = now_secs();
     prop.head_moved = false;
     save_summary(repo, &prop)?;
-
-    sync_worktree(root, git, &applied, sync_plan)?;
 
     let ref_name = format!("{PROPOSAL_REF_PREFIX}{proposal_id}");
     git.run(root, &["update-ref", "-d", &ref_name], None)?;
@@ -247,29 +255,23 @@ fn diff_bytes_for_proposal(
     prop: &ProposalSummary,
     paths: &[String],
 ) -> Result<Vec<u8>, Error> {
-    // Literal, so `a[1].txt` never also picks `a1.txt`.
-    let base: &[&str] = if prop.base_id == "unborn" {
-        &[
-            "--literal-pathspecs",
-            "diff-tree",
-            "-p",
-            "--binary",
-            "--root",
-            &prop.commit_id,
-            "--",
-        ]
-    } else {
-        &[
-            "--literal-pathspecs",
-            "diff",
-            "--binary",
-            &prop.base_id,
-            &prop.commit_id,
-            "--",
-        ]
+    let from = match prop.base_id.as_str() {
+        "unborn" => "--root",
+        base => base,
     };
+    // Literal, so `a[1].txt` never also picks `a1.txt`. `diff-tree`, not `diff`: the user's
+    // diff settings would change the patch.
+    let base = [
+        "--literal-pathspecs",
+        "diff-tree",
+        "-p",
+        "--binary",
+        from,
+        &prop.commit_id,
+        "--",
+    ];
     if paths.len() == prop.files.len() {
-        return git.run_bytes(repo.root(), base, None);
+        return git.run_bytes(repo.root(), &base, None);
     }
     let mut patch = Vec::new();
     let mut args = base.to_vec();

@@ -42,6 +42,46 @@ fn unlock_all(git: &GitCli, repo: &Repo, paths: &[String], job: &JobRun) -> Vec<
     })
 }
 
+/// Fetches `target`'s remote and the LFS files of what it brings; how many commits behind the
+/// branch now is.
+fn fetch_upstream(
+    git: &GitCli,
+    repo: &Repo,
+    target: &crate::remote::PullTarget,
+    job: &JobRun,
+    cancel: &Cancel,
+) -> Result<u32, Error> {
+    let mut on_progress = |p: Progress| job.progress(&p);
+    job.step("Fetch");
+    on_progress(Progress::step(&match &target.remote {
+        Some(remote) => format!("Fetching {remote}"),
+        None => "Fetching".to_owned(),
+    }));
+    repo.fetch_remote(
+        git,
+        target.remote.as_deref(),
+        false,
+        &mut on_progress,
+        cancel,
+    )?;
+    let (_ahead, behind) = repo.upstream_counts(&target.upstream_full)?;
+    // Downloaded up front: the checkout's LFS filter would fetch each file in turn.
+    if behind > 0
+        && let Some(remote) = &target.remote
+    {
+        job.step("LFS files");
+        repo.fetch_lfs_for_pull(
+            git,
+            remote,
+            &target.upstream_full,
+            false,
+            &mut on_progress,
+            cancel,
+        )?;
+    }
+    Ok(behind)
+}
+
 /// The refreshed repo after a push, and the files it was asked to unlock but couldn't.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +107,8 @@ impl Session {
             let _refs_paused = open.slot.pause_refs();
             let mut on_progress = |p: Progress| job.progress(&p);
             job.step("Fetch");
-            open.repo.fetch(git, prune, &mut on_progress, cancel)?;
+            let fetched = open.repo.fetch(git, prune, &mut on_progress, cancel);
+            self.show_fetched(id, &open, fetched)?;
             job.step("Update view");
             on_progress(Progress::uncancellable_step("Updating view"));
             self.refresh_inner(id, RefreshKind::RefsOnly, false)
@@ -78,6 +119,23 @@ impl Session {
             self.maybe_auto_maintain(&current);
         }
         Ok(res)
+    }
+
+    /// `fetched` back; when it failed, the refs it moved before that are shown first.
+    pub(super) fn show_fetched<T>(
+        &self,
+        id: u32,
+        open: &OpenRepo,
+        fetched: Result<T, Error>,
+    ) -> Result<T, Error> {
+        if fetched.is_err() {
+            match self.refresh_inner(id, RefreshKind::RefsOnly, false) {
+                Ok(now) if now.graph_version != open.graph_version => open.slot.report_change(),
+                Ok(_) => {}
+                Err(e) => eprintln!("gitgud: cannot refresh after a failed fetch: {e}"),
+            }
+        }
+        fetched
     }
 
     /// Fetches the current branch's upstream remote and integrates changes using
@@ -105,37 +163,11 @@ impl Session {
         // One slot from the fetch to the end: a job queued behind this one waits for all of it.
         self.run_task(id, spec, |job, cancel| {
             let refs_paused = open.slot.pause_refs();
-            let mut on_progress = |p: Progress| job.progress(&p);
-            job.step("Fetch");
-            on_progress(Progress::step(&match &target.remote {
-                Some(remote) => format!("Fetching {remote}"),
-                None => "Fetching".to_owned(),
-            }));
-            open.repo.fetch_remote(
-                git,
-                target.remote.as_deref(),
-                false,
-                &mut on_progress,
-                cancel,
-            )?;
-            let (_ahead, behind) = open.repo.upstream_counts(&target.upstream_full)?;
-            // Downloaded up front: the checkout's LFS filter would fetch each file in turn.
-            if behind > 0
-                && let Some(remote) = &target.remote
-            {
-                job.step("LFS files");
-                open.repo.fetch_lfs_for_pull(
-                    git,
-                    remote,
-                    &target.upstream_full,
-                    false,
-                    &mut on_progress,
-                    cancel,
-                )?;
-            }
+            let fetched = fetch_upstream(git, &open.repo, &target, job, cancel);
+            let behind = self.show_fetched(id, &open, fetched)?;
             if behind == 0 {
                 job.step("Update view");
-                on_progress(Progress::uncancellable_step("Updating view"));
+                job.progress(&Progress::uncancellable_step("Updating view"));
                 return Ok(PullResult {
                     opened: self.refresh_inner(id, RefreshKind::RefsOnly, false)?,
                     outcome: PullOutcome::UpToDate,
@@ -236,6 +268,12 @@ impl Session {
         let started = Instant::now();
         let (outcome, timing_label) = self.exclusive(id, "Update files", |open, git| {
             let repo = &open.repo;
+            if repo.pull_target()? != *target {
+                return Err(Error::Refused(format!(
+                    "{} isn't the current branch any more: pull again",
+                    target.branch
+                )));
+            }
             let (ahead, behind) = repo.upstream_counts(&target.upstream_full)?;
             if behind == 0 {
                 return Ok((PullOutcome::UpToDate, None));
@@ -327,7 +365,7 @@ impl Session {
             remote_branch,
             ..
         } = push;
-        let title = match (push.force_with_lease, branch == remote_branch) {
+        let title = match (push.lease.is_some(), branch == remote_branch) {
             (false, true) => format!("Push {branch}"),
             (false, false) => format!("Push {branch} to {remote}/{remote_branch}"),
             (true, _) => format!("Force-push {branch}"),
@@ -399,10 +437,7 @@ impl Session {
         if open.repo.primary_remote_url().is_none() {
             return Ok(false);
         }
-        if open.repo.merge_state().ok().flatten().is_some()
-            || open.repo.rebase_state().ok().flatten().is_some()
-            || open.repo.sequencer_state().ok().flatten().is_some()
-        {
+        if open.repo.ensure_idle().is_err() {
             return Ok(false);
         }
         let min_age = Duration::from_secs(min_age_secs);
@@ -423,7 +458,7 @@ impl Session {
         let mut fetched = false;
         let res = self.as_job(self.repo_job(id, spec)?, |job| {
             job.start();
-            git.run_background_cancellable(
+            let ran = git.run_background_cancellable(
                 open.repo.root(),
                 &[
                     "-c",
@@ -435,7 +470,8 @@ impl Session {
                     "--prune",
                 ],
                 &cancel,
-            )?;
+            );
+            self.show_fetched(id, &open, ran)?;
             fetched = true;
             // As after a fetch you start: the repo and its caches stay.
             self.refresh_inner(id, RefreshKind::RefsOnly, false)

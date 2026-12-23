@@ -5,68 +5,10 @@ use std::path::{Path, PathBuf};
 
 use super::state::{HeadState, State, branch_tip, head_state, tip_in};
 use crate::cli::GitCli;
-use crate::paths::{quote, remove_worktree_path, symlink_git_bytes};
+use crate::diff::file_change;
+use crate::paths::remove_worktree_path;
 use crate::repo::{Error, Repo, read_err};
-
-/// The blob id each of `paths` would get in a snapshot (through git's clean
-/// filters, as `add` does), `None` where the file is gone: one `hash-object`
-/// for the files an undo checks, not a snapshot of the whole work tree.
-pub(super) fn worktree_blobs(
-    repo: &Repo,
-    git: &GitCli,
-    paths: &[String],
-) -> Result<Vec<Option<String>>, Error> {
-    let mut results: Vec<Option<String>> = vec![None; paths.len()];
-    let mut file_indices = Vec::new();
-    let mut file_paths = String::new();
-    let hash_kind = repo.gix().object_hash();
-
-    for (idx, path) in paths.iter().enumerate() {
-        let full = repo.root().join(path);
-        let Ok(meta) = fs::symlink_metadata(&full) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            let target = fs::read_link(&full).map_err(read_err)?;
-            let bytes = symlink_git_bytes(&target);
-            let oid = gix::objs::compute_hash(hash_kind, gix::object::Kind::Blob, &bytes)
-                .map_err(read_err)?;
-            results[idx] = Some(oid.to_string());
-        } else if meta.is_dir() {
-            if let Ok(sub) = gix::open(&full)
-                && let Ok(head_id) = sub.head_id()
-            {
-                results[idx] = Some(head_id.detach().to_string());
-            }
-        } else if meta.is_file() {
-            file_indices.push(idx);
-            let line = if path.starts_with('"') {
-                let mut quoted = quote(path);
-                if !quoted.starts_with('"') {
-                    quoted = format!("\"{quoted}\"");
-                }
-                quoted
-            } else {
-                quote(path)
-            };
-            file_paths.push_str(&line);
-            file_paths.push('\n');
-        }
-    }
-
-    if !file_indices.is_empty() {
-        let out = git.run(
-            repo.root(),
-            &["hash-object", "--stdin-paths"],
-            Some(file_paths.as_bytes()),
-        )?;
-        let mut lines = out.lines();
-        for idx in file_indices {
-            results[idx] = lines.next().map(str::to_owned);
-        }
-    }
-    Ok(results)
-}
+use crate::snapshot::Snapshots;
 
 /// The blob `path` has in snapshot `tree`, `None` when the file wasn't there.
 pub(super) fn blob_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<String>, Error> {
@@ -74,7 +16,11 @@ pub(super) fn blob_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<Stri
 }
 
 /// The blob id and file mode of `path` in `tree`.
-fn entry_in(repo: &Repo, tree: &str, path: &str) -> Result<Option<(String, u16)>, Error> {
+pub(super) fn entry_in(
+    repo: &Repo,
+    tree: &str,
+    path: &str,
+) -> Result<Option<(String, u16)>, Error> {
     let gix = repo.gix();
     let id = gix::ObjectId::from_hex(tree.as_bytes()).map_err(read_err)?;
     let tree = gix.find_tree(id).map_err(read_err)?;
@@ -198,7 +144,7 @@ pub(super) fn move_refs(
 }
 
 /// Moves HEAD's branch, the rebased branch, every branch the entry moved and the
-/// stash to where `to` has them, in one `update-ref` transaction, then HEAD itself.
+/// stash to where `to` has them, through `update-ref` transactions, then HEAD itself.
 pub(super) fn place_refs(
     repo: &Repo,
     git: &GitCli,
@@ -240,8 +186,7 @@ pub(super) fn place_refs(
         let now = branch_tip(repo, "refs/stash")?;
         tx.set("refs/stash", to.stash_ref.as_deref(), now.as_deref(), true);
     }
-    let stdin = tx.into_stdin();
-    if !stdin.is_empty() {
+    for stdin in tx.into_stdins() {
         git.run(
             repo.root(),
             &["update-ref", "-m", message, "--stdin"],
@@ -268,9 +213,12 @@ pub(super) fn place_refs(
 /// `git update-ref --stdin` commands, each ref at most once (the first wins).
 #[derive(Default)]
 struct RefTransaction {
+    deletes: String,
     deref_lines: String,
     no_deref_lines: String,
     queued: HashSet<String>,
+    deleted: Vec<String>,
+    created: Vec<String>,
 }
 
 impl RefTransaction {
@@ -281,24 +229,44 @@ impl RefTransaction {
         }
         let line = match (target, now) {
             (Some(t), Some(n)) => format!("update {name} {t} {n}\n"),
-            (Some(t), None) => format!("create {name} {t}\n"),
+            (Some(t), None) => {
+                self.created.push(name.to_owned());
+                format!("create {name} {t}\n")
+            }
             (None, Some(n)) => format!("delete {name} {n}\n"),
             (None, None) => return,
         };
-        if no_deref {
+        if target.is_none() && !no_deref {
+            self.deleted.push(name.to_owned());
+            self.deletes.push_str(&line);
+        } else if no_deref {
             self.no_deref_lines.push_str(&line);
         } else {
             self.deref_lines.push_str(&line);
         }
     }
 
-    fn into_stdin(self) -> String {
-        let mut out = self.deref_lines;
+    /// One transaction, or two when a new ref needs a deleted one out of its way first:
+    /// `a` and `a/b` can't both exist, not even within one.
+    fn into_stdins(self) -> Vec<String> {
+        let inside = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
+        let in_the_way = self.created.iter().any(|new| {
+            self.deleted
+                .iter()
+                .any(|old| inside(new, old) || inside(old, new))
+        });
+        let mut rest = self.deref_lines;
         if !self.no_deref_lines.is_empty() {
-            out.push_str("option no-deref\n");
-            out.push_str(&self.no_deref_lines);
+            rest.push_str("option no-deref\n");
+            rest.push_str(&self.no_deref_lines);
         }
-        out
+        let mut stdins = if in_the_way {
+            vec![self.deletes, rest]
+        } else {
+            vec![self.deletes + &rest]
+        };
+        stdins.retain(|stdin| !stdin.is_empty());
+        stdins
     }
 }
 
@@ -323,55 +291,28 @@ pub(super) fn changed(
     now: &str,
     target: &str,
 ) -> Result<Vec<String>, Error> {
-    let mut differ = Vec::new();
-    for path in paths {
-        if entry_in(repo, now, path)? != entry_in(repo, target, path)? {
-            differ.push(path.clone());
-        }
+    if paths.is_empty() || now == target {
+        return Ok(Vec::new());
     }
-    Ok(differ)
-}
-
-/// Refuses when another program holds one of `paths` open in a way that keeps
-/// git from replacing it.
-#[cfg(windows)]
-pub(super) fn ensure_replaceable(
-    repo: &Repo,
-    paths: &[String],
-    verb: &str,
-    action: &str,
-) -> Result<(), Error> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const DELETE: u32 = 0x0001_0000;
-    const SHARING_VIOLATION: i32 = 32;
-
-    for path in paths {
-        let full = repo.root().join(path);
-        let in_use = || {
-            fs::OpenOptions::new()
-                .access_mode(DELETE)
-                .open(&full)
-                .is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
-        };
-        // A virus scanner or an indexer lets go of a file within moments.
-        let held = [20, 80, 200].into_iter().all(|delay| {
-            in_use() && {
-                std::thread::sleep(std::time::Duration::from_millis(delay));
-                true
-            }
-        });
-        if held && in_use() {
-            return Err(Error::Refused(format!(
-                "can't {verb} \"{action}\": another program is using {path}. Close it there, then try again"
-            )));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub(super) fn ensure_replaceable(_: &Repo, _: &[String], _: &str, _: &str) -> Result<(), Error> {
-    Ok(())
+    let gix = repo.gix();
+    let tree = |hex: &str| {
+        let id = gix::ObjectId::from_hex(hex.as_bytes()).map_err(read_err)?;
+        gix.find_tree(id).map_err(read_err)
+    };
+    let options = gix::diff::Options::default().with_rewrites(None);
+    let changes = gix
+        .diff_tree_to_tree(&tree(now)?, &tree(target)?, options)
+        .map_err(read_err)?;
+    let differ: HashSet<String> = changes
+        .iter()
+        .filter_map(file_change)
+        .map(|change| change.path)
+        .collect();
+    Ok(paths
+        .iter()
+        .filter(|path| differ.contains(*path))
+        .cloned()
+        .collect())
 }
 
 /// As [`restore_files`], leaving alone the files that already match `tree`.
@@ -381,13 +322,8 @@ pub(super) fn put_back(
     tree: &str,
     paths: &[String],
 ) -> Result<(), Error> {
-    let mut differ = Vec::new();
-    for (path, now) in paths.iter().zip(worktree_blobs(repo, git, paths)?) {
-        if now != blob_in(repo, tree, path)? {
-            differ.push(path.clone());
-        }
-    }
-    restore_files(repo, git, tree, &differ)
+    let now = Snapshots::for_repo(repo).take_scoped(repo, git, paths)?;
+    restore_files(repo, git, tree, &changed(repo, paths, &now, tree)?)
 }
 
 /// Puts `paths` in the work tree back as snapshot `tree` had them: rewritten

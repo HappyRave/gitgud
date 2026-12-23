@@ -499,12 +499,15 @@ fn debounce_with(
             Msg::Changed => true,
             Msg::PauseEnded => false,
             Msg::NewTopLevel(dir) => {
-                if !watched_top.contains(&dir)
-                    && let Some(w) = watcher.upgrade()
+                if let Some(w) = watcher.upgrade()
                     && matches!(is_ignored_dir_at(root, &dir), Ok(false))
                 {
-                    let watched = lock(&w).watch(&dir, RecursiveMode::Recursive);
-                    match watched {
+                    let mut guard = lock(&w);
+                    // Deleted and made again: the old watch died with the old folder.
+                    if watched_top.remove(&dir) {
+                        let _ = guard.unwatch(&dir);
+                    }
+                    match guard.watch(&dir, RecursiveMode::Recursive) {
                         Ok(()) => {
                             watched_top.insert(dir);
                         }

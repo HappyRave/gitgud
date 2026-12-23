@@ -125,7 +125,7 @@ export function mockSettingsHandlers(ctx: MockContext) {
       key === "bitbucket_work"
         ? { ok: true, unknownHost: false, message: "authenticated via ssh key." }
         : { ok: false, unknownHost: false, message: "git@ssh.bitbucket.org: Permission denied (publickey)." },
-    ssh_scan_host: ({ host }) => [{ line: `${host} ssh-ed25519 AAAA`, kind: "ED25519", fingerprint: "SHA256:mockhost" }],
+    ssh_scan_host: ({ target }) => [{ line: `${target.host} ssh-ed25519 AAAA`, kind: "ED25519", fingerprint: "SHA256:mockhost" }],
     ssh_configure: () => null,
     ssh_generate: ({ name, comment }) => ({
       name,

@@ -8,10 +8,10 @@ import OpLogPanel from "./OpLogPanel.svelte";
 const at = (h: number, m: number) => new Date(2026, 10, 22, h, m).getTime() / 1000;
 
 const ENTRIES: OpEntry[] = [
-  { id: 4, time: at(13, 29), action: "Redone later", undone: true, paths: [] },
-  { id: 3, time: at(13, 24), action: "Discard Engine.cs", undone: false, paths: ["Engine.cs"] },
-  { id: 2, time: at(13, 21), action: 'Commit "Hunk A only"', undone: false, paths: [] },
-  { id: 1, time: at(13, 20), action: "Stage hunk in Engine.cs", undone: false, paths: [] },
+  { id: 4, time: at(13, 29), action: "Redone later", undone: true, paths: [], movedHead: false },
+  { id: 3, time: at(13, 24), action: "Discard Engine.cs", undone: false, paths: ["Engine.cs"], movedHead: false },
+  { id: 2, time: at(13, 21), action: 'Commit "Hunk A only"', undone: false, paths: [], movedHead: true },
+  { id: 1, time: at(13, 20), action: "Stage hunk in Engine.cs", undone: false, paths: [], movedHead: false },
 ];
 
 function show(parts: FakeTabParts = {}, onclose?: () => void) {
@@ -120,7 +120,7 @@ describe("OpLogPanel", () => {
     const { session } = show();
     await screen.findByText("Discard Engine.cs");
 
-    list = [{ id: 5, time: at(14, 0), action: "Stage a.txt", undone: false, paths: [] }, ...list];
+    list = [{ id: 5, time: at(14, 0), action: "Stage a.txt", undone: false, paths: [], movedHead: false }, ...list];
     session.revision = 1;
 
     expect(await screen.findByText("Stage a.txt")).toBeInTheDocument();

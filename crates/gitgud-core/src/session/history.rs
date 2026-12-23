@@ -12,6 +12,7 @@ use crate::oplog::{
 use crate::ops::{CommitOptions, ResetMode};
 use crate::reflog::ReflogEntry;
 use crate::repo::{self, Error, Repo};
+use crate::reversions::Reversion;
 use crate::task::Cancel;
 
 /// A history plan's prediction and the size of its graph preview.
@@ -149,9 +150,9 @@ impl Session {
     ) -> Result<Opened, Error> {
         self.write_with(id, "Edit history", |open, git| {
             let branch = open.repo.ensure_can_edit()?;
-            let moved = open.repo.resolves_to(git, onto, base)?;
+            let in_place = open.repo.resolves_to(git, onto, base)?;
             let paths = open.repo.rebase_paths(git, onto)?;
-            let action = Repo::plan_label(&branch, (!moved).then_some(onto), steps);
+            let action = Repo::plan_label(&branch, (!in_place).then_some(onto), steps);
             lock(&open.slot.preview).take();
             OpLog::for_repo(&open.repo).record_destructive(
                 &open.repo,
@@ -284,7 +285,8 @@ impl Session {
     /// Commits or amends with `message` and `options`; undoable with Ctrl+Z.
     ///
     /// # Errors
-    /// See [`Repo::commit_with`].
+    /// [`Error::UndoesCommits`] when it would and `options` don't say so, or see
+    /// [`Repo::commit_with`].
     pub fn commit_with(
         &self,
         id: u32,
@@ -297,8 +299,24 @@ impl Session {
             label_commit(message)
         };
         self.write(id, &action, |repo, git| {
-            repo.commit_with(git, message, options)
+            if !options.undo_commits {
+                let undone = repo.commits_undone(git, options.amend)?;
+                if !undone.is_empty() {
+                    return Err(Error::UndoesCommits(undone));
+                }
+            }
+            repo.commit_with(git, message, &options)
         })
+    }
+
+    /// Staged files going back to an older version. See [`Repo::staged_reversions`].
+    ///
+    /// # Errors
+    /// [`Error::UnknownRepo`] or [`Error::Read`].
+    pub fn staged_reversions(&self, id: u32) -> Result<Vec<Reversion>, Error> {
+        let open = self.get(id)?;
+        let status = self.read_status_cached(&open, &open.repo)?;
+        open.repo.staged_reversions(&status)
     }
 
     /// Resets the current branch to `target` (`soft`, `mixed`, or `hard`).

@@ -1,6 +1,6 @@
 import { formatBytes } from "$lib/text";
 
-/** Versions the `gitgud://` image protocol serves (see `src-tauri/src/images.rs`). */
+/** Versions the `gitgud://` image protocol serves (see `src-tauri/src/protocol.rs`). */
 export type ImageAt =
   | { at: "head" | "index" | "worktree" | "yours" | "theirs" | "draft" }
   | { at: "commit" | "parent"; commit: string };

@@ -50,105 +50,110 @@
     onmergebyproperty?: () => void;
   } = $props();
 
+  const repoProgress = getRepoProgress();
+  const file = $derived(`${repoId}:${path}`);
+  let shownFile = "";
+
+  let sides = $state<ConflictSides | null>(null);
+  let error = $state<string | null>(null);
+  /** Moves when `sides` do, so the previews read them again. */
+  let bust = $state(0);
+  let reads = 0;
+  const fetches = new SideFetches<MergeSide>("yours", "theirs");
+
   let offer = $state<MergeOffer | null>(null);
   let offerError = $state<string | null>(null);
   let fetchingOffer = $state(false);
 
-  function loadOffer() {
-    const key = `${repoId}:${path}:${revision}`;
-    offerError = null;
-    propertyMergeOffer(repoId, path).then(
-      (o) => {
-        if (key === `${repoId}:${path}:${revision}`) {
-          offer = o;
-        }
-      },
-      (err) => {
-        if (key === `${repoId}:${path}:${revision}`) {
-          offerError = String(err);
-        }
-      },
-    );
-  }
-
   $effect(() => {
-    offer = null;
-    if (onmergebyproperty) {
-      loadOffer();
-    }
-  });
-
-  const repoProgress = getRepoProgress();
-
-  async function fetchForMerge(missing: { oid: string; size: number }[]) {
-    if (fetchingOffer) {
-      return;
-    }
-    const key = `${repoId}:${path}:${revision}`;
-    const currentRepo = repoId;
-    const currentPath = path;
-    fetchingOffer = true;
-    offerError = null;
-    try {
-      await repoProgress.runLfs(async () => {
-        for (const m of missing) {
-          await lfsFetchObject(currentRepo, m.oid, m.size, currentPath);
-        }
-      });
-      if (key !== `${repoId}:${path}:${revision}`) {
-        return;
-      }
-      fetchRev += 1;
-      const nextSides = await conflictSides(currentRepo, currentPath);
-      if (key === `${repoId}:${path}:${revision}`) {
-        sides = nextSides;
-        loadOffer();
-      }
-    } catch (err) {
-      if (key === `${repoId}:${path}:${revision}`) {
-        offerError = String(err);
-      }
-    } finally {
-      if (key === `${repoId}:${path}:${revision}`) {
-        fetchingOffer = false;
-      }
-    }
-  }
-
-
-  let sides = $state<ConflictSides | null>(null);
-  let error = $state<string | null>(null);
-  let fetchRev = $state(0);
-  const fetches = new SideFetches<MergeSide>("yours", "theirs");
-  let loadedFileKey = "";
-
-  $effect(() => {
-    const key = `${repoId}:${path}:${revision}`;
-    const fileKey = `${repoId}:${path}`;
-    if (fileKey !== loadedFileKey) {
-      loadedFileKey = fileKey;
+    void revision;
+    if (file !== shownFile) {
+      shownFile = file;
       sides = null;
       error = null;
       offer = null;
       offerError = null;
       fetchingOffer = false;
+      fetches.reset();
     }
-    fetchRev = 0;
-    fetches.reset();
-    repoProgress.activity("Loading conflict…", () => conflictSides(repoId, path)).then(
-      (s) => {
-        if (key === `${repoId}:${path}:${revision}`) {
-          sides = s;
-          error = null;
-        }
-      },
-      (err) => {
-        if (key === `${repoId}:${path}:${revision}`) {
-          error = String(err);
-        }
-      },
-    );
+    void repoProgress.activity("Loading conflict…", readSides);
   });
+
+  /** Reads both sides again; the previews and the offer follow only when one changed. */
+  async function readSides() {
+    const read = ++reads;
+    try {
+      const next = await conflictSides(repoId, path);
+      if (read !== reads) {
+        return;
+      }
+      error = null;
+      if (JSON.stringify(next) !== JSON.stringify(sides)) {
+        sides = next;
+        bust = Math.max(bust + 1, revision);
+        void readOffer();
+      }
+    } catch (err) {
+      if (read === reads) {
+        error = String(err);
+      }
+    }
+  }
+
+  async function readOffer() {
+    if (!onmergebyproperty) {
+      return;
+    }
+    const at = `${file}:${bust}`;
+    offerError = null;
+    try {
+      const next = await propertyMergeOffer(repoId, path);
+      if (at === `${file}:${bust}`) {
+        offer = next;
+      }
+    } catch (err) {
+      if (at === `${file}:${bust}`) {
+        offerError = String(err);
+      }
+    }
+  }
+
+  /** Downloads LFS objects of this conflict, then shows what they bring. */
+  async function download(objects: { oid: string; size: number }[]) {
+    const [id, at, from] = [repoId, path, file];
+    await repoProgress.runLfs(async () => {
+      for (const { oid, size } of objects) {
+        await lfsFetchObject(id, oid, size, at);
+      }
+    });
+    if (from === file) {
+      await readSides();
+    }
+  }
+
+  async function fetchForMerge(missing: { oid: string; size: number }[]) {
+    if (fetchingOffer) {
+      return;
+    }
+    const from = file;
+    fetchingOffer = true;
+    offerError = null;
+    try {
+      await download(missing);
+      // The common version isn't one of the sides, so fetching it alone changes neither.
+      if (from === file) {
+        await readOffer();
+      }
+    } catch (err) {
+      if (from === file) {
+        offerError = String(err);
+      }
+    } finally {
+      if (from === file) {
+        fetchingOffer = false;
+      }
+    }
+  }
 
   const deletion = $derived(!!sides && (!sides.yours || !sides.theirs));
   const anyLfs = $derived(Boolean(sides?.yours?.lfs || sides?.theirs?.lfs));
@@ -185,22 +190,7 @@
     if (!info?.oid) {
       throw new Error(`${path} has no LFS object to fetch`);
     }
-    const oid = info.oid;
-    const key = `${repoId}:${path}:${revision}`;
-    const currentRepo = repoId;
-    const currentPath = path;
-    await repoProgress.runLfs(() => lfsFetchObject(currentRepo, oid, info.size, currentPath));
-    if (key !== `${repoId}:${path}:${revision}`) {
-      return;
-    }
-    fetchRev += 1;
-    const nextSides = await conflictSides(currentRepo, currentPath);
-    if (key === `${repoId}:${path}:${revision}`) {
-      sides = nextSides;
-      if (onmergebyproperty) {
-        loadOffer();
-      }
-    }
+    await download([{ oid: info.oid, size: info.size }]);
   }
 </script>
 
@@ -222,7 +212,7 @@
   {#if note}
     <div class="flag note" role="status">{note}</div>
   {/if}
-  {#if onmergebyproperty}
+  {#if onmergebyproperty && !error}
     <div class="offer" aria-label="Merge by property">
       {#if offerError}
         <span class="ferr" role="alert">{offerError}</span>
@@ -263,8 +253,8 @@
       <div class="viewer">
         <ImageDiff
           {path}
-          before={{ label: `Yours · ${yoursLabel}`, url: imageUrl(repoId, path, { at: "yours" }, revision + fetchRev) }}
-          after={{ label: `Theirs · ${theirsLabel}`, url: imageUrl(repoId, path, { at: "theirs" }, revision + fetchRev) }}
+          before={{ label: `Yours · ${yoursLabel}`, url: imageUrl(repoId, path, { at: "yours" }, bust) }}
+          after={{ label: `Theirs · ${theirsLabel}`, url: imageUrl(repoId, path, { at: "theirs" }, bust) }}
           beforeMeta={sides.yours}
           afterMeta={sides.theirs}
           onfetch={(_, meta) => fetchSide(meta)}
@@ -280,7 +270,7 @@
           {path}
           before={both ? yours : null}
           after={sides.theirs ? { label: `Theirs · ${theirsLabel}`, at: { at: "theirs" as const } } : yours}
-          bust={revision + fetchRev}
+          {bust}
           meta={{ before: both ? sides.yours : null, after: sides.theirs ?? sides.yours }}
           onfetch={(_, meta) => fetchSide(meta)}
         />

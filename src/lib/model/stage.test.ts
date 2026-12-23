@@ -87,4 +87,18 @@ describe("ModelStage frame loop", () => {
     canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
     expect(frames).toHaveLength(0);
   });
+
+  it("lights and draws the view again once a lost WebGL context is back", () => {
+    pmremDispose.mockClear();
+    const canvas = document.createElement("canvas");
+    const stage = new ModelStage(canvas);
+    runFrames(5);
+    canvas.dispatchEvent(new Event("webglcontextlost"));
+    expect(frames).toHaveLength(0);
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    expect(pmremDispose, "the lost light").toHaveBeenCalledTimes(1);
+    expect(frames).toHaveLength(1);
+    stage.dispose();
+    expect(pmremDispose).toHaveBeenCalledTimes(2);
+  });
 });

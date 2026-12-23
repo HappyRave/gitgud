@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::engine::{Side, Source};
-use super::tree::{File, Map, Val};
+use super::tree::{Doc, File, Map, Val};
 
 /// Docs added or deleted on one side, gathered per GameObject (or prefab instance) so
 /// an object and its components, children and parent link come or go together.
@@ -41,6 +41,43 @@ pub(crate) fn ref_in(text: &str) -> Option<String> {
     (guid.is_none() && fid != "0").then_some(fid)
 }
 
+/// Leaves a transform both sides moved under the parent its `m_Father` names, out of the
+/// other parent's children.
+pub(crate) fn keep_one_parent(docs: &mut [Doc]) {
+    let mut father: HashMap<String, String> = HashMap::new();
+    let mut listed: HashSet<(String, String)> = HashSet::new();
+    for doc in docs.iter() {
+        if let Some(f) = ref_id(doc.body.get("m_Father")) {
+            father.insert(doc.id.clone(), f);
+        }
+        if let Some(Val::Seq(children)) = doc.body.get("m_Children") {
+            let children = children.items.iter().filter_map(|c| ref_id(Some(c)));
+            listed.extend(children.map(|c| (doc.id.clone(), c)));
+        }
+    }
+    for doc in docs {
+        let id = &doc.id;
+        let Some((_, val)) = doc.body.entries.iter_mut().find(|(k, _)| k == "m_Children") else {
+            continue;
+        };
+        let Val::Seq(children) = val else {
+            continue;
+        };
+        children.items.retain(|item| {
+            let Some(child) = ref_id(Some(item)) else {
+                return true;
+            };
+            match father.get(&child) {
+                Some(f) => f == id || !listed.contains(&(f.clone(), child)),
+                None => true,
+            }
+        });
+        if children.items.is_empty() {
+            *val = Val::line(" []");
+        }
+    }
+}
+
 /// Which object node (GameObject or prefab instance) each doc belongs to, and each node's parent.
 pub(crate) struct Hier {
     owner: HashMap<String, String>,
@@ -72,7 +109,8 @@ impl Hier {
                 1 => go_transform
                     .get(&doc.id)
                     .and_then(|tr| by_id.get(tr.as_str()))
-                    .and_then(|tr| ref_id(tr.get("m_Father"))),
+                    .and_then(|tr| ref_id(tr.get("m_Father")))
+                    .or_else(|| ref_id(doc.body.get("m_PrefabInstance"))),
                 1001 => match doc.body.get("m_Modification") {
                     Some(Val::Map(m)) => ref_id(m.get("m_TransformParent")),
                     _ => None,

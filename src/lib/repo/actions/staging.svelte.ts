@@ -72,7 +72,8 @@ export function createStagingActions(
       indexWrite(paths, false, (id) => unstage(id, paths), `Unstaging ${fileCountLabel(paths)}…`);
     },
     stageEverything: () => {
-      const entries = deps.session.status?.entries ?? [];
+      // Staging a conflicted file would mark it resolved.
+      const entries = (deps.session.status?.entries ?? []).filter((e) => e.kind !== "conflicted");
       stagePaths(stageable(entries, entries.map((e) => e.path), pending));
     },
     discard: (paths: string[]) => {
@@ -87,8 +88,9 @@ export function createStagingActions(
       const run = { stage: stageLines, unstage: unstageLines, discard: discardLines }[action];
       void writeStatus((id) => run(id, filePath, select), undefined, `${PART_LABEL[action]} lines…`);
     },
-    takeFromCompare: (rev: string, path: string) => {
-      void write((id) => takeVersion(id, rev, path), `Took ${path} from ${rev} · Ctrl+Z undoes it`, `Taking ${path} from ${rev}…`);
+    /** `label` is what the user picked; `commit` is what it was when compared. */
+    takeFromCompare: (commit: string, label: string, path: string) => {
+      void write((id) => takeVersion(id, commit, path), `Took ${path} from ${label} · Ctrl+Z undoes it`, `Taking ${path} from ${label}…`);
     },
   };
 }

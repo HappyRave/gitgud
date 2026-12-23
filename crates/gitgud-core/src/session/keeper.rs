@@ -129,20 +129,21 @@ impl Drop for Leave<'_> {
 }
 
 impl Lane {
-    /// Runs `work` when it is `due`; looks again a moment later while the last run still goes.
+    /// Runs `work` when it is `due`, and says whether it did; looks again a moment later while
+    /// the last run still goes.
     fn run<'s, 'e>(
         &'e self,
         scope: &'s Scope<'s, 'e>,
         due: &mut Option<Instant>,
         work: impl FnOnce() -> Result<(), Error> + Send + 's,
-    ) {
+    ) -> bool {
         let now = Instant::now();
         if due.take_if(|at| *at <= now).is_none() {
-            return;
+            return false;
         }
         if self.0.swap(true, Ordering::AcqRel) {
             *due = Some(now + STILL_BUSY);
-            return;
+            return false;
         }
         scope.spawn(move || {
             let _leave = Leave(&self.0);
@@ -152,6 +153,7 @@ impl Lane {
                 Err(e) => eprintln!("gitgud: background work: {e}"),
             }
         });
+        true
     }
 }
 
@@ -220,10 +222,9 @@ impl Keeper {
                     }
                     had_locks = has_locks;
                 }
-                if due.fetch.is_some_and(|at| at <= now) {
+                if fetch.run(s, &mut due.fetch, || work.fetch(pace)) {
                     due.follow.get_or_insert(now);
-                    fetch.run(s, &mut due.fetch, || work.fetch(pace));
-                    due.fetch.get_or_insert(now + pace.fetch);
+                    due.fetch = Some(now + pace.fetch);
                 }
                 follow.run(s, &mut due.follow, || work.follow());
                 radar.run(s, &mut due.radar, || work.radar());
@@ -522,6 +523,27 @@ mod tests {
                 dirty: true,
             }],
         }
+    }
+
+    #[test]
+    fn a_lane_says_whether_it_started_and_looks_again_later_while_busy() {
+        let lane = Lane::default();
+        let (release, held) = mpsc::channel::<()>();
+        std::thread::scope(|s| {
+            let now = Instant::now();
+            let mut due = Some(now + SOON);
+            assert!(!lane.run(s, &mut due, || Ok(())), "not due yet");
+            due = Some(now);
+            assert!(lane.run(s, &mut due, move || {
+                let _ = held.recv();
+                Ok(())
+            }));
+            assert_eq!(due, None);
+            due = Some(now);
+            assert!(!lane.run(s, &mut due, || Ok(())), "the first still goes");
+            assert!(due.is_some_and(|at| at > now));
+            drop(release);
+        });
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use gitgud_core::jobs::{JobKind, JobSpec};
+use gitgud_core::jobs::{Job, JobKind, JobSpec};
 use gitgud_core::repo::Error;
 use gitgud_core::session::Session;
 use gitgud_core::sync::lock;
@@ -158,11 +158,17 @@ async fn check<R: Runtime>(
 ) -> Result<Option<Update>, Error> {
     let url = endpoint(channel)?;
     let refused = |e: tauri_plugin_updater::Error| Error::Refused(e.to_string());
+    let exiting = app.clone();
     app.updater_builder()
         .endpoints(vec![url.clone()])
         .map_err(refused)?
         .version_comparator(move |current, remote| wanted(&current, &remote.version, want))
-        .on_before_exit(gitgud_core::open_copies::clean_open_copies)
+        .on_before_exit(move || {
+            // The installer ends the process without a `RunEvent::Exit`.
+            crate::save_window_state(&exiting);
+            crate::before_exit(&exiting);
+            exiting.cleanup_before_exit();
+        })
         .build()
         .map_err(refused)?
         .check()
@@ -234,6 +240,18 @@ pub async fn update_channels<R: Runtime>(
     }))
 }
 
+/// Refuses while a job the user started runs: installing ends the process, and the job with it.
+fn ensure_no_work(jobs: &[Job]) -> Result<(), Error> {
+    let working = |j: &&Job| !j.state.ended() && !j.background && j.kind != JobKind::Update;
+    match jobs.iter().find(working) {
+        Some(job) => Err(Error::Refused(format!(
+            "\"{}\" is still running: update once it's done",
+            job.title
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Downloads and runs the installer, which replaces gitgud and starts it again. On Windows the
 /// app exits here and never returns.
 #[tauri::command]
@@ -241,10 +259,12 @@ pub async fn update_install<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingUpdate>,
 ) -> Result<(), Error> {
+    let session = app.state::<Session>();
+    ensure_no_work(&session.jobs().list())?;
     let update = lock(&pending.0)
         .take()
         .ok_or_else(|| Error::Refused("no update to install; check again".into()))?;
-    let job = app.state::<Session>().jobs().start(
+    let job = session.jobs().start(
         JobSpec::new(
             JobKind::Update,
             format!("Update gitgud to {}", update.version),
@@ -253,8 +273,8 @@ pub async fn update_install<R: Runtime>(
     );
     let mut downloaded = 0u64;
     let mut shown = None;
-    if let Err(e) = update
-        .download_and_install(
+    let downloaded = update
+        .download(
             |chunk, total| {
                 downloaded += chunk as u64;
                 let step = download_step(downloaded, total);
@@ -265,14 +285,20 @@ pub async fn update_install<R: Runtime>(
             },
             || {},
         )
-        .await
-    {
+        .await;
+    let failed =
+        |e: tauri_plugin_updater::Error| Error::Refused(format!("cannot install the update: {e}"));
+    let installed = downloaded.map_err(failed).and_then(|installer| {
+        ensure_no_work(&session.jobs().list())?;
+        update.install(installer).map_err(failed)
+    });
+    if let Err(e) = installed {
         let mut slot = lock(&pending.0);
         if slot.is_none() {
             *slot = Some(update);
         }
-        let message = format!("cannot install the update: {e}");
-        job.finish(&Err::<(), _>(Error::Refused(message.clone())));
+        let message = e.to_string();
+        job.finish(&Err::<(), _>(e));
         return Err(Error::Refused(message));
     }
     job.finish(&Ok::<(), Error>(()));
@@ -320,6 +346,19 @@ mod tests {
         assert_eq!(download_step(12_000, total), 100);
         assert_eq!(download_step(5 << 20, None), 5);
         assert_eq!(download_step(5, Some(0)), 0);
+    }
+
+    #[test]
+    fn an_update_waits_for_the_jobs_you_started() {
+        let jobs = gitgud_core::jobs::Jobs::default();
+        let _own = jobs.start(JobSpec::new(JobKind::Update, "Update gitgud to 1.0.0"));
+        let _fetch = jobs.start(JobSpec::new(JobKind::Fetch, "Fetch").background());
+        assert!(ensure_no_work(&jobs.list()).is_ok());
+        let push = jobs.start(JobSpec::new(JobKind::Push, "Push main"));
+        let refused = ensure_no_work(&jobs.list()).unwrap_err().to_string();
+        assert!(refused.contains("Push main"), "{refused}");
+        push.finish(&Ok::<(), Error>(()));
+        assert!(ensure_no_work(&jobs.list()).is_ok());
     }
 
     #[test]

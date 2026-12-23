@@ -80,7 +80,7 @@ describe("SshSection", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Trust and add to known_hosts" }));
     await screen.findAllByText("Host key verification failed.");
     expect(calls.find((c) => c.cmd === "ssh_configure")?.args).toEqual({
-      op: { kind: "trustHost", host: "ssh.bitbucket.org", port: null, lines: ["ssh.bitbucket.org ssh-ed25519 AAAA"] },
+      op: { kind: "trustHost", target: { user: "git", host: "ssh.bitbucket.org", port: null }, lines: ["ssh.bitbucket.org ssh-ed25519 AAAA"] },
     });
   });
 

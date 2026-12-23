@@ -4,7 +4,7 @@ use super::guids::Guids;
 use super::tree::base_name;
 use super::yaml::{docs, scalar};
 use crate::repo::Error;
-use crate::table::{MAX_COLS, MAX_FLATTEN_DEPTH, MAX_ROWS, Record, Table, key_values, records};
+use crate::table::{MAX_FIELDS, MAX_FLATTEN_DEPTH, MAX_ROWS, Record, Table, key_values, records};
 
 const MONO_BEHAVIOUR: u32 = 114;
 const SPRITE_ATLAS: u32 = 687_078_895;
@@ -72,7 +72,7 @@ pub(crate) fn scriptable_tables(
                 let mut rows = Vec::with_capacity(items.len().min(MAX_ROWS + 1));
                 for (i, item) in items.iter().take(MAX_ROWS + 1).enumerate() {
                     let mut flat = Vec::new();
-                    flatten(&format!("{i}"), item, guids, 0, &mut flat)?;
+                    flatten(&format!("{i}"), item, guids, 0, MAX_FIELDS, &mut flat)?;
                     let value = flat.pop().map(|(_, v)| v).unwrap_or_default();
                     rows.push(Record::Flat(vec![("asset".to_owned(), value)]));
                 }
@@ -86,22 +86,18 @@ pub(crate) fn scriptable_tables(
                 for item in items.iter().take(MAX_ROWS + 1) {
                     let mut flat = Vec::new();
                     for (ik, iv) in item.as_hash().expect("checked above") {
-                        if flat.len() >= MAX_COLS * 2 {
+                        if flat.len() >= MAX_FIELDS {
                             break;
                         }
                         if let Some(ik) = scalar(ik) {
-                            flatten(&ik, iv, guids, 0, &mut flat)?;
+                            flatten(&ik, iv, guids, 0, MAX_FIELDS, &mut flat)?;
                         }
                     }
                     rows.push(Record::Flat(flat));
                 }
                 tables.push(records(&key, rows.into_iter()));
             }
-            _ => {
-                if fields.len() <= MAX_ROWS {
-                    flatten(&key, v, guids, 0, &mut fields)?;
-                }
-            }
+            _ => flatten(&key, v, guids, 0, MAX_ROWS + 1, &mut fields)?,
         }
     }
     if !fields.is_empty() {
@@ -119,14 +115,16 @@ fn ref_guid(y: &Yaml) -> Option<String> {
     scalar(&y["guid"]).filter(|g| !g.is_empty())
 }
 
+/// Adds `y`'s values to `out`, up to `max` in all.
 fn flatten(
     prefix: &str,
     y: &Yaml,
     guids: &Guids<'_>,
     depth: usize,
+    max: usize,
     out: &mut Vec<(String, String)>,
 ) -> Result<(), Error> {
-    if out.len() >= MAX_COLS * 2 {
+    if out.len() >= max {
         return Ok(());
     }
     if is_ref(y) {
@@ -140,20 +138,20 @@ fn flatten(
     match y {
         Yaml::Hash(h) if !h.is_empty() => {
             for (k, v) in h {
-                if out.len() >= MAX_COLS * 2 {
+                if out.len() >= max {
                     break;
                 }
                 if let Some(k) = scalar(k) {
-                    flatten(&format!("{prefix}.{k}"), v, guids, depth + 1, out)?;
+                    flatten(&format!("{prefix}.{k}"), v, guids, depth + 1, max, out)?;
                 }
             }
         }
         Yaml::Array(items) if !items.is_empty() => {
             for (i, v) in items.iter().enumerate() {
-                if out.len() >= MAX_COLS * 2 {
+                if out.len() >= max {
                     break;
                 }
-                flatten(&format!("{prefix}[{i}]"), v, guids, depth + 1, out)?;
+                flatten(&format!("{prefix}[{i}]"), v, guids, depth + 1, max, out)?;
             }
         }
         Yaml::Hash(_) | Yaml::Array(_) => out.push((prefix.to_owned(), String::new())),

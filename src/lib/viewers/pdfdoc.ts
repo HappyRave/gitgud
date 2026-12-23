@@ -25,7 +25,13 @@ export interface Box {
 
 /** Opens a PDF from its bytes. */
 export async function openPdf(bytes: ArrayBuffer): Promise<PDFDocumentProxy> {
-  return getDocument({ data: new Uint8Array(bytes) }).promise;
+  const task = getDocument({ data: new Uint8Array(bytes) });
+  try {
+    return await task.promise;
+  } catch (e) {
+    void task.destroy();
+    throw e;
+  }
 }
 
 /**

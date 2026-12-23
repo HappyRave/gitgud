@@ -66,16 +66,20 @@
     });
   }
 
-  function runOptimize(opts: { manyFiles?: boolean; fsmonitor?: boolean }) {
+  async function runOptimize(option: "manyFiles" | "fsmonitor", box: HTMLInputElement) {
     const id = activeRepoId;
     if (id == null) {
       return;
     }
+    const on = box.checked;
     configOptimizedMsg = null;
-    configOptimize.run(async () => {
-      configHealth = await optimizeRepoGitConfig(id, opts);
+    await configOptimize.run(async () => {
+      configHealth = await optimizeRepoGitConfig(id, { [option]: on });
       configOptimizedMsg = "Saved";
     });
+    if (!configOptimizedMsg) {
+      box.checked = !on;
+    }
   }
 
   onMount(() => {
@@ -158,7 +162,7 @@
             type="checkbox"
             checked={configHealth.manyFilesEnabled}
             disabled={configOptimize.running}
-            onchange={(e) => runOptimize({ manyFiles: e.currentTarget.checked })}
+            onchange={(e) => runOptimize("manyFiles", e.currentTarget)}
           />
           <span>manyFiles (index v{configHealth.indexVersion})</span>
         </label>
@@ -167,7 +171,7 @@
             type="checkbox"
             checked={configHealth.fsmonitorEnabled}
             disabled={configOptimize.running}
-            onchange={(e) => runOptimize({ fsmonitor: e.currentTarget.checked })}
+            onchange={(e) => runOptimize("fsmonitor", e.currentTarget)}
           />
           <span>fsmonitor</span>
         </label>

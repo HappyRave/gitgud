@@ -1,6 +1,6 @@
 <script lang="ts">
   import { repoTab } from "$lib/repo/context";
-  import { detailCommit } from "$lib/repo/detail";
+  import { detailCommit, type StashRef } from "$lib/repo/detail";
   import CommitDetail from "$lib/components/history/CommitDetail.svelte";
   import FileHistoryBlame from "$lib/components/history/FileHistoryBlame.svelte";
   import ProposalView from "$lib/components/repo/ProposalView.svelte";
@@ -29,8 +29,8 @@
     nav.detail = { kind: "file", path, mode, rev, from: detailCommit(detail) };
   }
 
-  async function stashThenClose(kind: "pop" | "drop", index: number) {
-    if (await actions.stashWrite(kind, index)) {
+  async function stashThenClose(kind: "pop" | "drop", stash: StashRef) {
+    if (await actions.stashWrite(kind, stash)) {
       close();
     }
   }
@@ -50,14 +50,14 @@
     onclose={close}
   />
 {:else if detail?.kind === "stash"}
-  {@const index = detail.index}
+  {@const stash = detail}
   <StashDetail
     {repoId}
-    {index}
+    index={stash.index}
     {busy}
-    onapply={() => actions.stashWrite("apply", index)}
-    onpop={() => stashThenClose("pop", index)}
-    ondrop={() => stashThenClose("drop", index)}
+    onapply={() => actions.stashWrite("apply", stash)}
+    onpop={() => stashThenClose("pop", stash)}
+    ondrop={() => stashThenClose("drop", stash)}
     onclose={close}
   />
 {:else if detail?.kind === "file"}

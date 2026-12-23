@@ -9,6 +9,10 @@ use crate::conflicts::{Conflict, mark_resolved};
 use crate::merge_chain::MergeChain;
 use crate::repo::{Error, Repo, read_err, short_oid};
 
+/// git drops a message's lines that start with its comment string, `#` unless told
+/// otherwise: one nobody writes keeps `#42 ...` in the messages gitgud prepared.
+const COMMENT_STRING: &str = "core.commentString=#gitgud-comment#";
+
 /// What rebasing the current branch onto another would do, worked out with
 /// `git merge-tree` step by step, without touching anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -219,7 +223,8 @@ impl Repo {
         self.forget_rebase()
     }
 
-    /// The rebase in progress, if any.
+    /// The rebase in progress, if any; `None` too for one whose todo list is still
+    /// being edited in a terminal, and for a `git am`, which shares its folder.
     ///
     /// # Errors
     /// [`Error::Read`] when git's rebase files can't be read.
@@ -227,16 +232,16 @@ impl Repo {
         let Some(dir) = self.rebase_dir() else {
             return Ok(None);
         };
-        let step: usize = self
-            .rebase_file_any(&["msgnum", "next"])?
-            .parse()
-            .map_err(read_err)?;
-        let total: usize = self
-            .rebase_file_any(&["end", "last"])?
-            .parse()
-            .map_err(read_err)?;
-        let onto_oid = self.rebase_file("onto")?;
-        let head_name = self.rebase_file("head-name")?;
+        let (Some(step), Some(total), Some(onto_oid), Some(head_name)) = (
+            self.read_rebase_file(&["msgnum", "next"])?,
+            self.read_rebase_file(&["end", "last"])?,
+            self.read_rebase_file(&["onto"])?,
+            self.read_rebase_file(&["head-name"])?,
+        ) else {
+            return Ok(None);
+        };
+        let step: usize = step.parse().map_err(read_err)?;
+        let total: usize = total.parse().map_err(read_err)?;
         let branch = head_name
             .strip_prefix("refs/heads/")
             .unwrap_or(&head_name)
@@ -283,17 +288,20 @@ impl Repo {
         if onto.is_some() && todo.is_none() {
             self.forget_rebase()?;
         }
+        let mut command = Vec::new();
         let editor = if todo.is_some() || self.git_dir().join("gitgud/messages").is_dir() {
+            command.extend(["-c", COMMENT_STRING]);
             self.message_editor()?
         } else {
             "true".to_owned()
         };
+        command.extend(args);
         let todo_editor = todo.map(|todo| self.todo_editor(todo)).transpose()?;
         let mut env = vec![("GIT_EDITOR", editor.as_ref())];
         if let Some(editor) = &todo_editor {
             env.push(("GIT_SEQUENCE_EDITOR", editor.as_ref()));
         }
-        let (code, stdout, stderr) = git.run_status_env(self.root(), args, None, &env)?;
+        let (code, stdout, stderr) = git.run_status_env(self.root(), &command, None, &env)?;
         if !self.rebasing() {
             self.forget_rebase()?;
             return if code == 0 {
@@ -401,29 +409,40 @@ impl Repo {
         self.rebase_dir().is_some()
     }
 
+    /// Whether what stopped is a `git am`, not a rebase.
+    pub(crate) fn applying_mail(&self) -> bool {
+        self.git_dir().join("rebase-apply/applying").exists()
+    }
+
     fn rebase_file(&self, name: &str) -> Result<String, Error> {
         self.rebase_file_any(&[name])
     }
 
     fn rebase_file_any(&self, names: &[&str]) -> Result<String, Error> {
+        self.read_rebase_file(names)?
+            .ok_or_else(|| Error::Refused("no rebase is in progress".into()))
+    }
+
+    /// The first of `names` git keeps for the rebase in progress.
+    fn read_rebase_file(&self, names: &[&str]) -> Result<Option<String>, Error> {
         let Some(dir) = self.rebase_dir() else {
-            return Err(Error::Refused("no rebase is in progress".into()));
+            return Ok(None);
         };
         for name in names {
             match fs::read_to_string(dir.join(name)) {
-                Ok(s) => return Ok(s.trim().to_owned()),
+                Ok(s) => return Ok(Some(s.trim().to_owned())),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(read_err(e)),
             }
         }
-        Err(Error::Refused("no rebase is in progress".into()))
+        Ok(None)
     }
 
     fn rebase_record(&self) -> crate::state_file::StateFile {
         crate::state_file::StateFile::new(self, "rebase.json")
     }
 
-    fn forget_rebase(&self) -> Result<(), Error> {
+    pub(crate) fn forget_rebase(&self) -> Result<(), Error> {
         let dir = self.git_dir().join("gitgud");
         match fs::remove_dir_all(dir.join("messages")) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(read_err(e)),

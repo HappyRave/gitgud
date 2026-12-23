@@ -49,7 +49,8 @@ export class MediaClock {
         continue;
       }
       void el.play()?.catch?.((err: unknown) => {
-        if (el === lead) {
+        // Paused before it began: not a failure.
+        if (el === lead && (err as Error | null)?.name !== "AbortError") {
           this.stop();
           this.#opts.onfail?.(err);
         }

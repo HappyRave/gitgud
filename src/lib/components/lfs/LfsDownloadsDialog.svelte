@@ -21,6 +21,7 @@
   import {
     FILTER_LABEL,
     freeing,
+    levelIn,
     matchesFilter,
     packName,
     raises,
@@ -216,20 +217,29 @@
     }
     queued = null;
     clearTimeout(editTimer);
-    await withBusy(label, null, async (idMine) => {
+    let done = false;
+    const mine = await withBusy(label, null, async (idMine) => {
       const nextPlan = await repoProgress.runLfs(() => lfsPartialApply(repoId, state));
+      done = true;
       if (mounted && idMine === seq) {
         plan = nextPlan;
         draft = nextPlan.state;
       }
     });
+    if (!done && mounted && mine === seq) {
+      await showSaved(mine);
+    }
   }
 
   function setLevel(pack: Pack, level: Level) {
-    if (!draft || pack.level === level) {
+    if (!draft) {
       return;
     }
-    const verb = raises(pack.level, level) ? "Downloading" : "Saving";
+    const now = levelIn(draft, pack.path);
+    if (now === level) {
+      return;
+    }
+    const verb = raises(now, level) ? "Downloading" : "Saving";
     choose(withLevel(draft, pack.path, level), `${verb} ${packName(pack)}…`, pack.path);
   }
 

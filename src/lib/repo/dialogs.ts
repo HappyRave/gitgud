@@ -1,4 +1,7 @@
-import type { IgnoreScope, PullStrategy, ResetMode } from "$lib/api";
+import type { IgnoreScope, OpEntry, PullStrategy, ResetMode, Reversion } from "$lib/api";
+
+/** What the Reset dialog can do: a reset, or a plain move forward when the target is ahead. */
+export type ResetChoice = ResetMode | "fastForward";
 
 /** The one dialog a repo tab shows at a time. */
 export type Ask =
@@ -19,11 +22,13 @@ export type Ask =
   | { kind: "deleteRemoteTag"; remote: string; tag: string }
   | { kind: "forceUnlock"; path: string; owner: string }
   | { kind: "reset"; id: string; shortId: string; subject: string }
+  | { kind: "restoreFiles"; entry: OpEntry }
   | { kind: "sequencer"; op: "cherryPick" | "revert"; id: string; shortId: string; subject: string }
   | { kind: "stash"; paths?: string[] }
   | { kind: "ignore"; path: string }
   | { kind: "tag"; target: string | null; targetLabel: string | null }
   | { kind: "lfs" }
+  | { kind: "undoCommits"; reversions: Reversion[]; run: () => void }
   | { kind: "openAssets"; label: string; run: () => void };
 
 export type AskOf<K extends Ask["kind"]> = Extract<Ask, { kind: K }>;
@@ -33,7 +38,8 @@ export interface PushOptions {
   branch: string;
   remoteBranch: string;
   setUpstream: boolean;
-  forceWithLease: boolean;
+  /** Force-push over this commit id only (empty: no such branch yet); null pushes without force. */
+  lease: string | null;
   unlockPaths: string[];
 }
 
@@ -47,7 +53,8 @@ export interface DialogActions {
   deleteBranch: (ask: AskOf<"deleteBranch">) => void;
   deleteRemoteTag: (ask: AskOf<"deleteRemoteTag">) => void;
   forceUnlock: (ask: AskOf<"forceUnlock">) => void;
-  reset: (ask: AskOf<"reset">, mode: ResetMode) => void;
+  reset: (ask: AskOf<"reset">, mode: ResetChoice) => void;
+  restoreFiles: (ask: AskOf<"restoreFiles">) => void;
   sequencer: (ask: AskOf<"sequencer">) => void;
   stash: (ask: AskOf<"stash">, message: string | null, includeUntracked: boolean) => void;
   ignore: (ask: AskOf<"ignore">, scope: IgnoreScope) => void;

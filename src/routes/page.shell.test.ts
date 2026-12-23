@@ -215,7 +215,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
 
     await fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     const settings = await screen.findByRole("dialog", { name: "Settings" });
-    await fireEvent.click(within(settings).getByRole("button", { name: "repo" }));
+    await fireEvent.click(within(settings).getByRole("radio", { name: "repo" }));
     await fireEvent.click(within(settings).getByRole("button", { name: "Save identity" }));
     await vi.waitFor(() => expect(calls.some((c) => c.cmd === "config_set_identity")).toBe(true));
   });
@@ -285,6 +285,7 @@ describe("command palette, shortcut sheet, settings, and error fixes", () => {
         remote: "origin",
         remoteBranch: "main",
         upstream: "origin/main",
+        upstreamId: "d".repeat(40),
         ahead: 1,
         behind: 1,
         needsForce: false,

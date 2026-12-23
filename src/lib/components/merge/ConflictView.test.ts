@@ -15,7 +15,7 @@ const STATE: MergeState = {
   ],
 };
 
-function setup(merge: MergeState = STATE, sides = { yours: { size: 10, lfs: false, hydrated: true }, theirs: null }) {
+function setup(merge: MergeState = STATE, sides = { key: "1", yours: { size: 10, lfs: false, hydrated: true }, theirs: null }) {
   const calls = mockCommands({
     conflict_text: ({ path }) => {
       if (path === "Ship.prefab") {
@@ -80,6 +80,38 @@ describe("ConflictView", () => {
     });
 
     expect(await screen.findByRole("region", { name: "Pick a side for Ship.prefab" })).toBeInTheDocument();
+  });
+
+  it("keeps the picks of a file left and come back to, until the next stop", async () => {
+    const { view } = setup();
+    const open = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    const saveButton = () => screen.findByRole("button", { name: /Save and mark resolved/ });
+    await open(/a\.cs/);
+    await screen.findByText("Conflict 1 of 1");
+    await fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    expect(await saveButton()).toBeEnabled();
+
+    await open(/t\.png/);
+    await screen.findByRole("region", { name: "Pick a side for t.png" });
+    await open(/a\.cs/);
+    expect(await saveButton()).toBeEnabled();
+
+    await view.rerender({ stop: "step 2" });
+    await open(/a\.cs/);
+    expect(await saveButton()).toBeDisabled();
+  });
+
+  it("stays on the file opened while a pick was being saved", async () => {
+    const { onresolveside } = setup();
+    let saved!: (ok: boolean) => void;
+    onresolveside.mockImplementation(() => new Promise<boolean>((r) => (saved = r)));
+    await fireEvent.click(screen.getByRole("button", { name: /t\.png/ }));
+    await screen.findByText("10 B");
+    await fireEvent.keyDown(window, { key: "1" });
+    await fireEvent.click(screen.getByRole("button", { name: /a\.cs/ }));
+    saved(true);
+    await new Promise((r) => setTimeout(r));
+    expect(screen.getByRole("region", { name: "Merge a.cs" })).toBeInTheDocument();
   });
 
   it("a resolved file says how, and Next conflict moves on", async () => {

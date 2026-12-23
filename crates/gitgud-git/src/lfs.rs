@@ -402,40 +402,67 @@ pub fn locks_in_push(
         .collect())
 }
 
-/// Measures the LFS store's size and previews prunable objects via `git lfs prune --dry-run --verbose`.
+/// Measures the LFS store's size, and what [`lfs_prune`] would free without the oids in `keep`.
 ///
 /// # Errors
 /// [`Error::Read`] or [`Error::Command`] if inspecting the LFS cache fails.
-pub fn lfs_cache_stats(git: &GitCli, repo: &Repo) -> Result<LfsCacheStats, Error> {
-    let mut oid_sizes = HashMap::new();
-    collect_lfs_objects(repo.lfs_objects(), &mut oid_sizes);
-    let object_count = oid_sizes.len() as u64;
-    let total_bytes: u64 = oid_sizes.values().copied().sum();
-    if object_count == 0 {
-        return Ok(LfsCacheStats::default());
-    }
-
-    let listing = git.run(
-        repo.root(),
-        &["lfs", "prune", "--dry-run", "--verbose"],
-        None,
-    )?;
-    let (prunable_count, prunable_bytes) = parse_lfs_prune_dry_run(&listing, &oid_sizes);
-    Ok(LfsCacheStats {
-        object_count,
-        total_bytes,
-        prunable_count,
-        prunable_bytes,
-    })
+pub fn lfs_cache_stats(
+    git: &GitCli,
+    repo: &Repo,
+    keep: &HashSet<String>,
+) -> Result<LfsCacheStats, Error> {
+    let sizes = lfs_object_sizes(repo);
+    let prunable = prunable_lfs_oids(git, repo, &sizes, keep)?;
+    Ok(cache_stats(&sizes, &prunable))
 }
 
-/// Prunes unreferenced local Git LFS cache objects via `git lfs prune` and returns updated stats.
+/// Deletes the local LFS objects `git lfs prune` would, except those in `keep`, and
+/// returns updated stats.
 ///
 /// # Errors
-/// [`Error::Command`] when `git lfs prune` fails.
-pub fn lfs_prune(git: &GitCli, repo: &Repo) -> Result<LfsCacheStats, Error> {
-    git.run(repo.root(), &["lfs", "prune"], None)?;
-    lfs_cache_stats(git, repo)
+/// [`Error::Command`] when `git lfs prune` fails, [`Error::Read`] when an object can't be deleted.
+pub fn lfs_prune(
+    git: &GitCli,
+    repo: &Repo,
+    keep: &HashSet<String>,
+) -> Result<LfsCacheStats, Error> {
+    let mut sizes = lfs_object_sizes(repo);
+    for oid in prunable_lfs_oids(git, repo, &sizes, keep)? {
+        fs::remove_file(lfs_object_path(repo, &oid)).map_err(read_err)?;
+        sizes.remove(&oid);
+    }
+    Ok(cache_stats(&sizes, &HashSet::new()))
+}
+
+fn lfs_object_sizes(repo: &Repo) -> HashMap<String, u64> {
+    let mut sizes = HashMap::new();
+    collect_lfs_objects(repo.lfs_objects(), &mut sizes);
+    sizes
+}
+
+fn cache_stats(sizes: &HashMap<String, u64>, prunable: &HashSet<String>) -> LfsCacheStats {
+    LfsCacheStats {
+        object_count: sizes.len() as u64,
+        total_bytes: sizes.values().sum(),
+        prunable_count: prunable.len() as u64,
+        prunable_bytes: prunable.iter().filter_map(|oid| sizes.get(oid)).sum(),
+    }
+}
+
+fn prunable_lfs_oids(
+    git: &GitCli,
+    repo: &Repo,
+    sizes: &HashMap<String, u64>,
+    keep: &HashSet<String>,
+) -> Result<HashSet<String>, Error> {
+    if sizes.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let args = ["lfs", "prune", "--dry-run", "--verbose"];
+    let listing = git.run(repo.root(), &args, None)?;
+    let mut oids = parse_lfs_prune_dry_run(&listing);
+    oids.retain(|oid| sizes.contains_key(oid) && !keep.contains(oid));
+    Ok(oids)
 }
 
 fn collect_lfs_objects(dir: &Path, oid_sizes: &mut HashMap<String, u64>) {
@@ -470,24 +497,13 @@ fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Extracts prunable `(count, bytes)` from `git lfs prune --dry-run --verbose` output.
-#[must_use]
-pub fn parse_lfs_prune_dry_run(stdout: &str, oid_sizes: &HashMap<String, u64>) -> (u64, u64) {
-    let mut matched_oids = HashSet::new();
-    for token in stdout.split(|c: char| !c.is_ascii_hexdigit()) {
-        if is_sha256_hex(token) {
-            let key = token.to_ascii_lowercase();
-            if oid_sizes.contains_key(&key) {
-                matched_oids.insert(key);
-            }
-        }
-    }
-    let bytes: u64 = matched_oids
-        .iter()
-        .filter_map(|k| oid_sizes.get(k))
-        .copied()
-        .sum();
-    (matched_oids.len() as u64, bytes)
+/// The oids `git lfs prune --dry-run --verbose` lists.
+fn parse_lfs_prune_dry_run(stdout: &str) -> HashSet<String> {
+    stdout
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .filter(|token| is_sha256_hex(token))
+        .map(str::to_ascii_lowercase)
+        .collect()
 }
 
 fn tracks_lfs(repo: &Repo) -> Result<bool, Error> {
@@ -630,11 +646,11 @@ mod tests {
         assert_eq!(map[&oid_b], 800);
 
         let dry_run = format!("prune: 1 local objects, 1 retained, done.\n* {oid_b} (800 B)\n");
-        assert_eq!(parse_lfs_prune_dry_run(&dry_run, &map), (1, 800));
-        assert_eq!(
-            parse_lfs_prune_dry_run("prune: 3 local objects, 3 retained, done.", &map),
-            (0, 0)
-        );
+        let prunable = parse_lfs_prune_dry_run(&dry_run);
+        assert_eq!(prunable, HashSet::from([oid_b]));
+        let stats = cache_stats(&map, &prunable);
+        assert_eq!((stats.prunable_count, stats.prunable_bytes), (1, 800));
+        assert!(parse_lfs_prune_dry_run("prune: 3 local objects, 3 retained, done.").is_empty());
     }
 
     #[test]

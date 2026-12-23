@@ -62,10 +62,11 @@ pub fn clone_into_library(
             },
             cancel,
         )
-        .map_err(|e| {
-            Error::Refused(format!(
+        .map_err(|e| match e {
+            Error::Cancelled => e,
+            e => Error::Refused(format!(
                 "Cloned with every LFS file as a pointer, but downloading what the build uses failed: {e}"
-            ))
+            )),
         })?;
     }
     library.refresh_summaries(std::slice::from_ref(&path_str))?;
@@ -74,8 +75,8 @@ pub fn clone_into_library(
 
 /// Clones as `spec` says, with progress and process-tree cancellation. LFS files are left
 /// as pointers by the checkout, then (unless `skip_lfs`) downloaded together with one meter
-/// (files, bytes, speed) and written into the work tree, as a pull does. Removes `dest` if
-/// this clone created it and was cancelled or failed.
+/// (files, bytes, speed) and written into the work tree, as a pull does. When cancelled or
+/// failed, leaves `dest` as it was: missing or empty.
 ///
 /// # Errors
 /// [`Error::Refused`] for invalid arguments or non-empty `dest`, [`Error::Cancelled`] on cancel,
@@ -114,10 +115,29 @@ pub fn clone_repo(
         .map_err(|e| Error::Read(format!("cannot create {}: {e}", parent.display())))?;
 
     let result = clone_into(git, spec, parent, cancel, on_progress);
-    if result.is_err() && !existed {
-        let _ = std::fs::remove_dir_all(dest);
+    if result.is_err() && dest.exists() {
+        let cleared = if existed {
+            empty_folder(dest)
+        } else {
+            std::fs::remove_dir_all(dest)
+        };
+        if let Err(e) = cleared {
+            eprintln!("gitgud: cannot clear {}: {e}", dest.display());
+        }
     }
     result.map(|()| dest.to_path_buf())
+}
+
+fn empty_folder(dir: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 fn clone_into(

@@ -5,7 +5,6 @@ import {
   stashFiles,
   stashSave,
   type Opened,
-  type ResetMode,
 } from "$lib/api";
 import type { LfsFollow } from "$lib/lfs/follow.svelte";
 import type { Conflicts } from "$lib/merge/conflicts.svelte";
@@ -56,8 +55,11 @@ export function createRepoActions(deps: RepoActionsDeps) {
     deleteBranch: (a) => branching.confirmDeleteBranch(a),
     deleteRemoteTag: (a) => void branching.confirmDeleteRemoteTag(a),
     forceUnlock: (a) => void sync.unlock(a.path, true),
-    reset: (a, mode: ResetMode) =>
-      write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z undoes it`, `Resetting (${mode}) to ${a.shortId}…`),
+    reset: (a, mode) =>
+      mode === "fastForward"
+        ? branching.fastForwardTo(a.id, a.shortId)
+        : write((id) => resetRepo(id, a.id, mode), `Reset (${mode}) to ${a.shortId} · Ctrl+Z undoes it`, `Resetting (${mode}) to ${a.shortId}…`),
+    restoreFiles: (a) => sync.restoreFilesNow(a.entry),
     sequencer: (a) => branching.runSequencer(a),
     stash: ({ paths }, message, includeUntracked) =>
       paths

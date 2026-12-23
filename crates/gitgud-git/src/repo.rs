@@ -13,6 +13,7 @@ use gix::worktree::stack::state::attributes::Source;
 use serde::Serialize;
 
 use crate::cache_bag::CacheBag;
+use crate::reversions::Reversion;
 use crate::sync::lock;
 
 /// Gitignored disk files seen per repo path, cached until the next refresh.
@@ -493,6 +494,9 @@ pub enum Error {
     /// A conflicted file that can't be merged as text, with why.
     #[error("{0}: pick a side")]
     NotText(String),
+    /// A commit nobody confirmed would put files back to before earlier commits.
+    #[error("this commit would undo {}", undone(.0))]
+    UndoesCommits(Vec<Reversion>),
     #[error("cancelled")]
     Cancelled,
     #[error(transparent)]
@@ -500,6 +504,14 @@ pub enum Error {
     /// A git CLI call failed; `message` is git's own output.
     #[error("{message}")]
     Command { command: String, message: String },
+}
+
+fn undone(reversions: &[Reversion]) -> String {
+    let commits: Vec<String> = reversions
+        .iter()
+        .map(|r| format!("{} \"{}\" by {}", r.short_id, r.subject, r.author))
+        .collect();
+    commits.join(", ")
 }
 
 /// The commits a shallow clone was cut at, sorted; none in a full clone. Git reads them as

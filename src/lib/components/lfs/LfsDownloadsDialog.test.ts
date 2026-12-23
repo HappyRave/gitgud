@@ -253,6 +253,27 @@ describe("LfsDownloadsDialog (R18 D2, pack shelf)", () => {
     expect(saved.kept).toEqual([]);
   });
 
+  it("takes a level back while its download runs", async () => {
+    const updates: PartialState[] = [];
+    let finish = () => {};
+    mockCommands({
+      lfs_partial_plan: () => plan(BUILD, true),
+      lfs_partial_update: async ({ state }) => {
+        updates.push(norm(state!));
+        await new Promise<void>((r) => (finish = r));
+        return { downloaded: share(0, 0), waiting: share(0, 0), newPacks: [], plan: plan(norm(state!), true) };
+      },
+      lfs_partial_save_seen: () => null,
+    });
+    render(LfsDownloadsDialog, { repoId: 1, repoName: "mission-z-2", oncancel: vi.fn() });
+    await screen.findByRole("button", { name: "Open MissionZ1" });
+    await fireEvent.click(within(card("MissionZ1")).getByRole("radio", { name: "All" }));
+    await fireEvent.click(within(card("MissionZ1")).getByRole("radio", { name: "Auto" }));
+    finish();
+    await vi.waitFor(() => expect(updates.map((s) => s.kept)).toEqual([["Assets/EXTERNAL_PACKS/MissionZ1"], []]));
+    finish();
+  });
+
   it("lets Close close the dialog while a download is running", async () => {
     mockCommands({
       lfs_partial_plan: () => plan(BUILD, true),

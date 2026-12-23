@@ -22,10 +22,9 @@ pub async fn ssh_test<R: Runtime>(
 #[tauri::command]
 pub async fn ssh_scan_host<R: Runtime>(
     app: AppHandle<R>,
-    host: String,
-    port: Option<u16>,
+    target: SshTarget,
 ) -> Result<Vec<HostKey>, Error> {
-    crate::blocking(app, move |app| ssh_for(app)?.scan(&host, port)).await
+    crate::blocking(app, move |app| ssh_for(app)?.scan(&target)).await
 }
 
 #[derive(Debug, serde::Deserialize, specta::Type)]
@@ -36,8 +35,7 @@ pub async fn ssh_scan_host<R: Runtime>(
 )]
 pub enum SshConfigOp {
     TrustHost {
-        host: String,
-        port: Option<u16>,
+        target: SshTarget,
         lines: Vec<String>,
     },
     UseKey {
@@ -49,7 +47,7 @@ pub enum SshConfigOp {
 #[tauri::command]
 pub async fn ssh_configure<R: Runtime>(app: AppHandle<R>, op: SshConfigOp) -> Result<(), Error> {
     crate::blocking(app, move |app| match op {
-        SshConfigOp::TrustHost { host, port, lines } => ssh_for(app)?.trust(&host, port, &lines),
+        SshConfigOp::TrustHost { target, lines } => ssh_for(app)?.trust(&target, &lines),
         SshConfigOp::UseKey { host, key } => ssh_for(app)?.use_key(&host, &key),
     })
     .await

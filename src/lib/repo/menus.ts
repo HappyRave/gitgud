@@ -159,7 +159,7 @@ export class RepoMenus {
       return proposalMenu(this, proposal);
     }
     if (row.stash != null) {
-      return stashMenu(this.refs(), { index: row.stash, message: row.subject });
+      return stashMenu(this.refs(), { id: row.id, index: row.stash, message: row.subject });
     }
     return { title: row.shortId, detail: row.subject, items: this.menuItems(row, x, y) };
   };

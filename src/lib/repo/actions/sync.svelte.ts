@@ -26,6 +26,7 @@ import {
 import { followedNotice } from "$lib/lfs/follow.svelte";
 import type { RepoActionsDeps } from "../actions.svelte";
 import type { PushOptions } from "../dialogs";
+import { confirmable } from "./confirmable";
 
 const PULLED_NOTICE = {
   upToDate: "Already up to date",
@@ -75,6 +76,10 @@ export function createSyncActions(
       const lfsLine = followed ? followedNotice(followed) : null;
       return lfsLine ? `${PULLED_NOTICE[outcome.kind]} · ${lfsLine}` : PULLED_NOTICE[outcome.kind];
     });
+  };
+
+  const restoreFilesNow = (entry: OpEntry) => {
+    void write((id) => restoreFiles(id, entry.id), undefined, "Restoring files…");
   };
 
   return {
@@ -148,7 +153,7 @@ export function createSyncActions(
           opts.branch,
           opts.remoteBranch,
           opts.setUpstream,
-          opts.forceWithLease,
+          opts.lease,
           opts.unlockPaths,
         );
         if (!session.current(id)) {
@@ -162,7 +167,7 @@ export function createSyncActions(
         if (stillLocked.length > 0) {
           session.reportError(`Pushed, but failed to unlock LFS ${stillLocked.length === 1 ? "file" : "files"}: ${stillLocked.join(", ")}`);
         }
-        const verb = opts.forceWithLease ? "Force-pushed" : "Pushed";
+        const verb = opts.lease !== null ? "Force-pushed" : "Pushed";
         return `${verb} ${opts.branch} to ${opts.remote}/${opts.remoteBranch}`;
       });
     },
@@ -174,8 +179,14 @@ export function createSyncActions(
         return `Restored to before: ${result.action}`;
       });
     },
+    restoreFilesNow,
+    /** Puts the entry's files back; asks first when its commits would stay behind them. */
     restoreEntryFiles: (entry: OpEntry) => {
-      void write((id) => restoreFiles(id, entry.id), undefined, "Restoring files…");
+      if (entry.movedHead) {
+        deps.nav.ask = { kind: "restoreFiles", entry };
+        return;
+      }
+      restoreFilesNow(entry);
     },
     pruneOpLog: () => {
       const { session, extras } = deps;
@@ -236,9 +247,12 @@ export function createSyncActions(
         (err) => session.reportError(`Couldn't copy the hash: ${err}`),
       );
     },
+    /** Rejects with why it failed. */
     commit: async (message: string, options?: CommitOptions) => {
-      if (!(await write((id) => commit(id, message, options), undefined, options?.amend ? "Amending…" : "Committing…"))) {
-        throw new Error("commit failed");
+      const label = options?.amend ? "Amending…" : "Committing…";
+      const refused = await confirmable(deps.session, (id) => commit(id, message, options), undefined, label);
+      if (refused) {
+        throw refused;
       }
       if (pullAfterCommit) {
         pullAfterCommit = false;

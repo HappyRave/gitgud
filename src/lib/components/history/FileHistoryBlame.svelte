@@ -4,6 +4,7 @@
   import { detectLanguage, highlightLine } from "$lib/diff/highlight";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { clampList, commitListsHeight, SPLIT_PX } from "$lib/changes/inspector";
+  import { CHANGE_LETTER } from "$lib/changes/rows";
   import { setPaneSize } from "$lib/prefs.svelte";
   import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";
@@ -31,13 +32,7 @@
     onclose: () => void;
   } = $props();
 
-  const CHANGE_BADGE: Record<string, string> = {
-    added: "A",
-    modified: "M",
-    deleted: "D",
-    renamed: "R",
-    typeChange: "T",
-  };
+  const CHANGE_BADGE: Record<string, string> = { ...CHANGE_LETTER, renamed: "R" };
 
   const lang = $derived(detectLanguage(path));
   let mode = $state<"history" | "blame">("history");

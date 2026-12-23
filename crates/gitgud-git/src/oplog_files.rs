@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::atomic_file::write_atomic;
 use crate::repo::{Error, read_err};
@@ -25,12 +25,11 @@ impl OpLogFiles {
         self.dir.join(name)
     }
 
-    /// Keeps a copy of `index` and returns its name; identical copies share one file.
-    pub fn store_index(&self, index: &Path) -> Result<String, Error> {
-        let bytes = fs::read(index).map_err(read_err)?;
-        let hash = xxhash_rust::xxh64::xxh64(&bytes, 0);
+    /// Keeps a copy of the index `bytes` and returns its name; identical copies share one file.
+    pub fn store_index(&self, bytes: &[u8]) -> Result<String, Error> {
+        let hash = xxhash_rust::xxh64::xxh64(bytes, 0);
         let name = format!("idx-{hash:016x}-{}.index{PACKED}", bytes.len());
-        self.write(&name, &bytes)?;
+        self.write(&name, bytes)?;
         Ok(name)
     }
 
@@ -127,14 +126,12 @@ mod tests {
 
     #[test]
     fn an_index_comes_back_byte_for_byte_and_identical_ones_share_a_file() {
-        let (tmp, files) = files();
-        let index = tmp.path().join("index");
+        let (_tmp, files) = files();
         let bytes = b"DIRC entry ".repeat(1000);
-        fs::write(&index, &bytes).unwrap();
 
-        let name = files.store_index(&index).unwrap();
+        let name = files.store_index(&bytes).unwrap();
 
-        assert_eq!(files.store_index(&index).unwrap(), name);
+        assert_eq!(files.store_index(&bytes).unwrap(), name);
         assert_eq!(files.sizes().len(), 1);
         assert!(files.sizes()[&name] < bytes.len() as u64 / 10);
         assert_eq!(files.read_index(&name).unwrap(), bytes);

@@ -1,3 +1,4 @@
+use super::history::short_ref;
 use super::write::RefreshKind;
 use super::{OpenRepo, Opened, Session};
 use crate::change_stats::FileStat;
@@ -82,8 +83,7 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], or git's error.
     pub fn take_version(&self, id: u32, rev: &str, path: &str) -> Result<Opened, Error> {
-        let short: String = rev.chars().take(40).collect();
-        let action = format!("Take {path} from {short}");
+        let action = format!("Take {path} from {}", short_ref(rev));
         self.write_destructive(id, &action, &[path.to_owned()], |repo, git| {
             compare::take_version(git, repo, rev, path)
         })

@@ -251,6 +251,41 @@ fn a_new_top_level_folder_is_watched_from_then_on() {
 }
 
 #[test]
+fn a_top_level_folder_deleted_and_made_again_is_still_watched() {
+    let repo = unity_like();
+    let (_w, rx) = watch(&repo);
+
+    std::fs::remove_dir_all(repo.path().join("Assets")).unwrap();
+    assert!(fires(&rx));
+    while !stays_quiet(&rx) {}
+    std::fs::create_dir(repo.path().join("Assets")).unwrap();
+    assert!(fires(&rx));
+    while !stays_quiet(&rx) {}
+
+    repo.write("Assets/new.txt", "hi");
+    assert!(fires(&rx), "a file inside the folder made again is seen");
+}
+
+#[test]
+fn a_fetch_that_fails_halfway_still_shows_what_it_brought() {
+    let (repo, session, id, rx) = watched_session(&["a.txt"]);
+    let other = TestRepo::init();
+    other.write("b.txt", "b").commit_all("theirs");
+    repo.git(&["remote", "add", "good", other.path().to_str().unwrap()]);
+    repo.git(&["remote", "add", "zbroken", "./nowhere"]);
+    while !stays_quiet(&rx) {}
+    session.refresh(id).unwrap();
+
+    session.fetch(id, false).unwrap_err();
+    assert!(fires(&rx), "the view is told to read again");
+    let rows = session.graph_rows(id, 0, 10).unwrap();
+    assert!(
+        format!("{rows:?}").contains("theirs"),
+        "the graph has the commit the working remote brought"
+    );
+}
+
+#[test]
 fn changes_made_while_paused_are_reported_once_the_pause_ends() {
     let repo = unity_like();
     let (w, rx) = watch(&repo);

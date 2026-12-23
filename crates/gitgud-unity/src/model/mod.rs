@@ -460,11 +460,7 @@ mod tests {
             inline.lock().unwrap().0.clear();
         }
         if let Some(listings) = repo.caches.peek::<tree::ListingsCache>() {
-            listings
-                .lock()
-                .unwrap()
-                .0
-                .retain(|(origin, _)| matches!(origin, cache::Origin::Tree(_)));
+            listings.lock().unwrap().forget_live();
         }
     }
 
@@ -554,7 +550,7 @@ mod tests {
                 .get::<tree::ListingsCache>()
                 .lock()
                 .unwrap()
-                .0
+                .kept
                 .len()
         };
         let before = listings();
@@ -566,7 +562,7 @@ mod tests {
                 .get::<tree::ListingsCache>()
                 .lock()
                 .unwrap()
-                .0
+                .kept
                 .iter()
                 .all(|(o, _)| matches!(o, cache::Origin::Tree(_))),
             "the work tree's listing goes on refresh, commits' stay"
@@ -753,6 +749,20 @@ mod tests {
     }
 
     #[test]
+    fn a_long_list_of_values_is_read_whole() {
+        let costs: String = (0..3000).map(|i| format!("  - {i}\n")).collect();
+        let repo = TestRepo::init();
+        repo.write(
+            "Assets/Costs.asset",
+            &format!("%YAML 1.1\n--- !u!114 &11400000\nMonoBehaviour:\n  m_Name: Costs\n  costs:\n{costs}"),
+        )
+        .commit_all("one");
+        let r = crate::repo::open(repo.path()).unwrap();
+        let d = data_tables(&r, None, "Assets/Costs.asset", None, &Version::Head).unwrap();
+        assert_eq!(d.tables[0].rows.len(), 3001, "m_Name and every cost");
+    }
+
+    #[test]
     fn compares_scriptable_object_lists_and_csv_files() {
         let script = "5555eeee000000000000000000000000";
         let prefab = "6666ffff000000000000000000000000";
@@ -921,7 +931,7 @@ mod tests {
             "--- !u!21 &2100000\nMaterial:\n  m_Name: Hull\n",
         )
         .write("Assets/hull.mat.meta", &format!("guid: {guid}\n"))
-        .write("Assets/Boats/Tug.prefab", &uses)
+        .write("Assets/Boats/Épave.prefab", &uses)
         .write("Assets/Other.prefab", "m_Materials: []\n")
         .write("Assets/Art/boat.fbx", "fbx")
         .write(
@@ -937,14 +947,14 @@ mod tests {
         let users = |v: Version| material_users(&r, &git, "Assets/hull.mat", &v).unwrap();
         assert_eq!(
             users(Version::Head),
-            ["Assets/Boats/Tug.prefab", "Assets/Art/boat.fbx"]
+            ["Assets/Boats/Épave.prefab", "Assets/Art/boat.fbx"]
         );
         assert_eq!(users(Version::Commit(head.clone())), users(Version::Head));
         assert_eq!(
             users(Version::Worktree),
             [
                 "Assets/Barge.prefab",
-                "Assets/Boats/Tug.prefab",
+                "Assets/Boats/Épave.prefab",
                 "Assets/Art/boat.fbx"
             ]
         );

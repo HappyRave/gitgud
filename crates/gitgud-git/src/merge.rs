@@ -168,6 +168,7 @@ impl Repo {
             "merge",
             "--no-edit",
             "--no-stat",
+            "--no-autostash",
             "--end-of-options",
             branch,
         ];

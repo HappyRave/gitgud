@@ -6,12 +6,17 @@ export function inTextField(target: EventTarget | null): boolean {
   return target.isContentEditable || target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "button");
 }
 
+/** The digit pressed: the top row by place, as it types "&é" on an AZERTY keyboard. */
+function digitOf(event: KeyboardEvent): string {
+  return event.code.startsWith("Digit") ? event.code.slice("Digit".length) : event.key;
+}
+
 /** Ctrl+1 shows the working copy, Ctrl+2 focuses the graph, Ctrl+3 the op log (spec §5). */
 export function paneKey(event: KeyboardEvent): "working" | "graph" | "oplog" | null {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) {
     return null;
   }
-  return ({ "1": "working", "2": "graph", "3": "oplog" } as const)[event.key as "1" | "2" | "3"] ?? null;
+  return ({ "1": "working", "2": "graph", "3": "oplog" } as const)[digitOf(event) as "1" | "2" | "3"] ?? null;
 }
 
 export type WorkingAction =
@@ -185,7 +190,7 @@ export function sideKey(event: KeyboardEvent): "yours" | "theirs" | null {
   if (event.ctrlKey || event.altKey || event.metaKey || inTextField(event.target)) {
     return null;
   }
-  return event.key === "1" ? "yours" : event.key === "2" ? "theirs" : null;
+  return ({ "1": "yours", "2": "theirs" } as const)[digitOf(event) as "1" | "2"] ?? null;
 }
 
 /**
@@ -245,8 +250,7 @@ export function textSizeKey(event: KeyboardEvent): 1 | -1 | 0 | null {
   if (event.shiftKey) {
     return null;
   }
-  // By place for 0: that key types "à" on an AZERTY keyboard.
-  return event.key === "-" ? -1 : event.code === "Digit0" || event.code === "Numpad0" ? 0 : null;
+  return event.key === "-" ? -1 : digitOf(event) === "0" || event.code === "Numpad0" ? 0 : null;
 }
 
 /** Ctrl+, opens Settings (spec §5). */

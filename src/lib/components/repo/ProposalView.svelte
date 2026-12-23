@@ -25,7 +25,8 @@
     busy?: boolean;
     suspended?: boolean;
     onapprove: (message: string, selectedPaths: string[]) => void;
-    onrequestchanges: (comment: string) => void;
+    /** Whether it was sent. */
+    onrequestchanges: (comment: string) => Promise<boolean>;
     onreject: () => void;
     onclose: () => void;
   } = $props();
@@ -43,11 +44,13 @@
   const checked = new SvelteSet<string>();
   let activeFile = $state<string | null>(null);
   let feedback = $state("");
+  let sending = $state(false);
   let feedbackInput = $state<HTMLInputElement | null>(null);
   let sectionEl = $state<HTMLElement | null>(null);
 
   const chosenPaths = $derived(proposal.files.filter((f) => checked.has(f)));
   const canApprove = $derived(!busy && message.trim().length > 0 && chosenPaths.length > 0);
+  const canSend = $derived(!busy && !sending && feedback.trim().length > 0);
 
   $effect(() => {
     const p = proposal;
@@ -82,13 +85,18 @@
     onapprove(message.trim(), chosenPaths);
   }
 
-  function submitFeedback() {
+  async function submitFeedback() {
     const text = feedback.trim();
-    if (busy || !text) {
+    if (!canSend) {
       return;
     }
-    feedback = "";
-    onrequestchanges(text);
+    const id = proposal.id;
+    sending = true;
+    const sent = await onrequestchanges(text);
+    sending = false;
+    if (sent && proposal.id === id && feedback.trim() === text) {
+      feedback = "";
+    }
   }
 
   function onKey(event: KeyboardEvent) {
@@ -110,8 +118,8 @@
       const lower = event.key.toLowerCase();
       if (event.shiftKey && lower === "r") {
         event.preventDefault();
-        if (feedback.trim() && !busy) {
-          submitFeedback();
+        if (canSend) {
+          void submitFeedback();
         } else {
           feedbackInput?.focus();
         }
@@ -248,13 +256,13 @@
         bind:value={feedback}
         disabled={busy}
         onkeydown={(e) => {
-          if (e.key === "Enter" && !e.ctrlKey && !e.shiftKey && feedback.trim() && !busy) {
+          if (e.key === "Enter" && !e.ctrlKey && !e.shiftKey && canSend) {
             e.preventDefault();
             submitFeedback();
           }
         }}
       />
-      <button type="button" disabled={busy || !feedback.trim()} onclick={submitFeedback}>Request changes</button>
+      <button type="button" disabled={!canSend} onclick={submitFeedback}>Request changes</button>
     </div>
     <div class="btn-row">
       <button type="button" class="bad" disabled={busy} title="Reject proposal (Ctrl+Shift+X)" onclick={onreject}>Reject</button>

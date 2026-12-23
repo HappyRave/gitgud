@@ -6,6 +6,16 @@ import Dialog from "./Dialog.svelte";
 const body = createRawSnippet(() => ({ render: () => "<p>body</p>" }));
 
 describe("Dialog", () => {
+  it("takes the focus from what it covers, and gives it back", async () => {
+    const behind = document.body.appendChild(document.createElement("button"));
+    behind.focus();
+    const view = render(Dialog, { title: "Over", oncancel: () => {}, children: body });
+    expect(screen.getByRole("dialog", { name: "Over" })).toContainElement(document.activeElement as HTMLElement);
+    view.unmount();
+    expect(behind).toHaveFocus();
+    behind.remove();
+  });
+
   it("ignores Escape while suspended", async () => {
     const oncancel = vi.fn();
     const view = render(Dialog, { title: "Suspended", suspended: true, oncancel, children: body });

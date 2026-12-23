@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::objects::{Group, GroupKind, ref_id, ref_in};
+use super::objects::{Group, GroupKind, keep_one_parent, ref_id, ref_in};
 use super::tree::{Doc, File, Map, Scalar, Seq, Val, parse_header};
 use super::{PickChoice, RowPick};
 use crate::repo::Error;
@@ -91,7 +91,7 @@ pub(crate) struct Engine<'a> {
     version: HashMap<String, Option<Side>>,
 }
 
-const KEYED_ORDERED: [&str; 2] = ["m_Children", "m_Component"];
+const KEYED_ORDERED: [&str; 3] = ["m_Children", "m_Component", "m_Roots"];
 const KEYED_UNORDERED: [&str; 5] = [
     "m_Modifications",
     "m_RemovedComponents",
@@ -257,6 +257,7 @@ impl<'a> Engine<'a> {
         }
         if !only_rows {
             docs = self.with_added(docs, &od, t);
+            keep_one_parent(&mut docs);
         }
         File {
             preamble: self.preamble(b, o, t),
@@ -546,6 +547,7 @@ impl<'a> Engine<'a> {
             && bs.items.len() == o.items.len()
             && o.items.len() == t.items.len()
             && !o.items.is_empty()
+            && !(o != *bs && t != *bs && (shifted(bs, &o) || shifted(bs, &t)))
         {
             let mut items = Vec::new();
             for i in 0..o.items.len() {
@@ -765,6 +767,21 @@ fn as_seq(v: &Val) -> Option<Seq> {
         Val::Scalar(s) if s.head.trim() == "[]" && s.cont.is_empty() => Some(Seq::default()),
         _ => None,
     }
+}
+
+/// Whether records of `side` sit at another index than in `base`: then an index doesn't
+/// name the same record on both.
+fn shifted(base: &Seq, side: &Seq) -> bool {
+    base.items.iter().zip(&side.items).any(|(was, is)| {
+        let (Val::Map(was_map), Val::Map(is_map)) = (was, is) else {
+            return false;
+        };
+        let renamed_key = matches!(
+            (was_map.entries.as_slice(), is_map.entries.as_slice()),
+            ([(a, _)], [(b, _)]) if a != b
+        );
+        was != is && (renamed_key || base.items.contains(is))
+    })
 }
 
 fn list_val(items: Vec<Val>, indent: usize) -> Val {

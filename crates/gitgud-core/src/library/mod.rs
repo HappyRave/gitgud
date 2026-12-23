@@ -483,16 +483,13 @@ impl LibraryStore {
     /// Creates a new folder under `parent_id` (or root when `None`).
     ///
     /// # Errors
-    /// [`Error::Refused`] when `name` is empty or `parent_id` is missing.
+    /// [`Error::Refused`] when `name` is empty or holds a `/`, or `parent_id` is missing.
     pub fn create_folder(
         &self,
         name: &str,
         parent_id: Option<String>,
     ) -> Result<LibrarySnapshot, Error> {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
-            return Err(Error::Refused("folder name can't be empty".into()));
-        }
+        let trimmed = tree::folder_name(name)?;
         self.edit(|guard| {
             if let Some(pid) = &parent_id
                 && !guard.has_folder(pid)
@@ -507,12 +504,9 @@ impl LibraryStore {
     /// Renames an existing folder.
     ///
     /// # Errors
-    /// [`Error::Refused`] when `new_name` is empty or `id` doesn't exist.
+    /// [`Error::Refused`] when `new_name` is empty or holds a `/`, or `id` doesn't exist.
     pub fn rename_folder(&self, id: &str, new_name: &str) -> Result<LibrarySnapshot, Error> {
-        let trimmed = new_name.trim();
-        if trimmed.is_empty() {
-            return Err(Error::Refused("folder name can't be empty".into()));
-        }
+        let trimmed = tree::folder_name(new_name)?;
         self.edit(|guard| {
             let pos = guard.folder_at(id)?;
             let name = &mut guard.state.folders[pos].name;

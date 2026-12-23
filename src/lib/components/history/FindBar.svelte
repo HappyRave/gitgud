@@ -33,7 +33,6 @@
   /** Index into `matches`; -1 when nothing is revealed (after a rebuild). */
   let at = $state(-1);
   let error = $state<string | null>(null);
-  let barEl = $state<HTMLDivElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   let searched: string | null = null;
 
@@ -168,7 +167,7 @@
   }
 
   function onBarKeydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && barEl && event.target instanceof Node && barEl.contains(event.target)) {
+    if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -176,9 +175,8 @@
   }
 </script>
 
-<svelte:window onkeydown={onBarKeydown} />
-
-<div class="find" role="search" bind:this={barEl}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="find" role="search" onkeydown={onBarKeydown}>
   <Icon name="search" />
   <span class="field">
     <input

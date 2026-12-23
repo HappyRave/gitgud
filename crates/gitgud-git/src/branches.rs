@@ -5,7 +5,7 @@ use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::GitCli;
-use crate::diff::{commit_tree, tree_files};
+use crate::diff::{commit_tree, find_commit, tree_files};
 use crate::repo::{Error, Repo, head_tree_or_empty, read_err};
 
 /// The sidebar's branch lists (R1-A).
@@ -28,6 +28,13 @@ pub struct Branch {
     /// Commits on this branch not on its upstream.
     pub ahead: u32,
     /// Commits on its upstream not on this branch.
+    pub behind: u32,
+}
+
+/// How many commits only HEAD has, and how many only the other side has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+pub struct Distance {
+    pub ahead: u32,
     pub behind: u32,
 }
 
@@ -207,6 +214,17 @@ impl Repo {
             &commit_tree(&repo, target)?,
         )?;
         Ok(files.into_iter().map(|f| f.path).collect())
+    }
+
+    /// How far HEAD is from `commit`: the commits a reset there drops, and the ones it gains.
+    ///
+    /// # Errors
+    /// [`Error::Read`] when HEAD or `commit` can't be read.
+    pub fn head_distance(&self, commit: &str) -> Result<Distance, Error> {
+        let repo = self.gix();
+        let head = repo.head_id().map_err(read_err)?.detach();
+        let (ahead, behind) = ahead_behind(&repo, head, find_commit(&repo, commit)?.id)?;
+        Ok(Distance { ahead, behind })
     }
 
     /// Switches to local branch `name`. Local changes travel along when they

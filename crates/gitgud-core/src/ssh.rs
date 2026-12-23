@@ -88,6 +88,14 @@ pub struct HostKey {
     pub fingerprint: String,
 }
 
+/// What `ssh -G` says about a host.
+struct Resolved {
+    hostname: String,
+    port: u16,
+    /// The key files it tries, in order.
+    identities: Vec<PathBuf>,
+}
+
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
 impl Ssh {
@@ -230,39 +238,17 @@ impl Ssh {
         configured: bool,
         keys: &[SshKey],
     ) -> Result<SshHost, Error> {
-        let resolved = run(self.ssh().arg("-G").args(destination(&target)?))?;
-        if !resolved.status.success() {
-            return Err(Error::Read(format!(
-                "ssh -G {}: {}",
-                target.host,
-                text(&resolved)
-            )));
-        }
-        let resolved = text(&resolved);
-        let mut hostname = target.host.clone();
-        let mut port = 22u16;
-        let mut offered = Vec::new();
-        for line in resolved.lines() {
-            let Some((key, value)) = line.split_once(' ') else {
-                continue;
-            };
-            match key {
-                "hostname" => value.clone_into(&mut hostname),
-                "port" => port = value.parse().unwrap_or(22),
-                "identityfile" => {
-                    let path = self.expand(value);
-                    if let Some(k) = keys.iter().find(|k| same_path(Path::new(&k.path), &path)) {
-                        offered.push(k.name.clone());
-                    }
-                }
-                _ => {}
-            }
-        }
-        let token_host = validate_host(&hostname)?;
+        let at = self.resolve(&target)?;
+        let offered = at
+            .identities
+            .iter()
+            .filter_map(|path| keys.iter().find(|k| same_path(Path::new(&k.path), path)))
+            .map(|k| k.name.clone())
+            .collect();
         let known = run(self
             .tool("ssh-keygen")
             .arg("-F")
-            .arg(host_token(token_host, port))
+            .arg(host_token(&at.hostname, at.port))
             .arg("-f")
             .arg(posix(&self.known_hosts())))?
         .status
@@ -276,6 +262,33 @@ impl Ssh {
         })
     }
 
+    /// Where ssh really goes for `target`, once `~/.ssh/config` is read.
+    fn resolve(&self, target: &SshTarget) -> Result<Resolved, Error> {
+        let out = run(self.ssh().arg("-G").args(destination(target)?))?;
+        if !out.status.success() {
+            return Err(Error::Read(format!(
+                "ssh -G {}: {}",
+                target.host,
+                text(&out)
+            )));
+        }
+        let mut at = Resolved {
+            hostname: target.host.clone(),
+            port: 22,
+            identities: Vec::new(),
+        };
+        for line in text(&out).lines() {
+            match line.split_once(' ') {
+                Some(("hostname", value)) => value.clone_into(&mut at.hostname),
+                Some(("port", value)) => at.port = value.parse().unwrap_or(22),
+                Some(("identityfile", value)) => at.identities.push(self.expand(value)),
+                _ => {}
+            }
+        }
+        validate_host(&at.hostname)?;
+        Ok(at)
+    }
+
     fn expand(&self, path: &str) -> PathBuf {
         match path.strip_prefix("~/") {
             Some(rest) => self.home.join(rest),
@@ -283,7 +296,8 @@ impl Ssh {
         }
     }
 
-    /// The key pairs in the `.ssh` folder (a private key with its `.pub` beside it).
+    /// The key pairs in the `.ssh` folder (a private key with its `.pub` beside it); a `.pub`
+    /// that isn't a public key is left out.
     ///
     /// # Errors
     /// [`Error::Read`] if the folder can't be listed or `ssh-keygen` can't run.
@@ -306,29 +320,36 @@ impl Ssh {
         names.sort_by_key(|n| n.to_lowercase());
         map_bounded(&names, SSH_PROCESSES, |n| self.key(n))
             .into_iter()
+            .filter_map(Result::transpose)
             .collect()
     }
 
-    fn key(&self, name: &str) -> Result<SshKey, Error> {
+    /// Key pair `name`; `None`, logged, when its `.pub` can't be read as a key.
+    fn key(&self, name: &str) -> Result<Option<SshKey>, Error> {
         let path = self.dir.join(name);
         let public = path.with_file_name(format!("{name}.pub"));
-        let public_key = std::fs::read_to_string(&public)
-            .map_err(|e| Error::Read(format!("{}: {e}", public.display())))?
-            .trim()
-            .to_owned();
+        let public_key = match std::fs::read(&public) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_owned(),
+            Err(e) => {
+                eprintln!("gitgud: {}: {e}", public.display());
+                return Ok(None);
+            }
+        };
         let listed = run(self
             .tool("ssh-keygen")
             .arg("-l")
             .arg("-f")
             .arg(posix(&public)))?;
-        let (bits, fingerprint, comment, kind) = parse_fingerprint(&text(&listed))
-            .ok_or_else(|| Error::Read(format!("{name}.pub: {}", text(&listed))))?;
+        let Some((bits, fingerprint, comment, kind)) = parse_fingerprint(&text(&listed)) else {
+            eprintln!("gitgud: {}: {}", public.display(), text(&listed));
+            return Ok(None);
+        };
         let open = run(self
             .tool("ssh-keygen")
             .args(["-y", "-P", ""])
             .arg("-f")
             .arg(posix(&path)))?;
-        Ok(SshKey {
+        Ok(Some(SshKey {
             name: name.to_owned(),
             path: path.display().to_string(),
             kind,
@@ -338,7 +359,7 @@ impl Ssh {
             passphrase: !open.status.success(),
             loaded: false,
             public_key,
-        })
+        }))
     }
 
     /// Logs in to `target` without a shell, as git would, or with only key `key`.
@@ -357,18 +378,15 @@ impl Ssh {
         Ok(test_outcome(out.status.code(), &text(&out)))
     }
 
-    /// The host keys `host` presents now.
+    /// The host keys the server behind `target` presents now.
     ///
     /// # Errors
     /// [`Error::Read`] when the server can't be reached or shows no key.
-    pub fn scan(&self, host: &str, port: Option<u16>) -> Result<Vec<HostKey>, Error> {
-        let host = validate_host(host)?;
+    pub fn scan(&self, target: &SshTarget) -> Result<Vec<HostKey>, Error> {
+        let Resolved { hostname, port, .. } = self.resolve(target)?;
         let mut cmd = self.tool("ssh-keyscan");
-        cmd.args(["-T", "10"]);
-        if let Some(port) = port {
-            cmd.arg("-p").arg(port.to_string());
-        }
-        let out = run(cmd.arg("--").arg(host))?;
+        cmd.args(["-T", "10", "-p", &port.to_string(), "--", &hostname]);
+        let out = run(&mut cmd)?;
         let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
             .lines()
             .map(str::trim)
@@ -377,7 +395,7 @@ impl Ssh {
             .collect();
         if lines.is_empty() {
             return Err(Error::Read(format!(
-                "{host} showed no host key: {}",
+                "{hostname} showed no host key: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             )));
         }
@@ -412,14 +430,14 @@ impl Ssh {
             .collect())
     }
 
-    /// Adds `lines` (from [`Ssh::scan`] of `host`) to `known_hosts`.
+    /// Adds `lines` (from [`Ssh::scan`] of `target`) to `known_hosts`.
     ///
     /// # Errors
-    /// [`Error::Refused`] for a line that isn't `host`'s key, [`Error::Read`] if the file
+    /// [`Error::Refused`] for a line that isn't `target`'s key, [`Error::Read`] if the file
     /// can't be written.
-    pub fn trust(&self, host: &str, port: Option<u16>, lines: &[String]) -> Result<(), Error> {
-        let host = validate_host(host)?;
-        let token = host_token(host, port.unwrap_or(22));
+    pub fn trust(&self, target: &SshTarget, lines: &[String]) -> Result<(), Error> {
+        let at = self.resolve(target)?;
+        let token = host_token(&at.hostname, at.port);
         if lines.is_empty()
             || lines.iter().any(|l| {
                 l.contains(['\n', '\r'])
@@ -512,7 +530,8 @@ impl Ssh {
         if !out.status.success() {
             return Err(Error::Read(format!("ssh-keygen: {}", text(&out))));
         }
-        self.key(name)
+        self.key(name)?
+            .ok_or_else(|| Error::Read(format!("ssh-keygen wrote no readable {name}.pub")))
     }
 }
 
@@ -875,13 +894,17 @@ mod tests {
         .unwrap();
         assert!(out.status.success(), "{}", text(&out));
         std::fs::write(tmp.path().join("orphan.pub"), "ssh-ed25519 AAAA x").unwrap();
+        for (name, public) in [("notes", b"not a key".as_slice()), ("bad", b"\xff\xfe")] {
+            std::fs::write(tmp.path().join(name), "x").unwrap();
+            std::fs::write(tmp.path().join(format!("{name}.pub")), public).unwrap();
+        }
 
         let keys = ssh.keys().unwrap();
         let names: Vec<_> = keys.iter().map(|k| k.name.as_str()).collect();
         assert_eq!(
             names,
             ["locked", "work_key"],
-            "a .pub without its key isn't a pair"
+            "a .pub without its key, or that isn't one, isn't a pair"
         );
         assert!(keys[0].passphrase);
 
@@ -902,6 +925,23 @@ mod tests {
         assert_eq!(overview.hosts.len(), 1, "the config's host is the remote's");
     }
 
+    #[test]
+    fn trusts_the_server_a_config_alias_leads_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ssh = Ssh::in_dir(tmp.path());
+        std::fs::write(
+            tmp.path().join("config"),
+            "Host work\n  HostName git.example.invalid\n  Port 2222\n",
+        )
+        .unwrap();
+        let ed = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO";
+        let work = target("work");
+        assert!(ssh.trust(&work, &[format!("work {ed}")]).is_err());
+        ssh.trust(&work, &[format!("[git.example.invalid]:2222 {ed}")])
+            .unwrap();
+        assert!(ssh.host(work, Vec::new(), true, &[]).unwrap().known);
+    }
+
     /// Prints this machine's SSH setup; reads only.
     #[test]
     #[ignore = "reads the real ~/.ssh"]
@@ -919,26 +959,22 @@ mod tests {
         let ssh = Ssh::in_dir(tmp.path());
         let ed = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO";
         let line = format!("example.invalid {ed}");
+        let example = target("example.invalid");
         assert!(matches!(
-            ssh.trust("example.invalid", None, &[format!("evil.invalid {ed}")]),
+            ssh.trust(&example, &[format!("evil.invalid {ed}")]),
             Err(Error::Refused(_))
         ));
         assert!(matches!(
-            ssh.trust(
-                "example.invalid",
-                None,
-                &[format!("{line}\nevil.invalid {ed}")]
-            ),
+            ssh.trust(&example, &[format!("{line}\nevil.invalid {ed}")]),
             Err(Error::Refused(_))
         ));
-        ssh.trust("example.invalid", None, std::slice::from_ref(&line))
+        ssh.trust(&example, std::slice::from_ref(&line)).unwrap();
+        let other_port = SshTarget {
+            port: Some(2222),
+            ..example.clone()
+        };
+        ssh.trust(&other_port, &[format!("[example.invalid]:2222 {ed}")])
             .unwrap();
-        ssh.trust(
-            "example.invalid",
-            Some(2222),
-            &[format!("[example.invalid]:2222 {ed}")],
-        )
-        .unwrap();
         let known = std::fs::read_to_string(tmp.path().join("known_hosts")).unwrap();
         assert_eq!(known.lines().count(), 2);
         let host = ssh
@@ -947,7 +983,7 @@ mod tests {
         assert!(host.known);
 
         // Deduplicates known_hosts lines and promotes shadowed Host above Host *.
-        ssh.trust("example.invalid", None, &[line]).unwrap();
+        ssh.trust(&example, &[line]).unwrap();
         let known_after = std::fs::read_to_string(tmp.path().join("known_hosts")).unwrap();
         assert_eq!(known_after.lines().count(), 2);
 

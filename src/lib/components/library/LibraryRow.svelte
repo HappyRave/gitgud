@@ -38,6 +38,8 @@
   const missing = $derived(c?.missing ?? false);
 </script>
 
+<!-- Enter is LibraryView's (`libraryKey`). -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
   class="lr"
   class:sel={selected}
@@ -48,12 +50,8 @@
   {ondragstart}
   {ondragend}
   onclick={onselect}
+  onfocus={onselect}
   ondblclick={() => !missing && onopen()}
-  onkeydown={(e) => {
-    if (e.key === "Enter" && !missing) {
-      onopen();
-    }
-  }}
   oncontextmenu={onmenu}
 >
   <span class="st">
@@ -75,11 +73,6 @@
         e.stopPropagation();
         onpin();
       }}
-      onkeydown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.stopPropagation();
-        }
-      }}
     >
       <Icon name={repo.pinned ? "star" : "starOutline"} />
     </button>
@@ -96,11 +89,6 @@
         onclick={(e) => {
           e.stopPropagation();
           onlocate();
-        }}
-        onkeydown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.stopPropagation();
-          }
         }}>Locate…</button
       >
       ·

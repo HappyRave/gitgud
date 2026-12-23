@@ -309,7 +309,9 @@ impl Repo {
     /// # Errors
     /// [`Error::Refused`] naming the operation, or a read error.
     pub fn ensure_idle(&self) -> Result<(), Error> {
-        let busy = if self.rebasing() {
+        let busy = if self.applying_mail() {
+            Some("git am")
+        } else if self.rebasing() {
             Some("rebase")
         } else if self.merge_head()?.is_some() {
             Some("merge")

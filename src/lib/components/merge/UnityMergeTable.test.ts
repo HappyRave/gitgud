@@ -243,6 +243,35 @@ describe("UnityMergeTable (R9 M2)", () => {
     expect(onresolve.mock.lastCall![0]).toEqual([expect.objectContaining({ id: "12/speed" })]);
   });
 
+  it("asks again for a clash whose values changed", async () => {
+    let merge = MERGE;
+    mockCommands({ property_merge: () => merge, property_merge_validate: () => ({ unresolved: 0, issues: [] }) });
+    const props = { repoId: 1, path: MERGE.path, revision: 0, yoursLabel: "main", theirsLabel: "lighting", onresolve: vi.fn(), onfallbacktext: vi.fn() };
+    const view = render(UnityMergeTable, props);
+    await screen.findByText("Clashes · 2 to pick");
+    await fireEvent.click(screen.getByRole("button", { name: "All yours" }));
+
+    merge = { ...MERGE, rows: MERGE.rows.map((r) => (r.id === "12/speed" ? { ...r, theirs: "30" } : r)) };
+    await view.rerender({ ...props, revision: 1 });
+    expect(await screen.findByText("Clashes · 1 to pick")).toBeInTheDocument();
+  });
+
+  it("clicking away keeps a typed value, and only closes an untouched box", async () => {
+    setup();
+    await screen.findByText("Clashes · 2 to pick");
+    const edit = () => fireEvent.click(within(rowOf("m_LocalPosition.x")).getByRole("button", { name: "Edit m_LocalPosition.x" }));
+    await edit();
+    await fireEvent.blur(screen.getByLabelText("Edit m_LocalPosition.x"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(within(rowOf("m_LocalPosition.x")).queryByText("edited")).toBeNull();
+
+    await edit();
+    const box = screen.getByLabelText("Edit m_LocalPosition.x");
+    await fireEvent.input(box, { target: { value: "5" } });
+    await fireEvent.blur(box);
+    expect(within(rowOf("m_LocalPosition.x")).getByText("edited")).toBeInTheDocument();
+  });
+
   it("goes back to picking a side", async () => {
     const { onback } = setup();
     await screen.findByText("Clashes · 2 to pick");

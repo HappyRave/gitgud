@@ -39,6 +39,22 @@ const key = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
 const save = () => screen.getByRole("button", { name: /Save and mark resolved/ });
 
 describe("TextMerge", () => {
+  it("drops the picks when the hunks changed, even with as many of them", async () => {
+    let text = TEXT;
+    mockCommands({ conflict_text: () => text });
+    const props = { repoId: 2, path: "src/a.cs", revision: 0, yoursLabel: "main", theirsLabel: "other", onsave: vi.fn(), onunmergeable: vi.fn() };
+    const view = render(TextMerge, props);
+    await screen.findByText("Conflict 1 of 2");
+    await key({ key: "ArrowLeft", altKey: true });
+    await key({ key: "ArrowLeft", altKey: true });
+    expect(save()).toBeEnabled();
+
+    text = { ...TEXT, chunks: TEXT.chunks.map((c, i) => (i === 1 ? { ...c, theirs: ["later step"] } : c)) as ConflictText["chunks"] };
+    await view.rerender({ ...props, revision: 1 });
+    expect(await screen.findByText("later step")).toBeInTheDocument();
+    expect(save()).toBeDisabled();
+  });
+
   it("shows yours | result | theirs with the branch names and the first conflict current", async () => {
     const { calls } = setup();
 

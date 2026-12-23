@@ -611,6 +611,28 @@ fn an_edit_status_doesnt_see_is_never_turned_into_a_pointer() {
 }
 
 #[test]
+fn a_read_only_file_is_freed_and_stays_read_only() {
+    let (_origin, _bare, clone, session, id) = partial_clone();
+    session.lfs_partial_apply(id, None).unwrap();
+    let file = clone.path().join("Assets/Old.png");
+    let mut perms = std::fs::metadata(&file).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&file, perms.clone()).unwrap();
+
+    session
+        .lfs_partial_apply(id, Some(PartialState::build()))
+        .unwrap();
+
+    assert!(is_pointer(&clone, "Assets/Old.png"));
+    assert!(is_pointer(&clone, "Assets/Pack/Unused.png"));
+    assert!(std::fs::metadata(&file).unwrap().permissions().readonly());
+    assert_eq!(clone.git(&["status", "--porcelain"]), "");
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    std::fs::set_permissions(&file, perms).unwrap();
+}
+
+#[test]
 fn freeing_with_unity_open_is_refused() {
     let (_origin, _bare, clone, session, id) = partial_clone();
     session.lfs_partial_apply(id, None).unwrap();

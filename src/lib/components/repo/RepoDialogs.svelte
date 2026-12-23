@@ -2,7 +2,7 @@
   import { repoTab } from "$lib/repo/context";
   import type { Ask, AskOf } from "$lib/repo/dialogs";
   import { EMPTY_STATUS } from "$lib/repo/session.svelte";
-  import { repoName } from "$lib/text";
+  import { plural, repoName } from "$lib/text";
   import BranchDialog from "$lib/components/dialogs/BranchDialog.svelte";
   import CherryPickDialog from "$lib/components/dialogs/CherryPickDialog.svelte";
   import ConfirmDialog from "$lib/components/dialogs/ConfirmDialog.svelte";
@@ -16,6 +16,7 @@
   import ResetDialog from "$lib/components/dialogs/ResetDialog.svelte";
   import StashDialog from "$lib/components/dialogs/StashDialog.svelte";
   import TagDialog from "$lib/components/dialogs/TagDialog.svelte";
+  import UndoCommitsDialog from "$lib/components/dialogs/UndoCommitsDialog.svelte";
 
   const { session, nav, actions, extras } = repoTab();
   const on = actions.dialogActions;
@@ -109,7 +110,29 @@
     <b>{ask.owner}</b> has <code>{ask.path}</code> locked and may be working on it. Once the lock is broken, someone else can push the file over their changes.
   </ConfirmDialog>
 {:else if ask?.kind === "reset"}
-  <ResetDialog branch={branchName} shortId={ask.shortId} subject={ask.subject} {dirty} {busy} onreset={then("reset", on.reset)} oncancel={close} />
+  <ResetDialog
+    {repoId}
+    branch={branchName}
+    commit={ask.id}
+    shortId={ask.shortId}
+    subject={ask.subject}
+    {dirty}
+    {busy}
+    onreset={then("reset", on.reset)}
+    oncancel={close}
+  />
+{:else if ask?.kind === "restoreFiles"}
+  <ConfirmDialog
+    title="Restore only the files of “{ask.entry.action}”?"
+    confirm="Restore files"
+    hint="Undoable with Ctrl+Z"
+    {busy}
+    onconfirm={then("restoreFiles", on.restoreFiles)}
+    oncancel={close}
+  >
+    {plural(ask.entry.paths.length, "file")} would go back to before it, but the commits it brought in stay. The files then show as changes that undo those commits,
+    and committing them takes out your teammates' work. To take back all of it, use Undo or Restore whole repo.
+  </ConfirmDialog>
 {:else if ask?.kind === "sequencer"}
   <CherryPickDialog
     {repoId}
@@ -138,6 +161,8 @@
   <LfsDownloadsDialog {repoId} repoName={repoName(session.root)} oncancel={close} />
 {:else if ask?.kind === "tag"}
   <TagDialog targetLabel={ask.targetLabel} {busy} onsubmit={then("tag", on.tag)} oncancel={close} />
+{:else if ask?.kind === "undoCommits"}
+  <UndoCommitsDialog reversions={ask.reversions} {busy} onconfirm={then("undoCommits", (a) => a.run())} oncancel={close} />
 {:else if ask?.kind === "openAssets"}
   <Dialog title="Unity Editor is open" oncancel={close}>
     <p class="ab">

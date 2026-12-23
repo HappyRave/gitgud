@@ -22,6 +22,9 @@ pub struct StackLevel {
     pub current: bool,
     pub needs_restack: bool,
     pub pr_url: Option<String>,
+    /// Where this level's own commits start: the tip `base` had when it was built on.
+    #[serde(skip)]
+    own_base: ObjectId,
 }
 
 /// A chain of dependent branches rooted on the repository trunk branch (depth >= 2).
@@ -205,6 +208,7 @@ impl Repo {
                     current: current.as_ref() == Some(&b_tip.full),
                     needs_restack,
                     pr_url,
+                    own_base: effective_base,
                 });
             }
             stacks.push(BranchStack {
@@ -228,16 +232,20 @@ impl Repo {
         let top_branch = reject_option_like(top_branch, "branch")?;
         let onto = reject_option_like(onto, "onto")?;
         let mut paths = self.paths_between(git, "HEAD", top_branch)?;
-        paths.extend(self.paths_between(git, top_branch, onto)?);
+        for level in self.levels_up_to(top_branch)? {
+            paths.extend(self.paths_between(git, &level.branch, onto)?);
+        }
         paths.sort();
         paths.dedup();
         Ok(paths)
     }
 
-    /// Rebases a stacked branch chain ending at `top_branch` onto `onto` with `--update-refs`.
+    /// Replays each level's own commits of the stack ending at `top_branch` onto `onto`, one
+    /// level on top of the other, moving every branch.
     ///
     /// # Errors
-    /// [`Error::Refused`] if an operation is already in progress, or [`Error::Command`] on failure.
+    /// [`Error::Refused`] if an operation is already in progress or `top_branch` is in no
+    /// stack, or [`Error::Command`] on failure.
     pub fn restack(
         &self,
         git: &GitCli,
@@ -248,18 +256,60 @@ impl Repo {
         let top_branch = reject_option_like(top_branch, "branch")?;
         let onto = reject_option_like(onto, "onto")?;
         let onto_oid = self.resolve_commit(git, onto)?;
+        let mut todo = String::new();
+        for level in self.levels_up_to(top_branch)? {
+            let own = git.run(
+                self.root(),
+                &[
+                    "rev-list",
+                    "--reverse",
+                    "--topo-order",
+                    "--no-merges",
+                    &format!("refs/heads/{}", level.branch),
+                    &format!("^{}", level.own_base),
+                    &format!("^{onto_oid}"),
+                    "--",
+                ],
+                None,
+            )?;
+            for id in own.lines() {
+                todo.push_str(&format!("pick {id}\n"));
+            }
+            // git moves the top branch itself, as the one being rebased.
+            if level.branch != top_branch {
+                todo.push_str(&format!("update-ref refs/heads/{}\n", level.branch));
+            }
+        }
+        self.forget_rebase()?;
         self.run_rebase(
             git,
             &[
                 "rebase",
-                "--update-refs",
+                "-i",
                 "--no-autostash",
-                onto,
+                "--no-autosquash",
+                "--empty=drop",
+                "--update-refs",
+                "--onto",
+                &onto_oid,
+                &onto_oid,
                 top_branch,
             ],
             Some((onto, &onto_oid)),
-            None,
+            Some(&todo),
         )
+    }
+
+    /// The levels of the stack `top_branch` is in, from the trunk up to it.
+    fn levels_up_to(&self, top_branch: &str) -> Result<Vec<StackLevel>, Error> {
+        self.branch_stacks()?
+            .into_iter()
+            .find_map(|mut stack| {
+                let top = stack.levels.iter().position(|l| l.branch == top_branch)?;
+                stack.levels.truncate(top + 1);
+                Some(stack.levels)
+            })
+            .ok_or_else(|| Error::Refused(format!("{top_branch} is not in a stack any more")))
     }
 }
 

@@ -9,7 +9,7 @@
   import { laneLine } from "$lib/overlap/radar";
   import { repoTab } from "$lib/repo/context";
   import { EMPTY_STATUS } from "$lib/repo/session.svelte";
-  import { fileName } from "$lib/text";
+  import { fileName, plural } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
   import {
     applyFileClick,
@@ -58,6 +58,13 @@
   const lastAction = $derived(session.lastAction);
   const stats = $derived(extras.stats);
   const metaIssues = $derived(extras.metaIssues);
+  const reversions = $derived.by(() => {
+    if (!extras.reversions.length) {
+      return [];
+    }
+    const staged = new Set(status.entries.filter((e) => e.index).map((e) => e.path));
+    return extras.reversions.map((r) => ({ ...r, paths: r.paths.filter((p) => staged.has(p)) })).filter((r) => r.paths.length);
+  });
   const locks = $derived(extras.locks);
   const locksSupported = $derived(extras.locksSupported);
   const overlap = $derived(session.midway ? null : watch.radar);
@@ -253,6 +260,18 @@
   /** Everything that used to push the panes around, most urgent first; the lane shows the first. */
   const notices = $derived.by(() => {
     const out: LaneNotice[] = [];
+    if (reversions.length) {
+      const [{ commit, author, subject }, ...others] = reversions;
+      const paths = reversions.flatMap((r) => r.paths);
+      const files = paths.length === 1 ? `${fileName(paths[0])} undoes` : `${paths.length} staged files undo`;
+      out.push({
+        id: "reversions",
+        label: "Going back to an older version",
+        strong: "Older version",
+        text: `${files} ${author}'s "${subject}"${others.length ? ` and ${plural(others.length, "more commit")}` : ""}`,
+        actions: [{ label: "Show", run: () => selectFiles(paths) || nav.revealInGraph(commit) }],
+      });
+    }
     const pulled = risky.filter((f) => !f.trunk);
     if (pullAfterCommit && pulled.length) {
       out.push({
@@ -276,33 +295,39 @@
       out.push({ id: "overlap", label: "Also changed on the remote", text: laneLine(risky), quiet: true, actions: [{ label: "Show", run: showOverlap }] });
     }
     if (left) {
-      const { index } = left;
+      const { stash } = left;
       out.push({
         id: "left",
         text: `Stashed here before switching to ${left.to}`,
         quiet: true,
         icon: "stash",
         actions: [
-          { label: "Show", run: () => nav.selectStashFromDrawer(index) },
-          { label: "Pop", run: () => actions.stashPop(index), disabled: busy },
+          { label: "Show", run: () => nav.selectStashFromDrawer(stash) },
+          { label: "Pop", run: () => actions.stashPop(stash), disabled: busy },
         ],
       });
     }
     return out;
   });
 
-  /** Selects the files that also changed on the remote, the riskiest first; with none of them in the list, shows the remote's change. */
-  function showOverlap() {
-    const paths = risky.map((f) => f.path);
+  /** Selects those of `paths` in the list, opening the first; false when none is. */
+  function selectFiles(paths: string[]): boolean {
     const files = order.filter((f) => paths.includes(f.path)).sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
     const first = files[0];
     if (!first) {
-      nav.revealInGraph(risky[0].newestCommit);
-      return;
+      return false;
     }
     backToFiles();
     const keys = new Set(files.filter((f) => f.side === first.side).map((f) => fileKey(f.path, f.side)));
     applySelection({ active: first, anchor: first, keys });
+    return true;
+  }
+
+  /** Selects the files that also changed on the remote, the riskiest first; with none of them in the list, shows the remote's change. */
+  function showOverlap() {
+    if (!selectFiles(risky.map((f) => f.path))) {
+      nav.revealInGraph(risky[0].newestCommit);
+    }
   }
 
   /** Only with nothing focused or focus in this pane: the graph and sidebar have their own keys. */

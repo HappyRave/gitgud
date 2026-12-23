@@ -6,14 +6,12 @@
   let {
     scan,
     rescanOf = null,
-    busy = false,
     onadd,
     oncancel,
   }: {
     scan: ScanResult;
     /** The Library folder being rescanned, for the title; null for a plain scan. */
     rescanOf?: string | null;
-    busy?: boolean;
     onadd: (entries: AddRepoEntry[], removeIds: string[]) => void;
     oncancel: () => void;
   } = $props();
@@ -134,7 +132,7 @@
     <button
       class="pri"
       bind:this={addButton}
-      disabled={busy || selectedEntries.length + removeIds.length === 0}
+      disabled={selectedEntries.length + removeIds.length === 0}
       onclick={() => onadd(selectedEntries, removeIds)}
     >
       {#if removeIds.length === 0}

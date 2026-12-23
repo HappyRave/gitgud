@@ -141,29 +141,30 @@ function pruneDevReleases() {
   }
 }
 
-/** Publishes the build of `version` made from commit `sha`. Stops if that version is already out. */
+/** Publishes the build of `version` made from commit `sha`; for a version already out, only finishes moving the channels. */
 export async function publish(version: string, sha: string, builtBy: BuiltBy) {
   parse(version);
   const dev = isDev(version);
   const tag = `v${version}`;
-  if (tryOut("gh", ["release", "view", tag, "-R", REPO, "--json", "tagName"]) !== null) {
-    console.log(`${tag} is already published; nothing to do.`);
-    return;
-  }
-  const entry = entryFor(version);
-  const files = builtFiles(version);
-  const m = manifest(entry, readFileSync(files.sig, "utf8").trim(), new Date());
   const manifestPath = join(NSIS, "latest.json");
-  writeFileSync(manifestPath, JSON.stringify(m, null, 2));
-  const bodyPath = join(NSIS, "release-notes.md");
-  writeFileSync(bodyPath, releaseBody(entry, assets(version), builtBy));
-
-  out("gh", [
-    "release", "create", tag, "-R", REPO, "--target", sha, "--title", dev ? `gitgud ${version} (dev)` : `gitgud ${version}`,
-    "--notes-file", bodyPath, ...(dev ? ["--prerelease", "--latest=false"] : ["--latest"]),
-    files.setup, files.sig, files.zip, files.exe, manifestPath,
-  ]);
-  console.log(`Published ${tag}.`);
+  if (tryOut("gh", ["release", "view", tag, "-R", REPO, "--json", "tagName"]) !== null) {
+    // Its own manifest: a rebuild's signature doesn't match the installer that is out.
+    out("gh", ["release", "download", tag, "-R", REPO, "-p", "latest.json", "-O", manifestPath, "--clobber"]);
+    console.log(`${tag} is already published; checking the channels.`);
+  } else {
+    const entry = entryFor(version);
+    const files = builtFiles(version);
+    const m = manifest(entry, readFileSync(files.sig, "utf8").trim(), new Date());
+    writeFileSync(manifestPath, JSON.stringify(m, null, 2));
+    const bodyPath = join(NSIS, "release-notes.md");
+    writeFileSync(bodyPath, releaseBody(entry, assets(version), builtBy));
+    out("gh", [
+      "release", "create", tag, "-R", REPO, "--target", sha, "--title", dev ? `gitgud ${version} (dev)` : `gitgud ${version}`,
+      "--notes-file", bodyPath, ...(dev ? ["--prerelease", "--latest=false"] : ["--latest"]),
+      files.setup, files.sig, files.zip, files.exe, manifestPath,
+    ]);
+    console.log(`Published ${tag}.`);
+  }
 
   const devTook = updateDevChannel(manifestPath, version, sha);
   if (dev) {

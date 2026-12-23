@@ -316,6 +316,152 @@ fn propose(opened: &gitgud_core::repo::Repo, git: &GitCli, path: &str) -> String
 }
 
 #[test]
+fn a_new_file_staged_then_deleted_is_left_out() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.write("a.txt", "a agent\n").write("gone.txt", "gone\n");
+    repo.git(&["add", "gone.txt"]);
+    repo.remove("gone.txt");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let input = |paths: &[&str]| CreateProposalInput {
+        message: "agent".into(),
+        why: None,
+        agent: None,
+        paths: paths.iter().map(|&p| p.into()).collect(),
+        hunk_ids: vec![],
+    };
+    let all = create_proposal(&opened, &git, &input(&[])).unwrap();
+    assert_eq!(all.files, ["a.txt"]);
+    let err = create_proposal(&opened, &git, &input(&["gone.txt"])).unwrap_err();
+    assert!(
+        matches!(&err, gitgud_core::repo::Error::Refused(m) if m.contains("no changes")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn a_proposal_whose_commit_cant_be_kept_leaves_nothing() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.write("a.txt", "a agent\n");
+    // A ref where the proposals' folder goes.
+    repo.git(&["update-ref", "refs/gitgud/proposals", "HEAD"]);
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    create_proposal(
+        &opened,
+        &git,
+        &CreateProposalInput {
+            message: "agent".into(),
+            why: None,
+            agent: None,
+            paths: vec![],
+            hunk_ids: vec![],
+        },
+    )
+    .unwrap_err();
+    assert_eq!(list_proposals(&opened).unwrap(), []);
+}
+
+#[test]
+fn risk_flags_see_a_guid_taken_since_the_last_look() {
+    let repo = TestRepo::init();
+    let meta = "fileFormatVersion: 2\nguid: 22222222222222222222222222222222\n";
+    repo.write(
+        "ProjectSettings/ProjectVersion.txt",
+        "m_EditorVersion: 6000.0.12f1\n",
+    )
+    .write("Assets/A.cs", "class A {}")
+    .write("Assets/A.cs.meta", &meta.replace('2', "1"))
+    .commit_all("base");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    repo.write("Assets/A.cs.meta", &meta.replace('2', "3"));
+    agent_status(&opened, &git).unwrap();
+
+    repo.write("Assets/A.cs.meta", meta).commit_all("new guid");
+    repo.write("Assets/B.cs", "class B {}")
+        .write("Assets/B.cs.meta", meta);
+    let flags = agent_status(&opened, &git).unwrap().risk_flags;
+    assert!(flags.iter().any(|f| f.kind == "guidCollision"), "{flags:?}");
+}
+
+#[test]
+fn approves_whatever_diff_settings_the_user_has() {
+    for (key, value) in [("diff.noprefix", "true"), ("diff.external", "nonexistent")] {
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("base");
+        repo.git(&["config", key, value]);
+        repo.write("a.txt", "a agent\n");
+        let git = GitCli::new(&locate().unwrap());
+        let opened = repo::open(repo.path()).unwrap();
+        let id = propose(&opened, &git, "a.txt");
+        let session = Session::default();
+        let sid = session.open(repo.path()).unwrap().id;
+        session
+            .proposal_approve(sid, &id, None, &[])
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
+        assert_eq!(repo.git(&["show", "HEAD:a.txt"]), "a agent\n");
+    }
+}
+
+/// An agent working from stale files proposes to take a teammate's change back.
+#[test]
+fn approving_what_undoes_a_commit_waits_for_a_yes() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "old\n").commit_all("base");
+    repo.write("a.txt", "new\n").commit_all("tweak");
+    repo.write("a.txt", "old\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    repo.git(&["checkout", "-q", "--", "a.txt"]);
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+
+    let err = session.proposal_approve(sid, &id, None, &[]).unwrap_err();
+    assert!(
+        matches!(&err, repo::Error::UndoesCommits(r) if r[0].subject == "tweak"),
+        "{err:?}"
+    );
+    assert_eq!(repo.git(&["log", "-1", "--format=%s"]).trim(), "tweak");
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+
+    session
+        .proposal_approve_anyway(sid, &id, None, &[])
+        .unwrap();
+    assert_eq!(repo.git(&["show", "HEAD:a.txt"]), "old\n");
+}
+
+/// The commit goes through, then git can't write the file.
+#[test]
+fn an_approval_taken_back_leaves_the_proposal_open() {
+    let repo = TestRepo::init();
+    repo.write("a.txt", "a\n").commit_all("base");
+    repo.write("a.txt", "a agent\n");
+    let git = GitCli::new(&locate().unwrap());
+    let opened = repo::open(repo.path()).unwrap();
+    let id = propose(&opened, &git, "a.txt");
+    repo.git(&["checkout", "-q", "--", "a.txt"]);
+    let hooks = repo.path().join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    std::fs::write(
+        hooks.join("post-commit"),
+        "#!/bin/sh\ngit config filter.bad.smudge false\ngit config filter.bad.required true\n\
+         mkdir -p .git/info\necho '*.txt filter=bad' > .git/info/attributes\n",
+    )
+    .unwrap();
+    let session = Session::default();
+    let sid = session.open(repo.path()).unwrap().id;
+    session.proposal_approve(sid, &id, None, &[]).unwrap_err();
+    let status = gitgud_core::proposals::get_proposal(&opened, &id)
+        .unwrap()
+        .status;
+    assert!(status.is_open(), "{status:?}");
+}
+
+#[test]
 fn approve_refuses_while_other_changes_are_staged() {
     let repo = TestRepo::init();
     repo.write("a.txt", "a\n")

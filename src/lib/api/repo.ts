@@ -37,6 +37,7 @@ export type {
   ConflictKind,
   Conflict,
   DiffTarget,
+  Distance,
   EntryKind,
   Entry,
   FileChange,
@@ -90,6 +91,7 @@ export type {
   ResetMode,
   RevertTarget,
   Reverted,
+  Reversion,
   Risk,
   RiskFlag,
   RowLayout,
@@ -185,9 +187,9 @@ export const push = (
   branch: string,
   remoteBranch: string | null,
   setUpstream: boolean,
-  forceWithLease: boolean,
+  lease: string | null,
   unlock: string[],
-) => call("push", { id, remote, branch, remoteBranch, setUpstream, forceWithLease, unlock });
+) => call("push", { id, remote, branch, remoteBranch, setUpstream, lease, unlock });
 export const deleteRemoteBranch = (id: number, remote: string, branch: string) =>
   call("branch_op", { id, op: { kind: "deleteRemote", remote, branch } });
 export const createBranch = (id: number, name: string, at: string | null, checkout: boolean) =>
@@ -210,7 +212,11 @@ export const unstage = (id: number, paths: string[]) => call("worktree_mutate", 
 export const commit = (id: number, message: string, options: CommitOptions = {}) =>
   call("commit", { id, message, ...options });
 export const headCommitMessage = (id: number) => call("head_commit_message", { id });
+/** Staged files going back to an older version, by the commit that had replaced it. */
+export const stagedReversions = (id: number) => call("staged_reversions", { id });
+export const headDistance = (id: number, commit: string) => call("head_distance", { id, commit });
 export const resetRepo = (id: number, target: string, mode: ResetMode) => call("reset", { id, target, mode });
+export const fastForward = (id: number, commit: string) => call("fast_forward", { id, commit });
 export const stashDetail = (id: number, index: number) => call("stash_detail", { id, index });
 export const stashFileDiff = (id: number, index: number, path: string, ignoreWhitespace?: boolean) =>
   call("file_diff", { id, target: { kind: "stash", index }, path, ...(ignoreWhitespace ? { ignoreWhitespace: true } : {}) });
@@ -219,9 +225,10 @@ export const stashSave = (id: number, message: string | null, includeUntracked: 
 export const stashFiles = (id: number, message: string | null, paths: string[]) =>
   call("stash_op", { id, op: { kind: "files", message, paths } });
 export const ignorePath = (id: number, path: string, scope: IgnoreScope) => call("ignore_path", { id, path, scope });
-export const stashApply = (id: number, index: number) => call("stash_op", { id, op: { kind: "apply", index } });
-export const stashPop = (id: number, index: number) => call("stash_op", { id, op: { kind: "pop", index } });
-export const stashDrop = (id: number, index: number) => call("stash_op", { id, op: { kind: "drop", index } });
+/** `stash` is the stash commit's id. */
+export const stashApply = (id: number, stash: string) => call("stash_op", { id, op: { kind: "apply", stash } });
+export const stashPop = (id: number, stash: string) => call("stash_op", { id, op: { kind: "pop", stash } });
+export const stashDrop = (id: number, stash: string) => call("stash_op", { id, op: { kind: "drop", stash } });
 export const prUrl = (id: number, branch: string) => call("pr_url", { id, branch });
 export const unityMetaIssues = (id: number) => call("unity_meta_issues", { id });
 export const commitStats = (id: number, commit: string) => call("diff_stats", { id, target: { kind: "commit", commit } });
@@ -261,7 +268,8 @@ export const proposalApprove = (
   proposalId: string,
   selectedPaths: string[],
   message: string | null = null,
-) => call("proposal_op", { id, op: { kind: "approve", proposalId, message, selectedPaths } });
+  undoCommits = false,
+) => call("proposal_op", { id, op: { kind: "approve", proposalId, message, selectedPaths, ...(undoCommits ? { undoCommits } : {}) } });
 export const proposalRequestChanges = (
   id: number,
   proposalId: string,

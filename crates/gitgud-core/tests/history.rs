@@ -285,6 +285,23 @@ fn a_plan_rewords_squashes_fixes_up_and_drops_in_one_undoable_rebase() {
 }
 
 #[test]
+fn a_message_keeps_its_lines_starting_with_a_hash() {
+    let repo = stack();
+    let (session, id) = open(&repo);
+    let plan = session.history_plan(id, "HEAD~2").unwrap();
+    let mut steps: Vec<Step> = plan.commits.iter().map(|c| step(&c.id, c.action)).collect();
+    let message = "#42 smooth the engine\n\n# Why\nIt stutters";
+    let last = steps.len() - 1;
+    steps[last].action = Action::Reword;
+    steps[last].message = Some(message.into());
+    session
+        .run_plan(id, &plan.base, &plan.base, &steps, false)
+        .unwrap();
+    let messages = repo.git(&["log", "--format=%B", "main..feature"]);
+    assert!(messages.contains(message), "{messages}");
+}
+
+#[test]
 fn reordering_onto_another_branch_and_commit_msg_hooks_behave_as_in_a_terminal() {
     let repo = stack();
     repo.git(&["checkout", "-q", "main"]);

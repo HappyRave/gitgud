@@ -377,6 +377,31 @@ describe("RepoSession", () => {
     expect(calls.filter((c) => c.cmd === "refresh_repo")).toHaveLength(1);
   });
 
+  it("is busy while a pull waits behind another network run", async () => {
+    mockCommands({ open_repo: () => opened(), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    const gate = deferred<string>();
+    const fetch = session.network("fetch", () => gate.promise);
+    expect(session.busy).toBe(false);
+    const pull = session.network("pull", () => gate.promise);
+    expect(session.busy).toBe(true);
+    gate.resolve("done");
+    await Promise.all([fetch, pull]);
+    expect(session.busy).toBe(false);
+  });
+
+  it("a stage that finds refs moved outside reads the ref-based panels again", async () => {
+    mockCommands({ open_repo: () => opened(0), repo_state: () => state("main") });
+    const session = new RepoSession();
+    await session.load("C:/work/repo");
+    const refs = session.refsRevision;
+    await session.writeStatus(async () => opened(0), undefined, "Staging…");
+    expect(session.refsRevision).toBe(refs);
+    await session.writeStatus(async () => opened(1), undefined, "Staging…");
+    expect(session.refsRevision).toBe(refs + 1);
+  });
+
   it("reads the ref-based panels again only when an outside change moved refs", async () => {
     let next: Opened = opened(0);
     mockCommands({ open_repo: () => opened(0), refresh_repo: () => next, repo_state: () => state("main") });

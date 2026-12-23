@@ -76,7 +76,8 @@ impl Session {
         let open = self.get(id)?;
         let _refs_paused = open.slot.pause_refs();
         let (_slot, task_cancel) = self.start_task_with(id, Slot::Now, cancel.child())?;
-        open.repo.fetch(git, true, &mut |_| {}, &task_cancel)?;
+        let fetched = open.repo.fetch(git, true, &mut |_| {}, &task_cancel);
+        self.show_fetched(id, &open, fetched)?;
         let opened = self.refresh_inner(id, RefreshKind::RefsOnly, false)?;
         if opened.graph_version != open.graph_version {
             open.slot.report_change();

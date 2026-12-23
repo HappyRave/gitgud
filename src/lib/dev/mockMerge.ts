@@ -88,7 +88,8 @@ export function mockMergeHandlers(ctx: MockContext) {
             { kind: "same", lines: ["        rb.AddForce(transform.forward * thrust);", "    }", "}"] },
           ],
     }),
-    conflict_sides: () => ({
+    conflict_sides: ({ path }) => ({
+      key: path,
       yours: { size: 2_034_112, lfs: true, oid: "a".repeat(64), hydrated: true },
       theirs: { size: 2_076_180, lfs: true, oid: "b".repeat(64), hydrated: true },
     }),

@@ -10,13 +10,22 @@ import {
   type WorktreeInfo,
 } from "$lib/api";
 import type { RepoActionsDeps } from "../actions.svelte";
+import { confirmable } from "./confirmable";
 
 export function createProposalActions(
   deps: RepoActionsDeps,
   write: (run: (id: number) => Promise<Opened>, done: string | undefined, label: string) => Promise<boolean>,
 ) {
+  /** Closes the open proposal when it's one of those just `done`; you may have opened something else since. */
+  const closeProposal = (done: boolean, proposalIds: string[]) => {
+    const { nav } = deps;
+    if (done && nav.detail?.kind === "proposal" && proposalIds.includes(nav.detail.id)) {
+      nav.detail = null;
+    }
+  };
+
   const rejectProposals = async (proposalIds: string[]) => {
-    const { session, extras, nav } = deps;
+    const { session, extras } = deps;
     const n = proposalIds.length;
     const id = session.opened?.id ?? null;
     const ok = await write(
@@ -36,22 +45,31 @@ export function createProposalActions(
       } catch (err) {
         console.error("proposals refresh:", err);
       }
-    } else if (ok && nav.detail?.kind === "proposal" && proposalIds.includes(nav.detail.id)) {
-      nav.detail = null;
     }
+    closeProposal(ok, proposalIds);
+  };
+
+  const approveProposal = async (proposalId: string, message: string, selectedPaths: string[], undoCommits = false) => {
+    const { session, nav } = deps;
+    const id = session.id;
+    const refused = await confirmable(
+      session,
+      (id) => proposalApprove(id, proposalId, selectedPaths, message, undoCommits),
+      "Proposal approved and committed · Ctrl+Z undoes it",
+      "Committing proposal…",
+    );
+    if (refused?.kind === "undoesCommits" && id !== null && session.current(id)) {
+      nav.ask = {
+        kind: "undoCommits",
+        reversions: refused.reversions,
+        run: () => void approveProposal(proposalId, message, selectedPaths, true),
+      };
+    }
+    closeProposal(!refused, [proposalId]);
   };
 
   return {
-    approveProposal: async (proposalId: string, message: string, selectedPaths: string[]) => {
-      const ok = await write(
-        (id) => proposalApprove(id, proposalId, selectedPaths, message),
-        "Proposal approved and committed · Ctrl+Z undoes it",
-        "Committing proposal…",
-      );
-      if (ok) {
-        deps.nav.detail = null;
-      }
-    },
+    approveProposal: (proposalId: string, message: string, selectedPaths: string[]) => approveProposal(proposalId, message, selectedPaths),
     requestProposalChanges: (proposalId: string, comment: string) => {
       const { session, extras } = deps;
       return session.call("Requesting changes…", async (id) => {

@@ -9,7 +9,7 @@ use crate::cli::GitCli;
 use crate::conflicts::merge_file;
 use crate::diff::is_binary;
 use crate::paths::work_tree_path;
-use crate::repo::{EntryKind, Error, Repo, Scratch, Status, read_err};
+use crate::repo::{Change, EntryKind, Error, Repo, Scratch, Status, read_err};
 use crate::unity_meta::expand_meta_pairs;
 use crate::unity_scan::find_unity_root;
 use crate::worktree::Side;
@@ -305,18 +305,28 @@ pub(crate) fn build_proposal_tree(
             }
             input.paths.clone()
         };
-        if raw_paths.is_empty() {
-            return Err(Error::Refused(
-                "Working copy has no changes to propose".into(),
-            ));
-        }
         let is_unity = find_unity_root(root).is_some();
         let (expanded, _) = if is_unity {
             expand_meta_pairs(status, &raw_paths)
         } else {
             (raw_paths, Vec::new())
         };
-        selected_paths = expanded;
+        // Staged as new, then deleted: in neither HEAD nor the work tree, so nothing to add.
+        let gone: HashSet<&str> = status
+            .entries
+            .iter()
+            .filter(|e| e.index == Some(Change::Added) && e.worktree == Some(Change::Deleted))
+            .map(|e| e.path.as_str())
+            .collect();
+        selected_paths = expanded
+            .into_iter()
+            .filter(|p| !gone.contains(p.as_str()))
+            .collect();
+        if selected_paths.is_empty() {
+            return Err(Error::Refused(
+                "Working copy has no changes to propose".into(),
+            ));
+        }
         let pathspec = nul_pathspec(&selected_paths);
         git.run_env(
             root,

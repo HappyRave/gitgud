@@ -152,6 +152,7 @@
     if (!(e.currentTarget as HTMLDetailsElement).open || config) {
       return;
     }
+    configError = null;
     try {
       config = await gitConfigCompare();
     } catch (err) {

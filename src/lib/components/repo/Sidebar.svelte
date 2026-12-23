@@ -2,14 +2,13 @@
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { repoTab } from "$lib/repo/context";
-  import { refActions } from "$lib/repo/menus";
   import { branchFolderMenu, lockMenu, remoteMenu, stackLevelMenu, stackMenu, worktreeMenu } from "$lib/repo/rowMenus";
   import { toggleSet } from "$lib/util";
   import { fileName, plural, repoName } from "$lib/text";
   import type { Branch } from "$lib/api";
   import { aheadBehind, branchTree, remoteTreeRows, visibleRows } from "$lib/sidebar/tree";
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
-  import { branchMenu, remoteBranchMenu, stashMenu, tagMenu, type RefMenuContext } from "$lib/refs/menus";
+  import { branchMenu, remoteBranchMenu, stashMenu, tagMenu } from "$lib/refs/menus";
   import { menuPosition, type MenuContent, type OpenMenu } from "$lib/menu";
   import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
@@ -26,7 +25,7 @@
   const changesCount = $derived(session.status?.entries.length ?? 0);
   const oplogOpen = $derived(nav.inspector === "oplog" && !nav.detail);
   const stopped = $derived(conflicts.view ? session.stopped : null);
-  const selectedStash = $derived(nav.detail?.kind === "stash" ? nav.detail.index : null);
+  const selectedStash = $derived(nav.detail?.kind === "stash" ? nav.detail.id : null);
   const lfsInfo = $derived(extras.lfs);
   const locks = $derived(extras.locks);
   const data = $derived(extras.branchData);
@@ -49,25 +48,21 @@
     void openRemotes.size;
     untrack(() => remotesShown.reset());
   });
+  const tagBlocks = $derived(blocks(tags, 200));
+  const tagsShown = new DrawnBlocks();
+  $effect(() => {
+    void repoId;
+    untrack(() => tagsShown.reset());
+  });
   $effect(() => {
     if (sideEl) {
-      return remotesShown.watch(sideEl);
+      const stops = [remotesShown.watch(sideEl), tagsShown.watch(sideEl)];
+      return () => stops.forEach((stop) => stop());
     }
   });
 
   let menu = $state<OpenMenu | null>(null);
-  const current = $derived(data?.local.find((b) => b.current)?.name ?? null);
-
   const merging = $derived(!!stopped);
-  const waiting = $derived(busy ? "another action is running" : null);
-
-  const refs = (): RefMenuContext => ({
-    current,
-    remotes: data?.remotes ?? [],
-    waiting,
-    blocked: waiting ?? stopped,
-    ...refActions(nav, actions),
-  });
 
   function openMenu(event: MouseEvent, content: MenuContent | null) {
     event.preventDefault();
@@ -182,7 +177,7 @@
               aria-disabled={busy && !branch.current ? "true" : undefined}
               ondblclick={() => !branch.current && !merging && !busy && actions.guardedCheckout(branch.name)}
               onkeydown={(e) => onBranchKey(e, branch)}
-              oncontextmenu={(e) => openMenu(e, branchMenu(refs(), branch))}
+              oncontextmenu={(e) => openMenu(e, branchMenu(menus.refs(), branch))}
             >
               <span class="ic">{#if branch.current}<Icon name="check" />{/if}</span><span class="nm">{node.name}</span><span class="r"
                 ><GlyphText text={aheadBehind(branch)} /></span
@@ -273,7 +268,7 @@
               </li>
             {:else}
               <li style:--depth={row.depth}>
-                <button class="it leaf" title="{row.name} · right-click for actions" oncontextmenu={(e) => openMenu(e, remoteBranchMenu(refs(), row.name, row.remote))}>
+                <button class="it leaf" title="{row.name} · right-click for actions" oncontextmenu={(e) => openMenu(e, remoteBranchMenu(menus.refs(), row.name, row.remote))}>
                   <span class="ic"></span><span class="nm">{row.label}</span>
                 </button>
               </li>
@@ -298,19 +293,25 @@
     </h3>
     {#if tags.length > 0}
       <ul>
-        {#each tags as tag (tag.name)}
-          <li>
-            <button
-              type="button"
-              class="it"
-              title={tag.message ? `${tag.name} (${tag.shortTarget}) — ${tag.message}` : `${tag.name} (${tag.shortTarget})`}
-              onclick={() => nav.selectTagFromDrawer(tag.target)}
-              oncontextmenu={(e) => openMenu(e, tagMenu(refs(), tag))}
-            >
-              <span class="ic"><Icon name={tag.annotated ? "tag" : "tagOutline"} /></span><span class="nm">{tag.name}</span>
-              <span class="r">{tag.shortTarget}</span>
-            </button>
-          </li>
+        {#each tagBlocks as block, b (b)}
+          {#if !tagsShown.drawn.has(b)}
+            <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h-sm, 22px))" use:tagsShown.spacer={b}></li>
+          {:else}
+            {#each block as tag (tag.name)}
+              <li>
+                <button
+                  type="button"
+                  class="it"
+                  title={tag.message ? `${tag.name} (${tag.shortTarget}) — ${tag.message}` : `${tag.name} (${tag.shortTarget})`}
+                  onclick={() => nav.selectTagFromDrawer(tag.target)}
+                  oncontextmenu={(e) => openMenu(e, tagMenu(menus.refs(), tag))}
+                >
+                  <span class="ic"><Icon name={tag.annotated ? "tag" : "tagOutline"} /></span><span class="nm">{tag.name}</span>
+                  <span class="r">{tag.shortTarget}</span>
+                </button>
+              </li>
+            {/each}
+          {/if}
         {/each}
       </ul>
     {/if}
@@ -330,10 +331,10 @@
           <li>
             <button
               class="it"
-              class:sel={selectedStash === s.index}
+              class:sel={selectedStash === s.id}
               title="stash@{`{${s.index}}`}: {s.message}"
-              onclick={() => nav.selectStashFromDrawer(s.index)}
-              oncontextmenu={(e) => openMenu(e, stashMenu(refs(), s))}
+              onclick={() => nav.selectStashFromDrawer(s)}
+              oncontextmenu={(e) => openMenu(e, stashMenu(menus.refs(), s))}
             >
               <span class="ic"><Icon name="stash" /></span><span class="nm">{s.message}</span>
             </button>

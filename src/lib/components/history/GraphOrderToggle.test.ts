@@ -11,20 +11,20 @@ describe("GraphOrderToggle", () => {
   it("starts on date order and switches every graph to ancestor order", async () => {
     const calls = mockCommands({ set_graph_order: () => null });
     render(GraphOrderToggle, { onerror: vi.fn() });
-    expect(screen.getByRole("button", { name: "Date" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "Date" })).toBeChecked();
 
-    await fireEvent.click(screen.getByRole("button", { name: "Ancestor" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Ancestor" }));
 
     expect(calls).toEqual([{ cmd: "set_graph_order", args: { order: "ancestor" } }]);
     expect(prefs.graphOrder).toBe("ancestor");
     expect(localStorage.getItem("gitgud.graph.order")).toBe("ancestor");
-    expect(screen.getByRole("button", { name: "Ancestor" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "Ancestor" })).toBeChecked();
   });
 
   it("does nothing for the order already shown", async () => {
     const calls = mockCommands({ set_graph_order: () => null });
     render(GraphOrderToggle, { onerror: vi.fn() });
-    await fireEvent.click(screen.getByRole("button", { name: "Date" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Date" }));
     expect(calls).toEqual([]);
   });
 
@@ -36,7 +36,7 @@ describe("GraphOrderToggle", () => {
     });
     const onerror = vi.fn();
     render(GraphOrderToggle, { onerror });
-    await fireEvent.click(screen.getByRole("button", { name: "Ancestor" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Ancestor" }));
     await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(new Failure("no session")));
     expect(prefs.graphOrder).toBe("date");
   });

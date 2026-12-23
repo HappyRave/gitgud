@@ -7,6 +7,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("marks a texture that couldn't load", async () => {
+  stub(false);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const failed = vi.fn();
+  const texture = new BitmapTextureLoader().load("m://a.png", undefined, undefined, failed);
+  await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+  expect(texture.userData.failed).toBe(true);
+});
+
 function stub(ok: boolean, type = "image/png", body: ArrayBuffer = new ArrayBuffer(3)) {
   const bitmap = { width: 4, height: 2, close: vi.fn() };
   const decode = vi.fn(async () => bitmap);

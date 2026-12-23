@@ -1,5 +1,5 @@
 import { pushTo } from "$lib/util";
-import { loadMeshBundle } from "./fbxPool";
+import { abortError, loadMeshBundle } from "./fbxPool";
 import { Failure } from "$lib/failure";
 import type { LoadedModel } from "./load";
 import { unpackFbx } from "./packFbx";
@@ -19,7 +19,7 @@ export function inlineBatcher(
 
   const send = (path: string, batch: typeof queue) => {
     if (signal?.aborted) {
-      const err = signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "aborted"));
+      const err = abortError(signal);
       batch.forEach((b) => b.reject(err));
       return;
     }
@@ -52,7 +52,7 @@ export function inlineBatcher(
     const all = queue;
     queue = [];
     if (signal?.aborted) {
-      const err = signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "aborted"));
+      const err = abortError(signal);
       all.forEach((b) => b.reject(err));
       return;
     }
@@ -69,7 +69,7 @@ export function inlineBatcher(
 
   return (path, id) => {
     if (signal?.aborted) {
-      return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "aborted")));
+      return Promise.reject(abortError(signal));
     }
     return new Promise((resolve, reject) => {
       if (queue.length === 0) {

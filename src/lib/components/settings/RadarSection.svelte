@@ -17,14 +17,16 @@
   let mainCheck = $state<boolean | null>(null);
   let loadError = $state<string | null>(null);
 
-  async function setMainCheck(on: boolean) {
+  async function setMainCheck(box: HTMLInputElement) {
     if (activeRepoId == null) {
       return;
     }
+    const on = box.checked;
     try {
       await setOverlapMainCheck(activeRepoId, on);
       mainCheck = on;
     } catch (err) {
+      box.checked = !on;
       onerror(String(err));
     }
   }
@@ -55,7 +57,7 @@
     <p class="err" role="alert">{loadError}</p>
   {:else if activeRepoId != null && mainCheck != null}
     <label class="chk">
-      <input type="checkbox" checked={mainCheck} onchange={(e) => setMainCheck(e.currentTarget.checked)} />
+      <input type="checkbox" checked={mainCheck} onchange={(e) => setMainCheck(e.currentTarget)} />
       <span>Also check the main branch's last week in {activeRepoName ?? "this repository"}</span>
     </label>
     <p class="hint">Your upstream is always checked. Saved in this repository's local git config.</p>

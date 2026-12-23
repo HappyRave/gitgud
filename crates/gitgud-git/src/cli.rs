@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Output, Stdio};
@@ -7,7 +8,6 @@ use crate::git::{GitInfo, GitSource, GitVersion};
 pub use crate::process_util::no_console_window;
 pub(crate) use crate::process_util::redact_credentials;
 use crate::repo::{Error, Repo};
-use crate::ssh_command::has_configured_ssh_command;
 
 /// Runs the `git` CLI for writes, so hooks, credential helpers and user config
 /// behave as in a terminal.
@@ -315,9 +315,23 @@ pub fn non_interactive(cmd: &mut Command, cwd: &Path) {
     cmd.env("GCM_INTERACTIVE", "never")
         .env("GIT_ASKPASS", "")
         .env("SSH_ASKPASS", "");
-    if std::env::var_os("GIT_SSH_COMMAND").is_none() && !has_configured_ssh_command(cwd) {
+    if !picks_its_ssh(cwd, |name| std::env::var_os(name)) {
         cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
+}
+
+/// Whether the environment or git's config at `cwd` names the ssh program to run.
+fn picks_its_ssh(cwd: &Path, env: impl Fn(&str) -> Option<OsString>) -> bool {
+    if env("GIT_SSH_COMMAND").is_some() || env("GIT_SSH").is_some() {
+        return true;
+    }
+    let configured = match gix::discover(cwd) {
+        Ok(repo) => repo.config_snapshot().string("core.sshCommand"),
+        Err(_) => gix::config::File::from_globals()
+            .ok()
+            .and_then(|config| config.string("core.sshCommand")),
+    };
+    configured.is_some_and(|s| !s.trim_ascii().is_empty())
 }
 
 impl Repo {
@@ -403,6 +417,17 @@ mod tests {
     fn says_which_git_it_runs() {
         let info = crate::git::locate().unwrap();
         assert_eq!(GitCli::new(&info).info(), info);
+    }
+
+    #[test]
+    fn leaves_the_ssh_program_the_user_picked() {
+        let repo = crate::testing::TestRepo::init();
+        assert!(!picks_its_ssh(repo.path(), |_| None));
+        for name in ["GIT_SSH", "GIT_SSH_COMMAND"] {
+            assert!(picks_its_ssh(repo.path(), |n| (n == name).then(|| "plink".into())));
+        }
+        repo.git(&["config", "core.sshCommand", "ssh -i key"]);
+        assert!(picks_its_ssh(repo.path(), |_| None));
     }
 
     #[test]

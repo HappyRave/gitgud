@@ -3,6 +3,7 @@ import {
   outsideReflog,
   repoRefsExtras,
   repoStatusExtras,
+  stagedReversions,
   staleOriginCommits,
   unityMetaIssues,
   type Branches,
@@ -14,6 +15,7 @@ import {
   type OpLogStats,
   type ProposalSummary,
   type ReflogEntry,
+  type Reversion,
   type StashEntry,
   type TagInfo,
   type UnityInfo,
@@ -29,6 +31,8 @@ export class RepoExtras {
   /** Apart from `unityState`, which is a new object on every refs read. */
   isUnity = $derived(!!this.unityState?.isUnity);
   metaIssues = $state.raw<MetaIssue[]>([]);
+  /** Staged files going back to an older version, newest commit undone first. */
+  reversions = $state.raw<Reversion[]>([]);
   lfs = $state.raw<LfsInfo | null>(null);
   locksSupported = $derived(this.lfs?.supportsLocks ?? false);
   /** The locks as the server last gave them. */
@@ -195,6 +199,21 @@ export class RepoExtras {
     };
   }
 
+  loadReversions(id: number): () => void {
+    let stale = false;
+    stagedReversions(id).then(
+      (r) => {
+        if (!stale) {
+          this.reversions = r;
+        }
+      },
+      (err) => console.error("staged reversions:", err),
+    );
+    return () => {
+      stale = true;
+    };
+  }
+
   loadStaleOrigin(id: number | null, pushed: string | null | undefined, session: RepoSession, getPushed: () => string | null | undefined): (() => void) | undefined {
     if (id === null || !pushed) {
       this.staleOriginIds = new Set();
@@ -269,6 +288,14 @@ export function attachRepoEffects(deps: RepoEffectsDeps) {
       return;
     }
     return extras.loadStatusExtras(id);
+  });
+
+  $effect(() => {
+    const id = session.id;
+    if (id === null || extras.extrasRevision === 0) {
+      return;
+    }
+    return extras.loadReversions(id);
   });
 
   $effect(() => {

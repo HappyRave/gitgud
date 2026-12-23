@@ -29,14 +29,15 @@ function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
 
 /**
  * Loads a model file through `cache` when the backend named its content
- * (`info.key`), so the same file at the same content is read and parsed once.
+ * (`info.key`), so the same file at the same content is read and parsed once. Loaded whole,
+ * it is kept per URL: the textures and buffers it names come from that version.
  * The result is shared: clone what goes into a scene.
  */
 export function loadShared(src: LoadSource, cache: ModelCache = modelCache): Promise<LoadedModel> {
   if (!src.info?.key) {
     return loadModel(src);
   }
-  const key = `${src.kind}|${src.geometryOnly ? "geo" : "full"}|${prefs.textureMax}|${JSON.stringify({ ...src.info, materials: src.info.materials.map(withBase) })}`;
+  const key = `${src.kind}|${src.geometryOnly ? "geo" : src.url}|${prefs.textureMax}|${JSON.stringify({ ...src.info, materials: src.info.materials.map(withBase) })}`;
   const promise = cache.model(key, () => loadModel({ ...src, signal: undefined })).then((m) => {
     if (!src.signal?.aborted) {
       src.onProgress?.({ phase: "done" });

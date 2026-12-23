@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommitOptions } from "$lib/api";
+import { Failure } from "$lib/failure";
 import { setCommitHistory } from "$lib/prefs.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import CommitBox from "./CommitBox.svelte";
 
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Commit message" });
 const details = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Commit details" });
+const PREVIOUS = { id: "a".repeat(40), message: "previous subject" };
 const button = () => screen.getByRole("button", { name: /^(?:Commit(?: \d+ files?)?|Amend(?: .+)?)$/ });
 
 function setup(props: {
@@ -48,6 +50,45 @@ describe("CommitBox", () => {
 
     expect(oncommit).toHaveBeenCalledWith("Subject\n\nBody");
     expect(box()).toHaveValue("");
+  });
+
+  describe("a commit that would undo earlier ones", () => {
+    const reversions = [{ commit: "d".repeat(40), shortId: "ddddddd", subject: "Horde spawn", author: "JG", paths: ["Horde/A.cs", "Horde/B.cs"] }];
+    const refusing = async (_: string, options?: CommitOptions) => {
+      if (!options?.undoCommits) {
+        throw new Failure("this commit would undo ddddddd", "undoesCommits", { reversions });
+      }
+    };
+    const dialog = () => screen.findByRole("dialog", { name: "This commit undoes an earlier commit" });
+
+    it("names them and their files, and keeps the message when cancelled", async () => {
+      const oncommit = setup({ staged: 2, oncommit: refusing });
+      await fireEvent.input(box(), { target: { value: "msg" } });
+      await fireEvent.click(button());
+
+      expect(await dialog()).toHaveTextContent(/It takes back what was done to these 2 files in:\s*Horde spawn\s*ddddddd · JG\s*Horde\/A\.cs\s*Horde\/B\.cs/);
+      expect(screen.getByRole("button", { name: /^Cancel/ })).toHaveFocus();
+      await fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(oncommit).toHaveBeenCalledTimes(1);
+      expect(box()).toHaveValue("msg");
+    });
+
+    it("commits once confirmed, and asks again for the next one", async () => {
+      const oncommit = setup({ staged: 2, oncommit: refusing });
+      await fireEvent.input(box(), { target: { value: "msg" } });
+      await fireEvent.click(button());
+      await dialog();
+      await fireEvent.click(screen.getByRole("button", { name: "Commit anyway" }));
+
+      await vi.waitFor(() => expect(box()).toHaveValue(""));
+      expect(oncommit).toHaveBeenLastCalledWith("msg", expect.objectContaining({ amend: false, undoCommits: true }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      await fireEvent.input(box(), { target: { value: "next" } });
+      await fireEvent.click(button());
+      await dialog();
+    });
   });
 
   describe("one text over two fields", () => {
@@ -161,7 +202,7 @@ describe("CommitBox", () => {
   });
 
   it("amends HEAD with zero staged files, prefilling last commit message and resetting after commit", async () => {
-    const calls = mockCommands({ head_commit_message: () => "previous subject" });
+    const calls = mockCommands({ head_commit_message: () => PREVIOUS });
     const oncommit = setup({ repoId: 4, staged: 0 });
 
     await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
@@ -176,6 +217,7 @@ describe("CommitBox", () => {
 
     expect(oncommit).toHaveBeenCalledWith("previous subject", {
       amend: true,
+      expected: PREVIOUS.id,
       signoff: false,
       noVerify: false,
     });
@@ -183,15 +225,27 @@ describe("CommitBox", () => {
     expect(button()).toHaveTextContent("Commit");
   });
 
+  it("names the commit it amends, and keeps a message already typed", async () => {
+    mockCommands({ head_commit_message: () => PREVIOUS });
+    const oncommit = setup({ repoId: 4, staged: 1 });
+    await fireEvent.input(box(), { target: { value: "typed first" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
+    await fireEvent.click(screen.getByLabelText("Amend"));
+    await new Promise((r) => setTimeout(r, 0));
+
+    await fireEvent.click(button());
+    expect(oncommit).toHaveBeenCalledWith("typed first", expect.objectContaining({ amend: true, expected: PREVIOUS.id }));
+  });
+
   it("leaves the box empty when Amend is unticked before the last message arrives", async () => {
-    let answer: (message: string) => void = () => {};
-    mockCommands({ head_commit_message: () => new Promise<string>((resolve) => (answer = resolve)) });
+    let answer: (head: typeof PREVIOUS) => void = () => {};
+    mockCommands({ head_commit_message: () => new Promise<typeof PREVIOUS>((resolve) => (answer = resolve)) });
     setup({ repoId: 4, staged: 1 });
 
     await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
     await fireEvent.click(screen.getByLabelText("Amend"));
     await fireEvent.click(screen.getByLabelText("Amend"));
-    answer("previous subject");
+    answer(PREVIOUS);
     await new Promise((r) => setTimeout(r, 0));
 
     expect(box()).toHaveValue("");
@@ -209,7 +263,7 @@ describe("CommitBox", () => {
   });
 
   it("doesn't keep the old commit's message as a draft when the box goes away while amending", async () => {
-    mockCommands({ head_commit_message: () => "previous subject" });
+    mockCommands({ head_commit_message: () => PREVIOUS });
     setup({ repoId: 4, root: "C:/amend", staged: 0 });
     await fireEvent.click(screen.getByRole("button", { name: "Commit options" }));
     await fireEvent.click(screen.getByLabelText("Amend"));

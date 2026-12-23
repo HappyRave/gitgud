@@ -100,7 +100,7 @@ impl Session {
         let res = self.write_destructive_with(
             id,
             "Abort merge",
-            |repo, git| repo.merge_paths(git, "MERGE_HEAD"),
+            |repo, git| repo.with_tracked_changes(repo.merge_paths(git, "MERGE_HEAD")?),
             |repo, git| repo.merge_abort(git),
         );
         if res.is_ok()
@@ -153,16 +153,23 @@ impl Session {
             RebaseStep::Skip => "Skip commit in rebase",
             RebaseStep::Abort => "Abort rebase",
         };
-        self.write_destructive_with(
-            id,
-            action,
-            |repo, git| repo.rebase_paths_in_progress(git),
-            |repo, git| match step {
-                RebaseStep::Continue => repo.rebase_continue(git).map(drop),
-                RebaseStep::Skip => repo.rebase_skip(git).map(drop),
-                RebaseStep::Abort => repo.rebase_abort(git),
-            },
-        )
+        self.write_with(id, action, |open, git| {
+            let repo = &open.repo;
+            let paths = repo.with_tracked_changes(repo.rebase_paths_in_progress(git)?)?;
+            let log = OpLog::for_repo(repo);
+            match step {
+                RebaseStep::Continue => log.record_continue(repo, git, action, &paths, || {
+                    repo.rebase_continue(git).map(drop)
+                })?,
+                RebaseStep::Skip => log.record_destructive(repo, git, action, &paths, || {
+                    repo.rebase_skip(git).map(drop)
+                })?,
+                RebaseStep::Abort => {
+                    log.record_destructive(repo, git, action, &paths, || repo.rebase_abort(git))?
+                }
+            }
+            Ok(action)
+        })
     }
 
     /// Cherry-picks `commit` onto HEAD; stops on conflicts. Undoable with Ctrl+Z.
@@ -213,20 +220,25 @@ impl Session {
                 .repo
                 .sequencer_head()?
                 .ok_or_else(|| Error::Refused("no cherry-pick or revert is in progress".into()))?;
-            let paths = open.repo.sequencer_paths(git, &oid)?;
+            let paths = open
+                .repo
+                .with_tracked_changes(open.repo.sequencer_paths(git, &oid)?)?;
             let action = match (kind, step) {
                 (SequencerKind::CherryPick, SequencerStep::Continue) => "Continue cherry-pick",
                 (SequencerKind::CherryPick, SequencerStep::Abort) => "Abort cherry-pick",
                 (SequencerKind::Revert, SequencerStep::Continue) => "Continue revert",
                 (SequencerKind::Revert, SequencerStep::Abort) => "Abort revert",
             };
-            OpLog::for_repo(&open.repo).record_destructive(
-                &open.repo,
-                git,
-                action,
-                &paths,
-                || open.repo.sequencer_step(git, step),
-            )?;
+            let log = OpLog::for_repo(&open.repo);
+            let run = || open.repo.sequencer_step(git, step);
+            match step {
+                SequencerStep::Continue => {
+                    log.record_continue(&open.repo, git, action, &paths, run)?;
+                }
+                SequencerStep::Abort => {
+                    log.record_destructive(&open.repo, git, action, &paths, run)?;
+                }
+            }
             Ok(action)
         })
     }

@@ -2,17 +2,19 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gitgud_core::blame::{BlameLine, FileCommit};
+use gitgud_core::branches::Distance;
 use gitgud_core::change_stats::FileStat;
 use gitgud_core::compare::{Comparison, Mode as CompareMode, Point};
 use gitgud_core::diff::{CommitDetail, FileDiff};
 use gitgud_core::graph::{GraphOrder, Row};
 use gitgud_core::library::LibraryStore;
 use gitgud_core::oplog::{OpEntry, OpLogStats};
-use gitgud_core::ops::{CommitOptions, ResetMode};
+use gitgud_core::ops::{CommitOptions, HeadMessage, ResetMode};
 use gitgud_core::proposals::ProposalSummary;
 use gitgud_core::reflog::ReflogEntry;
 use gitgud_core::repo::Error;
 use gitgud_core::repo_state::RepoState;
+use gitgud_core::reversions::Reversion;
 use gitgud_core::session::{Opened, RepoRefsExtras, RepoStatusExtras, Reverted, Session};
 use gitgud_core::sync::Coalesced;
 use gitgud_core::worktree::{HunkHeader, LineSelect, Side};
@@ -85,6 +87,9 @@ pub enum ProposalOp {
         proposal_id: String,
         message: Option<String>,
         selected_paths: Vec<String>,
+        /// Approve even when it undoes earlier commits.
+        #[serde(default)]
+        undo_commits: bool,
     },
     Reject {
         proposal_ids: Vec<String>,
@@ -196,15 +201,20 @@ session_cmd!(worktree_mutate(id: u32, action: WorktreeAction) -> Opened => |s| m
     WorktreeAction::UnstageLines { path, select } => s.unstage_lines(id, &path, &select),
     WorktreeAction::DiscardLines { path, select } => s.discard_lines(id, &path, &select),
 });
-session_cmd!(commit(id: u32, message: String, amend: Option<bool>, signoff: Option<bool>, no_verify: Option<bool>) -> Opened => |s| {
+session_cmd!(#[allow(clippy::too_many_arguments)] commit(id: u32, message: String, amend: Option<bool>, expected: Option<String>, signoff: Option<bool>, no_verify: Option<bool>, undo_commits: Option<bool>) -> Opened => |s| {
     s.commit_with(id, &message, CommitOptions {
         amend: amend.unwrap_or(false),
+        expected,
         signoff: signoff.unwrap_or(false),
         no_verify: no_verify.unwrap_or(false),
+        undo_commits: undo_commits.unwrap_or(false),
     })
 });
-session_cmd!(head_commit_message(id: u32) -> Option<String> => |s| s.get(id)?.repo.head_commit_message());
+session_cmd!(head_commit_message(id: u32) -> Option<HeadMessage> => |s| s.get(id)?.repo.head_commit_message());
+session_cmd!(staged_reversions(id: u32) -> Vec<Reversion> => |s| s.staged_reversions(id));
+session_cmd!(head_distance(id: u32, commit: String) -> Distance => |s| s.get(id)?.repo.head_distance(&commit));
 session_cmd!(reset(id: u32, target: String, mode: ResetMode) -> Opened => |s| s.reset(id, &target, mode));
+session_cmd!(fast_forward(id: u32, commit: String) -> Opened => |s| s.fast_forward(id, &commit));
 session_cmd!(revert_op(id: u32, target: RevertTarget) -> Reverted => |s| match target {
     RevertTarget::Undo => s.undo(id),
     RevertTarget::Redo => s.redo(id),
@@ -245,7 +255,10 @@ session_cmd!(overlap_main_check(id: u32, set: Option<bool>) -> bool => |s| {
 });
 session_cmd!(stale_origin_commits(id: u32, upstream: String) -> Vec<String> => |s| s.stale_origin_commits(id, &upstream));
 session_cmd!(proposal_op(id: u32, op: ProposalOp) -> Opened => |s| match op {
-    ProposalOp::Approve { proposal_id, message, selected_paths } => {
+    ProposalOp::Approve { proposal_id, message, selected_paths, undo_commits: true } => {
+        s.proposal_approve_anyway(id, &proposal_id, message.as_deref(), &selected_paths)
+    }
+    ProposalOp::Approve { proposal_id, message, selected_paths, .. } => {
         s.proposal_approve(id, &proposal_id, message.as_deref(), &selected_paths)
     }
     ProposalOp::Reject { proposal_ids, reason } => s.proposal_reject(id, &proposal_ids, reason.as_deref()),

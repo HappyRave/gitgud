@@ -4,6 +4,7 @@ use super::{OpenRepo, Session, lock};
 use crate::image::Version;
 use crate::jobs::{JobKind, JobSpec};
 use crate::lfs::{self, LfsCacheStats, LfsInfo, LfsLock};
+use crate::oplog::OpLog;
 use crate::partial_lfs::{self, FollowCheck, Followed, LfsPlan, PartialState};
 use crate::repo::{Error, Repo, read_err};
 use crate::task::Cancel;
@@ -112,8 +113,9 @@ impl Session {
     /// # Errors
     /// [`Error::UnknownRepo`], [`Error::Read`], or [`Error::Command`].
     pub fn lfs_cache_stats(&self, id: u32) -> Result<LfsCacheStats, Error> {
-        let open = self.get(id)?;
-        lfs::lfs_cache_stats(&*self.git()?, &open.repo)
+        let repo = &self.get(id)?.repo;
+        let undoable = OpLog::for_repo(repo).lfs_oids(repo)?;
+        lfs::lfs_cache_stats(&*self.git()?, repo, &undoable)
     }
 
     /// What partial download `state` (else the saved one, else the build's scenes) would
@@ -159,7 +161,11 @@ impl Session {
         self.as_job(spec, |job| {
             job.start();
             let cancel = job.cancel_token();
-            slot.lfs_plan.start(cancel);
+            if background {
+                slot.follow_plan.start(cancel);
+            } else {
+                slot.lfs_plan.start(cancel);
+            }
             Ok(partial_lfs::plan_with(&git, &repo, &state, worktree, cancel)?.0)
         })
     }
@@ -294,13 +300,15 @@ impl Session {
         Ok(())
     }
 
-    /// Prunes unreferenced local Git LFS objects in repo `id` and returns updated cache stats.
+    /// Prunes unreferenced local Git LFS objects in repo `id`, but none an undo still needs,
+    /// and returns updated cache stats.
     ///
     /// # Errors
-    /// [`Error::UnknownRepo`] or [`Error::Command`].
+    /// [`Error::UnknownRepo`], [`Error::Read`] or [`Error::Command`].
     pub fn lfs_prune(&self, id: u32) -> Result<LfsCacheStats, Error> {
         self.exclusive(id, "Prune the LFS cache", |open, git| {
-            lfs::lfs_prune(git, &open.repo)
+            let undoable = OpLog::for_repo(&open.repo).lfs_oids(&open.repo)?;
+            lfs::lfs_prune(git, &open.repo, &undoable)
         })
     }
 

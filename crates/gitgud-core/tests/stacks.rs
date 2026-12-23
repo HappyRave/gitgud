@@ -1,5 +1,5 @@
 use gitgud_core::session::Session;
-use gitgud_core::testing::TestRepo;
+use gitgud_core::testing::{TestRepo, read, rev, subjects};
 
 #[test]
 fn detects_stacked_branches_builds_compare_urls_restacks_and_undoes() {
@@ -91,4 +91,43 @@ fn amending_lower_branch_keeps_stack_and_marks_upper_level_needs_restack() {
     assert!(!stacks[0].levels[0].needs_restack);
     assert!(stacks[0].levels[1].needs_restack);
     assert_eq!(stacks[0].levels[1].commits, 1);
+
+    let (part1, part2) = (rev(&tr, "stack/part1"), rev(&tr, "stack/part2"));
+    session.restack(opened.id, "stack/part2", "main").unwrap();
+    assert_eq!(
+        subjects(&tr, "stack/part2"),
+        ["part 2", "part 1 amended", "base"]
+    );
+    assert_eq!(rev(&tr, "stack/part1"), part1, "nothing to move below");
+    assert_eq!(read(&tr, "p1.txt").unwrap(), "one amended\n");
+    let fresh = session.branch_stacks(opened.id).unwrap();
+    assert!(fresh[0].levels.iter().all(|l| !l.needs_restack));
+
+    session.undo(opened.id).unwrap();
+    assert_eq!(rev(&tr, "stack/part2"), part2);
+}
+
+#[test]
+fn a_stack_amended_below_moves_onto_a_newer_trunk_whole() {
+    let tr = TestRepo::init();
+    tr.write("base.txt", "base\n").commit_all("base");
+    tr.git(&["checkout", "-q", "-b", "stack/part1"]);
+    tr.write("p1.txt", "one\n").commit_all("part 1");
+    tr.git(&["checkout", "-q", "-b", "stack/part2"]);
+    tr.write("p2.txt", "two\n").commit_all("part 2");
+    tr.git(&["checkout", "-q", "stack/part1"]);
+    tr.write("p1.txt", "one amended\n");
+    tr.git(&["commit", "-q", "-a", "--amend", "-m", "part 1 amended"]);
+    tr.git(&["checkout", "-q", "main"]);
+    tr.write("upstream.txt", "new\n").commit_all("advance main");
+    tr.git(&["checkout", "-q", "stack/part2"]);
+
+    let session = Session::default();
+    let id = session.open(tr.path()).unwrap().id;
+    session.restack(id, "stack/part2", "main").unwrap();
+    assert_eq!(
+        subjects(&tr, "stack/part2"),
+        ["part 2", "part 1 amended", "advance main", "base"]
+    );
+    assert_eq!(rev(&tr, "stack/part2~1"), rev(&tr, "stack/part1"));
 }

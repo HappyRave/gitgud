@@ -9,6 +9,7 @@ import {
   deleteRemoteBranch,
   deleteRemoteTag,
   deleteTag,
+  fastForward,
   merge,
   openExternalUrl,
   prUrl,
@@ -31,6 +32,7 @@ import type { Failure } from "$lib/failure";
 import { checkoutLabel, checkoutTarget } from "$lib/graph/checkout";
 import { fileName, plural } from "$lib/text";
 import type { RepoActionsDeps } from "../actions.svelte";
+import type { StashRef } from "../detail";
 import type { AskOf } from "../dialogs";
 
 export function createBranchingActions(
@@ -116,10 +118,10 @@ export function createBranchingActions(
     switchTo(option, (id) => checkoutOption(id, option), `Checked out ${checkoutTarget(option).name} · Ctrl+Z undoes it`);
   }
 
-  const stashWrite = (kind: "apply" | "pop" | "drop", idx: number) => {
+  const stashWrite = (kind: "apply" | "pop" | "drop", { id: stash, index }: StashRef) => {
     const run = { apply: stashApply, pop: stashPop, drop: stashDrop }[kind];
     const [doing, done] = { apply: ["Applying", "Applied"], pop: ["Popping", "Popped"], drop: ["Dropping", "Dropped"] }[kind];
-    return write((id) => run(id, idx), `${done} stash@{${idx}} · Ctrl+Z undoes it`, `${doing} stash@{${idx}}…`);
+    return write((id) => run(id, stash), `${done} stash@{${index}} · Ctrl+Z undoes it`, `${doing} stash@{${index}}…`);
   };
 
   return {
@@ -128,6 +130,13 @@ export function createBranchingActions(
     },
     guardedCheckout: (branch: string) => {
       switchTo({ kind: "switch", branch }, (id) => checkout(id, branch));
+    },
+    /** Moves the current branch forward to `commit`, files included. */
+    fastForwardTo: (commit: string, shortId: string) => {
+      const label = `Fast-forward to ${shortId}`;
+      void guardAssets(label, `HEAD..${commit}`, () =>
+        void write((id) => fastForward(id, commit), `Fast-forwarded to ${shortId} · Ctrl+Z undoes it`, `Fast-forwarding to ${shortId}…`),
+      );
     },
     /** Switches to `local`, created to track `remote` (`origin/x`); asks for a name when there is a branch called so. */
     checkoutRemoteBranch: (remote: string, local: string) => {
@@ -159,9 +168,9 @@ export function createBranchingActions(
       }
     },
     stashWrite,
-    stashApply: (idx: number) => stashWrite("apply", idx),
-    stashPop: (idx: number) => stashWrite("pop", idx),
-    stashDrop: (idx: number) => stashWrite("drop", idx),
+    stashApply: (stash: StashRef) => stashWrite("apply", stash),
+    stashPop: (stash: StashRef) => stashWrite("pop", stash),
+    stashDrop: (stash: StashRef) => stashWrite("drop", stash),
     startMerge: async (rev: string, label: string) => {
       const { session } = deps;
       const into = session.branchName;

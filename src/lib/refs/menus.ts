@@ -1,6 +1,7 @@
 import type { Branch, RefLabel, Remote, StashEntry, TagInfo } from "$lib/api";
 import { midCut } from "$lib/graph/labels";
 import { grouped, type MenuContent, type MenuItem } from "$lib/menu";
+import type { StashRef } from "$lib/repo/detail";
 
 /** What the menus of branches, tags and stashes can do; an action left out leaves its entry out. */
 export interface RefMenuContext {
@@ -22,9 +23,9 @@ export interface RefMenuContext {
   ondeletebranch?: (branch: string, remote?: string) => void;
   onsetupstream?: (branch: string, upstream: string | null) => void;
   onopenpr?: (branch: string) => void;
-  onstashapply?: (index: number) => void;
-  onstashpop?: (index: number) => void;
-  onstashdrop?: (index: number) => void;
+  onstashapply?: (stash: StashRef) => void;
+  onstashpop?: (stash: StashRef) => void;
+  onstashdrop?: (stash: StashRef) => void;
   onselecttag?: (target: string) => void;
   onpushtag?: (remote: string, name: string) => void;
   ondeletetag?: (name: string) => void;
@@ -134,16 +135,16 @@ export function refsMenu(c: RefMenuContext, labels: RefLabel[], branches: Branch
   };
 }
 
-export function stashMenu(c: RefMenuContext, entry: Pick<StashEntry, "index" | "message">): MenuContent {
+export function stashMenu(c: RefMenuContext, entry: StashRef & Pick<StashEntry, "message">): MenuContent {
   return {
     title: entry.message,
     detail: `stash@{${entry.index}}`,
     items: grouped(
       [
-        ...when(c.onstashpop, (run) => ({ label: "Pop", why: c.blocked, run: () => run(entry.index) })),
-        ...when(c.onstashapply, (run) => ({ label: "Apply, and keep it", why: c.blocked, run: () => run(entry.index) })),
+        ...when(c.onstashpop, (run) => ({ label: "Pop", why: c.blocked, run: () => run(entry) })),
+        ...when(c.onstashapply, (run) => ({ label: "Apply, and keep it", why: c.blocked, run: () => run(entry) })),
       ],
-      when(c.onstashdrop, (run) => ({ label: "Drop", danger: true, why: c.waiting, run: () => run(entry.index) })),
+      when(c.onstashdrop, (run) => ({ label: "Drop", danger: true, why: c.waiting, run: () => run(entry) })),
     ),
   };
 }

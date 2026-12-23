@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::disk_cache::DiskCache;
 use crate::model::InlineSourcesCache;
-use crate::model::cache::{InfoCache, Origin};
+use crate::model::cache::InfoCache;
 use crate::model::guids::{MetaBlobGuidsCache, TreeGuidsCache};
 use crate::model::tree::ListingsCache;
 use crate::repo::{Error, IgnoredCache, Repo};
@@ -179,9 +179,7 @@ pub(crate) fn invalidate_worktree_caches(repo: &Repo) {
         lock(&inline).0.clear();
     }
     if let Some(listings) = repo.caches.peek::<ListingsCache>() {
-        lock(&listings)
-            .0
-            .retain(|(origin, _)| matches!(origin, Origin::Tree(_)));
+        lock(&listings).forget_live();
     }
 }
 

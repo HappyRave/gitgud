@@ -203,6 +203,51 @@ impl Repo {
         Ok(())
     }
 
+    /// Refuses to `what` when another program holds one of `paths` open in a way that
+    /// keeps git from replacing it.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] naming the file.
+    #[cfg(windows)]
+    pub fn ensure_replaceable(&self, paths: &[String], what: &str) -> Result<(), Error> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        use rayon::prelude::*;
+
+        const DELETE: u32 = 0x0001_0000;
+        const WRITE: u32 = 0x0002;
+        const SHARING_VIOLATION: i32 = 32;
+
+        let in_use = |path: &String| {
+            // A loaded library can be opened for deletion, but not deleted.
+            let loadable = Path::new(path).extension().is_some_and(|ext| {
+                ["dll", "exe"]
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            });
+            std::fs::OpenOptions::new()
+                .access_mode(if loadable { DELETE | WRITE } else { DELETE })
+                .open(self.root().join(path))
+                .is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
+        };
+        let mut held: Vec<&String> = paths.par_iter().filter(|p| in_use(p)).collect();
+        // A virus scanner or an indexer lets go of a file within moments.
+        for delay in [20, 80, 200] {
+            if held.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            held.retain(|p| in_use(p));
+        }
+        held.first()
+            .map_or(Ok(()), |path| Err(in_use_by(what, path)))
+    }
+
+    #[cfg(not(windows))]
+    pub fn ensure_replaceable(&self, _: &[String], _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn apply_hunk(
         &self,
         git: &GitCli,
@@ -398,6 +443,12 @@ impl Repo {
         .map_err(read_err)?;
         Ok(Some(out))
     }
+}
+
+pub(crate) fn in_use_by(what: &str, path: &str) -> Error {
+    Error::Refused(format!(
+        "can't {what}: another program is using {path}. Close it there, then try again"
+    ))
 }
 
 /// Writes `bytes` (git form) to `path` in the work tree through `gix`'s filters (autocrlf...).
