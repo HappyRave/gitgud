@@ -1,4 +1,5 @@
 - A fetch, pull or push queued behind one that fails or is cancelled is always skipped; it could run anyway if the first ended at the wrong moment
+- Cancelling a clone no longer leaves a half-made folder behind when git is slow to let go of it
 - Switching commits or stashes with an image open no longer crashes the pane
 - An action cut short by a crash or a power cut shows up in the op log as "(interrupted)", so Ctrl+Z takes it back; closing the window waits for a write under way (close again to leave at once)
 - Starting gitgud a second time shows the window already open, and two gitguds on one repo or Library no longer overwrite each other's undo log or changes

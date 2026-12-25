@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::branches::reject_option_like;
 use crate::cli::GitCli;
@@ -115,17 +116,32 @@ pub fn clone_repo(
         .map_err(|e| Error::Read(format!("cannot create {}: {e}", parent.display())))?;
 
     let result = clone_into(git, spec, parent, cancel, on_progress);
-    if result.is_err() && dest.exists() {
-        let cleared = if existed {
+    if result.is_err()
+        && dest.exists()
+        && let Err(e) = clear(dest, existed)
+    {
+        eprintln!("gitgud: cannot clear {}: {e}", dest.display());
+    }
+    result.map(|()| dest.to_path_buf())
+}
+
+/// Deletes what a clone left in `dest`, and `dest` too unless it `existed` before. Tries for
+/// about a second: a git that was killed holds its files a moment longer.
+fn clear(dest: &Path, existed: bool) -> std::io::Result<()> {
+    let delete = || {
+        if existed {
             empty_folder(dest)
         } else {
             std::fs::remove_dir_all(dest)
-        };
-        if let Err(e) = cleared {
-            eprintln!("gitgud: cannot clear {}: {e}", dest.display());
         }
+    };
+    for delay in [20, 40, 80, 160, 320, 640] {
+        if delete().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(delay));
     }
-    result.map(|()| dest.to_path_buf())
+    delete()
 }
 
 fn empty_folder(dir: &Path) -> std::io::Result<()> {
@@ -182,4 +198,35 @@ fn clone_into(
     on_progress(Progress::step("Updating files"));
     git.run_with_progress(dest, &["lfs", "checkout"], on_progress, cancel)?;
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_clone_s_leftovers_go_once_the_git_that_was_killed_lets_go_of_them() {
+        for existed in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let dest = root.path().join("clone");
+            std::fs::create_dir_all(dest.join(".git")).unwrap();
+            let file = dest.join(".git/config");
+            std::fs::write(&file, "x").unwrap();
+            let held = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&file)
+                .unwrap();
+            let git = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                drop(held);
+            });
+            clear(&dest, existed).unwrap();
+            git.join().unwrap();
+            assert_eq!(dest.exists(), existed);
+            assert!(!dest.join(".git").exists());
+        }
+    }
 }
