@@ -157,6 +157,13 @@ impl Session {
     ) -> Result<Opened, Error> {
         let started = Instant::now();
         let repo = self.reuse_or_open(path)?;
+        let log = OpLog::for_repo(&repo);
+        if log.is_pending()
+            && let Err(e) = self.git().and_then(|git| log.recover(&repo, &git))
+        {
+            // The next write tries again before it does anything.
+            eprintln!("gitgud: can't record an interrupted action yet: {e}");
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let root_key = folder_key(repo.root());
         let folder = self

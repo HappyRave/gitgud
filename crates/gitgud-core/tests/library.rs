@@ -689,6 +689,43 @@ fn undo_preserves_cached_summary_and_delete_folder_normalizes_order_and_locate_k
 }
 
 #[test]
+fn two_gitguds_on_one_library_keep_each_other_s_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("library.json");
+    let (a, b) = (
+        LibraryStore::load(file.clone()).unwrap(),
+        LibraryStore::load(file.clone()).unwrap(),
+    );
+    let repos = [TestRepo::init(), TestRepo::init(), TestRepo::init()];
+    let tabs = |path: &Path| OpenTabState {
+        open_paths: vec![path.to_string_lossy().into_owned()],
+        active_path: None,
+    };
+    a.save_tabs(tabs(repos[0].path())).unwrap();
+    add(&a, repos[0].path(), "One");
+    add(&b, repos[1].path(), "Two");
+    b.save_tabs(tabs(repos[1].path())).unwrap();
+    add(&a, repos[2].path(), "Three");
+    b.flush().unwrap();
+
+    let saved = LibraryStore::load(file).unwrap().snapshot().unwrap().state;
+    assert_eq!(saved.repos.len(), 3);
+    assert_eq!(saved.folders.len(), 3);
+    assert_eq!(
+        saved.tabs,
+        tabs(repos[1].path()),
+        "the last to save its tabs"
+    );
+    let ids: std::collections::HashSet<_> = saved.repos.iter().map(|r| &r.id).collect();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(
+        a.snapshot().unwrap().state.tabs,
+        tabs(repos[0].path()),
+        "each keeps its own open tabs"
+    );
+}
+
+#[test]
 fn rescan_detects_missing_repo_even_inside_a_parent_git_repo() {
     let parent_repo = TestRepo::init();
     parent_repo.write("root.txt", "root\n").commit_all("root");

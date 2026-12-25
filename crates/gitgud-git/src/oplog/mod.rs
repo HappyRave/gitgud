@@ -1,6 +1,7 @@
 mod branch_config;
 mod half_done;
 mod lfs_usage;
+mod pending;
 mod restore;
 mod retention;
 mod state;
@@ -148,6 +149,18 @@ impl Entry {
             .cloned()
             .chain(paths.then(|| paths_name(self.id, self.time)))
     }
+
+    /// Forgets the branches and the stash the action left where they were.
+    fn keep_what_moved(&mut self) {
+        let (before, after) = (&mut self.before, &mut self.after);
+        prune_unchanged_branches(&mut before.branches, &mut after.branches);
+        branch_config::prune_kept_branches(before, after);
+        if before.stash_ref == after.stash_ref && before.stash_log == after.stash_log {
+            for s in [before, after] {
+                (s.stash_ref, s.stash_log) = (None, None);
+            }
+        }
+    }
 }
 
 impl OpLog {
@@ -217,6 +230,21 @@ impl OpLog {
         op: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
         crate::jobs::name_write(action);
+        let _one_gitgud = self.lock()?;
+        self.recover_locked(repo, git)?;
+        let recorded = self.record_locked(repo, git, action, touches, op);
+        self.finish();
+        recorded
+    }
+
+    fn record_locked<T>(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        action: &str,
+        touches: Touches,
+        op: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let destructive = touches.paths();
         // An abort resets more files than it rewrites: those are only checked afterwards.
         if let Some(paths) = destructive
@@ -226,15 +254,11 @@ impl OpLog {
         }
         // Undone entries are dropped by a new action, but only once the log that
         // forgets them is saved: an action that fails leaves redo as it was.
-        let (undone, mut entries): (Vec<Entry>, Vec<Entry>) =
-            self.load_packed()?.into_iter().partition(|e| e.undone);
-        let id = entries
-            .iter()
-            .chain(&undone)
-            .map(|e| e.id)
-            .max()
-            .map_or(1, |n| n + 1);
+        let (undone, entries) = self.load_split()?;
+        let id = next_id(entries.iter().chain(&undone));
         let before = self.capture(repo, destructive.map(|paths| (git, paths)))?;
+        let listed = destructive.unwrap_or_default();
+        self.begin(id, action.to_owned(), listed, before.clone())?;
         let value = op();
         let looked = patiently(|| self.look_after(repo, git, &before, destructive, value.is_err()));
         let (paths, saved, after) = match looked {
@@ -255,15 +279,6 @@ impl OpLog {
             self.remove_unnamed(copies, entries.iter().chain(&undone));
             return value;
         }
-        let mut before = before;
-        let mut after = after;
-        prune_unchanged_branches(&mut before.branches, &mut after.branches);
-        branch_config::prune_kept_branches(&mut before, &mut after);
-        if before.stash_ref == after.stash_ref && before.stash_log == after.stash_log {
-            for s in [&mut before, &mut after] {
-                (s.stash_ref, s.stash_log) = (None, None);
-            }
-        }
         let mut entry = Entry {
             id,
             time: now_secs(),
@@ -273,6 +288,7 @@ impl OpLog {
             before,
             after,
         };
+        entry.keep_what_moved();
         let value = match self.settle(repo, git, &mut entry, touches, saved, value) {
             Settled::Stays(value) => value,
             Settled::TakenBack(error) => {
@@ -283,6 +299,20 @@ impl OpLog {
         if value.is_err() {
             entry.action = format!("{action} (failed)");
         }
+        self.append(repo, git, entry, entries, undone)?;
+        value
+    }
+
+    /// Saves the log with `entry` after `entries`, without the `undone` ones.
+    fn append(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        mut entry: Entry,
+        mut entries: Vec<Entry>,
+        undone: Vec<Entry>,
+    ) -> Result<(), Error> {
+        let id = entry.id;
         let saved = self.split_paths(&mut entry).and_then(|()| {
             entries.push(entry);
             let pruned = self.prune_collect(&mut entries);
@@ -306,7 +336,7 @@ impl OpLog {
         {
             eprintln!("gitgud: can't drop old undo snapshots: {e}");
         }
-        value
+        Ok(())
     }
 
     /// Takes `entry` back at once when its action stopped halfway, whatever git said: some
@@ -526,11 +556,13 @@ impl OpLog {
         self.step(repo, git, false)
     }
 
-    /// Undoes `entry_id` and every newer active entry in order, saving `log.json` once.
+    /// Undoes `entry_id` and every newer active entry in order.
     ///
     /// # Errors
     /// [`Error::Refused`] if `entry_id` is missing, already undone, or a step refuses.
     pub fn undo_to(&self, repo: &Repo, git: &GitCli, entry_id: u64) -> Result<String, Error> {
+        let _one_gitgud = self.lock()?;
+        self.recover_locked(repo, git)?;
         let mut entries = self.load_packed()?;
         let target_idx = entries
             .iter()
@@ -543,23 +575,11 @@ impl OpLog {
             )));
         }
         let target_action = entries[target_idx].action.clone();
-        let mut undone_any = false;
         while let Some(pos) = entries.iter().rposition(|e| !e.undone) {
             if pos < target_idx {
                 break;
             }
-            if let Err(err) = self.step_entry(repo, git, &mut entries, pos, true) {
-                if (undone_any || entries[pos].undone)
-                    && let Err(e) = self.save(&entries)
-                {
-                    eprintln!("gitgud: what was undone isn't in the op log: {e}");
-                }
-                return Err(err);
-            }
-            undone_any = true;
-        }
-        if undone_any {
-            self.save(&entries)?;
+            self.step_and_save(repo, git, &mut entries, pos, true)?;
         }
         Ok(target_action)
     }
@@ -568,6 +588,8 @@ impl OpLog {
     /// anything moves: the index lock is taken first and held until the index is
     /// written, and refs that can't all move go back, so a refusal changes nothing.
     fn step(&self, repo: &Repo, git: &GitCli, undo: bool) -> Result<String, Error> {
+        let _one_gitgud = self.lock()?;
+        self.recover_locked(repo, git)?;
         let mut entries = self.load_packed()?;
         let found = if undo {
             entries.iter().rposition(|e| !e.undone)
@@ -576,10 +598,37 @@ impl OpLog {
         };
         let verb = if undo { "undo" } else { "redo" };
         let pos = found.ok_or_else(|| Error::Refused(format!("nothing to {verb}")))?;
-        let stepped = self.step_entry(repo, git, &mut entries, pos, undo);
+        self.step_and_save(repo, git, &mut entries, pos, undo)
+    }
+
+    /// As [`OpLog::step_entry`], written down first as an action of its own: dying halfway
+    /// leaves one to take back.
+    fn step_and_save(
+        &self,
+        repo: &Repo,
+        git: &GitCli,
+        entries: &mut [Entry],
+        pos: usize,
+        undo: bool,
+    ) -> Result<String, Error> {
+        let entry = &entries[pos];
+        let (verb, from) = if undo {
+            ("Undo", &entry.after)
+        } else {
+            ("Redo", &entry.before)
+        };
+        let action = format!("{verb} {}", lowercase_first(&entry.action));
+        let mut now = self.capture(repo, None)?;
+        // The step refuses before it moves anything unless the files are as `from` has them.
+        now.worktree.clone_from(&from.worktree);
+        let copy = now.index.clone();
+        self.begin(next_id(entries.iter()), action, &self.paths_of(entry)?, now)?;
+        let stepped = self.step_entry(repo, git, entries, pos, undo);
         if entries[pos].undone == undo {
-            self.save(&entries)?;
+            self.save(entries)?;
         }
+        self.finish();
+        self.remove_unnamed(copy, entries.iter());
         stepped
     }
 
@@ -849,6 +898,11 @@ impl OpLog {
         Ok(entries)
     }
 
+    /// The undone entries and the others, packed.
+    fn load_split(&self) -> Result<(Vec<Entry>, Vec<Entry>), Error> {
+        Ok(self.load_packed()?.into_iter().partition(|e| e.undone))
+    }
+
     fn load(&self) -> Result<Vec<Entry>, Error> {
         load_entries(&self.files.path("log.json"))
     }
@@ -912,6 +966,10 @@ fn load_entries(log_path: &Path) -> Result<Vec<Entry>, Error> {
         Some(bytes) => serde_json::from_slice(&bytes).map_err(read_err),
         None => Ok(Vec::new()),
     }
+}
+
+fn next_id<'a>(entries: impl Iterator<Item = &'a Entry>) -> u64 {
+    entries.map(|e| e.id).max().map_or(1, |n| n + 1)
 }
 
 fn labels_for(entries: &[Entry]) -> (Option<String>, Option<String>) {

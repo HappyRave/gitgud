@@ -5,6 +5,7 @@ use gitgud_core::session::Session;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
+mod closing;
 mod commands;
 mod protocol;
 mod updater;
@@ -249,6 +250,8 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
     let protocol_pool = std::sync::Arc::new(protocol::ProtocolPool::default());
     builder
         .manage(Session::default())
+        .manage(closing::CloseWaits::default())
+        .on_window_event(closing::on_window_event)
         .manage(commands::library::ActiveClone::default())
         .manage(commands::library::ActiveFetchMany::default())
         .manage(commands::library::TabsDue::default())
@@ -283,6 +286,13 @@ fn app_with_library<R: Runtime>(builder: Builder<R>, library: Option<LibraryStor
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = Builder::default();
+    // A debug build may run beside the installed one, and tests bring their own library.
+    if !cfg!(debug_assertions) && std::env::var_os("GITGUD_LIBRARY").is_none() {
+        // First of the plugins: a second gitgud ends here, before it touches anything.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_window(app);
+        }));
+    }
     // e2e runs (isolated by GITGUD_LIBRARY) keep the default window size.
     if let Some(flags) = window_state_flags() {
         builder = builder.plugin(
@@ -335,6 +345,15 @@ pub fn run() {
                 before_exit(app);
             }
         });
+}
+
+/// Brings the window to the front, out of the taskbar if it was there.
+fn show_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("main")
+        && let Err(e) = window.unminimize().and_then(|()| window.set_focus())
+    {
+        eprintln!("gitgud: cannot show the window: {e}");
+    }
 }
 
 pub(crate) fn before_exit<R: Runtime>(app: &AppHandle<R>) {

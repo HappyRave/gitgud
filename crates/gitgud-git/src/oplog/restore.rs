@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 
 use super::state::{HeadState, State, branch_tip, head_state, tip_in};
@@ -30,6 +30,9 @@ pub(super) fn entry_in(
         .map(|e| (e.object_id().to_string(), e.mode().value())))
 }
 
+/// What gitgud's `index.lock` holds until the new index goes in: git's own never has it.
+const OURS: &[u8] = b"gitgud";
+
 /// git's own `.git/index.lock`, held while an undo or redo moves anything, so a
 /// git running at the same time fails instead of racing us. Dropped without
 /// [`IndexLock::commit`], it leaves the index as it was.
@@ -44,10 +47,15 @@ pub(super) struct IndexLock {
 impl IndexLock {
     pub(super) fn take(git_dir: &Path) -> Result<Self, Error> {
         let lock = git_dir.join("index.lock");
+        // Left by a gitgud that died: one alive would hold the op log's own lock.
+        if fs::read(&lock).is_ok_and(|bytes| bytes == OURS) {
+            fs::remove_file(&lock).map_err(read_err)?;
+        }
         let file = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&lock)
+            .and_then(|mut f| f.write_all(OURS).map(|()| f))
         {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -71,7 +79,11 @@ impl IndexLock {
             return Err(Error::Read("index lock committed twice".into()));
         };
         let written = match bytes {
-            Some(bytes) => file.write_all(bytes).and_then(|()| file.sync_all()),
+            Some(bytes) => file
+                .rewind()
+                .and_then(|()| file.set_len(0))
+                .and_then(|()| file.write_all(bytes))
+                .and_then(|()| file.sync_all()),
             None => Ok(()),
         };
         drop(file);

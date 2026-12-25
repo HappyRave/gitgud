@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::tree::merge_three_way_bytes;
 use super::{
-    PROPOSAL_REF_PREFIX, ProposalLock, ProposalStatus, ProposalSummary, get_proposal, save_summary,
+    PROPOSAL_REF_PREFIX, ProposalStatus, ProposalSummary, get_proposal, lock_proposal, save_summary,
 };
 use crate::cli::GitCli;
 use crate::clock::now_secs;
@@ -42,7 +42,7 @@ pub fn approve_proposal(
     selected_paths: &[String],
     undo_commits: bool,
 ) -> Result<ProposalSummary, Error> {
-    let _lock = ProposalLock::acquire(repo, proposal_id)?;
+    let _lock = lock_proposal(repo, proposal_id)?;
     let mut prop = get_proposal(repo, proposal_id)?;
     if !prop.status.is_open() {
         return Err(Error::Refused(format!(

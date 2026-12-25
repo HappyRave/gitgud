@@ -70,7 +70,10 @@ test("Cancel stops a hanging fetch and every process it started", async (t) => {
   assert.equal(started.length, 2, "the hanging remote started");
 
   await page.keyboard.press("Control+J");
-  await page.getByRole("region", { name: "Jobs" }).getByRole("button", { name: "Cancel" }).click();
+  const jobs = page.getByRole("region", { name: "Jobs" });
+  // An automatic job still running when the drawer opens is the one selected.
+  await jobs.getByText("Fetch", { exact: true }).first().click();
+  await jobs.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("status").filter({ hasText: "Fetch cancelled" }).waitFor({ timeout: 5_000 });
   await page.waitForTimeout(300);

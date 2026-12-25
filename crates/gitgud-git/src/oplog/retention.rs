@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::lfs_usage::oplog_only_lfs_bytes;
+use super::pending::{PENDING, load_pending};
 use super::{Entry, OpLog, OpLogStats, load_entries};
 use crate::cli::GitCli;
 use crate::clock::now_secs;
@@ -55,6 +56,8 @@ impl OpLog {
         keep_min: usize,
         max_age_secs: i64,
     ) -> Result<OpLogStats, Error> {
+        let _one_gitgud = self.lock()?;
+        self.recover_locked(repo, git)?;
         let mut entries = self.load_packed()?;
         let end = prune_end(
             &entries,
@@ -125,8 +128,13 @@ impl OpLog {
     }
 }
 
-fn snapshot_trees_in_log(log_path: &Path) -> Result<Vec<String>, Error> {
-    Ok(kept_snapshot_trees(&load_entries(log_path)?))
+/// The snapshots another work tree's log needs, the action it is in the middle of included.
+fn snapshot_trees_in_log(git_dir: &Path) -> Result<Vec<String>, Error> {
+    let dir = git_dir.join("gitgud").join("oplog");
+    let pending = load_pending(&dir.join(PENDING))?;
+    let mut entries = load_entries(&dir.join("log.json"))?;
+    entries.extend(pending);
+    Ok(kept_snapshot_trees(&entries))
 }
 
 pub(super) fn kept_snapshot_trees(entries: &[Entry]) -> Vec<String> {
@@ -151,9 +159,7 @@ pub(super) fn all_kept_snapshot_trees(
     let mut all_kept = kept_snapshot_trees(entries);
     let common_dir = gix_repo.common_dir();
     if folder_key(common_dir) != current_git_dir {
-        all_kept.extend(snapshot_trees_in_log(
-            &common_dir.join("gitgud").join("oplog").join("log.json"),
-        )?);
+        all_kept.extend(snapshot_trees_in_log(common_dir)?);
     }
     let worktrees_dir = common_dir.join("worktrees");
     if worktrees_dir.is_dir() {
@@ -161,9 +167,7 @@ pub(super) fn all_kept_snapshot_trees(
             let entry = entry.map_err(read_err)?;
             let dir = entry.path();
             if dir.is_dir() && folder_key(&dir) != current_git_dir {
-                all_kept.extend(snapshot_trees_in_log(
-                    &dir.join("gitgud").join("oplog").join("log.json"),
-                )?);
+                all_kept.extend(snapshot_trees_in_log(&dir)?);
             }
         }
     }

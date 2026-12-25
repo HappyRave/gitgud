@@ -620,6 +620,22 @@ fn rejects_cr_custom_value_quotes_concat_scalars_and_bounds_depth() {
     assert!(parse_exact(&deep).is_err());
 }
 
+#[test]
+fn a_side_with_two_objects_of_one_file_id_is_refused() {
+    let twice = edit(SCENE, "--- !u!108 &202", "--- !u!108 &102");
+    let theirs = edit(&twice, "m_Range: 24", "m_Range: 99");
+    let refused = merge(
+        "a.unity",
+        &twice,
+        &twice,
+        &theirs,
+        &[],
+        &GuidIndex::default(),
+    );
+    let error = refused.map(|m| m.text).unwrap_err().to_string();
+    assert!(error.contains("&102"), "{error}");
+}
+
 /// Round-trips every Unity YAML file under `GITGUD_UNITY_CORPUS` (a Unity project).
 #[test]
 #[ignore = "needs GITGUD_UNITY_CORPUS"]

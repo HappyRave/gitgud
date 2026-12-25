@@ -24,4 +24,4 @@ pub use gitgud_unity::{
     unity_yaml,
 };
 
-use gitgud_git::{atomic_file, clock, debug_env, job, unity_scan, version};
+use gitgud_git::{atomic_file, clock, debug_env, file_lock, job, unity_scan, version};

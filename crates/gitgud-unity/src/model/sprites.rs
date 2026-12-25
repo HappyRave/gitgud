@@ -1,7 +1,8 @@
 use serde::Serialize;
-use yaml_rust2::{Yaml, YamlLoader};
+use yaml_rust2::Yaml;
 
 use super::yaml::{num, scalar};
+use crate::yaml_load::load_yaml;
 
 /// One sprite of a texture, in Unity's pixel space (origin bottom-left).
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
@@ -63,10 +64,10 @@ fn vec4(y: &Yaml, keys: [&str; 4]) -> [f32; 4] {
 /// The sprites a texture's `.meta` text defines: one per entry of a Multiple
 /// sheet, the whole texture for Single (rect left empty: its size is the image's).
 pub(crate) fn read_sprites(meta: &str) -> (SheetMode, Vec<Sprite>) {
-    let Ok(mut docs) = YamlLoader::load_from_str(meta) else {
+    let Ok(parsed) = load_yaml(meta) else {
         return Default::default();
     };
-    let root = docs.pop().unwrap_or(Yaml::Null);
+    let root = parsed.documents().last().unwrap_or(&Yaml::Null);
     let ti = &root["TextureImporter"];
     let mode = num(&ti["spriteMode"]).unwrap_or(0.0) as i32;
     match mode {

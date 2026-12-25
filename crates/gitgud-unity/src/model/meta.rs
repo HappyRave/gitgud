@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
-use yaml_rust2::{Yaml, YamlLoader};
+use yaml_rust2::Yaml;
 
 use super::yaml::{ObjRef, num, obj_ref, scalar};
+use crate::yaml_load::load_yaml;
 
 const MESH_CLASS: &str = "43";
 const SPRITE_CLASS: &str = "213";
@@ -65,10 +66,10 @@ impl Default for Meta {
 impl Meta {
     pub fn parse(text: &str) -> Self {
         let mut meta = Meta::default();
-        let Ok(mut docs) = YamlLoader::load_from_str(text) else {
+        let Ok(parsed) = load_yaml(text) else {
             return meta;
         };
-        let root = docs.pop().unwrap_or(Yaml::Null);
+        let root = parsed.documents().last().unwrap_or(&Yaml::Null);
         let Some(importer) = root
             .as_hash()
             .and_then(|h| {

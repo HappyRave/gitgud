@@ -122,6 +122,13 @@ pub fn reveal(root: &Path, target: &Path) -> Launch {
     }
 }
 
+/// One of Windows' own programs by its full path: `start` looks for a bare name in the
+/// repo's folder first.
+fn system32(program: &str) -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    PathBuf::from(windows).join("System32").join(program)
+}
+
 /// A terminal in `target`'s folder (its own folder when it is one).
 ///
 /// # Errors
@@ -134,7 +141,7 @@ pub fn terminal(
 ) -> Result<Launch, Error> {
     let dir = existing_dir(root, target);
     let powershell = || Launch {
-        program: "powershell.exe".into(),
+        program: system32("WindowsPowerShell\\v1.0\\powershell.exe"),
         args: vec!["-NoExit".into(), "-NoLogo".into()],
         cwd: dir.clone(),
         new_console: true,
@@ -161,7 +168,7 @@ pub fn terminal(
             ..Launch::default()
         },
         Terminal::Cmd => Launch {
-            program: "cmd.exe".into(),
+            program: system32("cmd.exe"),
             args: vec!["/K".into()],
             cwd: dir.clone(),
             new_console: true,
@@ -644,6 +651,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(out).unwrap().trim(), "False");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_console_starts_from_windows_never_from_a_program_in_the_repo() {
+        let dir = repo();
+        for kind in [
+            Terminal::PowerShell,
+            Terminal::Cmd,
+            Terminal::WindowsTerminal,
+        ] {
+            let program = terminal(&finder(&[]), kind, dir.path(), dir.path())
+                .unwrap()
+                .program;
+            assert!(program.is_absolute() && program.is_file(), "{program:?}");
+        }
+    }
+
     #[test]
     fn windows_terminal_opens_in_the_file_s_folder_or_powershell_without_it() {
         let dir = repo();
@@ -654,7 +677,7 @@ mod tests {
         assert_eq!(wt.args, ["-d", "."]);
         assert_eq!(wt.cwd, root.join("Assets/Scenes"));
         let fallback = terminal(&finder(&[]), Terminal::WindowsTerminal, root, &file).unwrap();
-        assert_eq!(fallback.program, PathBuf::from("powershell.exe"));
+        assert!(fallback.program.ends_with("powershell.exe"));
         assert!(fallback.new_console);
         assert_eq!(fallback.cwd, root.join("Assets/Scenes"));
         assert!(matches!(

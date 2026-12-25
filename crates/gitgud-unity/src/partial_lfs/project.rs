@@ -84,8 +84,8 @@ fn unquote_yaml_scalar(raw: &str) -> String {
     if (t.starts_with('"') && t.ends_with('"') && t.len() >= 2)
         || (t.starts_with('\'') && t.ends_with('\'') && t.len() >= 2)
     {
-        if let Ok(docs) = yaml_rust2::YamlLoader::load_from_str(t)
-            && let Some(yaml_rust2::Yaml::String(s)) = docs.first()
+        if let Ok(parsed) = crate::yaml_load::load_yaml(t)
+            && let Some(yaml_rust2::Yaml::String(s)) = parsed.documents().first()
         {
             return s.clone();
         }

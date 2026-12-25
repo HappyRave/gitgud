@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::cli::GitCli;
 use crate::clock::now_secs;
 use crate::diff::{FileDiff, Hunk, LineKind};
+use crate::file_lock::FileLock;
 use crate::repo::{EntryKind, Error, Head, Repo, Status, read_err};
 use crate::worktree::{HunkHeader, Side};
 pub use approve::approve_proposal;
@@ -176,36 +177,11 @@ impl Drop for ReservedProposal {
     }
 }
 
-/// Held by the open file, so a crash gives it back. The file itself stays: deleting it would let
-/// one process lock the deleted file and another a new one.
-struct ProposalLock(#[allow(dead_code)] fs::File);
-
-impl ProposalLock {
-    fn acquire(repo: &Repo, proposal_id: &str) -> Result<Self, Error> {
-        let dir = proposals_dir(repo);
-        fs::create_dir_all(&dir).map_err(read_err)?;
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join(format!(".{proposal_id}.lock")))
-            .map_err(read_err)?;
-        let start = Instant::now();
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(Self(file)),
-                Err(fs::TryLockError::WouldBlock) if start.elapsed() < Duration::from_secs(5) => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(fs::TryLockError::WouldBlock) => {
-                    return Err(Error::Refused(format!(
-                        "Proposal '{proposal_id}' is busy; try again"
-                    )));
-                }
-                Err(fs::TryLockError::Error(e)) => return Err(read_err(e)),
-            }
-        }
-    }
+fn lock_proposal(repo: &Repo, proposal_id: &str) -> Result<FileLock, Error> {
+    FileLock::acquire(
+        &proposals_dir(repo).join(format!(".{proposal_id}.lock")),
+        &format!("Proposal '{proposal_id}' is busy; try again"),
+    )
 }
 
 fn hash_hunk_id(side: Side, path: &str, hunk: &Hunk, occurrence: usize) -> String {
@@ -491,7 +467,7 @@ pub fn inbox(repo: &Repo) -> Result<Inbox, Error> {
 /// [`Error::Refused`] for one that reads (reject it) or an unknown id; git's error.
 pub fn remove_unreadable(repo: &Repo, git: &GitCli, proposal_id: &str) -> Result<(), Error> {
     ensure_id(proposal_id)?;
-    let _lock = ProposalLock::acquire(repo, proposal_id)?;
+    let _lock = lock_proposal(repo, proposal_id)?;
     if !inbox(repo)?.unreadable.iter().any(|u| u.id == proposal_id) {
         return Err(Error::Refused(format!(
             "Proposal '{proposal_id}' isn't unreadable: reject it instead"
@@ -624,7 +600,7 @@ pub fn request_changes(
     if text.is_empty() {
         return Err(Error::Refused("Feedback comment cannot be empty".into()));
     }
-    let _lock = ProposalLock::acquire(repo, proposal_id)?;
+    let _lock = lock_proposal(repo, proposal_id)?;
     let mut prop = open_proposal(repo, proposal_id)?;
     let now = now_secs();
     let path = path.map(str::trim).filter(|s| !s.is_empty());
@@ -713,7 +689,7 @@ fn finalize_close(
     status: ProposalStatus,
     reason: Option<&str>,
 ) -> Result<ProposalSummary, Error> {
-    let _lock = ProposalLock::acquire(repo, proposal_id)?;
+    let _lock = lock_proposal(repo, proposal_id)?;
     let mut prop = open_proposal(repo, proposal_id)?;
     let now = now_secs();
     if let Some(note) = reason.map(str::trim).filter(|s| !s.is_empty()) {

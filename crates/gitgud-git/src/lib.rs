@@ -13,6 +13,7 @@ mod conflicts;
 pub mod diff;
 pub mod failure;
 mod fetch;
+pub mod file_lock;
 pub mod git;
 pub mod git_choice;
 pub mod graph;

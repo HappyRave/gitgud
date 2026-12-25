@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::unity_scan::parse_doc_header;
 use crate::yaml_text::still_open;
 
@@ -90,9 +92,14 @@ impl Val {
     }
 }
 
-/// Parses Unity YAML, refusing anything that wouldn't be written back byte for byte.
+/// Parses Unity YAML, refusing anything that wouldn't be written back byte for byte, and two
+/// objects with one fileID: the merge tells objects apart by it.
 pub(crate) fn parse_exact(text: &str) -> Result<File, String> {
     let file = parse(text)?;
+    let mut ids = HashSet::new();
+    if let Some(twice) = file.docs.iter().find(|doc| !ids.insert(&doc.id)) {
+        return Err(format!("two of its objects have the fileID &{}", twice.id));
+    }
     if emit(&file) != text {
         return Err("its layout isn't the one Unity writes".into());
     }

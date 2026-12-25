@@ -1,7 +1,8 @@
 use rayon::prelude::*;
-use yaml_rust2::{Yaml, YamlLoader};
+use yaml_rust2::Yaml;
 
 use crate::unity_yaml::parse_doc_header;
+use crate::yaml_load::load_yaml;
 
 /// One `--- !u!<class> &<fileID>` document of a Unity YAML file, parsed.
 #[derive(Debug, Clone)]
@@ -61,13 +62,13 @@ pub(crate) fn docs_reading(text: &str, read: impl Fn(u32, bool) -> bool) -> Vec<
 
 /// The document `part` describes.
 fn parse(((class_id, file_id, stripped), body): Part<'_>) -> Doc {
-    let body = match body.map(YamlLoader::load_from_str) {
-        Some(Ok(mut parsed)) => {
-            let root = parsed.pop().unwrap_or(Yaml::Null);
-            root.as_hash()
-                .and_then(|h| h.values().next().cloned())
-                .unwrap_or(Yaml::Null)
-        }
+    let body = match body.map(load_yaml) {
+        Some(Ok(parsed)) => parsed
+            .documents()
+            .last()
+            .and_then(Yaml::as_hash)
+            .and_then(|h| h.values().next().cloned())
+            .unwrap_or(Yaml::Null),
         Some(Err(e)) => {
             eprintln!("gitgud: Unity YAML document !u!{class_id} &{file_id} doesn't parse: {e}");
             Yaml::Null
@@ -234,10 +235,24 @@ mod tests {
     }
 
     #[test]
+    fn a_body_nested_past_any_real_one_is_left_out_instead_of_overflowing_the_stack() {
+        let deep = format!("{}x", "- ".repeat(30_000));
+        let text =
+            format!("--- !u!21 &1\nMaterial:\n  m_Name:\n  {deep}\n--- !u!1 &2\nA:\n  b: 1\n");
+        let d = docs(&text);
+        assert!(d[0].body.is_null());
+        assert_eq!(num(&d[1].body["b"]), Some(1.0));
+        assert_eq!(
+            super::super::meta::Meta::parse(&deep),
+            super::super::meta::Meta::default()
+        );
+        assert!(super::super::sprites::read_sprites(&deep).1.is_empty());
+    }
+
+    #[test]
     fn reads_keyed_lists() {
-        let y = &YamlLoader::load_from_str("m_Floats:\n- _Metallic: 0.25\n- _Smoothness: 1\n")
-            .unwrap()[0];
-        let list = keyed_list(&y["m_Floats"]);
+        let parsed = load_yaml("m_Floats:\n- _Metallic: 0.25\n- _Smoothness: 1\n").unwrap();
+        let list = keyed_list(&parsed.documents()[0]["m_Floats"]);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].0, "_Metallic");
         assert_eq!(num(list[1].1), Some(1.0));

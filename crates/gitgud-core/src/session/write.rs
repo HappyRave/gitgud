@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::sync::{Arc, TryLockError};
 use std::time::Instant;
 
 use super::keeper::Wake;
-use super::slot::RepoSlot;
+use super::slot::{Folder, RepoSlot};
 use super::status::{
     InvalidateOnDrop, add_edits_since, patch_status_entries, status_key, status_rules_stamp,
 };
@@ -261,6 +261,26 @@ impl Session {
         self.exclusive_job(id, title, true, |open, git| Ok((f(open, git)?, Vec::new())))
     }
 
+    /// Whether a write is under way in an open repo.
+    pub fn writing(&self) -> bool {
+        let busy = |folder: &Arc<Folder>| {
+            matches!(folder.writing.try_lock(), Err(TryLockError::WouldBlock))
+        };
+        self.folders().iter().any(busy)
+    }
+
+    /// Waits for the writes under way in the open repos.
+    pub fn wait_for_writes(&self) {
+        for folder in self.folders() {
+            drop(lock(&folder.writing));
+        }
+    }
+
+    fn folders(&self) -> Vec<Arc<Folder>> {
+        let open = self.lock();
+        open.values().map(|o| o.slot.folder.clone()).collect()
+    }
+
     fn exclusive_job<T>(
         &self,
         id: u32,
@@ -425,6 +445,33 @@ mod tests {
                 .any(|l| l.kind == jobs::LogKind::Command && l.text.starts_with("git ")),
             "{log:?}"
         );
+    }
+
+    #[test]
+    fn closing_can_wait_for_the_write_under_way() {
+        let session = Session::default();
+        let repo = TestRepo::init();
+        repo.write("a.txt", "a\n").commit_all("init");
+        let id = session.open(repo.path()).unwrap().id;
+        assert!(!session.writing());
+        let ended = std::sync::atomic::AtomicBool::new(false);
+        let (started, wait) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                session
+                    .write(id, "slow", |_, _| {
+                        started.send(()).unwrap();
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        ended.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .unwrap();
+            });
+            wait.recv().unwrap();
+            assert!(session.writing());
+            session.wait_for_writes();
+            assert!(ended.load(std::sync::atomic::Ordering::SeqCst));
+        });
     }
 
     #[test]

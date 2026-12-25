@@ -1,1 +1,7 @@
 - A fetch, pull or push queued behind one that fails or is cancelled is always skipped; it could run anyway if the first ended at the wrong moment
+- Switching commits or stashes with an image open no longer crashes the pane
+- An action cut short by a crash or a power cut shows up in the op log as "(interrupted)", so Ctrl+Z takes it back; closing the window waits for a write under way (close again to leave at once)
+- Starting gitgud a second time shows the window already open, and two gitguds on one repo or Library no longer overwrite each other's undo log or changes
+- Merge by property refuses a Unity file with two objects of the same fileID, where it could drop one side's change
+- A Unity file nested absurdly deep no longer crashes gitgud
+- Open terminal always starts Windows' own PowerShell or Command Prompt, never a program of that name in the repo

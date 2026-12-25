@@ -9,6 +9,7 @@ pub mod smart_merge;
 pub mod unity;
 pub mod unity_merge;
 pub mod unity_yaml;
+mod yaml_load;
 mod yaml_text;
 
 use gitgud_git::{

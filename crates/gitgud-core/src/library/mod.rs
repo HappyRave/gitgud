@@ -596,13 +596,12 @@ impl LibraryStore {
     /// [`Error::Read`] when writing fails.
     pub fn flush(&self) -> Result<(), Error> {
         let _writer = lock(&self.write_lock);
-        let state = {
-            let guard = self.lock()?;
-            if !guard.tabs_unsaved {
-                return Ok(());
-            }
-            guard.state.clone()
-        };
+        if !self.lock()?.tabs_unsaved {
+            return Ok(());
+        }
+        let _one_gitgud = self.file.lock()?;
+        self.catch_up()?;
+        let state = self.lock()?.state.clone();
         self.file.save(&state)?;
         self.lock()?.tabs_unsaved = false;
         Ok(())
@@ -786,6 +785,21 @@ impl LibraryStore {
         Ok(lock(&self.inner))
     }
 
+    /// Takes in what another gitgud saved, except its open tabs.
+    fn catch_up(&self) -> Result<(), Error> {
+        let Some(state) = self.file.load_changed()? else {
+            return Ok(());
+        };
+        let mut guard = self.lock()?;
+        guard.next_id = guard.next_id.max(next_numeric_id(&state));
+        let tabs = std::mem::take(&mut guard.state.tabs);
+        guard.state = LibraryState { tabs, ..state };
+        // Each step holds the whole list as it was, without the other gitgud's changes.
+        guard.undo_stack.clear();
+        guard.redo_stack.clear();
+        Ok(())
+    }
+
     /// Runs `f` on a draft of the Library, which replaces the Library once it is on disk.
     /// `f` returns whether it changed anything; if not, the draft is dropped.
     fn mutate<T>(
@@ -793,6 +807,10 @@ impl LibraryStore {
         f: impl FnOnce(&mut StoreInner) -> Result<(bool, T), Error>,
     ) -> Result<T, Error> {
         let _writer = lock(&self.write_lock);
+        // Refuses a Library that couldn't be read, before looking at its file again.
+        drop(self.lock()?);
+        let _one_gitgud = self.file.lock()?;
+        self.catch_up()?;
         let mut draft = self.lock()?.clone();
         let (changed, val) = f(&mut draft)?;
         if changed {
