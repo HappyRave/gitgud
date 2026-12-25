@@ -61,29 +61,31 @@
   {/each}
 {/snippet}
 
-<RevisionDetail
-  {repoId}
-  kind="Commit"
-  tag={commit.slice(0, 7)}
-  revision={commit}
-  load={() => commitDetail(repoId, commit)}
-  loadStats={() => commitStats(repoId, commit)}
-  loadDiff={(path, ws) => commitFileDiff(repoId, commit, path, ws)}
-  loadUnity={(path) => commitUnityDiff(repoId, commit, path)}
-  versions={(d) => ({
-    before: d.parents[0] ? { label: `Parent ${d.parents[0].slice(0, 7)}`, at: { at: "parent", commit } } : null,
-    after: { label: d.shortId, at: { at: "commit", commit } },
-  })}
-  filesLabel="Changed files"
-  {root}
-  {onlaunchfail}
-  {onhistory}
-  {onblame}
-  {onclose}
-  {findQuery}
-  {card}
-  actions={actions ? commitActions : undefined}
-/>
+{#key commit}
+  <RevisionDetail
+    {repoId}
+    kind="Commit"
+    tag={commit.slice(0, 7)}
+    revision={commit}
+    load={() => commitDetail(repoId, commit)}
+    loadStats={() => commitStats(repoId, commit)}
+    loadDiff={(path, ws) => commitFileDiff(repoId, commit, path, ws)}
+    loadUnity={(path) => commitUnityDiff(repoId, commit, path)}
+    versions={(d) => ({
+      before: d.parents[0] ? { label: `Parent ${d.parents[0].slice(0, 7)}`, at: { at: "parent", commit } } : null,
+      after: { label: d.shortId, at: { at: "commit", commit } },
+    })}
+    filesLabel="Changed files"
+    {root}
+    {onlaunchfail}
+    {onhistory}
+    {onblame}
+    {onclose}
+    {findQuery}
+    {card}
+    actions={actions ? commitActions : undefined}
+  />
+{/key}
 
 <style>
   h2 {

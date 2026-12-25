@@ -222,6 +222,24 @@ describe("CommitDetail", () => {
     expect(screen.getByRole("heading", { name: "Other" })).toBeInTheDocument();
   });
 
+  it.each(["Art/a.png", "Art/a.png.meta"])("moves to another commit while %s shows", async (path) => {
+    const files: Detail["files"] = [{ path, change: "modified" }];
+    const { view } = setup({
+      commit_detail: ({ commit }) => ({ ...DETAIL, id: commit, subject: `Commit ${commit[0]}`, files }),
+      file_diff: () => ({ path, binary: true, hunks: [] }),
+      sprite_sheet: () => ({ mode: "single", before: [], after: [], changes: [] }),
+    });
+    const showsImageOf = (commit: string) =>
+      vi.waitFor(() => expect(screen.getAllByRole("img").some((i) => i.getAttribute("src")?.includes(commit))).toBe(true));
+    await showsImageOf(ID);
+
+    const other = "c".repeat(40);
+    await view.rerender({ repoId: 2, commit: other, onclose: vi.fn() });
+
+    expect(await screen.findByRole("heading", { name: "Commit c" })).toBeInTheDocument();
+    await showsImageOf(other);
+  });
+
   describe("tree and filter", () => {
     const FILES: Detail["files"] = [
       { path: "Assets/Docs/Boat.md", change: "modified" },

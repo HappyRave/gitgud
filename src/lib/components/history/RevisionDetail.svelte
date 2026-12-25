@@ -51,7 +51,7 @@
     kind: string;
     /** Its short name in the header. */
     tag: string;
-    /** Names the revision; a new one loads again. */
+    /** Names the revision. It loads once: key this component by it, as clearing it under an open viewer crashes the viewer. */
     revision: string;
     load: () => Promise<CommitDetail>;
     /** Lines added and removed per file; the rows show them once they arrive. */
@@ -90,13 +90,6 @@
   let bar = $state<ReturnType<typeof ChangesBar> | null>(null);
 
   $effect(() => {
-    void revision;
-    detail = null;
-    stats = new Map();
-    file = null;
-    picks = singleFileSelection(null);
-    comparing = null;
-    error = null;
     let stale = false;
     untrack(load).then(
       (d) => {

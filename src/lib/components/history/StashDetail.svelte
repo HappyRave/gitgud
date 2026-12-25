@@ -32,22 +32,24 @@
   </div>
 {/snippet}
 
-<RevisionDetail
-  {repoId}
-  kind="Stash"
-  tag={`stash@{${index}}`}
-  revision={String(index)}
-  load={() => stashDetail(repoId, index)}
-  loadStats={() => stashStats(repoId, index)}
-  loadDiff={(path, ws) => stashFileDiff(repoId, index, path, ws)}
-  versions={(d) => ({
-    before: { label: "Before the stash", at: { at: "parent", commit: d.id } },
-    after: { label: `stash@{${index}}`, at: { at: "commit", commit: d.id } },
-  })}
-  filesLabel="Stashed files"
-  {onclose}
-  {card}
-/>
+{#key index}
+  <RevisionDetail
+    {repoId}
+    kind="Stash"
+    tag={`stash@{${index}}`}
+    revision={String(index)}
+    load={() => stashDetail(repoId, index)}
+    loadStats={() => stashStats(repoId, index)}
+    loadDiff={(path, ws) => stashFileDiff(repoId, index, path, ws)}
+    versions={(d) => ({
+      before: { label: "Before the stash", at: { at: "parent", commit: d.id } },
+      after: { label: `stash@{${index}}`, at: { at: "commit", commit: d.id } },
+    })}
+    filesLabel="Stashed files"
+    {onclose}
+    {card}
+  />
+{/key}
 
 <style>
   h2 {
