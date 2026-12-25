@@ -113,7 +113,7 @@ fn read_moov(moov: &[u8], file_len: u64) -> Result<VideoInfo, String> {
     } else {
         movie_duration
     };
-    let fps = (seconds > 0.0 && video.samples > 0).then(|| video.samples as f64 / seconds);
+    let fps = (seconds > 0.0 && video.samples > 0).then_some(video.samples as f64 / seconds);
     Ok(VideoInfo {
         codec: codec_name(&video.codec),
         width: video.width,
@@ -125,7 +125,7 @@ fn read_moov(moov: &[u8], file_len: u64) -> Result<VideoInfo, String> {
         },
         fps,
         frames: (video.samples > 0).then_some(video.samples),
-        bitrate: (seconds > 0.0).then(|| file_len as f64 * 8.0 / seconds),
+        bitrate: (seconds > 0.0).then_some(file_len as f64 * 8.0 / seconds),
         audio_codec: tracks
             .iter()
             .find(|t| &t.handler == b"soun")
