@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/svelte";
+import { cleanup, configure } from "@testing-library/svelte";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach } from "vitest";
 import { fakeContext } from "./canvas";
+
+// The first test to open a lazy pane waits for its import, over a second on GitHub's runner.
+configure({ asyncUtilTimeout: 4000 });
 
 HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement & { __fake?: unknown }) {
   this.__fake ??= fakeContext();
