@@ -4,6 +4,10 @@ import { jobCenter } from "$lib/jobs/center.svelte";
 import { endLiveJobs, mkOpened } from "$lib/test/fixtures";
 import { mockCommands } from "$lib/test/ipc";
 import { SETTINGS } from "$lib/test/settings";
+// The page loads these on demand: compiled here, they don't count in the time of the test that opens one.
+import "$lib/components/compare/CompareView.svelte";
+import "$lib/components/repo/RepoConflictPane.svelte";
+import "$lib/components/settings/SettingsModal.svelte";
 
 export const GIT = { path: "C:/git/git.exe", version: "2.56.1", source: "system" as const };
 
