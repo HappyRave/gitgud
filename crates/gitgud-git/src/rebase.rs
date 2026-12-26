@@ -13,6 +13,9 @@ use crate::repo::{Error, Repo, read_err, short_oid};
 /// otherwise: one nobody writes keeps `#42 ...` in the messages gitgud prepared.
 const COMMENT_STRING: &str = "core.commentString=#gitgud-comment#";
 
+/// git's exit code for a command it refused; a rebase that stops at a commit exits with 1.
+const FATAL: i32 = 128;
+
 /// What rebasing the current branch onto another would do, worked out with
 /// `git merge-tree` step by step, without touching anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -311,8 +314,9 @@ impl Repo {
             };
         }
         let paths = self.conflicted_paths()?;
-        if paths.is_empty() && code != 0 {
-            // Stopped without a conflict (an empty commit...): say why, stay in progress.
+        if code == FATAL || paths.is_empty() && code != 0 {
+            // Stopped without a conflict (an empty commit...), or refused to leave the one it
+            // is at: say why, stay in progress.
             return Err(command_error(args, failure_message(&stdout, &stderr)));
         }
         let previous = self.rebase_record().load::<Started>()?;

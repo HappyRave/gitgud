@@ -352,7 +352,11 @@ impl OpLog {
         value: Result<T, Error>,
     ) -> Settled<T> {
         let error = match value {
-            Ok(value) => match left_behind(repo, &entry.before, &entry.after, &entry.paths) {
+            Ok(value) => match self
+                .tracked_in_progress(repo, &entry.before)
+                .and_then(|tracked| {
+                    left_behind(repo, &entry.before, &entry.after, &entry.paths, &tracked)
+                }) {
                 Ok(Some(LeftBehind { path, saved: other })) => {
                     saved = other;
                     in_use_by(&lowercase_first(&entry.action), &path)
@@ -381,6 +385,18 @@ impl OpLog {
             Err(back) => Settled::Stays(Err(Error::Refused(format!(
                 "{error}\nIt stopped halfway, and the files it changed couldn't all be put back: {back}"
             )))),
+        }
+    }
+
+    /// The files `state`'s index has, conflicted ones too, if a merge, rebase... was in progress.
+    fn tracked_in_progress(&self, repo: &Repo, state: &State) -> Result<HashSet<String>, Error> {
+        match &state.index {
+            Some(name) if state.in_progress() => {
+                let entries =
+                    index_entries(&self.files.read_index(name)?, repo.gix().object_hash())?;
+                Ok(entries.into_iter().map(|(path, ..)| path).collect())
+            }
+            _ => Ok(HashSet::new()),
         }
     }
 

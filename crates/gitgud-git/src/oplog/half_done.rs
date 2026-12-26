@@ -84,20 +84,25 @@ pub(super) struct LeftBehind {
 }
 
 /// Looks for a file git should have rewritten but didn't: `git switch` calls it a success
-/// when a file can't be replaced.
+/// when a file can't be replaced, and an abort when one can't be deleted. `tracked`: the
+/// files `before`'s index had, when a merge, rebase... was in progress.
 pub(super) fn left_behind(
     repo: &Repo,
     before: &State,
     after: &State,
     paths: &[String],
+    tracked: &HashSet<String>,
 ) -> Result<Option<LeftBehind>, Error> {
     let (Some(then), Some(now)) = (&before.worktree, &after.worktree) else {
         return Ok(None);
     };
-    if tip(before) == tip(after) || after.in_progress() {
+    if after.in_progress() {
         return Ok(None);
     }
-    let left = left_changed(repo, before, after, paths)?;
+    let mut left = undeleted(repo, now, after, paths, tracked)?;
+    if tip(before) != tip(after) {
+        left.extend(left_changed(repo, before, after, paths)?);
+    }
     let rewritten: HashSet<String> = changed(repo, &left, then, now)?.into_iter().collect();
     let Some(path) = left.into_iter().find(|path| !rewritten.contains(path)) else {
         return Ok(None);
@@ -107,6 +112,32 @@ pub(super) fn left_behind(
         None => None,
     };
     Ok(Some(LeftBehind { path, saved }))
+}
+
+/// The `tracked` ones of `paths` that `after`'s HEAD doesn't have, still in the work tree `now`.
+fn undeleted(
+    repo: &Repo,
+    now: &str,
+    after: &State,
+    paths: &[String],
+    tracked: &HashSet<String>,
+) -> Result<Vec<String>, Error> {
+    if tracked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(new) = head_tree(repo, after)? else {
+        return Ok(Vec::new());
+    };
+    let mut left = Vec::new();
+    for path in changed(repo, paths, now, &new)? {
+        if tracked.contains(&path)
+            && entry_in(repo, &new, &path)?.is_none()
+            && entry_in(repo, now, &path)?.is_some_and(|(_, mode)| mode != SUBMODULE)
+        {
+            left.push(path);
+        }
+    }
+    Ok(left)
 }
 
 /// One of `paths` whose content on disk git has in no version. What git writes, it has:

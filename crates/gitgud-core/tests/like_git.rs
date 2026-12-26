@@ -589,7 +589,6 @@ fn skipping_again_after_a_held_file_loses_no_commit() {
 
 #[cfg(windows)]
 #[test]
-#[ignore = "known bug: the conflict still there is taken for the next one, and nothing is said"]
 fn a_skip_git_refuses_says_so() {
     let repo = base();
     repo.write("c.txt", "mine\n").commit_all("my c");
@@ -604,23 +603,107 @@ fn a_skip_git_refuses_says_so() {
     assert!(error.contains("c.txt"), "{error}");
 }
 
-/// git exits 0 with only a warning when an abort can't delete a file the other side added.
+/// git exits 0 with only a warning when it can't delete a file it added.
 #[cfg(windows)]
 #[test]
-#[ignore = "known bug: the abort says it worked and leaves the file behind"]
-fn an_abort_that_cannot_delete_a_file_says_so() {
-    let repo = base();
-    clash(&repo);
-    assert!(!repo.git_ok(&["merge", "-q", "other"]));
-    let session = Session::default();
-    let id = session.open(repo.path()).unwrap().id;
-    let before = look(&repo, true);
-    let _held = hold(&repo, "dir/added.txt", FILE_SHARE_READ);
-    let Err(error) = session.merge_abort(id) else {
-        panic!("left behind:\n{}", repo.git(&["status", "--short"]));
+fn giving_up_with_a_file_that_cannot_be_deleted_says_so() {
+    type Setup = fn(&TestRepo);
+    type GiveUp = fn(&Session, u32) -> Result<Opened, Error>;
+    let merging: Setup = |r| {
+        clash(r);
+        assert!(!r.git_ok(&["merge", "-q", "other"]));
     };
-    assert!(error.to_string().contains("dir/added.txt"), "{error}");
-    assert_eq!(look(&repo, true), before);
+    let picking: Setup = |r| {
+        clash(r);
+        on(r, "other");
+        r.git(&["reset", "-q", "--soft", "HEAD~2"]);
+        r.commit_all("theirs in one");
+        on(r, "main");
+        assert!(!r.git_ok(&["cherry-pick", "other"]));
+    };
+    let reverting: Setup = |r| {
+        on(r, "other");
+        r.write("c.txt", "newer\n").commit_all("newer c");
+        assert!(!r.git_ok(&["revert", "--no-edit", "HEAD~1"]));
+    };
+    let rebasing: Setup = |r| {
+        clash(r);
+        assert!(!r.git_ok(&["rebase", "-q", "other"]));
+    };
+    let rebasing_an_added_file: Setup = |r| {
+        r.write("c.txt", "mine\n").write("extra.txt", "mine\n");
+        r.commit_all("mine too");
+        assert!(!r.git_ok(&["rebase", "-q", "other"]));
+    };
+    let abort_merge: GiveUp = |s, id| s.merge_abort(id);
+    let abort_step: GiveUp = |s, id| s.sequencer_step(id, SequencerStep::Abort);
+    let abort_rebase: GiveUp = |s, id| s.rebase_step(id, RebaseStep::Abort);
+    let skip: GiveUp = |s, id| s.rebase_step(id, RebaseStep::Skip);
+
+    for (name, setup, give_up, path) in [
+        ("merge", merging, abort_merge, "dir/added.txt"),
+        ("cherry-pick", picking, abort_step, "dir/added.txt"),
+        ("revert", reverting, abort_step, "gone.txt"),
+        ("rebase", rebasing, abort_rebase, "dir/added.txt"),
+        ("skip", rebasing_an_added_file, skip, "extra.txt"),
+    ] {
+        let repo = base();
+        setup(&repo);
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        let before = look(&repo, true);
+        let held = hold(&repo, path, FILE_SHARE_READ);
+        let Err(error) = give_up(&session, id) else {
+            let left = repo.git(&["status", "--short"]);
+            panic!("{name}: left behind:\n{left}");
+        };
+        assert!(error.to_string().contains(path), "{name}: {error}");
+        assert_eq!(look(&repo, true), before, "{name}");
+        drop(held);
+        give_up(&session, id).unwrap();
+        assert_eq!(repo.git(&["status", "--porcelain"]), "", "{name}");
+    }
+}
+
+/// What git leaves on purpose isn't a file it couldn't delete.
+#[test]
+fn an_abort_goes_through_with_what_git_leaves_there() {
+    let untracked_since: fn(&TestRepo) = |r| {
+        r.git(&["rm", "-q", "--cached", "dir/added.txt"]);
+    };
+    let nothing: fn(&TestRepo) = |_| {};
+    let submodule: fn(&TestRepo) = |r| {
+        let inside = r.path().join("dir/lib");
+        let inside = inside.to_str().unwrap();
+        r.git(&["init", "-q", inside]);
+        r.git(&["-C", inside, "config", "user.name", "gitgud tests"]);
+        r.git(&["-C", inside, "config", "user.email", "tests@gitgud.invalid"]);
+        r.git(&["-C", inside, "commit", "-q", "--allow-empty", "-m", "one"]);
+        r.git(&["-c", "advice.addEmbeddedRepo=false", "add", "dir/lib"]);
+    };
+    let case_only: fn(&TestRepo) = |r| {
+        r.git(&["mv", "a.txt", "A.txt"]);
+    };
+    for (name, theirs, resolving, left) in [
+        ("untracked", nothing, untracked_since, "?? dir/\n"),
+        ("submodule", submodule, nothing, "?? dir/\n"),
+        ("case-only rename", case_only, nothing, ""),
+    ] {
+        let repo = base();
+        clash(&repo);
+        on(&repo, "other");
+        theirs(&repo);
+        repo.git(&["commit", "-q", "--allow-empty", "-m", "theirs too"]);
+        on(&repo, "main");
+        assert!(!repo.git_ok(&["merge", "-q", "other"]), "{name}");
+        resolving(&repo);
+        let session = Session::default();
+        let id = session.open(repo.path()).unwrap().id;
+        session
+            .merge_abort(id)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(repo.git(&["status", "--porcelain"]), left, "{name}");
+    }
 }
 
 /// `git switch` answers "Switched" with a file it couldn't replace left behind: committing
