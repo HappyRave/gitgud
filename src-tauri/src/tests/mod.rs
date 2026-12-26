@@ -69,12 +69,18 @@ pub(super) fn history() -> TestRepo {
     repo
 }
 
-/// Opens `repo`, then waits for the index stat refresh the open may start, whose
-/// `index.lock` would fail the test's next git command.
+/// Opens `repo`, then waits for the index stat refresh the open may start.
 pub(super) fn open(ipc: &Ipc, repo: &TestRepo) -> Value {
     let opened = ipc
         .call("open_repo", json!({ "path": repo.path() }))
         .unwrap();
+    wait_for_stat_refresh(ipc);
+    opened
+}
+
+/// Waits for the index stat refresh a status read may start, whose `index.lock`
+/// would fail the test's next git command.
+pub(super) fn wait_for_stat_refresh(ipc: &Ipc) {
     let session = ipc.app.state::<Session>();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while session.refreshing_index_stats() {
@@ -84,7 +90,6 @@ pub(super) fn open(ipc: &Ipc, repo: &TestRepo) -> Value {
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    opened
 }
 
 /// The repo id a `repo-changed` payload names, as `Value::to_string` writes it.

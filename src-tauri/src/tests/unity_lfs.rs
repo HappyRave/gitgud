@@ -109,6 +109,7 @@ fn a_unity_project_is_recognised_and_its_metas_paired_through_ipc() {
     );
 
     // Unity has the project open, and only the last commit touches its assets.
+    wait_for_stat_refresh(&ipc);
     repo.git(&["commit", "-q", "-m", "x"]);
     let touches = |range: &str| {
         let _lock = std::fs::File::open(repo.path().join("Temp/UnityLockfile")).unwrap();

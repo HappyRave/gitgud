@@ -461,10 +461,16 @@ fn outside_changes_emit_repo_changed_with_the_id_and_the_count() {
     repo.write("a.txt", "edited outside")
         .write("new.txt", "new");
 
-    let payload = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("repo-changed");
-    assert_eq!(payload, json!({ "id": id, "changes": 2 }));
+    // A slow machine may report the first file before the second is written.
+    loop {
+        let payload = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a repo-changed that counts both files");
+        assert_eq!(payload["id"], id);
+        if payload["changes"] == 2 {
+            break;
+        }
+    }
 }
 
 #[test]
