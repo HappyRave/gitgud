@@ -3,6 +3,7 @@
   import { branchTimes, type Branches } from "$lib/api";
   import { markRuns } from "$lib/changes/filter";
   import { dismissOnOutside } from "$lib/dismiss";
+  import { PickList } from "$lib/pickList.svelte";
   import { pickRows, type PickRow } from "$lib/refs/pickBranch";
   import { age } from "$lib/time";
   import Icon from "$lib/components/chrome/Icon.svelte";
@@ -31,16 +32,15 @@
   const VISIBLE_CAP = 200;
 
   let query = $state("");
-  let activeIdx = $state(0);
   let times = $state.raw<Record<string, number>>({});
-  let card = $state<HTMLElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
 
   const found = $derived(pickRows(branches, query));
   const shown = $derived(found.rows.slice(0, VISIBLE_CAP));
   const name = $derived(query.trim());
-  /** The last entry is "New branch…". */
-  const active = $derived(Math.min(activeIdx, shown.length));
+  /** The last entry, "New branch…". */
+  const NEW = "new";
+  const picks = new PickList<PickRow | typeof NEW>(() => [...shown, NEW], pick);
   const at = $derived.by(() => {
     const r = anchor.getBoundingClientRect();
     return { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)), y: r.bottom + 4 };
@@ -54,13 +54,9 @@
     );
   });
 
-  $effect(() => {
-    card?.querySelectorAll<HTMLElement>("[role='option']")[active]?.scrollIntoView?.({ block: "nearest" });
-  });
-
-  function pick(row: PickRow | undefined) {
+  function pick(row: PickRow | typeof NEW) {
     onclose();
-    if (!row) {
+    if (row === NEW) {
       onnewbranch(name);
     } else if (row.remote) {
       oncheckoutremote(row.remote, row.label);
@@ -70,19 +66,12 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    const count = shown.length + 1;
-    if (event.key === "ArrowDown") {
-      activeIdx = (active + 1) % count;
-    } else if (event.key === "ArrowUp") {
-      activeIdx = (active - 1 + count) % count;
-    } else if (event.key === "Enter") {
-      pick(shown[active]);
-    } else if (event.key === "Escape") {
+    if (event.key === "Escape") {
       onclose();
       anchor.focus();
     } else if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "b") {
-      pick(undefined);
-    } else {
+      pick(NEW);
+    } else if (!picks.onkeydown(event)) {
       return;
     }
     event.preventDefault();
@@ -97,7 +86,7 @@
   role="dialog"
   aria-label="Switch branch"
   tabindex="-1"
-  bind:this={card}
+  {@attach picks.follow}
   {@attach dismissOnOutside(onclose, { inside: () => [anchor], escape: false })}
   style:left="{at.x}px"
   style:top="{at.y}px"
@@ -106,7 +95,7 @@
 >
   <div class="search search-box">
     <Icon name="search" />
-    <input bind:this={input} type="text" bind:value={query} oninput={() => (activeIdx = 0)} placeholder="Switch to a branch, or name a new one" aria-label="Find a branch" />
+    <input bind:this={input} type="text" bind:value={query} oninput={() => picks.go(0)} placeholder="Switch to a branch, or name a new one" aria-label="Find a branch" />
     <span class="n">{found.rows.length === found.total ? found.total : `${found.rows.length} of ${found.total}`}</span>
   </div>
   <ul role="listbox" aria-label="Branches">
@@ -115,9 +104,9 @@
         <li class="lab" role="presentation">{row.group}</li>
       {/if}
       <li>
-        <button type="button" class="bare row" class:active={i === active} class:remote={row.remote} role="option" aria-selected={i === active} title={row.remote ?? row.label} onmouseenter={() => (activeIdx = i)} onclick={() => pick(row)}>
+        <button type="button" class="bare row" class:active={i === picks.at} class:remote={row.remote} role="option" aria-selected={i === picks.at} title={row.remote ?? row.label} onmouseenter={() => picks.go(i)} onclick={() => pick(row)}>
           <span class="nm">{#each markRuns(row.label, found.words) as run, r (r)}{#if run.hit}<mark>{run.text}</mark>{:else}{run.text}{/if}{/each}</span>
-          <span class="k">{times[row.ref] ? age(times[row.ref]) : ""}{#if i === active}<span class="do"><Icon name="kEnter" /> check out</span>{/if}</span>
+          <span class="k">{times[row.ref] ? age(times[row.ref]) : ""}{#if i === picks.at}<span class="do"><Icon name="kEnter" /> check out</span>{/if}</span>
         </button>
       </li>
     {:else}
@@ -127,7 +116,7 @@
       <li class="none" role="presentation">Showing {VISIBLE_CAP} of {found.rows.length}: type to narrow it down.</li>
     {/if}
   </ul>
-  <button type="button" class="bare row new" class:active={active === shown.length} role="option" aria-selected={active === shown.length} onmouseenter={() => (activeIdx = shown.length)} onclick={() => pick(undefined)}>
+  <button type="button" class="bare row new" class:active={picks.at === shown.length} role="option" aria-selected={picks.at === shown.length} onmouseenter={() => picks.go(shown.length)} onclick={() => pick(NEW)}>
     <span class="nm">{name ? `New branch “${name}”…` : "New branch…"}</span>
     <span class="k">Ctrl+B</span>
   </button>

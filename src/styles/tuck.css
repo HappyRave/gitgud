@@ -1,0 +1,27 @@
+/* A piece of a bar that folds away when the bar runs short. `.tuck` is how it moves. Closed, it is
+   `.tucked`, or has the same declarations from its component's container query; a negative margin, set
+   by the component, takes back the bar's gap. */
+:root {
+  --tuck:
+    width var(--fold), padding var(--fold), border-width var(--fold), margin var(--fold), opacity var(--fold),
+    visibility var(--fold);
+}
+:where(.tuck) {
+  overflow-x: clip;
+  white-space: nowrap;
+}
+.tuck {
+  transition: var(--tuck);
+}
+button.tuck {
+  transition: var(--tuck), var(--settle);
+}
+.tuck.tucked {
+  width: 0;
+  min-width: 0;
+  padding-inline: 0;
+  border-inline-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

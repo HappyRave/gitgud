@@ -1,359 +1,121 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import {
-    prefs,
-    setDensity,
-    setTheme,
-    toggleIgnoreWhitespace,
-    toggleSplit,
-  } from "$lib/prefs.svelte";
-  import type { PaletteBranch, PaletteRepoActions } from "$lib/repo/palette";
-  import { stepTextSize } from "$lib/textSize";
+  import { bestMatches, fuzzyScore } from "$lib/fuzzy";
+  import { appCommands, type PaletteAppActions, type PaletteCommand } from "$lib/palette";
+  import { PickList } from "$lib/pickList.svelte";
+  import { type PaletteRepoActions, repoCommands } from "$lib/repo/palette";
   import Icon from "./Icon.svelte";
   import ModalShell from "./ModalShell.svelte";
 
-  type BranchOp = "checkout" | "merge" | "rebase" | "delete";
-
-  interface CommandItem {
-    id: string;
-    label: string;
-    /** What it acts on, when that isn't the open repo. */
-    group?: string;
-    git?: string;
-    hint?: string;
-    disabled?: boolean;
-    branchOp?: BranchOp;
-    run?: () => void;
-  }
-
   let {
     repo = null,
-    onopenrepo,
-    onscanfolder,
-    onclone,
-    onquickswitch,
-    onshortcuts,
-    onsettings,
     onclose,
-  }: {
+    ...app
+  }: PaletteAppActions & {
     repo?: PaletteRepoActions | null;
-    onopenrepo: () => void;
-    onscanfolder: () => void;
-    onclone: () => void;
-    onquickswitch: () => void;
-    onshortcuts: () => void;
-    onsettings: () => void;
     onclose: () => void;
   } = $props();
 
-  /** Branches listed at most: type to narrow the rest. */
+  /** A repo with thousands of branches would draw them all on each keystroke. */
   const BRANCH_CAP = 50;
+  /** Lets an enabled command go before a disabled one that fits better. */
+  const DISABLED_COST = 50;
+
   let query = $state("");
-  let branchOp = $state<{ op: BranchOp; title: string } | null>(null);
-  let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
-  let listEl = $state<HTMLUListElement | null>(null);
+  /** The command that waits for its branch. */
+  let step = $state.raw<PaletteCommand | null>(null);
+  const stepTitle = $derived(step?.label.replace(/…$/, ""));
 
-  const branchOpsDisabled = $derived(repo?.canBranchOps === false);
-
-  const commands = $derived.by((): CommandItem[] => {
-    const items: CommandItem[] = [];
-    if (repo) {
-      items.push(
-        { id: "fetch", label: "Fetch all remotes", git: "git fetch --all", hint: "Ctrl+Shift+F", disabled: repo.canFetch === false, run: repo.onfetch },
-        { id: "pull", label: "Pull current branch", git: "git pull", hint: "Ctrl+Shift+L", disabled: !repo.canPull, run: repo.onpull },
-        { id: "push", label: "Push current branch", git: "git push", hint: "Ctrl+Shift+P", disabled: !repo.canPush, run: repo.onpush },
-        { id: "stash", label: "Stash uncommitted changes…", git: "git stash push", disabled: !repo.canStash, run: repo.onstash },
-        { id: "checkout", label: "Checkout branch…", git: "git switch <branch>", branchOp: "checkout", disabled: branchOpsDisabled },
-        { id: "merge", label: "Merge branch into HEAD…", git: "git merge <branch>", branchOp: "merge", disabled: branchOpsDisabled },
-        { id: "rebase", label: "Rebase current branch onto…", git: "git rebase <branch>", branchOp: "rebase", disabled: branchOpsDisabled },
-        { id: "new-branch", label: "Create new branch…", git: "git switch -c", hint: "Ctrl+B", disabled: repo.canNewBranch === false, run: repo.onnewbranch },
-        ...(repo.oncreatetag ? [{ id: "new-tag", label: "Create tag…", git: "git tag", run: repo.oncreatetag }] : []),
-        { id: "delete-branch", label: "Delete branch…", git: "git branch -d", branchOp: "delete", disabled: branchOpsDisabled },
-        { id: "find", label: "Find in commit graph", hint: "Ctrl+F", disabled: repo.canFind === false, run: repo.onfind },
-        { id: "oplog", label: "Toggle operation history (Op log)", hint: "Ctrl+3", run: repo.onoplog },
-        ...(repo.onsidebar ? [{ id: "sidebar", label: "Show sidebar: branches, remotes, stashes", hint: "Ctrl+Shift+B", run: repo.onsidebar }] : []),
-        ...(repo.onoptimizegraph
-          ? [{ id: "optimize-graph", label: "Optimize commit-graph cache", git: "git commit-graph write", run: repo.onoptimizegraph }]
-          : []),
-        ...(repo.launch ?? []).map((l, i) => ({ id: `launch-${i}`, label: l.label, disabled: l.disabled, run: l.run })),
-        ...(repo.oncompare
-          ? [{ id: "compare", label: "Compare two branches, tags or commits…", git: "git diff A...B", run: repo.oncompare }]
-          : []),
-        ...(repo.onlfsdownloads
-          ? [{ id: "lfs-downloads", label: "LFS downloads: choose what to download…", git: "git lfs pull", run: repo.onlfsdownloads }]
-          : []),
-        { id: "undo", label: "Undo last repository action", hint: "Ctrl+Z", disabled: !repo.canUndo, run: repo.onundo },
-        { id: "redo", label: "Redo last undone action", hint: "Ctrl+Y", disabled: !repo.canRedo, run: repo.onredo },
-      );
+  const commands = $derived.by((): PaletteCommand[] => {
+    if (!step) {
+      return [...(repo ? repoCommands(repo) : []), ...appCommands(app)];
     }
-    items.push(
-      {
-        id: "toggle-split",
-        label: `Diff layout: switch to ${prefs.split ? "unified" : "side-by-side split"}`,
-        group: "View",
-        hint: "Ctrl+D",
-        run: toggleSplit,
-      },
-      {
-        id: "toggle-ws",
-        label: prefs.ignoreWhitespace ? "Diff: show whitespace changes" : "Diff: ignore whitespace changes",
-        group: "View",
-        run: toggleIgnoreWhitespace,
-      },
-      {
-        id: "toggle-density",
-        label: `Graph density: switch to ${prefs.density === "compact" ? "standard" : "compact"}`,
-        group: "View",
-        run: () => setDensity(prefs.density === "compact" ? "standard" : "compact"),
-      },
-      { id: "text-larger", label: `Larger text (now ${prefs.textSize} %)`, group: "View", hint: "Ctrl+=", run: () => void stepTextSize(1) },
-      { id: "text-smaller", label: `Smaller text (now ${prefs.textSize} %)`, group: "View", hint: "Ctrl+-", run: () => void stepTextSize(-1) },
-      {
-        id: "theme-cycle",
-        label: `Theme: switch (current: ${prefs.theme})`,
-        group: "View",
-        run: () => {
-          const order = ["system", "light", "dark"] as const;
-          setTheme(order[(order.indexOf(prefs.theme) + 1) % order.length]);
-        },
-      },
-      { id: "quick-switch", label: "Go to repository…", group: "Library", hint: "Ctrl+P", run: onquickswitch },
-      { id: "open-repo", label: "Open local repository…", group: "Library", run: onopenrepo },
-      { id: "scan-folder", label: "Scan folder for repositories…", group: "Library", run: onscanfolder },
-      { id: "clone-repo", label: "Clone repository from URL…", group: "Library", git: "git clone", run: onclone },
-      { id: "settings", label: "Open settings", group: "Application", hint: "Ctrl+,", run: onsettings },
-      { id: "shortcuts", label: "Keyboard shortcuts", group: "Application", hint: "?", run: onshortcuts },
-    );
-    return items;
+    const { onbranch } = step;
+    const branches = repo?.branches.filter((b) => !b.current) ?? [];
+    return branches.map(({ name }) => ({ id: name, label: name, run: () => onbranch?.(name) }));
   });
-
-  function fuzzyMatch(text: string, needle: string): number | null {
-    const q = needle.trim().toLowerCase();
-    if (!q) {
-      return 0;
-    }
-    const hay = text.toLowerCase();
-    const direct = hay.indexOf(q);
-    if (direct >= 0) {
-      return direct === 0 ? 100 : 80 - direct * 0.1;
-    }
-    let qi = 0;
-    let score = 0;
-    for (let i = 0; i < hay.length && qi < q.length; i++) {
-      if (hay[i] === q[qi]) {
-        score += i === 0 || hay[i - 1] === " " ? 5 : 2;
-        qi++;
-      }
-    }
-    return qi === q.length ? score : null;
-  }
-
-  const filteredCommands = $derived.by(() => {
-    const scored: { item: CommandItem; score: number }[] = [];
-    for (const item of commands) {
-      const score = fuzzyMatch(`${item.label} ${item.git ?? ""}`, query);
-      if (score !== null) {
-        scored.push({ item, score: score - (item.disabled ? 50 : 0) });
-      }
-    }
-    scored.sort((a, b) => b.score - a.score);
-    return scored.map((s) => s.item);
-  });
-
-  const filteredBranches = $derived.by(() => {
-    if (!repo || !branchOp) {
-      return [];
-    }
-    const scored: { branch: (typeof repo.branches)[number]; score: number }[] = [];
-    for (const branch of repo.branches) {
-      const score = branch.current ? null : fuzzyMatch(branch.name, query);
-      if (score !== null) {
-        scored.push({ branch, score });
-      }
-    }
-    scored.sort((a, b) => b.score - a.score);
-    // Capped: a repo with thousands of branches would draw them all on each keystroke.
-    return scored.slice(0, BRANCH_CAP).map((s) => s.branch);
-  });
-
-  const itemCount = $derived(branchOp ? filteredBranches.length : filteredCommands.length);
-
-  $effect(() => {
-    if (itemCount === 0) {
-      activeIdx = 0;
-      return;
-    }
-    if (activeIdx >= itemCount) {
-      activeIdx = itemCount - 1;
-    }
-    if (!branchOp && filteredCommands[activeIdx]?.disabled) {
-      const firstEnabled = filteredCommands.findIndex((c) => !c.disabled);
-      if (firstEnabled >= 0) {
-        activeIdx = firstEnabled;
-      }
-    }
-  });
-
-  $effect(() => {
-    void activeIdx;
-    void branchOp;
-    const opt = listEl?.querySelectorAll<HTMLElement>("[role='option']")[activeIdx];
-    opt?.scrollIntoView?.({ block: "nearest" });
-  });
+  const shown = $derived(
+    bestMatches(commands, (c) => {
+      const score = fuzzyScore(c.git ? `${c.label} ${c.git}` : c.label, query);
+      return score !== null && c.disabled ? score - DISABLED_COST : score;
+    }).slice(0, step ? BRANCH_CAP : undefined),
+  );
+  const picks = new PickList(() => shown, choose, (c) => !c.disabled);
 
   onMount(() => {
     requestAnimationFrame(() => input?.focus());
   });
 
-  function stepSelection(dir: 1 | -1) {
-    if (itemCount === 0) {
-      return;
-    }
-    if (branchOp) {
-      activeIdx = Math.min(itemCount - 1, Math.max(0, activeIdx + dir));
-      return;
-    }
-    for (let idx = activeIdx + dir; idx >= 0 && idx < filteredCommands.length; idx += dir) {
-      if (!filteredCommands[idx].disabled) {
-        activeIdx = idx;
-        return;
-      }
-    }
+  function goTo(next: PaletteCommand | null) {
+    step = next;
+    query = "";
+    picks.go(0);
   }
 
-  function activateCommand(item: CommandItem) {
-    if (item.disabled) {
-      return;
-    }
-    if (item.branchOp) {
-      const titles: Record<BranchOp, string> = {
-        checkout: "Checkout branch",
-        merge: "Merge branch into HEAD",
-        rebase: "Rebase current branch onto",
-        delete: "Delete branch",
-      };
-      branchOp = { op: item.branchOp, title: titles[item.branchOp] };
-      query = "";
-      activeIdx = 0;
+  function choose(command: PaletteCommand) {
+    if (command.onbranch) {
+      goTo(command);
       input?.focus();
       return;
     }
     onclose();
-    item.run?.();
-  }
-
-  function activateBranch(branch: PaletteBranch) {
-    if (!repo || !branchOp) {
-      return;
-    }
-    const op = branchOp.op;
-    onclose();
-    if (op === "checkout") {
-      repo.oncheckout(branch.name);
-    } else if (op === "merge") {
-      repo.onmerge(branch.name);
-    } else if (op === "rebase") {
-      repo.onrebase(branch.name);
-    } else if (op === "delete") {
-      repo.ondeletebranch(branch.name);
-    }
+    command.run?.();
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Backspace" && branchOp && query === "") {
+    if (event.key === "Backspace" && step && query === "") {
       event.preventDefault();
-      branchOp = null;
-      activeIdx = 0;
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      stepSelection(1);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      stepSelection(-1);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      if (branchOp) {
-        const b = filteredBranches[activeIdx];
-        if (b) {
-          activateBranch(b);
-        }
-      } else {
-        const c = filteredCommands[activeIdx];
-        if (c) {
-          activateCommand(c);
-        }
-      }
+      goTo(null);
+    } else {
+      picks.onkeydown(event);
     }
   }
 </script>
 
 <ModalShell label="Command palette" overlayClass="cmd-pal-overlay" cardClass="cmd-pal-card" onkeydown={onKeydown} {onclose}>
   <div class="search search-box">
-      {#if branchOp}
-        <span class="step">{branchOp.title} ›</span>
-      {:else}
-        <span aria-hidden="true">›</span>
-      {/if}
-      <input
-        bind:this={input}
-        type="text"
-        bind:value={query}
-        oninput={() => (activeIdx = 0)}
-        placeholder={branchOp ? "Filter branch name… (Backspace to go back)" : "Type a command or git action…"}
-        aria-label={branchOp ? `Filter ${branchOp.title}` : "Filter commands"}
-      />
-      <span class="ab"><Icon name="kEnter" /> run · Esc</span>
-    </div>
-
-    {#if branchOp}
-      {#if filteredBranches.length === 0}
-        <div class="empty ab">No matching branches</div>
-      {:else}
-        <ul bind:this={listEl} class="list" role="listbox" aria-label="Branches">
-          {#each filteredBranches as b, i (b.name)}
-            <li>
-              <button
-                type="button"
-                class="bare row"
-                class:active={i === activeIdx}
-                role="option"
-                aria-selected={i === activeIdx}
-                onmouseenter={() => (activeIdx = i)}
-                onclick={() => activateBranch(b)}
-              >
-                <span class="nm">{b.name}</span>
-                {#if b.current}<span class="badge">current</span>{/if}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    {:else if filteredCommands.length === 0}
-      <div class="empty ab">No matching commands</div>
+    {#if step}
+      <span class="step">{stepTitle} ›</span>
     {:else}
-      <ul bind:this={listEl} class="list" role="listbox" aria-label="Commands">
-        {#each filteredCommands as c, i (c.id)}
-          <li>
-            <button
-              type="button"
-              class="bare row"
-              class:active={i === activeIdx}
-              disabled={c.disabled}
-              role="option"
-              aria-selected={i === activeIdx}
-              onmouseenter={() => !c.disabled && (activeIdx = i)}
-              onclick={() => activateCommand(c)}
-            >
-              <span class="nm">{c.label}</span>
-              {#if c.group}<span class="cgrp">{c.group}</span>{/if}
-              {#if c.git}<code class="gitcmd">{c.git}</code>{/if}
-              {#if c.hint}<span class="k">{c.hint}</span>{/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
+      <span aria-hidden="true">›</span>
     {/if}
+    <input
+      bind:this={input}
+      type="text"
+      bind:value={query}
+      oninput={() => picks.go(0)}
+      placeholder={step ? "Filter branch name… (Backspace to go back)" : "Type a command or git action…"}
+      aria-label={step ? `Filter ${stepTitle}` : "Filter commands"}
+    />
+    <span class="ab"><Icon name="kEnter" /> run · Esc</span>
+  </div>
+
+  {#if shown.length === 0}
+    <div class="empty ab">No matching {step ? "branches" : "commands"}</div>
+  {:else}
+    <ul class="list" role="listbox" aria-label={step ? "Branches" : "Commands"} {@attach picks.follow}>
+      {#each shown as c, i (c.id)}
+        <li>
+          <button
+            type="button"
+            class="bare row"
+            class:active={i === picks.at}
+            disabled={c.disabled}
+            role="option"
+            aria-selected={i === picks.at}
+            onmouseenter={() => c.disabled || picks.go(i)}
+            onclick={() => choose(c)}
+          >
+            <span class="nm">{c.label}</span>
+            {#if c.group}<span class="cgrp">{c.group}</span>{/if}
+            {#if c.git}<code class="gitcmd">{c.git}</code>{/if}
+            {#if c.hint}<span class="k">{c.hint}</span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </ModalShell>
 
 <style>
@@ -418,10 +180,6 @@
     white-space: nowrap;
     /* The box goes around the whole letters, not just their capitals. */
     text-box: normal;
-  }
-  .badge {
-    font: 10px var(--mono);
-    color: var(--l0);
   }
   .empty {
     padding: 14px 12px;

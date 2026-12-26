@@ -1,6 +1,7 @@
 <script lang="ts">
   import { setViewMode, viewModeFor } from "$lib/prefs.svelte";
   import { viewerFor, type ViewMode, viewModes } from "$lib/viewers/route";
+  import Seg from "./Seg.svelte";
 
   let { path }: { path: string } = $props();
 
@@ -12,36 +13,26 @@
     source: "The text diff",
   };
   const modes = $derived(viewModes(path));
-  const current = $derived(viewModeFor(path));
 </script>
 
 {#if modes.length > 1}
-  <span class="seg" role="radiogroup" aria-label="View">
-    {#each modes as m (m)}
-      <button
-        type="button"
-        class="tbtn"
-        role="radio"
-        aria-checked={current === m}
-        class:on={current === m}
-        title={TITLE[m]}
-        onclick={() => setViewMode(path, m)}>{LABEL[m]}</button
-      >
-    {/each}
+  <span class="views">
+    <Seg
+      label="View"
+      options={modes.map((value) => ({ value, label: LABEL[value], title: TITLE[value] }))}
+      value={viewModeFor(path)}
+      onpick={(m) => setViewMode(path, m)}
+    />
   </span>
 {/if}
 
 <style>
-  .seg {
+  .views {
+    display: flex;
     flex: none;
     font: 500 10.5px var(--body);
   }
-  .tbtn {
+  .views :global(.tbtn) {
     padding: 1px 8px;
-    color: var(--muted);
-  }
-  .tbtn.on,
-  .tbtn:hover {
-    color: var(--fg);
   }
 </style>

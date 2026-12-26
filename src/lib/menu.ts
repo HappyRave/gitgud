@@ -38,6 +38,12 @@ export function menuPosition(event: MouseEvent): { x: number; y: number } {
   return { x: rect.left + 16, y: rect.bottom };
 }
 
+/** Where the menu of a clicked button opens: right under it. */
+export function menuUnder(event: MouseEvent): { x: number; y: number } {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  return { x: rect.left, y: rect.bottom + 2 };
+}
+
 /** The groups one after the other, a line between them; empty ones leave no line. */
 export function grouped(...groups: MenuItem[][]): MenuItem[] {
   return groups

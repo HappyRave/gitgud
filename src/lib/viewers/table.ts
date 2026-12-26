@@ -1,12 +1,13 @@
 import type { TableDiff } from "$lib/api";
 import { plural } from "$lib/text";
+import type { CaptionPart } from "./caption";
 
 export type RowFilter = "changed" | "all";
 export const ROW_FILTERS: readonly RowFilter[] = ["changed", "all"];
 
 /** "48 rows · 2 changed (4 cells) · 1 added · 1 removed · rows matched by id". */
-export function tableCaption(t: TableDiff, compare: boolean): { text: string; tone: "" | "mod" | "add" | "del" }[] {
-  const out: { text: string; tone: "" | "mod" | "add" | "del" }[] = [{ text: plural(t.rowCount, "row"), tone: "" }];
+export function tableCaption(t: TableDiff, compare: boolean): CaptionPart[] {
+  const out: CaptionPart[] = [{ text: plural(t.rowCount, "row"), tone: "" }];
   if (!compare) {
     return out;
   }

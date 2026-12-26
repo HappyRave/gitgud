@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import type { CommitDetail, FileDiff, FileStat, UnityYamlDiff } from "$lib/api";
   import { chipCounts, revisionEntries, revisionList, visibleFiles, type ChangesView, type Row } from "$lib/changes/rows";
   import { revisionFilterFor } from "$lib/changes/state.svelte";
@@ -21,6 +21,7 @@
   import Splitter from "$lib/components/chrome/Splitter.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import { provideViewerSlot } from "$lib/viewers/slot.svelte";
+  import { whileFresh } from "$lib/whileFresh";
 
   provideViewerSlot();
 
@@ -89,38 +90,28 @@
   const order = $derived(visibleFiles([list]));
   let bar = $state<ReturnType<typeof ChangesBar> | null>(null);
 
-  $effect(() => {
-    let stale = false;
-    untrack(load).then(
+  onMount(() =>
+    whileFresh(
+      load(),
       (d) => {
-        if (!stale) {
-          detail = d;
-          const q = untrack(() => findQuery)?.trim().toLowerCase();
-          const match = q ? d.files.find((f) => f.path.toLowerCase().includes(q)) : undefined;
-          file = match?.path ?? untrack(() => order)[0]?.path ?? d.files[0]?.path ?? null;
-          if (match) {
-            tick().then(() => detailEl?.querySelector(".files button.current")?.scrollIntoView?.({ block: "nearest" }));
-          }
+        detail = d;
+        const q = findQuery?.trim().toLowerCase();
+        const match = q ? d.files.find((f) => f.path.toLowerCase().includes(q)) : undefined;
+        file = match?.path ?? order[0]?.path ?? d.files[0]?.path ?? null;
+        if (match) {
+          tick().then(() => detailEl?.querySelector(".file-rows .current")?.scrollIntoView?.({ block: "nearest" }));
         }
       },
-      (err) => {
-        if (!stale) {
-          error = String(err);
-        }
-      },
-    );
-    untrack(loadStats).then(
-      (s) => {
-        if (!stale) {
-          stats = new Map(s.map((x) => [x.path, x]));
-        }
-      },
+      (err) => (error = String(err)),
+    ),
+  );
+  onMount(() =>
+    whileFresh(
+      loadStats(),
+      (s) => (stats = new Map(s.map((x) => [x.path, x]))),
       (err) => console.error(`Line counts of ${kind.toLowerCase()} ${tag}:`, err),
-    );
-    return () => {
-      stale = true;
-    };
-  });
+    ),
+  );
 
   const sides = $derived(detail ? versions(detail) : null);
   let diffPane = $state<ReturnType<typeof FileDiffPane> | null>(null);
@@ -359,10 +350,6 @@
     }
     :global(.cd-split) {
       display: none;
-    }
-    .meta-col :global(.files) {
-      grid-area: auto;
-      height: auto !important;
     }
     .diff-col {
       grid-area: 2 / 2 / 4 / 3;

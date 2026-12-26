@@ -11,6 +11,7 @@
   import { setShaderBase, setViewerChoice, shaderBase, viewerChoice } from "$lib/prefs.svelte";
   import { fileName, plural } from "$lib/text";
   import { diffMaterial, type MaterialShape, materialPill, SHAPE_LABEL, SHAPES } from "$lib/viewers/material";
+  import { whileFresh } from "$lib/whileFresh";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
@@ -33,35 +34,26 @@
   let usersError = $state<string | null>(null);
   let shape = $state<MaterialShape>(untrack(() => viewerChoice(path, "shape", SHAPES)));
   let showAll = $state(false);
-  let seq = 0;
 
   $effect(() => {
-    const token = ++seq;
     void versionKey(repoId, path, bust, before, after);
-    untrack(() => {
+    return untrack(() => {
       users = [];
       usersError = null;
       showAll = false;
       void pair.load(before, after);
-      materialUsers(repoId, after.path ?? path, toVersion(after.at))
-        .then((u) => {
-          if (token === seq) {
-            users = u;
-            user = u[0] ?? null;
-          }
-        })
-        .catch((e) => {
-          if (token === seq) {
-            usersError = `Couldn't look for what uses this material: ${e}`;
-          }
-        });
+      return whileFresh(
+        materialUsers(repoId, after.path ?? path, toVersion(after.at)),
+        (u) => {
+          users = u;
+          user = u[0] ?? null;
+        },
+        (e) => (usersError = `Couldn't look for what uses this material: ${e}`),
+      );
     });
   });
 
-  onDestroy(() => {
-    seq++;
-    pair.clear();
-  });
+  onDestroy(() => pair.clear());
 
   const diff = $derived(pair.after ? diffMaterial(pair.before, pair.after) : null);
   /** An approximated shader's texture properties, either version's, for the Base map picker. */

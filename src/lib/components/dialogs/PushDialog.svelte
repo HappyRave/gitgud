@@ -155,7 +155,7 @@
       </p>
       <ul class="commits">
         {#each info.commits.slice(0, 8) as c (c.shortId)}
-          <li><code>{c.shortId}</code> {c.subject}</li>
+          <li class="cut"><code>{c.shortId}</code> {c.subject}</li>
         {/each}
         {#if info.ahead > 8}
           <li class="ab">and {info.ahead - 8} more…</li>
@@ -231,11 +231,6 @@
     font-size: 12px;
     max-height: 150px;
     overflow-y: auto;
-  }
-  .commits li {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .checks {
     display: grid;

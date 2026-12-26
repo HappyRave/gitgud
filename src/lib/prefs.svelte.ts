@@ -3,35 +3,6 @@ import { CHANGES_VIEWS, type ChangesView } from "$lib/changes/rows";
 import { BUILD_CHANNEL, type Channel } from "$lib/updates/version";
 import { formatKey, type ViewMode, viewModes } from "$lib/viewers/route";
 
-const SPLIT_KEY = "gitgud.diff.split";
-const LAYOUT_KEY = "gitgud.diff.layout";
-const WS_KEY = "gitgud.diff.ignoreWs";
-const DENSITY_KEY = "gitgud.ui.density";
-const THEME_KEY = "gitgud.ui.theme";
-const TEXT_SIZE_KEY = "gitgud.ui.textSize";
-const PANES_KEY = "gitgud.ui.panes";
-const MODEL_SHADING_KEY = "gitgud.model.shading";
-const MODEL_PLAYING_KEY = "gitgud.model.playing";
-const MODEL_VIEW_KEY = "gitgud.model.view";
-const VIEWS_KEY = "gitgud.views";
-const VIEWER_KEY = "gitgud.viewer";
-const VOLUME_KEY = "gitgud.media.volume";
-const AUTO_3D_KEY = "gitgud.preview.auto3d";
-const TEXTURE_MAX_KEY = "gitgud.preview.textureMax";
-const SKIPPED_UPDATE_KEY = "gitgud.update.skipped";
-const UPDATE_EVERY_KEY = "gitgud.update.every";
-const UPDATE_CHANNEL_KEY = "gitgud.update.channel";
-const NOTES_SEEN_KEY = "gitgud.whatsNew.seen";
-const LAST_RUN_KEY = "gitgud.lastRun";
-const OVERLAP_NOTIFY_KEY = "gitgud.overlap.notify";
-const LFS_PREFETCH_KEY = "gitgud.fetch.lfs";
-const TERMINAL_KEY = "gitgud.tools.terminal";
-const EDITOR_KEY = "gitgud.tools.editor";
-const EDITOR_PROGRAM_KEY = "gitgud.tools.editorProgram";
-const GRAPH_ORDER_KEY = "gitgud.graph.order";
-const COMMIT_HISTORY_KEY = "gitgud.commit.historyScope";
-const CHANGES_VIEW_KEY = "gitgud.changes.view";
-
 /** Sizes the interface is drawn at, in percent. */
 export const TEXT_SIZES: readonly number[] = [90, 100, 110, 120, 130, 140, 150];
 
@@ -49,25 +20,19 @@ export const GRAPH_ORDERS: readonly GraphOrder[] = ["date", "ancestor"];
 export type CommitHistory = "global" | "repo";
 export const COMMIT_HISTORIES: readonly CommitHistory[] = ["global", "repo"];
 
-function readChoice<T extends string>(key: string, options: readonly T[], fallback: T): T {
-  const v = readStorage(key);
-  return options.find((o) => o === v) ?? fallback;
-}
-
 /** Largest texture side in 3D previews; 0 keeps textures at their native size. */
 export type TextureMax = 0 | 4096 | 2048 | 1024;
 export const TEXTURE_MAXES: readonly TextureMax[] = [0, 4096, 2048, 1024];
 /** Max's pick, 2026-11-25. */
 export const TEXTURE_MAX_DEFAULT: TextureMax = 1024;
 
-function readTextureMax(): TextureMax {
-  const v = Number(readStorage(TEXTURE_MAX_KEY) ?? TEXTURE_MAX_DEFAULT);
-  return TEXTURE_MAXES.find((m) => m === v) ?? TEXTURE_MAX_DEFAULT;
-}
+/** The default for opening 3D automatically: Max's pick, 2026-11-24. */
+export const AUTO_3D_DEFAULT = 2000;
 
 export type DiffLayout = "auto" | "unified" | "split";
 export type Density = "standard" | "compact";
 export type ThemeMode = "system" | "light" | "dark";
+export type ModelShading = "textured" | "changes";
 
 export interface PaneSizes {
   sidebarWidth: number | null;
@@ -109,188 +74,172 @@ function writeStorage(key: string, value: string) {
   }
 }
 
-function readPanes(): PaneSizes {
-  const panes = { ...DEFAULT_PANES };
-  try {
-    const parsed = JSON.parse(readStorage(PANES_KEY) ?? "{}") as Record<string, unknown> | null;
+/** How one preference is kept: `read` takes what is stored, or null, and always answers with a usable value. */
+interface Stored<T> {
+  key: string;
+  read: (raw: string | null) => T;
+  write: (value: T) => string;
+}
+
+function choice<T extends string>(key: string, options: readonly T[], fallback: T): Stored<T> {
+  return { key, read: (raw) => options.find((o) => o === raw) ?? fallback, write: String };
+}
+
+function flag(key: string, fallback: boolean): Stored<boolean> {
+  return { key, read: (raw) => (fallback ? raw !== "0" : raw === "1"), write: (on) => (on ? "1" : "0") };
+}
+
+/** `tidy` turns any number into one the preference takes. */
+function number<T extends number>(key: string, fallback: T, tidy: (n: number) => T): Stored<T> {
+  return { key, read: (raw) => (raw === null ? fallback : tidy(Number(raw))), write: String };
+}
+
+function text<T extends string | null>(key: string, fallback: T): Stored<string | T> {
+  return { key, read: (raw) => raw ?? fallback, write: String };
+}
+
+/** `read` takes the stored object, or an empty one for none or a broken one. */
+function json<T>(key: string, read: (saved: Record<string, unknown>) => T): Stored<T> {
+  return {
+    key,
+    read: (raw) => {
+      try {
+        return read(JSON.parse(raw ?? "{}") ?? {});
+      } catch {
+        return read({});
+      }
+    },
+    write: JSON.stringify,
+  };
+}
+
+const paneSize = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
+const textureMax = (n: number) => TEXTURE_MAXES.find((m) => m === n) ?? TEXTURE_MAX_DEFAULT;
+const auto3d = (n: number) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : AUTO_3D_DEFAULT);
+const volume = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.8);
+
+function readViews(saved: Record<string, unknown>): Record<string, ViewMode> {
+  const known = (e: [string, unknown]): e is [string, ViewMode] => e[1] === "visual" || e[1] === "structure" || e[1] === "source";
+  const views = Object.fromEntries(Object.entries(saved).filter(known));
+  if (!views.prefab && readStorage("gitgud.model.view") === "source") {
+    views.prefab = "structure";
+  }
+  return views;
+}
+
+const SPLIT_KEY = "gitgud.diff.split";
+const diffLayout: Stored<DiffLayout> = {
+  ...choice<DiffLayout>("gitgud.diff.layout", ["auto", "unified", "split"], "auto"),
+  // Before there was a layout, only the split was kept.
+  read: (raw) => (raw === "auto" || raw === "unified" || raw === "split" ? raw : readStorage(SPLIT_KEY) === "1" ? "split" : "auto"),
+};
+
+const STORED = {
+  /** Diffs side by side instead of unified (Ctrl+D). */
+  split: {
+    ...flag(SPLIT_KEY, false),
+    read: (raw: string | null) => {
+      const layout = diffLayout.read(readStorage(diffLayout.key));
+      return layout === "auto" ? raw === "1" : layout === "split";
+    },
+  },
+  diffLayout,
+  ignoreWhitespace: flag("gitgud.diff.ignoreWs", false),
+  density: choice<Density>("gitgud.ui.density", ["standard", "compact"], "standard"),
+  theme: choice<ThemeMode>("gitgud.ui.theme", ["system", "light", "dark"], "system"),
+  textSize: number("gitgud.ui.textSize", 100, (n) => TEXT_SIZES.find((s) => s === n) ?? 100),
+  panes: json("gitgud.ui.panes", (saved) => {
+    const panes = { ...DEFAULT_PANES };
     for (const key of Object.keys(panes) as (keyof PaneSizes)[]) {
-      const v = parsed?.[key];
-      if (typeof v === "number" && Number.isFinite(v) && v > 0) {
-        panes[key] = Math.round(v);
-      }
+      panes[key] = paneSize(saved[key]);
     }
-  } catch {
-    // A broken value starts over with every pane at its own size.
-  }
-  return panes;
-}
+    return panes;
+  }),
+  /** The 3D viewer's last shading (R6: remembered). */
+  modelShading: choice<ModelShading>("gitgud.model.shading", ["textured", "changes"], "textured"),
+  /** Whether the 3D viewer was left playing (R6: remembered). */
+  modelPlaying: flag("gitgud.model.playing", false),
+  /** The view last chosen per file format: Visual, Structure or Source (R7: remembered per format). */
+  views: json("gitgud.views", readViews),
+  /** Choices inside a viewer (font Sample / All glyphs / Metrics…), per format (R7). */
+  viewer: json("gitgud.viewer", (saved) =>
+    Object.fromEntries(Object.entries(saved).filter((e): e is [string, string] => typeof e[1] === "string")),
+  ),
+  /** One volume for every sound and video, 0–1 (R7). */
+  volume: number("gitgud.media.volume", 0.8, volume),
+  /** Scenes and prefabs open in 3D by themselves up to this many objects; above it, on request. */
+  auto3dLimit: number("gitgud.preview.auto3d", AUTO_3D_DEFAULT, auto3d),
+  /** Textures in 3D previews are shrunk to this many px on their longer side; 0 = native. */
+  textureMax: number("gitgud.preview.textureMax", TEXTURE_MAX_DEFAULT, textureMax),
+  /** The release "Skip this version" was pressed for; the startup check stays quiet about it. */
+  skippedUpdate: text("gitgud.update.skipped", null),
+  /** Update checks: at startup, then on this interval (Max, 2026-12-01, default 6h). */
+  updateEvery: choice("gitgud.update.every", UPDATE_EVERIES, "6h"),
+  /** Where updates come from (R22): the build's own channel until one is picked. */
+  updateChannel: choice<Channel>("gitgud.update.channel", CHANNELS, BUILD_CHANNEL),
+  /** The build whose notes were last opened; a dev build's chip has a dot until then (R22 M1). */
+  notesSeen: text("gitgud.whatsNew.seen", null),
+  /** The version that ran last, to tell an update from a plain start. */
+  lastRun: text("gitgud.lastRun", null),
+  /** The overlap radar's heads-up also shows as a Windows notification while gitgud is in the background (R11: on by default). */
+  overlapNotify: flag("gitgud.overlap.notify", true),
+  /** The background fetch also downloads the LFS files your upstream needs (Max, 2026-12-01: on, with a setting to turn it off). */
+  lfsPrefetch: flag("gitgud.fetch.lfs", true),
+  /** "Open terminal here" (Max, 2026-11-26: a setting, default Windows Terminal). */
+  terminal: choice("gitgud.tools.terminal", TERMINALS, "windowsTerminal"),
+  /** "Open in editor" (Max, 2026-11-26: a setting, default VS Code). */
+  editor: choice("gitgud.tools.editor", EDITORS, "vsCode"),
+  /** The program for the "custom" editor. */
+  editorProgram: text("gitgud.tools.editorProgram", ""),
+  /** Commit graph row order, for every repo (Max, 2026-12-01: date by default, switched from the graph). */
+  graphOrder: choice("gitgud.graph.order", GRAPH_ORDERS, "date"),
+  /** Which sent messages Up / Down recall in the commit box (Max, 2026-12-03: global by default, per repo as a setting). */
+  commitHistory: choice("gitgud.commit.historyScope", COMMIT_HISTORIES, "global"),
+  /** The working copy's view, for every repo (R20, Max 2026-12-09: List | Tree | Ticks). */
+  changesView: choice("gitgud.changes.view", CHANGES_VIEWS, "list"),
+};
 
-function readViews(): Record<string, ViewMode> {
-  const out: Record<string, ViewMode> = {};
-  try {
-    const parsed = JSON.parse(readStorage(VIEWS_KEY) ?? "{}") as Record<string, unknown>;
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === "visual" || v === "structure" || v === "source") {
-        out[k] = v;
-      }
-    }
-  } catch {
-    // A broken value starts over with every format on its first view.
-  }
-  if (!out.prefab && readStorage(MODEL_VIEW_KEY) === "source") {
-    out.prefab = "structure";
-  }
-  return out;
-}
-
-function readViewer(): Record<string, string> {
-  try {
-    const parsed = JSON.parse(readStorage(VIEWER_KEY) ?? "{}") as Record<string, unknown>;
-    return Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === "string"));
-  } catch {
-    return {};
-  }
-}
-
-/** The default for opening 3D automatically: Max's pick, 2026-11-24. */
-export const AUTO_3D_DEFAULT = 2000;
-
-function readAuto3d(): number {
-  const v = Number(readStorage(AUTO_3D_KEY) ?? AUTO_3D_DEFAULT);
-  return Number.isFinite(v) && v >= 0 ? Math.round(v) : AUTO_3D_DEFAULT;
-}
-
-function readVolume(): number {
-  const v = Number(readStorage(VOLUME_KEY) ?? "0.8");
-  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8;
-}
-
-const initialSplit = readStorage(SPLIT_KEY) === "1";
-const storedLayout = readStorage(LAYOUT_KEY);
-const initialLayout: DiffLayout =
-  storedLayout === "auto" || storedLayout === "unified" || storedLayout === "split"
-    ? storedLayout
-    : initialSplit
-      ? "split"
-      : "auto";
-const storedDensity = readStorage(DENSITY_KEY);
-const storedTheme = readStorage(THEME_KEY);
+type Prefs = { [K in keyof typeof STORED]: ReturnType<(typeof STORED)[K]["read"]> };
 
 /** App-wide view preferences, kept across launches. */
-export const prefs = $state({
-  /** Diffs side by side instead of unified (Ctrl+D). */
-  split: initialLayout === "split" || (initialLayout === "auto" && initialSplit),
-  diffLayout: initialLayout as DiffLayout,
-  ignoreWhitespace: readStorage(WS_KEY) === "1",
-  density: (storedDensity === "compact" ? "compact" : "standard") as Density,
-  theme: (storedTheme === "light" || storedTheme === "dark" ? storedTheme : "system") as ThemeMode,
-  textSize: TEXT_SIZES.find((s) => String(s) === readStorage(TEXT_SIZE_KEY)) ?? 100,
-  panes: readPanes(),
-  /** The 3D viewer's last shading (R6: remembered). */
-  modelShading: (readStorage(MODEL_SHADING_KEY) === "changes" ? "changes" : "textured") as ModelShading,
-  /** Whether the 3D viewer was left playing (R6: remembered). */
-  modelPlaying: readStorage(MODEL_PLAYING_KEY) === "1",
-  /** The view last chosen per file format: Visual, Structure or Source (R7: remembered per format). */
-  views: readViews(),
-  /** Choices inside a viewer (font Sample / All glyphs / Metrics…), per format (R7). */
-  viewer: readViewer(),
-  /** One volume for every sound and video, 0–1 (R7). */
-  volume: readVolume(),
-  /** Scenes and prefabs open in 3D by themselves up to this many objects; above it, on request. */
-  auto3dLimit: readAuto3d(),
-  /** Textures in 3D previews are shrunk to this many px on their longer side; 0 = native. */
-  textureMax: readTextureMax(),
-  /** The release "Skip this version" was pressed for; the startup check stays quiet about it. */
-  skippedUpdate: readStorage(SKIPPED_UPDATE_KEY),
-  /** Update checks: at startup, then on this interval (Max, 2026-12-01, default 6h). */
-  updateEvery: readChoice(UPDATE_EVERY_KEY, UPDATE_EVERIES, "6h"),
-  /** Where updates come from (R22): the build's own channel until one is picked. */
-  updateChannel: readChoice<Channel>(UPDATE_CHANNEL_KEY, CHANNELS, BUILD_CHANNEL),
-  /** The build whose notes were last opened; a dev build's chip has a dot until then (R22 M1). */
-  notesSeen: readStorage(NOTES_SEEN_KEY),
-  /** The version that ran last, to tell an update from a plain start. */
-  lastRun: readStorage(LAST_RUN_KEY),
-  /** The overlap radar's heads-up also shows as a Windows notification while gitgud is in the background (R11: on by default). */
-  overlapNotify: readStorage(OVERLAP_NOTIFY_KEY) !== "0",
-  /** The background fetch also downloads the LFS files your upstream needs (Max, 2026-12-01: on, with a setting to turn it off). */
-  lfsPrefetch: readStorage(LFS_PREFETCH_KEY) !== "0",
-  /** "Open terminal here" (Max, 2026-11-26: a setting, default Windows Terminal). */
-  terminal: readChoice(TERMINAL_KEY, TERMINALS, "windowsTerminal"),
-  /** "Open in editor" (Max, 2026-11-26: a setting, default VS Code). */
-  editor: readChoice(EDITOR_KEY, EDITORS, "vsCode"),
-  /** The program for the "custom" editor. */
-  editorProgram: readStorage(EDITOR_PROGRAM_KEY) ?? "",
-  /** Commit graph row order, for every repo (Max, 2026-12-01: date by default, switched from the graph). */
-  graphOrder: readChoice(GRAPH_ORDER_KEY, GRAPH_ORDERS, "date"),
-  /** Which sent messages Up / Down recall in the commit box (Max, 2026-12-03: global by default, per repo as a setting). */
-  commitHistory: readChoice(COMMIT_HISTORY_KEY, COMMIT_HISTORIES, "global"),
-  /** The working copy's view, for every repo (R20, Max 2026-12-09: List | Tree | Ticks). */
-  changesView: readChoice(CHANGES_VIEW_KEY, CHANGES_VIEWS, "list"),
-});
+export const prefs: Prefs = $state(
+  Object.fromEntries(Object.entries(STORED).map(([name, { key, read }]) => [name, read(readStorage(key))])) as Prefs,
+);
 
-export function setChangesView(view: ChangesView) {
-  prefs.changesView = view;
-  writeStorage(CHANGES_VIEW_KEY, view);
+function save(name: keyof Prefs) {
+  const { key, write } = STORED[name] as Stored<unknown>;
+  writeStorage(key, write(prefs[name]));
 }
 
-export function setCommitHistory(scope: CommitHistory) {
-  prefs.commitHistory = scope;
-  writeStorage(COMMIT_HISTORY_KEY, scope);
+function set<K extends keyof Prefs>(name: K, value: Prefs[K]) {
+  prefs[name] = value;
+  save(name);
 }
 
-export function setGraphOrderPref(order: GraphOrder) {
-  prefs.graphOrder = order;
-  writeStorage(GRAPH_ORDER_KEY, order);
-}
+export const setChangesView = (view: ChangesView) => set("changesView", view);
+export const setCommitHistory = (scope: CommitHistory) => set("commitHistory", scope);
+export const setGraphOrderPref = (order: GraphOrder) => set("graphOrder", order);
+export const setTerminal = (terminal: Terminal) => set("terminal", terminal);
+export const setOverlapNotify = (on: boolean) => set("overlapNotify", on);
+export const setLfsPrefetch = (on: boolean) => set("lfsPrefetch", on);
+export const setUpdateEvery = (every: UpdateEvery) => set("updateEvery", every);
+export const setSkippedUpdate = (version: string) => set("skippedUpdate", version);
+export const setUpdateChannel = (channel: Channel) => set("updateChannel", channel);
+export const setNotesSeen = (version: string) => set("notesSeen", version);
+export const setLastRun = (version: string) => set("lastRun", version);
+export const setTextureMax = (max: TextureMax) => set("textureMax", textureMax(max));
+export const setAuto3dLimit = (limit: number) => set("auto3dLimit", auto3d(limit));
+export const setVolume = (level: number) => set("volume", volume(level));
+export const setModelShading = (shading: ModelShading) => set("modelShading", shading);
+export const setModelPlaying = (playing: boolean) => set("modelPlaying", playing);
+export const toggleIgnoreWhitespace = () => set("ignoreWhitespace", !prefs.ignoreWhitespace);
+/** Only remembers it: `setTextSize` in $lib/textSize also draws at it. */
+export const storeTextSize = (percent: number) => set("textSize", percent);
 
-export function setTerminal(t: Terminal) {
-  prefs.terminal = t;
-  writeStorage(TERMINAL_KEY, t);
+export function setEditor(editor: EditorChoice, program = prefs.editorProgram) {
+  set("editor", editor);
+  set("editorProgram", program);
 }
-
-export function setEditor(e: EditorChoice, program = prefs.editorProgram) {
-  prefs.editor = e;
-  prefs.editorProgram = program;
-  writeStorage(EDITOR_KEY, e);
-  writeStorage(EDITOR_PROGRAM_KEY, program);
-}
-
-export function setOverlapNotify(on: boolean) {
-  prefs.overlapNotify = on;
-  writeStorage(OVERLAP_NOTIFY_KEY, on ? "1" : "0");
-}
-
-export function setLfsPrefetch(on: boolean) {
-  prefs.lfsPrefetch = on;
-  writeStorage(LFS_PREFETCH_KEY, on ? "1" : "0");
-}
-
-export function setUpdateEvery(every: UpdateEvery) {
-  prefs.updateEvery = every;
-  writeStorage(UPDATE_EVERY_KEY, every);
-}
-
-export function setSkippedUpdate(version: string) {
-  prefs.skippedUpdate = version;
-  writeStorage(SKIPPED_UPDATE_KEY, version);
-}
-
-export function setUpdateChannel(channel: Channel) {
-  prefs.updateChannel = channel;
-  writeStorage(UPDATE_CHANNEL_KEY, channel);
-}
-
-export function setNotesSeen(version: string) {
-  prefs.notesSeen = version;
-  writeStorage(NOTES_SEEN_KEY, version);
-}
-
-export function setLastRun(version: string) {
-  prefs.lastRun = version;
-  writeStorage(LAST_RUN_KEY, version);
-}
-
-export type ModelShading = "textured" | "changes";
 
 /** The view `path` opens in: the one last chosen for its format, else its first. */
 export function viewModeFor(path: string): ViewMode {
@@ -301,7 +250,7 @@ export function viewModeFor(path: string): ViewMode {
 
 export function setViewMode(path: string, mode: ViewMode) {
   prefs.views[formatKey(path)] = mode;
-  writeStorage(VIEWS_KEY, JSON.stringify(prefs.views));
+  save("views");
 }
 
 /** The choice `name` last made in `path`'s viewer if it is still one of `options`, else the first. */
@@ -312,7 +261,7 @@ export function viewerChoice<T extends string>(path: string, name: string, optio
 
 export function setViewerChoice(path: string, name: string, value: string) {
   prefs.viewer[`${formatKey(path)}.${name}`] = value;
-  writeStorage(VIEWER_KEY, JSON.stringify(prefs.viewer));
+  save("viewer");
 }
 
 /** The texture property picked as the base map for materials using `shader`, if any. */
@@ -322,32 +271,7 @@ export function shaderBase(shader: string): string | null {
 
 export function setShaderBase(shader: string, property: string) {
   prefs.viewer[`shader:${shader}.base`] = property;
-  writeStorage(VIEWER_KEY, JSON.stringify(prefs.viewer));
-}
-
-export function setTextureMax(max: TextureMax) {
-  prefs.textureMax = TEXTURE_MAXES.includes(max) ? max : TEXTURE_MAX_DEFAULT;
-  writeStorage(TEXTURE_MAX_KEY, String(prefs.textureMax));
-}
-
-export function setAuto3dLimit(limit: number) {
-  prefs.auto3dLimit = Number.isFinite(limit) && limit >= 0 ? Math.round(limit) : AUTO_3D_DEFAULT;
-  writeStorage(AUTO_3D_KEY, String(prefs.auto3dLimit));
-}
-
-export function setVolume(volume: number) {
-  prefs.volume = Math.min(1, Math.max(0, volume));
-  writeStorage(VOLUME_KEY, String(prefs.volume));
-}
-
-export function setModelShading(shading: ModelShading) {
-  prefs.modelShading = shading;
-  writeStorage(MODEL_SHADING_KEY, shading);
-}
-
-export function setModelPlaying(playing: boolean) {
-  prefs.modelPlaying = playing;
-  writeStorage(MODEL_PLAYING_KEY, playing ? "1" : "0");
+  save("viewer");
 }
 
 let panesTimer: ReturnType<typeof setTimeout> | null = null;
@@ -358,12 +282,12 @@ function savePanes() {
   }
   clearTimeout(panesTimer);
   panesTimer = null;
-  writeStorage(PANES_KEY, JSON.stringify(prefs.panes));
+  save("panes");
 }
 
 /** Sets a pane size at once; saving waits until a splitter drag (a pointermove per frame) settles. */
-export function setPaneSize<K extends keyof PaneSizes>(key: K, value: number | null) {
-  prefs.panes[key] = value != null && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+export function setPaneSize(key: keyof PaneSizes, value: number | null) {
+  prefs.panes[key] = paneSize(value);
   if (panesTimer !== null) {
     clearTimeout(panesTimer);
   }
@@ -374,26 +298,14 @@ if (typeof window !== "undefined") {
   window.addEventListener("pagehide", savePanes);
 }
 
-export function toggleSplit() {
-  prefs.split = !prefs.split;
-  prefs.diffLayout = prefs.split ? "split" : "unified";
-  writeStorage(SPLIT_KEY, prefs.split ? "1" : "0");
-  writeStorage(LAYOUT_KEY, prefs.diffLayout);
-}
-
 export function setDiffLayout(layout: DiffLayout) {
-  prefs.diffLayout = layout;
-  writeStorage(LAYOUT_KEY, layout);
+  set("diffLayout", layout);
   if (layout !== "auto") {
-    prefs.split = layout === "split";
-    writeStorage(SPLIT_KEY, prefs.split ? "1" : "0");
+    set("split", layout === "split");
   }
 }
 
-export function toggleIgnoreWhitespace() {
-  prefs.ignoreWhitespace = !prefs.ignoreWhitespace;
-  writeStorage(WS_KEY, prefs.ignoreWhitespace ? "1" : "0");
-}
+export const toggleSplit = () => setDiffLayout(prefs.split ? "unified" : "split");
 
 export function applyDensity(density: Density = prefs.density) {
   if (typeof document === "undefined") {
@@ -408,15 +320,8 @@ export function applyDensity(density: Density = prefs.density) {
 }
 
 export function setDensity(density: Density) {
-  prefs.density = density;
-  writeStorage(DENSITY_KEY, density);
+  set("density", density);
   applyDensity(density);
-}
-
-/** Only remembers it: `setTextSize` in $lib/textSize also draws at it. */
-export function storeTextSize(percent: number) {
-  prefs.textSize = percent;
-  writeStorage(TEXT_SIZE_KEY, String(percent));
 }
 
 let themeQuery: MediaQueryList | null = null;
@@ -454,8 +359,7 @@ export function applyTheme(theme: ThemeMode = prefs.theme) {
 }
 
 export function setTheme(theme: ThemeMode) {
-  prefs.theme = theme;
-  writeStorage(THEME_KEY, theme);
+  set("theme", theme);
   applyTheme(theme);
 }
 

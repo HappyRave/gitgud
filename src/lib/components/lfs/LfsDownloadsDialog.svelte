@@ -1,41 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
-  import { failure } from "$lib/failure";
-  import { jobCenter } from "$lib/jobs/center.svelte";
-  import {
-    cancelTask,
-    lfsPartialApply,
-    lfsPartialPlan,
-    lfsPartialSaveSeen,
-    lfsPartialUpdate,
-    type Level,
-    type LfsPlan,
-    type Pack,
-    type PartialState,
-    type SceneShare,
-  } from "$lib/api";
-  import { formatBytes } from "$lib/text";
-  import { taskFraction, taskText } from "$lib/taskProgress";
+  import { onDestroy, untrack } from "svelte";
+  import { PartialDownloads } from "$lib/lfs/downloads.svelte";
+  import { FILTER_LABEL, freeing, matchesFilter, sceneChips, shelf, type Filter } from "$lib/lfs/partial";
   import { getRepoProgress } from "$lib/repo/activity";
-  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
-  import {
-    FILTER_LABEL,
-    freeing,
-    levelIn,
-    matchesFilter,
-    packName,
-    raises,
-    sceneChips,
-    shelf,
-    stem,
-    withKept,
-    withLevel,
-    withScene,
-    withSeen,
-    withoutScene,
-    type Filter,
-  } from "$lib/lfs/partial";
+  import { taskFraction, taskText } from "$lib/taskProgress";
+  import { formatBytes } from "$lib/text";
   import Dialog from "$lib/components/chrome/Dialog.svelte";
+  import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import LfsPackCard from "./LfsPackCard.svelte";
   import LfsPackTree from "./LfsPackTree.svelte";
   import LfsScenesBar from "./LfsScenesBar.svelte";
@@ -51,215 +22,36 @@
     oncancel: () => void;
   } = $props();
 
-  // Raw: every LFS file of the repo, replaced whole, never edited in place.
-  let plan = $state.raw<LfsPlan | null>(null);
-  /** The state as chosen; ahead of `plan` while a download or a preview is on its way. */
-  let draft = $state<PartialState | null>(null);
-  let planning = $state(true);
-  /** The download under way, and the pack it's for (null: the whole dialog's). */
-  let working = $state<{ label: string; pack: string | null } | null>(null);
-  const progress = $derived(
-    working ? (jobCenter.live.find((j) => j.repo === repoId && j.kind === "lfs")?.progress ?? null) : null,
-  );
-  let cancelling = $state(false);
-  let error = $state<string | null>(null);
+  const lfs = new PartialDownloads(untrack(() => repoId), getRepoProgress());
+  const plan = $derived(lfs.plan);
+  const { partial, working, cancelling, error, progress, locked } = $derived(lfs);
+
   let filter = $state<Filter>("all");
   let query = $state("");
   /** The opened card, by pack path. */
   let opened = $state<string | null>(null);
   let details = $state(false);
-  /** A change made while a download runs: sent when it ends. */
-  let queued: { label: string; pack: string | null } | null = null;
-  let seq = 0;
-  let mounted = true;
-  const repoProgress = getRepoProgress();
 
-  const partial = $derived(!!plan?.partial);
   const cards = $derived(plan ? shelf(plan, filter, query) : []);
   const counts = $derived(
-    plan
-      ? (Object.keys(FILTER_LABEL) as Filter[]).map((f) => [f, plan!.packs.filter((p) => matchesFilter(p, f)).length] as const)
-      : [],
+    (Object.keys(FILTER_LABEL) as Filter[]).map((f) => [f, plan?.packs.filter((p) => matchesFilter(p, f)).length ?? 0] as const),
   );
   const chips = $derived(plan ? sceneChips(plan) : { chips: [], offers: [] });
   const sceneChoices = $derived(plan ? plan.allScenes.filter((s) => !plan!.scenes.some((x) => x.path === s)) : []);
   const giveBack = $derived(plan ? freeing(plan) : []);
   /** Files still in the cloud: a picture is drawn only from what is on disk. */
-  const inCloud = $derived(new Set(plan ? plan.files.filter((f) => !f.onDisk).map((f) => f.path) : []));
-  const pictures = new AbortController();
+  const inCloud = $derived(new Set(plan?.files.filter((f) => !f.onDisk).map((f) => f.path)));
   const openIndex = $derived(plan && opened ? plan.packs.findIndex((p) => p.path === opened) : -1);
   const openPackFiles = $derived(openIndex >= 0 && plan ? plan.files.filter((f) => f.pack === openIndex) : []);
 
-  let editTimer: ReturnType<typeof setTimeout> | undefined;
+  const pictures = new AbortController();
   onDestroy(() => {
-    mounted = false;
+    lfs.stop();
     pictures.abort();
-    clearTimeout(editTimer);
   });
 
-  function replan(state: PartialState | null) {
-    const mine = ++seq;
-    planning = true;
-    error = null;
-    repoProgress.activity("Planning LFS downloads…", () => lfsPartialPlan(repoId, state)).then(
-      (p) => {
-        if (mine !== seq || !mounted || working) {
-          return;
-        }
-        plan = p;
-        draft ??= p.state;
-        planning = false;
-      },
-      (e) => {
-        if (mine === seq && mounted && !working) {
-          error = String(e);
-          planning = false;
-        }
-      },
-    );
-  }
-  replan(null);
-
-  /** A partial repo gets a change at once (downloading what it adds); a whole one previews it. */
-  function choose(next: PartialState, label: string, pack: string | null = null) {
-    if (working && working.pack === null) {
-      return;
-    }
-    draft = next;
-    if (!partial) {
-      planning = true;
-      clearTimeout(editTimer);
-      editTimer = setTimeout(() => replan(next), 250);
-      return;
-    }
-    if (working) {
-      queued = { label, pack };
-      return;
-    }
-    void send(label, pack);
-  }
-
-  function cancelDownload() {
-    if (cancelling) {
-      return;
-    }
-    cancelling = true;
-    cancelTask(repoId).catch((e) => {
-      if (mounted) {
-        cancelling = false;
-        error = String(e);
-      }
-    });
-  }
-
-  async function withBusy(label: string, pack: string | null, task: (mine: number) => Promise<void>): Promise<number> {
-    const mine = ++seq;
-    working = { label, pack };
-    cancelling = false;
-    error = null;
-    try {
-      await task(mine);
-    } catch (e) {
-      if (mounted && mine === seq) {
-        const { kind, message } = failure(e);
-        error = kind === "cancelled" ? null : message;
-      }
-    } finally {
-      if (mounted && mine === seq) {
-        working = null;
-        cancelling = false;
-        planning = false;
-      }
-    }
-    return mine;
-  }
-
-  async function send(label: string, pack: string | null) {
-    let sent = false;
-    const mine = await withBusy(label, pack, async (idMine) => {
-      const nextDraft = draft;
-      const followed = await repoProgress.runLfs(() => lfsPartialUpdate(repoId, nextDraft, null));
-      sent = true;
-      if (mounted && idMine === seq && followed.plan) {
-        plan = followed.plan;
-      }
-    });
-    if (!mounted || mine !== seq) {
-      return;
-    }
-    const next = queued;
-    queued = null;
-    if (next) {
-      await send(next.label, next.pack);
-    } else if (!sent) {
-      await showSaved(mine);
-    }
-  }
-
-  /** The choice was saved before its download stopped: show it, so it can be taken back. */
-  async function showSaved(mine: number) {
-    try {
-      const saved = await lfsPartialPlan(repoId, null);
-      if (mounted && mine === seq && !working) {
-        plan = saved;
-        draft = saved.state;
-      }
-    } catch (e) {
-      if (mounted && mine === seq) {
-        error ??= String(e);
-      }
-    }
-  }
-
-  async function run(label: string, state: PartialState | null) {
-    if (working && working.pack === null) {
-      return;
-    }
-    queued = null;
-    clearTimeout(editTimer);
-    let done = false;
-    const mine = await withBusy(label, null, async (idMine) => {
-      const nextPlan = await repoProgress.runLfs(() => lfsPartialApply(repoId, state));
-      done = true;
-      if (mounted && idMine === seq) {
-        plan = nextPlan;
-        draft = nextPlan.state;
-      }
-    });
-    if (!done && mounted && mine === seq) {
-      await showSaved(mine);
-    }
-  }
-
-  function setLevel(pack: Pack, level: Level) {
-    if (!draft) {
-      return;
-    }
-    const now = levelIn(draft, pack.path);
-    if (now === level) {
-      return;
-    }
-    const verb = raises(now, level) ? "Downloading" : "Saving";
-    choose(withLevel(draft, pack.path, level), `${verb} ${packName(pack)}…`, pack.path);
-  }
-
-  const switchScene = (s: SceneShare, on: boolean) =>
-    draft && choose(withScene(draft, s.path, on, s.build), on ? `Downloading what ${stem(s.path)} uses…` : "Saving…");
-  const removeScene = (path: string) => draft && choose(withoutScene(draft, path), "Saving…");
-  const addScene = (path: string) => draft && choose(withScene(draft, path, true), `Downloading what ${stem(path)} uses…`);
-  const keep = (path: string) => draft && choose(withKept(draft, path), `Downloading ${path}…`, opened);
-  const free = () => draft && run("Freeing space…", draft);
-  const makePartial = () => draft && run("Keeping only what you use…", draft);
-  const whole = () => run("Downloading every LFS file…", null);
-
   function close() {
-    // Packs shown now are no longer new next time.
-    if (plan?.partial && draft) {
-      const seen = withSeen(draft, plan);
-      if (seen !== draft) {
-        lfsPartialSaveSeen(repoId, seen.seen).catch((e) => console.error("LFS downloads: saving seen packs:", e));
-      }
-    }
+    lfs.saveSeen();
     oncancel();
   }
 </script>
@@ -269,7 +61,7 @@
     LFS downloads <span class="mu">· {repoName}</span>
     {#if partial}<span class="chip">partial</span>{/if}
   {/snippet}
-  {#if !plan || !draft}
+  {#if !plan || !lfs.draft}
     {#if error}
       <p class="err" role="alert">{error}</p>
     {:else}
@@ -279,14 +71,21 @@
     <div class="lfs">
       <LfsSummary
         {plan}
-        {planning}
+        planning={lfs.planning}
         working={!!working}
         {partial}
-        ondownload={() => choose(draft!, "Downloading what your scenes use…")}
-        onmakepartial={makePartial}
+        ondownload={() => lfs.downloadScenes()}
+        onmakepartial={() => lfs.makePartial()}
       />
 
-      <LfsScenesBar {plan} {chips} {sceneChoices} onswitch={switchScene} onremove={removeScene} onadd={addScene} />
+      <LfsScenesBar
+        {plan}
+        {chips}
+        {sceneChoices}
+        onswitch={(scene, on) => lfs.switchScene(scene, on)}
+        onremove={(path) => lfs.removeScene(path)}
+        onadd={(path) => lfs.switchScene({ path, build: false }, true)}
+      />
 
       <div class="filter">
         <input class="find" type="search" placeholder="Find a pack, prop or file…" aria-label="Find a pack, prop or file" bind:value={query} />
@@ -309,11 +108,11 @@
               signal={pictures.signal}
               workingLabel={packBusy ? (working?.label ?? null) : null}
               progress={packBusy ? progress : null}
-              disabled={!draft || working?.pack === null}
+              disabled={locked}
               {cancelling}
               onopen={() => (opened = pack.path)}
-              onlevel={(level) => setLevel(pack, level)}
-              oncancel={cancelDownload}
+              onlevel={(level) => lfs.setLevel(pack, level)}
+              oncancel={() => lfs.cancel()}
             />
           {:else}
             <p class="mu">No pack matches.</p>
@@ -326,24 +125,24 @@
             {pack}
             {partial}
             files={openPackFiles}
-            disabled={!draft || working?.pack === null}
+            disabled={locked}
             {cancelling}
             workingHere={working?.pack === pack.path}
             onclose={() => (opened = null)}
-            onlevel={(level) => setLevel(pack, level)}
-            oncancel={cancelDownload}
-            onkeep={keep}
+            onlevel={(level) => lfs.setLevel(pack, level)}
+            oncancel={() => lfs.cancel()}
+            onkeep={(path) => lfs.keep(path, opened)}
           />
         {/if}
       </div>
 
-      {#if working && !working.pack}
+      {#if working && locked}
         <p class="status" role="status">
           <LoadingBar
             label={progress ? taskText(working.label.replace(/…$/, ""), progress) : working.label}
             value={taskFraction(progress)}
           />
-          <button type="button" class="sm" disabled={cancelling} onclick={cancelDownload}>{cancelling ? "Cancelling…" : "Cancel"}</button>
+          <button type="button" class="sm" disabled={cancelling} onclick={() => lfs.cancel()}>{cancelling ? "Cancelling…" : "Cancel"}</button>
         </p>
       {/if}
       {#if error}
@@ -356,7 +155,7 @@
             Saved as <code>lfs.fetchinclude</code> in .git/gitgud/lfs-include.config, included from .git/config: Sourcetree and the terminal follow it.
           </p>
           {#if partial}
-            <button type="button" class="sm" disabled={!!working} onclick={whole}>Download everything and stop choosing</button>
+            <button type="button" class="sm" disabled={!!working} onclick={() => lfs.downloadAll()}>Download everything and stop choosing</button>
           {/if}
         </div>
       {/if}
@@ -377,7 +176,7 @@
     <button type="button" class="sm ghost" aria-expanded={details} onclick={() => (details = !details)}>Details</button>
     <button type="button" onclick={close}>Close</button>
     {#if plan && partial && plan.freeable.bytes > 0}
-      <button type="button" class="pri" disabled={!!working || plan.unityOpen} onclick={free}>Free {formatBytes(plan.freeable.bytes)}</button>
+      <button type="button" class="pri" disabled={!!working || plan.unityOpen} onclick={() => lfs.free()}>Free {formatBytes(plan.freeable.bytes)}</button>
     {/if}
   {/snippet}
 </Dialog>

@@ -6,6 +6,7 @@
   import { markWords } from "$lib/markWords";
   import { reducedMotion } from "$lib/motion";
   import { prefs, setCommitHistory, setLfsPrefetch, type CommitHistory } from "$lib/prefs.svelte";
+  import { whileFresh } from "$lib/whileFresh";
   import GitSettings from "./GitSettings.svelte";
   import ModalShell from "$lib/components/chrome/ModalShell.svelte";
   import AgentsSection from "./AgentsSection.svelte";
@@ -45,7 +46,6 @@
   let prevRepo = untrack(() => activeRepoId);
   /** Counts the openings and the repos shown: what reads its values on mount starts over with each. */
   let showing = $state(0);
-  let loadSeq = 0;
 
   let activeSection = $state("sec-identity");
   let error = $state<string | null>(null);
@@ -163,28 +163,6 @@
     }
   }
 
-  function loadSettings(repoId: number | null) {
-    const seq = ++loadSeq;
-    if (repoId != null) {
-      unitySetup = undefined;
-      unityRepoSetupStatus(repoId).then(
-        (s) => {
-          if (seq === loadSeq) {
-            unitySetup = s;
-          }
-        },
-        (err) => {
-          console.error("unity setup:", err);
-          if (seq === loadSeq) {
-            unitySetup = null;
-          }
-        },
-      );
-    } else {
-      unitySetup = null;
-    }
-  }
-
   $effect(() => {
     const isOpen = open;
     const repoId = activeRepoId;
@@ -210,7 +188,19 @@
         }
       }
     });
-    loadSettings(repoId);
+    if (repoId === null) {
+      unitySetup = null;
+      return;
+    }
+    unitySetup = undefined;
+    return whileFresh(
+      unityRepoSetupStatus(repoId),
+      (s) => (unitySetup = s),
+      (err) => {
+        console.error("unity setup:", err);
+        unitySetup = null;
+      },
+    );
   });
 </script>
 
@@ -224,45 +214,45 @@
     <button type="button" class="ghost icon sm" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
   </div>
 
-    {#if error}
-      <p class="err" role="alert">{error}</p>
-    {/if}
+  {#if error}
+    <p class="err" role="alert">{error}</p>
+  {/if}
 
-    {#if everOpened}
-      <div class="layout">
-        <nav class="rail" aria-label="Settings sections">
-          <label class="find">
-            <Icon name="search" />
-            <input type="search" bind:this={field} bind:value={query} placeholder="Find a setting" aria-label="Find a setting" spellcheck="false" />
-            {#if hits}<span class="n" aria-live="polite">{hits.size}</span>{/if}
-          </label>
-          <p class="rail-h">App</p>
-          {#each appSections as s (s.id)}{@render railButton(s)}{/each}
-          {#if repoSections.length}
-            <p class="rail-h" title={activeRepoName ?? undefined}>
-              Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
-            </p>
-            {#each repoSections as s (s.id)}{@render railButton(s)}{/each}
-          {/if}
-        </nav>
+  {#if everOpened}
+    <div class="layout">
+      <nav class="rail" aria-label="Settings sections">
+        <label class="find">
+          <Icon name="search" />
+          <input type="search" bind:this={field} bind:value={query} placeholder="Find a setting" aria-label="Find a setting" spellcheck="false" />
+          {#if hits}<span class="n" aria-live="polite">{hits.size}</span>{/if}
+        </label>
+        <p class="rail-h">App</p>
+        {#each appSections as s (s.id)}{@render railButton(s)}{/each}
+        {#if repoSections.length}
+          <p class="rail-h" title={activeRepoName ?? undefined}>
+            Repository{#if activeRepoName}&nbsp;· <span class="rail-repo">{activeRepoName}</span>{/if}
+          </p>
+          {#each repoSections as s (s.id)}{@render railButton(s)}{/each}
+        {/if}
+      </nav>
 
-        <div
-          class="content"
-          role="presentation"
-          bind:this={content}
-          onscroll={followScroll}
-          onscrollend={() => (jumping = false)}
-          onwheel={() => (jumping = false)}
-          onpointerdown={() => (jumping = false)}
-        >
-          {#if hits?.size === 0}<p class="none">No setting mentions “{query.trim()}”.</p>{/if}
-          <p class="group-h" hidden={appSections.every((s) => out(s.id))}>App</p>
-          <section id="sec-identity" class="sec kit" hidden={out("sec-identity")}>
-            {#key showing}<IdentitySection {activeRepoId} {activeRepoName} onerror={report} />{/key}
-          </section>
-          <section id="sec-git" class="sec kit" aria-label="Git" hidden={out("sec-git")}>
-            <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} onchoice={ongitchoice} />
-          </section>
+      <div
+        class="content"
+        role="presentation"
+        bind:this={content}
+        onscroll={followScroll}
+        onscrollend={() => (jumping = false)}
+        onwheel={() => (jumping = false)}
+        onpointerdown={() => (jumping = false)}
+      >
+        {#if hits?.size === 0}<p class="none">No setting mentions “{query.trim()}”.</p>{/if}
+        <p class="group-h" hidden={appSections.every((s) => out(s.id))}>App</p>
+        <section id="sec-identity" class="sec kit" hidden={out("sec-identity")}>
+          {#key showing}<IdentitySection {activeRepoId} {activeRepoName} onerror={report} />{/key}
+        </section>
+        <section id="sec-git" class="sec kit" aria-label="Git" hidden={out("sec-git")}>
+          <GitSettings {activeRepoId} initial={gitInv} oninventory={(inv) => (gitInv = inv)} onchoice={ongitchoice} />
+        </section>
         <section id="sec-ssh" class="sec kit" aria-label="SSH" hidden={out("sec-ssh")}>
           {#key showing}<SshSection {activeRepoId} onerror={report} />{/key}
         </section>
@@ -337,9 +327,9 @@
             {#key showing}<AgentsSection repoId={activeRepoId} onerror={report} />{/key}
           </section>
         {/if}
-        </div>
       </div>
-    {/if}
+    </div>
+  {/if}
 </ModalShell>
 
 <style>
@@ -500,34 +490,114 @@
   }
 
   /* What every section shares. */
-  .kit :global(h3) {
-    margin: 0 0 8px;
-    font: 600 11px var(--mono);
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .kit :global(.sec-h) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-  }
-  .kit :global(.sec-h h3) {
-    margin: 0;
-  }
-  .kit :global(.running) {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 0 0 8px;
-    font-size: 12px;
-  }
-  .kit :global(.cards) {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 8px;
+  .kit :global {
+    h3 {
+      margin: 0 0 8px;
+      font: 600 11px var(--mono);
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .sec-h {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .sec-h h3 {
+      margin: 0;
+    }
+    .running {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 8px;
+      font-size: 12px;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .card-h {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card-t {
+      font: 600 12px var(--body);
+      margin-right: auto;
+    }
+    p.err {
+      margin: 0 0 8px;
+      padding: 6px 8px;
+      border-radius: 5px;
+      background: var(--bad);
+      color: var(--bad-ink);
+      font-size: 12px;
+    }
+    .prefs {
+      display: grid;
+      gap: 8px;
+    }
+    .prefs .hint {
+      margin: 0;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .prefs label:not(.chk) {
+      display: grid;
+      grid-template-columns: 184px minmax(0, 1fr);
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .chk {
+      padding-top: 2px;
+    }
+    input[type="text"],
+    input[type="email"],
+    input[type="number"],
+    select {
+      height: 26px;
+      padding: 0 8px;
+    }
+    .prefs select {
+      justify-self: start;
+      min-width: 180px;
+      max-width: 100%;
+    }
+    input[type="number"] {
+      width: 96px;
+    }
+    .ok {
+      font-size: 11.5px;
+    }
+    .diag {
+      display: grid;
+      grid-template-columns: 96px minmax(0, 1fr);
+      gap: 6px 10px;
+      margin: 0;
+      font-size: 12px;
+      align-items: baseline;
+    }
+    .diag dt {
+      color: var(--muted);
+    }
+    .diag dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    .mono {
+      font-size: 11px;
+    }
+    .gcache {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+    }
   }
   :global(.kit .card) {
     display: flex;
@@ -539,84 +609,6 @@
     border: 1px solid var(--line);
     border-radius: 7px;
     background: var(--bg);
-  }
-  .kit :global(.card-h) {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .kit :global(.card-t) {
-    font: 600 12px var(--body);
-    margin-right: auto;
-  }
-  .kit :global(p.err) {
-    margin: 0 0 8px;
-    padding: 6px 8px;
-    border-radius: 5px;
-    background: var(--bad);
-    color: var(--bad-ink);
-    font-size: 12px;
-  }
-  .kit :global(.prefs) {
-    display: grid;
-    gap: 8px;
-  }
-  .kit :global(.prefs .hint) {
-    margin: 0;
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .kit :global(.prefs label:not(.chk)) {
-    display: grid;
-    grid-template-columns: 184px minmax(0, 1fr);
-    gap: 8px;
-    align-items: center;
-    font-size: 12px;
-  }
-  .kit :global(.chk) {
-    padding-top: 2px;
-  }
-  .kit :global(input[type="text"]),
-  .kit :global(input[type="email"]),
-  .kit :global(input[type="number"]),
-  .kit :global(select) {
-    height: 26px;
-    padding: 0 8px;
-  }
-  .kit :global(.prefs select) {
-    justify-self: start;
-    min-width: 180px;
-    max-width: 100%;
-  }
-  .kit :global(input[type="number"]) {
-    width: 96px;
-  }
-  .kit :global(.ok) {
-    font-size: 11.5px;
-  }
-  .kit :global(.diag) {
-    display: grid;
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 6px 10px;
-    margin: 0;
-    font-size: 12px;
-    align-items: baseline;
-  }
-  .kit :global(.diag dt) {
-    color: var(--muted);
-  }
-  .kit :global(.diag dd) {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .kit :global(.mono) {
-    font-size: 11px;
-  }
-  .kit :global(.gcache) {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 8px;
   }
   @media (max-width: 560px) {
     .layout {

@@ -63,7 +63,7 @@
   }
 </script>
 
-<Dialog {title} width={520} layer={60} oncancel={() => !installing && onlater()} onsubmit={() => !installing && install()}>
+<Dialog {title} width={520} layer="var(--z-over-modal)" oncancel={() => !installing && onlater()} onsubmit={() => !installing && install()}>
   {#if offer.older}
     <p>gitgud installs {offer.version} and restarts. Your repos, Library and settings stay as they are.</p>
     {#if lost.length}

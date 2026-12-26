@@ -273,7 +273,7 @@ describe("StatusList actions", () => {
     expect(onselectfile).toHaveBeenCalledWith("gone.txt", "unstaged", { ctrl: false, shift: true });
   });
 
-  it("draws 300 rows of a big group at first, more on demand, and always the selected one", async () => {
+  it("draws the first rows of a big group, room for the others, and always the selected one", async () => {
     const many: Entry[] = Array.from({ length: 1000 }, (_, i) => ({
       path: `f${String(i).padStart(4, "0")}.cs`,
       kind: "untracked",
@@ -283,15 +283,14 @@ describe("StatusList actions", () => {
     const onstage = vi.fn();
     const view = renderList({ status: status(many), onstage, onunstage: vi.fn() });
     const list = () => screen.getByRole("list", { name: "Untracked" });
-    expect(within(list()).getAllByRole("listitem")).toHaveLength(301);
+    expect(within(list()).getAllByRole("listitem")).toHaveLength(240);
+    const room = [...list().querySelectorAll<HTMLElement>("li[aria-hidden]")].map((li) => parseInt(li.style.height.replace("calc(", "")));
+    expect(room.reduce((a, b) => a + b)).toBe(760);
     expect(screen.getByRole("heading", { name: /Untracked 1000/ })).toBeInTheDocument();
-
-    await fireEvent.click(within(list()).getByRole("button", { name: "700 more…" }));
-    expect(within(list()).getAllByRole("listitem")).toHaveLength(601);
 
     await view.rerender({ selected: { path: "f0950.cs", side: "unstaged" } });
     expect(within(list()).getByText("f0950.cs")).toBeInTheDocument();
-    expect(within(list()).queryByRole("button", { name: /more…/ })).toBeNull();
+    expect(within(list()).getAllByRole("listitem")).toHaveLength(360);
 
     await fireEvent.click(screen.getByRole("button", { name: "Stage all (Untracked)" }));
     expect(onstage.mock.calls[0][0]).toHaveLength(1000);

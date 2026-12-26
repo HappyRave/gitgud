@@ -8,6 +8,10 @@
   font-size: 11px;
   color: var(--muted);
 }
+/* The waves and the picture need the room more; the facts beside the name say the essential. */
+.viewer.short:is(.audio, .video) > .cap {
+  display: none;
+}
 
 /* What a viewer shows until its file is read, or instead of it. */
 :where(.viewer .state) {
@@ -15,21 +19,36 @@
   font-size: 11.5px;
 }
 
-:where(.transport .play) {
-  width: 25px;
-  height: 25px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--l0);
-  color: var(--on-l0);
-  font-size: 10px;
-  cursor: default;
-  flex: none;
+/* A label over a picture, readable on any of them. */
+:where(.on-picture) {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: 10.5px var(--mono);
+  background: rgb(10 14 20 / 0.6);
+  color: #f2f4f7;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
-:where(.transport .play):focus-visible {
-  outline: 2px solid var(--fg);
+/* Two versions over each other: Swipe cuts both at --cut (and leaves their shadows), Onion fades the earlier one. */
+.sheets.swipe > .sheet.before {
+  clip-path: inset(-6px calc(100% - var(--cut)) -6px -6px);
+}
+.sheets.swipe > .sheet.after {
+  clip-path: inset(-6px -6px -6px var(--cut));
+}
+.sheets.onion > .sheet.before {
+  z-index: 1;
+  opacity: var(--onion);
+}
+.sheets:is(.swipe, .onion) .sheet-label {
+  display: none;
+}
+.sheets.stacked:is(.swipe, .onion) {
+  display: grid;
+}
+.sheets.stacked:is(.swipe, .onion) > .sheet {
+  grid-area: 1 / 1;
 }
 
 :where(.swipe-line) {
@@ -48,7 +67,7 @@
   background: var(--l0);
 }
 
-:where(.swipe-line .handle, .swipe .handle) {
+:where(.swipe-line .handle) {
   position: absolute;
   top: 50%;
   left: -14px;

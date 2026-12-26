@@ -51,6 +51,6 @@
     padding: 0 2px;
     border-radius: 7px;
     font: 700 7.5px var(--mono);
-    color: #10141b;
+    color: var(--on-person);
   }
 </style>

@@ -1,4 +1,5 @@
 import type { VideoInfo } from "$lib/api";
+import type { CaptionPart } from "./caption";
 
 /** Containers Rust reads fps and codec from; others (WebM) rely on the player. */
 export const hasBoxes = (path: string) => /\.(mp4|m4v|mov)$/i.test(path);
@@ -19,8 +20,8 @@ export const quality = (h: number) => (h >= 2160 ? "4K" : h > 0 ? `${h}p` : "");
 export function videoCaption(
   before: { info: VideoInfo | null; meta: PlayerMeta } | null,
   after: { info: VideoInfo | null; meta: PlayerMeta },
-): { text: string; changed: boolean }[] {
-  const pair = (f: (s: NonNullable<typeof before>) => string | null) => {
+): CaptionPart[] {
+  const pair = (f: (s: NonNullable<typeof before>) => string | null): CaptionPart | null => {
     const a = f(after);
     const b = before ? f(before) : a;
     if (a === null) {
@@ -35,7 +36,7 @@ export function videoCaption(
     pair((s) => s.info?.codec ?? null),
     pair((s) => (s.info?.bitrate ? mbps(s.info.bitrate) : null)),
     pair((s) => (s.info ? (s.info.audioCodec ? `sound ${s.info.audioCodec}` : "no sound") : null)),
-  ].filter((p): p is { text: string; changed: boolean } => p !== null);
+  ].filter((p) => p !== null);
 }
 
 /** "00:04.3": minutes, seconds and tenths. */

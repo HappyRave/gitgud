@@ -1,4 +1,5 @@
 import type { AudioInfo } from "$lib/api";
+import type { CaptionPart } from "./caption";
 
 /** Formats the webview can't decode; they're played from Rust's WAV (`/audio`). */
 const NEEDS_WAV = /\.(aiff?|aifc|caf)$/i;
@@ -8,11 +9,6 @@ export const needsWav = (path: string) => NEEDS_WAV.test(path);
 const sec = (s: number) => `${s.toFixed(2)} s`;
 const db = (v: number | null) => (v === null ? "silent" : `${v.toFixed(1).replace("-", "−")} dBFS`);
 const signed = (v: number, digits: number, unit: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(digits)} ${unit}`;
-
-export interface CaptionPart {
-  text: string;
-  changed: boolean;
-}
 
 function rate(hz: number) {
   return hz % 1000 === 0 ? `${hz / 1000} kHz` : `${(hz / 1000).toFixed(1)} kHz`;

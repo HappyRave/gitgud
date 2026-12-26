@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { PickList } from "$lib/pickList.svelte";
+
   let {
     value = $bindable(""),
     suggestions,
@@ -15,7 +17,6 @@
 
   const listId = $props.id();
   let open = $state(false);
-  let active = $state(-1);
 
   const MAX_ROWS = 100;
 
@@ -26,6 +27,10 @@
   });
   const shown = $derived(hits.slice(0, MAX_ROWS));
 
+  /** Nothing is highlighted until an arrow key is used: Enter then submits what was typed. */
+  const picks = new PickList(() => shown, pick);
+  picks.go(-1);
+
   function pick(s: string) {
     value = s;
     open = false;
@@ -35,21 +40,14 @@
     if (!open || shown.length === 0) {
       if (e.key === "ArrowDown") {
         open = true;
-        active = 0;
+        picks.go(0);
         e.preventDefault();
       }
-      return;
-    }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      active = (active + step + shown.length) % shown.length;
-    } else if (e.key === "Enter" && active >= 0) {
-      e.preventDefault();
-      pick(shown[active]);
     } else if (e.key === "Escape") {
       e.stopPropagation();
       open = false;
+    } else {
+      picks.onkeydown(e);
     }
   }
 </script>
@@ -70,20 +68,20 @@
     onblur={() => (open = false)}
     oninput={() => {
       open = true;
-      active = -1;
+      picks.go(-1);
     }}
     onkeydown={onKeydown}
   />
   {#if open && shown.length > 0}
-    <ul class="menu" id={listId} role="listbox" aria-label="{label} suggestions">
+    <ul class="menu" id={listId} role="listbox" aria-label="{label} suggestions" {@attach picks.follow}>
       {#each shown as s, i (s)}
         <li>
           <button
             type="button"
             tabindex="-1"
             role="option"
-            aria-selected={i === active}
-            class:on={i === active}
+            aria-selected={i === picks.at}
+            class:on={i === picks.at}
             title={s}
             onmousedown={(e) => e.preventDefault()}
             onclick={() => pick(s)}>{s}</button
@@ -123,15 +121,11 @@
     background: transparent;
     font: inherit;
     color: inherit;
-    box-sizing: border-box;
     display: flex;
-    align-items: center;
     width: 100%;
     height: 26px;
     padding: 0 10px;
     border-radius: 4px;
-    cursor: default;
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }

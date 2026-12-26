@@ -1,26 +1,15 @@
 <script lang="ts">
-  import { tick, untrack, type Snippet } from "svelte";
-  import {
-    propertyMerge,
-    propertyMergeCheck,
-    propertyMergeDraft,
-    type MergeCheck,
-    type MergeRow,
-    type PropertyMerge,
-    type RowPick,
-  } from "$lib/api";
+  import { tick, type Snippet } from "svelte";
+  import type { MergeRow, PropertyMerge, RowPick } from "$lib/api";
   import { inTextField } from "$lib/keys";
   import { HeldPicks, type PropertyPicks } from "$lib/merge/heldPicks";
-  import { type Choice, type Filter, choiceOf, matches, picksSince, resultText, toPicks } from "$lib/merge/property";
-  import { ResultDraft } from "$lib/merge/resultDraft.svelte";
-  import { setModelShading } from "$lib/prefs.svelte";
+  import { type Filter, resultText, toPicks } from "$lib/merge/property";
+  import { PropertyTable } from "$lib/merge/propertyTable.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
-  import { sameData } from "$lib/util";
+  import { plural } from "$lib/text";
   import FileName from "$lib/components/chrome/FileName.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import MergeResultPane from "./MergeResultPane.svelte";
-
-  const repoProgress = getRepoProgress();
 
   let {
     repoId,
@@ -54,264 +43,51 @@
     onfallbacktext: (reason: string) => void;
   } = $props();
 
-  /** One-sided rows and clash slices shown before incremental pagination. */
-  const SHOWN = 400;
-  const CLASH_STEP = 200;
-
-  let merge = $state<PropertyMerge | null>(null);
-  const picks = $derived(held.picks);
-  let filter = $state<Filter>("all");
-  let currentId = $state<string | null>(null);
-  let editing = $state<{ id: string; opened: string; value: string } | null>(null);
-  let showAll = $state(false);
-  let clashLimit = $state(CLASH_STEP);
-  let check = $state<MergeCheck | null>(null);
-  let checkError = $state<string | null>(null);
-  let resultOpen = $state(false);
-  const draft = new ResultDraft((picked) =>
-    repoProgress.activity("Drafting merged Unity file…", () => propertyMergeDraft(repoId, path, toPicks(rows, picked))),
+  const table = new PropertyTable(
+    {
+      get repoId() {
+        return repoId;
+      },
+      get path() {
+        return path;
+      },
+      get held() {
+        return held;
+      },
+    },
+    getRepoProgress().activity,
   );
-  let loadedFileKey = "";
+  const merge = $derived(table.merge);
+  const clashes = $derived(table.clashes);
+  const oneSided = $derived(table.oneSided);
+  const left = $derived(table.left);
+  const kept = $derived(table.kept);
+  const check = $derived(table.check);
+  const showResult = $derived(table.has3d && table.resultOpen);
   let resultEl = $state<HTMLElement | null>(null);
   let editInput = $state<HTMLInputElement | null>(null);
-  const has3d = $derived(/\.(unity|prefab)$/i.test(path));
-
-  const rows = $derived(merge?.rows ?? []);
-  const rowStats = $derived.by(() => {
-    const clashes: MergeRow[] = [];
-    const oneSidedAll: MergeRow[] = [];
-    let totalClashes = 0;
-    for (const r of rows) {
-      if (r.source === "clash") {
-        totalClashes += 1;
-      }
-      if (!matches(r, filter)) {
-        continue;
-      }
-      if (r.source === "clash") {
-        clashes.push(r);
-      } else {
-        oneSidedAll.push(r);
-      }
-    }
-    return { clashes, oneSidedAll, totalClashes };
-  });
-  const clashesAll = $derived(rowStats.clashes);
-  const clashes = $derived.by(() => {
-    if (clashesAll.length <= clashLimit) {
-      return clashesAll;
-    }
-    const idx = currentId ? clashesAll.findIndex((r) => r.id === currentId) : -1;
-    const end = idx >= clashLimit ? idx + 1 : clashLimit;
-    return clashesAll.slice(0, end);
-  });
-  const oneSidedAll = $derived(rowStats.oneSidedAll);
-  const oneSided = $derived(showAll ? oneSidedAll : oneSidedAll.slice(0, SHOWN));
-  const navigable = $derived([...clashes, ...oneSided]);
-  const totalClashes = $derived(rowStats.totalClashes);
-  const current = $derived(navigable.find((r) => r.id === currentId) ?? null);
-  const pickSummary = $derived.by(() => {
-    let leftCount = 0;
-    let yours = 0;
-    let theirs = 0;
-    let edited = 0;
-    for (const r of rows) {
-      if (r.source === "clash" && !picks.has(r.id)) {
-        leftCount += 1;
-      }
-      const c = choiceOf(r, picks);
-      if (c === "yours") {
-        yours += 1;
-      } else if (c === "theirs") {
-        theirs += 1;
-      } else if (c) {
-        edited += 1;
-      }
-    }
-    return { left: leftCount, kept: { yours, theirs, edited } };
-  });
-  const left = $derived(pickSummary.left);
-  const kept = $derived(pickSummary.kept);
 
   $effect(() => {
-    const key = `${repoId}:${path}:${revision}`;
-    const fileKey = `${repoId}:${path}`;
-    let stale = false;
-    untrack(() => {
-      if (!has3d && resultOpen) {
-        resultOpen = false;
-      }
-      if (fileKey !== loadedFileKey) {
-        loadedFileKey = fileKey;
-        editing = null;
-        merge = null;
-        filter = "all";
-        showAll = false;
-        clashLimit = CLASH_STEP;
-        currentId = null;
-        check = null;
-        checkError = null;
-        draft.reset();
-      }
-    });
-    repoProgress.activity("Loading property merge…", () => propertyMerge(repoId, path)).then(
-      (m) => {
-        if (stale || key !== `${repoId}:${path}:${revision}`) {
-          return;
-        }
-        // A status read that left the conflict as it was keeps the picks' check and the 3D result.
-        if (sameData(m, merge)) {
-          return;
-        }
-        const byId = new Map(m.rows.map((r) => [r.id, r]));
-        const pickedOn = new Map(held.on?.path === m.path ? held.on.rows.map((r) => [r.id, r]) : []);
-        for (const id of [...picks.keys()]) {
-          if (!byId.has(id) || !sameData(byId.get(id), pickedOn.get(id))) {
-            picks.delete(id);
-          }
-        }
-        held.on = m;
-        merge = m;
-        if (editing && !byId.has(editing.id)) {
-          editing = null;
-        }
-        if (!currentId || !byId.has(currentId)) {
-          currentId = m.rows[0]?.id ?? null;
-        }
-        draft.reset();
-        if (has3d && resultOpen) {
-          buildResult();
-        }
-      },
-      (err) => {
-        if (!stale) {
-          onfallbacktext(String(err));
-        }
-      },
-    );
-    return () => {
-      stale = true;
-    };
+    void revision;
+    return table.load((err) => onfallbacktext(String(err)));
   });
-
-  // The integrity check runs on the result once every clash has a pick.
-  $effect(() => {
-    if (!merge || left > 0) {
-      check = null;
-      return;
-    }
-    const sent = toPicks(rows, picks);
-    let stale = false;
-    const timer = setTimeout(() => {
-      repoProgress.activity("Checking property merge…", () => propertyMergeCheck(repoId, path, sent)).then(
-        (c) => {
-          if (!stale) {
-            check = c;
-            checkError = null;
-          }
-        },
-        (err) => {
-          if (!stale) {
-            checkError = String(err);
-          }
-        },
-      );
-    }, 250);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  });
-
-  const since = $derived(draft.built ? picksSince(rows, draft.built.picks, picks) : 0);
-
-  function buildResult() {
-    if (merge) {
-      void draft.build(picks);
-    }
-  }
-
-  function toggleResult() {
-    resultOpen = !resultOpen;
-    if (resultOpen) {
-      setModelShading("changes");
-      if (!draft.built || since > 0) {
-        buildResult();
-      }
-    }
-  }
-
-  function choose(row: MergeRow, choice: Choice) {
-    currentId = row.id;
-    picks.set(row.id, choice);
-    if (row.source === "clash") {
-      const at = navigable.indexOf(row);
-      const next = navigable.find((r, i) => i > at && r.source === "clash" && !picks.has(r.id));
-      if (next) {
-        currentId = next.id;
-      }
-    }
-  }
-
-  /** Every clash to one side; one-sided changes keep their own. */
-  function pickAll(side: "yours" | "theirs") {
-    for (const row of rows) {
-      if (row.source === "clash") {
-        picks.set(row.id, side);
-      }
-    }
-  }
+  $effect(() => table.checkResult());
 
   function startEdit(row: MergeRow) {
-    if (!row.editable) {
-      return;
-    }
-    currentId = row.id;
-    const c = choiceOf(row, picks);
-    const value =
-      typeof c === "object" && c !== null ? c.custom : ((c === "theirs" ? row.theirsRaw : row.yoursRaw) ?? "").trim();
-    editing = { id: row.id, opened: value, value };
+    table.startEdit(row);
     tick().then(() => editInput?.focus());
   }
 
-  function commitEdit(row: MergeRow) {
-    if (editing?.id !== row.id) {
-      return;
-    }
-    picks.set(row.id, { custom: editing.value });
-    editing = null;
-  }
-
-  /** Clicking away keeps what was typed; an untouched box only closes. */
-  function leaveEdit(row: MergeRow) {
-    if (editing && editing.value !== editing.opened) {
-      commitEdit(row);
-    } else {
-      editing = null;
-    }
-  }
-
   function save() {
-    if (!merge || left > 0 || busy) {
-      return;
+    if (merge && left === 0 && !busy) {
+      onresolve(toPicks(merge.rows, table.picks));
     }
-    onresolve(toPicks(rows, picks));
-  }
-
-  function move(step: number) {
-    if (navigable.length === 0) {
-      return;
-    }
-    const at = current ? navigable.indexOf(current) : -1;
-    const next = navigable[Math.max(0, Math.min(navigable.length - 1, at + step))];
-    currentId = next.id;
-    document.getElementById(`pm-${next.id}`)?.scrollIntoView({ block: "nearest" });
   }
 
   function onKeydown(event: KeyboardEvent) {
     if (
       suspended ||
-      editing ||
+      table.editing ||
       event.altKey ||
       event.metaKey ||
       inTextField(event.target) ||
@@ -326,27 +102,27 @@
       }
       return;
     }
-    if ((event.key === "r" || event.key === "R") && resultOpen && !draft.building) {
+    if ((event.key === "r" || event.key === "R") && table.resultOpen && !table.draft.building) {
       event.preventDefault();
-      buildResult();
+      table.build();
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      move(event.key === "ArrowDown" ? 1 : -1);
+      const at = table.move(event.key === "ArrowDown" ? 1 : -1);
+      document.getElementById(`pm-${at}`)?.scrollIntoView({ block: "nearest" });
       return;
     }
+    const { current } = table;
     if (!current) {
       return;
     }
     if (event.key === "1" || event.key === "2") {
       event.preventDefault();
-      choose(current, event.key === "1" ? "yours" : "theirs");
-    } else if (event.key === "e" || event.key === "E") {
-      if (current.editable) {
-        event.preventDefault();
-        startEdit(current);
-      }
+      table.choose(current, event.key === "1" ? "yours" : "theirs");
+    } else if ((event.key === "e" || event.key === "E") && current.editable) {
+      event.preventDefault();
+      startEdit(current);
     }
   }
 
@@ -365,34 +141,31 @@
 
 {#snippet valueCell(row: MergeRow, side: "yours" | "theirs")}
   {@const text = side === "yours" ? row.yours : row.theirs}
-  {@const chosen = choiceOf(row, picks) === side}
+  {@const choice = table.choiceOf(row)}
+  {@const chosen = choice === side}
   {@const unchanged = row.source !== "clash" && row.source !== side}
   <button
     type="button"
     class="v {side}"
     class:choice={row.source === "clash"}
     class:chosen
-    class:settled={row.source === "clash" && choiceOf(row, picks) !== null}
+    class:settled={row.source === "clash" && choice !== null}
     class:same={unchanged && !chosen}
     title={text ?? "absent"}
     aria-label="{sideName(side)}: {text ?? 'absent'}"
     onclick={(e) => {
       e.stopPropagation();
-      choose(row, side);
+      table.choose(row, side);
     }}
     >{#if row.source === "clash"}<span class="val">{text ?? "—"}</span><span class="k">{side === "yours" ? 1 : 2}</span>{:else}{text ?? "—"}{/if}</button
   >
 {/snippet}
 
 {#snippet tableRow(row: MergeRow)}
-  {@const choice = choiceOf(row, picks)}
+  {@const choice = table.choiceOf(row)}
   {@const result = resultText(row, choice)}
-  <tr
-    id="pm-{row.id}"
-    class:clash={row.source === "clash"}
-    class:active={row.id === currentId}
-    onclick={() => (currentId = row.id)}
-  >
+  {@const active = row.id === table.currentId}
+  <tr id="pm-{row.id}" class:clash={row.source === "clash"} class:active onclick={() => (table.currentId = row.id)}>
     <td class="prop">
       <div class="obj">{row.objectPath}{#if row.component}<span class="comp">{" › "}{row.component}</span>{/if}</div>
       <div class="pname mono">{row.property}</div>
@@ -401,53 +174,53 @@
     <td>{@render valueCell(row, "yours")}</td>
     <td>{@render valueCell(row, "theirs")}</td>
     <td class="res">
-      {#if editing?.id === row.id}
+      {#if table.editing?.id === row.id}
         <span class="editrow">
           <input
             bind:this={editInput}
             type="text"
             aria-label="Edit {row.property}"
-            bind:value={editing.value}
+            bind:value={table.editing.value}
             onkeydown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                commitEdit(row);
+                table.commitEdit();
               } else if (e.key === "Escape") {
                 e.preventDefault();
-                editing = null;
+                table.editing = null;
               }
             }}
-            onblur={() => leaveEdit(row)}
+            onblur={() => table.leaveEdit()}
           />
-          <button type="button" class="sm" onmousedown={(e) => e.preventDefault()} onclick={() => commitEdit(row)}>Set</button>
+          <button type="button" class="sm" onmousedown={(e) => e.preventDefault()} onclick={() => table.commitEdit()}>Set</button>
         </span>
       {:else if result === null}
         <span class="v need">pick 1 · 2{row.editable ? " · E" : ""}</span>
       {:else}
         <div class="made">
-        <span class="v out" title={result}>{result}</span>
-        {#if typeof choice === "object"}
-          <span class="chip edited">edited</span>
-        {:else if choice}
-          <span class="chip {choice}">{choice}</span>
-        {/if}
-        {#if row.editable}
-          <button
-            type="button"
-            class="edit"
-            aria-label="Edit {row.property}"
-            title="Edit (E)"
-            onclick={(e) => {
-              e.stopPropagation();
-              startEdit(row);
-            }}>E</button
-          >
-        {/if}
+          <span class="v out" title={result}>{result}</span>
+          {#if typeof choice === "object"}
+            <span class="chip edited">edited</span>
+          {:else if choice}
+            <span class="chip {choice}">{choice}</span>
+          {/if}
+          {#if row.editable}
+            <button
+              type="button"
+              class="edit"
+              aria-label="Edit {row.property}"
+              title="Edit (E)"
+              onclick={(e) => {
+                e.stopPropagation();
+                startEdit(row);
+              }}>E</button
+            >
+          {/if}
         </div>
       {/if}
     </td>
   </tr>
-  {#if row.id === currentId && (row.kind === "order" || row.yoursDetail.length > 0 || row.theirsDetail.length > 0)}
+  {#if active && (row.kind === "order" || row.yoursDetail.length > 0 || row.theirsDetail.length > 0)}
     <tr class="detail">
       <td colspan="5">
         {#if row.kind === "order"}
@@ -457,7 +230,7 @@
           {#each ["yours", "theirs"] as const as side (side)}
             {@const lines = side === "yours" ? row.yoursDetail : row.theirsDetail}
             {#if lines.length > 0}
-              <button type="button" class="card {side}" class:chosen={choiceOf(row, picks) === side} onclick={() => choose(row, side)}>
+              <button type="button" class="card {side}" class:chosen={choice === side} onclick={() => table.choose(row, side)}>
                 <b>
                   {#if row.kind === "order"}
                     {side === "yours" ? "Yours" : "Theirs"} first
@@ -481,20 +254,22 @@
 <section class="umt" aria-label="Merge by property for {path}">
   <div class="fbar wrap">
     <FileName {path} />
-    {#if merge && totalClashes > 0}
+    {#if table.totalClashes > 0}
       <span>· {left === 0 ? "every clash picked" : `${left} ${left === 1 ? "clash" : "clashes"} left`}</span>
     {/if}
     <span class="r">
       {@render tools?.()}
-      {#if totalClashes > 0}
-        <button type="button" class="sm" title="Pick {yoursLabel} for every clash" onclick={() => pickAll("yours")}>All yours</button>
-        <button type="button" class="sm" title="Pick {theirsLabel} for every clash" onclick={() => pickAll("theirs")}>All theirs</button>
+      {#if table.totalClashes > 0}
+        <button type="button" class="sm" title="Pick {yoursLabel} for every clash" onclick={() => table.pickAll("yours")}>All yours</button>
+        <button type="button" class="sm" title="Pick {theirsLabel} for every clash" onclick={() => table.pickAll("theirs")}>All theirs</button>
       {/if}
       {#if onback}
         <button type="button" class="sm" onclick={onback}>Pick a side instead</button>
       {/if}
-      {#if has3d}
-        <button type="button" class="sm" class:on={resultOpen} disabled={!merge} aria-pressed={resultOpen} onclick={toggleResult}>Result in 3D</button>
+      {#if table.has3d}
+        <button type="button" class="sm" class:on={showResult} disabled={!merge} aria-pressed={showResult} onclick={() => table.toggleResult()}
+          >Result in 3D</button
+        >
       {/if}
       <button type="button" class="pri sm" disabled={!merge || left > 0 || busy} onclick={save}>Save and mark resolved</button>
     </span>
@@ -503,87 +278,98 @@
   {#if !merge}
     <p class="note">Reading the three versions…</p>
   {:else}
-    <div class="body" class:split={has3d && resultOpen}>
-    <div class="left">
-    <div class="pills" role="group" aria-label="Show">
-      {#each FILTERS as f (f.id)}
-        <button type="button" class="chip sm" class:on={filter === f.id} aria-pressed={filter === f.id} onclick={() => (filter = f.id)}>
-          {f.label} <span class="n">{f.count(merge)}</span>
-        </button>
-      {/each}
-    </div>
-    <div class="scroll">
-      {#if rows.length === 0}
-        <p class="note">Both sides made the same changes: save to take them.</p>
-      {:else}
-        <table class="tbl" aria-label="Changes">
-          <thead>
-            <tr>
-              <th>Object › Component › Property</th>
-              <th>Base</th>
-              <th class="col-yours">{yoursLabel} <span class="k">1</span></th>
-              <th class="col-theirs">{theirsLabel} <span class="k">2</span></th>
-              <th>Result <span class="k">E</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#if clashes.length > 0}
-              <tr class="grp-row"><td colspan="5">Clashes · {left} to pick</td></tr>
-              {#each clashes as row (row.id)}
-                {@render tableRow(row)}
-              {/each}
-              {#if clashes.length < clashesAll.length}
-                <tr class="more">
-                  <td colspan="5">
-                    {clashesAll.length - clashes.length} more clashes
-                    <button type="button" class="sm" onclick={() => (clashLimit += CLASH_STEP)}>Show more</button>
-                  </td>
-                </tr>
-              {/if}
-            {/if}
-            {#if oneSidedAll.length > 0}
-              <tr class="grp-row"><td colspan="5">Changed on one side · applied · {oneSidedAll.length}</td></tr>
-              {#each oneSided as row (row.id)}
-                {@render tableRow(row)}
-              {/each}
-              {#if oneSided.length < oneSidedAll.length}
-                <tr class="more">
-                  <td colspan="5">
-                    {oneSidedAll.length - oneSided.length} more
-                    <button type="button" class="sm" onclick={() => (showAll = true)}>Show all</button>
-                  </td>
-                </tr>
-              {/if}
-            {/if}
-          </tbody>
-        </table>
-      {/if}
-
-      {#if left === 0}
-        <section class="summary" aria-label="Merge summary">
-          <b>The result keeps {kept.yours} change{kept.yours === 1 ? "" : "s"} from {yoursLabel}, {kept.theirs} from {theirsLabel}{kept.edited ? `, ${kept.edited} edited` : ""}.</b>
-          {#if checkError}
-            <span class="bad">{checkError}</span>
-          {:else if !check}
-            <span class="muted">Checking the result…</span>
-          {:else if check.issues.length === 0}
-            <span class="ok"><Icon name="check" /> No broken references or duplicate fileIDs</span>
+    <div class="body" class:split={showResult}>
+      <div class="left">
+        <div class="pills" role="group" aria-label="Show">
+          {#each FILTERS as f (f.id)}
+            {@const on = table.filter === f.id}
+            <button type="button" class="chip sm" class:on aria-pressed={on} onclick={() => (table.filter = f.id)}>
+              {f.label} <span class="n">{f.count(merge)}</span>
+            </button>
+          {/each}
+        </div>
+        <div class="scroll">
+          {#if merge.rows.length === 0}
+            <p class="note">Both sides made the same changes: save to take them.</p>
           {:else}
-            <span class="bad"><Icon name="warning" /> {check.issues.length} issue{check.issues.length === 1 ? "" : "s"} in the result:</span>
-            <ul>
-              {#each check.issues as issue, i (i)}
-                <li>{issue.detail}</li>
-              {/each}
-            </ul>
+            <table class="tbl" aria-label="Changes">
+              <thead>
+                <tr>
+                  <th>Object › Component › Property</th>
+                  <th>Base</th>
+                  <th class="col-yours">{yoursLabel} <span class="k">1</span></th>
+                  <th class="col-theirs">{theirsLabel} <span class="k">2</span></th>
+                  <th>Result <span class="k">E</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#if clashes.length > 0}
+                  <tr class="grp-row"><td colspan="5">Clashes · {left} to pick</td></tr>
+                  {#each clashes as row (row.id)}
+                    {@render tableRow(row)}
+                  {/each}
+                  {#if table.clashesHidden > 0}
+                    <tr class="more">
+                      <td colspan="5">
+                        {table.clashesHidden} more clashes
+                        <button type="button" class="sm" onclick={() => table.showMoreClashes()}>Show more</button>
+                      </td>
+                    </tr>
+                  {/if}
+                {/if}
+                {#if oneSided.length > 0}
+                  <tr class="grp-row"><td colspan="5">Changed on one side · applied · {table.oneSidedCount}</td></tr>
+                  {#each oneSided as row (row.id)}
+                    {@render tableRow(row)}
+                  {/each}
+                  {#if oneSided.length < table.oneSidedCount}
+                    <tr class="more">
+                      <td colspan="5">
+                        {table.oneSidedCount - oneSided.length} more
+                        <button type="button" class="sm" onclick={() => table.showAll()}>Show all</button>
+                      </td>
+                    </tr>
+                  {/if}
+                {/if}
+              </tbody>
+            </table>
           {/if}
-          <span class="muted">Saving writes the file and stages it{onback ? "; git stores it in LFS again" : ""}. Ctrl+Z undoes it.</span>
-        </section>
+
+          {#if left === 0}
+            <section class="summary" aria-label="Merge summary">
+              <b>The result keeps {plural(kept.yours, "change")} from {yoursLabel}, {kept.theirs} from {theirsLabel}{kept.edited ? `, ${kept.edited} edited` : ""}.</b>
+              {#if table.checkError}
+                <span class="bad">{table.checkError}</span>
+              {:else if !check}
+                <span class="muted">Checking the result…</span>
+              {:else if check.issues.length === 0}
+                <span class="ok"><Icon name="check" /> No broken references or duplicate fileIDs</span>
+              {:else}
+                <span class="bad"><Icon name="warning" /> {plural(check.issues.length, "issue")} in the result:</span>
+                <ul>
+                  {#each check.issues as issue, i (i)}
+                    <li>{issue.detail}</li>
+                  {/each}
+                </ul>
+              {/if}
+              <span class="muted">Saving writes the file and stages it{onback ? "; git stores it in LFS again" : ""}. Ctrl+Z undoes it.</span>
+            </section>
+          {/if}
+        </div>
+      </div>
+      {#if showResult}
+        <MergeResultPane
+          {repoId}
+          {path}
+          draft={table.draft}
+          rows={merge.rows}
+          since={table.since}
+          {yoursLabel}
+          {theirsLabel}
+          onbuild={() => table.build()}
+          bind:el={resultEl}
+        />
       {/if}
-    </div>
-    </div>
-    {#if has3d && resultOpen}
-      <MergeResultPane {repoId} {path} {draft} {rows} {since} {yoursLabel} {theirsLabel} onbuild={buildResult} bind:el={resultEl} />
-    {/if}
     </div>
   {/if}
 </section>

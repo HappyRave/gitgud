@@ -23,7 +23,7 @@
     /** The picked option; null when none is. */
     value: V | null;
     size?: "tbtn" | "xs" | "sm";
-    onpick: (value: V) => void;
+    onpick: (value: V, event: MouseEvent) => void;
   } = $props();
 </script>
 
@@ -37,7 +37,7 @@
       aria-checked={value === o.value}
       disabled={o.disabled}
       title={o.title}
-      onclick={() => onpick(o.value)}
+      onclick={(e) => onpick(o.value, e)}
       >{#if o.icon}<Icon name={o.icon} /><span>{o.label}</span>{:else}{o.label}{/if}</button
     >
   {/each}

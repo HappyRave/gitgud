@@ -1,7 +1,6 @@
 import type { Component } from "svelte";
 import { type Failure, failure } from "./failure";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyComponent = Component<any, any, any>;
 
 const loaded = new Map<string, AnyComponent>();

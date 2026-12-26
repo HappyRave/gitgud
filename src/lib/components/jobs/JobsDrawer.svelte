@@ -295,9 +295,6 @@
   .muted {
     color: var(--muted);
   }
-  .sp {
-    flex: 1;
-  }
   .rows {
     flex: 1;
     overflow-y: auto;

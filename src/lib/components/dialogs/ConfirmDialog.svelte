@@ -46,7 +46,4 @@
   p {
     margin: 0;
   }
-  .sp {
-    flex: 1;
-  }
 </style>

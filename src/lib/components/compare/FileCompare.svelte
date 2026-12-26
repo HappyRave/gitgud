@@ -32,7 +32,7 @@
 
 <section class="file-compare" aria-label="Compare files">
   <h3 class="dh">
-    <span class="name" title={files[0].path}>{labels[0]}</span>
+    <span class="cut" title={files[0].path}>{labels[0]}</span>
     <span class="vs">vs</span>
     {#if files.length > 2}
       <select aria-label="Compare with" value={other} onchange={(e) => (picked = Number(e.currentTarget.value))}>
@@ -41,7 +41,7 @@
         {/each}
       </select>
     {:else}
-      <span class="name" title={files[1].path}>{labels[1]}</span>
+      <span class="cut" title={files[1].path}>{labels[1]}</span>
     {/if}
     <button type="button" class="bare mode" onclick={onclose}>Close</button>
   </h3>
@@ -78,11 +78,6 @@
     border-bottom: 1px solid var(--line);
     font: 600 12px var(--body);
   }
-  .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .vs {
     flex: none;
     color: var(--muted);
@@ -94,13 +89,8 @@
   }
   .mode {
     margin-left: auto;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
     color: var(--muted);
     font: 11px var(--mono);
-    cursor: default;
   }
   .mode:hover {
     color: var(--fg);

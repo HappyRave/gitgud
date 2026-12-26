@@ -84,8 +84,7 @@
 
   const valid = $derived(url.trim().length > 0 && dest.trim().length > 0);
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
+  function submit() {
     if (!valid || cloning) {
       return;
     }
@@ -94,107 +93,101 @@
   }
 </script>
 
-<Dialog title="Clone a repository" width={500} {oncancel}>
-  <form onsubmit={submit}>
-    {#if error || cancelError}
-      <p role="alert" class="flag bad">{error ?? cancelError}</p>
-    {/if}
+<Dialog title="Clone a repository" width={500} gap={10} {oncancel} onsubmit={submit}>
+  {#if error || cancelError}
+    <p role="alert" class="flag bad">{error ?? cancelError}</p>
+  {/if}
 
-    <label class="field">
-      <span class="ab">Repository URL</span>
+  <label class="field">
+    <span class="ab">Repository URL</span>
+    <input
+      bind:this={urlInput}
+      type="text"
+      value={url}
+      disabled={cloning}
+      oninput={(e) => {
+        const input = e.currentTarget as HTMLInputElement;
+        updateDestFromUrl(input.value);
+        if (input.value !== url) {
+          input.value = url;
+        }
+      }}
+      placeholder="Paste a URL, or type to search your repositories"
+      aria-label="Repository URL"
+    />
+  </label>
+
+  <RemoteRepoList query={url} disabled={cloning} onpick={updateDestFromUrl} />
+
+  <div class="field">
+    <span class="ab">Destination folder</span>
+    <div class="row">
       <input
-        bind:this={urlInput}
         type="text"
-        value={url}
+        value={dest}
         disabled={cloning}
         oninput={(e) => {
-          const input = e.currentTarget as HTMLInputElement;
-          updateDestFromUrl(input.value);
-          if (input.value !== url) {
-            input.value = url;
+          dest = (e.currentTarget as HTMLInputElement).value;
+          destEdited = true;
+          picked = null;
+        }}
+        placeholder="D:\Work\repo"
+        aria-label="Destination folder"
+      />
+      <button type="button" disabled={cloning} onclick={pickDestParent}>Browse…</button>
+    </div>
+    <label class="chk">
+      <input
+        type="checkbox"
+        bind:checked={intoPicked}
+        disabled={cloning}
+        onchange={() => {
+          if (picked !== null) {
+            dest = destIn(picked);
           }
         }}
-        placeholder="Paste a URL, or type to search your repositories"
-        aria-label="Repository URL"
       />
+      <span>Clone into the chosen folder itself, not a subfolder named after the repo</span>
     </label>
+  </div>
 
-    <RemoteRepoList query={url} disabled={cloning} onpick={updateDestFromUrl} />
+  <div class="field">
+    <span class="ab">Library folder (optional)</span>
+    <SuggestInput bind:value={folderPath} suggestions={folders} label="Library folder" placeholder="Studio / VR" disabled={cloning} />
+  </div>
 
-    <div class="field">
-      <span class="ab">Destination folder</span>
-      <div class="row">
-        <input
-          type="text"
-          value={dest}
-          disabled={cloning}
-          oninput={(e) => {
-            dest = (e.currentTarget as HTMLInputElement).value;
-            destEdited = true;
-            picked = null;
-          }}
-          placeholder="D:\Work\repo"
-          aria-label="Destination folder"
-        />
-        <button type="button" disabled={cloning} onclick={pickDestParent}>Browse…</button>
-      </div>
-      <label class="chk">
-        <input
-          type="checkbox"
-          bind:checked={intoPicked}
-          disabled={cloning}
-          onchange={() => {
-            if (picked !== null) {
-              dest = destIn(picked);
-            }
-          }}
-        />
-        <span>Clone into the chosen folder itself, not a subfolder named after the repo</span>
-      </label>
+  <label class="chk">
+    <input type="checkbox" bind:checked={longPaths} disabled={cloning} />
+    <span>Enable Windows long paths (<code>core.longpaths</code>)</span>
+  </label>
+
+  <label class="chk">
+    <input type="checkbox" bind:checked={lfsPartial} disabled={cloning} />
+    <span>LFS: download only what the build's scenes use (change it later from Ctrl+K › LFS downloads)</span>
+  </label>
+
+  {#if cloning}
+    <div class="prog" role="status" aria-label="Clone progress">
+      <LoadingBar label={taskText("Cloning", cloneTask.progress)} value={taskFraction(cloneTask.progress)} stacked />
     </div>
+  {/if}
 
-    <div class="field">
-      <span class="ab">Library folder (optional)</span>
-      <SuggestInput bind:value={folderPath} suggestions={folders} label="Library folder" placeholder="Studio / VR" disabled={cloning} />
-    </div>
-
-    <label class="chk">
-      <input type="checkbox" bind:checked={longPaths} disabled={cloning} />
-      <span>Enable Windows long paths (<code>core.longpaths</code>)</span>
-    </label>
-
-    <label class="chk">
-      <input type="checkbox" bind:checked={lfsPartial} disabled={cloning} />
-      <span>LFS: download only what the build's scenes use (change it later from Ctrl+K › LFS downloads)</span>
-    </label>
-
+  {#snippet footer()}
     {#if cloning}
-      <div class="prog" role="status" aria-label="Clone progress">
-        <LoadingBar label={taskText("Cloning", cloneTask.progress)} value={taskFraction(cloneTask.progress)} stacked />
-      </div>
+      <span class="ab">Closing this keeps it cloning</span>
+      <span class="sp"></span>
+      <button type="button" onclick={() => cloneTask.cancel().catch((err) => (cancelError = String(err)))}>Cancel clone</button>
+      <button type="button" class="pri" onclick={oncancel}><span class="run">Hide <span class="k">Esc</span></span></button>
+    {:else}
+      <span class="ab">Shows progress, and you can cancel</span>
+      <span class="sp"></span>
+      <button type="button" onclick={oncancel}>Cancel</button>
+      <button type="submit" class="pri" disabled={!valid}><span class="run">Clone <span class="k"><Icon name="kEnter" /></span></span></button>
     {/if}
-
-    <div class="bt">
-      {#if cloning}
-        <span class="ab">Closing this keeps it cloning</span>
-        <span class="sp"></span>
-        <button type="button" onclick={() => cloneTask.cancel().catch((err) => (cancelError = String(err)))}>Cancel clone</button>
-        <button type="button" class="pri" onclick={oncancel}><span class="run">Hide <span class="k">Esc</span></span></button>
-      {:else}
-        <span class="ab">Shows progress, and you can cancel</span>
-        <span class="sp"></span>
-        <button type="button" onclick={oncancel}>Cancel</button>
-        <button type="submit" class="pri" disabled={!valid}><span class="run">Clone <span class="k"><Icon name="kEnter" /></span></span></button>
-      {/if}
-    </div>
-  </form>
+  {/snippet}
 </Dialog>
 
 <style>
-  form {
-    display: grid;
-    gap: 10px;
-  }
   .row {
     display: flex;
     gap: 6px;
@@ -211,10 +204,5 @@
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--bg);
-  }
-  .bt {
-    display: flex;
-    gap: 6px;
-    align-items: center;
   }
 </style>

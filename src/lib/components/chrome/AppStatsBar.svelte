@@ -13,11 +13,14 @@
   let {
     repos,
     all = false,
+    tucked = false,
     onopensettings,
     onactivity,
   }: {
     repos: Repo[];
     all?: boolean;
+    /** Folded away: the bar around it ran short. */
+    tucked?: boolean;
     onopensettings?: () => void;
     onactivity?: <T>(label: string, run: () => Promise<T>) => Promise<T>;
   } = $props();
@@ -116,7 +119,7 @@
   }
 </script>
 
-<div class="stats" data-testid="app-stats">
+<div class="stats tuck" class:tucked data-testid="app-stats">
   {#if statsFeed.latest}
     <span class="stat" title="gitgud's CPU over the last 40 s, as a share of the whole machine">
       <span class="k">CPU</span>
@@ -168,7 +171,7 @@
           <h4>gitgud's caches <span class="sub">{repos.length} {repos.length === 1 ? "repo" : "repos"} · {formatBytes(disk)}</span></h4>
           <div class="rows">
             {#each ranked.slice(0, 5) as c (c.root)}
-              <span class="nm" title={c.root}>{nameOf(c.root)}</span>
+              <span class="cut" title={c.root}>{nameOf(c.root)}</span>
               <b>{formatBytes(diskOf(c))}</b>
               <button
                 type="button"
@@ -335,11 +338,6 @@
     margin-top: -3px;
     color: var(--muted);
     font-size: 11px;
-  }
-  .rows .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .muted {
     color: var(--muted);

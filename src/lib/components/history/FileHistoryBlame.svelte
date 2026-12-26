@@ -8,6 +8,7 @@
   import { setPaneSize } from "$lib/prefs.svelte";
   import { age, fullDate } from "$lib/time";
   import { getRepoProgress } from "$lib/repo/activity";
+  import { whileFresh } from "$lib/whileFresh";
   import ChangeBadge from "$lib/components/chrome/ChangeBadge.svelte";
   import FileDiffPane from "$lib/components/working/FileDiffPane.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
@@ -80,54 +81,33 @@
   });
 
   $effect(() => {
-    const id = repoId;
-    const p = path;
-    const m = mode;
-    const r = rev;
-    let stale = false;
+    const failed = (err: unknown) => (error = String(err));
     error = null;
 
-    if (m === "history") {
+    if (mode === "history") {
       history = null;
-      repoProgress.activity("Loading file history…", () => fileHistory(id, p)).then(
+      return whileFresh(
+        repoProgress.activity("Loading file history…", () => fileHistory(repoId, path)),
         (items) => {
-          if (!stale) {
-            history = items;
-            at = Math.max(0, items.findIndex((c) => c.id === untrack(() => from)));
-            void tick().then(() => {
-              reveal();
-              // Up / Down walk the versions at once, unless something else has the focus.
-              if (document.activeElement === document.body) {
-                histEl?.focus({ preventScroll: true });
-              }
-            });
-          }
+          history = items;
+          at = Math.max(0, items.findIndex((c) => c.id === from));
+          void tick().then(() => {
+            reveal();
+            // Up / Down walk the versions at once, unless something else has the focus.
+            if (document.activeElement === document.body) {
+              histEl?.focus({ preventScroll: true });
+            }
+          });
         },
-        (err) => {
-          if (!stale) {
-            error = String(err);
-          }
-        },
-      );
-    } else {
-      blame = null;
-      repoProgress.activity("Loading file blame…", () => blameFile(id, p, r)).then(
-        (lines) => {
-          if (!stale) {
-            blame = lines;
-          }
-        },
-        (err) => {
-          if (!stale) {
-            error = String(err);
-          }
-        },
+        failed,
       );
     }
-
-    return () => {
-      stale = true;
-    };
+    blame = null;
+    return whileFresh(
+      repoProgress.activity("Loading file blame…", () => blameFile(repoId, path, rev)),
+      (lines) => (blame = lines),
+      failed,
+    );
   });
 
   const ROW_PX = 24;
@@ -217,7 +197,7 @@
                   >
                     <ChangeBadge letter={CHANGE_BADGE[item.change] ?? "M"} />
                     <span class="sha mono">{item.shortId}</span>
-                    <span class="subj">{item.subject}</span>
+                    <span class="cut">{item.subject}</span>
                     <span class="meta" title={fullDate(item.time)}>{item.author} · {age(item.time)}</span>
                   </button>
                 </li>
@@ -371,11 +351,6 @@
   .sha {
     font-size: 11px;
     color: var(--l0);
-  }
-  .subj {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .meta {
     font-size: 11px;

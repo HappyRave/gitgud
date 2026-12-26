@@ -28,6 +28,7 @@
   import type { IconName } from "$lib/icons";
   import { getRepoProgress } from "$lib/repo/activity";
   import { fileName } from "$lib/text";
+  import { whileFreshAfter } from "$lib/whileFresh";
   import DiffView from "$lib/components/working/DiffView.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -70,46 +71,38 @@
   /** Why the last key did nothing, e.g. a squash with nothing to fold into. */
   let note = $state<string | null>(null);
 
+  /** Held Alt+↑↓ walks through many commits: only the one it settles on is read. */
+  const PAUSE_MS = 120;
   const KEYS = Object.fromEntries(ACTIONS.map((a) => [a.action, a]));
   const moved = $derived(onto !== plan.base);
   const conflict = $derived(prediction ? firstConflict(prediction) : null);
   const predictionOf = (id: string) => prediction?.steps.find((s) => s.id === id) ?? null;
 
-  let request = 0;
   /** What the shown prediction was made from; a message changes no tree, so it is left out. */
   let predictedShape = "";
   const repoProgress = getRepoProgress();
   $effect(() => {
     const ask = { onto, list: steps(rows) };
     const shape = JSON.stringify([ask.onto, ask.list.map((s) => [s.id, s.action])]);
-    const mine = ++request;
     if (shape !== predictedShape) {
       predicted = false;
       conflictSeq += 1;
     }
-    const timer = setTimeout(() => {
-      repoProgress.activity("Predicting history rewrite…", () => planPreview(repoId, ask.onto, plan.base, ask.list)).then(
-        (p) => {
-          if (mine === request) {
-            prediction = p.prediction;
-            predicted = true;
-            predictedShape = shape;
-            error = null;
-            onpreview(p.rows);
-          }
-        },
-        (err) => {
-          if (mine === request) {
-            prediction = null;
-            error = String(err);
-          }
-        },
-      );
-    }, 120);
-    return () => {
-      request += 1;
-      clearTimeout(timer);
-    };
+    return whileFreshAfter(
+      PAUSE_MS,
+      () => repoProgress.activity("Predicting history rewrite…", () => planPreview(repoId, ask.onto, plan.base, ask.list)),
+      (p) => {
+        prediction = p.prediction;
+        predicted = true;
+        predictedShape = shape;
+        error = null;
+        onpreview(p.rows);
+      },
+      (err) => {
+        prediction = null;
+        error = String(err);
+      },
+    );
   });
 
   /** The selected commit's files, or the predicted conflict once "Show the conflict" is pressed. */
@@ -126,32 +119,19 @@
     if (!id) {
       return;
     }
-    // Held Alt+↑↓ walks through many commits: only the one it settles on is read.
-    let stale = false;
-    const timer = setTimeout(() => {
-      commitDetail(repoId, id)
-        .then(async (detail) => {
-          const diffs = await Promise.all(detail.files.slice(0, 5).map((f) => commitFileDiff(repoId, id, f.path)));
-          return { diffs, total: detail.files.length };
-        })
-        .then(
-          ({ diffs, total }) => {
-            if (!stale) {
-              files = diffs;
-              totalFiles = total;
-            }
-          },
-          (err) => {
-            if (!stale) {
-              viewError = String(err);
-            }
-          },
-        );
-    }, 120);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
+    return whileFreshAfter(
+      PAUSE_MS,
+      async () => {
+        const detail = await commitDetail(repoId, id);
+        const diffs = await Promise.all(detail.files.slice(0, 5).map((f) => commitFileDiff(repoId, id, f.path)));
+        return { diffs, total: detail.files.length };
+      },
+      ({ diffs, total }) => {
+        files = diffs;
+        totalFiles = total;
+      },
+      (err) => (viewError = String(err)),
+    );
   });
 
   async function showConflict() {
@@ -365,7 +345,7 @@
         <span class="grip"><Icon name="grip" /></span>
         <span class="act {row.action}" title="{a.label} ({a.key})"><b>{a.key}</b>{a.label}</span>
         <span class="ab mono">{row.commit.shortId}</span>
-        <span class="t" title={row.commit.subject}>{row.commit.subject}</span>
+        <span class="t cut" title={row.commit.subject}>{row.commit.subject}</span>
         <span class="pred {p.cls}">{#if p.icon}<Icon name={p.icon} />{" "}{/if}{p.text}</span>
         {#if editing(row, i)}
           <textarea
@@ -523,11 +503,6 @@
     letter-spacing: -2px;
     cursor: grab;
   }
-  .t {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .act {
     display: inline-flex;
     gap: 5px;
@@ -594,16 +569,6 @@
     border-top: 1px solid var(--line);
     margin-top: 6px;
   }
-  .files .r {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    font: inherit;
-    color: inherit;
-    margin-left: auto;
-    cursor: default;
-  }
   .conflict {
     margin: 0;
     font: 12px/18px var(--mono);
@@ -634,9 +599,6 @@
     gap: 8px;
     align-items: center;
     flex-wrap: wrap;
-  }
-  .sp {
-    flex: 1;
   }
   .keys {
     white-space: normal;

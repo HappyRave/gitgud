@@ -64,8 +64,8 @@
               checked={!off.has(repo.path)}
               onchange={(e) => (e.currentTarget.checked ? off.delete(repo.path) : off.add(repo.path))}
             />
-            <b>{repo.name}</b>
-            <span class="at">{repo.shown}</span>
+            <b class="cut">{repo.name}</b>
+            <span class="muted cut">{repo.shown}</span>
           </label>
         </li>
       {/each}
@@ -148,17 +148,8 @@
   input {
     margin: 0;
   }
-  b,
-  .at {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   b {
     font-weight: 600;
-  }
-  .at {
-    color: var(--muted);
   }
   .acts {
     display: flex;

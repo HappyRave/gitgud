@@ -15,11 +15,11 @@
   import type { Fact } from "$lib/viewers/slot.svelte";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
-  import Icon from "$lib/components/chrome/Icon.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
   import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
+  import Transport from "./Transport.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -359,10 +359,10 @@
     time = 0;
   }
 
-  function scrub(e: Event) {
+  function seek(t: number) {
     setModelPlaying(false);
-    time = (+(e.currentTarget as HTMLInputElement).value / 1000) * duration;
-    stage?.seek(time);
+    time = t;
+    stage?.seek(t);
   }
 
   function onkey(e: KeyboardEvent) {
@@ -478,15 +478,15 @@
       {/if}
       {#if !single}
         {@const overlayGhost = mode === "onion" || mode === "merged"}
-        <span class="lbl" class:ghost={overlayGhost} style:left="8px">{overlayGhost ? `ghost: ${before?.label}` : before?.label}</span>
+        <span class="lbl on-picture" class:ghost={overlayGhost} style:left="8px">{overlayGhost ? `ghost: ${before?.label}` : before?.label}</span>
         <span
-          class="lbl"
+          class="lbl on-picture"
           style:left={mode === "side" ? "calc(50% + 8px)" : overlayGhost ? "8px" : undefined}
           style:right={mode === "swipe" ? "8px" : undefined}
           style:top={overlayGhost ? "32px" : undefined}>{after.label}</span
         >
       {:else}
-        <span class="lbl" style:left="8px">{after.label}</span>
+        <span class="lbl on-picture" style:left="8px">{after.label}</span>
       {/if}
 
       {#if shown === "changes" && changes.length > 0}
@@ -534,26 +534,21 @@
     {/if}
   </div>
   {#if ready && clips.length > 0}
-    <div class="transport">
-      <button
-        type="button"
-        class="play"
-        aria-label={prefs.modelPlaying ? "Pause" : "Play"}
-        onclick={() => setModelPlaying(!prefs.modelPlaying)}><Icon name={prefs.modelPlaying ? "pause" : "play"} /></button
-      >
-      <select aria-label="Clip" value={clip} onchange={(e) => pickClip(e.currentTarget.value)}>
-        {#each clips as c, i (i)}<option value={c.name}>{c.name} · {c.duration.toFixed(1)} s</option>{/each}
-      </select>
-      <input
-        type="range"
-        min="0"
-        max="1000"
-        value={duration ? Math.round((time / duration) * 1000) : 0}
-        aria-label="Animation time"
-        oninput={scrub}
-      />
-      <span class="time">{time.toFixed(2)} / {duration.toFixed(2)} s</span>
-    </div>
+    <Transport
+      playing={prefs.modelPlaying}
+      {time}
+      span={duration}
+      clock="{time.toFixed(2)} / {duration.toFixed(2)} s"
+      position="Animation time"
+      ontoggle={() => setModelPlaying(!prefs.modelPlaying)}
+      onseek={seek}
+    >
+      {#snippet controls()}
+        <select class="clip" aria-label="Clip" value={clip} onchange={(e) => pickClip(e.currentTarget.value)}>
+          {#each clips as c, i (i)}<option value={c.name}>{c.name} · {c.duration.toFixed(1)} s</option>{/each}
+        </select>
+      {/snippet}
+    </Transport>
   {/if}
 </ViewerFrame>
 
@@ -573,13 +568,6 @@
   .lbl {
     position: absolute;
     top: 8px;
-    font: 10.5px var(--mono);
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: rgb(10 14 20 / 0.55);
-    color: #f2f4f7;
-    pointer-events: none;
-    white-space: nowrap;
   }
   .lbl.ghost {
     background: var(--l1);
@@ -691,26 +679,9 @@
     border: 1px solid var(--line);
     border-radius: 3px;
   }
-  .transport {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 4px 10px;
-    border-top: 1px solid var(--line);
-    font: 10.5px var(--mono);
-    color: var(--muted);
-  }
-  .transport select {
+  .clip {
     max-width: 240px;
     font: 10.5px var(--mono);
-  }
-  .transport input {
-    flex: 1;
-    min-width: 60px;
-  }
-  .time {
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
   }
   .state {
     position: absolute;

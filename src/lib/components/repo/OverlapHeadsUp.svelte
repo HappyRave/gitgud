@@ -70,6 +70,6 @@
     padding: 0 3px;
     border-radius: 9px;
     font: 700 8.5px var(--mono);
-    color: #10141b;
+    color: var(--on-person);
   }
 </style>

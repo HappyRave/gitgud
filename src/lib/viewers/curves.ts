@@ -1,6 +1,7 @@
 import type { ClipCurves, CurveKey, CurveTrack } from "$lib/api";
 import { pushTo } from "$lib/util";
 import { plural } from "$lib/text";
+import type { CaptionPart } from "./caption";
 
 /**
  * A curve's value at `t` as Unity evaluates it: cubic Hermite between keys from
@@ -98,10 +99,10 @@ export function initialSelection(tracks: CurveTrack[], max = 6): Set<string> {
 }
 
 /** "2 tracks changed, 1 added · keys 8 → 15". */
-export function curveCaption(c: ClipCurves, compare: boolean): { text: string; tone: "" | "mod" | "add" | "del" }[] {
+export function curveCaption(c: ClipCurves, compare: boolean): CaptionPart[] {
   const all = [...c.tracks, ...c.flipbooks];
   const count = (s: string) => all.filter((t) => t.state === s).length;
-  const out: { text: string; tone: "" | "mod" | "add" | "del" }[] = [];
+  const out: CaptionPart[] = [];
   if (!compare) {
     out.push({ text: `${plural(all.length, "track")} · ${plural(c.keysAfter, "key")}`, tone: "" });
     return out;

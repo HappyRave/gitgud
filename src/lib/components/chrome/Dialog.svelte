@@ -6,7 +6,8 @@
     title,
     heading,
     width = 460,
-    layer = 40,
+    gap = 8,
+    layer,
     hint,
     suspended = false,
     oncancel,
@@ -19,8 +20,10 @@
     /** Rich heading in place of `title` (which still names the dialog). */
     heading?: Snippet;
     width?: number;
-    /** z-index of the overlay; above Settings' 40 for a dialog that can open over it. */
-    layer?: number;
+    /** Px between the body's pieces. */
+    gap?: number;
+    /** The overlay's `--z-*` layer, when it isn't `--z-modal`. */
+    layer?: string;
     /** Muted note at the left of the standard footer. */
     hint?: string;
     suspended?: boolean;
@@ -47,7 +50,7 @@
     {#if heading}{@render heading()}{:else}{title}{/if}
   </h2>
   <svelte:element this={onsubmit ? "form" : "div"} class="inner" onsubmit={submit}>
-    <div class="body">{@render children()}</div>
+    <div class="body" style:gap="{gap}px">{@render children()}</div>
     {#if actions}
       <div class="bt">
         {#if hint}<span class="ab">{hint}</span>{/if}
@@ -83,7 +86,6 @@
   }
   .body {
     display: grid;
-    gap: 8px;
   }
   .bt {
     display: flex;

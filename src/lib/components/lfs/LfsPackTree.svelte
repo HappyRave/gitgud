@@ -61,7 +61,7 @@
       {:else}
         <span class="ic" title={n.onDiskBytes ? "On this PC" : "In the cloud"}>{#if !n.onDiskBytes}<Icon name="cloud" />{/if}</span>
       {/if}
-      <span class="nm" class:mono={!n.folder} title={n.path}>{n.name}{n.folder ? "/" : ""}</span>
+      <span class="cut" class:mono={!n.folder} title={n.path}>{n.name}{n.folder ? "/" : ""}</span>
       <LfsGauge parts={n.parts} total={n.bytes} thin />
       <span class="sz">{formatBytes(n.bytes)}{n.folder ? ` · ${n.files.toLocaleString()}` : ""}</span>
       {#if partial && !whole}
@@ -157,11 +157,6 @@
   .ic {
     color: var(--muted);
     text-align: center;
-  }
-  .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .sz {
     font: 11px var(--mono);

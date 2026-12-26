@@ -11,6 +11,7 @@
   import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import CaptionParts from "./CaptionParts.svelte";
   import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
@@ -267,13 +268,13 @@
           <p class="bad-page" role="alert">This page can't be drawn: {drawError}</p>
         {/if}
         {#if current}
-          <div class="pages {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
+          <div class="pages sheets stacked {both ? mode : 'side'}" style:--cut="{split * 100}%" style:--onion={onion}>
             {#each SIDES as k (k)}
               {#if k === "before" && beforeError && before}
                 <div class="sheet failed"><SideError label={before.label} error={beforeError} meta={meta?.before} {onfetch} /></div>
               {:else if current[k] !== null}
                 <div class="sheet {k}">
-                  <span class="lbl">{sideLabel(k, current)}</span>
+                  <span class="lbl sheet-label">{sideLabel(k, current)}</span>
                   <canvas bind:this={canvases[k]} aria-label="{sideLabel(k, current)}"></canvas>
                   {#each boxes[k] as b, n (n)}
                     <span class="hl" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" style:height="{b.h}px"></span>
@@ -288,12 +289,7 @@
         {/if}
       </div>
     </div>
-    <div class="cap">
-      {#each pdfCaption(pages, docs.after.pages.length, compare) as t, i (i)}
-        {#if i > 0}<span>·</span>{/if}
-        {#if i === 0}<b>{t}</b>{:else}<span>{t}</span>{/if}
-      {/each}
-    </div>
+    <div class="cap"><CaptionParts parts={pdfCaption(pages, docs.after.pages.length, compare).map((text) => ({ text }))} /></div>
   {/if}
 </ViewerFrame>
 
@@ -357,21 +353,6 @@
     gap: 12px;
     align-items: flex-start;
   }
-  .pages.swipe,
-  .pages.onion {
-    display: grid;
-  }
-  .pages.swipe > .sheet,
-  .pages.onion > .sheet {
-    grid-area: 1 / 1;
-  }
-  .pages.swipe > .sheet.after {
-    clip-path: inset(0 0 0 calc(var(--split) * 100%));
-  }
-  .pages.onion > .sheet.before {
-    z-index: 1;
-    opacity: var(--onion);
-  }
   .sheet {
     position: relative;
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
@@ -393,10 +374,6 @@
     font: 10px var(--mono);
     color: var(--muted);
     white-space: nowrap;
-  }
-  .pages.swipe .lbl,
-  .pages.onion .lbl {
-    display: none;
   }
   .hl {
     position: absolute;

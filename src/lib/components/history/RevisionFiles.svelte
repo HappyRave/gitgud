@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { FileStat } from "$lib/api";
   import { CHANGE_LETTER } from "$lib/changes/rows";
   import type { PaneList, Row } from "$lib/changes/rows";
-  import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import ChangeBadge from "$lib/components/chrome/ChangeBadge.svelte";
   import FolderRow from "$lib/components/chrome/FolderRow.svelte";
   import LineStat from "$lib/components/chrome/LineStat.svelte";
+  import RowList from "$lib/components/chrome/RowList.svelte";
   import RowPath from "$lib/components/chrome/RowPath.svelte";
   import RowTag from "$lib/components/chrome/RowTag.svelte";
 
@@ -39,23 +38,6 @@
     onmenu: (event: MouseEvent, path: string) => void;
     onclearfilter: () => void;
   } = $props();
-
-  const BLOCK = 120;
-  const rowBlocks = $derived(blocks(list.rows, BLOCK));
-  const shown = new DrawnBlocks();
-  let el = $state<HTMLUListElement | null>(null);
-
-  $effect(() => {
-    if (el) {
-      return shown.watch(el);
-    }
-  });
-  $effect(() => {
-    const at = current ? list.rows.findIndex((r) => r.kind === "file" && r.item.entry.path === current) : -1;
-    if (at >= 0) {
-      untrack(() => shown.draw(Math.floor(at / BLOCK)));
-    }
-  });
 </script>
 
 {#snippet fileRow(row: Extract<Row, { kind: "file" }>)}
@@ -96,56 +78,17 @@
 {#if list.total > 0 && list.rows.length === 0}
   <p class="nomatch">No file matches the filter · <button type="button" class="bare link" onclick={onclearfilter}>Clear filter</button></p>
 {/if}
-<ul class="files" bind:this={el} aria-label={label}>
-  {#each rowBlocks as block, b (b)}
-    {#if shown.drawn.has(b)}
-      {#each block as row (row.kind === "dir" ? row.key : row.item.entry.path)}
-        {#if row.kind === "dir"}
-          {@render dirRow(row)}
-        {:else}
-          {@render fileRow(row)}
-        {/if}
-      {/each}
+<RowList rows={list.rows} {label} {current}>
+  {#snippet row(row)}
+    {#if row.kind === "dir"}
+      {@render dirRow(row)}
     {:else}
-      <li class="spacer" aria-hidden="true" style:height="calc({block.length} * var(--row-h, 24px))" use:shown.spacer={b}></li>
+      {@render fileRow(row)}
     {/if}
-  {/each}
-</ul>
+  {/snippet}
+</RowList>
 
 <style>
-  .files {
-    list-style: none;
-    margin: 0;
-    padding: 2px 0;
-    overflow-y: auto;
-    flex: 1;
-    min-height: 0;
-  }
-  li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: var(--row-h, 24px);
-    padding: 0 10px 0 calc(10px + var(--depth, 0) * 14px);
-    position: relative;
-  }
-  li.spacer {
-    padding: 0;
-  }
-  /* A guide line under each open folder's chevron. */
-  li.nested::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 15px;
-    width: calc(var(--depth) * 14px - 5px);
-    background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 14px 100% repeat-x;
-    pointer-events: none;
-  }
-  li:hover {
-    background: var(--hover);
-  }
   li:has(.current),
   li:has(.picked) {
     background: var(--sel);
@@ -160,15 +103,8 @@
     align-items: center;
     gap: 6px;
     height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    font: inherit;
-    color: inherit;
     text-align: left;
     white-space: nowrap;
-    cursor: default;
   }
   .nomatch {
     flex: none;
@@ -176,11 +112,5 @@
     color: var(--muted);
     font-size: 11.5px;
     white-space: nowrap;
-  }
-  .link {
-    display: inline;
-    padding: 0;
-    color: var(--l0);
-    font: inherit;
   }
 </style>

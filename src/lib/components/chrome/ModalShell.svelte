@@ -21,7 +21,7 @@
     suspended?: boolean;
     label?: string;
     labelledBy?: string;
-    layer?: number;
+    layer?: string;
     closeOnEscape?: boolean;
     overlayClass?: string;
     cardClass?: string;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { menuUnder } from "$lib/menu";
   import { middleTruncate, repoName } from "$lib/text";
   import { repoTab } from "$lib/repo/context";
   import { jobCenter } from "$lib/jobs/center.svelte";
@@ -46,11 +47,6 @@
   const ahead = $derived(currentBranch?.upstream ? currentBranch.ahead : 0);
   const publish = $derived(!!currentBranch && !currentBranch.upstream);
   const pushLit = $derived(publish ? (can.push && extras.hasRemote ? "pri" : "") : ahead ? (behind ? "outline" : "pri") : "");
-
-  function openMore(event: MouseEvent) {
-    const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    more = { x: r.left, y: r.bottom + 2 };
-  }
 </script>
 
 <header class="tb">
@@ -64,7 +60,7 @@
       onclick={commands.toggleSidebar}><Icon name="sidebar" /></button
     >
   {/if}
-  <button class="pill repo" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother}>
+  <button class="pill repo tuck" aria-label="Open repository…" title={root ? `${root} · open another…` : "Open a repository"} onclick={onopenother}>
     <Icon name="repo" />
     <span class="nm">{repoName(root ?? path)}</span>
     <span class="ab"><Icon name="caret" /></span>
@@ -96,7 +92,7 @@
         <Icon name="branch" />
         <span class="nm">{middleTruncate(branchName, 44)}</span>
         {#if currentBranch && (currentBranch.ahead || currentBranch.behind || currentBranch.upstream)}
-          <span class="ab counts" title="Ahead / behind {currentBranch.upstream}"
+          <span class="ab counts tuck" title="Ahead / behind {currentBranch.upstream}"
             ><span class:up={currentBranch.ahead > 0}><Icon name="kUp" />{currentBranch.ahead}</span>
             <span class:down={currentBranch.behind > 0}><Icon name="kDown" />{currentBranch.behind}</span></span
           >
@@ -105,8 +101,8 @@
         <span class="ab"><Icon name="caret" /></span>
       </button>
     {/if}
-    <button class="tuckable" disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={commands.runFetch}
-      ><Icon name="kDown" /><span class="lbl">Fetch</span></button
+    <button class="act tuck" disabled={!can.fetch} title="Fetch all remotes (Ctrl+Shift+F)" onclick={commands.runFetch}
+      ><Icon name="kDown" /><span class="lbl tuck">Fetch</span></button
     >
     <button
       class:pri={behind > 0}
@@ -114,8 +110,8 @@
       title={currentBranch?.upstream ? `Pull from ${currentBranch.upstream} (Ctrl+Shift+L)` : "No upstream configured"}
       onclick={commands.runPull}
     >
-      <Icon name="pull" /><span class="run"
-        ><span class="lbl">Pull</span>{#if behind}<span class="ab"><Icon name="kDown" />{behind}</span>{/if}</span
+      <Icon name="pull" /><span class="run tuck"
+        ><span class="lbl tuck">Pull</span>{#if behind}<span class="ab"><Icon name="kDown" />{behind}</span>{/if}</span
       >
     </button>
     <button
@@ -128,25 +124,25 @@
           : "Push (Ctrl+Shift+P)"}
       onclick={commands.runPush}
     >
-      <Icon name="push" /><span class="run"
-        ><span class="lbl">{publish ? "Publish" : "Push"}</span>{#if ahead}<span class="ab"
+      <Icon name="push" /><span class="run tuck"
+        ><span class="lbl tuck">{publish ? "Publish" : "Push"}</span>{#if ahead}<span class="ab"
             ><Icon name="kUp" />{ahead}</span
           >{/if}</span
       >
     </button>
-    <button class="tuckable" disabled={!can.stash} title="Stash uncommitted changes" onclick={commands.runStash}
-      ><Icon name="stash" /><span class="lbl">Stash…</span></button
+    <button class="act tuck" disabled={!can.stash} title="Stash uncommitted changes" onclick={commands.runStash}
+      ><Icon name="stash" /><span class="lbl tuck">Stash…</span></button
     >
     <span class="sp"></span>
     {#if failed}
-      <button class="failed" title="{jobLine(failed)} · show its log" onclick={() => jobCenter.show(failed.id)}
+      <button class="failed tuck" title="{jobLine(failed)} · show its log" onclick={() => jobCenter.show(failed.id)}
         ><Icon name="warning" /><span>{failed.title.split(" ")[0]}</span></button
       >
     {/if}
-    <button class="pill more" aria-label="More actions" title="Open another repository, fetch, stash" onclick={openMore}><Icon name="more" /></button>
+    <button class="pill more tuck" aria-label="More actions" title="Open another repository, fetch, stash" onclick={(e) => (more = menuUnder(e))}><Icon name="more" /></button>
     <button class="pill undo" disabled={!can.undo} title="Undo the last action (Ctrl+Z)" onclick={commands.runUndo}>
-      <Icon name="undo" /><span class="run"
-        ><span class="lbl">Undo{lastAction ? `: ${lastAction}` : ""}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
+      <Icon name="undo" /><span class="run tuck"
+        ><span class="lbl tuck">Undo{lastAction ? `: ${lastAction}` : ""}</span> <span class="k" aria-hidden="true">Ctrl+Z</span></span
       >
     </button>
     <button class="pill" disabled={!can.redo} title={nextRedo ? `Redo: ${nextRedo} (Ctrl+Y)` : "Redo (Ctrl+Y)"} aria-label="Redo" onclick={commands.runRedo}><Icon name="redo" /></button>
@@ -204,38 +200,6 @@
     font-weight: 600;
     max-width: 220px;
   }
-  .lbl,
-  .run,
-  .counts {
-    width: auto;
-    overflow-x: clip;
-    white-space: nowrap;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
-  }
-  .repo,
-  .tuckable {
-    width: auto;
-    overflow-x: clip;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s,
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
-  }
   .br {
     font-weight: 600;
     max-width: 420px;
@@ -286,69 +250,27 @@
     color: inherit;
     font-weight: 700;
   }
-  .more,
   .failed {
-    overflow-x: clip;
-    width: 0;
     min-width: 0;
-    padding-inline: 0;
-    border-inline-width: 0;
-    margin-right: -6px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold),
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
-  }
-  .failed {
     color: var(--bad-ink);
   }
   .side.on {
     background: var(--sel);
   }
   @container (max-width: 819px) {
-    .tuckable > .lbl,
-    .run:not(:has(.ab)) {
+    .act > .lbl,
+    .run:not(:has(.ab)),
+    .run:has(.ab) > .lbl {
       width: 0;
       margin-left: -5px;
       opacity: 0;
       visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
     .run:has(.ab) > .lbl {
-      width: 0;
-      margin-right: -5px;
-      opacity: 0;
-      visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
+      margin-inline: 0 -5px;
     }
     .undo .run {
-      width: 0;
       margin-left: -6px;
-      opacity: 0;
-      visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 639px) {
@@ -361,32 +283,11 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        padding var(--fold),
-        border-width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold),
-        translate 0.16s ease-out,
-        background-color 80ms,
-        color 80ms,
-        border-color 80ms;
     }
   }
   @container (max-width: 479px) {
+    .act,
     .counts {
-      width: 0;
-      margin-right: -6px;
-      opacity: 0;
-      visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
-    }
-    .tuckable {
       width: 0;
       min-width: 0;
       padding-inline: 0;
@@ -395,59 +296,28 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        padding var(--fold),
-        border-width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold),
-        translate 0.16s ease-out,
-        background-color 80ms,
-        color 80ms,
-        border-color 80ms;
-    }
-    .more {
-      width: auto;
-      padding-inline: 9px;
-      border-inline-width: 1px;
-      margin-right: 0;
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-      transition:
-        width var(--fold),
-        padding var(--fold),
-        border-width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s,
-        translate 0.16s ease-out,
-        background-color 80ms,
-        color 80ms,
-        border-color 80ms;
     }
   }
-  @media (max-height: 479px) {
+  @container (width > 479px) {
+    .more {
+      width: 0;
+      padding-inline: 0;
+      border-inline-width: 0;
+      margin-right: -6px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+  }
+  @media (height > 479px) {
     .failed {
-      width: auto;
-      padding-inline: 9px;
-      border-inline-width: 1px;
-      margin-right: 0;
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-      transition:
-        width var(--fold),
-        padding var(--fold),
-        border-width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s,
-        translate 0.16s ease-out,
-        background-color 80ms,
-        color 80ms,
-        border-color 80ms;
+      width: 0;
+      padding-inline: 0;
+      border-inline-width: 0;
+      margin-right: -6px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
     }
   }
   @media (max-height: 399px) {

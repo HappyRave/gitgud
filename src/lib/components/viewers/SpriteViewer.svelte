@@ -14,6 +14,7 @@
   import LfsBinaryCard from "$lib/components/lfs/LfsBinaryCard.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
+  import CaptionParts from "./CaptionParts.svelte";
   import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
   import ViewerError from "./ViewerError.svelte";
@@ -47,8 +48,7 @@
   let seq = 0;
 
   $effect(() => {
-    const token = ++seq;
-    void token;
+    seq++;
     void versionKey(repoId, path, bust, before, after);
     untrack(() => {
       imgErrors = { before: null, after: null };
@@ -117,7 +117,7 @@
     <p class="state"><LoadingBar label="Reading the slicing…" /></p>
   {:else}
     <div class="view" style:--max-h="{MAX_HEIGHT}px">
-      <div class="pages {box ? mode : 'side'}" style:--w={box?.w} style:--h={box?.h} style:--onion={onion}>
+      <div class="pages sheets {box ? mode : 'side'}" style:--w={box?.w} style:--h={box?.h} style:--onion={onion}>
         {#each sides as { key, side } (key)}
           {@const size = sizes[key]}
           {@const imgErr = imgErrors[key]}
@@ -128,7 +128,7 @@
             style:height={share && `${share.h * 100}%`}
             style:--cut={share && `${(split * 100) / share.w}%`}
           >
-            <figcaption>{side.label}</figcaption>
+            <figcaption class="sheet-label">{side.label}</figcaption>
             <div class="canvas" style:max-width={size && !box ? `${(MAX_HEIGHT * size[0]) / size[1]}px` : undefined}>
               {#if imgErr}
                 {#if (key === "after" ? meta?.after?.lfs : meta?.before?.lfs) && imgErr.kind === "notDownloaded"}
@@ -184,14 +184,9 @@
           <SwipeDivider value={split} onchange={(v) => (split = v)} />
         {/if}
       </div>
-      {#if hover}<div class="hover" role="status">{hover}</div>{/if}
+      {#if hover}<div class="hover on-picture" role="status">{hover}</div>{/if}
     </div>
-    <div class="cap">
-      {#each spriteCaption(sheet) as p, i (i)}
-        {#if i > 0}<span>·</span>{/if}
-        {#if i === 0}<b>{p.text}</b>{:else}<span class={p.tone ? `d-${p.tone}` : ""}>{p.text}</span>{/if}
-      {/each}
-    </div>
+    <div class="cap"><CaptionParts parts={spriteCaption(sheet)} /></div>
   {/if}
 </ViewerFrame>
 
@@ -226,16 +221,6 @@
     top: 0;
     left: 0;
   }
-  .pages.swipe > .sheet.before {
-    clip-path: inset(0 calc(100% - var(--cut)) 0 0);
-  }
-  .pages.swipe > .sheet.after {
-    clip-path: inset(0 0 0 var(--cut));
-  }
-  .pages.onion > .sheet.before {
-    z-index: 1;
-    opacity: var(--onion);
-  }
   .sheet {
     margin: 0;
   }
@@ -243,10 +228,6 @@
     font: 10px var(--mono);
     color: var(--muted);
     margin-bottom: 3px;
-  }
-  .pages.swipe figcaption,
-  .pages.onion figcaption {
-    display: none;
   }
   .canvas {
     position: relative;
@@ -309,10 +290,5 @@
     bottom: 0;
     display: inline-block;
     margin-top: 6px;
-    padding: 1px 7px;
-    border-radius: 4px;
-    font: 10.5px var(--mono);
-    background: rgb(10 14 20 / 0.7);
-    color: #f2f4f7;
   }
 </style>

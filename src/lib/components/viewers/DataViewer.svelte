@@ -9,6 +9,7 @@
   import { ROW_FILTERS, type RowFilter, tableCaption } from "$lib/viewers/table";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
+  import CaptionParts from "./CaptionParts.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
 
@@ -139,10 +140,7 @@
       </table>
     </div>
     <div class="cap">
-      {#each tableCaption(table, compare) as p, i (i)}
-        {#if i > 0}<span>·</span>{/if}
-        {#if i === 0}<b>{p.text}</b>{:else}<span class={p.tone ? `d-${p.tone}` : ""}>{p.text}</span>{/if}
-      {/each}
+      <CaptionParts parts={tableCaption(table, compare)} />
       {#if table.truncated}<span>· only the first 20,000 rows are compared</span>{/if}
     </div>
   {/if}

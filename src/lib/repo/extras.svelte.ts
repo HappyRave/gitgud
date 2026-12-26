@@ -24,6 +24,7 @@ import {
 } from "$lib/api";
 import { NO_STATS, type ChangeStatsBySide } from "$lib/changes/rows";
 import { age } from "$lib/time";
+import { whileFresh } from "$lib/whileFresh";
 import type { RepoSession } from "./session.svelte";
 
 export class RepoExtras {
@@ -97,12 +98,9 @@ export class RepoExtras {
   }
 
   loadRefsExtras(id: number): () => void {
-    let stale = false;
-    repoRefsExtras(id).then(
+    return whileFresh(
+      repoRefsExtras(id),
       (res) => {
-        if (stale) {
-          return;
-        }
         if (res.unity) {
           this.unityState = res.unity;
           if (!res.unity.isUnity) {
@@ -146,9 +144,6 @@ export class RepoExtras {
       },
       (err) => console.error("repo refs extras:", err),
     );
-    return () => {
-      stale = true;
-    };
   }
 
   showInbox(inbox: Inbox) {
@@ -157,12 +152,9 @@ export class RepoExtras {
   }
 
   loadStatusExtras(id: number): () => void {
-    let stale = false;
-    repoStatusExtras(id).then(
+    return whileFresh(
+      repoStatusExtras(id),
       (res) => {
-        if (stale) {
-          return;
-        }
         if (res.changeStats) {
           this.stats = {
             staged: new Map(res.changeStats.staged.map((f) => [f.path, f])),
@@ -179,83 +171,53 @@ export class RepoExtras {
       },
       (err) => console.error("repo status extras:", err),
     );
-    return () => {
-      stale = true;
-    };
   }
 
   loadUnityMetaIssues(id: number): () => void {
-    let stale = false;
-    unityMetaIssues(id).then(
-      (m) => {
-        if (!stale) {
-          this.metaIssues = m;
-        }
-      },
+    return whileFresh(
+      unityMetaIssues(id),
+      (m) => (this.metaIssues = m),
       (err) => console.error("unity meta issues:", err),
     );
-    return () => {
-      stale = true;
-    };
   }
 
   loadReversions(id: number): () => void {
-    let stale = false;
-    stagedReversions(id).then(
-      (r) => {
-        if (!stale) {
-          this.reversions = r;
-        }
-      },
+    return whileFresh(
+      stagedReversions(id),
+      (r) => (this.reversions = r),
       (err) => console.error("staged reversions:", err),
     );
-    return () => {
-      stale = true;
-    };
   }
 
-  loadStaleOrigin(id: number | null, pushed: string | null | undefined, session: RepoSession, getPushed: () => string | null | undefined): (() => void) | undefined {
+  loadStaleOrigin(id: number | null, pushed: string | null | undefined, onerror: (err: unknown) => void): (() => void) | undefined {
     if (id === null || !pushed) {
       this.staleOriginIds = new Set();
       return;
     }
-    let stale = false;
-    staleOriginCommits(id, pushed)
-      .then((ids) => {
-        if (!stale && session.current(id) && getPushed() === pushed) {
-          this.staleOriginIds = new Set(ids);
-        }
-      })
-      .catch((err) => {
-        if (!stale && session.current(id)) {
-          this.staleOriginIds = new Set();
-          session.reportError(err);
-        }
-      });
-    return () => {
-      stale = true;
-    };
+    return whileFresh(
+      staleOriginCommits(id, pushed),
+      (ids) => (this.staleOriginIds = new Set(ids)),
+      (err) => {
+        this.staleOriginIds = new Set();
+        onerror(err);
+      },
+    );
   }
 
-  loadOpLogExtras(id: number, rev: number, session: RepoSession): () => void {
-    let stale = false;
-    opLogStats(id)
-      .then((s) => {
-        if (!stale && session.current(id) && session.revision === rev) {
-          this.opStats = s;
-        }
-      })
-      .catch((err) => console.error("op log stats:", err));
-    outsideReflog(id, 50)
-      .then((r) => {
-        if (!stale && session.current(id) && session.revision === rev) {
-          this.reflogEntries = r;
-        }
-      })
-      .catch((err) => console.error("outside reflog:", err));
-    return () => {
-      stale = true;
-    };
+  loadOpLogStats(id: number): () => void {
+    return whileFresh(
+      opLogStats(id),
+      (s) => (this.opStats = s),
+      (err) => console.error("op log stats:", err),
+    );
+  }
+
+  loadReflog(id: number): () => void {
+    return whileFresh(
+      outsideReflog(id, 50),
+      (r) => (this.reflogEntries = r),
+      (err) => console.error("outside reflog:", err),
+    );
   }
 }
 
@@ -306,13 +268,16 @@ export function attachRepoEffects(deps: RepoEffectsDeps) {
     return extras.loadUnityMetaIssues(id);
   });
 
-  $effect(() => extras.loadStaleOrigin(session.id, deps.getPushed(), session, deps.getPushed));
+  $effect(() => extras.loadStaleOrigin(session.id, deps.getPushed(), session.reportError));
 
   $effect(() => {
     void extras.opLogBump;
-    if (!deps.getActive() || !session.opened || deps.getInspector() !== "oplog") {
+    // Not `session.id`: every refresh is a new `opened`, one that only moves refs included.
+    const id = session.opened?.id;
+    if (!deps.getActive() || id === undefined || deps.getInspector() !== "oplog") {
       return;
     }
-    return extras.loadOpLogExtras(session.opened.id, session.revision, session);
+    const stops = [extras.loadOpLogStats(id), extras.loadReflog(id)];
+    return () => stops.forEach((stop) => stop());
   });
 }

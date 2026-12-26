@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import {
     compare,
     compareFileDiff,
@@ -34,6 +33,7 @@
   import Seg from "$lib/components/chrome/Seg.svelte";
   import RefPicker from "$lib/components/repo/RefPicker.svelte";
   import { provideViewerSlot } from "$lib/viewers/slot.svelte";
+  import { whileFresh } from "$lib/whileFresh";
   import RevisionFiles from "$lib/components/history/RevisionFiles.svelte";
 
   provideViewerSlot();
@@ -118,59 +118,37 @@
     lastAsked = asked;
     loading = !again;
     error = null;
-    let stale = false;
-    repoProgress.activity("Comparing revisions…", () => compare(repoId, ra, rb, rm)).then(
+    return whileFresh(
+      repoProgress.activity("Comparing revisions…", () => compare(repoId, ra, rb, rm)),
       (c) => {
-        if (stale) {
-          return;
-        }
         loading = false;
         compared = { c, a: ra, b: rb };
-        const shown = untrack(() => file);
-        if (!shown || !c.files.some((f) => f.path === shown)) {
-          const first = untrack(() => visibleFiles([list])[0]?.path ?? c.files[0]?.path ?? null);
+        if (!file || !c.files.some((f) => f.path === file)) {
+          const first = visibleFiles([list])[0]?.path ?? c.files[0]?.path ?? null;
           file = c.files.length <= OPEN_ALL ? first : null;
         }
       },
       (err) => {
-        if (!stale) {
-          loading = false;
-          compared = null;
-          error = String(err);
-        }
+        loading = false;
+        compared = null;
+        error = String(err);
       },
     );
-    return () => {
-      stale = true;
-    };
   });
 
   // "Merging would conflict": only when B is a branch about to come into the current one.
   $effect(() => {
     conflicts = null;
     const branch = currentBranch;
-    const id = repoId;
     if (!branch || a.kind !== "rev" || b.kind !== "rev" || a.rev !== branch || b.rev === branch) {
       return;
     }
-    const aRev = a.rev;
     const target = b.rev;
-    let stale = false;
-    repoProgress.activity("Checking merge conflicts…", () => predictMerge(id, target)).then(
-      (files) => {
-        if (!stale && repoId === id && a.kind === "rev" && a.rev === aRev && b.kind === "rev" && b.rev === target) {
-          conflicts = files;
-        }
-      },
-      (err) => {
-        if (!stale) {
-          console.error("merge prediction:", err);
-        }
-      },
+    return whileFresh(
+      repoProgress.activity("Checking merge conflicts…", () => predictMerge(repoId, target)),
+      (files) => (conflicts = files),
+      (err) => console.error("merge prediction:", err),
     );
-    return () => {
-      stale = true;
-    };
   });
 
   const VIEWS: readonly ChangesView[] = ["list", "tree"];
@@ -199,23 +177,14 @@
       stats = new Map();
       return;
     }
-    let stale = false;
-    compareStats(repoId, points.from, points.to).then(
-      (s) => {
-        if (!stale) {
-          stats = new Map(s.map((x) => [x.path, x]));
-        }
-      },
+    return whileFresh(
+      compareStats(repoId, points.from, points.to),
+      (s) => (stats = new Map(s.map((x) => [x.path, x]))),
       (err) => {
-        if (!stale) {
-          stats = new Map();
-          console.error("Line counts of the comparison:", err);
-        }
+        stats = new Map();
+        console.error("Line counts of the comparison:", err);
       },
     );
-    return () => {
-      stale = true;
-    };
   });
   const sides = $derived(compared ? fileSides(compared.c, compared.a, compared.b) : null);
   const merged = $derived(!!result && result.mode === "brings" && result.files.length === 0 && result.onlyB.count === 0);
@@ -319,7 +288,7 @@
               {#each side.list.commits as c (c.id)}
                 <li title="{c.shortId} · {c.author} · {fullDate(c.time)}">
                   <span class="ab {side.tag.toLowerCase()}">{side.tag}</span>
-                  <span class="s">{c.subject}</span>
+                  <span class="cut">{c.subject}</span>
                   <span class="who">{age(c.time)}</span>
                 </li>
               {/each}
@@ -412,9 +381,6 @@
     padding: 6px 10px;
     border-bottom: 1px solid var(--line);
     background: var(--panel);
-  }
-  .sp {
-    flex: 1;
   }
   .pred {
     font-size: 11.5px;
@@ -511,11 +477,6 @@
     align-items: center;
     padding: 1px 10px;
     font-size: 12px;
-  }
-  .commits .s {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .who {
     font: 10.5px var(--mono);

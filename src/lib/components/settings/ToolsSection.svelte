@@ -194,7 +194,7 @@
     <summary>Local latency ({timings.length} recent ops)</summary>
     <ul class="lat-list">
       {#each timings.slice(0, 10) as sample, i (`${sample.op}:${sample.at}:${i}`)}
-        <li><span class="lat-op">{sample.op}</span><span class="mono">{sample.elapsedMs} ms</span></li>
+        <li><span class="cut">{sample.op}</span><span class="mono">{sample.elapsedMs} ms</span></li>
       {/each}
     </ul>
   </details>
@@ -220,10 +220,5 @@
     display: flex;
     justify-content: space-between;
     gap: 12px;
-  }
-  .lat-op {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>

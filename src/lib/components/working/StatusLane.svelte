@@ -1,29 +1,6 @@
-<script lang="ts" module>
-  import type { IconName } from "$lib/icons";
-
-  export interface LaneAction {
-    label: string;
-    run: () => void;
-    primary?: boolean;
-    disabled?: boolean;
-  }
-
-  export interface LaneNotice {
-    id: string;
-    /** Its accessible name, when tests or screen readers need one. */
-    label?: string;
-    strong?: string;
-    text: string;
-    actions?: LaneAction[];
-    /** A reminder, not a call: no tint, its action a link. */
-    quiet?: boolean;
-    /** A quiet notice's mark, a warning when not given. */
-    icon?: IconName;
-  }
-</script>
-
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { LaneNotice } from "$lib/changes/notices";
   import { dismissOnOutside } from "$lib/dismiss";
   import Icon from "$lib/components/chrome/Icon.svelte";
 

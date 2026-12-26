@@ -4,7 +4,7 @@
   import { protocolUrl, versionQuery } from "$lib/images";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { prefs, setViewerChoice, setVolume, viewerChoice } from "$lib/prefs.svelte";
+  import { prefs, setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { audioCaption, audioFacts, clock, drawWave, needsWav } from "$lib/viewers/audio";
   import { fileUrl } from "$lib/viewers/route";
   import { type Failure, failure } from "$lib/failure";
@@ -12,11 +12,13 @@
   import { fetchBlobUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
+  import CaptionParts from "./CaptionParts.svelte";
   import SideError from "./SideError.svelte";
+  import Transport from "./Transport.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
+  import VolumeSlider from "./VolumeSlider.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
-  import Icon from "$lib/components/chrome/Icon.svelte";
 
   let {
     repoId,
@@ -207,7 +209,7 @@
       {/if}
       {#each sides as s (s.key)}
         <div class="version" class:heard={!compare || (ab === "a") === (s.key === "before")}>
-          <span class="ln">{s.side.label} · {s.info.duration.toFixed(2)} s</span>
+          <span class="ln on-picture">{s.side.label} · {s.info.duration.toFixed(2)} s</span>
           {#each s.info.peaks as peaks, c (c)}
             <canvas
               class={s.key}
@@ -221,49 +223,30 @@
       <div class="playhead" style:left="{span ? (media.time / span) * 100 : 0}%"></div>
     </div>
 
-    <div class="transport">
-      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={togglePlay}><Icon name={media.playing ? "pause" : "play"} /></button>
-      {#if compare}
-        <Seg
-          label="Version heard"
-          options={[
-            { value: "a", label: "A", title: `Hear ${sides[0].side.label} (A)` },
-            { value: "b", label: "B", title: `Hear ${sides[1].side.label} (B)` },
-          ]}
-          value={ab}
-          onpick={hear}
-        />
-      {/if}
-      <input
-        type="range"
-        min="0"
-        max="1000"
-        value={span ? Math.round((media.time / span) * 1000) : 0}
-        aria-label="Position"
-        oninput={(e) => seek((+e.currentTarget.value / 1000) * span)}
-      />
-      <span class="time">{clock(media.time, span)}</span>
-      <label class="vol"
-        >Volume<input
-          type="range"
-          min="0"
-          max="1"
-          step="0.01"
-          value={prefs.volume}
-          aria-label="Volume"
-          oninput={(e) => setVolume(+e.currentTarget.value)}
-        /></label
-      >
-    </div>
+    <Transport playing={media.playing} time={media.time} {span} clock={clock(media.time, span)} ontoggle={togglePlay} onseek={seek}>
+      {#snippet controls()}
+        {#if compare}
+          <Seg
+            label="Version heard"
+            options={[
+              { value: "a", label: "A", title: `Hear ${sides[0].side.label} (A)` },
+              { value: "b", label: "B", title: `Hear ${sides[1].side.label} (B)` },
+            ]}
+            value={ab}
+            onpick={hear}
+          />
+        {/if}
+      {/snippet}
+      {#snippet end()}
+        <label class="vol">Volume<VolumeSlider /></label>
+      {/snippet}
+    </Transport>
 
     {#if error}<ViewerError message={error} className="err note" />{/if}
 
     {#if aInfo}
       <div class="cap">
-        {#each audioCaption(bInfo, aInfo) as p, i (i)}
-          {#if i > 0}<span>·</span>{/if}
-          {#if i === 0}<b>{p.text}</b>{:else}<span class:d-mod={p.changed}>{p.text}</span>{/if}
-        {/each}
+        <CaptionParts parts={audioCaption(bInfo, aInfo)} />
         <span>· {aInfo.codec}{lfs ? " · LFS" : ""}</span>
       </div>
     {/if}
@@ -271,10 +254,6 @@
 </ViewerFrame>
 
 <style>
-  /* The facts beside the name say the essential. */
-  :global(.viewer.short) > .cap {
-    display: none;
-  }
   .lanes {
     position: relative;
     display: flex;
@@ -306,12 +285,6 @@
     top: 3px;
     left: 8px;
     z-index: var(--z-sticky);
-    font: 10.5px var(--mono);
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: rgb(10 14 20 / 0.55);
-    color: #f2f4f7;
-    pointer-events: none;
   }
   canvas {
     flex: 1;
@@ -333,29 +306,12 @@
     background: var(--fg);
     pointer-events: none;
   }
-  .transport {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-top: 1px solid var(--line);
-  }
-  .transport input[aria-label="Position"] {
-    flex: 1;
-    min-width: 40px;
-  }
-  .time,
-  .vol {
-    font: 10.5px var(--mono);
-    color: var(--muted);
-    white-space: nowrap;
-  }
   .vol {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-  }
-  .vol input {
-    width: 70px;
+    font: 10.5px var(--mono);
+    color: var(--muted);
+    white-space: nowrap;
   }
 </style>

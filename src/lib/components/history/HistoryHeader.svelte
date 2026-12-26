@@ -32,9 +32,9 @@
 </script>
 
 <div class="ph" class:finding>
-  <span class="title">History</span>
-  <span class="ct">· all branches</span>
-  <span class="ordwrap"><GraphOrderToggle {onerror} /></span>
+  <span class="title tuck">History</span>
+  <span class="ct tuck">· all branches</span>
+  <span class="ordwrap tuck"><GraphOrderToggle {onerror} /></span>
   {#if finding}
     <div class="findwrap" transition:slide={{ axis: "x", duration: reducedMotion() ? 0 : FOLD_MS, easing: foldEase }}>
       <FindBar
@@ -48,7 +48,7 @@
     </div>
   {:else}
     <button class="bare findbtn" title="Find commits (Ctrl+F)" onclick={onfind}
-      ><Icon name="search" /> <span>Find</span> <span class="k">Ctrl+F</span></button
+      ><Icon name="search" /> <span>Find</span> <span class="k tuck">Ctrl+F</span></button
     >
   {/if}
 </div>
@@ -63,19 +63,9 @@
     display: inline-flex;
     align-items: center;
   }
-  .title,
-  .ct,
-  .ordwrap {
-    width: auto;
+  /* Folds whole, never ellipsized. */
+  .ct {
     overflow-x: clip;
-    white-space: nowrap;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .findwrap {
     margin-left: auto;
@@ -88,15 +78,7 @@
   }
   .findbtn .k {
     display: inline-block;
-    width: auto;
-    overflow-x: clip;
     opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .findbtn {
     margin-left: auto;
@@ -104,14 +86,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    height: auto;
     text-transform: none;
     letter-spacing: 0;
-    cursor: default;
     padding: 0 4px;
     border-radius: 3px;
   }
@@ -126,11 +102,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 469px) {
@@ -140,11 +111,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 439px) {
@@ -154,22 +120,12 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
     .findbtn .k {
       width: 0;
       margin-left: -5px;
       opacity: 0;
       visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 389px) {
@@ -179,11 +135,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 339px) {
@@ -193,11 +144,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 319px) {
@@ -207,11 +153,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
 </style>

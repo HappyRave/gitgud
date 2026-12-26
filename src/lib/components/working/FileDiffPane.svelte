@@ -10,6 +10,7 @@
   import { sameData } from "$lib/util";
   import { isUnityYaml } from "$lib/unity";
   import { viewerFor } from "$lib/viewers/route";
+  import { whileFresh } from "$lib/whileFresh";
   import DiffView, { type HunkAction, type LineAction } from "./DiffView.svelte";
   import FilePreview from "$lib/components/viewers/FilePreview.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
@@ -98,12 +99,9 @@
       return;
     }
     const view = `${repoId}\n${path}`;
-    let stale = false;
-    fileStamp(repoId, path).then(
+    return whileFresh(
+      fileStamp(repoId, path),
       (stamp) => {
-        if (stale) {
-          return;
-        }
         if (stamped?.view === view && stamped.stamp !== stamp) {
           moved += 1;
         }
@@ -111,15 +109,10 @@
       },
       (err) => {
         // Not knowing, show it anew.
-        if (!stale) {
-          console.error("file stamp:", err);
-          moved += 1;
-        }
+        console.error("file stamp:", err);
+        moved += 1;
       },
     );
-    return () => {
-      stale = true;
-    };
   });
 
   const EMPTY_HUNKS: Hunk[] = [];
@@ -175,49 +168,37 @@
     if (skipTextDiff) {
       return;
     }
-    let stale = false;
     const loadText = () =>
-      untrack(() => load(ws)).then(
+      whileFresh(
+        load(ws),
         (d) => {
-          if (!stale) {
-            // The same content keeps its object, so picked lines and open cards survive a status read.
-            if (!sameData(d, diff)) {
-              diff = d;
-            }
-            unityDiff = null;
+          // The same content keeps its object, so picked lines and open cards survive a status read.
+          if (!sameData(d, diff)) {
+            diff = d;
           }
+          unityDiff = null;
         },
-        (err) => {
-          if (!stale) {
-            error = String(err);
-          }
-        },
+        (err) => (error = String(err)),
       );
-    const loadStructure = untrack(() => (wantUnity ? loadUnity : undefined));
-    if (loadStructure) {
-      untrack(() => loadStructure()).then(
+    return untrack(() => {
+      if (!wantUnity || !loadUnity) {
+        return loadText();
+      }
+      let stop = whileFresh(
+        loadUnity(),
         (u) => {
-          if (stale) {
-            return;
-          }
           structureError = null;
           if (!sameData(u, unityDiff)) {
             unityDiff = u;
           }
         },
         (err) => {
-          if (!stale) {
-            structureError = String(err);
-            loadText();
-          }
+          structureError = String(err);
+          stop = loadText();
         },
       );
-    } else {
-      loadText();
-    }
-    return () => {
-      stale = true;
-    };
+      return () => stop();
+    });
   });
 
   async function fetchLfs(side: FetchSide, known: BinarySide | null) {

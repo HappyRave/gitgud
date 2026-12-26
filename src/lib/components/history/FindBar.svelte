@@ -193,7 +193,7 @@
         >{/if}</span
     >
   </span>
-  <span class="navs">
+  <span class="navs tuck">
     <button class="ghost icon xs" aria-label="Previous match" title="Shift+Enter" disabled={!matches.length} onclick={() => step(-1)}><Icon name="kUp" /></button>
     <button class="ghost icon xs" aria-label="Next match" title="Enter" disabled={!matches.length} onclick={() => step(1)}><Icon name="kDown" /></button>
   </span>
@@ -283,15 +283,6 @@
   .navs {
     display: inline-flex;
     gap: 4px;
-    width: auto;
-    overflow-x: clip;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .bad {
     color: var(--bad-ink);

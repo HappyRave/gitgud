@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import type { LibraryFolder, LibraryRepo } from "$lib/api";
   import { folderLabels, pathKey, scoreRepoMatch } from "$lib/library/filter";
+  import { PickList } from "$lib/pickList.svelte";
   import Icon from "./Icon.svelte";
   import ModalShell from "./ModalShell.svelte";
 
@@ -26,9 +27,7 @@
   } = $props();
 
   let query = $state("");
-  let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
-  let listEl = $state<HTMLUListElement | null>(null);
 
   /** Labels per folder, built once per library rather than per repo on each keystroke. */
   const labelOf = $derived(folderLabels(folders));
@@ -47,85 +46,57 @@
     return scored.slice(0, 12);
   });
 
-  $effect(() => {
-    if (activeIdx >= matches.length) {
-      activeIdx = Math.max(0, matches.length - 1);
-    }
-  });
-
-  $effect(() => {
-    void activeIdx;
-    const opt = listEl?.querySelectorAll<HTMLElement>("[role='option']")[activeIdx];
-    opt?.scrollIntoView?.({ block: "nearest" });
-  });
+  const picks = new PickList(() => matches, (m) => onopen(m.repo.path));
 
   onMount(() => {
     requestAnimationFrame(() => input?.focus());
   });
-
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      if (matches.length > 0) {
-        activeIdx = Math.min(matches.length - 1, activeIdx + 1);
-      }
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      activeIdx = Math.max(0, activeIdx - 1);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      const target = matches[activeIdx];
-      if (target) {
-        onopen(target.repo.path);
-      }
-    }
-  }
 </script>
 
-<ModalShell label="Go to repository" overlayClass="qs-overlay" cardClass="qs-card" onkeydown={onKeydown} {onclose}>
+<ModalShell label="Go to repository" overlayClass="qs-overlay" cardClass="qs-card" onkeydown={(e) => picks.onkeydown(e)} {onclose}>
   <div class="search search-box">
-      <Icon name="search" />
-      <input bind:this={input} type="text" bind:value={query} oninput={() => (activeIdx = 0)} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
-      <span class="ab"><Icon name="kEnter" /> open</span>
-    </div>
+    <Icon name="search" />
+    <input bind:this={input} type="text" bind:value={query} oninput={() => picks.go(0)} placeholder="Jump to repository… name, branch, folder" aria-label="Go to repository" />
+    <span class="ab"><Icon name="kEnter" /> open</span>
+  </div>
 
-    {#if matches.length === 0}
-      <div class="empty ab">No matching repositories</div>
-    {:else}
-      <ul bind:this={listEl} class="list" role="listbox" aria-label="Matching repositories">
-        {#each matches as m, i (m.repo.id)}
-          <li>
-            <button
-              type="button"
-              role="option"
-              aria-selected={i === activeIdx}
-              class="bare row"
-              class:sel={i === activeIdx}
-              onmouseenter={() => (activeIdx = i)}
-              onclick={() => onopen(m.repo.path)}
-            >
-              <span class="ic"><Icon name={m.isOpen ? "openTab" : "repo"} /></span>
-              <span class="main">
-                <span class="pf">{m.folder} /</span>
-                <b>{m.repo.name}</b>
-              </span>
-              <span class="sp"></span>
-              <span class="ab">
-                {#if m.isOpen}open · {/if}
-                {m.repo.cached?.branch ?? ""}
-                {#if m.repo.cached?.dirtyCount} · {m.repo.cached.dirtyCount} changed{/if}
-              </span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
+  {#if matches.length === 0}
+    <div class="empty ab">No matching repositories</div>
+  {:else}
+    <ul class="list" role="listbox" aria-label="Matching repositories" {@attach picks.follow}>
+      {#each matches as m, i (m.repo.id)}
+        <li>
+          <button
+            type="button"
+            role="option"
+            aria-selected={i === picks.at}
+            class="bare row"
+            class:sel={i === picks.at}
+            onmouseenter={() => picks.go(i)}
+            onclick={() => onopen(m.repo.path)}
+          >
+            <span class="ic"><Icon name={m.isOpen ? "openTab" : "repo"} /></span>
+            <span class="main">
+              <span class="pf">{m.folder} /</span>
+              <b>{m.repo.name}</b>
+            </span>
+            <span class="sp"></span>
+            <span class="ab">
+              {#if m.isOpen}open · {/if}
+              {m.repo.cached?.branch ?? ""}
+              {#if m.repo.cached?.dirtyCount} · {m.repo.cached.dirtyCount} changed{/if}
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
-    <div class="acts" aria-label="Library actions">
-      <button type="button" class="bare act" onclick={onaddrepo}>+ Open repository folder…</button>
-      <button type="button" class="bare act" onclick={onscanfolder}>Scan a folder…</button>
-      <button type="button" class="bare act" onclick={onclone}>Clone a repository…</button>
-    </div>
+  <div class="acts" aria-label="Library actions">
+    <button type="button" class="bare act" onclick={onaddrepo}>+ Open repository folder…</button>
+    <button type="button" class="bare act" onclick={onscanfolder}>Scan a folder…</button>
+    <button type="button" class="bare act" onclick={onclone}>Clone a repository…</button>
+  </div>
 </ModalShell>
 
 <style>

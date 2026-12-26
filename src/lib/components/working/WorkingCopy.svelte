@@ -6,39 +6,23 @@
   import { prefs, setChangesView, setPaneSize } from "$lib/prefs.svelte";
   import { chipCounts, paneLists, visibleFiles, type PaneKind, type PaneOptions } from "$lib/changes/rows";
   import { changesFilterFor } from "$lib/changes/state.svelte";
-  import { laneLine } from "$lib/overlap/radar";
+  import { laneNotices, stagedReversions } from "$lib/changes/notices";
+  import { WorkingSelection } from "$lib/changes/selection.svelte";
+  import { leftStash, rowVersion, stageable } from "$lib/changes/working";
   import { repoTab } from "$lib/repo/context";
   import { EMPTY_STATUS } from "$lib/repo/session.svelte";
-  import { fileName, plural } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
-  import {
-    applyFileClick,
-    applyFolderClick,
-    extendFileSelection,
-    fileAfter,
-    fileKey,
-    leftStash,
-    selectedPathsForSide,
-    singleFileSelection,
-    stageable,
-    stepFile,
-    type FileRef,
-    type FileSelection,
-  } from "$lib/changes/working";
-  import type { PickedFile } from "$lib/compare/files";
-  import type { ImageAt } from "$lib/images";
   import ChangesBar from "./ChangesBar.svelte";
   import CleanPanel from "./CleanPanel.svelte";
   import CommitBox from "./CommitBox.svelte";
   import FileCompare from "$lib/components/compare/FileCompare.svelte";
   import Splitter from "$lib/components/chrome/Splitter.svelte";
-  import StatusLane, { type LaneNotice } from "./StatusLane.svelte";
+  import StatusLane from "./StatusLane.svelte";
   import StatusList from "./StatusList.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
   import WorkingFileDiff from "./WorkingFileDiff.svelte";
 
   const { session, nav, actions, commands, extras, watch } = repoTab();
-  const { stage: onstage, unstage: onunstage, discard: ondiscard, lockFile: onlock } = actions;
 
   let {
     foldDiff = false,
@@ -53,24 +37,7 @@
   const repoId = $derived(session.id ?? 0);
   const status = $derived(session.status ?? EMPTY_STATUS);
   const revision = $derived(session.revision);
-  const branch = $derived(session.branchName);
   const busy = $derived(session.busy);
-  const lastAction = $derived(session.lastAction);
-  const stats = $derived(extras.stats);
-  const metaIssues = $derived(extras.metaIssues);
-  const reversions = $derived.by(() => {
-    if (!extras.reversions.length) {
-      return [];
-    }
-    const staged = new Set(status.entries.filter((e) => e.index).map((e) => e.path));
-    return extras.reversions.map((r) => ({ ...r, paths: r.paths.filter((p) => staged.has(p)) })).filter((r) => r.paths.length);
-  });
-  const locks = $derived(extras.locks);
-  const locksSupported = $derived(extras.locksSupported);
-  const overlap = $derived(session.midway ? null : watch.radar);
-  const pullAfterCommit = $derived(actions.pullAfterCommit);
-  const currentBranch = $derived(extras.currentBranch);
-  const stashes = $derived(extras.stashList);
   const selected = $derived(nav.selectedFile);
 
   const filter = $derived(changesFilterFor(status.root));
@@ -80,7 +47,7 @@
     view,
     query: filter.query,
     exts: filter.exts,
-    stats,
+    stats: extras.stats,
     folds: filter.folds,
     foldMeta: true,
   });
@@ -153,60 +120,25 @@
     reading = false;
   }
 
-  let anchor = $state<FileRef | null>(null);
-  let multiSide = $state<Side | null>(null);
-  let multiKeys = $state<Set<string>>(new Set());
-
-  const selectedKeys = $derived.by(() => {
-    const valid = new Set(order.map((f) => fileKey(f.path, f.side)));
-    if (!selected || !valid.has(fileKey(selected.path, selected.side))) {
-      return new Set<string>();
-    }
-    const out = new Set<string>();
-    if (multiSide === selected.side) {
-      for (const k of multiKeys) {
-        if (valid.has(k)) {
-          out.add(k);
-        }
-      }
-    }
-    out.add(fileKey(selected.path, selected.side));
-    return out;
+  const selection = new WorkingSelection({
+    get order() {
+      return order;
+    },
+    get onePane() {
+      return ticks;
+    },
+    get active() {
+      return nav.selectedFile;
+    },
+    set active(file) {
+      nav.selectedFile = file;
+    },
   });
 
-  /** After Space: the file an arrow key goes to once the staged one has left its list. */
-  let resume: FileRef | null = null;
-
-  function applySelection(next: FileSelection) {
-    resume = null;
-    nav.selectedFile = next.active;
-    anchor = next.anchor;
-    multiSide = next.active?.side ?? null;
-    multiKeys = next.keys;
-    if (next.keys.size < 2) {
-      comparing = null;
-    }
-  }
-
-  /** Files shown side by side in the diff's place (right-click › Compare), until the selection is one file again. */
-  let comparing = $state.raw<PickedFile[] | null>(null);
-
-  /** The version a row shows: staged files from the index, the rest from disk; a deleted file from before it went. */
-  function rowVersion(path: string, side: Side): ImageAt {
-    const entry = status.entries.find((e) => e.path === path);
-    if (side === "staged") {
-      return { at: entry?.index === "deleted" ? "head" : "index" };
-    }
-    return { at: entry?.worktree === "deleted" ? "index" : "worktree" };
-  }
-
+  /** Right-click › Compare: the picked files side by side in the diff's place. */
   function compareFiles(paths: string[], side: Side) {
-    comparing = paths.map((path) => ({ path, at: rowVersion(path, side) }));
+    selection.comparing = paths.map((path) => ({ path, at: rowVersion(status.entries, path, side) }));
     diffOpen = true;
-  }
-
-  function currentSelection(): FileSelection {
-    return { active: selected, anchor, keys: new Set(selectedKeys) };
   }
 
   // A focused row that leaves its list drops the focus on the page, and the pane's keys with it.
@@ -223,7 +155,7 @@
   });
 
   const clean = $derived(status.entries.length === 0);
-  const stagedCount = $derived(status.entries.filter((e) => e.index).length);
+  const staged = $derived(new Set(status.entries.filter((e) => e.index).map((e) => e.path)));
 
   /** Whether the selected file's hunks can be staged one at a time. */
   const perHunk = $derived.by(() => {
@@ -245,88 +177,42 @@
   }
 
   /** Overlaps git may not merge by itself. */
-  const risky = $derived((overlap?.files ?? []).filter((f) => f.risk !== "merges"));
+  const risky = $derived((session.midway ? [] : (watch.radar?.files ?? [])).filter((f) => f.risk !== "merges"));
 
-  const suggestLock = $derived(
-    !!selected &&
-      locksSupported &&
-      selected.side === "unstaged" &&
-      status.entries.some((e) => e.lfs && e.path === selected?.path) &&
-      !locks.some((l) => l.path === selected?.path),
-  );
-
-  const left = $derived(status.head.kind === "branch" ? leftStash(stashes, status.head.name) : null);
-
-  /** Everything that used to push the panes around, most urgent first; the lane shows the first. */
-  const notices = $derived.by(() => {
-    const out: LaneNotice[] = [];
-    if (reversions.length) {
-      const [{ commit, author, subject }, ...others] = reversions;
-      const paths = reversions.flatMap((r) => r.paths);
-      const files = paths.length === 1 ? `${fileName(paths[0])} undoes` : `${paths.length} staged files undo`;
-      out.push({
-        id: "reversions",
-        label: "Going back to an older version",
-        strong: "Older version",
-        text: `${files} ${author}'s "${subject}"${others.length ? ` and ${plural(others.length, "more commit")}` : ""}`,
-        actions: [{ label: "Show", run: () => selectFiles(paths) || nav.revealInGraph(commit) }],
-      });
-    }
-    const pulled = risky.filter((f) => !f.trunk);
-    if (pullAfterCommit && pulled.length) {
-      out.push({
-        id: "pull",
-        strong: "Pulls after this commit",
-        text: `to merge ${pulled.length === 1 ? fileName(pulled[0].path) : `${pulled.length} files`} with ${pulled[0].on}.`,
-      });
-    }
-    if (suggestLock && selected) {
-      const path = selected.path;
-      out.push({
-        id: "lock",
-        text: "This LFS asset isn't locked yet.",
-        actions: [{ label: "Lock file", run: () => onlock(path), disabled: busy }],
-      });
-    }
-    for (const issue of metaIssues) {
-      out.push({ id: `meta:${issue.kind}:${issue.path}`, strong: ".meta", text: issue.detail });
-    }
-    if (risky.length && !pullAfterCommit) {
-      out.push({ id: "overlap", label: "Also changed on the remote", text: laneLine(risky), quiet: true, actions: [{ label: "Show", run: showOverlap }] });
-    }
-    if (left) {
-      const { stash } = left;
-      out.push({
-        id: "left",
-        text: `Stashed here before switching to ${left.to}`,
-        quiet: true,
-        icon: "stash",
-        actions: [
-          { label: "Show", run: () => nav.selectStashFromDrawer(stash) },
-          { label: "Pop", run: () => actions.stashPop(stash), disabled: busy },
-        ],
-      });
-    }
-    return out;
+  const lockable = $derived.by(() => {
+    const path = selected?.side === "unstaged" && extras.locksSupported ? selected.path : null;
+    const free = status.entries.some((e) => e.lfs && e.path === path) && !extras.locks.some((l) => l.path === path);
+    return free ? path : null;
   });
 
-  /** Selects those of `paths` in the list, opening the first; false when none is. */
-  function selectFiles(paths: string[]): boolean {
-    const files = order.filter((f) => paths.includes(f.path)).sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
-    const first = files[0];
-    if (!first) {
-      return false;
-    }
-    backToFiles();
-    const keys = new Set(files.filter((f) => f.side === first.side).map((f) => fileKey(f.path, f.side)));
-    applySelection({ active: first, anchor: first, keys });
-    return true;
-  }
+  const notices = $derived(
+    laneNotices(
+      {
+        reversions: stagedReversions(extras.reversions, staged),
+        risky,
+        pullAfterCommit: actions.pullAfterCommit,
+        lockable,
+        metaIssues: extras.metaIssues,
+        left: status.head.kind === "branch" ? leftStash(extras.stashList, status.head.name) : null,
+        busy,
+      },
+      {
+        showReversions: showFiles,
+        lock: actions.lockFile,
+        // The riskiest first.
+        showOverlap: () => showFiles(risky.map((f) => f.path), risky[0].newestCommit),
+        showStash: nav.selectStashFromDrawer,
+        popStash: actions.stashPop,
+      },
+    ),
+  );
 
-  /** Selects the files that also changed on the remote, the riskiest first; with none of them in the list, shows the remote's change. */
-  function showOverlap() {
-    if (!selectFiles(risky.map((f) => f.path))) {
-      nav.revealInGraph(risky[0].newestCommit);
+  /** Selects those of `paths` in the lists; with none of them there, shows `commit`, which changed them. */
+  function showFiles(paths: string[], commit: string) {
+    if (selection.pick(paths)) {
+      backToFiles();
+    } else {
+      nav.revealInGraph(commit);
     }
   }
 
@@ -336,7 +222,7 @@
 
   /** Takes Esc before the tab's own Esc (registered first), which would leave this pane too. */
   function onEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || keysElsewhere(event.target) || inTextField(event.target) || !(overLists || selectedKeys.size > 1)) {
+    if (event.key !== "Escape" || keysElsewhere(event.target) || inTextField(event.target) || !(overLists || selection.keys.size > 1)) {
       return;
     }
     event.preventDefault();
@@ -344,7 +230,7 @@
     if (overLists) {
       backToFiles();
     } else {
-      applySelection(singleFileSelection(selected));
+      selection.only(selected);
     }
   }
 
@@ -361,28 +247,24 @@
     let handled = true;
     switch (action) {
       case "down":
-      case "up": {
-        const back = file || !resume ? undefined : order.find((f) => f.path === resume?.path && (ticks || f.side === resume.side));
-        applySelection(singleFileSelection(back ?? stepFile(order, file, action === "down" ? 1 : -1)));
+      case "up":
+        selection.step(action === "down" ? 1 : -1);
         break;
-      }
       case "extendDown":
       case "extendUp":
-        applySelection(extendFileSelection(order, currentSelection(), action === "extendDown" ? 1 : -1));
+        selection.extend(action === "extendDown" ? 1 : -1);
         break;
       // Stage and unstage queue behind a running write, each file showing it's on its way.
       case "toggle":
         if (file) {
-          const picked = selectedPathsForSide(order, selectedKeys, file.side);
-          const paths = picked.length ? picked : [file.path];
-          resume = fileAfter(order, file, paths, ticks);
-          (file.side === "staged" ? onunstage : onstage)(paths);
+          const paths = selection.paths(file);
+          selection.leaving(file, paths);
+          (file.side === "staged" ? actions.unstage : actions.stage)(paths);
         }
         break;
       case "discardFile":
         if (file?.side === "unstaged" && !busy) {
-          const paths = selectedPathsForSide(order, selectedKeys, "unstaged");
-          ondiscard(paths.length ? paths : [file.path]);
+          actions.discard(selection.paths(file));
         }
         break;
       case "stageAll": {
@@ -392,7 +274,7 @@
           actions.pending,
         );
         if (paths.length) {
-          onstage(paths);
+          actions.stage(paths);
         }
         break;
       }
@@ -440,10 +322,10 @@
       onfold={(key, open) => filter.setFold(key, open)}
       onclearfilter={() => filter.clear()}
       {selected}
-      {selectedKeys}
+      selectedKeys={selection.keys}
       {order}
       onselectfile={(path, side, mods) => {
-        applySelection(applyFileClick(order, currentSelection(), { path, side }, mods));
+        selection.click({ path, side }, mods);
         diffOpen = !mods?.ctrl && !mods?.shift;
         reading = false;
       }}
@@ -451,22 +333,21 @@
       onselectfolder={(paths, side, openKeys, mods) => {
         filter.openFolds(openKeys);
         const inside = new Set(paths);
-        const files = order.filter((f) => inside.has(f.path) && (!side || f.side === side));
-        applySelection(applyFolderClick(order, currentSelection(), files, mods));
+        selection.clickFolder(order.filter((f) => inside.has(f.path) && (!side || f.side === side)), mods);
         diffOpen = false;
       }}
-      onclearselection={() => applySelection(singleFileSelection(null))}
+      onclearselection={() => selection.only(null)}
       oncompare={compareFiles}
     />
   {/snippet}
   {#if clean}
     <CleanPanel
       head={status.head}
-      current={currentBranch}
+      current={extras.currentBranch}
       hasRemote={extras.hasRemote}
       canPush={commands.can.push}
       canPull={commands.can.pull}
-      {lastAction}
+      lastAction={session.lastAction}
       onpush={commands.runPush}
       onpull={commands.runPull}
       onamend={() => commitBox?.amendLast()}
@@ -479,7 +360,7 @@
       {chips}
       onview={(v) => {
         setChangesView(v);
-        applySelection(singleFileSelection(selected));
+        selection.only(selected);
       }}
     />
     {#if ticks}
@@ -505,13 +386,13 @@
       onreset={() => setPaneSize("workingChangesHeight", null)}
     />
     <div class="diffbox">
-      {#if comparing}
+      {#if selection.comparing}
         <FileCompare
           {repoId}
-          files={comparing}
+          files={selection.comparing}
           bust={revision}
           onclose={() => {
-            comparing = null;
+            selection.comparing = null;
             backToFiles();
           }}
         />
@@ -552,8 +433,8 @@
     bind:this={commitBox}
     {repoId}
     root={status.root}
-    staged={stagedCount}
-    {branch}
+    staged={staged.size}
+    branch={session.branchName}
     {busy}
     oncommit={actions.commit}
     ondraft={actions.draftCommitMessage}

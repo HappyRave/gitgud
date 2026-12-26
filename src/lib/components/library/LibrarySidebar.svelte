@@ -197,7 +197,7 @@
           >
             <Icon name={hasKids && !collapsed.has(f.id) ? "folderOpen" : "folder"} />
           </span>
-          <span class="nm">{f.name}</span>
+          <span class="cut">{f.name}</span>
           <span class="r">{node.totalCount || ""}</span>
         </button>
       {/if}
@@ -268,11 +268,6 @@
     text-align: center;
     color: var(--muted);
     flex: none;
-  }
-  .it .nm {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .it .r {
     margin-left: auto;

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { Inbox, RepoRefsExtras, RepoStatusExtras } from "$lib/api";
 import { mockCommands } from "$lib/test/ipc";
 import { RepoExtras } from "./extras.svelte";
-import type { RepoSession } from "./session.svelte";
 
 function refsExtras(over: Partial<RepoRefsExtras> = {}): RepoRefsExtras {
   return {
@@ -75,13 +74,13 @@ describe("RepoExtras", () => {
 
   it("says why the faded still-on-origin rows went, rather than dropping them without a word", async () => {
     mockCommands({ stale_origin_commits: () => Promise.reject(new Error("origin/main not found")) });
-    const session = { current: (id: number) => id === 1, reportError: vi.fn() } as unknown as RepoSession;
+    const onerror = vi.fn();
 
     const extras = new RepoExtras();
     extras.staleOriginIds = new Set(["abc"]);
-    extras.loadStaleOrigin(1, "origin/main", session, () => "origin/main");
+    extras.loadStaleOrigin(1, "origin/main", onerror);
 
-    await vi.waitFor(() => expect(session.reportError).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onerror).toHaveBeenCalled());
     expect(extras.staleOriginIds.size).toBe(0);
   });
 

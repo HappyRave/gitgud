@@ -57,7 +57,7 @@ export default defineConfig({
       // The floor: a run that does better raises it here, to commit with the tests that did.
       thresholds: {
         autoUpdate: (now, floor) => Math.max(floor ?? 0, Math.floor(now - 0.5)),
-        lines: 85,
+        lines: 86,
         branches: 76,
       },
     },

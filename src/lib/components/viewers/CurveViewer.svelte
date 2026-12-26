@@ -8,8 +8,10 @@
   import { VersionLoad, versionKey } from "$lib/viewers/sides.svelte";
   import { setViewerChoice, viewerChoice } from "$lib/prefs.svelte";
   import { byObject, CURVE_MODES, type CurveMode, curveCaption, curvePath, initialSelection, range, trackId } from "$lib/viewers/curves";
+  import { whileFresh } from "$lib/whileFresh";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
   import Seg from "$lib/components/chrome/Seg.svelte";
+  import CaptionParts from "./CaptionParts.svelte";
   import ModelViewer from "./ModelViewer.svelte";
   import SideError from "./SideError.svelte";
   import ViewerError from "./ViewerError.svelte";
@@ -41,12 +43,10 @@
   let mode = $state<CurveMode>(untrack(() => viewerChoice(path, "curves", CURVE_MODES)));
   let expanded = $state(false);
   let usersError = $state<string | null>(null);
-  let seq = 0;
 
   $effect(() => {
-    const token = ++seq;
     void versionKey(repoId, path, bust, before, after);
-    untrack(() => {
+    return untrack(() => {
       users = null;
       usersError = null;
       void loader.load(() => clipCurves(repoId, path, before ? toVersion(before.at) : null, toVersion(after.at))).then((c) => {
@@ -54,27 +54,21 @@
           selected = initialSelection(c.tracks);
         }
       });
-      clipUsers(repoId, path, toVersion(after.at)).then(
+      return whileFresh(
+        clipUsers(repoId, path, toVersion(after.at)),
         (u) => {
-          if (token === seq) {
-            users = u;
-            user = u[0] ?? null;
-          }
+          users = u;
+          user = u[0] ?? null;
         },
         (e) => {
-          if (token === seq) {
-            users = [];
-            usersError = `Couldn't look for what plays this clip: ${e}`;
-          }
+          users = [];
+          usersError = `Couldn't look for what plays this clip: ${e}`;
         },
       );
     });
   });
 
-  onDestroy(() => {
-    seq++;
-    loader.clear();
-  });
+  onDestroy(() => loader.clear());
 
   const facts = $derived(clip ? [{ text: `${clip.duration.toFixed(2)} s${clip.looping ? " · loop" : ""}` }] : []);
   const compare = $derived(!!clip && clip.keysBefore !== null);
@@ -228,10 +222,7 @@
       </div>
       <div class="cap">
         {#if compare}<span>dashed = {before?.label} · solid = {after.label} ·</span>{/if}
-        {#each curveCaption(clip, compare) as p, i (i)}
-          {#if i > 0}<span>·</span>{/if}
-          <span class={p.tone ? `d-${p.tone}` : ""}>{p.text}</span>
-        {/each}
+        <CaptionParts parts={curveCaption(clip, compare)} lead={false} />
         {#if clip.tracks.some((t) => t.approximated)}<span>· quaternion rotations shown as Euler angles</span>{/if}
       </div>
     {/if}

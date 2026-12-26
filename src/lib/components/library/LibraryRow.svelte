@@ -79,7 +79,7 @@
     <span class="rname">{repo.name}</span>
     {#if c?.isUnity}<span class="unity"><UnityIcon size={10} title="Unity project" /></span>{/if}
   </span>
-  <span class="pa col-loc" title={repo.path}>
+  <span class="muted cut col-loc" title={repo.path}>
     {#if missing}
       <b class="bad">Not found at {repo.path}</b>
       ·
@@ -104,7 +104,7 @@
       {repo.path}
     {/if}
   </span>
-  <span class="br col-branch">{c?.branch ?? "—"}</span>
+  <span class="cut col-branch">{c?.branch ?? "—"}</span>
   <span class="ch" title={c && c.dirtyCount > 0 ? changesTitle(c) : undefined}>
     {#if c && c.dirtyCount > c.untrackedCount}
       {c.dirtyCount} changed
@@ -183,15 +183,6 @@
   }
   .unity {
     display: inline-flex;
-    color: var(--muted);
-  }
-  .pa,
-  .br {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .pa {
     color: var(--muted);
   }
   .ch,

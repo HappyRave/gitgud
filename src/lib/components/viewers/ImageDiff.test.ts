@@ -80,7 +80,7 @@ describe("ImageDiff", () => {
     await load(screen.getByAltText("On disk"), 10, 10);
 
     await fireEvent.click(screen.getByRole("radio", { name: "Swipe" }));
-    expect(screen.getByAltText("On disk")).toHaveClass("swipe");
+    expect(document.querySelector(".pair")).toHaveClass("swipe");
     await fireEvent.input(screen.getByRole("slider", { name: "Swipe position" }), { target: { value: "20" } });
     expect(screen.getByAltText("On disk").style.getPropertyValue("--cut")).toBe("20%");
 
@@ -100,8 +100,7 @@ describe("ImageDiff", () => {
     const after = screen.getByAltText("On disk");
     expect([before.style.width, before.style.height]).toEqual(["50%", "100%"]);
     expect([after.style.width, after.style.height]).toEqual(["100%", "75%"]);
-    expect(before).toHaveClass("swipe");
-    expect(after).toHaveClass("swipe");
+    expect(pair).toHaveClass("swipe");
     // The line's place in the box, as a share of each image's own width.
     expect(before.style.getPropertyValue("--cut")).toBe("100%");
     expect(after.style.getPropertyValue("--cut")).toBe("50%");

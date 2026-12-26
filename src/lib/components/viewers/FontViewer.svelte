@@ -344,15 +344,6 @@
     background: var(--warn);
     color: var(--warn-ink);
   }
-  .d-add {
-    color: var(--add-ink);
-  }
-  .d-del {
-    color: var(--bad-ink);
-  }
-  .d-mod {
-    color: var(--warn-ink);
-  }
   .axis {
     display: inline-flex;
     align-items: center;

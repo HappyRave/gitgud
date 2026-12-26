@@ -69,7 +69,7 @@
     onpick={load}
   />
 </div>
-<form class="idform" onsubmit={submit}>
+<form onsubmit={submit}>
   <label>
     <span>user.name</span>
     <input type="text" bind:value={userName} placeholder="Your Name" />
@@ -85,6 +85,17 @@
 </form>
 
 <style>
+  form {
+    display: grid;
+    gap: 8px;
+  }
+  label {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+  }
   .idact {
     display: flex;
     align-items: center;

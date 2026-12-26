@@ -2,6 +2,7 @@
   import type { Branches, ComparePoint, StashEntry, TagInfo } from "$lib/api";
   import { pointLabel, rev, WORKING_COPY } from "$lib/compare/points";
   import { dismissOnOutside } from "$lib/dismiss";
+  import { PickList } from "$lib/pickList.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
   let {
@@ -26,7 +27,6 @@
 
   let open = $state(false);
   let query = $state("");
-  let activeIdx = $state(0);
   let input = $state<HTMLInputElement | null>(null);
 
   type Item = { group: string; label: string; point: ComparePoint; note?: string };
@@ -55,20 +55,19 @@
   /** A typed hash or ref the lists don't hold: offered as is, checked by the backend. */
   const typed = $derived(query.trim() && !items.some((i) => i.label === query.trim()) ? query.trim() : null);
   const shownItems = $derived(items.slice(0, VISIBLE_CAP));
-  const options = $derived<ComparePoint[]>(typed ? [rev(typed), ...shownItems.map((i) => i.point)] : shownItems.map((i) => i.point));
-  const clampedIdx = $derived(options.length > 0 ? Math.min(Math.max(0, activeIdx), options.length - 1) : -1);
+  const options = $derived([...(typed ? [rev(typed)] : []), ...shownItems.map((i) => i.point)]);
+  const picks = new PickList(() => options, pick);
 
   function pick(p: ComparePoint) {
     open = false;
     query = "";
-    activeIdx = 0;
     onpick(p);
   }
 
   function toggle() {
     open = !open;
     if (open) {
-      activeIdx = 0;
+      picks.go(0);
       queueMicrotask(() => input?.focus());
     }
   }
@@ -78,22 +77,8 @@
       e.preventDefault();
       e.stopPropagation();
       open = false;
-    } else if (e.key === "ArrowDown") {
-      if (options.length > 0) {
-        e.preventDefault();
-        activeIdx = (clampedIdx + 1) % options.length;
-      }
-    } else if (e.key === "ArrowUp") {
-      if (options.length > 0) {
-        e.preventDefault();
-        activeIdx = (clampedIdx - 1 + options.length) % options.length;
-      }
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const selected = clampedIdx >= 0 ? options[clampedIdx] : null;
-      if (selected) {
-        pick(selected);
-      }
+    } else {
+      picks.onkeydown(e);
     }
   }
 </script>
@@ -109,7 +94,7 @@
       <input
         bind:this={input}
         bind:value={query}
-        oninput={() => (activeIdx = 0)}
+        oninput={() => picks.go(0)}
         placeholder="Branch, tag, stash or commit hash"
         aria-label="Find a branch, tag, stash or commit for {side}"
         onkeydown={onKeydown}
@@ -117,9 +102,9 @@
       {#if error}
         <p class="err" role="alert">{error}</p>
       {/if}
-      <ul role="listbox" aria-label="{side} side">
+      <ul role="listbox" aria-label="{side} side" {@attach picks.follow}>
         {#if typed}
-          <li><button type="button" role="option" class:act={clampedIdx === 0} aria-selected={clampedIdx === 0} onclick={() => pick(rev(typed))}>Use <b>{typed}</b></button></li>
+          <li><button type="button" role="option" class:act={picks.at === 0} aria-selected={picks.at === 0} onclick={() => pick(rev(typed))}>Use <b>{typed}</b></button></li>
         {/if}
         {#each shownItems as item, i (item.group + item.label)}
           {@const idx = i + (typed ? 1 : 0)}
@@ -127,7 +112,7 @@
             <li class="grp">{item.group}</li>
           {/if}
           <li>
-            <button type="button" role="option" class:act={clampedIdx === idx} aria-selected={clampedIdx === idx} onclick={() => pick(item.point)}>
+            <button type="button" role="option" class:act={picks.at === idx} aria-selected={picks.at === idx} onclick={() => pick(item.point)}>
               <span class="nm">{item.label}</span>
               {#if item.note}<span class="note">{item.note}</span>{/if}
             </button>
@@ -224,12 +209,10 @@
     color: inherit;
     height: auto;
     border-radius: 0;
-    box-sizing: border-box;
     display: flex;
     gap: 8px;
     width: 100%;
     padding: 2px 10px;
-    cursor: default;
     font: 12px var(--mono);
   }
   li button:hover,

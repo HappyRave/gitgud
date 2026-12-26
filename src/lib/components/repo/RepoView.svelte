@@ -337,6 +337,7 @@
       class="body"
       bind:this={bodyEl}
       class:merging={!!conflicted || !!nav.comparing}
+      class:drawered={layout !== "full"}
       class:side-open={nav.sideOpen}
       data-layout={layout}
       data-shown={nav.shownPane}
@@ -554,29 +555,6 @@
   .body.merging {
     grid-template-columns: minmax(150px, var(--side-w)) 5px minmax(260px, 1fr);
   }
-  /* R14-B Reflow: the sidebar becomes a drawer, then history stacks over the inspector, or one pane shows at a time. */
-  .body:not([data-layout="full"]) > :global(.side-split) {
-    display: none;
-  }
-  .body:not([data-layout="full"]) > .contents > :global(.side) {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: var(--z-drawer);
-    width: min(280px, calc(100% - 48px));
-    box-shadow: var(--shadow-drawer);
-    transform: translateX(-105%);
-    visibility: hidden;
-    transition:
-      transform var(--fold),
-      visibility 0s var(--fold);
-  }
-  .body.side-open > .contents > :global(.side) {
-    transform: none;
-    visibility: visible;
-    transition: transform var(--fold);
-  }
   .app > :global(.jobs-broken) {
     flex: none;
     border-top: 1px solid var(--line);
@@ -595,12 +573,7 @@
   .body[data-layout="full"] > .errslot {
     grid-column-start: 3;
   }
-  .scrim {
-    position: absolute;
-    inset: 0;
-    z-index: var(--z-drawer-scrim);
-    background: var(--scrim-soft);
-  }
+  /* R14-B Reflow: the sidebar becomes a drawer, then history stacks over the inspector, or one pane shows at a time. */
   .body[data-layout="drawer"] {
     grid-template-columns: minmax(200px, 1fr) 5px minmax(280px, var(--insp-w));
   }

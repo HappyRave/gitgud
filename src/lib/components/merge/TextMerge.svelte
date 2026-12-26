@@ -9,6 +9,7 @@
   import { blocks, DrawnBlocks } from "$lib/drawnBlocks.svelte";
   import { getRepoProgress } from "$lib/repo/activity";
   import { sameData } from "$lib/util";
+  import { whileFresh } from "$lib/whileFresh";
   import FileName from "$lib/components/chrome/FileName.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -107,12 +108,9 @@
         current = 0;
       }
     });
-    let stale = false;
-    repoProgress.activity("Loading conflict…", () => conflictText(repoId, file)).then(
+    return whileFresh(
+      repoProgress.activity("Loading conflict…", () => conflictText(repoId, file)),
       (t) => {
-        if (stale) {
-          return;
-        }
         if (!sameData(held.on, t)) {
           picks.clear();
           unfolded.clear();
@@ -123,9 +121,6 @@
         text = held.on;
       },
       (err) => {
-        if (stale) {
-          return;
-        }
         const { kind, message } = failure(err);
         if (kind === "notText") {
           onunmergeable(file);
@@ -134,9 +129,6 @@
         }
       },
     );
-    return () => {
-      stale = true;
-    };
   });
 
   async function focusConflict(pos: number) {
@@ -383,9 +375,6 @@
   .pos {
     font: 11.5px var(--mono);
     color: var(--muted);
-  }
-  .sp {
-    flex: 1;
   }
   .heads,
   .grid {

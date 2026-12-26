@@ -10,7 +10,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { LFS_AUTO_FETCH_MAX_BYTES, type BinarySide } from "$lib/api";
-  import { overlay, type Size } from "$lib/viewers/compare";
+  import { FLAT_MODES, type FlatMode, overlay, type Size } from "$lib/viewers/compare";
   import type { Channel } from "$lib/viewers/heatmap";
   import { HeatmapWorker } from "$lib/viewers/heatmapWorker";
   import { formatSizeDelta, imageFormatLabel } from "$lib/images";
@@ -42,9 +42,10 @@
 
   const filterUid = `imgch-${++nextFilterUid}`;
 
-  type Mode = "side" | "swipe" | "onion" | "diff";
+  type Mode = FlatMode | "diff";
   type Backdrop = "checker" | "dark" | "light";
 
+  const MODES: [Mode, string][] = [...FLAT_MODES, ["diff", "Diff"]];
   const ZOOM_STEPS = [0.25, 0.5, 1, 2, 4, 8, 16];
   const CHANNELS: Record<Channel, string> = { rgba: "RGBA", rgb: "RGB", r: "Red", g: "Green", b: "Blue", a: "Alpha" };
   const BACKDROPS: Record<Backdrop, string> = { checker: "Checker", dark: "Dark", light: "Light" };
@@ -73,11 +74,18 @@
   let pairEl = $state<HTMLDivElement | null>(null);
   let lastPath = "";
   let loadSeq = 0;
-  let stopDrag: (() => void) | null = null;
+  let dragging: AbortController | null = null;
 
-  function endDrag() {
-    stopDrag?.();
-    stopDrag = null;
+  const endDrag = () => dragging?.abort();
+
+  /** Follows the pointer, wherever it goes, until it is let go. */
+  function drag(onmove: (e: PointerEvent) => void) {
+    endDrag();
+    dragging = new AbortController();
+    const { signal } = dragging;
+    window.addEventListener("pointermove", onmove, { signal });
+    window.addEventListener("pointerup", endDrag, { signal });
+    window.addEventListener("pointercancel", endDrag, { signal });
   }
 
   function stopHeatmap() {
@@ -219,47 +227,22 @@
     if (event.button !== 0) {
       return;
     }
-    if (mode === "swipe" && zoom === "fit") {
-      endDrag();
+    if (zoom !== "fit") {
+      event.preventDefault();
+      const startX = event.clientX - pan.x;
+      const startY = event.clientY - pan.y;
+      drag((e) => (pan = { x: e.clientX - startX, y: e.clientY - startY }));
+    } else if (mode === "swipe") {
       const box = pairEl ?? (event.currentTarget as HTMLElement);
-      const updateMix = (clientX: number) => {
-        const rect = box.getBoundingClientRect();
-        if (rect.width <= 0) return;
-        const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
-        mix = Math.round(pct);
+      const swipe = (e: PointerEvent) => {
+        const { left, width } = box.getBoundingClientRect();
+        if (width > 0) {
+          mix = Math.round(Math.max(0, Math.min(100, ((e.clientX - left) / width) * 100)));
+        }
       };
-      updateMix(event.clientX);
-      const onMove = (e: PointerEvent) => updateMix(e.clientX);
-      const onUp = () => endDrag();
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onUp);
-      stopDrag = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onUp);
-      };
-      return;
+      swipe(event);
+      drag(swipe);
     }
-    if (zoom === "fit") {
-      return;
-    }
-    event.preventDefault();
-    endDrag();
-    const startX = event.clientX - pan.x;
-    const startY = event.clientY - pan.y;
-    const onMove = (e: PointerEvent) => {
-      pan = { x: e.clientX - startX, y: e.clientY - startY };
-    };
-    const onUp = () => endDrag();
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    stopDrag = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
   }
 
   // Off Diff mode the worker and its pixels go.
@@ -361,12 +344,7 @@
   {#snippet bar()}
     <Seg
       label="Compare"
-      options={[
-        { value: "side", label: "Side by side" },
-        { value: "swipe", label: "Swipe", disabled: !both },
-        { value: "onion", label: "Onion", disabled: !both },
-        { value: "diff", label: "Diff", disabled: !both },
-      ]}
+      options={MODES.map(([value, label]) => ({ value, label, disabled: value !== "side" && !both }))}
       value={mode}
       onpick={(m) => (chosenMode = m)}
     />
@@ -480,11 +458,10 @@
           onpointerdown={onViewportPointerDown}
           ondblclick={resetView}
         >
-          <div class="pair" bind:this={pairEl} style={transformStyle} style:--w={overlaid.w} style:--h={overlaid.h}>
-            {#each [{ side: before, share: overlaid.before, top: false }, { side: after, share: overlaid.after, top: true }] as { side, share, top } (top)}
+          <div class="pair sheets" class:swipe={mode === "swipe"} bind:this={pairEl} style={transformStyle} style:--w={overlaid.w} style:--h={overlaid.h}>
+            {#each [{ which: "before", side: before, share: overlaid.before }, { which: "after", side: after, share: overlaid.after }] as { which, side, share } (which)}
               <img
-                class:top
-                class:swipe={mode === "swipe"}
+                class="sheet {which}"
                 class:pixelated
                 src={side.url}
                 alt={side.label}
@@ -492,11 +469,11 @@
                 style:width="{share.w * 100}%"
                 style:height="{share.h * 100}%"
                 style:--cut="{mix / share.w}%"
-                style:opacity={top && mode === "onion" ? mix / 100 : 1}
+                style:opacity={which === "after" && mode === "onion" ? mix / 100 : 1}
                 style:filter={filterCss}
               />
             {/each}
-            {#if mode === "swipe"}<SwipeDivider value={mix / 100} interactive={false} lineClass="static" />{/if}
+            {#if mode === "swipe"}<SwipeDivider value={mix / 100} />{/if}
           </div>
         </div>
         <label class="slider">
@@ -656,17 +633,6 @@
     left: 0;
     max-width: none;
     max-height: none;
-  }
-  .pair .swipe {
-    clip-path: inset(0 calc(100% - var(--cut)) 0 0);
-  }
-  .pair .top.swipe {
-    clip-path: inset(0 0 0 var(--cut));
-  }
-  .pair :global(.swipe-line.static)::before {
-    width: 2px;
-    background: var(--l0);
-    box-shadow: none;
   }
   .slider {
     display: flex;

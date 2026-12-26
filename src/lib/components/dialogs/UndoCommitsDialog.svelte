@@ -66,7 +66,4 @@
     padding-left: 12px;
     overflow-wrap: anywhere;
   }
-  .sp {
-    flex: 1;
-  }
 </style>

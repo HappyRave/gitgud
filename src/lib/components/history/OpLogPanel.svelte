@@ -3,6 +3,7 @@
   import { repoTab } from "$lib/repo/context";
   import { formatBytes } from "$lib/text";
   import { clock, dayClock, dayName } from "$lib/time";
+  import { whileFresh } from "$lib/whileFresh";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
   const { session, nav, actions, commands, extras } = repoTab();
@@ -24,28 +25,18 @@
   const newest = $derived(entries?.find((e) => !e.undone) ?? null);
 
   $effect(() => {
-    const id = repoId;
     void revision;
-    if (id === null) {
+    if (repoId === null) {
       return;
     }
-    let stale = false;
-    opLog(id).then(
+    return whileFresh(
+      opLog(repoId),
       (list) => {
-        if (!stale) {
-          entries = list;
-          error = null;
-        }
+        entries = list;
+        error = null;
       },
-      (err) => {
-        if (!stale) {
-          error = String(err);
-        }
-      },
+      (err) => (error = String(err)),
     );
-    return () => {
-      stale = true;
-    };
   });
 </script>
 
@@ -126,7 +117,7 @@
           <li>
             <span class="selid mono" title={r.selector}>{dayClock(r.time)}</span>
             <span class="rsha mono">{r.shortId}</span>
-            <span class="raction" title={r.action}>{r.action}</span>
+            <span class="cut" title={r.action}>{r.action}</span>
             <button type="button" class="lk" disabled={busy} onclick={() => nav.inspectCommit(r.id)}>Inspect</button>
           </li>
         {/each}
@@ -282,11 +273,6 @@
   .rsha {
     color: var(--l0);
     font-size: 11px;
-  }
-  .raction {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .mono {
     font-family: var(--mono);

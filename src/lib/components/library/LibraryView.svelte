@@ -14,11 +14,10 @@
     libraryRemoveRepo,
     libraryRenameFolder,
     libraryUndo,
-    type FetchManyProgress,
     type LibraryRepo,
-    type LibrarySnapshot,
   } from "$lib/api";
-  import { grouped as groupedMenu, menuPosition, type OpenMenu } from "$lib/menu";
+  import type { Library } from "$lib/library/library.svelte";
+  import { grouped as groupedMenu, menuPosition, menuUnder, type OpenMenu } from "$lib/menu";
   import ContextMenu from "$lib/components/chrome/ContextMenu.svelte";
   import EmptyLibrary from "$lib/components/library/EmptyLibrary.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
@@ -41,56 +40,23 @@
   import { fade } from "svelte/transition";
   import { plural } from "$lib/text";
   import { windowSize } from "$lib/windowSize.svelte";
-  import { filterAndGroupRepos, pathKey, type LibrarySelection } from "$lib/library/filter";
+  import { filterAndGroupRepos, type LibrarySelection } from "$lib/library/filter";
 
   let {
     active = true,
     suspended = false,
-    ready = true,
-    unreadable = false,
     library,
-    openPaths,
     git,
-    fetchingMany = null,
-    libBusy = null,
-    scanning = false,
-    onlibactivity,
-    onopen,
-    onadd,
-    onscan,
-    onrescan,
-    onclone,
-    onlocate,
-    onfetchvisible,
-    onlibrarychange,
-    onrefreshsummaries,
-    onerror,
   }: {
     active?: boolean;
     suspended?: boolean;
-    /** The Library was read: before that, none listed isn't an empty one. */
-    ready?: boolean;
-    /** Its file can't be read. */
-    unreadable?: boolean;
-    library: LibrarySnapshot;
-    openPaths: ReadonlySet<string>;
+    library: Library;
     git: ReturnType<typeof gitInfo>;
-    fetchingMany?: FetchManyProgress | null;
-    libBusy?: string | null;
-    scanning?: boolean;
-    onlibactivity?: <T>(label: string, run: () => Promise<T>) => Promise<T>;
-    onopen: (path: string) => void;
-    onadd: (folderId?: string | null) => void;
-    onscan: () => void;
-    /** Rescan the disk folder behind Library folder `folderId` (new repos, repos gone from disk). */
-    onrescan: (folderId: string) => void;
-    onclone: () => void;
-    onlocate: (id: string) => void;
-    onfetchvisible: (paths: string[]) => void;
-    onlibrarychange: (snap: LibrarySnapshot) => void;
-    onrefreshsummaries: (paths: string[]) => Promise<boolean> | boolean | void;
-    onerror: (err: unknown) => void;
   } = $props();
+
+  const folders = $derived(library.snapshot.folders);
+  const repos = $derived(library.snapshot.repos);
+  const undoAction = $derived(library.snapshot.undoAction);
 
   let selection = $state<LibrarySelection>({ kind: "smart", filter: "all" });
   let query = $state("");
@@ -100,11 +66,9 @@
   let draft = $state<FolderDraft | null>(null);
   let dragItem = $state<DragItem | null>(null);
   let menu = $state<OpenMenu | null>(null);
-  const refreshedOnce = new Set<string>();
-  const refreshingSet = new Set<string>();
   const jobs = new Shown(() => stripView(jobCenter.jobs, null));
 
-  const grouped = $derived(filterAndGroupRepos(library.folders, library.repos, selection, query, expandedGroups));
+  const grouped = $derived(filterAndGroupRepos(folders, repos, selection, query, expandedGroups));
 
   $effect(() => {
     if (grouped.flat.length === 0) {
@@ -115,61 +79,20 @@
   });
 
   $effect(() => {
-    const valid = new Set(library.repos.map((r) => pathKey(r.path)));
-    for (const p of refreshedOnce) {
-      if (!valid.has(p)) {
-        refreshedOnce.delete(p);
-      }
+    if (active) {
+      void library.readMissing(grouped.flat);
     }
   });
 
-  $effect(() => {
-    if (!active) {
-      return;
-    }
-    const stale = grouped.flat
-      .filter((r) => {
-        const k = pathKey(r.path);
-        return !r.cached && !refreshedOnce.has(k) && !refreshingSet.has(k);
-      })
-      .slice(0, 30)
-      .map((r) => r.path);
-    if (stale.length > 0) {
-      for (const p of stale) {
-        refreshingSet.add(pathKey(p));
-      }
-      Promise.resolve(onrefreshsummaries(stale))
-        .then((ok) => {
-          if (ok !== false) {
-            for (const p of stale) {
-              refreshedOnce.add(pathKey(p));
-            }
-          }
-        })
-        .finally(() => {
-          for (const p of stale) {
-            refreshingSet.delete(pathKey(p));
-          }
-        });
-    }
-  });
+  const addHere = () => library.add(selection.kind === "folder" ? selection.folderId : null);
 
-  async function mutate(run: () => Promise<LibrarySnapshot>) {
-    try {
-      onlibrarychange(await run());
-    } catch (err) {
-      onerror(err);
-    }
-  }
-
-  async function commitDraft() {
+  function commitDraft() {
     const d = draft;
     draft = null;
     const name = d?.value.trim();
-    if (!d || !name) {
-      return;
+    if (d && name) {
+      library.change(() => (d.kind === "create" ? libraryCreateFolder(name, d.parentId) : libraryRenameFolder(d.id, name)));
     }
-    await mutate(() => (d.kind === "create" ? libraryCreateFolder(name, d.parentId) : libraryRenameFolder(d.id, name)));
   }
 
   function openFolderMenu(event: MouseEvent, folderId: string, folderName: string) {
@@ -179,11 +102,11 @@
       title: folderName,
       items: groupedMenu(
         [
-          { label: "Rescan…", why: scanning ? "a scan is running" : null, run: () => onrescan(folderId) },
+          { label: "Rescan…", why: library.scanning ? "a scan is running" : null, run: () => library.rescan(folderId) },
           { label: "New subfolder…", run: () => (draft = { kind: "create", parentId: folderId, value: "" }) },
           { label: "Rename", hint: "F2", run: () => (draft = { kind: "rename", id: folderId, value: folderName }) },
         ],
-        [{ label: "Delete folder", danger: true, run: () => mutate(() => libraryDeleteFolder(folderId)) }],
+        [{ label: "Delete folder", danger: true, run: () => library.change(() => libraryDeleteFolder(folderId)) }],
       ),
     };
   }
@@ -196,10 +119,12 @@
       ...menuPosition(event),
       title: repo.name,
       items: groupedMenu(
-        missing ? [{ label: "Locate…", run: () => onlocate(id) }] : [{ label: "Open in tab", hint: "Enter", run: () => onopen(path) }],
-        missing ? [] : launchItems(path, null, onerror),
-        [{ label: pinned ? "Unpin" : "Pin to top", run: () => mutate(() => libraryPinRepo(id, !pinned)) }],
-        [{ label: "Remove from gitgud", hint: "Del", danger: true, run: () => mutate(() => libraryRemoveRepo(id)) }],
+        missing
+          ? [{ label: "Locate…", run: () => library.locate(id) }]
+          : [{ label: "Open in tab", hint: "Enter", run: () => library.open(path) }],
+        missing ? [] : launchItems(path, null, library.report),
+        [{ label: pinned ? "Unpin" : "Pin to top", run: () => library.change(() => libraryPinRepo(id, !pinned)) }],
+        [{ label: "Remove from gitgud", hint: "Del", danger: true, run: () => library.change(() => libraryRemoveRepo(id)) }],
       ),
     };
   }
@@ -214,11 +139,6 @@
     void selection;
     sideOpen = false;
   });
-
-  function openMore(event: MouseEvent) {
-    const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    more = { x: r.left, y: r.bottom + 2 };
-  }
 
   function onKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || !active || suspended || draft || menu || more) {
@@ -244,15 +164,15 @@
     }
     event.preventDefault();
     if (action.kind === "undo" || action.kind === "redo") {
-      mutate(action.kind === "undo" ? libraryUndo : libraryRedo);
+      library.change(action.kind === "undo" ? libraryUndo : libraryRedo);
     } else if (action.kind === "select") {
       selectedRepoId = action.id;
       tick().then(() => mainEl?.querySelector(".lr.sel")?.scrollIntoView?.({ block: "nearest" }));
     } else if (action.kind === "open") {
-      onopen(action.path);
+      library.open(action.path);
     } else if (action.kind === "remove") {
       const id = action.id;
-      mutate(() => libraryRemoveRepo(id));
+      library.change(() => libraryRemoveRepo(id));
     } else {
       query = "";
       filterInput?.blur();
@@ -266,9 +186,9 @@
       return;
     }
     if (dragged.kind === "repo") {
-      mutate(() => libraryMoveRepo(dragged.id, folderId, 0));
+      library.change(() => libraryMoveRepo(dragged.id, folderId, 0));
     } else if (dragged.id !== folderId) {
-      mutate(() => libraryMoveFolder(dragged.id, folderId, 0));
+      library.change(() => libraryMoveFolder(dragged.id, folderId, 0));
     }
   }
 
@@ -307,6 +227,7 @@
   <div
     class="body"
     bind:this={libBody}
+    class:drawered={narrow}
     class:side-open={sideOpen}
     style:--lib-side-w={prefs.panes.librarySidebarWidth != null ? `${prefs.panes.librarySidebarWidth}px` : undefined}
   >
@@ -320,14 +241,14 @@
       ></button>
     {/if}
     <LibrarySidebar
-      {library}
+      library={library.snapshot}
       bind:selection
       bind:draft
       bind:dragItem
       bind:el={libSideEl}
       oncommitdraft={commitDraft}
       ondrop={handleDrop}
-      ondeletefolder={(id) => mutate(() => libraryDeleteFolder(id))}
+      ondeletefolder={(id) => library.change(() => libraryDeleteFolder(id))}
       onfoldermenu={openFolderMenu}
     />
 
@@ -340,17 +261,17 @@
       onreset={() => setPaneSize("librarySidebarWidth", null)}
     />
 
-    {#if ready && library.repos.length === 0}
+    {#if library.ready && repos.length === 0}
       <section class="main" aria-label="Repositories" bind:this={mainEl}>
         <EmptyLibrary
           {active}
-          {unreadable}
-          {scanning}
-          onadd={(entries) => mutate(() => libraryAddRepos(entries))}
-          onopen={() => onadd(selection.kind === "folder" ? selection.folderId : null)}
-          {onscan}
-          {onclone}
-          {onerror}
+          unreadable={!!library.unreadable}
+          scanning={library.scanning}
+          onadd={(entries) => library.change(() => libraryAddRepos(entries))}
+          onopen={addHere}
+          onscan={() => library.scan()}
+          onclone={() => library.openClone()}
+          onerror={library.report}
         />
       </section>
     {:else}
@@ -358,7 +279,8 @@
         <header class="top">
           <button
             type="button"
-            class="sidebtn"
+            class="sidebtn tuck"
+            class:tucked={!narrow}
             class:on={sideOpen}
             aria-label="Folders and filters"
             aria-expanded={sideOpen}
@@ -371,34 +293,38 @@
               type="text"
               bind:value={query}
               aria-label="Filter repositories"
-              placeholder="Filter {plural(library.repos.length, 'repo')} · name, path, branch, host · or start typing"
+              placeholder="Filter {plural(repos.length, 'repo')} · name, path, branch, host · or start typing"
             />
             {#if query}
               <button type="button" class="bare ab" aria-label="Clear filter" onclick={() => (query = "")}><Icon name="close" /></button>
             {:else if grouped.flat.length > 0}
-              <span class="ab hint">Enter opens in a tab</span>
+              <span class="ab hint tuck" class:tucked={narrow}>Enter opens in a tab</span>
             {/if}
           </div>
           <button
             type="button"
-            disabled={!!fetchingMany || grouped.flat.every((r) => r.cached?.missing)}
+            disabled={library.fetching || grouped.flat.every((r) => r.cached?.missing)}
             title="Fetch all currently shown repositories"
-            onclick={() => onfetchvisible(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
+            onclick={() => library.fetch(grouped.flat.filter((r) => !r.cached?.missing).map((r) => r.path))}
           >
-            <Icon name="kDown" /><span class="lbl">Fetch visible</span>
+            <Icon name="kDown" /><span class="lbl tuck" class:tucked={narrow}>Fetch visible</span>
           </button>
-          <button type="button" aria-label="Open repository…" title="Add a repository" onclick={() => onadd(selection.kind === "folder" ? selection.folderId : null)}>
-            <Icon name="add" /><span class="lbl">Add repo</span>
+          <button type="button" aria-label="Open repository…" title="Add a repository" onclick={addHere}>
+            <Icon name="add" /><span class="lbl tuck" class:tucked={narrow}>Add repo</span>
           </button>
-          <button type="button" class="wide-act" disabled={scanning} onclick={onscan}>{scanning ? "Scanning…" : "Scan a folder…"}</button>
-          <button type="button" class="wide-act" onclick={onclone}>Clone…</button>
-          <button type="button" class="more" aria-label="More" title="Scan a folder, clone" onclick={openMore}><Icon name="more" /></button>
+          <button type="button" class="tuck" class:tucked={narrow} disabled={library.scanning} onclick={() => library.scan()}
+            >{library.scanning ? "Scanning…" : "Scan a folder…"}</button
+          >
+          <button type="button" class="tuck" class:tucked={narrow} onclick={() => library.openClone()}>Clone…</button>
+          <button type="button" class="tuck" class:tucked={!narrow} aria-label="More" title="Scan a folder, clone" onclick={(e) => (more = menuUnder(e))}
+            ><Icon name="more" /></button
+          >
           <button
             type="button"
-            disabled={!library.undoAction}
-            title={library.undoAction ? `Undo: ${library.undoAction} (Ctrl+Z)` : "Nothing to undo in Library"}
-            aria-label={library.undoAction ? `Undo ${library.undoAction}` : "Undo library change"}
-            onclick={() => mutate(libraryUndo)}
+            disabled={!undoAction}
+            title={undoAction ? `Undo: ${undoAction} (Ctrl+Z)` : "Nothing to undo in Library"}
+            aria-label={undoAction ? `Undo ${undoAction}` : "Undo library change"}
+            onclick={() => library.change(libraryUndo)}
           >
             <Icon name="undo" />
           </button>
@@ -417,11 +343,11 @@
         </div>
 
         <div class="rows">
-          {#if ready && grouped.groups.length === 0}
+          {#if library.ready && grouped.groups.length === 0}
             <div class="empty ab">No repositories match this filter.</div>
           {:else}
             {#each grouped.groups as group (group.id)}
-              {@const groupFolder = library.folders.find((f) => f.id === group.folderId)}
+              {@const groupFolder = folders.find((f) => f.id === group.folderId)}
               <div class="gh" role="presentation" oncontextmenu={(e) => groupFolder && openFolderMenu(e, groupFolder.id, groupFolder.name)}>
                 <b>{group.label}</b>
                 <span class="ab">
@@ -436,13 +362,13 @@
                 <LibraryRow
                   {repo}
                   selected={selectedRepoId === repo.id}
-                  isOpen={openPaths.has(pathKey(repo.path))}
+                  isOpen={library.tabs.has(repo.path)}
                   onselect={() => (selectedRepoId = repo.id)}
-                  onopen={() => onopen(repo.path)}
+                  onopen={() => library.open(repo.path)}
                   onmenu={(e) => openRepoMenu(e, repo)}
-                  onpin={() => mutate(() => libraryPinRepo(repo.id, !repo.pinned))}
-                  onlocate={() => onlocate(repo.id)}
-                  onremove={() => mutate(() => libraryRemoveRepo(repo.id))}
+                  onpin={() => library.change(() => libraryPinRepo(repo.id, !repo.pinned))}
+                  onlocate={() => library.locate(repo.id)}
+                  onremove={() => library.change(() => libraryRemoveRepo(repo.id))}
                   ondragstart={() => (dragItem = { kind: "repo", id: repo.id })}
                   ondragend={() => (dragItem = null)}
                 />
@@ -463,14 +389,14 @@
     {/if}
     {#if jobs.value}
       <JobIndicator view={jobs.value} />
-      {#if libBusy}
-        <span class="chip-busy">· {libBusy}</span>
+      {#if library.busy}
+        <span class="chip-busy">· {library.busy}</span>
       {/if}
-    {:else if libBusy}
-      <LoadingBar label={libBusy} />
+    {:else if library.busy}
+      <LoadingBar label={library.busy} />
     {:else}
       <span>
-        {library.repos.length} {library.repos.length === 1 ? "repository" : "repositories"} · status local only, refreshed for visible rows
+        {repos.length} {repos.length === 1 ? "repository" : "repositories"} · status local only, refreshed for visible rows
       </span>
     {/if}
     <span class="sp"></span>
@@ -478,7 +404,7 @@
       {#await git catch err}
         <span role="alert" class="bad">{err}</span>
       {/await}
-      <AppStatsBar repos={library.repos.map((r) => ({ root: r.path, name: r.name }))} all onactivity={onlibactivity} />
+      <AppStatsBar repos={repos.map((r) => ({ root: r.path, name: r.name }))} all tucked={narrow} onactivity={library.activity} />
     {/if}
   </footer>
 </main>
@@ -491,8 +417,8 @@
     x={more.x}
     y={more.y}
     items={[
-      { label: "Scan a folder…", disabled: scanning, run: onscan },
-      { label: "Clone…", run: onclone },
+      { label: "Scan a folder…", disabled: library.scanning, run: () => library.scan() },
+      { label: "Clone…", run: () => library.openClone() },
     ]}
     onclose={() => (more = null)}
   />
@@ -624,154 +550,20 @@
   .main :global(:is(.hd, .lr) > * + *) {
     padding-left: 8px;
   }
-  .sidebtn,
-  .top .more {
-    overflow-x: clip;
-    width: 0;
-    min-width: 0;
-    padding-inline: 0;
-    border-inline-width: 0;
+  .top > .tucked {
     margin-right: -6px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold),
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
   }
-  .narrow .sidebtn,
-  .narrow .top .more {
-    width: auto;
-    padding-inline: 9px;
-    border-inline-width: 1px;
-    margin-right: 0;
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s,
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
-  }
-  .search > .hint,
-  .top .lbl {
-    width: auto;
-    overflow-x: clip;
-    white-space: nowrap;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
-  }
-  .narrow .search > .hint {
-    width: 0;
+  .hint.tucked {
     margin-left: -6px;
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold);
   }
-  .narrow .top .lbl {
-    width: 0;
+  .lbl.tucked {
     margin-left: -5px;
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold);
-  }
-  .top .wide-act {
-    width: auto;
-    overflow-x: clip;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s,
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
-  }
-  .narrow .top .wide-act {
-    width: 0;
-    min-width: 0;
-    padding-inline: 0;
-    border-inline-width: 0;
-    margin-right: -6px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      border-width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold),
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
-  }
-  .strip > :global(.stats) {
-    width: auto;
-    overflow-x: clip;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .narrow .strip > :global(.stats) {
-    width: 0;
     margin-left: -14px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold);
   }
   .sidebtn.on {
     background: var(--sel);
-  }
-  .scrim {
-    position: absolute;
-    inset: 0;
-    z-index: var(--z-drawer-scrim);
-    background: var(--scrim-soft);
   }
   @container (max-width: 759px) {
     .hd,
@@ -805,27 +597,5 @@
   }
   .narrow .body {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .narrow .body > :global(.side-split) {
-    display: none;
-  }
-  .narrow .body > :global(.side) {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: var(--z-drawer);
-    width: min(280px, calc(100% - 48px));
-    box-shadow: var(--shadow-drawer);
-    transform: translateX(-105%);
-    visibility: hidden;
-    transition:
-      transform var(--fold),
-      visibility 0s var(--fold);
-  }
-  .narrow .body.side-open > :global(.side) {
-    transform: none;
-    visibility: visible;
-    transition: transform var(--fold);
   }
 </style>

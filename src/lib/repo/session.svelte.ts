@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { Activities } from "$lib/activities.svelte";
 import { forgetRevisionFilter } from "$lib/changes/state.svelte";
 import { clearDraft } from "$lib/changes/commitMessages";
 import { type Failure, failure } from "$lib/failure";
@@ -86,8 +87,7 @@ export class RepoSession {
   /** What the strip shows a bar for until the graph is rebuilt, set by `awaitRebuild`. */
   rebuilding = $state<string | null>(null);
   #pending = $state(0);
-  #activities: { id: number; label: string }[] = [];
-  #activitySeq = 0;
+  readonly #activities = new Activities();
   #failed = $state.raw<{ error: Failure; retry: Retry } | null>(null);
   #rebuildFrom = 0;
   #rebuildTarget: GraphOrder | null = null;
@@ -95,7 +95,6 @@ export class RepoSession {
   readonly writing = $derived(this.#pending > 0);
   /** A write or a pull, which moves the branch and its files too: nothing else that writes may start. */
   readonly busy = $derived(this.writing || this.#networks.some((n) => n.op === "pull"));
-  activeActivity = $state<string | null>(null);
   readonly id = $derived(this.opened?.id ?? null);
   readonly root = $derived(this.opened?.root ?? "");
   readonly branchName = $derived.by(() => {
@@ -139,23 +138,12 @@ export class RepoSession {
   };
 
   /** Runs a non-queue-blocking read or helper while showing `label` in the status strip if it takes >120ms. */
-  async activity<T>(label: string, run: () => Promise<T>): Promise<T> {
-    if (this.#destroyed) {
-      return run();
-    }
-    const id = ++this.#activitySeq;
-    this.#activities.push({ id, label });
-    untrack(() => {
-      this.activeActivity = label;
-    });
-    try {
-      return await run();
-    } finally {
-      this.#activities = this.#activities.filter((a) => a.id !== id);
-      untrack(() => {
-        this.activeActivity = this.#activities.at(-1)?.label ?? null;
-      });
-    }
+  activity<T>(label: string, run: () => Promise<T>): Promise<T> {
+    return this.#destroyed ? run() : this.#activities.run(label, run);
+  }
+
+  get activeActivity(): string | null {
+    return this.#activities.label;
   }
 
   /** Shows what an open, write or refresh answered with, unless something newer is shown. */
@@ -514,8 +502,7 @@ export class RepoSession {
     this.#destroyed = true;
     clearTimeout(this.#noticeTimer);
     this.#noticeTimer = undefined;
-    this.#activities = [];
-    this.activeActivity = null;
+    this.#activities.clear();
     this.rebuilding = null;
     if (this.opened) {
       clearDraft(this.opened.id);

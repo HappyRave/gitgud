@@ -17,6 +17,7 @@
   import { isUnityYaml } from "$lib/unity";
   import { getRepoProgress } from "$lib/repo/activity";
   import { plural } from "$lib/text";
+  import { whileFresh } from "$lib/whileFresh";
   import ConflictList from "./ConflictList.svelte";
   import MergeSummary from "./MergeSummary.svelte";
   import SidePick from "./SidePick.svelte";
@@ -120,44 +121,26 @@
   const repoProgress = getRepoProgress();
 
   $effect(() => {
+    void revision;
     postError = null;
-    if (left.length > 0) {
-      postIssues = null;
-      postCheckedCount = 0;
-      return;
-    }
-    const unityPaths = Array.from(
-      new Set([
-        ...ordered.map((c) => c.path).filter(isUnityYaml),
-        ...unityVerify.map((f) => f.path).filter(isUnityYaml),
-      ]),
-    );
+    const unityPaths = left.length > 0 ? [] : [...new Set([...ordered, ...unityVerify].map((c) => c.path).filter(isUnityYaml))];
     if (unityPaths.length === 0) {
       postIssues = null;
       postCheckedCount = 0;
       return;
     }
-    const id = repoId;
-    const rev = revision;
-    let stale = false;
-    repoProgress.activity("Checking Unity merge…", () => unityPostMergeCheck(id, unityPaths)).then(
+    return whileFresh(
+      repoProgress.activity("Checking Unity merge…", () => unityPostMergeCheck(repoId, unityPaths)),
       (issues) => {
-        if (!stale && repoId === id && revision === rev) {
-          postIssues = issues;
-          postCheckedCount = unityPaths.length;
-        }
+        postIssues = issues;
+        postCheckedCount = unityPaths.length;
       },
       (err) => {
-        if (!stale) {
-          postIssues = null;
-          postCheckedCount = 0;
-          postError = String(err);
-        }
+        postIssues = null;
+        postCheckedCount = 0;
+        postError = String(err);
       },
     );
-    return () => {
-      stale = true;
-    };
   });
 
   const theirsLabel = $derived(merge.theirs ?? "MERGE_HEAD");

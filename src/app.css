@@ -1,3 +1,4 @@
+@import "./styles/tuck.css";
 @import "./styles/viewers.css";
 
 :root {
@@ -28,6 +29,9 @@
   --l4: #e69f00;
   --on-l0: #fff;
   --on-l1: #fff;
+  /* The same in both themes, as the colours under them are light in both. */
+  --on-l4: #1b2330;
+  --on-person: #10141b;
   --pri-bad: #b8321c;
   --pri-bad-hover: #9c2815;
   --scrim: rgb(0 0 0 / 0.35);
@@ -51,6 +55,8 @@
   --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
   interpolate-size: allow-keywords;
   --fold: 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* A button settling back to plain. */
+  --settle: translate 0.16s ease-out, background-color 80ms, color 80ms, border-color 80ms;
   --z-sticky: 1;
   --z-local-pop: 5;
   --z-drawer-scrim: 19;
@@ -59,6 +65,8 @@
   --z-toast: 30;
   --z-modal: 40;
   --z-expanded: 50;
+  /* A dialog that can open over Settings. */
+  --z-over-modal: 60;
   --z-menu: 70;
   accent-color: var(--l0);
   scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
@@ -350,11 +358,7 @@ button.ghost.on {
      hovered or selected is instant. */
   button {
     position: relative;
-    transition:
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
+    transition: var(--settle);
   }
   button:hover,
   button.on {
@@ -441,6 +445,12 @@ button.pri > .ripple {
 /* Shared utilities */
 :where(.sp, .grow) {
   flex: 1;
+}
+/* One line, ellipsized where it runs out of room. */
+:where(.cut) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 :where(.muted) {
   color: var(--muted);
@@ -649,14 +659,6 @@ button.pri > .ripple {
   font-weight: 400;
 }
 
-:where(.sh) {
-  margin: 0 0 8px;
-  font: 600 11px var(--mono);
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
 .badge {
   font: 600 9.5px var(--mono);
   padding: 0 4px;
@@ -797,6 +799,38 @@ button.pri > .ripple {
   flex-wrap: wrap;
 }
 
+/* A narrow window's sidebar (R14): a drawer over the panes, out while its `.drawered` is `.side-open`. */
+.drawered > .side-split {
+  display: none;
+}
+.drawered > .side,
+.drawered > .contents > .side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-drawer);
+  width: min(280px, calc(100% - 48px));
+  box-shadow: var(--shadow-drawer);
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition:
+    transform var(--fold),
+    visibility 0s var(--fold);
+}
+.drawered.side-open > .side,
+.drawered.side-open > .contents > .side {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--fold);
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-drawer-scrim);
+  background: var(--scrim-soft);
+}
+
 /* Overlays, modals, popovers & drawers */
 :where(.overlay) {
   position: fixed;
@@ -905,17 +939,6 @@ button.pri > .ripple {
 }
 :where(.dlg p) {
   margin: 0;
-}
-:where(.idform) {
-  display: grid;
-  gap: 8px;
-}
-:where(.idform label) {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  font-size: 12px;
 }
 @media (min-width: 2400px) {
   /* Twice the class: a component's own scoped `.detail` is a flex column. */

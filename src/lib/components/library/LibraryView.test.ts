@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { LibrarySnapshot } from "$lib/api";
+import { Library } from "$lib/library/library.svelte";
 import { mockCommands } from "$lib/test/ipc";
 import LibraryView from "./LibraryView.svelte";
 
@@ -97,28 +98,15 @@ function setup(snap = SNAP) {
       return snap;
     },
   });
-  const onopen = vi.fn();
-  const onlocate = vi.fn();
-  const onfetchvisible = vi.fn();
-  const onlibrarychange = vi.fn();
-  const onrescan = vi.fn();
-  render(LibraryView, {
-    active: true,
-    library: snap,
-    openPaths: new Set<string>(),
-    git: GIT,
-    onopen,
-    onadd: vi.fn(),
-    onscan: vi.fn(),
-    onrescan,
-    onclone: vi.fn(),
-    onlocate,
-    onfetchvisible,
-    onlibrarychange,
-    onrefreshsummaries: vi.fn(),
-    onerror: vi.fn(),
-  });
-  return { calls, onopen, onlocate, onfetchvisible, onlibrarychange, onrescan };
+  const library = new Library();
+  library.snapshot = snap;
+  library.ready = true;
+  const open = vi.spyOn(library, "open").mockReturnValue();
+  const locate = vi.spyOn(library, "locate").mockResolvedValue();
+  const fetch = vi.spyOn(library, "fetch").mockResolvedValue();
+  const rescan = vi.spyOn(library, "rescan").mockResolvedValue();
+  render(LibraryView, { library, git: GIT });
+  return { calls, library, open, locate, fetch, rescan };
 }
 
 describe("LibraryView", () => {
@@ -134,18 +122,18 @@ describe("LibraryView", () => {
   });
 
   it("offers Rescan on a folder's right-click menu", async () => {
-    const { onrescan } = setup();
+    const { rescan } = setup();
     const studio = screen.getAllByRole("button").find((b) => b.classList.contains("it") && b.textContent?.includes("Studio"))!;
     await fireEvent.contextMenu(studio);
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rescan…" }));
-    expect(onrescan).toHaveBeenCalledWith("f-studio");
+    expect(rescan).toHaveBeenCalledWith("f-studio");
   });
 
   it("offers the folder menu on a folder's header in the list too", async () => {
-    const { onrescan } = setup();
+    const { rescan } = setup();
     await fireEvent.contextMenu(screen.getByText("Studio / VR", { selector: ".gh b" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "Rescan…" }));
-    expect(onrescan).toHaveBeenCalledWith("f-vr");
+    expect(rescan).toHaveBeenCalledWith("f-vr");
   });
 
   it("moves a dragged repo or folder where it's dropped, but never a folder into itself", async () => {
@@ -217,7 +205,7 @@ describe("LibraryView", () => {
   });
 
   it("filters by smart filter, creates folders, handles missing Locate, fetch visible, and Ctrl+Z undo", async () => {
-    const { calls, onopen, onlocate, onfetchvisible, onlibrarychange } = setup();
+    const { calls, library, open, locate, fetch } = setup();
 
     expect(screen.getByText("quest-racer")).toBeInTheDocument();
     expect(screen.getByText("old-jam")).toBeInTheDocument();
@@ -227,15 +215,15 @@ describe("LibraryView", () => {
     expect(screen.getByText("old-jam")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Locate…" }));
-    expect(onlocate).toHaveBeenCalledWith("r-miss");
+    expect(locate).toHaveBeenCalledWith("r-miss");
 
     await fireEvent.click(screen.getByRole("button", { name: /All repositories/ }));
     await fireEvent.click(screen.getByRole("button", { name: "Fetch visible" }));
-    expect(onfetchvisible).toHaveBeenCalledWith(["D:/Work/quest-racer"]);
+    expect(fetch).toHaveBeenCalledWith(["D:/Work/quest-racer"]);
 
     await fireEvent.input(screen.getByRole("textbox", { name: "Filter repositories" }), { target: { value: "quest" } });
     await fireEvent.keyDown(screen.getByRole("textbox", { name: "Filter repositories" }), { key: "Enter" });
-    expect(onopen).toHaveBeenCalledWith("D:/Work/quest-racer");
+    expect(open).toHaveBeenCalledWith("D:/Work/quest-racer");
 
     await fireEvent.click(screen.getByRole("button", { name: "+ new" }));
     const folderBox = screen.getByRole("textbox", { name: "New folder name" });
@@ -246,7 +234,7 @@ describe("LibraryView", () => {
         op: { kind: "createFolder", name: "Jams", parentId: null },
       }),
     );
-    expect(onlibrarychange).toHaveBeenCalled();
+    await vi.waitFor(() => expect(library.snapshot.folders.map((f) => f.name)).toContain("Jams"));
 
     await fireEvent.click(within(screen.getByRole("region", { name: "Repositories" })).getByRole("button", { name: "Unpin quest-racer" }));
     await vi.waitFor(() =>

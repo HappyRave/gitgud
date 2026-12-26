@@ -378,9 +378,9 @@
     ></textarea>
   </div>
   <div class="bt" bind:this={row}>
-    <span class="ab">{hint}</span>
-    {#if signoff}<span class="badge">sign-off</span>{/if}
-    {#if noVerify}<span class="badge warn">no-verify</span>{/if}
+    <span class="ab tuck" class:tucked={compact}>{hint}</span>
+    {#if signoff}<span class="badge tuck" class:tucked={compact}>sign-off</span>{/if}
+    {#if noVerify}<span class="badge warn tuck" class:tucked={compact}>no-verify</span>{/if}
     <span class="sp"></span>
     {#if readyDraft !== null}
       <button type="button" title={`Replaces what you typed with:\n\n${readyDraft}`} onclick={() => useDraft(readyDraft!)}
@@ -528,18 +528,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .bt > .ab,
-  .bt > .badge {
-    width: auto;
+  .bt > .tuck {
     min-width: 0;
-    white-space: nowrap;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
+  }
+  .bt > .tucked {
+    margin-right: -6px;
   }
   form.compact {
     height: auto;
@@ -550,19 +543,6 @@
   form.compact .body,
   form.compact .bt > .sp {
     display: none;
-  }
-  form.compact .bt > .ab,
-  form.compact .bt > .badge {
-    width: 0;
-    margin-right: -6px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold);
   }
   form.compact .text {
     height: 26px;

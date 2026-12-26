@@ -65,17 +65,17 @@
   {:else if notice}
     <span role="status">{notice}</span>
   {:else if upstreamLine}
-    <span class="muted" title="{upstreamLine.state}{upstreamLine.upstream}{upstreamLine.fetched}"
-      ><Icon name="dot" /> <GlyphText text={upstreamLine.state} /><span class="upstream">{upstreamLine.upstream}</span><span class="fetched">{upstreamLine.fetched}</span></span
+    <span class="muted tuck" title="{upstreamLine.state}{upstreamLine.upstream}{upstreamLine.fetched}"
+      ><Icon name="dot" /> <GlyphText text={upstreamLine.state} /><span class="upstream tuck">{upstreamLine.upstream}</span><span class="fetched tuck">{upstreamLine.fetched}</span></span
     >
     {#if radarLabel}
       <span class="radar {radarLabel.risk}" title="Overlap radar: files you changed that also changed on the remote">
         {radarLabel.risk === "wontMerge" ? "!" : "~"}
-        {#each radarLabel.parts as part, i (part.on)}{i ? " · " : ""}{part.what}<span class="on">{part.on}</span>{/each}
+        {#each radarLabel.parts as part, i (part.on)}{i ? " · " : ""}{part.what}<span class="on tuck">{part.on}</span>{/each}
       </span>
     {/if}
   {:else if root}
-    <span class="muted">{root}</span>
+    <span class="muted tuck">{root}</span>
   {/if}
   <span class="sp"></span>
   {#if active}
@@ -132,17 +132,9 @@
     text-overflow: ellipsis;
   }
   .strip .muted {
-    width: auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .on,
   .fetched,
@@ -150,25 +142,6 @@
     display: inline-block;
     vertical-align: bottom;
     white-space: pre;
-    overflow-x: clip;
-    width: auto;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      opacity var(--fold),
-      visibility 0s;
-  }
-  .strip > :global(.stats) {
-    width: auto;
-    overflow-x: clip;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .radar {
     flex: none;
@@ -193,10 +166,6 @@
       width: 0;
       opacity: 0;
       visibility: hidden;
-      transition:
-        width var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 760px) {
@@ -204,10 +173,6 @@
       width: 0;
       opacity: 0;
       visibility: hidden;
-      transition:
-        width var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 640px) {
@@ -215,10 +180,6 @@
       width: 0;
       opacity: 0;
       visibility: hidden;
-      transition:
-        width var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 540px) {
@@ -228,11 +189,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @container (max-width: 380px) {
@@ -242,11 +198,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
   @media (max-height: 479px) {
@@ -276,11 +227,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
     }
   }
 </style>

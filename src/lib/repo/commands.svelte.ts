@@ -57,7 +57,7 @@ export class RepoCommands {
       fetch: opened,
       pull: remote && !!this.deps.extras.currentBranch?.upstream,
       push: remote && session.status?.head.kind === "branch",
-      stash: opened && !session.busy &&!conflicted && !planning && !!session.status?.entries.length,
+      stash: opened && !session.busy && !conflicted && !planning && !!session.status?.entries.length,
       undo: opened && !planning && !pulling,
       redo: opened && !planning && !pulling,
       newBranch: opened && !conflicted && !planning,

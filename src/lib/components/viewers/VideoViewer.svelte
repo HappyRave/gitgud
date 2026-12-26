@@ -3,28 +3,23 @@
   import { type VideoInfo, videoInfo } from "$lib/api";
   import type { ModelSide } from "$lib/model/open";
   import { toVersion } from "$lib/model/source";
-  import { prefs, setVolume } from "$lib/prefs.svelte";
+  import { prefs } from "$lib/prefs.svelte";
+  import { scanFrames } from "$lib/viewers/frameScan";
   import type { ViewerProps } from "$lib/viewers/props";
   import { fileUrl } from "$lib/viewers/route";
   import { streamUrl, VersionPair, versionKey } from "$lib/viewers/sides.svelte";
-  import {
-    diffSpans,
-    frameDifference,
-    hasBoxes,
-    type PlayerMeta,
-    quality,
-    sampleTimes,
-    timecode,
-    videoCaption,
-  } from "$lib/viewers/video";
+  import { hasBoxes, type PlayerMeta, quality, timecode, videoCaption } from "$lib/viewers/video";
   import { FLAT_MODES, type FlatMode } from "$lib/viewers/compare";
   import CompareModes from "$lib/components/compare/CompareModes.svelte";
   import LoadingBar from "$lib/components/chrome/LoadingBar.svelte";
+  import CaptionParts from "./CaptionParts.svelte";
   import PreviewCard from "./PreviewCard.svelte";
   import SideError from "./SideError.svelte";
   import SwipeDivider from "$lib/components/chrome/SwipeDivider.svelte";
+  import Transport from "./Transport.svelte";
   import ViewerError from "./ViewerError.svelte";
   import ViewerFrame from "./ViewerFrame.svelte";
+  import VolumeSlider from "./VolumeSlider.svelte";
   import { MediaClock } from "$lib/viewers/mediaClock.svelte";
   import Icon from "$lib/components/chrome/Icon.svelte";
 
@@ -155,73 +150,15 @@
     const run = new AbortController();
     scanRun = run;
     const { signal } = run;
-    // The protocol is another origin: without CORS, the drawn frames taint the canvas.
-    const make = (url: string) =>
-      Object.assign(document.createElement("video"), { crossOrigin: "anonymous", src: url, muted: true, preload: "auto" });
-    const a = make(sides.before.url);
-    const b = make(sides.after.url);
-    // Settles on `ok`, or rejects on the player's error or the scan's abort: a failed seek must not hang.
-    const once = (v: HTMLVideoElement, ok: string) =>
-      new Promise<void>((resolve, reject) => {
-        const done = (fn: () => void) => () => {
-          v.removeEventListener(ok, onOk);
-          v.removeEventListener("error", onError);
-          signal.removeEventListener("abort", onAbort);
-          fn();
-        };
-        const onOk = done(resolve);
-        const onError = done(() => reject(new Error(v.error?.message || "the video can't be read")));
-        const onAbort = done(() => reject(signal.reason));
-        v.addEventListener(ok, onOk);
-        v.addEventListener("error", onError);
-        signal.addEventListener("abort", onAbort);
-      });
     try {
-      await Promise.all([a.readyState >= 1 ? null : once(a, "loadedmetadata"), b.readyState >= 1 ? null : once(b, "loadedmetadata")]);
-      const aDur = Number.isFinite(a.duration) ? a.duration : 0;
-      const bDur = Number.isFinite(b.duration) ? b.duration : 0;
-      const minDur = Math.min(aDur, bDur);
-      if (minDur <= 0) {
-        spans = [];
-        return;
-      }
-      const times = sampleTimes(minDur, fps);
-      const w = 96;
-      const h = Math.max(1, Math.round((w * (b.videoHeight || 9)) / (b.videoWidth || 16)));
-      const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
-      const g = canvas.getContext("2d", { willReadFrequently: true });
-      if (!g) {
-        throw new Error("No 2D canvas to compare frames on");
-      }
-      const grab = async (v: HTMLVideoElement, t: number) => {
-        if (Math.abs(v.currentTime - t) >= 1e-4 || v.readyState < 2) {
-          const seeked = once(v, "seeked");
-          v.currentTime = t;
-          await seeked;
-        }
-        g.drawImage(v, 0, 0, w, h);
-        return g.getImageData(0, 0, w, h).data;
-      };
-      const scores: number[] = [];
-      scan = { done: 0, total: times.length };
-      for (const t of times) {
-        const fa = await grab(a, t);
-        const fb = await grab(b, t);
-        scores.push(frameDifference(fa, fb));
-        scan = { done: scores.length, total: times.length };
-      }
-      const scale = duration > 0 ? minDur / duration : 1;
-      spans = diffSpans(scores).map(([s, e]) => [s * scale, e * scale] as [number, number]);
+      const found = await scanFrames(sides.before.url, sides.after.url, { fps, signal, onprogress: (done, total) => (scan = { done, total }) });
+      signal.throwIfAborted();
+      spans = found;
     } catch (err) {
       if (!signal.aborted) {
         console.error("frame scan:", err);
       }
     } finally {
-      // The hidden players hold decoders until their source goes.
-      a.removeAttribute("src");
-      a.load?.();
-      b.removeAttribute("src");
-      b.load?.();
       if (scanRun === run) {
         scanRun = null;
         scan = null;
@@ -278,14 +215,14 @@
       sides={[...(before ? [before] : []), after]}
     />
   {:else}
-    <div class="stage {both ? mode : 'side'}" style:--split={split} style:--onion={onion}>
+    <div class="stage sheets stacked {both ? mode : 'side'}" style:--cut="{split * 100}%" style:--onion={onion}>
       {#each SIDES as k (k)}
         {@const s = sides[k]}
         {#if k === "before" && beforeError && before}
           <div class="player failed"><SideError label={before.label} error={beforeError} meta={meta?.before} {onfetch} /></div>
         {:else if s}
-          <div class="player {k}">
-            <span class="lbl">{s.side.label}</span>
+          <div class="player sheet {k}">
+            <span class="lbl sheet-label on-picture">{s.side.label}</span>
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
               bind:this={players[k]}
@@ -305,55 +242,36 @@
       {/if}
     </div>
 
-    <div class="transport">
-      <button type="button" class="play" aria-label={media.playing ? "Pause" : "Play"} onclick={() => media.toggle()}
-        ><Icon name={media.playing ? "pause" : "play"} /></button
-      >
-      <button type="button" class="tbtn solo" aria-label="Previous frame" title="Previous frame (,)" onclick={() => step(-1)}><Icon name="stepBack" /></button>
-      <button type="button" class="tbtn solo" aria-label="Next frame" title="Next frame (.)" onclick={() => step(1)}><Icon name="stepForward" /></button>
-      <div class="scrub">
+    <Transport
+      playing={media.playing}
+      time={media.time}
+      span={duration}
+      clock="{timecode(media.time)} / {timecode(duration)}"
+      ontoggle={() => media.toggle()}
+      onseek={seek}
+    >
+      {#snippet controls()}
+        <button type="button" class="tbtn solo" aria-label="Previous frame" title="Previous frame (,)" onclick={() => step(-1)}><Icon name="stepBack" /></button>
+        <button type="button" class="tbtn solo" aria-label="Next frame" title="Next frame (.)" onclick={() => step(1)}><Icon name="stepForward" /></button>
+      {/snippet}
+      {#snippet marks()}
         {#each spans ?? [] as [a, b], i (i)}
           <span class="mark" style:left="{a * 100}%" style:width="{Math.max(0.5, (b - a) * 100)}%"></span>
         {/each}
-        <input
-          type="range"
-          min="0"
-          max="1000"
-          value={duration ? Math.round((media.time / duration) * 1000) : 0}
-          aria-label="Position"
-          oninput={(e) => seek((+e.currentTarget.value / 1000) * duration)}
-        />
-      </div>
-      <span class="time">{timecode(media.time)} / {timecode(duration)}</span>
-      <button type="button" class="tbtn solo" aria-pressed={!muted} aria-label={muted ? "Unmute" : "Mute"} onclick={() => (muted = !muted)}
-        ><Icon name={muted ? "mute" : "volume"} /></button
-      >
-      <input
-        type="range"
-        class="vol"
-        min="0"
-        max="1"
-        step="0.01"
-        value={prefs.volume}
-        aria-label="Volume"
-        oninput={(e) => setVolume(+e.currentTarget.value)}
-      />
-    </div>
+      {/snippet}
+      {#snippet end()}
+        <button type="button" class="tbtn solo" aria-pressed={!muted} aria-label={muted ? "Unmute" : "Mute"} onclick={() => (muted = !muted)}
+          ><Icon name={muted ? "mute" : "volume"} /></button
+        >
+        <VolumeSlider />
+      {/snippet}
+    </Transport>
 
-    <div class="cap">
-      {#each caption as p, i (i)}
-        {#if i > 0}<span>·</span>{/if}
-        {#if i === 0}<b>{p.text}</b>{:else}<span class:d-mod={p.changed}>{p.text}</span>{/if}
-      {/each}
-    </div>
+    <div class="cap"><CaptionParts parts={caption} /></div>
   {/if}
 </ViewerFrame>
 
 <style>
-  /* The picture needs the room more. */
-  :global(.viewer.short) > .cap {
-    display: none;
-  }
   .stage {
     position: relative;
     display: flex;
@@ -368,19 +286,7 @@
   }
   .stage.swipe,
   .stage.onion {
-    display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  }
-  .stage.swipe > .player,
-  .stage.onion > .player {
-    grid-area: 1 / 1;
-  }
-  .stage.swipe > .player.after {
-    clip-path: inset(0 0 0 calc(var(--split) * 100%));
-  }
-  .stage.onion > .player.before {
-    z-index: 1;
-    opacity: var(--onion);
   }
   .player {
     position: relative;
@@ -404,16 +310,6 @@
     top: 6px;
     left: 6px;
     z-index: 1;
-    font: 10.5px var(--mono);
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: rgb(10 14 20 / 0.6);
-    color: #f2f4f7;
-    pointer-events: none;
-  }
-  .stage.swipe .lbl,
-  .stage.onion .lbl {
-    display: none;
   }
   .stage :global(.swipe-line) {
     top: 8px;
@@ -421,22 +317,6 @@
   }
   .stage :global(.swipe-line)::before {
     background: #fff;
-  }
-  .transport {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-top: 1px solid var(--line);
-  }
-  .scrub {
-    position: relative;
-    flex: 1;
-    display: flex;
-    align-items: center;
-  }
-  .scrub input {
-    width: 100%;
   }
   .mark {
     position: absolute;
@@ -447,13 +327,5 @@
     opacity: 0.6;
     border-radius: 2px;
     pointer-events: none;
-  }
-  .time {
-    font: 10.5px var(--mono);
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .vol {
-    width: 70px;
   }
 </style>

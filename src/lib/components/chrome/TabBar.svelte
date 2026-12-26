@@ -202,7 +202,7 @@
       <circle cx="674" cy="276" r="108" fill="#14181f" />
       <circle cx="674" cy="276" r="74" fill="#ff8c42" />
     </svg>
-    <span class="bt">gitgud</span>
+    <span class="bt tuck">gitgud</span>
     {#if BUILD_CHANNEL === "dev"}
       <button
         type="button"
@@ -238,7 +238,7 @@
           <rect x="6" y="4.5" width="3" height="9" />
           <rect x="11.3" y="4.5" width="2.6" height="9" transform="rotate(-15 11.3 13.5)" />
         </svg>
-        <span class="lt">Library</span>
+        <span class="lt tuck">Library</span>
       </button>
       {#if whatsNew !== "closed"}
         <div class="tabwrap wn" class:on={whatsNew === "shown"}>
@@ -368,9 +368,9 @@
   </div>
   <!-- H4: words + keys while every tab fits, icons + keys once a tab would fold. -->
   <span
-    class="hints"
+    class="hints tuck"
     class:icons={fit.compact}
-    class:gone={!!fit.hidden}
+    class:tucked={!!fit.hidden}
     inert={!!fit.hidden}
     aria-hidden={!!fit.hidden || undefined}
     bind:this={hints} style:width={hintWidths ? `${fit.compact ? hintWidths.compact : hintWidths.wide}px` : null}>
@@ -388,12 +388,12 @@
     {/each}
   </span>
   {#if onshortcuts}
-    <button type="button" class="bare quick help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts}
+    <button type="button" class="bare quick help tuck" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={onshortcuts}
       >?</button
     >
   {/if}
   {#if onsettings}
-    <button type="button" class="bare quick settings" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings}
+    <button type="button" class="bare quick settings tuck" aria-label="Settings" title="Settings (Ctrl+,)" onclick={onsettings}
       ><Icon name="settings" /></button
     >
   {/if}
@@ -737,17 +737,9 @@
   }
   /* R14: a narrow window keeps the logo, the tabs and the window buttons; Ctrl+P, Ctrl+K, ? and
      Ctrl+, still reach what folds away. */
-  .tabs .hints.gone {
+  .hints.tucked {
     width: 0 !important;
     margin-right: -2px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s var(--fold);
   }
   .tabs .brand {
     transition:
@@ -756,16 +748,7 @@
   }
   .bt,
   .lt {
-    width: auto;
-    overflow-x: clip;
     text-box: trim-both cap alphabetic;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   @media (prefers-reduced-motion: reduce) {
     .digits.roll {
@@ -814,23 +797,6 @@
     font: 11.5px var(--mono);
     white-space: nowrap;
   }
-  .help,
-  .settings {
-    width: auto;
-    overflow-x: clip;
-    opacity: 1;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      padding var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s,
-      translate 0.16s ease-out,
-      background-color 80ms,
-      color 80ms,
-      border-color 80ms;
-  }
   .quick:hover {
     background: var(--hover);
     color: var(--fg);
@@ -846,13 +812,6 @@
   .hints {
     position: relative;
     justify-content: flex-end;
-    overflow-x: clip;
-    visibility: visible;
-    transition:
-      width var(--fold),
-      margin var(--fold),
-      opacity var(--fold),
-      visibility 0s;
   }
   .hints > span {
     flex: none;
@@ -899,58 +858,23 @@
       padding-right: 8px;
       margin-right: 2px;
     }
-    .bt {
-      width: 0;
-      margin-left: -7px;
-      opacity: 0;
-      visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
-    }
-    .lt {
-      width: 0;
-      margin-left: -6px;
-      opacity: 0;
-      visibility: hidden;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
-    }
-    .hints {
-      width: 0 !important;
-      margin-right: -2px;
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition:
-        width var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold);
-    }
+    .bt,
+    .lt,
+    .hints,
     .help {
-      width: 0;
+      width: 0 !important;
       min-width: 0;
       padding-inline: 0;
       margin-right: -2px;
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        padding var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold),
-        translate 0.16s ease-out,
-        background-color 80ms,
-        color 80ms,
-        border-color 80ms;
+    }
+    .bt {
+      margin-inline: -7px 0;
+    }
+    .lt {
+      margin-inline: -6px 0;
     }
   }
   @media (max-width: 419px) {
@@ -962,16 +886,6 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition:
-        width var(--fold),
-        padding var(--fold),
-        margin var(--fold),
-        opacity var(--fold),
-        visibility 0s var(--fold),
-        translate 0.16s ease-out,
-        background-color 80ms,
-        color 80ms,
-        border-color 80ms;
     }
   }
 </style>

@@ -28,8 +28,8 @@ describe("UpdateDialog", () => {
 
     expect(screen.getByRole("heading", { name: "gitgud 0.2.0 is out" })).toBeInTheDocument();
     expect(screen.getByText("New things.")).toBeInTheDocument();
-    // Above Settings (z-index 40), where the manual check opens it.
-    expect(screen.getByRole("dialog").parentElement!.style.zIndex).toBe("60");
+    // Above Settings, where the manual check opens it.
+    expect(screen.getByRole("dialog").parentElement!.style.zIndex).toBe("var(--z-over-modal)");
     await fireEvent.click(screen.getByRole("button", { name: /Install and restart/ }));
     expect(calls.some((c) => c.cmd === "update_install")).toBe(true);
     // No size yet: a sweeping bar, never a full one.

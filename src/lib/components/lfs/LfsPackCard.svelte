@@ -62,7 +62,7 @@
   </div>
   <div class="body">
     <div class="t">
-      <b title={pack.path}>{packName(pack)}</b>
+      <b class="cut" title={pack.path}>{packName(pack)}</b>
       {#if pack.new}<span class="chip w">new</span>{/if}
       {#if pack.sandbox}<span class="chip">sandbox</span>{/if}
       <span class="m">{formatBytes(pack.total.bytes)}</span>
@@ -116,11 +116,6 @@
     gap: 6px;
     align-items: center;
     min-width: 0;
-  }
-  .t b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .t .m {
     margin-left: auto;

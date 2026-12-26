@@ -1,4 +1,5 @@
 import type { Sprite, SpriteEdit, SpriteSheet } from "$lib/api";
+import type { CaptionPart } from "./caption";
 
 export type SpriteState = "same" | "added" | "removed" | "changed";
 
@@ -24,7 +25,7 @@ export function spriteStates(sheet: SpriteSheet): Map<string, SpriteState> {
 }
 
 /** "12 → 13 slices · +1 icon_fuel · 2 moved · icon_anchor resized 32×32 → 40×32". */
-export function spriteCaption(sheet: SpriteSheet): { text: string; tone: "" | "add" | "del" | "mod" }[] {
+export function spriteCaption(sheet: SpriteSheet): CaptionPart[] {
   if (sheet.mode === "none") {
     return [{ text: "not imported as sprites", tone: "" }];
   }
@@ -33,9 +34,7 @@ export function spriteCaption(sheet: SpriteSheet): { text: string; tone: "" | "a
   }
   const n = sheet.after.length;
   const b = sheet.before?.length;
-  const out: { text: string; tone: "" | "add" | "del" | "mod" }[] = [
-    { text: b !== undefined && b !== n ? `${b} → ${n} slices` : `${n} slices`, tone: "" },
-  ];
+  const out: CaptionPart[] = [{ text: b !== undefined && b !== n ? `${b} → ${n} slices` : `${n} slices`, tone: "" }];
   const of = (k: SpriteEdit) => sheet.changes.filter((c) => c.kinds.includes(k));
   const names = (list: { name: string }[]) => list.slice(0, 3).map((c) => c.name).join(", ") + (list.length > 3 ? "…" : "");
   const added = of("added");

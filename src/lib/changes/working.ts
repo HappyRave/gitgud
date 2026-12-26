@@ -1,4 +1,5 @@
 import type { Entry, Side, StashEntry, Status } from "$lib/api";
+import type { ImageAt } from "$lib/images";
 
 export interface FileRef {
   path: string;
@@ -47,6 +48,15 @@ export function stepFile(order: FileRef[], current: FileRef | null, delta: numbe
     return order[0];
   }
   return order[Math.max(0, Math.min(order.length - 1, at + delta))];
+}
+
+/** The version a row shows: staged files from the index, the rest from disk; a deleted file from before it went. */
+export function rowVersion(entries: Entry[], path: string, side: Side): ImageAt {
+  const entry = entries.find((e) => e.path === path);
+  if (side === "staged") {
+    return { at: entry?.index === "deleted" ? "head" : "index" };
+  }
+  return { at: entry?.worktree === "deleted" ? "index" : "worktree" };
 }
 
 export interface FileSelection {

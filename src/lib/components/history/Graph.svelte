@@ -679,7 +679,7 @@
     border-radius: 2px;
   }
   .current mark {
-    color: #1b2330;
+    color: var(--on-l4);
     background: var(--l4);
     box-shadow: none;
   }
@@ -694,7 +694,7 @@
     padding: 0 4px;
   }
   .current .filehit {
-    color: #1b2330;
+    color: var(--on-l4);
     background: var(--l4);
     border-color: var(--l4);
   }

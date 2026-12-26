@@ -79,7 +79,7 @@
             onchange={(e) => (checked = { ...checked, [group.dir]: (e.currentTarget as HTMLInputElement).checked })}
           />
           <div class="info">
-            <b>{group.dir}</b>
+            <b class="cut">{group.dir}</b>
             <span class="ab">
               {group.repos.length} {group.repos.length === 1 ? "repo" : "repos"}
               {#if fresh < group.repos.length}
@@ -118,7 +118,7 @@
             onchange={(e) => (keep = { ...keep, [repo.id]: !(e.currentTarget as HTMLInputElement).checked })}
           />
           <b>{repo.name}</b>
-          <span class="ab mono path">{repo.path}</span>
+          <span class="ab mono cut">{repo.path}</span>
         </label>
       {/each}
     </div>
@@ -178,11 +178,6 @@
     align-items: baseline;
     min-width: 0;
   }
-  .info b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .fld {
     display: flex;
     gap: 4px;
@@ -200,11 +195,6 @@
   .row.gone {
     grid-template-columns: auto auto minmax(0, 1fr);
     cursor: default;
-  }
-  .path {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   h3 {
     margin: 4px 0 0;

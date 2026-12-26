@@ -2,6 +2,7 @@
   import type { Level, Pack } from "$lib/api";
   import { formatBytes } from "$lib/text";
   import { LEVELS, LEVEL_LABEL, levelHint, packName } from "$lib/lfs/partial";
+  import Seg from "$lib/components/chrome/Seg.svelte";
 
   let {
     pack,
@@ -21,22 +22,16 @@
 </script>
 
 <div class="acts">
-  <span class="seg" role="radiogroup" aria-label="How much of {packName(pack)} to download">
-    {#each LEVELS as level (level)}
-      <button
-        type="button"
-        class="sm"
-        role="radio"
-        aria-checked={pack.level === level}
-        class:on={pack.level === level}
-        {disabled}
-        onclick={(e) => {
-          e.stopPropagation();
-          onselect(level);
-        }}>{LEVEL_LABEL[level]}</button
-      >
-    {/each}
-  </span>
+  <Seg
+    label="How much of {packName(pack)} to download"
+    size="sm"
+    options={LEVELS.map((value) => ({ value, label: LEVEL_LABEL[value], disabled }))}
+    value={pack.level}
+    onpick={(level, e) => {
+      e.stopPropagation();
+      onselect(level);
+    }}
+  />
   {#if workingHere}
     <button
       type="button"

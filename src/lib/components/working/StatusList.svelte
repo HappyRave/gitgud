@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick as settled, untrack } from "svelte";
+  import { onDestroy, tick as settled } from "svelte";
   import { ArmedConfirm } from "$lib/armedConfirm.svelte";
   import type { Entry, Side } from "$lib/api";
   import { parseFilter, type FilterQuery } from "$lib/changes/filter";
@@ -17,6 +17,7 @@
   import LineStat from "$lib/components/chrome/LineStat.svelte";
   import LockIcon from "$lib/components/chrome/LockIcon.svelte";
   import OverlapMark from "$lib/components/repo/OverlapMark.svelte";
+  import RowList from "$lib/components/chrome/RowList.svelte";
   import RowPath from "$lib/components/chrome/RowPath.svelte";
   import RowTag from "$lib/components/chrome/RowTag.svelte";
 
@@ -80,66 +81,15 @@
   const main = $derived(lists[0]);
   const filtered = $derived(lists.some((l) => l.paths.length !== l.total) || exts.size > 0);
 
-  /** Rows drawn per list at first, and added each time the list scrolls near its end:
-   * 9,000 rows cost ~0.5 s to draw on every status read (they are all still selectable,
-   * stageable and counted; only drawing waits). */
-  const ROWS_STEP = 300;
-  let shown = $state<Record<string, number>>({});
   let bodyEl = $state<HTMLElement | null>(null);
-  let lastRoot = "";
-  const shownOf = (title: string) => shown[title] ?? ROWS_STEP;
 
-  $effect(() => {
-    const root = status.root;
-    const empty = status.entries.length === 0;
-    untrack(() => {
-      if (root !== lastRoot || empty) {
-        lastRoot = root;
-        shown = {};
-      }
-    });
-  });
-
-  function showMore(title: string) {
-    shown[title] = shownOf(title) + ROWS_STEP;
-  }
-
-  // The selected row is always drawn (arrow keys can move past the drawn rows).
-  $effect(() => {
-    const path = selected?.path;
-    if (!path) {
-      return;
-    }
-    for (const g of lists) {
-      const at = g.rows.findIndex((r) => r.kind === "file" && r.item.entry.path === path);
-      if (at >= shownOf(g.title)) {
-        shown[g.title] = (Math.floor(at / ROWS_STEP) + 1) * ROWS_STEP;
-      }
-    }
-  });
-
-  // And in view. Only a new selection scrolls, not a status read.
+  // The selected row stays in view. Only a new selection scrolls, not a status read.
   const selectedKey = $derived(selected ? fileKey(selected.path, selected.side) : null);
   $effect(() => {
     if (selectedKey) {
       settled().then(() => bodyEl?.querySelector("[data-file-row].current")?.scrollIntoView?.({ block: "nearest" }));
     }
   });
-
-  /** Calls `load` when the element comes near view, again while it stays there. */
-  function nearView(load: () => void) {
-    return (el: HTMLElement) => {
-      if (typeof IntersectionObserver === "undefined") {
-        return;
-      }
-      const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && load(), {
-        root: bodyEl,
-        rootMargin: "400px",
-      });
-      io.observe(el);
-      return () => io.disconnect();
-    };
-  }
 
   let menu = $state<OpenMenu | null>(null);
 
@@ -332,21 +282,15 @@
         </h3>
       {/if}
       {#if group.paths.length}
-        <ul aria-label={group.title}>
-          {#each group.rows.slice(0, shownOf(group.title)) as row (row.kind === "dir" ? row.key : row.item.entry.path)}
+        <RowList rows={group.rows} label={group.title} current={selected?.path ?? null} scroller={bodyEl}>
+          {#snippet row(row)}
             {#if row.kind === "dir"}
               {@render dirRow(row, group)}
             {:else}
               {@render fileRow(row, group)}
             {/if}
-          {/each}
-          {#if group.rows.length > shownOf(group.title)}
-            {@const more = group.rows.length - shownOf(group.title)}
-            <li class="more" {@attach nearView(() => showMore(group.title))}>
-              <button type="button" class="bare" onclick={() => showMore(group.title)}>{more.toLocaleString("en-US")} more…</button>
-            </li>
-          {/if}
-        </ul>
+          {/snippet}
+        </RowList>
       {/if}
     {/each}
   </div>
@@ -527,16 +471,11 @@
     color: var(--l0);
   }
   .all {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
     margin-left: auto;
     text-transform: none;
     letter-spacing: 0;
     font: 500 11px var(--body);
     color: var(--l0);
-    cursor: default;
   }
   .all:hover:not(:disabled) {
     text-decoration: underline;
@@ -564,38 +503,8 @@
     display: block;
     white-space: nowrap;
   }
-  .link {
-    display: inline;
-    padding: 0;
-    color: var(--l0);
-    font: inherit;
-  }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 2px 0;
-  }
   li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: var(--row-h, 24px);
-    padding: 0 6px 0 calc(10px + var(--depth, 0) * 14px);
-    position: relative;
-  }
-  /* A guide line under each open folder's chevron. */
-  li.nested::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 15px;
-    width: calc(var(--depth) * 14px - 5px);
-    background: linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 14px 100% repeat-x;
-    pointer-events: none;
-  }
-  li:hover {
-    background: var(--hover);
+    padding-right: 6px;
   }
   li.selected,
   li:has(.current) {
@@ -619,21 +528,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  button.path {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    height: auto;
-    font: inherit;
-    color: inherit;
     text-align: left;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: default;
   }
   /* The box is an icon (boxOff / boxOn / boxPart) on the row's line, so it sits on the name's capitals. */
   .cb {
@@ -699,11 +594,6 @@
     border-radius: 3px;
     background: var(--sel);
     color: var(--l0);
-  }
-  li.more button {
-    color: var(--muted);
-    font-size: 11.5px;
-    padding: 0 6px;
   }
   li.overlap-bad:not(.selected) {
     background: color-mix(in srgb, var(--bad) 45%, transparent);
